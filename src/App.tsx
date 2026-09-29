@@ -18,7 +18,9 @@ function App() {
         Play
       </Button>
       <p className="text-muted-foreground text-xs">
-        {info ? `v${info.version} · ${info.apiBaseUrl}` : "Not running inside the launcher shell"}
+        {info
+          ? `v${info.version} · ${info.channel} · ${info.apiBaseUrl}`
+          : "Not running inside the launcher shell"}
       </p>
     </main>
   );

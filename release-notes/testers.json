@@ -1,0 +1,19 @@
+[
+  {
+    "version": "0.1.1",
+    "date": "2026-09-29",
+    "summary": "First staging build with automated CI and release infrastructure.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Build channel shown in the launcher",
+        "description": "The launcher footer now shows whether you are running a dev, staging, or production build."
+      },
+      {
+        "type": "improved",
+        "title": "Automated build and quality checks",
+        "description": "Every pull request now runs formatting, linting, type checking, and Rust correctness checks. Staging releases are built and published automatically."
+      }
+    ]
+  }
+]
