@@ -38,3 +38,6 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+# pnpm store created inside the checkout on CI runners
+.pnpm-store

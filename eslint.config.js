@@ -7,7 +7,7 @@ import prettierPlugin from "eslint-plugin-prettier/recommended";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 export default defineConfig([
-  globalIgnores(["dist", "target", "src-tauri"]),
+  globalIgnores(["dist", "target", "src-tauri", ".pnpm-store"]),
   {
     files: ["**/*.{ts,tsx}"],
     extends: [
