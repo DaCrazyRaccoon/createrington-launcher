@@ -4,6 +4,9 @@ on:
   pull_request:
     types: [closed]
     branches: [staging]
+  push:
+    branches:
+      - fix/staging-installer-collect
   workflow_dispatch:
     inputs:
       publish:
@@ -123,6 +126,9 @@ jobs:
           echo "::add-mask::$TOKEN"
           echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
 
+      - name: Remove installers left in the cached build folder
+        run: rm -rf "target/$WINDOWS_TARGET/release/bundle"
+
       - name: Build the Windows installer
         run: |
           pnpm exec infisical run --projectId="$INFISICAL_PROJECT_ID" --env=staging --command '
@@ -136,16 +142,18 @@ jobs:
         id: installer
         env:
           FILE: ${{ steps.version.outputs.file }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -e
           BUNDLE="target/$WINDOWS_TARGET/release/bundle/nsis"
-          COUNT=$(find "$BUNDLE" -maxdepth 1 -name '*-setup.exe' | wc -l)
+          ls -la "$BUNDLE"
+          COUNT=$(find "$BUNDLE" -maxdepth 1 -name "*_${VERSION}_x64-setup.exe" | wc -l)
           if [ "$COUNT" != "1" ]; then
-            echo "::error::Expected one installer in $BUNDLE, found $COUNT"
+            echo "::error::Expected one installer for version $VERSION in $BUNDLE, found $COUNT"
             exit 1
           fi
           mkdir -p release
-          find "$BUNDLE" -maxdepth 1 -name '*-setup.exe' -exec cp {} "release/$FILE" \;
+          find "$BUNDLE" -maxdepth 1 -name "*_${VERSION}_x64-setup.exe" -exec cp {} "release/$FILE" \;
           file "release/$FILE"
           ls -la release
           (cd release && sha256sum "$FILE" | tee "$FILE.sha256")
