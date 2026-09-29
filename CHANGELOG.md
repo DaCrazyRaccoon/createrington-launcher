@@ -1,3 +1,9 @@
+## v0.1.2 (2026-09-29)
+
+- [fix] Clear cached build artifacts before building so the installer collected is always the one just built
+- [fix] Match the installer filename by version to avoid picking up a stale installer from a previous build
+- [chore] Remove the test trigger from the staging build workflow
+
 ## v0.1.1 (2026-09-29)
 
 - [add] Staging build workflow that cross-compiles the Windows installer and publishes it to the package registry
