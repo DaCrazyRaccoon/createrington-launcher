@@ -1,5 +1,6 @@
 // Back to dev once a branch is merged: checks it out, pulls, and deletes the
-// branch you were on. Refuses when tracked files have uncommitted changes
+// branch you were on. When dev holds commits that were never pushed, origin/dev
+// is merged into it, since a fast-forward is not possible then. Refuses when tracked files have uncommitted changes
 // (untracked files are left alone). Pass --force to delete a branch git does
 // not see as merged (a squash merge, for instance).
 import { execFileSync } from "node:child_process";
@@ -31,9 +32,25 @@ if (branch !== base) {
   }
 }
 try {
-  console.log(git(["pull", "--ff-only", "--prune"]));
+  git(["fetch", "--prune", "origin"]);
 } catch {
-  fail(`Could not fast-forward ${base}, see git's message above.`);
+  fail("Could not fetch, see git's message above.");
+}
+const remote = `origin/${base}`;
+const unpushed = Number(git(["rev-list", "--count", `${remote}..${base}`]));
+try {
+  console.log(git(["merge", unpushed ? "--no-edit" : "--ff-only", remote]));
+} catch {
+  fail(
+    unpushed
+      ? `Could not merge ${remote} into ${base}. Resolve the conflicts and commit, then run this again.`
+      : `Could not fast-forward ${base}, see git's message above.`,
+  );
+}
+if (unpushed) {
+  console.log(
+    `${base} has ${unpushed} commit(s) that are not on ${remote}, so ${remote} was merged into it. Push when ready: git push origin ${base}`,
+  );
 }
 
 if (branch === base || branch === "HEAD") {
