@@ -1,0 +1,175 @@
+name: Staging build
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [staging]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the installer to the package registry"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+concurrency:
+  group: staging-build
+  cancel-in-progress: false
+
+env:
+  HUSKY: "0"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  PACKAGE_NAME: createrington-launcher
+  WINDOWS_TARGET: x86_64-pc-windows-msvc
+
+jobs:
+  build:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.merged == true &&
+      github.event.pull_request.head.ref == 'dev')
+    runs-on: hetzner
+    env:
+      INFISICAL_API_URL: ${{ secrets.INFISICAL_API_URL }}
+      INFISICAL_PROJECT_ID: 6c5e1f33-9b1f-4ac2-a3d4-fe6990950dad
+      PUBLISH: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && 'staging' || github.ref }}
+
+      - name: Check the version files
+        id: version
+        run: |
+          VERSION=$(node scripts/check-version.mjs)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "file=${PACKAGE_NAME}_${VERSION}_x64-setup.exe" >> "$GITHUB_OUTPUT"
+          echo "Building version $VERSION"
+
+      - name: Refuse a version that is already published
+        if: env.PUBLISH == 'true'
+        env:
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -z "$PACKAGES_TOKEN" ]; then
+            echo "::error::The PACKAGES_TOKEN secret is not set on this repository"
+            exit 1
+          fi
+          URL="$GITHUB_SERVER_URL/api/v1/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION"
+          STATUS=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: token $PACKAGES_TOKEN" "$URL")
+          case "$STATUS" in
+            404) echo "Version $VERSION is not published yet" ;;
+            200)
+              echo "::error::Version $VERSION is already published. Staging releases need a new version"
+              exit 1
+              ;;
+            *)
+              echo "::error::Package registry answered HTTP $STATUS for $URL"
+              exit 1
+              ;;
+          esac
+
+      - name: Install cross-compile packages
+        run: |
+          SUDO=""
+          if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
+          $SUDO apt-get update
+          $SUDO apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            clang \
+            llvm \
+            lld \
+            file \
+            nsis
+
+      - name: Setup
+        uses: ./.gitea/actions/setup
+
+      - name: Setup Rust
+        uses: ./.gitea/actions/setup-rust
+
+      - name: Add the Windows target
+        run: rustup target add "$WINDOWS_TARGET"
+
+      - name: Cache cargo-xwin
+        id: xwin-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-xwin
+            ~/.cache/cargo-xwin
+          key: ${{ runner.os }}-cargo-xwin-v1
+
+      - name: Install cargo-xwin
+        if: steps.xwin-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-xwin
+
+      - name: Login to Infisical
+        env:
+          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          TOKEN=$(pnpm exec infisical login \
+            --method=universal-auth \
+            --client-id="$INFISICAL_CLIENT_ID" \
+            --client-secret="$INFISICAL_CLIENT_SECRET" \
+            --plain --silent)
+          echo "::add-mask::$TOKEN"
+          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
+      - name: Build the Windows installer
+        run: |
+          pnpm exec infisical run --projectId="$INFISICAL_PROJECT_ID" --env=staging --command '
+            test "$LAUNCHER_CHANNEL" = "staging" || { echo "::error::LAUNCHER_CHANNEL must be staging in the Infisical staging environment"; exit 1; }
+            test -n "$LAUNCHER_API_BASE_URL" || { echo "::error::LAUNCHER_API_BASE_URL is missing in the Infisical staging environment"; exit 1; }
+            echo "Channel $LAUNCHER_CHANNEL, API $LAUNCHER_API_BASE_URL"
+            pnpm tauri build --runner cargo-xwin --target "$WINDOWS_TARGET"
+          '
+
+      - name: Collect the installer
+        id: installer
+        env:
+          FILE: ${{ steps.version.outputs.file }}
+        run: |
+          set -e
+          BUNDLE="target/$WINDOWS_TARGET/release/bundle/nsis"
+          COUNT=$(find "$BUNDLE" -maxdepth 1 -name '*-setup.exe' | wc -l)
+          if [ "$COUNT" != "1" ]; then
+            echo "::error::Expected one installer in $BUNDLE, found $COUNT"
+            exit 1
+          fi
+          mkdir -p release
+          find "$BUNDLE" -maxdepth 1 -name '*-setup.exe' -exec cp {} "release/$FILE" \;
+          file "release/$FILE"
+          ls -la release
+          (cd release && sha256sum "$FILE" | tee "$FILE.sha256")
+
+      - name: Upload the installer as a run artifact
+        uses: actions/upload-artifact@v3
+        with:
+          name: windows-installer
+          path: release/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish to the package registry
+        if: env.PUBLISH == 'true'
+        env:
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          FILE: ${{ steps.version.outputs.file }}
+        run: |
+          BASE="$GITHUB_SERVER_URL/api/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION"
+          for NAME in "$FILE" "$FILE.sha256"; do
+            curl --fail-with-body -sS -X PUT \
+              -H "Authorization: token $PACKAGES_TOKEN" \
+              --upload-file "release/$NAME" \
+              "$BASE/$NAME"
+            echo "Published $BASE/$NAME"
+          done

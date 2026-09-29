@@ -19,7 +19,7 @@ function App() {
       </Button>
       <p className="text-muted-foreground text-xs">
         {info
-          ? `v${info.version} · ${info.apiBaseUrl}`
+          ? `v${info.version} · ${info.channel} · ${info.apiBaseUrl}`
           : "Not running inside the launcher shell"}
       </p>
     </main>

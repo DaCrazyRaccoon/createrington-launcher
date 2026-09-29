@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export interface LauncherInfo {
   version: string;
+  channel: "dev" | "staging" | "production";
   apiBaseUrl: string;
 }
 
