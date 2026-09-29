@@ -4,9 +4,6 @@ on:
   pull_request:
     types: [closed]
     branches: [staging]
-  push:
-    branches:
-      - fix/staging-installer-collect
   workflow_dispatch:
     inputs:
       publish:
