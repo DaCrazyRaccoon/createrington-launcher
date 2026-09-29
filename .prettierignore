@@ -1,0 +1,10 @@
+node_modules
+dist
+target
+src-tauri/gen
+src-tauri/icons
+pnpm-lock.yaml
+Cargo.lock
+.local
+.infisical.json
+.pnpm-store
