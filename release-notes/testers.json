@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.1.2",
+    "date": "2026-09-29",
+    "summary": "Fixes the staging build to always pick up the correct installer.",
+    "changes": [
+      {
+        "type": "fixed",
+        "title": "Correct installer collected after build",
+        "description": "The staging build now clears old build artifacts and matches the installer by version, so you always get the installer that was just built instead of a leftover from a previous build."
+      }
+    ]
+  },
+  {
     "version": "0.1.1",
     "date": "2026-09-29",
     "summary": "First staging build with automated CI and release infrastructure.",
