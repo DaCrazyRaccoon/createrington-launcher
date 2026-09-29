@@ -1,12 +1,12 @@
 import type { CSSProperties } from "react";
 
-const FACE_POSITION = "14.2857% 14.2857%";
-const HAT_POSITION = "71.4286% 14.2857%";
+const FACE_POSITION = "-3rem -3rem";
+const HAT_POSITION = "-15rem -3rem";
 
 function layer(skinUrl: string, position: string): CSSProperties {
   return {
     backgroundImage: `url("${skinUrl}")`,
-    backgroundSize: "800% 800%",
+    backgroundSize: "800% auto",
     backgroundPosition: position,
     imageRendering: "pixelated",
   };
