@@ -22,6 +22,7 @@ export type AuthFailureKind =
   | "xbox"
   | "not-owned"
   | "network"
+  | "response"
   | "service"
   | "store"
   | "listener"

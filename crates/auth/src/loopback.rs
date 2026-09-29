@@ -1,4 +1,8 @@
-use std::{io, net::Ipv4Addr, time::Duration};
+use std::{
+    io,
+    net::{Ipv4Addr, Ipv6Addr},
+    time::Duration,
+};
 
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -17,6 +21,7 @@ const FAILURE_PAGE: &str =
 
 pub struct Loopback {
     listener: TcpListener,
+    listener_v6: Option<TcpListener>,
     port: u16,
 }
 
@@ -24,7 +29,23 @@ impl Loopback {
     pub async fn bind() -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let port = listener.local_addr()?.port();
-        Ok(Self { listener, port })
+        let listener_v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await.ok();
+        Ok(Self {
+            listener,
+            listener_v6,
+            port,
+        })
+    }
+
+    async fn accept(&self) -> io::Result<TcpStream> {
+        let (stream, _) = match &self.listener_v6 {
+            Some(listener_v6) => tokio::select! {
+                accepted = self.listener.accept() => accepted,
+                accepted = listener_v6.accept() => accepted,
+            }?,
+            None => self.listener.accept().await?,
+        };
+        Ok(stream)
     }
 
     pub fn redirect_uri(&self) -> String {
@@ -40,7 +61,7 @@ impl Loopback {
 
     async fn accept_redirect(&self, expected_state: &str) -> Result<String, AuthError> {
         loop {
-            let (mut stream, _) = self.listener.accept().await?;
+            let mut stream = self.accept().await?;
             let head = match timeout(READ_TIMEOUT, read_head(&mut stream)).await {
                 Ok(Ok(head)) if !head.is_empty() => head,
                 _ => continue,
@@ -272,6 +293,29 @@ mod tests {
         assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port))
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn listener_answers_on_the_ipv6_loopback_when_it_has_one() {
+        let loopback = Loopback::bind().await.unwrap();
+        if loopback.listener_v6.is_none() {
+            return;
+        }
+        let port = loopback.port;
+        let browser = tokio::spawn(async move {
+            let mut stream = TcpStream::connect((Ipv6Addr::LOCALHOST, port))
+                .await
+                .unwrap();
+            let request = "GET /?code=abc&state=expected-state HTTP/1.1\r\nHost: localhost\r\n\r\n";
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).await.unwrap();
+            response
+        });
+
+        let code = loopback.receive(STATE, Duration::from_secs(5)).await;
+        assert_eq!(code.unwrap(), "abc");
+        assert!(browser.await.unwrap().contains(SUCCESS_PAGE));
     }
 
     #[tokio::test]

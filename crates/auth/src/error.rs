@@ -27,7 +27,9 @@ pub enum AuthError {
     #[error("This Microsoft account does not own Minecraft: Java Edition.")]
     NotOwned,
     #[error("Could not reach the sign-in servers. Check your connection and try again.")]
-    Network(#[from] reqwest::Error),
+    Network(#[source] reqwest::Error),
+    #[error("The sign-in servers answered in a form this launcher does not understand. Check for a launcher update.")]
+    Response(#[source] reqwest::Error),
     #[error("{service} answered with an unexpected error ({status}).")]
     Service { service: &'static str, status: u16 },
     #[error(transparent)]
@@ -57,6 +59,7 @@ impl AuthError {
             Self::Xsts(XstsError::Other(_)) => "xbox",
             Self::NotOwned => "not-owned",
             Self::Network(_) => "network",
+            Self::Response(_) => "response",
             Self::Service { .. } => "service",
             Self::Store(_) => "store",
             Self::Listener(_) => "listener",
@@ -64,9 +67,22 @@ impl AuthError {
         }
     }
 
-    /// True when the stored refresh token is of no further use.
+    /// True when the stored refresh token must not be kept.
     pub(crate) fn invalidates_stored_token(&self) -> bool {
-        matches!(self, Self::SessionExpired | Self::Xsts(_) | Self::NotOwned)
+        matches!(
+            self,
+            Self::Cancelled | Self::SessionExpired | Self::Xsts(_) | Self::NotOwned
+        )
+    }
+}
+
+impl From<reqwest::Error> for AuthError {
+    fn from(error: reqwest::Error) -> Self {
+        if error.is_decode() {
+            Self::Response(error)
+        } else {
+            Self::Network(error)
+        }
     }
 }
 
@@ -208,6 +224,7 @@ mod tests {
     #[test]
     fn account_level_failures_invalidate_the_stored_token() {
         assert!(AuthError::SessionExpired.invalidates_stored_token());
+        assert!(AuthError::Cancelled.invalidates_stored_token());
         assert!(AuthError::NotOwned.invalidates_stored_token());
         assert!(AuthError::Xsts(XstsError::ChildAccount).invalidates_stored_token());
         assert!(!AuthError::TimedOut.invalidates_stored_token());
@@ -216,6 +233,27 @@ mod tests {
             status: 503
         }
         .invalidates_stored_token());
+    }
+
+    #[tokio::test]
+    async fn unreadable_response_is_not_blamed_on_the_connection() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0u8; 1024]).await;
+            let response = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope";
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let response = reqwest::get(format!("http://{address}")).await.unwrap();
+        let error = response.json::<serde_json::Value>().await.unwrap_err();
+        assert_eq!(AuthError::from(error).kind(), "response");
+
+        let error = reqwest::get(format!("http://{address}")).await.unwrap_err();
+        assert_eq!(AuthError::from(error).kind(), "network");
     }
 
     #[test]
