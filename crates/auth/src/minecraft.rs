@@ -1,0 +1,151 @@
+use std::time::Duration;
+
+use reqwest::{Client, StatusCode};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::{error::AuthError, xbox::XstsToken};
+
+const LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
+const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+const SERVICE: &str = "Minecraft";
+
+/// The signed-in player as the UI sees them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    pub name: String,
+    pub uuid: String,
+    pub skin_url: Option<String>,
+}
+
+pub struct MinecraftToken {
+    pub access_token: String,
+    pub lifetime: Duration,
+}
+
+#[derive(Deserialize)]
+struct LoginResponse {
+    access_token: String,
+    expires_in: u64,
+}
+
+#[derive(Deserialize)]
+struct ProfileResponse {
+    id: String,
+    name: String,
+    #[serde(default)]
+    skins: Vec<Skin>,
+}
+
+#[derive(Deserialize)]
+struct Skin {
+    state: String,
+    url: String,
+}
+
+impl From<ProfileResponse> for Profile {
+    fn from(response: ProfileResponse) -> Self {
+        let skin_url = response
+            .skins
+            .into_iter()
+            .find(|skin| skin.state == "ACTIVE")
+            .map(|skin| match skin.url.strip_prefix("http://") {
+                Some(rest) => format!("https://{rest}"),
+                None => skin.url,
+            });
+        Self {
+            name: response.name,
+            uuid: response.id,
+            skin_url,
+        }
+    }
+}
+
+pub async fn login(http: &Client, xsts: &XstsToken) -> Result<MinecraftToken, AuthError> {
+    let response = http
+        .post(LOGIN_URL)
+        .json(&json!({
+            "identityToken": format!("XBL3.0 x={};{}", xsts.user_hash, xsts.token),
+        }))
+        .send()
+        .await?;
+    if !response.status().is_success() {
+        return Err(unexpected(response.status()));
+    }
+    let login: LoginResponse = response.json().await?;
+    Ok(MinecraftToken {
+        access_token: login.access_token,
+        lifetime: Duration::from_secs(login.expires_in),
+    })
+}
+
+pub async fn profile(http: &Client, access_token: &str) -> Result<Profile, AuthError> {
+    let response = http
+        .get(PROFILE_URL)
+        .bearer_auth(access_token)
+        .send()
+        .await?;
+    match response.status() {
+        StatusCode::NOT_FOUND => Err(AuthError::NotOwned),
+        status if !status.is_success() => Err(unexpected(status)),
+        _ => Ok(response.json::<ProfileResponse>().await?.into()),
+    }
+}
+
+fn unexpected(status: StatusCode) -> AuthError {
+    AuthError::Service {
+        service: SERVICE,
+        status: status.as_u16(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROFILE: &str = r#"{
+        "id": "0123456789abcdef0123456789abcdef",
+        "name": "saunhardy",
+        "skins": [
+            {"id": "1", "state": "INACTIVE", "url": "http://textures.minecraft.net/texture/old", "variant": "CLASSIC"},
+            {"id": "2", "state": "ACTIVE", "url": "http://textures.minecraft.net/texture/current", "variant": "SLIM"}
+        ],
+        "capes": []
+    }"#;
+
+    #[test]
+    fn profile_uses_the_active_skin_over_https() {
+        let profile: Profile = serde_json::from_str::<ProfileResponse>(PROFILE)
+            .unwrap()
+            .into();
+        assert_eq!(profile.name, "saunhardy");
+        assert_eq!(profile.uuid, "0123456789abcdef0123456789abcdef");
+        assert_eq!(
+            profile.skin_url.as_deref(),
+            Some("https://textures.minecraft.net/texture/current")
+        );
+    }
+
+    #[test]
+    fn profile_without_skins_has_no_skin_url() {
+        let profile: Profile =
+            serde_json::from_str::<ProfileResponse>(r#"{"id":"abc","name":"Steve"}"#)
+                .unwrap()
+                .into();
+        assert_eq!(profile.skin_url, None);
+    }
+
+    #[test]
+    fn profile_reaches_the_ui_in_camel_case_without_a_token() {
+        let profile = Profile {
+            name: "Steve".into(),
+            uuid: "abc".into(),
+            skin_url: None,
+        };
+        let value = serde_json::to_value(profile).unwrap();
+        let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["name", "skinUrl", "uuid"]);
+    }
+}
