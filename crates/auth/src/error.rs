@@ -1,0 +1,278 @@
+use serde::Serialize;
+
+/// Everything that can stop a sign-in. The display text is written for the player.
+#[derive(Debug, thiserror::Error)]
+pub enum AuthError {
+    #[error("This build was made without a Microsoft client id, so sign-in is unavailable.")]
+    NotConfigured,
+    #[error("A sign-in is already waiting in your browser.")]
+    InProgress,
+    #[error("Sign-in was cancelled.")]
+    Cancelled,
+    #[error("Sign-in timed out. Try again and finish it in the browser window.")]
+    TimedOut,
+    #[error("Could not open your browser.")]
+    Browser(String),
+    #[error("Microsoft did not complete the sign-in. Try again.")]
+    Denied {
+        error: String,
+        description: Option<String>,
+    },
+    #[error("The sign-in response could not be verified. Try again.")]
+    Redirect(RedirectError),
+    #[error("Your sign-in has expired. Sign in again.")]
+    SessionExpired,
+    #[error(transparent)]
+    Xsts(#[from] XstsError),
+    #[error("This Microsoft account does not own Minecraft: Java Edition.")]
+    NotOwned,
+    #[error("Could not reach the sign-in servers. Check your connection and try again.")]
+    Network(#[source] reqwest::Error),
+    #[error("The sign-in servers answered in a form this launcher does not understand. Check for a launcher update.")]
+    Response(#[source] reqwest::Error),
+    #[error("{service} answered with an unexpected error ({status}).")]
+    Service { service: &'static str, status: u16 },
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error("Could not start the local sign-in listener.")]
+    Listener(#[from] std::io::Error),
+    #[error("Could not generate the sign-in challenge.")]
+    Random,
+}
+
+impl AuthError {
+    /// Stable identifier the UI can branch on.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::NotConfigured => "not-configured",
+            Self::InProgress => "in-progress",
+            Self::Cancelled => "cancelled",
+            Self::TimedOut => "timed-out",
+            Self::Browser(_) => "browser",
+            Self::Denied { .. } => "denied",
+            Self::Redirect(_) => "redirect",
+            Self::SessionExpired => "session-expired",
+            Self::Xsts(XstsError::NoXboxProfile) => "no-xbox-profile",
+            Self::Xsts(XstsError::RegionNotSupported) => "region-not-supported",
+            Self::Xsts(XstsError::AdultVerification) => "adult-verification",
+            Self::Xsts(XstsError::ChildAccount) => "child-account",
+            Self::Xsts(XstsError::Other(_)) => "xbox",
+            Self::NotOwned => "not-owned",
+            Self::Network(_) => "network",
+            Self::Response(_) => "response",
+            Self::Service { .. } => "service",
+            Self::Store(_) => "store",
+            Self::Listener(_) => "listener",
+            Self::Random => "random",
+        }
+    }
+
+    /// True when the stored refresh token must not be kept.
+    pub(crate) fn invalidates_stored_token(&self) -> bool {
+        matches!(
+            self,
+            Self::Cancelled | Self::SessionExpired | Self::Xsts(_) | Self::NotOwned
+        )
+    }
+}
+
+impl From<reqwest::Error> for AuthError {
+    fn from(error: reqwest::Error) -> Self {
+        if error.is_decode() {
+            Self::Response(error)
+        } else {
+            Self::Network(error)
+        }
+    }
+}
+
+impl From<RedirectError> for AuthError {
+    fn from(error: RedirectError) -> Self {
+        match error {
+            RedirectError::Denied { error, description } => Self::Denied { error, description },
+            other => Self::Redirect(other),
+        }
+    }
+}
+
+/// Why the request that reached the loopback listener was not accepted.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RedirectError {
+    #[error("the request is not a valid redirect")]
+    Malformed,
+    #[error("the state does not match this sign-in")]
+    StateMismatch,
+    #[error("the redirect carries no authorization code")]
+    MissingCode,
+    #[error("Microsoft answered with {error}")]
+    Denied {
+        error: String,
+        description: Option<String>,
+    },
+}
+
+/// XSTS refusals, identified by the `XErr` code in the response body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum XstsError {
+    #[error(
+        "This Microsoft account has no Xbox profile. Create one at xbox.com, then sign in again."
+    )]
+    NoXboxProfile,
+    #[error("Xbox Live is not available in the country or region of this account.")]
+    RegionNotSupported,
+    #[error("This account needs adult verification at xbox.com before it can sign in.")]
+    AdultVerification,
+    #[error("This is a child account. An adult has to add it to a Microsoft family before it can sign in.")]
+    ChildAccount,
+    #[error("Xbox Live refused the sign-in (error {0}).")]
+    Other(u64),
+}
+
+impl XstsError {
+    pub fn from_xerr(code: u64) -> Self {
+        match code {
+            2148916233 => Self::NoXboxProfile,
+            2148916235 => Self::RegionNotSupported,
+            2148916236 | 2148916237 => Self::AdultVerification,
+            2148916238 => Self::ChildAccount,
+            other => Self::Other(other),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("Could not use the system credential store.")]
+pub struct StoreError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// What the UI receives when a command fails. Carries no token and no raw response.
+#[derive(Debug, Clone, Serialize)]
+pub struct AuthFailure {
+    pub kind: &'static str,
+    pub message: String,
+}
+
+impl From<AuthError> for AuthFailure {
+    fn from(error: AuthError) -> Self {
+        Self {
+            kind: error.kind(),
+            message: error.to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_xsts_codes_map_to_their_own_variant() {
+        assert_eq!(XstsError::from_xerr(2148916233), XstsError::NoXboxProfile);
+        assert_eq!(
+            XstsError::from_xerr(2148916235),
+            XstsError::RegionNotSupported
+        );
+        assert_eq!(
+            XstsError::from_xerr(2148916236),
+            XstsError::AdultVerification
+        );
+        assert_eq!(
+            XstsError::from_xerr(2148916237),
+            XstsError::AdultVerification
+        );
+        assert_eq!(XstsError::from_xerr(2148916238), XstsError::ChildAccount);
+    }
+
+    #[test]
+    fn unknown_xsts_code_keeps_its_number() {
+        let error = XstsError::from_xerr(2148916299);
+        assert_eq!(error, XstsError::Other(2148916299));
+        assert!(error.to_string().contains("2148916299"));
+    }
+
+    #[test]
+    fn each_known_failure_has_its_own_kind_and_message() {
+        let failures: Vec<AuthFailure> = [
+            AuthError::Xsts(XstsError::NoXboxProfile),
+            AuthError::Xsts(XstsError::RegionNotSupported),
+            AuthError::Xsts(XstsError::AdultVerification),
+            AuthError::Xsts(XstsError::ChildAccount),
+            AuthError::NotOwned,
+        ]
+        .into_iter()
+        .map(AuthFailure::from)
+        .collect();
+
+        let kinds: Vec<_> = failures.iter().map(|failure| failure.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                "no-xbox-profile",
+                "region-not-supported",
+                "adult-verification",
+                "child-account",
+                "not-owned"
+            ]
+        );
+        for (index, failure) in failures.iter().enumerate() {
+            assert!(!failure.message.is_empty());
+            assert!(failures[index + 1..]
+                .iter()
+                .all(|other| other.message != failure.message));
+        }
+    }
+
+    #[test]
+    fn account_level_failures_invalidate_the_stored_token() {
+        assert!(AuthError::SessionExpired.invalidates_stored_token());
+        assert!(AuthError::Cancelled.invalidates_stored_token());
+        assert!(AuthError::NotOwned.invalidates_stored_token());
+        assert!(AuthError::Xsts(XstsError::ChildAccount).invalidates_stored_token());
+        assert!(!AuthError::TimedOut.invalidates_stored_token());
+        assert!(!AuthError::Service {
+            service: "Xbox Live",
+            status: 503
+        }
+        .invalidates_stored_token());
+    }
+
+    #[tokio::test]
+    async fn unreadable_response_is_not_blamed_on_the_connection() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0u8; 1024]).await;
+            let response = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope";
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let response = reqwest::get(format!("http://{address}")).await.unwrap();
+        let error = response.json::<serde_json::Value>().await.unwrap_err();
+        assert_eq!(AuthError::from(error).kind(), "response");
+
+        let error = reqwest::get(format!("http://{address}")).await.unwrap_err();
+        assert_eq!(AuthError::from(error).kind(), "network");
+    }
+
+    #[test]
+    fn denied_redirect_becomes_a_denied_sign_in() {
+        let error = AuthError::from(RedirectError::Denied {
+            error: "access_denied".into(),
+            description: None,
+        });
+        assert_eq!(error.kind(), "denied");
+        assert_eq!(
+            AuthError::from(RedirectError::StateMismatch).kind(),
+            "redirect"
+        );
+    }
+
+    #[test]
+    fn failure_serialises_kind_and_message_only() {
+        let value = serde_json::to_value(AuthFailure::from(AuthError::NotOwned)).unwrap();
+        assert_eq!(value["kind"], "not-owned");
+        assert_eq!(value.as_object().unwrap().len(), 2);
+    }
+}
