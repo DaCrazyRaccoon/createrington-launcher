@@ -1,0 +1,16 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@createrington/ui/styles/theme.css";
+
+@source "../node_modules/@createrington/ui/dist";
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  user-select: none;
+  overflow: hidden;
+}
