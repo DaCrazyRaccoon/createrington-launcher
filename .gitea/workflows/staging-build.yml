@@ -4,9 +4,6 @@ on:
   pull_request:
     types: [closed]
     branches: [staging]
-  push:
-    branches:
-      - feat/staging-build
   workflow_dispatch:
     inputs:
       publish:
