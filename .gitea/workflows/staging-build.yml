@@ -25,6 +25,7 @@ env:
   CARGO_INCREMENTAL: "0"
   PACKAGE_NAME: createrington-launcher
   WINDOWS_TARGET: x86_64-pc-windows-msvc
+  DOWNLOAD_BASE_URL: https://gitea.matejhoz.com
 
 jobs:
   build:
@@ -123,17 +124,41 @@ jobs:
           echo "::add-mask::$TOKEN"
           echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
 
+      - name: Check that the version can be announced
+        if: env.PUBLISH == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
+          LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
+          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
+          export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
+          node scripts/announce-release.mjs check staging "$VERSION"
+
+      - name: Check that the signing key works
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          PROBE="$(mktemp -d)/signing-probe"
+          echo "$VERSION" > "$PROBE"
+          bash scripts/ci-sign.sh "$PROBE" "$VERSION" staging
+
       - name: Remove installers left in the cached build folder
         run: rm -rf "target/$WINDOWS_TARGET/release/bundle"
 
       - name: Build the Windows installer
         run: |
-          pnpm exec infisical run --projectId="$INFISICAL_PROJECT_ID" --env=staging --command '
-            test "$LAUNCHER_CHANNEL" = "staging" || { echo "::error::LAUNCHER_CHANNEL must be staging in the Infisical staging environment"; exit 1; }
-            test -n "$LAUNCHER_API_BASE_URL" || { echo "::error::LAUNCHER_API_BASE_URL is missing in the Infisical staging environment"; exit 1; }
-            echo "Channel $LAUNCHER_CHANNEL, API $LAUNCHER_API_BASE_URL"
-            pnpm tauri build --runner cargo-xwin --target "$WINDOWS_TARGET"
-          '
+          set -e
+          LAUNCHER_CHANNEL=$(bash scripts/ci-secret.sh LAUNCHER_CHANNEL staging)
+          LAUNCHER_API_BASE_URL=$(bash scripts/ci-secret.sh LAUNCHER_API_BASE_URL staging)
+          MSA_CLIENT_ID=$(bash scripts/ci-secret.sh MSA_CLIENT_ID staging)
+          LAUNCHER_UPDATER_PUBLIC_KEY=$(bash scripts/ci-secret.sh LAUNCHER_UPDATER_PUBLIC_KEY staging)
+          export LAUNCHER_CHANNEL LAUNCHER_API_BASE_URL MSA_CLIENT_ID LAUNCHER_UPDATER_PUBLIC_KEY
+          test "$LAUNCHER_CHANNEL" = "staging" || { echo "::error::LAUNCHER_CHANNEL must be staging in the Infisical staging environment"; exit 1; }
+          echo "Channel $LAUNCHER_CHANNEL, API $LAUNCHER_API_BASE_URL"
+          pnpm tauri build --runner cargo-xwin --target "$WINDOWS_TARGET"
 
       - name: Collect the installer
         id: installer
@@ -155,6 +180,12 @@ jobs:
           ls -la release
           (cd release && sha256sum "$FILE" | tee "$FILE.sha256")
 
+      - name: Sign the installer for the updater
+        env:
+          FILE: ${{ steps.version.outputs.file }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/ci-sign.sh "release/$FILE" "$VERSION" staging
+
       - name: Upload the installer as a run artifact
         uses: actions/upload-artifact@v3
         with:
@@ -171,10 +202,28 @@ jobs:
           FILE: ${{ steps.version.outputs.file }}
         run: |
           BASE="$GITHUB_SERVER_URL/api/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION"
-          for NAME in "$FILE" "$FILE.sha256"; do
+          for NAME in "$FILE" "$FILE.sha256" "$FILE.sig"; do
             curl --fail-with-body -sS -X PUT \
               -H "Authorization: token $PACKAGES_TOKEN" \
               --upload-file "release/$NAME" \
               "$BASE/$NAME"
             echo "Published $BASE/$NAME"
           done
+
+      - name: Announce the version to the app
+        if: env.PUBLISH == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          FILE: ${{ steps.version.outputs.file }}
+        run: |
+          set -e
+          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
+          LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
+          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
+          export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
+          node scripts/announce-release.mjs publish staging "$VERSION" \
+            "$DOWNLOAD_BASE_URL/api/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION/$FILE" \
+            "release/$FILE.sig" || {
+            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, delete version $VERSION of the $PACKAGE_NAME package on Gitea, and run this job again"
+            exit 1
+          }

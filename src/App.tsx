@@ -1,22 +1,179 @@
 import { useEffect, useState } from "react";
 import { Button } from "@createrington/ui";
+import { PlayerHead } from "./components/PlayerHead";
+import {
+  cancelSignIn,
+  restoreSession,
+  signIn,
+  signOut,
+  type AuthFailure,
+  type Profile,
+} from "./lib/auth";
 import { getLauncherInfo, type LauncherInfo } from "./lib/launcher";
+import { checkForUpdate, installUpdate } from "./lib/update";
+
+type View =
+  | { status: "loading" }
+  | { status: "signed-out"; error: string | null }
+  | { status: "waiting" }
+  | { status: "signed-in"; profile: Profile };
+
+interface AvailableUpdate {
+  version: string;
+  installing: boolean;
+  error: string | null;
+}
+
+const QUIET_FAILURES: AuthFailure["kind"][] = ["cancelled", "in-progress"];
+
+function isAuthFailure(error: unknown): error is AuthFailure {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "kind" in error &&
+    "message" in error
+  );
+}
+
+function signedOut(error: unknown): View {
+  const visible = isAuthFailure(error) && !QUIET_FAILURES.includes(error.kind);
+  return { status: "signed-out", error: visible ? error.message : null };
+}
 
 function App() {
   const [info, setInfo] = useState<LauncherInfo | null>(null);
+  const [view, setView] = useState<View>({ status: "loading" });
+  const [update, setUpdate] = useState<AvailableUpdate | null>(null);
 
   useEffect(() => {
     getLauncherInfo()
       .then(setInfo)
       .catch(() => setInfo(null));
+    checkForUpdate()
+      .then((version) =>
+        setUpdate(version ? { version, installing: false, error: null } : null),
+      )
+      .catch(() => setUpdate(null));
+    restoreSession()
+      .then((profile) =>
+        setView(profile ? { status: "signed-in", profile } : signedOut(null)),
+      )
+      .catch((error: unknown) => setView(signedOut(error)));
   }, []);
+
+  function handleSignIn() {
+    setView({ status: "waiting" });
+    signIn()
+      .then((profile) => setView({ status: "signed-in", profile }))
+      .catch((error: unknown) => setView(signedOut(error)));
+  }
+
+  function handleCancel() {
+    cancelSignIn().catch(() => setView(signedOut(null)));
+  }
+
+  function handleSignOut() {
+    signOut()
+      .then(() => setView(signedOut(null)))
+      .catch((error: unknown) => setView(signedOut(error)));
+  }
+
+  function handleUpdate() {
+    setUpdate(
+      (current) => current && { ...current, installing: true, error: null },
+    );
+    installUpdate().catch((error: unknown) =>
+      setUpdate(
+        (current) =>
+          current && {
+            ...current,
+            installing: false,
+            error:
+              typeof error === "string"
+                ? error
+                : "The update could not be installed",
+          },
+      ),
+    );
+  }
 
   return (
     <main className="bg-background text-foreground flex h-full flex-col items-center justify-center gap-6">
       <h1 className="text-3xl font-semibold tracking-tight">Createrington</h1>
-      <Button size="lg" disabled>
-        Play
-      </Button>
+
+      {view.status === "signed-out" && (
+        <>
+          {view.error && (
+            <p className="text-destructive max-w-md text-center text-sm">
+              {view.error}
+            </p>
+          )}
+          <Button size="lg" onClick={handleSignIn}>
+            <span className="grid grid-cols-2 gap-px">
+              <span className="bg-primary-foreground size-1.5" />
+              <span className="bg-primary-foreground size-1.5" />
+              <span className="bg-primary-foreground size-1.5" />
+              <span className="bg-primary-foreground size-1.5" />
+            </span>
+            Sign in with Microsoft
+          </Button>
+        </>
+      )}
+
+      {view.status === "waiting" && (
+        <>
+          <p className="flex items-center gap-3 text-sm">
+            <span className="border-muted border-t-primary size-4 animate-spin rounded-full border-2" />
+            Finish signing in in your browser
+          </p>
+          <Button variant="outline" onClick={handleCancel}>
+            Cancel
+          </Button>
+        </>
+      )}
+
+      {view.status === "signed-in" && (
+        <>
+          <div className="flex items-center gap-3">
+            <PlayerHead skinUrl={view.profile.skinUrl} />
+            <div className="flex flex-col items-start">
+              <span className="font-semibold">{view.profile.name}</span>
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2"
+                onClick={handleSignOut}
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+          <Button size="lg" disabled>
+            Play
+          </Button>
+        </>
+      )}
+
+      {update && (
+        <div className="flex flex-col items-center gap-2">
+          <div className="flex items-center gap-3 text-sm">
+            <span>Version {update.version} is available</span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={update.installing}
+              onClick={handleUpdate}
+            >
+              {update.installing ? "Updating" : "Update"}
+            </Button>
+          </div>
+          {update.error && (
+            <p className="text-destructive max-w-md text-center text-xs">
+              {update.error}
+            </p>
+          )}
+        </div>
+      )}
+
       <p className="text-muted-foreground text-xs">
         {info
           ? `v${info.version} · ${info.channel} · ${info.apiBaseUrl}`

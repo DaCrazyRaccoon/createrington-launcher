@@ -1,0 +1,141 @@
+use launcher_core::config::{MSA_AUTHORITY, MSA_SCOPE};
+use reqwest::Client;
+use serde::Deserialize;
+
+use crate::error::AuthError;
+
+const SERVICE: &str = "Microsoft";
+
+#[derive(Deserialize)]
+pub struct Tokens {
+    pub access_token: String,
+    pub refresh_token: String,
+}
+
+#[derive(Deserialize)]
+struct TokenError {
+    error: String,
+    error_description: Option<String>,
+}
+
+pub fn authorize_url(client_id: &str, redirect_uri: &str, challenge: &str, state: &str) -> String {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("client_id", client_id)
+        .append_pair("response_type", "code")
+        .append_pair("response_mode", "query")
+        .append_pair("redirect_uri", redirect_uri)
+        .append_pair("scope", MSA_SCOPE)
+        .append_pair("prompt", "select_account")
+        .append_pair("code_challenge", challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("state", state)
+        .finish();
+    format!("{MSA_AUTHORITY}/authorize?{query}")
+}
+
+pub async fn exchange_code(
+    http: &Client,
+    client_id: &str,
+    redirect_uri: &str,
+    code: &str,
+    verifier: &str,
+) -> Result<Tokens, AuthError> {
+    let form = [
+        ("client_id", client_id),
+        ("grant_type", "authorization_code"),
+        ("code", code),
+        ("redirect_uri", redirect_uri),
+        ("code_verifier", verifier),
+        ("scope", MSA_SCOPE),
+    ];
+    match request_tokens(http, &form).await? {
+        Ok(tokens) => Ok(tokens),
+        Err((_, refusal)) => Err(AuthError::Denied {
+            error: refusal.error,
+            description: refusal.error_description,
+        }),
+    }
+}
+
+pub async fn refresh(
+    http: &Client,
+    client_id: &str,
+    refresh_token: &str,
+) -> Result<Tokens, AuthError> {
+    let form = [
+        ("client_id", client_id),
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token),
+        ("scope", MSA_SCOPE),
+    ];
+    match request_tokens(http, &form).await? {
+        Ok(tokens) => Ok(tokens),
+        Err((_, refusal)) if is_dead_grant(&refusal.error) => Err(AuthError::SessionExpired),
+        Err((status, _)) => Err(AuthError::Service {
+            service: SERVICE,
+            status,
+        }),
+    }
+}
+
+fn is_dead_grant(error: &str) -> bool {
+    matches!(error, "invalid_grant" | "interaction_required")
+}
+
+async fn request_tokens(
+    http: &Client,
+    form: &[(&str, &str)],
+) -> Result<Result<Tokens, (u16, TokenError)>, AuthError> {
+    let response = http
+        .post(format!("{MSA_AUTHORITY}/token"))
+        .form(form)
+        .send()
+        .await?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(Ok(response.json().await?));
+    }
+    match response.json::<TokenError>().await {
+        Ok(refusal) if status.is_client_error() => Ok(Err((status.as_u16(), refusal))),
+        _ => Err(AuthError::Service {
+            service: SERVICE,
+            status: status.as_u16(),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use url::Url;
+
+    use super::*;
+
+    #[test]
+    fn authorize_url_carries_the_whole_request() {
+        let url = authorize_url("client", "http://localhost:51234", "challenge", "state-1");
+        let url = Url::parse(&url).unwrap();
+        assert_eq!(url.host_str(), Some("login.microsoftonline.com"));
+        assert_eq!(url.path(), "/consumers/oauth2/v2.0/authorize");
+
+        let query: HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(query["client_id"], "client");
+        assert_eq!(query["response_type"], "code");
+        assert_eq!(query["redirect_uri"], "http://localhost:51234");
+        assert_eq!(query["scope"], "XboxLive.signin offline_access");
+        assert_eq!(query["prompt"], "select_account");
+        assert_eq!(query["code_challenge"], "challenge");
+        assert_eq!(query["code_challenge_method"], "S256");
+        assert_eq!(query["state"], "state-1");
+        assert!(!query.contains_key("client_secret"));
+    }
+
+    #[test]
+    fn only_a_dead_grant_ends_the_session() {
+        assert!(is_dead_grant("invalid_grant"));
+        assert!(is_dead_grant("interaction_required"));
+        assert!(!is_dead_grant("temporarily_unavailable"));
+        assert!(!is_dead_grant("invalid_client"));
+    }
+}

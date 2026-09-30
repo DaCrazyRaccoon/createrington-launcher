@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.1.3",
+    "date": "2026-09-30",
+    "summary": "You can now sign in with your Microsoft account and see your Minecraft player head, and the launcher will offer to update itself when a new version is available.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Microsoft sign-in",
+        "description": "Sign in with your Microsoft account to see your Minecraft name and player head. The launcher remembers your session between restarts so you only sign in once."
+      },
+      {
+        "type": "added",
+        "title": "Automatic updates",
+        "description": "When a newer version is available, a banner appears with an Update button. The update downloads and installs without leaving the launcher."
+      },
+      {
+        "type": "fixed",
+        "title": "Player head for legacy skins",
+        "description": "The player head now displays correctly for older 64x32 skins."
+      }
+    ]
+  },
+  {
     "version": "0.1.2",
     "date": "2026-09-29",
     "summary": "Fixes the staging build to always pick up the correct installer.",
