@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.1.4",
+    "date": "2026-09-30",
+    "summary": "The launcher now uses the Createrington logo and has custom installer artwork.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Createrington logo",
+        "description": "The launcher, taskbar, and shortcuts now show the Createrington logo instead of the default placeholder icon."
+      },
+      {
+        "type": "added",
+        "title": "Custom installer artwork",
+        "description": "The Windows installer now displays Createrington-branded images on the welcome, finish, and header panels."
+      }
+    ]
+  },
+  {
     "version": "0.1.3",
     "date": "2026-09-30",
     "summary": "You can now sign in with your Microsoft account and see your Minecraft player head, and the launcher will offer to update itself when a new version is available.",
