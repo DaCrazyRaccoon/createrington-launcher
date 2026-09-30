@@ -132,8 +132,18 @@ jobs:
           set -e
           LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
           LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
+          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
           export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
           node scripts/announce-release.mjs check staging "$VERSION"
+
+      - name: Check that the signing key works
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          PROBE="$(mktemp -d)/signing-probe"
+          echo "$VERSION" > "$PROBE"
+          bash scripts/ci-sign.sh "$PROBE" "$VERSION" staging
 
       - name: Remove installers left in the cached build folder
         run: rm -rf "target/$WINDOWS_TARGET/release/bundle"
@@ -174,14 +184,7 @@ jobs:
         env:
           FILE: ${{ steps.version.outputs.file }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -e
-          TAURI_SIGNING_PRIVATE_KEY=$(bash scripts/ci-secret.sh TAURI_SIGNING_PRIVATE_KEY staging)
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$(bash scripts/ci-secret.sh TAURI_SIGNING_PRIVATE_KEY_PASSWORD staging)
-          LAUNCHER_UPDATER_PUBLIC_KEY=$(bash scripts/ci-secret.sh LAUNCHER_UPDATER_PUBLIC_KEY staging)
-          export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD LAUNCHER_UPDATER_PUBLIC_KEY
-          pnpm tauri signer sign --app-version "$VERSION" "release/$FILE"
-          node scripts/verify-signature.mjs "release/$FILE" "$VERSION"
+        run: bash scripts/ci-sign.sh "release/$FILE" "$VERSION" staging
 
       - name: Upload the installer as a run artifact
         uses: actions/upload-artifact@v3
@@ -216,6 +219,7 @@ jobs:
           set -e
           LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
           LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
+          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
           export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
           node scripts/announce-release.mjs publish staging "$VERSION" \
             "$DOWNLOAD_BASE_URL/api/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION/$FILE" \
