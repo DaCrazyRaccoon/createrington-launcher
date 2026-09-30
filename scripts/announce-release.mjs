@@ -18,19 +18,42 @@ function fail(message) {
 
 function readNotes(channel, version) {
   const path = NOTES_FILES[channel];
-  const [entry] = JSON.parse(
-    readFileSync(new URL(`../${path}`, import.meta.url), "utf8"),
-  );
+  let entry;
+  try {
+    const entries = JSON.parse(
+      readFileSync(new URL(`../${path}`, import.meta.url), "utf8"),
+    );
+    entry = Array.isArray(entries) ? entries[0] : undefined;
+  } catch (error) {
+    fail(`${path} could not be read: ${error.message}`);
+  }
   if (entry?.version !== version) {
     fail(
       `the top entry of ${path} is for version ${JSON.stringify(entry?.version)}, expected ${JSON.stringify(version)}`,
     );
   }
-  const changes = (entry.changes ?? []).map(
-    (change) =>
-      `${change.type[0].toUpperCase()}${change.type.slice(1)}: ${change.title}\n${change.description}`,
-  );
-  return [entry.summary, ...changes].join("\n\n");
+
+  const isText = (value) => typeof value === "string" && value.length > 0;
+  const changes = entry.changes ?? [];
+  if (
+    !isText(entry.summary) ||
+    !Array.isArray(changes) ||
+    !changes.every((change) =>
+      [change?.type, change?.title, change?.description].every(isText),
+    )
+  ) {
+    fail(
+      `the top entry of ${path} needs a summary, and a type, title and description for every change`,
+    );
+  }
+
+  return [
+    entry.summary,
+    ...changes.map(
+      (change) =>
+        `${change.type[0].toUpperCase()}${change.type.slice(1)}: ${change.title}\n${change.description}`,
+    ),
+  ].join("\n\n");
 }
 
 async function post(body) {
