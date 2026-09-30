@@ -1,3 +1,10 @@
+## v0.1.4 (2026-09-30)
+
+- [add] Createrington logo as the app icon, replacing the default Tauri placeholder
+- [add] Custom sidebar and header artwork for the Windows NSIS installer
+- [remove] Unused icon formats not needed for Windows-only builds (macOS .icns, UWP Square*.png, StoreLogo.png)
+- [chore] Document the icon and installer art generation pipeline in the README
+
 ## v0.1.3 (2026-09-30)
 
 ### ui
