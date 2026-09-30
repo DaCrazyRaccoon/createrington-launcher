@@ -7,6 +7,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 
 #[derive(Default)]
 struct PendingUpdate(Mutex<Option<Update>>);
@@ -51,7 +52,8 @@ async fn update_check(app: AppHandle) -> Option<String> {
         .timeout(UPDATE_CHECK_TIMEOUT)
         .build()
         .ok()?;
-    let update = updater.check().await.ok()??;
+    let mut update = updater.check().await.ok()??;
+    update.timeout = Some(UPDATE_DOWNLOAD_TIMEOUT);
     let version = update.version.clone();
     *app.state::<PendingUpdate>().0.lock().ok()? = Some(update);
     Some(version)
