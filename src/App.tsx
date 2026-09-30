@@ -10,12 +10,19 @@ import {
   type Profile,
 } from "./lib/auth";
 import { getLauncherInfo, type LauncherInfo } from "./lib/launcher";
+import { checkForUpdate, installUpdate } from "./lib/update";
 
 type View =
   | { status: "loading" }
   | { status: "signed-out"; error: string | null }
   | { status: "waiting" }
   | { status: "signed-in"; profile: Profile };
+
+interface AvailableUpdate {
+  version: string;
+  installing: boolean;
+  error: string | null;
+}
 
 const QUIET_FAILURES: AuthFailure["kind"][] = ["cancelled", "in-progress"];
 
@@ -36,11 +43,17 @@ function signedOut(error: unknown): View {
 function App() {
   const [info, setInfo] = useState<LauncherInfo | null>(null);
   const [view, setView] = useState<View>({ status: "loading" });
+  const [update, setUpdate] = useState<AvailableUpdate | null>(null);
 
   useEffect(() => {
     getLauncherInfo()
       .then(setInfo)
       .catch(() => setInfo(null));
+    checkForUpdate()
+      .then((version) =>
+        setUpdate(version ? { version, installing: false, error: null } : null),
+      )
+      .catch(() => setUpdate(null));
     restoreSession()
       .then((profile) =>
         setView(profile ? { status: "signed-in", profile } : signedOut(null)),
@@ -63,6 +76,25 @@ function App() {
     signOut()
       .then(() => setView(signedOut(null)))
       .catch((error: unknown) => setView(signedOut(error)));
+  }
+
+  function handleUpdate() {
+    setUpdate(
+      (current) => current && { ...current, installing: true, error: null },
+    );
+    installUpdate().catch((error: unknown) =>
+      setUpdate(
+        (current) =>
+          current && {
+            ...current,
+            installing: false,
+            error:
+              typeof error === "string"
+                ? error
+                : "The update could not be installed",
+          },
+      ),
+    );
   }
 
   return (
@@ -119,6 +151,27 @@ function App() {
             Play
           </Button>
         </>
+      )}
+
+      {update && (
+        <div className="flex flex-col items-center gap-2">
+          <div className="flex items-center gap-3 text-sm">
+            <span>Version {update.version} is available</span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={update.installing}
+              onClick={handleUpdate}
+            >
+              {update.installing ? "Updating" : "Update"}
+            </Button>
+          </div>
+          {update.error && (
+            <p className="text-destructive max-w-md text-center text-xs">
+              {update.error}
+            </p>
+          )}
+        </div>
       )}
 
       <p className="text-muted-foreground text-xs">
