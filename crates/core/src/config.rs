@@ -4,6 +4,7 @@ pub const MSA_AUTHORITY: &str = "https://login.microsoftonline.com/consumers/oau
 pub const MSA_SCOPE: &str = "XboxLive.signin offline_access";
 
 const DEFAULT_API_BASE_URL: &str = "http://localhost:5001";
+const UPDATE_CHECK_PATH: &str = "/api/launcher/updates/{{target}}-{{arch}}/{{current_version}}";
 
 /// Which audience a build is for. Decided at build time by `LAUNCHER_CHANNEL`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -41,6 +42,38 @@ pub fn msa_client_id() -> Option<&'static str> {
     option_env!("MSA_CLIENT_ID").filter(|id| !id.is_empty())
 }
 
+/// Where a build looks for a newer version of itself, and the key an update has to be signed with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateSource {
+    /// Address of the update check. The updater fills in the `{{...}}` placeholders.
+    pub endpoint: String,
+    pub public_key: &'static str,
+}
+
+/// `None` for development builds and for builds without an updater key: those never check for updates.
+pub fn update_source() -> Option<UpdateSource> {
+    update_source_for(
+        channel(),
+        api_base_url(),
+        option_env!("LAUNCHER_UPDATER_PUBLIC_KEY"),
+    )
+}
+
+fn update_source_for(
+    channel: Channel,
+    api_base_url: &str,
+    public_key: Option<&'static str>,
+) -> Option<UpdateSource> {
+    let public_key = public_key.filter(|key| !key.is_empty())?;
+    match channel {
+        Channel::Dev => None,
+        Channel::Staging | Channel::Production => Some(UpdateSource {
+            endpoint: format!("{}{UPDATE_CHECK_PATH}", api_base_url.trim_end_matches('/')),
+            public_key,
+        }),
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherInfo {
@@ -66,6 +99,46 @@ mod tests {
         assert_eq!(Channel::Dev.notes_file(), None);
         assert_eq!(Channel::Staging.notes_file(), Some("testers.json"));
         assert_eq!(Channel::Production.notes_file(), Some("players.json"));
+    }
+
+    #[test]
+    fn a_development_build_never_checks_for_updates() {
+        assert_eq!(
+            update_source_for(Channel::Dev, "http://localhost:5001", Some("key")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_build_without_an_updater_key_never_checks_for_updates() {
+        let base = "https://dev.createrington.com";
+        assert_eq!(update_source_for(Channel::Staging, base, None), None);
+        assert_eq!(update_source_for(Channel::Staging, base, Some("")), None);
+    }
+
+    #[test]
+    fn a_release_build_asks_the_app_it_was_built_for() {
+        let staging = update_source_for(
+            Channel::Staging,
+            "https://dev.createrington.com/",
+            Some("key"),
+        )
+        .unwrap();
+        assert_eq!(
+            staging.endpoint,
+            "https://dev.createrington.com/api/launcher/updates/{{target}}-{{arch}}/{{current_version}}"
+        );
+        assert_eq!(staging.public_key, "key");
+
+        let production = update_source_for(
+            Channel::Production,
+            "https://createrington.com",
+            Some("key"),
+        )
+        .unwrap();
+        assert!(production
+            .endpoint
+            .starts_with("https://createrington.com/api/launcher/updates/"));
     }
 
     #[test]
