@@ -1,13 +1,20 @@
 use std::{sync::Mutex, time::Duration};
 
 use launcher_auth::{Auth, AuthFailure, KeyringStore, Profile};
-use launcher_core::config::{self, LauncherInfo};
+use launcher_core::{
+    config::{self, LauncherInfo},
+    instance::{self, Claim},
+};
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+const LOG_FILE_MAX_BYTES: u128 = 1_000_000;
+const LOG_FILES_KEPT: usize = 2;
+const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 struct PendingUpdate(Mutex<Option<Update>>);
@@ -43,18 +50,53 @@ async fn auth_sign_out(auth: State<'_, Auth>) -> Result<(), AuthFailure> {
 }
 
 #[tauri::command]
-async fn update_check(app: AppHandle) -> Option<String> {
-    let source = config::update_source()?;
+fn apply_open(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url(config::apply_url(), None::<&str>)
+        .map_err(|error| {
+            log::warn!("could not open the application page: {error}");
+            error.to_string()
+        })
+}
+
+#[tauri::command]
+fn logs_open(app: AppHandle) -> Result<(), String> {
+    let folder = app
+        .path()
+        .app_log_dir()
+        .map_err(|error| error.to_string())?;
+    app.opener()
+        .open_path(folder.to_string_lossy(), None::<&str>)
+        .map_err(|error| {
+            log::warn!("could not open {}: {error}", folder.display());
+            error.to_string()
+        })
+}
+
+async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
+    let Some(source) = config::update_source() else {
+        return Ok(None);
+    };
     let updater = app
         .updater_builder()
-        .endpoints(vec![source.endpoint.parse().ok()?])
-        .ok()?
+        .endpoints(vec![source.endpoint.parse()?])?
         .timeout(UPDATE_CHECK_TIMEOUT)
-        .build()
-        .ok()?;
-    let mut update = updater.check().await.ok()??;
+        .build()?;
+    updater.check().await
+}
+
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Option<String> {
+    let mut update = match find_update(&app).await {
+        Ok(update) => update?,
+        Err(error) => {
+            log::warn!("update check failed: {error}");
+            return None;
+        }
+    };
     update.timeout = Some(UPDATE_DOWNLOAD_TIMEOUT);
     let version = update.version.clone();
+    log::info!("version {version} is available");
     *app.state::<PendingUpdate>().0.lock().ok()? = Some(update);
     Some(version)
 }
@@ -71,18 +113,94 @@ async fn update_install(app: AppHandle) -> Result<(), String> {
     update
         .download_and_install(|_, _| {}, || {})
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            log::error!("update install failed: {error}");
+            error.to_string()
+        })?;
     app.restart()
 }
 
+fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    let file = TargetKind::LogDir {
+        file_name: Some(config::channel().log_file_name().into()),
+    };
+    tauri_plugin_log::Builder::new()
+        .targets([Target::new(TargetKind::Stdout), Target::new(file)])
+        .level(log::LevelFilter::Info)
+        .max_file_size(LOG_FILE_MAX_BYTES)
+        .rotation_strategy(RotationStrategy::KeepSome(LOG_FILES_KEPT))
+        .timezone_strategy(TimezoneStrategy::UseUtc)
+        .build()
+}
+
+fn show_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+fn single_instance_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("single-instance")
+        .setup(|app, _| {
+            let dir = app.path().app_local_data_dir()?;
+            match instance::claim(&dir, config::channel()) {
+                Ok(Claim::First(running)) => {
+                    let app = app.clone();
+                    std::thread::spawn(move || loop {
+                        match running.wait_for_second() {
+                            Ok(()) => {
+                                log::info!("launcher started again, showing the open window");
+                                show_main_window(&app);
+                            }
+                            Err(error) => {
+                                log::warn!("could not accept a second launcher: {error}");
+                                std::thread::sleep(ACCEPT_RETRY_DELAY);
+                            }
+                        }
+                    });
+                }
+                Ok(Claim::Second { notified }) => {
+                    if notified {
+                        log::info!("launcher is already running, leaving it to the open window");
+                    } else {
+                        log::warn!("launcher is already running but could not be reached");
+                    }
+                    app.cleanup_before_exit();
+                    std::process::exit(0);
+                }
+                Err(error) => log::warn!("could not check for a running launcher: {error}"),
+            }
+            Ok(())
+        })
+        .build()
+}
+
+fn log_panics() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        log::error!("launcher crashed: {panic}");
+        default_hook(panic);
+    }));
+}
+
 pub fn run() {
+    log_panics();
+
     let auth = Auth::new(
         config::msa_client_id(),
-        KeyringStore::new(config::channel()),
+        config::api_base_url(),
+        KeyringStore::microsoft(config::channel()),
+        KeyringStore::app(config::channel()),
     )
     .expect("error while creating the HTTP client");
 
-    let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    let mut builder = tauri::Builder::default()
+        .plugin(log_plugin())
+        .plugin(single_instance_plugin())
+        .plugin(tauri_plugin_opener::init());
     if let Some(source) = config::update_source() {
         builder = builder.plugin(
             tauri_plugin_updater::Builder::new()
@@ -94,12 +212,23 @@ pub fn run() {
     builder
         .manage(auth)
         .manage(PendingUpdate::default())
+        .setup(|_| {
+            let info = config::launcher_info();
+            log::info!(
+                "launcher {} started on the {:?} channel",
+                info.version,
+                info.channel
+            );
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             launcher_info,
             auth_restore,
             auth_sign_in,
             auth_cancel_sign_in,
             auth_sign_out,
+            apply_open,
+            logs_open,
             update_check,
             update_install
         ])

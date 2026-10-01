@@ -4,6 +4,7 @@ pub const MSA_AUTHORITY: &str = "https://login.microsoftonline.com/consumers/oau
 pub const MSA_SCOPE: &str = "XboxLive.signin offline_access";
 
 const DEFAULT_API_BASE_URL: &str = "http://localhost:5001";
+const APPLY_PATH: &str = "/apply-to-join";
 const UPDATE_CHECK_PATH: &str = "/api/launcher/updates/{{target}}-{{arch}}/{{current_version}}";
 
 /// Which audience a build is for. Decided at build time by `LAUNCHER_CHANNEL`.
@@ -24,6 +25,15 @@ impl Channel {
             Self::Production => Some("players.json"),
         }
     }
+
+    /// Name of this channel's log file, without the extension. Channels share one log folder.
+    pub fn log_file_name(self) -> &'static str {
+        match self {
+            Self::Dev => "launcher-dev",
+            Self::Staging => "launcher-staging",
+            Self::Production => "launcher",
+        }
+    }
 }
 
 pub fn channel() -> Channel {
@@ -36,6 +46,11 @@ pub fn channel() -> Channel {
 
 pub fn api_base_url() -> &'static str {
     option_env!("LAUNCHER_API_BASE_URL").unwrap_or(DEFAULT_API_BASE_URL)
+}
+
+/// The page of the main app where a player applies to join Createrington.
+pub fn apply_url() -> String {
+    format!("{}{APPLY_PATH}", api_base_url().trim_end_matches('/'))
 }
 
 pub fn msa_client_id() -> Option<&'static str> {
@@ -102,6 +117,13 @@ mod tests {
     }
 
     #[test]
+    fn each_channel_writes_its_own_log_file() {
+        assert_eq!(Channel::Dev.log_file_name(), "launcher-dev");
+        assert_eq!(Channel::Staging.log_file_name(), "launcher-staging");
+        assert_eq!(Channel::Production.log_file_name(), "launcher");
+    }
+
+    #[test]
     fn a_development_build_never_checks_for_updates() {
         assert_eq!(
             update_source_for(Channel::Dev, "http://localhost:5001", Some("key")),
@@ -139,6 +161,14 @@ mod tests {
         assert!(production
             .endpoint
             .starts_with("https://createrington.com/api/launcher/updates/"));
+    }
+
+    #[test]
+    fn apply_page_is_on_the_app_of_this_build() {
+        let url = apply_url();
+        assert!(url.starts_with(api_base_url().trim_end_matches('/')));
+        assert!(url.ends_with("/apply-to-join"));
+        assert!(!url.ends_with("//apply-to-join"));
     }
 
     #[test]

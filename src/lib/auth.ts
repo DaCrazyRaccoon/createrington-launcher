@@ -4,6 +4,7 @@ export interface Profile {
   name: string;
   uuid: string;
   skinUrl: string | null;
+  appReachable: boolean;
 }
 
 export type AuthFailureKind =
@@ -26,7 +27,12 @@ export type AuthFailureKind =
   | "service"
   | "store"
   | "listener"
-  | "random";
+  | "random"
+  | "not-a-member"
+  | "banned"
+  | "app-unavailable"
+  | "multiplayer-disabled"
+  | "multiplayer-banned";
 
 export interface AuthFailure {
   kind: AuthFailureKind;

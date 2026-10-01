@@ -1,3 +1,36 @@
+## v0.1.5 (2026-10-01)
+
+### core
+
+- [add] Authenticate with the Createrington app after signing in with Microsoft, so only members can use the launcher
+- [add] API client crate for the launcher endpoints of the main app (challenge, verify, refresh, logout)
+- [add] Membership gate that admits known players offline when the app is unreachable, but blocks non-members and banned players immediately
+- [add] Bind each app refresh token to the player it belongs to, preventing one player from using another's session
+- [add] Detect multiplayer-disabled and multiplayer-banned accounts from Mojang's session join response
+- [add] Single-instance lock per channel so only one launcher runs at a time, with the second one bringing the first to the foreground
+- [add] Write a rotating log file per channel to the app log directory for diagnosing failures
+
+### ui
+
+- [add] "Apply to join" button shown when the player is not a Createrington member
+- [add] "Try again" button when the app is unreachable, both on the sign-in screen and while signed in
+- [add] "Open log folder" link in the launcher footer
+- [fix] Pass the full auth failure object to the UI so error-specific actions (apply, retry) can be shown
+
+### shell
+
+- [add] Content security policy restricting scripts, styles, fonts, images, and connections to known origins
+- [add] Tauri commands for opening the membership application page and the log folder
+- [add] Log plugin with UTC timestamps, 1 MB rotation, and stdout mirroring
+- [add] Log panics so crashes appear in the log file
+- [refactor] Extract the update-check logic into a separate function and log failures instead of silently swallowing them
+- [fix] Strip the sign-in URL from browser-open error messages to avoid leaking it into logs
+
+### chore
+
+- [chore] Add a plain `cargo check` step to CI to catch missing non-dev dependencies
+- [chore] Update the installer sidebar image with the missing team member
+
 ## v0.1.4 (2026-09-30)
 
 - [add] Createrington logo as the app icon, replacing the default Tauri placeholder
