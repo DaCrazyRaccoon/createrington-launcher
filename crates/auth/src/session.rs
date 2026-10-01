@@ -195,23 +195,35 @@ impl Auth {
     }
 
     /// The access token for calls to the main app, renewed when it has run out.
-    /// `None` while there is no app session.
-    pub async fn app_access_token(&self) -> Option<String> {
+    /// `None` while there is no app session. An error means the player is signed out
+    /// now, because the app or Mojang refused them, and the UI has to show that.
+    pub async fn app_access_token(&self) -> Result<Option<String>, AuthError> {
         if let Some(token) = self.valid_app_token().await {
-            return Some(token);
+            return Ok(Some(token));
+        }
+        if self.session.read().await.is_none() {
+            return Ok(None);
         }
         let _flow = self.flow.lock().await;
         if let Some(token) = self.valid_app_token().await {
-            return Some(token);
+            return Ok(Some(token));
         }
         let (minecraft_token, profile) = {
             let session = self.session.read().await;
-            let session = session.as_ref()?;
+            let Some(session) = session.as_ref() else {
+                return Ok(None);
+            };
             (session.access_token.clone(), session.profile.clone())
         };
         let app = self.join_app(&minecraft_token, &profile).await;
-        self.attach_app(app).await.ok()?;
-        self.valid_app_token().await
+        match self.attach_app(app).await {
+            Ok(_) => Ok(self.valid_app_token().await),
+            Err(AuthError::AppUnavailable) => Ok(None),
+            Err(error) => {
+                log_failure("app session renewal", &error);
+                Err(error)
+            }
+        }
     }
 
     async fn valid_app_token(&self) -> Option<String> {
@@ -281,23 +293,30 @@ impl Auth {
     ) -> Result<Option<AppAccess>, AuthError> {
         let stored = self
             .with_store(&self.app_store, |store| store.load())
-            .await?;
+            .await?
+            .and_then(|entry| app::refresh_token_of(&entry, &profile.uuid));
         let known = stored.is_some();
         let answer = match stored {
             Some(refresh_token) => match self.api.refresh(&refresh_token).await {
                 Err(error) if error.code() == Some(ErrorCode::InvalidRefreshToken) => {
-                    self.prove_identity(minecraft_token, profile).await
+                    self.prove_identity(minecraft_token, profile).await?
                 }
                 result => result.into(),
             },
-            None => self.prove_identity(minecraft_token, profile).await,
+            None => self.prove_identity(minecraft_token, profile).await?,
         };
+        if let AppAnswer::Member(session) = &answer {
+            if !app::same_player(&session.player.minecraft_uuid, &profile.uuid) {
+                log::error!("the app answered with the session of another player");
+                return Err(AuthError::AppUnavailable);
+            }
+        }
 
         let access = app::admit(answer, known)?;
         match &access {
             Some(access) => {
-                let refresh_token = access.refresh_token.clone();
-                self.with_store(&self.app_store, move |store| store.save(&refresh_token))
+                let entry = app::bind(&profile.uuid, &access.refresh_token);
+                self.with_store(&self.app_store, move |store| store.save(&entry))
                     .await?;
                 log::info!("app session started for {}", profile.name);
             }
@@ -309,10 +328,14 @@ impl Auth {
         Ok(access)
     }
 
-    async fn prove_identity(&self, minecraft_token: &str, profile: &Profile) -> AppAnswer {
+    async fn prove_identity(
+        &self,
+        minecraft_token: &str,
+        profile: &Profile,
+    ) -> Result<AppAnswer, AuthError> {
         let challenge = match self.api.challenge().await {
             Ok(challenge) => challenge,
-            Err(error) => return error.into(),
+            Err(error) => return Ok(error.into()),
         };
         let joined = minecraft::join(
             &self.http,
@@ -321,25 +344,35 @@ impl Auth {
             &challenge.server_id,
         )
         .await;
-        if let Err(error) = joined {
-            log::warn!(
-                "could not join the app's challenge at Mojang: {}",
-                error.detail()
-            );
-            return AppAnswer::Unavailable;
+        match joined {
+            Ok(()) => {}
+            Err(error @ (AuthError::MultiplayerDisabled | AuthError::MultiplayerBanned)) => {
+                return Err(error);
+            }
+            Err(error) => {
+                log::warn!(
+                    "could not join the app's challenge at Mojang: {}",
+                    error.detail()
+                );
+                return Ok(AppAnswer::Unavailable);
+            }
         }
-        self.api
+        Ok(self
+            .api
             .verify(&profile.name, &challenge.server_id)
             .await
-            .into()
+            .into())
     }
 
     async fn end_app_session(&self) {
         let stored = self.with_store(&self.app_store, |store| store.load()).await;
-        let Ok(Some(refresh_token)) = stored else {
+        let Ok(Some(entry)) = stored else {
             return;
         };
-        if let Err(error) = self.api.logout(&refresh_token).await {
+        let Some(refresh_token) = app::refresh_token_in(&entry) else {
+            return;
+        };
+        if let Err(error) = self.api.logout(refresh_token).await {
             log::warn!("could not end the app session: {error}");
         }
     }
@@ -552,14 +585,36 @@ mod tests {
     #[tokio::test]
     async fn known_player_gets_in_while_the_app_is_down() {
         let store = MemoryStore::holding("refresh-token");
-        let app_store = MemoryStore::holding("app-refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
         let auth = signed_in_without_app(store.clone(), app_store.clone()).await;
 
         let profile = auth.restore().await.unwrap().unwrap();
         assert!(!profile.app_reachable);
-        assert_eq!(auth.app_access_token().await, None);
+        assert!(matches!(auth.app_access_token().await, Ok(None)));
         assert_eq!(store.token().as_deref(), Some("refresh-token"));
-        assert_eq!(app_store.token().as_deref(), Some("app-refresh-token"));
+        assert_eq!(app_store.token().as_deref(), Some("abc:app-refresh-token"));
+    }
+
+    #[tokio::test]
+    async fn app_session_of_another_player_does_not_make_this_one_known() {
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("someone-else:app-refresh-token");
+        let auth = signed_in_without_app(store, app_store).await;
+
+        let result = auth.restore().await;
+        assert!(matches!(result, Err(AuthError::AppUnavailable)));
+    }
+
+    #[tokio::test]
+    async fn app_token_is_not_waited_for_while_nobody_is_signed_in() {
+        let auth = Arc::new(auth(Some("client"), MemoryStore::default()));
+        let (flow, _) = waiting_sign_in(&auth).await;
+
+        let token = tokio::time::timeout(Duration::from_secs(1), auth.app_access_token()).await;
+        assert!(matches!(token, Ok(Ok(None))));
+
+        auth.cancel_sign_in();
+        assert!(matches!(flow.await.unwrap(), Err(AuthError::Cancelled)));
     }
 
     #[tokio::test]
@@ -576,7 +631,7 @@ mod tests {
     #[tokio::test]
     async fn refusal_by_the_app_forgets_both_tokens() {
         let store = MemoryStore::holding("refresh-token");
-        let app_store = MemoryStore::holding("app-refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
         let auth = signed_in_without_app(store.clone(), app_store.clone()).await;
 
         let result = auth.attach_app(Err(AuthError::NotAMember)).await;
@@ -589,16 +644,17 @@ mod tests {
     #[tokio::test]
     async fn app_token_is_handed_out_only_while_it_lasts() {
         let auth = signed_in(MemoryStore::default(), Instant::now()).await;
-        assert_eq!(auth.app_access_token().await.as_deref(), Some("app-token"));
+        let token = auth.app_access_token().await.unwrap();
+        assert_eq!(token.as_deref(), Some("app-token"));
 
         auth.session.write().await.as_mut().unwrap().app = Some(app_access(30));
-        assert_eq!(auth.app_access_token().await, None);
+        assert!(matches!(auth.app_access_token().await, Ok(None)));
     }
 
     #[tokio::test]
     async fn sign_out_removes_both_stored_tokens() {
         let store = MemoryStore::holding("refresh-token");
-        let app_store = MemoryStore::holding("app-refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
         let auth = signed_in_without_app(store.clone(), app_store.clone()).await;
 
         auth.sign_out().await.unwrap();

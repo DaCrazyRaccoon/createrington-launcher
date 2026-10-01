@@ -44,6 +44,10 @@ pub enum AuthError {
     Banned,
     #[error("Could not reach Createrington. Try again in a moment.")]
     AppUnavailable,
+    #[error("Multiplayer is turned off for this account. Allow it in your Xbox privacy settings, then try again.")]
+    MultiplayerDisabled,
+    #[error("This Minecraft account is banned from multiplayer.")]
+    MultiplayerBanned,
 }
 
 impl AuthError {
@@ -73,6 +77,8 @@ impl AuthError {
             Self::NotAMember => "not-a-member",
             Self::Banned => "banned",
             Self::AppUnavailable => "app-unavailable",
+            Self::MultiplayerDisabled => "multiplayer-disabled",
+            Self::MultiplayerBanned => "multiplayer-banned",
         }
     }
 
@@ -101,7 +107,10 @@ impl AuthError {
     }
 
     pub(crate) fn is_expected(&self) -> bool {
-        matches!(self, Self::InProgress | Self::Cancelled)
+        matches!(
+            self,
+            Self::InProgress | Self::Cancelled | Self::NotAMember | Self::Banned
+        )
     }
 
     pub(crate) async fn service(service: &'static str, response: reqwest::Response) -> Self {

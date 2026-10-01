@@ -59,6 +59,32 @@ impl From<SessionData> for AppAccess {
     }
 }
 
+pub fn bind(uuid: &str, refresh_token: &str) -> String {
+    format!("{}:{refresh_token}", plain_uuid(uuid))
+}
+
+pub fn refresh_token_of(entry: &str, uuid: &str) -> Option<String> {
+    let (owner, refresh_token) = entry.split_once(':')?;
+    (owner == plain_uuid(uuid)).then(|| refresh_token.to_owned())
+}
+
+pub fn refresh_token_in(entry: &str) -> Option<&str> {
+    entry
+        .split_once(':')
+        .map(|(_, refresh_token)| refresh_token)
+}
+
+pub fn same_player(uuid: &str, other: &str) -> bool {
+    plain_uuid(uuid) == plain_uuid(other)
+}
+
+fn plain_uuid(uuid: &str) -> String {
+    uuid.chars()
+        .filter(|character| *character != '-')
+        .map(|character| character.to_ascii_lowercase())
+        .collect()
+}
+
 /// The one rule on who may use the launcher: members get in, and a player the launcher
 /// already knows gets in without an app session while the app cannot be asked.
 pub fn admit(answer: AppAnswer, known: bool) -> Result<Option<AppAccess>, AuthError> {
@@ -158,6 +184,31 @@ mod tests {
                 AppAnswer::Unavailable
             ));
         }
+    }
+
+    #[test]
+    fn stored_token_is_only_handed_to_the_player_it_belongs_to() {
+        let entry = bind("01234567-89AB-cdef-0123-456789abcdef", "refresh");
+        assert_eq!(entry, "0123456789abcdef0123456789abcdef:refresh");
+        assert_eq!(
+            refresh_token_of(&entry, "0123456789abcdef0123456789abcdef").as_deref(),
+            Some("refresh")
+        );
+        assert_eq!(
+            refresh_token_of(&entry, "ffffffffffffffffffffffffffffffff"),
+            None
+        );
+        assert_eq!(refresh_token_of("refresh", "refresh"), None);
+        assert_eq!(refresh_token_in(&entry), Some("refresh"));
+    }
+
+    #[test]
+    fn player_ids_match_with_or_without_dashes() {
+        assert!(same_player(
+            "01234567-89ab-cdef-0123-456789abcdef",
+            "0123456789ABCDEF0123456789abcdef"
+        ));
+        assert!(!same_player("abc", "abd"));
     }
 
     #[test]

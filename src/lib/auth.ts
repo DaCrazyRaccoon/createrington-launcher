@@ -30,7 +30,9 @@ export type AuthFailureKind =
   | "random"
   | "not-a-member"
   | "banned"
-  | "app-unavailable";
+  | "app-unavailable"
+  | "multiplayer-disabled"
+  | "multiplayer-banned";
 
 export interface AuthFailure {
   kind: AuthFailureKind;

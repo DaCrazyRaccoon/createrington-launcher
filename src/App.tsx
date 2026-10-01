@@ -49,6 +49,7 @@ function App() {
   const [info, setInfo] = useState<LauncherInfo | null>(null);
   const [view, setView] = useState<View>({ status: "loading" });
   const [update, setUpdate] = useState<AvailableUpdate | null>(null);
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     getLauncherInfo()
@@ -69,6 +70,16 @@ function App() {
         setView(profile ? { status: "signed-in", profile } : signedOut(null)),
       )
       .catch((error: unknown) => setView(signedOut(error)));
+  }
+
+  function handleRetryApp() {
+    setRetrying(true);
+    restoreSession()
+      .then((profile) =>
+        setView(profile ? { status: "signed-in", profile } : signedOut(null)),
+      )
+      .catch((error: unknown) => setView(signedOut(error)))
+      .finally(() => setRetrying(false));
   }
 
   function handleSignIn() {
@@ -180,10 +191,11 @@ function App() {
               Could not reach Createrington
               <button
                 type="button"
-                className="hover:text-foreground underline underline-offset-2"
-                onClick={handleRestore}
+                className="hover:text-foreground underline underline-offset-2 disabled:no-underline"
+                disabled={retrying}
+                onClick={handleRetryApp}
               >
-                Try again
+                {retrying ? "Trying again" : "Try again"}
               </button>
             </p>
           )}

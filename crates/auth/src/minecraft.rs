@@ -4,7 +4,10 @@ use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::{error::AuthError, xbox::XstsToken};
+use crate::{
+    error::{log_service_failure, AuthError},
+    xbox::XstsToken,
+};
 
 const LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
 const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
@@ -39,6 +42,11 @@ struct ProfileResponse {
     name: String,
     #[serde(default)]
     skins: Vec<Skin>,
+}
+
+#[derive(Deserialize)]
+struct JoinRefusal {
+    error: String,
 }
 
 #[derive(Deserialize)]
@@ -112,10 +120,25 @@ pub async fn join(
         }))
         .send()
         .await?;
-    if !response.status().is_success() {
-        return Err(AuthError::service(SERVICE, response).await);
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
     }
-    Ok(())
+    let body = response.text().await.unwrap_or_default();
+    log_service_failure(SERVICE, status.as_u16(), &body);
+    Err(join_refusal(&body).unwrap_or(AuthError::Service {
+        service: SERVICE,
+        status: status.as_u16(),
+    }))
+}
+
+fn join_refusal(body: &str) -> Option<AuthError> {
+    let refusal: JoinRefusal = serde_json::from_str(body).ok()?;
+    match refusal.error.as_str() {
+        "InsufficientPrivilegesException" => Some(AuthError::MultiplayerDisabled),
+        "UserBannedException" => Some(AuthError::MultiplayerBanned),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -143,6 +166,25 @@ mod tests {
             profile.skin_url.as_deref(),
             Some("https://textures.minecraft.net/texture/current")
         );
+    }
+
+    #[test]
+    fn join_refusal_for_the_account_is_told_apart_from_a_failed_request() {
+        let disabled =
+            r#"{"error":"InsufficientPrivilegesException","path":"/session/minecraft/join"}"#;
+        assert!(matches!(
+            join_refusal(disabled),
+            Some(AuthError::MultiplayerDisabled)
+        ));
+        let banned = r#"{"error":"UserBannedException","path":"/session/minecraft/join"}"#;
+        assert!(matches!(
+            join_refusal(banned),
+            Some(AuthError::MultiplayerBanned)
+        ));
+        let invalid_token =
+            r#"{"error":"ForbiddenOperationException","errorMessage":"Invalid token"}"#;
+        assert!(join_refusal(invalid_token).is_none());
+        assert!(join_refusal("").is_none());
     }
 
     #[test]
