@@ -1,7 +1,10 @@
 use std::{sync::Mutex, time::Duration};
 
 use launcher_auth::{Auth, AuthFailure, KeyringStore, Profile};
-use launcher_core::config::{self, LauncherInfo};
+use launcher_core::{
+    config::{self, LauncherInfo},
+    instance::{self, Claim},
+};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
@@ -119,6 +122,41 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
+fn show_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+fn single_instance_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("single-instance")
+        .setup(|app, _| {
+            let dir = app.path().app_local_data_dir()?;
+            match instance::claim(&dir, config::channel()) {
+                Ok(Claim::First(running)) => {
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        while running.wait_for_second().is_ok() {
+                            log::info!("launcher started again, showing the open window");
+                            show_main_window(&app);
+                        }
+                    });
+                }
+                Ok(Claim::Second) => {
+                    log::info!("launcher is already running, leaving it to the open window");
+                    app.cleanup_before_exit();
+                    std::process::exit(0);
+                }
+                Err(error) => log::warn!("could not check for a running launcher: {error}"),
+            }
+            Ok(())
+        })
+        .build()
+}
+
 fn log_panics() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
@@ -138,6 +176,7 @@ pub fn run() {
 
     let mut builder = tauri::Builder::default()
         .plugin(log_plugin())
+        .plugin(single_instance_plugin())
         .plugin(tauri_plugin_opener::init());
     if let Some(source) = config::update_source() {
         builder = builder.plugin(
