@@ -1,5 +1,52 @@
 [
   {
+    "version": "0.1.5",
+    "date": "2026-10-01",
+    "summary": "The launcher now checks that you are a Createrington member before letting you in, only allows one launcher per channel, and writes a log file for troubleshooting.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Membership check",
+        "description": "After signing in with Microsoft, the launcher asks the Createrington app whether you are a member. Non-members and banned players are turned away with a clear message."
+      },
+      {
+        "type": "added",
+        "title": "Apply to join button",
+        "description": "If you are not a member yet, a button takes you to the application page on the website."
+      },
+      {
+        "type": "added",
+        "title": "Offline grace for known players",
+        "description": "If the Createrington app cannot be reached but you have signed in before, you can still use the launcher. A \"Try again\" button lets you reconnect."
+      },
+      {
+        "type": "added",
+        "title": "Single instance per channel",
+        "description": "Opening the launcher a second time brings the already-running window to the front instead of starting a duplicate."
+      },
+      {
+        "type": "added",
+        "title": "Log file",
+        "description": "The launcher writes a log file you can share when reporting problems. An \"Open log folder\" link in the footer takes you there."
+      },
+      {
+        "type": "added",
+        "title": "Content security policy",
+        "description": "The launcher window now restricts which resources can be loaded, hardening it against unexpected content."
+      },
+      {
+        "type": "improved",
+        "title": "Error messages for multiplayer restrictions",
+        "description": "If your Xbox account has multiplayer turned off or is banned from multiplayer, the launcher tells you specifically instead of showing a generic error."
+      },
+      {
+        "type": "fixed",
+        "title": "Sign-in URL no longer leaked in error messages",
+        "description": "If the browser fails to open, the error message no longer includes the full sign-in address."
+      }
+    ]
+  },
+  {
     "version": "0.1.4",
     "date": "2026-09-30",
     "summary": "The launcher now uses the Createrington logo and has custom installer artwork.",
