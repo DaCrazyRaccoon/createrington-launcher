@@ -24,6 +24,15 @@ impl Channel {
             Self::Production => Some("players.json"),
         }
     }
+
+    /// Name of this channel's log file, without the extension. Channels share one log folder.
+    pub fn log_file_name(self) -> &'static str {
+        match self {
+            Self::Dev => "launcher-dev",
+            Self::Staging => "launcher-staging",
+            Self::Production => "launcher",
+        }
+    }
 }
 
 pub fn channel() -> Channel {
@@ -99,6 +108,13 @@ mod tests {
         assert_eq!(Channel::Dev.notes_file(), None);
         assert_eq!(Channel::Staging.notes_file(), Some("testers.json"));
         assert_eq!(Channel::Production.notes_file(), Some("players.json"));
+    }
+
+    #[test]
+    fn each_channel_writes_its_own_log_file() {
+        assert_eq!(Channel::Dev.log_file_name(), "launcher-dev");
+        assert_eq!(Channel::Staging.log_file_name(), "launcher-staging");
+        assert_eq!(Channel::Production.log_file_name(), "launcher");
     }
 
     #[test]

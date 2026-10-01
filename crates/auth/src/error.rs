@@ -67,6 +67,41 @@ impl AuthError {
         }
     }
 
+    pub(crate) fn detail(&self) -> String {
+        match self {
+            Self::Browser(reason) => reason.clone(),
+            Self::Denied { error, description } => match description {
+                Some(description) => format!("{error}: {description}"),
+                None => error.clone(),
+            },
+            Self::Redirect(error) => error.to_string(),
+            other => {
+                let mut causes = Vec::new();
+                let mut source = std::error::Error::source(other);
+                while let Some(cause) = source {
+                    causes.push(cause.to_string());
+                    source = cause.source();
+                }
+                if causes.is_empty() {
+                    other.to_string()
+                } else {
+                    causes.join(": ")
+                }
+            }
+        }
+    }
+
+    pub(crate) fn is_expected(&self) -> bool {
+        matches!(self, Self::InProgress | Self::Cancelled)
+    }
+
+    pub(crate) async fn service(service: &'static str, response: reqwest::Response) -> Self {
+        let status = response.status().as_u16();
+        let body = response.text().await.unwrap_or_default();
+        log_service_failure(service, status, &body);
+        Self::Service { service, status }
+    }
+
     /// True when the stored refresh token must not be kept.
     pub(crate) fn invalidates_stored_token(&self) -> bool {
         matches!(
@@ -74,6 +109,23 @@ impl AuthError {
             Self::Cancelled | Self::SessionExpired | Self::Xsts(_) | Self::NotOwned
         )
     }
+}
+
+const LOGGED_BODY_CHARS: usize = 500;
+
+pub(crate) fn log_service_failure(service: &str, status: u16, body: &str) {
+    let excerpt: String = body
+        .chars()
+        .take(LOGGED_BODY_CHARS)
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect();
+    log::warn!("{service} answered {status}: {excerpt}");
 }
 
 impl From<reqwest::Error> for AuthError {
@@ -266,6 +318,28 @@ mod tests {
         assert_eq!(
             AuthError::from(RedirectError::StateMismatch).kind(),
             "redirect"
+        );
+    }
+
+    #[test]
+    fn detail_keeps_what_the_player_message_drops() {
+        let denied = AuthError::Denied {
+            error: "access_denied".into(),
+            description: Some("The user denied access".into()),
+        };
+        assert_eq!(denied.detail(), "access_denied: The user denied access");
+        assert!(!denied.to_string().contains("access_denied"));
+
+        let store = AuthError::Store(StoreError("keyring is locked".into()));
+        assert_eq!(store.detail(), "keyring is locked");
+
+        assert_eq!(
+            AuthError::Redirect(RedirectError::StateMismatch).detail(),
+            "the state does not match this sign-in"
+        );
+        assert_eq!(
+            AuthError::NotOwned.detail(),
+            AuthError::NotOwned.to_string()
         );
     }
 

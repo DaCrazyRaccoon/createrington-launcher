@@ -64,6 +64,18 @@ impl Auth {
     where
         F: FnOnce(&str) -> Result<(), String>,
     {
+        let result = self.run_sign_in(open_browser).await;
+        match &result {
+            Ok(profile) => log::info!("signed in as {}", profile.name),
+            Err(error) => log_failure("sign-in", error),
+        }
+        result
+    }
+
+    async fn run_sign_in<F>(&self, open_browser: F) -> Result<Profile, AuthError>
+    where
+        F: FnOnce(&str) -> Result<(), String>,
+    {
         let client_id = self.client_id()?;
         let _flow = self.flow.try_lock().map_err(|_| AuthError::InProgress)?;
         self.cancelled.send_replace(false);
@@ -74,7 +86,9 @@ impl Auth {
         let redirect_uri = loopback.redirect_uri();
         let url = microsoft::authorize_url(client_id, &redirect_uri, &pkce.challenge, &state);
 
-        open_browser(&url).map_err(AuthError::Browser)?;
+        open_browser(&url)
+            .map_err(|reason| AuthError::Browser(reason.replace(&url, "<sign-in address>")))?;
+        log::info!("sign-in started, waiting for the browser");
         let code = self
             .unless_cancelled(loopback.receive(&state, SIGN_IN_TIMEOUT))
             .await?;
@@ -102,6 +116,16 @@ impl Auth {
 
     /// Signs in silently with the stored refresh token. `None` means the sign-in screen.
     pub async fn restore(&self) -> Result<Option<Profile>, AuthError> {
+        let result = self.run_restore().await;
+        match &result {
+            Ok(Some(profile)) => log::info!("session restored for {}", profile.name),
+            Ok(None) => log::info!("no session to restore"),
+            Err(error) => log_failure("session restore", error),
+        }
+        result
+    }
+
+    async fn run_restore(&self) -> Result<Option<Profile>, AuthError> {
         let _flow = self.flow.lock().await;
         if let Some(session) = self.session.read().await.as_ref() {
             if session.is_valid() {
@@ -130,7 +154,12 @@ impl Auth {
     pub async fn sign_out(&self) -> Result<(), AuthError> {
         self.cancel_sign_in();
         let _flow = self.flow.lock().await;
-        self.forget().await
+        let result = self.forget().await;
+        match &result {
+            Ok(()) => log::info!("signed out"),
+            Err(error) => log_failure("sign-out", error),
+        }
+        result
     }
 
     pub async fn profile(&self) -> Option<Profile> {
@@ -214,6 +243,14 @@ impl Auth {
             .await
             .map_err(|error| StoreError(Box::new(error)))?;
         Ok(result?)
+    }
+}
+
+fn log_failure(action: &str, error: &AuthError) {
+    if error.is_expected() {
+        log::info!("{action} ended ({})", error.kind());
+    } else {
+        log::error!("{action} failed ({}): {}", error.kind(), error.detail());
     }
 }
 
@@ -385,6 +422,18 @@ mod tests {
         let auth = Auth::new(Some("client"), MemoryStore::default()).unwrap();
         let result = auth.sign_in(|_| Err("no browser".into())).await;
         assert!(matches!(result, Err(AuthError::Browser(_))));
+    }
+
+    #[tokio::test]
+    async fn browser_failure_does_not_carry_the_sign_in_address() {
+        let auth = Auth::new(Some("client"), MemoryStore::default()).unwrap();
+        let result = auth
+            .sign_in(|url| Err(format!("could not open {url}")))
+            .await;
+        let Err(error) = result else {
+            panic!("the sign-in must fail");
+        };
+        assert_eq!(error.detail(), "could not open <sign-in address>");
     }
 
     #[tokio::test]

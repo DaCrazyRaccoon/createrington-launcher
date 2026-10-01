@@ -2,7 +2,7 @@ use launcher_core::config::{MSA_AUTHORITY, MSA_SCOPE};
 use reqwest::Client;
 use serde::Deserialize;
 
-use crate::error::AuthError;
+use crate::error::{log_service_failure, AuthError};
 
 const SERVICE: &str = "Microsoft";
 
@@ -95,7 +95,9 @@ async fn request_tokens(
     if status.is_success() {
         return Ok(Ok(response.json().await?));
     }
-    match response.json::<TokenError>().await {
+    let body = response.text().await?;
+    log_service_failure(SERVICE, status.as_u16(), &body);
+    match serde_json::from_str::<TokenError>(&body) {
         Ok(refusal) if status.is_client_error() => Ok(Err((status.as_u16(), refusal))),
         _ => Err(AuthError::Service {
             service: SERVICE,
