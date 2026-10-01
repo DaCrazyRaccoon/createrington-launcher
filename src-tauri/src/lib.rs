@@ -14,6 +14,7 @@ const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const LOG_FILE_MAX_BYTES: u128 = 1_000_000;
 const LOG_FILES_KEPT: usize = 2;
+const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 struct PendingUpdate(Mutex<Option<Update>>);
@@ -138,15 +139,25 @@ fn single_instance_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             match instance::claim(&dir, config::channel()) {
                 Ok(Claim::First(running)) => {
                     let app = app.clone();
-                    std::thread::spawn(move || {
-                        while running.wait_for_second().is_ok() {
-                            log::info!("launcher started again, showing the open window");
-                            show_main_window(&app);
+                    std::thread::spawn(move || loop {
+                        match running.wait_for_second() {
+                            Ok(()) => {
+                                log::info!("launcher started again, showing the open window");
+                                show_main_window(&app);
+                            }
+                            Err(error) => {
+                                log::warn!("could not accept a second launcher: {error}");
+                                std::thread::sleep(ACCEPT_RETRY_DELAY);
+                            }
                         }
                     });
                 }
-                Ok(Claim::Second) => {
-                    log::info!("launcher is already running, leaving it to the open window");
+                Ok(Claim::Second { notified }) => {
+                    if notified {
+                        log::info!("launcher is already running, leaving it to the open window");
+                    } else {
+                        log::warn!("launcher is already running but could not be reached");
+                    }
                     app.cleanup_before_exit();
                     std::process::exit(0);
                 }

@@ -16,8 +16,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 /// The answer to asking to be the only launcher of a channel.
 pub enum Claim {
     First(Running),
-    /// Another launcher of this channel is running and has been told to show its window.
-    Second,
+    /// Another launcher of this channel is running. `notified` tells whether it could be told to show its window.
+    Second {
+        notified: bool,
+    },
 }
 
 /// Held by the one running launcher of a channel. Dropping it lets the next one start.
@@ -50,14 +52,14 @@ pub fn claim(dir: &Path, channel: Channel) -> io::Result<Claim> {
             }))
         }
         Err(TryLockError::WouldBlock) => {
-            notify_first(&port_file);
-            Ok(Claim::Second)
+            let notified = notify_first(&port_file);
+            Ok(Claim::Second { notified })
         }
         Err(TryLockError::Error(error)) => Err(error),
     }
 }
 
-fn notify_first(port_file: &Path) {
+fn notify_first(port_file: &Path) -> bool {
     for attempt in 0..PORT_READ_ATTEMPTS {
         if attempt > 0 {
             thread::sleep(PORT_READ_INTERVAL);
@@ -67,9 +69,10 @@ fn notify_first(port_file: &Path) {
         };
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         if TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).is_ok() {
-            return;
+            return true;
         }
     }
+    false
 }
 
 fn read_port(port_file: &Path) -> Option<u16> {
@@ -92,7 +95,7 @@ mod tests {
     fn first(dir: &Path, channel: Channel) -> Running {
         match claim(dir, channel).unwrap() {
             Claim::First(running) => running,
-            Claim::Second => panic!("the lock must be free"),
+            Claim::Second { .. } => panic!("the lock must be free"),
         }
     }
 
@@ -103,22 +106,41 @@ mod tests {
 
         assert!(matches!(
             claim(&dir, Channel::Staging).unwrap(),
-            Claim::Second
+            Claim::Second { notified: true }
         ));
         running.wait_for_second().unwrap();
+        drop(running);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn second_launcher_reports_a_first_it_cannot_reach() {
+        let dir = scratch_dir("unreachable");
+        let running = first(&dir, Channel::Staging);
+        fs::remove_file(dir.join("launcher-staging.port")).unwrap();
+
+        assert!(matches!(
+            claim(&dir, Channel::Staging).unwrap(),
+            Claim::Second { notified: false }
+        ));
+        drop(running);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn channels_run_side_by_side() {
         let dir = scratch_dir("channels");
-        let _staging = first(&dir, Channel::Staging);
-        let _dev = first(&dir, Channel::Dev);
+        let staging = first(&dir, Channel::Staging);
+        let dev = first(&dir, Channel::Dev);
+        drop((staging, dev));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn lock_is_free_again_once_the_first_launcher_is_gone() {
         let dir = scratch_dir("restart");
         drop(first(&dir, Channel::Production));
-        let _next = first(&dir, Channel::Production);
+        drop(first(&dir, Channel::Production));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
