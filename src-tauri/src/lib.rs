@@ -3,7 +3,7 @@ use std::{sync::Mutex, time::Duration};
 use launcher_auth::{Auth, AuthFailure, KeyringStore, Profile};
 use launcher_core::config::{self, LauncherInfo};
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
+use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -53,7 +53,10 @@ fn logs_open(app: AppHandle) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     app.opener()
         .open_path(folder.to_string_lossy(), None::<&str>)
-        .map_err(|error| error.to_string())
+        .map_err(|error| {
+            log::warn!("could not open {}: {error}", folder.display());
+            error.to_string()
+        })
 }
 
 async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
@@ -112,6 +115,7 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .level(log::LevelFilter::Info)
         .max_file_size(LOG_FILE_MAX_BYTES)
         .rotation_strategy(RotationStrategy::KeepSome(LOG_FILES_KEPT))
+        .timezone_strategy(TimezoneStrategy::UseUtc)
         .build()
 }
 

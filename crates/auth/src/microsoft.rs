@@ -70,11 +70,21 @@ pub async fn refresh(
     ];
     match request_tokens(http, &form).await? {
         Ok(tokens) => Ok(tokens),
-        Err((_, refusal)) if is_dead_grant(&refusal.error) => Err(AuthError::SessionExpired),
-        Err((status, _)) => Err(AuthError::Service {
-            service: SERVICE,
-            status,
-        }),
+        Err((_, refusal)) if is_dead_grant(&refusal.error) => {
+            log::info!("stored sign-in is no longer valid ({})", refusal.error);
+            Err(AuthError::SessionExpired)
+        }
+        Err((status, refusal)) => {
+            log::warn!(
+                "{SERVICE} refused the refresh with {status}: {}: {}",
+                refusal.error,
+                refusal.error_description.as_deref().unwrap_or_default()
+            );
+            Err(AuthError::Service {
+                service: SERVICE,
+                status,
+            })
+        }
     }
 }
 
@@ -95,14 +105,16 @@ async fn request_tokens(
     if status.is_success() {
         return Ok(Ok(response.json().await?));
     }
-    let body = response.text().await?;
-    log_service_failure(SERVICE, status.as_u16(), &body);
+    let body = response.text().await.unwrap_or_default();
     match serde_json::from_str::<TokenError>(&body) {
         Ok(refusal) if status.is_client_error() => Ok(Err((status.as_u16(), refusal))),
-        _ => Err(AuthError::Service {
-            service: SERVICE,
-            status: status.as_u16(),
-        }),
+        _ => {
+            log_service_failure(SERVICE, status.as_u16(), &body);
+            Err(AuthError::Service {
+                service: SERVICE,
+                status: status.as_u16(),
+            })
+        }
     }
 }
 
