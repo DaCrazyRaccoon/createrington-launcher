@@ -3,9 +3,10 @@ use launcher_core::config::Channel;
 use crate::error::StoreError;
 
 const SERVICE: &str = "com.createrington.launcher";
-const ACCOUNT: &str = "microsoft-refresh-token";
+const MICROSOFT_ACCOUNT: &str = "microsoft-refresh-token";
+const APP_ACCOUNT: &str = "app-refresh-token";
 
-/// Where the Microsoft refresh token lives between runs.
+/// Where one refresh token lives between runs.
 pub trait TokenStore: Send + Sync + 'static {
     fn load(&self) -> Result<Option<String>, StoreError>;
     fn save(&self, token: &str) -> Result<(), StoreError>;
@@ -15,18 +16,28 @@ pub trait TokenStore: Send + Sync + 'static {
 /// The OS keyring: Credential Manager on Windows, the kernel keyring (emptied on logout) on Linux.
 pub struct KeyringStore {
     service: String,
+    account: &'static str,
 }
 
 impl KeyringStore {
-    /// Each channel keeps its own entry, so a tester build never signs a player build out.
-    pub fn new(channel: Channel) -> Self {
+    /// The entry for the Microsoft refresh token. Each channel keeps its own, so a tester build never signs a player build out.
+    pub fn microsoft(channel: Channel) -> Self {
         Self {
             service: service_name(channel),
+            account: MICROSOFT_ACCOUNT,
+        }
+    }
+
+    /// The entry for the refresh token of the main app's launcher session.
+    pub fn app(channel: Channel) -> Self {
+        Self {
+            service: service_name(channel),
+            account: APP_ACCOUNT,
         }
     }
 
     fn entry(&self) -> Result<keyring::Entry, StoreError> {
-        keyring::Entry::new(&self.service, ACCOUNT).map_err(into_store_error)
+        keyring::Entry::new(&self.service, self.account).map_err(into_store_error)
     }
 }
 

@@ -9,13 +9,17 @@ import {
   type AuthFailure,
   type Profile,
 } from "./lib/auth";
-import { getLauncherInfo, type LauncherInfo } from "./lib/launcher";
+import {
+  getLauncherInfo,
+  openApplyPage,
+  type LauncherInfo,
+} from "./lib/launcher";
 import { openLogFolder } from "./lib/logs";
 import { checkForUpdate, installUpdate } from "./lib/update";
 
 type View =
   | { status: "loading" }
-  | { status: "signed-out"; error: string | null }
+  | { status: "signed-out"; error: AuthFailure | null }
   | { status: "waiting" }
   | { status: "signed-in"; profile: Profile };
 
@@ -38,7 +42,7 @@ function isAuthFailure(error: unknown): error is AuthFailure {
 
 function signedOut(error: unknown): View {
   const visible = isAuthFailure(error) && !QUIET_FAILURES.includes(error.kind);
-  return { status: "signed-out", error: visible ? error.message : null };
+  return { status: "signed-out", error: visible ? error : null };
 }
 
 function App() {
@@ -55,12 +59,17 @@ function App() {
         setUpdate(version ? { version, installing: false, error: null } : null),
       )
       .catch(() => setUpdate(null));
+    handleRestore();
+  }, []);
+
+  function handleRestore() {
+    setView({ status: "loading" });
     restoreSession()
       .then((profile) =>
         setView(profile ? { status: "signed-in", profile } : signedOut(null)),
       )
       .catch((error: unknown) => setView(signedOut(error)));
-  }, []);
+  }
 
   function handleSignIn() {
     setView({ status: "waiting" });
@@ -98,6 +107,10 @@ function App() {
     );
   }
 
+  function handleOpenApplyPage() {
+    openApplyPage().catch(() => undefined);
+  }
+
   function handleOpenLogFolder() {
     openLogFolder().catch(() => undefined);
   }
@@ -110,8 +123,18 @@ function App() {
         <>
           {view.error && (
             <p className="text-destructive max-w-md text-center text-sm">
-              {view.error}
+              {view.error.message}
             </p>
+          )}
+          {view.error?.kind === "not-a-member" && (
+            <Button variant="outline" onClick={handleOpenApplyPage}>
+              Apply to join
+            </Button>
+          )}
+          {view.error?.kind === "app-unavailable" && (
+            <Button variant="outline" onClick={handleRestore}>
+              Try again
+            </Button>
           )}
           <Button size="lg" onClick={handleSignIn}>
             <span className="grid grid-cols-2 gap-px">
@@ -152,6 +175,18 @@ function App() {
               </button>
             </div>
           </div>
+          {!view.profile.appReachable && (
+            <p className="text-muted-foreground flex items-center gap-2 text-sm">
+              Could not reach Createrington
+              <button
+                type="button"
+                className="hover:text-foreground underline underline-offset-2"
+                onClick={handleRestore}
+              >
+                Try again
+              </button>
+            </p>
+          )}
           <Button size="lg" disabled>
             Play
           </Button>

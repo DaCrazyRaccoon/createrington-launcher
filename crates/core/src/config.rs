@@ -4,6 +4,7 @@ pub const MSA_AUTHORITY: &str = "https://login.microsoftonline.com/consumers/oau
 pub const MSA_SCOPE: &str = "XboxLive.signin offline_access";
 
 const DEFAULT_API_BASE_URL: &str = "http://localhost:5001";
+const APPLY_PATH: &str = "/apply-to-join";
 const UPDATE_CHECK_PATH: &str = "/api/launcher/updates/{{target}}-{{arch}}/{{current_version}}";
 
 /// Which audience a build is for. Decided at build time by `LAUNCHER_CHANNEL`.
@@ -45,6 +46,11 @@ pub fn channel() -> Channel {
 
 pub fn api_base_url() -> &'static str {
     option_env!("LAUNCHER_API_BASE_URL").unwrap_or(DEFAULT_API_BASE_URL)
+}
+
+/// The page of the main app where a player applies to join Createrington.
+pub fn apply_url() -> String {
+    format!("{}{APPLY_PATH}", api_base_url().trim_end_matches('/'))
 }
 
 pub fn msa_client_id() -> Option<&'static str> {
@@ -155,6 +161,14 @@ mod tests {
         assert!(production
             .endpoint
             .starts_with("https://createrington.com/api/launcher/updates/"));
+    }
+
+    #[test]
+    fn apply_page_is_on_the_app_of_this_build() {
+        let url = apply_url();
+        assert!(url.starts_with(api_base_url().trim_end_matches('/')));
+        assert!(url.ends_with("/apply-to-join"));
+        assert!(!url.ends_with("//apply-to-join"));
     }
 
     #[test]

@@ -8,6 +8,7 @@ use crate::{error::AuthError, xbox::XstsToken};
 
 const LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
 const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+const JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 const SERVICE: &str = "Minecraft";
 
 /// The signed-in player as the UI sees them.
@@ -17,6 +18,8 @@ pub struct Profile {
     pub name: String,
     pub uuid: String,
     pub skin_url: Option<String>,
+    /// False when the player was let in without asking the main app, because it could not be reached.
+    pub app_reachable: bool,
 }
 
 pub struct MinecraftToken {
@@ -58,6 +61,7 @@ impl From<ProfileResponse> for Profile {
             name: response.name,
             uuid: response.id,
             skin_url,
+            app_reachable: true,
         }
     }
 }
@@ -91,6 +95,27 @@ pub async fn profile(http: &Client, access_token: &str) -> Result<Profile, AuthE
         status if !status.is_success() => Err(AuthError::service(SERVICE, response).await),
         _ => Ok(response.json::<ProfileResponse>().await?.into()),
     }
+}
+
+pub async fn join(
+    http: &Client,
+    access_token: &str,
+    uuid: &str,
+    server_id: &str,
+) -> Result<(), AuthError> {
+    let response = http
+        .post(JOIN_URL)
+        .json(&json!({
+            "accessToken": access_token,
+            "selectedProfile": uuid,
+            "serverId": server_id,
+        }))
+        .send()
+        .await?;
+    if !response.status().is_success() {
+        return Err(AuthError::service(SERVICE, response).await);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -135,10 +160,11 @@ mod tests {
             name: "Steve".into(),
             uuid: "abc".into(),
             skin_url: None,
+            app_reachable: true,
         };
         let value = serde_json::to_value(profile).unwrap();
         let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        assert_eq!(keys, ["name", "skinUrl", "uuid"]);
+        assert_eq!(keys, ["appReachable", "name", "skinUrl", "uuid"]);
     }
 }

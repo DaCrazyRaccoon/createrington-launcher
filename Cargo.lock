@@ -2014,12 +2014,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher-api"
+version = "0.1.4"
+dependencies = [
+ "log",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "launcher-auth"
 version = "0.1.4"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
  "keyring",
+ "launcher-api",
  "launcher-core",
  "log",
  "reqwest",

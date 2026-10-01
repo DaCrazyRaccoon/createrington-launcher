@@ -9,3 +9,7 @@ export interface LauncherInfo {
 export function getLauncherInfo(): Promise<LauncherInfo> {
   return invoke<LauncherInfo>("launcher_info");
 }
+
+export function openApplyPage(): Promise<void> {
+  return invoke<void>("apply_open");
+}

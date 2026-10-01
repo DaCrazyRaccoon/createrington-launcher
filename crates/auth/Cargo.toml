@@ -4,10 +4,11 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+launcher-api = { path = "../api" }
 launcher-core = { path = "../core" }
 base64 = "0.22"
 getrandom = "0.3"
-reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "form"] }
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
