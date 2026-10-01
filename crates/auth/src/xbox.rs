@@ -2,7 +2,7 @@ use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::error::{AuthError, XstsError};
+use crate::error::{log_service_failure, AuthError, XstsError};
 
 const USER_AUTHENTICATE_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
 const XSTS_AUTHORIZE_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
@@ -52,7 +52,7 @@ pub async fn authorize(http: &Client, microsoft_token: &str) -> Result<XstsToken
         .send()
         .await?;
     if !user.status().is_success() {
-        return Err(unexpected(user.status()));
+        return Err(AuthError::service(SERVICE, user).await);
     }
     let user: TokenResponse = user.json().await?;
 
@@ -70,10 +70,12 @@ pub async fn authorize(http: &Client, microsoft_token: &str) -> Result<XstsToken
         .await?;
     let status = xsts.status();
     if status == StatusCode::UNAUTHORIZED {
-        return Err(refusal(&xsts.text().await?).unwrap_or_else(|| unexpected(status)));
+        let body = xsts.text().await?;
+        log_service_failure(SERVICE, status.as_u16(), &body);
+        return Err(refusal(&body).unwrap_or_else(|| unexpected(status)));
     }
     if !status.is_success() {
-        return Err(unexpected(status));
+        return Err(AuthError::service(SERVICE, xsts).await);
     }
 
     let xsts: TokenResponse = xsts.json().await?;

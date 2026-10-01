@@ -10,6 +10,7 @@ import {
   type Profile,
 } from "./lib/auth";
 import { getLauncherInfo, type LauncherInfo } from "./lib/launcher";
+import { openLogFolder } from "./lib/logs";
 import { checkForUpdate, installUpdate } from "./lib/update";
 
 type View =
@@ -97,6 +98,10 @@ function App() {
     );
   }
 
+  function handleOpenLogFolder() {
+    openLogFolder().catch(() => undefined);
+  }
+
   return (
     <main className="bg-background text-foreground flex h-full flex-col items-center justify-center gap-6">
       <h1 className="text-3xl font-semibold tracking-tight">Createrington</h1>
@@ -179,6 +184,13 @@ function App() {
           ? `v${info.version} · ${info.channel} · ${info.apiBaseUrl}`
           : "Not running inside the launcher shell"}
       </p>
+      <button
+        type="button"
+        className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2"
+        onClick={handleOpenLogFolder}
+      >
+        Open log folder
+      </button>
     </main>
   );
 }

@@ -71,7 +71,7 @@ pub async fn login(http: &Client, xsts: &XstsToken) -> Result<MinecraftToken, Au
         .send()
         .await?;
     if !response.status().is_success() {
-        return Err(unexpected(response.status()));
+        return Err(AuthError::service(SERVICE, response).await);
     }
     let login: LoginResponse = response.json().await?;
     Ok(MinecraftToken {
@@ -88,15 +88,8 @@ pub async fn profile(http: &Client, access_token: &str) -> Result<Profile, AuthE
         .await?;
     match response.status() {
         StatusCode::NOT_FOUND => Err(AuthError::NotOwned),
-        status if !status.is_success() => Err(unexpected(status)),
+        status if !status.is_success() => Err(AuthError::service(SERVICE, response).await),
         _ => Ok(response.json::<ProfileResponse>().await?.into()),
-    }
-}
-
-fn unexpected(status: StatusCode) -> AuthError {
-    AuthError::Service {
-        service: SERVICE,
-        status: status.as_u16(),
     }
 }
 
