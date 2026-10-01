@@ -76,7 +76,7 @@ jobs:
         run: cargo fmt --all --check
 
   rust:
-    runs-on: hetzner
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
