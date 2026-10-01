@@ -4,10 +4,14 @@ use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::{error::AuthError, xbox::XstsToken};
+use crate::{
+    error::{log_service_failure, AuthError},
+    xbox::XstsToken,
+};
 
 const LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
 const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+const JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 const SERVICE: &str = "Minecraft";
 
 /// The signed-in player as the UI sees them.
@@ -17,6 +21,8 @@ pub struct Profile {
     pub name: String,
     pub uuid: String,
     pub skin_url: Option<String>,
+    /// False when the player was let in without asking the main app, because it could not be reached.
+    pub app_reachable: bool,
 }
 
 pub struct MinecraftToken {
@@ -39,6 +45,11 @@ struct ProfileResponse {
 }
 
 #[derive(Deserialize)]
+struct JoinRefusal {
+    error: String,
+}
+
+#[derive(Deserialize)]
 struct Skin {
     state: String,
     url: String,
@@ -58,6 +69,7 @@ impl From<ProfileResponse> for Profile {
             name: response.name,
             uuid: response.id,
             skin_url,
+            app_reachable: true,
         }
     }
 }
@@ -93,6 +105,42 @@ pub async fn profile(http: &Client, access_token: &str) -> Result<Profile, AuthE
     }
 }
 
+pub async fn join(
+    http: &Client,
+    access_token: &str,
+    uuid: &str,
+    server_id: &str,
+) -> Result<(), AuthError> {
+    let response = http
+        .post(JOIN_URL)
+        .json(&json!({
+            "accessToken": access_token,
+            "selectedProfile": uuid,
+            "serverId": server_id,
+        }))
+        .send()
+        .await?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body = response.text().await.unwrap_or_default();
+    log_service_failure(SERVICE, status.as_u16(), &body);
+    Err(join_refusal(&body).unwrap_or(AuthError::Service {
+        service: SERVICE,
+        status: status.as_u16(),
+    }))
+}
+
+fn join_refusal(body: &str) -> Option<AuthError> {
+    let refusal: JoinRefusal = serde_json::from_str(body).ok()?;
+    match refusal.error.as_str() {
+        "InsufficientPrivilegesException" => Some(AuthError::MultiplayerDisabled),
+        "UserBannedException" => Some(AuthError::MultiplayerBanned),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +169,25 @@ mod tests {
     }
 
     #[test]
+    fn join_refusal_for_the_account_is_told_apart_from_a_failed_request() {
+        let disabled =
+            r#"{"error":"InsufficientPrivilegesException","path":"/session/minecraft/join"}"#;
+        assert!(matches!(
+            join_refusal(disabled),
+            Some(AuthError::MultiplayerDisabled)
+        ));
+        let banned = r#"{"error":"UserBannedException","path":"/session/minecraft/join"}"#;
+        assert!(matches!(
+            join_refusal(banned),
+            Some(AuthError::MultiplayerBanned)
+        ));
+        let invalid_token =
+            r#"{"error":"ForbiddenOperationException","errorMessage":"Invalid token"}"#;
+        assert!(join_refusal(invalid_token).is_none());
+        assert!(join_refusal("").is_none());
+    }
+
+    #[test]
     fn profile_without_skins_has_no_skin_url() {
         let profile: Profile =
             serde_json::from_str::<ProfileResponse>(r#"{"id":"abc","name":"Steve"}"#)
@@ -135,10 +202,11 @@ mod tests {
             name: "Steve".into(),
             uuid: "abc".into(),
             skin_url: None,
+            app_reachable: true,
         };
         let value = serde_json::to_value(profile).unwrap();
         let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        assert_eq!(keys, ["name", "skinUrl", "uuid"]);
+        assert_eq!(keys, ["appReachable", "name", "skinUrl", "uuid"]);
     }
 }

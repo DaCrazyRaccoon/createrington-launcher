@@ -4,10 +4,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+use launcher_api::{ApiClient, ErrorCode};
 use reqwest::Client;
 use tokio::sync::{watch, Mutex, RwLock};
 
 use crate::{
+    app::{self, AppAccess, AppAnswer},
     error::{AuthError, StoreError},
     loopback::Loopback,
     microsoft,
@@ -25,6 +27,7 @@ struct Session {
     profile: Profile,
     access_token: String,
     expires_at: Instant,
+    app: Option<AppAccess>,
 }
 
 impl Session {
@@ -33,33 +36,44 @@ impl Session {
     }
 }
 
-/// The player's sign-in state. Holds the Minecraft token in memory only.
+/// The player's sign-in state. Holds the Minecraft token and the app's access token in memory only.
 pub struct Auth {
     client_id: Option<String>,
     http: Client,
+    api: ApiClient,
     store: Arc<dyn TokenStore>,
+    app_store: Arc<dyn TokenStore>,
     session: RwLock<Option<Session>>,
     flow: Mutex<()>,
     cancelled: watch::Sender<bool>,
 }
 
 impl Auth {
-    pub fn new(client_id: Option<&str>, store: impl TokenStore) -> Result<Self, AuthError> {
+    /// `store` keeps the Microsoft refresh token, `app_store` the one of the main app at `api_base_url`.
+    pub fn new(
+        client_id: Option<&str>,
+        api_base_url: &str,
+        store: impl TokenStore,
+        app_store: impl TokenStore,
+    ) -> Result<Self, AuthError> {
         let http = Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .user_agent(concat!("CreateringtonLauncher/", env!("CARGO_PKG_VERSION")))
             .build()?;
         Ok(Self {
             client_id: client_id.map(str::to_owned),
+            api: ApiClient::new(http.clone(), api_base_url),
             http,
             store: Arc::new(store),
+            app_store: Arc::new(app_store),
             session: RwLock::new(None),
             flow: Mutex::new(()),
             cancelled: watch::Sender::new(false),
         })
     }
 
-    /// Runs the browser sign-in. `open_browser` receives the Microsoft URL to show.
+    /// Runs the browser sign-in, then asks the main app whether the player is a member.
+    /// `open_browser` receives the Microsoft URL to show.
     pub async fn sign_in<F>(&self, open_browser: F) -> Result<Profile, AuthError>
     where
         F: FnOnce(&str) -> Result<(), String>,
@@ -114,7 +128,8 @@ impl Auth {
         self.cancelled.send_replace(true);
     }
 
-    /// Signs in silently with the stored refresh token. `None` means the sign-in screen.
+    /// Signs in silently with the stored refresh tokens. `None` means the sign-in screen.
+    /// Calling it again while signed in without an app session asks the app once more.
     pub async fn restore(&self) -> Result<Option<Profile>, AuthError> {
         let result = self.run_restore().await;
         match &result {
@@ -127,12 +142,10 @@ impl Auth {
 
     async fn run_restore(&self) -> Result<Option<Profile>, AuthError> {
         let _flow = self.flow.lock().await;
-        if let Some(session) = self.session.read().await.as_ref() {
-            if session.is_valid() {
-                return Ok(Some(session.profile.clone()));
-            }
+        if let Some(profile) = self.resume().await? {
+            return Ok(Some(profile));
         }
-        let Some(refresh_token) = self.with_store(|store| store.load()).await? else {
+        let Some(refresh_token) = self.with_store(&self.store, |store| store.load()).await? else {
             *self.session.write().await = None;
             return Ok(None);
         };
@@ -154,6 +167,7 @@ impl Auth {
     pub async fn sign_out(&self) -> Result<(), AuthError> {
         self.cancel_sign_in();
         let _flow = self.flow.lock().await;
+        self.end_app_session().await;
         let result = self.forget().await;
         match &result {
             Ok(()) => log::info!("signed out"),
@@ -180,15 +194,187 @@ impl Auth {
             .map(|session| session.access_token.clone())
     }
 
+    /// The access token for calls to the main app, renewed when it has run out.
+    /// `None` while there is no app session. An error means the player is signed out
+    /// now, because the app or Mojang refused them, and the UI has to show that.
+    pub async fn app_access_token(&self) -> Result<Option<String>, AuthError> {
+        if let Some(token) = self.valid_app_token().await {
+            return Ok(Some(token));
+        }
+        if self.session.read().await.is_none() {
+            return Ok(None);
+        }
+        let _flow = self.flow.lock().await;
+        if let Some(token) = self.valid_app_token().await {
+            return Ok(Some(token));
+        }
+        let (minecraft_token, profile) = {
+            let session = self.session.read().await;
+            let Some(session) = session.as_ref() else {
+                return Ok(None);
+            };
+            (session.access_token.clone(), session.profile.clone())
+        };
+        let app = self.join_app(&minecraft_token, &profile).await;
+        match self.attach_app(app).await {
+            Ok(_) => Ok(self.valid_app_token().await),
+            Err(AuthError::AppUnavailable) => Ok(None),
+            Err(error) => {
+                log_failure("app session renewal", &error);
+                Err(error)
+            }
+        }
+    }
+
+    async fn valid_app_token(&self) -> Option<String> {
+        self.session
+            .read()
+            .await
+            .as_ref()
+            .and_then(|session| session.app.as_ref())
+            .filter(|app| app.is_valid())
+            .map(|app| app.access_token.clone())
+    }
+
     async fn derive_session(&self, microsoft_token: &str) -> Result<Session, AuthError> {
         let xsts = xbox::authorize(&self.http, microsoft_token).await?;
         let minecraft = minecraft::login(&self.http, &xsts).await?;
-        let profile = minecraft::profile(&self.http, &minecraft.access_token).await?;
+        let mut profile = minecraft::profile(&self.http, &minecraft.access_token).await?;
+        let app = self.join_app(&minecraft.access_token, &profile).await?;
+        profile.app_reachable = app.is_some();
         Ok(Session {
             profile,
             access_token: minecraft.access_token,
             expires_at: Instant::now() + minecraft.lifetime,
+            app,
         })
+    }
+
+    async fn resume(&self) -> Result<Option<Profile>, AuthError> {
+        let (minecraft_token, profile) = {
+            let session = self.session.read().await;
+            let Some(session) = session.as_ref().filter(|session| session.is_valid()) else {
+                return Ok(None);
+            };
+            if session.app.is_some() {
+                return Ok(Some(session.profile.clone()));
+            }
+            (session.access_token.clone(), session.profile.clone())
+        };
+        let app = self.join_app(&minecraft_token, &profile).await;
+        self.attach_app(app).await.map(Some)
+    }
+
+    async fn attach_app(
+        &self,
+        app: Result<Option<AppAccess>, AuthError>,
+    ) -> Result<Profile, AuthError> {
+        match app {
+            Ok(app) => {
+                let mut session = self.session.write().await;
+                let session = session.as_mut().ok_or(AuthError::SessionExpired)?;
+                session.profile.app_reachable = app.is_some();
+                session.app = app;
+                Ok(session.profile.clone())
+            }
+            Err(error) => {
+                if error.invalidates_stored_token() {
+                    self.forget().await?;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    async fn join_app(
+        &self,
+        minecraft_token: &str,
+        profile: &Profile,
+    ) -> Result<Option<AppAccess>, AuthError> {
+        let stored = self
+            .with_store(&self.app_store, |store| store.load())
+            .await?
+            .and_then(|entry| app::refresh_token_of(&entry, &profile.uuid));
+        let known = stored.is_some();
+        let answer = match stored {
+            Some(refresh_token) => match self.api.refresh(&refresh_token).await {
+                Err(error) if error.code() == Some(ErrorCode::InvalidRefreshToken) => {
+                    self.prove_identity(minecraft_token, profile).await?
+                }
+                result => result.into(),
+            },
+            None => self.prove_identity(minecraft_token, profile).await?,
+        };
+        if let AppAnswer::Member(session) = &answer {
+            if !app::same_player(&session.player.minecraft_uuid, &profile.uuid) {
+                log::error!("the app answered with the session of another player");
+                return Err(AuthError::AppUnavailable);
+            }
+        }
+
+        let access = app::admit(answer, known)?;
+        match &access {
+            Some(access) => {
+                let entry = app::bind(&profile.uuid, &access.refresh_token);
+                self.with_store(&self.app_store, move |store| store.save(&entry))
+                    .await?;
+                log::info!("app session started for {}", profile.name);
+            }
+            None => log::warn!(
+                "{} is let in without an app session, the app gave no answer",
+                profile.name
+            ),
+        }
+        Ok(access)
+    }
+
+    async fn prove_identity(
+        &self,
+        minecraft_token: &str,
+        profile: &Profile,
+    ) -> Result<AppAnswer, AuthError> {
+        let challenge = match self.api.challenge().await {
+            Ok(challenge) => challenge,
+            Err(error) => return Ok(error.into()),
+        };
+        let joined = minecraft::join(
+            &self.http,
+            minecraft_token,
+            &profile.uuid,
+            &challenge.server_id,
+        )
+        .await;
+        match joined {
+            Ok(()) => {}
+            Err(error @ (AuthError::MultiplayerDisabled | AuthError::MultiplayerBanned)) => {
+                return Err(error);
+            }
+            Err(error) => {
+                log::warn!(
+                    "could not join the app's challenge at Mojang: {}",
+                    error.detail()
+                );
+                return Ok(AppAnswer::Unavailable);
+            }
+        }
+        Ok(self
+            .api
+            .verify(&profile.name, &challenge.server_id)
+            .await
+            .into())
+    }
+
+    async fn end_app_session(&self) {
+        let stored = self.with_store(&self.app_store, |store| store.load()).await;
+        let Ok(Some(entry)) = stored else {
+            return;
+        };
+        let Some(refresh_token) = app::refresh_token_in(&entry) else {
+            return;
+        };
+        if let Err(error) = self.api.logout(refresh_token).await {
+            log::warn!("could not end the app session: {error}");
+        }
     }
 
     async fn settle(&self, session: Result<Session, AuthError>) -> Result<Profile, AuthError> {
@@ -220,25 +406,27 @@ impl Auth {
     }
 
     async fn save_refresh_token(&self, refresh_token: String) -> Result<(), AuthError> {
-        self.with_store(move |store| store.save(&refresh_token))
+        self.with_store(&self.store, move |store| store.save(&refresh_token))
             .await
     }
 
     async fn forget(&self) -> Result<(), AuthError> {
         *self.session.write().await = None;
-        self.with_store(|store| store.clear()).await
+        self.with_store(&self.app_store, |store| store.clear())
+            .await?;
+        self.with_store(&self.store, |store| store.clear()).await
     }
 
     fn client_id(&self) -> Result<&str, AuthError> {
         self.client_id.as_deref().ok_or(AuthError::NotConfigured)
     }
 
-    async fn with_store<T, F>(&self, action: F) -> Result<T, AuthError>
+    async fn with_store<T, F>(&self, store: &Arc<dyn TokenStore>, action: F) -> Result<T, AuthError>
     where
         T: Send + 'static,
         F: FnOnce(&dyn TokenStore) -> Result<T, StoreError> + Send + 'static,
     {
-        let store = Arc::clone(&self.store);
+        let store = Arc::clone(store);
         let result = tokio::task::spawn_blocking(move || action(store.as_ref()))
             .await
             .map_err(|error| StoreError(Box::new(error)))?;
@@ -300,20 +488,52 @@ mod tests {
         }
     }
 
+    const UNREACHABLE_APP: &str = "http://127.0.0.1:1";
+
+    fn auth(client_id: Option<&str>, store: MemoryStore) -> Auth {
+        Auth::new(client_id, UNREACHABLE_APP, store, MemoryStore::default()).unwrap()
+    }
+
     fn steve() -> Profile {
         Profile {
             name: "Steve".into(),
             uuid: "abc".into(),
             skin_url: None,
+            app_reachable: true,
         }
     }
 
+    fn app_access(expires_in: u64) -> AppAccess {
+        launcher_api::SessionData {
+            access_token: "app-token".into(),
+            expires_in,
+            refresh_token: "app-refresh-token".into(),
+            player: launcher_api::Player {
+                minecraft_uuid: "abc".into(),
+                minecraft_username: "Steve".into(),
+            },
+        }
+        .into()
+    }
+
     async fn signed_in(store: MemoryStore, expires_at: Instant) -> Auth {
-        let auth = Auth::new(Some("client"), store).unwrap();
+        let auth = auth(Some("client"), store);
         *auth.session.write().await = Some(Session {
             profile: steve(),
             access_token: "minecraft-token".into(),
             expires_at,
+            app: Some(app_access(900)),
+        });
+        auth
+    }
+
+    async fn signed_in_without_app(store: MemoryStore, app_store: MemoryStore) -> Auth {
+        let auth = Auth::new(Some("client"), UNREACHABLE_APP, store, app_store).unwrap();
+        *auth.session.write().await = Some(Session {
+            profile: steve(),
+            access_token: "minecraft-token".into(),
+            expires_at: Instant::now() + Duration::from_secs(3600),
+            app: None,
         });
         auth
     }
@@ -331,7 +551,7 @@ mod tests {
 
     #[tokio::test]
     async fn restore_without_a_stored_token_shows_the_sign_in_screen() {
-        let auth = Auth::new(Some("client"), MemoryStore::default()).unwrap();
+        let auth = auth(Some("client"), MemoryStore::default());
         assert_eq!(auth.restore().await.unwrap(), None);
         assert_eq!(auth.profile().await, None);
         assert_eq!(auth.access_token().await, None);
@@ -363,6 +583,87 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn known_player_gets_in_while_the_app_is_down() {
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_without_app(store.clone(), app_store.clone()).await;
+
+        let profile = auth.restore().await.unwrap().unwrap();
+        assert!(!profile.app_reachable);
+        assert!(matches!(auth.app_access_token().await, Ok(None)));
+        assert_eq!(store.token().as_deref(), Some("refresh-token"));
+        assert_eq!(app_store.token().as_deref(), Some("abc:app-refresh-token"));
+    }
+
+    #[tokio::test]
+    async fn app_session_of_another_player_does_not_make_this_one_known() {
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("someone-else:app-refresh-token");
+        let auth = signed_in_without_app(store, app_store).await;
+
+        let result = auth.restore().await;
+        assert!(matches!(result, Err(AuthError::AppUnavailable)));
+    }
+
+    #[tokio::test]
+    async fn app_token_is_not_waited_for_while_nobody_is_signed_in() {
+        let auth = Arc::new(auth(Some("client"), MemoryStore::default()));
+        let (flow, _) = waiting_sign_in(&auth).await;
+
+        let token = tokio::time::timeout(Duration::from_secs(1), auth.app_access_token()).await;
+        assert!(matches!(token, Ok(Ok(None))));
+
+        auth.cancel_sign_in();
+        assert!(matches!(flow.await.unwrap(), Err(AuthError::Cancelled)));
+    }
+
+    #[tokio::test]
+    async fn unknown_player_stays_out_while_the_app_is_down() {
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::default();
+        let auth = signed_in_without_app(store.clone(), app_store).await;
+
+        let result = auth.restore().await;
+        assert!(matches!(result, Err(AuthError::AppUnavailable)));
+        assert_eq!(store.token().as_deref(), Some("refresh-token"));
+    }
+
+    #[tokio::test]
+    async fn refusal_by_the_app_forgets_both_tokens() {
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_without_app(store.clone(), app_store.clone()).await;
+
+        let result = auth.attach_app(Err(AuthError::NotAMember)).await;
+        assert!(matches!(result, Err(AuthError::NotAMember)));
+        assert_eq!(store.token(), None);
+        assert_eq!(app_store.token(), None);
+        assert_eq!(auth.profile().await, None);
+    }
+
+    #[tokio::test]
+    async fn app_token_is_handed_out_only_while_it_lasts() {
+        let auth = signed_in(MemoryStore::default(), Instant::now()).await;
+        let token = auth.app_access_token().await.unwrap();
+        assert_eq!(token.as_deref(), Some("app-token"));
+
+        auth.session.write().await.as_mut().unwrap().app = Some(app_access(30));
+        assert!(matches!(auth.app_access_token().await, Ok(None)));
+    }
+
+    #[tokio::test]
+    async fn sign_out_removes_both_stored_tokens() {
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_without_app(store.clone(), app_store.clone()).await;
+
+        auth.sign_out().await.unwrap();
+        assert_eq!(store.token(), None);
+        assert_eq!(app_store.token(), None);
+        assert_eq!(auth.profile().await, None);
+    }
+
+    #[tokio::test]
     async fn sign_out_removes_the_stored_token() {
         let store = MemoryStore::holding("refresh-token");
         let expires_at = Instant::now() + Duration::from_secs(3600);
@@ -377,7 +678,7 @@ mod tests {
     #[tokio::test]
     async fn failed_chain_keeps_the_token_unless_the_account_is_the_problem() {
         let store = MemoryStore::holding("refresh-token");
-        let auth = Auth::new(Some("client"), store.clone()).unwrap();
+        let auth = auth(Some("client"), store.clone());
 
         let outage = auth
             .settle(Err(AuthError::Service {
@@ -396,7 +697,7 @@ mod tests {
     #[tokio::test]
     async fn cancel_during_the_chain_forgets_the_saved_token() {
         let store = MemoryStore::default();
-        let auth = Auth::new(Some("client"), store.clone()).unwrap();
+        let auth = auth(Some("client"), store.clone());
         auth.save_refresh_token("refresh-token".into())
             .await
             .unwrap();
@@ -412,21 +713,21 @@ mod tests {
 
     #[tokio::test]
     async fn build_without_a_client_id_cannot_sign_in() {
-        let auth = Auth::new(None, MemoryStore::default()).unwrap();
+        let auth = auth(None, MemoryStore::default());
         let result = auth.sign_in(|_| panic!("the browser must not open")).await;
         assert!(matches!(result, Err(AuthError::NotConfigured)));
     }
 
     #[tokio::test]
     async fn browser_that_does_not_open_ends_the_sign_in() {
-        let auth = Auth::new(Some("client"), MemoryStore::default()).unwrap();
+        let auth = auth(Some("client"), MemoryStore::default());
         let result = auth.sign_in(|_| Err("no browser".into())).await;
         assert!(matches!(result, Err(AuthError::Browser(_))));
     }
 
     #[tokio::test]
     async fn browser_failure_does_not_carry_the_sign_in_address() {
-        let auth = Auth::new(Some("client"), MemoryStore::default()).unwrap();
+        let auth = auth(Some("client"), MemoryStore::default());
         let result = auth
             .sign_in(|url| Err(format!("could not open {url}")))
             .await;
@@ -438,7 +739,7 @@ mod tests {
 
     #[tokio::test]
     async fn waiting_sign_in_blocks_a_second_one_and_stops_on_one_cancel() {
-        let auth = Arc::new(Auth::new(Some("client"), MemoryStore::default()).unwrap());
+        let auth = Arc::new(auth(Some("client"), MemoryStore::default()));
         let (flow, url) = waiting_sign_in(&auth).await;
         assert!(url.contains("code_challenge_method=S256"));
         assert!(url.contains("redirect_uri=http%3A%2F%2Flocalhost%3A"));
@@ -452,7 +753,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_is_kept_for_a_step_that_has_not_started_waiting() {
-        let auth = Auth::new(Some("client"), MemoryStore::default()).unwrap();
+        let auth = auth(Some("client"), MemoryStore::default());
         auth.cancel_sign_in();
         let step = auth
             .unless_cancelled(std::future::pending::<Result<(), AuthError>>())
@@ -462,7 +763,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_of_an_earlier_sign_in_does_not_stop_the_next_one() {
-        let auth = Arc::new(Auth::new(Some("client"), MemoryStore::default()).unwrap());
+        let auth = Arc::new(auth(Some("client"), MemoryStore::default()));
         auth.cancel_sign_in();
 
         let (flow, _) = waiting_sign_in(&auth).await;

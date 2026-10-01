@@ -50,6 +50,16 @@ async fn auth_sign_out(auth: State<'_, Auth>) -> Result<(), AuthFailure> {
 }
 
 #[tauri::command]
+fn apply_open(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url(config::apply_url(), None::<&str>)
+        .map_err(|error| {
+            log::warn!("could not open the application page: {error}");
+            error.to_string()
+        })
+}
+
+#[tauri::command]
 fn logs_open(app: AppHandle) -> Result<(), String> {
     let folder = app
         .path()
@@ -181,7 +191,9 @@ pub fn run() {
 
     let auth = Auth::new(
         config::msa_client_id(),
-        KeyringStore::new(config::channel()),
+        config::api_base_url(),
+        KeyringStore::microsoft(config::channel()),
+        KeyringStore::app(config::channel()),
     )
     .expect("error while creating the HTTP client");
 
@@ -215,6 +227,7 @@ pub fn run() {
             auth_sign_in,
             auth_cancel_sign_in,
             auth_sign_out,
+            apply_open,
             logs_open,
             update_check,
             update_install
