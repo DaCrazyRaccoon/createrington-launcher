@@ -24,6 +24,7 @@ import {
 } from "./lib/game";
 import {
   getInstallStatus,
+  repairInstall,
   startInstall,
   type InstallStatus,
   type InstallStep,
@@ -42,7 +43,9 @@ type Play =
   | { status: "installing"; current: InstallStatus | null; joined: boolean }
   | { status: "playing"; joined: boolean }
   | { status: "crashed" }
-  | { status: "failed"; message: string };
+  | { status: "failed"; message: string; action: Action };
+
+type Action = "play" | "repair";
 
 interface AvailableUpdate {
   version: string;
@@ -53,10 +56,16 @@ interface AvailableUpdate {
 const QUIET_FAILURES: AuthFailure["kind"][] = ["cancelled", "in-progress"];
 
 const STEP_LABELS: Record<InstallStep, string> = {
+  verify: "Checking the game files",
   java: "Downloading Java",
   minecraft: "Downloading Minecraft",
   loader: "Installing NeoForge",
   pack: "Downloading the modpack",
+};
+
+const UNKNOWN_FAILURES: Record<Action, string> = {
+  play: "The game could not be started.",
+  repair: "The game files could not be checked.",
 };
 
 const INSTALL_STATUS_INTERVAL_MS = 250;
@@ -89,9 +98,9 @@ function describeInstall(current: InstallStatus | null): string {
     : label;
 }
 
-function playFailed(error: unknown): Play {
+function playFailed(error: unknown, action: Action): Play {
   if (!isFailure<GameFailure>(error)) {
-    return { status: "failed", message: "The game could not be started." };
+    return { status: "failed", message: UNKNOWN_FAILURES[action], action };
   }
   if (error.kind === "in-progress") {
     return { status: "installing", current: null, joined: true };
@@ -99,7 +108,7 @@ function playFailed(error: unknown): Play {
   if (error.kind === "already-running") {
     return { status: "playing", joined: true };
   }
-  return { status: "failed", message: error.message };
+  return { status: "failed", message: error.message, action };
 }
 
 function installPolled(now: Play, current: InstallStatus): Play {
@@ -232,6 +241,29 @@ function App() {
     );
   }
 
+  function handleFailed(error: unknown, action: Action) {
+    if (
+      isFailure<GameFailure>(error) &&
+      (error.kind === "not-a-member" || error.kind === "banned")
+    ) {
+      setPlay({ status: "idle" });
+      setView({
+        status: "signed-out",
+        error: { kind: error.kind, message: error.message },
+      });
+      return;
+    }
+    if (isFailure<GameFailure>(error) && error.kind === "signed-out") {
+      setPlay({ status: "idle" });
+      setView({
+        status: "signed-out",
+        error: { kind: "session-expired", message: error.message },
+      });
+      return;
+    }
+    setPlay(playFailed(error, action));
+  }
+
   function handlePlay() {
     setPlay({ status: "installing", current: null, joined: false });
     startInstall()
@@ -240,28 +272,14 @@ function App() {
         return startGame();
       })
       .then((exit) => setPlay({ status: exit.crashed ? "crashed" : "idle" }))
-      .catch((error: unknown) => {
-        if (
-          isFailure<GameFailure>(error) &&
-          (error.kind === "not-a-member" || error.kind === "banned")
-        ) {
-          setPlay({ status: "idle" });
-          setView({
-            status: "signed-out",
-            error: { kind: error.kind, message: error.message },
-          });
-          return;
-        }
-        if (isFailure<GameFailure>(error) && error.kind === "signed-out") {
-          setPlay({ status: "idle" });
-          setView({
-            status: "signed-out",
-            error: { kind: "session-expired", message: error.message },
-          });
-          return;
-        }
-        setPlay(playFailed(error));
-      });
+      .catch((error: unknown) => handleFailed(error, "play"));
+  }
+
+  function handleRepair() {
+    setPlay({ status: "installing", current: null, joined: false });
+    repairInstall()
+      .then(() => setPlay({ status: "idle" }))
+      .catch((error: unknown) => handleFailed(error, "repair"));
   }
 
   function handleMemoryMove(memoryMb: number) {
@@ -391,7 +409,9 @@ function App() {
             disabled={play.status === "installing" || play.status === "playing"}
             onClick={handlePlay}
           >
-            {play.status === "failed" ? "Try again" : "Play"}
+            {play.status === "failed" && play.action === "play"
+              ? "Try again"
+              : "Play"}
           </Button>
           {memory && (
             <label className="text-muted-foreground flex items-center gap-3 text-sm">
@@ -448,13 +468,25 @@ function App() {
           ? `v${info.version} · ${info.channel} · ${info.apiBaseUrl}`
           : "Not running inside the launcher shell"}
       </p>
-      <button
-        type="button"
-        className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2"
-        onClick={handleOpenLogFolder}
-      >
-        Open log folder
-      </button>
+      <div className="flex items-center gap-4">
+        {view.status === "signed-in" && (
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2 disabled:no-underline"
+            disabled={play.status === "installing" || play.status === "playing"}
+            onClick={handleRepair}
+          >
+            Repair
+          </button>
+        )}
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2"
+          onClick={handleOpenLogFolder}
+        >
+          Open log folder
+        </button>
+      </div>
     </main>
   );
 }

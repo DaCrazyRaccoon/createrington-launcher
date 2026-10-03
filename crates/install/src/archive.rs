@@ -19,15 +19,8 @@ pub(crate) struct Extract {
     pub target: PathBuf,
 }
 
-/// A file inside an archive.
-pub(crate) struct Entry {
-    pub name: String,
-    /// The size of the file once unpacked.
-    pub size: u64,
-}
-
-/// Every file of a zip or jar file. Folders are left out.
-pub(crate) async fn entries(archive: &Path) -> Result<Vec<Entry>, InstallError> {
+/// The name of every file of a zip or jar file. Folders are left out.
+pub(crate) async fn entries(archive: &Path) -> Result<Vec<String>, InstallError> {
     let archive = archive.to_owned();
     blocking(move || {
         let mut archive = open(&archive)?;
@@ -35,10 +28,7 @@ pub(crate) async fn entries(archive: &Path) -> Result<Vec<Entry>, InstallError> 
         for index in 0..archive.len() {
             let file = archive.by_index(index).map_err(InstallError::Archive)?;
             if !file.is_dir() {
-                entries.push(Entry {
-                    name: file.name().to_owned(),
-                    size: file.size(),
-                });
+                entries.push(file.name().to_owned());
             }
         }
         Ok(entries)
@@ -147,7 +137,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn files_are_listed_with_their_sizes() {
+    async fn files_are_listed_without_the_folders() {
         let dir = scratch_dir("archive-entries");
         let path = dir.join("pack.zip");
         std::fs::write(
@@ -162,14 +152,7 @@ mod tests {
 
         let entries = entries(&path).await.unwrap();
 
-        let listed: Vec<_> = entries
-            .iter()
-            .map(|entry| (entry.name.as_str(), entry.size))
-            .collect();
-        assert_eq!(
-            listed,
-            [("manifest.json", 2), ("overrides/config/create.toml", 8)]
-        );
+        assert_eq!(entries, ["manifest.json", "overrides/config/create.toml"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

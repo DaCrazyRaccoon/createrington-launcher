@@ -1,9 +1,12 @@
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::fs;
 
-use crate::{download::write_in_place, hash::Sha1};
+use crate::{download::write_in_place, hash::Sha1, progress::Progress};
 
 /// One file an install step put on disk, as its record keeps it for later checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +47,52 @@ pub(crate) async fn files_in_place(base: &Path, files: Vec<InstalledFile>) -> bo
         })
     };
     tokio::task::spawn_blocking(check).await.unwrap_or(false)
+}
+
+/// The files a completely installed part recorded, for the full check of a repair.
+pub(crate) struct Recorded {
+    /// What the part is called in the log.
+    pub name: String,
+    pub base: PathBuf,
+    pub marker: PathBuf,
+    pub files: Vec<InstalledFile>,
+}
+
+impl Recorded {
+    pub(crate) fn size(&self) -> u64 {
+        self.files.iter().map(|file| file.size).sum()
+    }
+
+    /// Hashes every recorded file and counts it into `progress`. A part with a damaged file loses its marker, so the install that follows brings it back.
+    pub(crate) async fn check(self, progress: &Progress) -> io::Result<()> {
+        let (base, files, progress) = (self.base, self.files, progress.clone());
+        let hash = move || {
+            let mut damaged = Vec::new();
+            for file in files {
+                let path = base.join(&file.path);
+                let sound = std::fs::metadata(&path)
+                    .is_ok_and(|found| found.is_file() && found.len() == file.size)
+                    && Sha1::read(&path).is_ok_and(|sha1| sha1 == file.sha1);
+                progress.advance(file.size);
+                if !sound {
+                    damaged.push(file.path);
+                }
+            }
+            damaged
+        };
+        let damaged = tokio::task::spawn_blocking(hash)
+            .await
+            .map_err(io::Error::other)?;
+        if let Some(first) = damaged.first() {
+            log::warn!(
+                "{} has {} damaged files, the first is {first}: it is installed again",
+                self.name,
+                damaged.len()
+            );
+            remove(&self.marker).await?;
+        }
+        Ok(())
+    }
 }
 
 /// Takes the marker away before an installed part is changed. A missing marker is fine.

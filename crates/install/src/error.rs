@@ -63,8 +63,10 @@ pub enum InstallError {
     NoPack,
     #[error("The modpack release is in a form this launcher does not understand. Check for a launcher update.")]
     Pack,
-    #[error("A new modpack release is out, and this launcher cannot update an installed pack yet. Check for a launcher update.")]
-    PackUpdate,
+    #[error("Createrington cannot be reached right now, so the game files cannot be checked. Try again in a moment.")]
+    RepairUnavailable,
+    #[error("Minecraft is running. Close the game first.")]
+    GameRunning,
     #[error("The modpack needs files this launcher cannot download by itself yet: {}.", .0.join(", "))]
     ManualFiles(Vec<String>),
 }
@@ -94,10 +96,10 @@ impl InstallError {
             Self::SignedOut => "signed-out",
             Self::NotAMember => "not-a-member",
             Self::Banned => "banned",
-            Self::AppUnavailable => "app-unavailable",
+            Self::AppUnavailable | Self::RepairUnavailable => "app-unavailable",
             Self::App(_) => "app",
             Self::NoPack => "no-pack",
-            Self::PackUpdate => "pack-update",
+            Self::GameRunning => "game-running",
             Self::ManualFiles(_) => "manual-files",
         }
     }

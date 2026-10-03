@@ -19,14 +19,17 @@ impl Sha1 {
 
     pub async fn of_file(path: &Path) -> io::Result<Self> {
         let path = path.to_owned();
-        tokio::task::spawn_blocking(move || {
-            let mut file = File::open(path)?;
-            let mut hasher = sha1::Sha1::new();
-            io::copy(&mut file, &mut hasher)?;
-            Ok(Self::from(hasher))
-        })
-        .await
-        .map_err(io::Error::other)?
+        tokio::task::spawn_blocking(move || Self::read(&path))
+            .await
+            .map_err(io::Error::other)?
+    }
+
+    /// Like `of_file`, for code that already runs off the async runtime.
+    pub(crate) fn read(path: &Path) -> io::Result<Self> {
+        let mut file = File::open(path)?;
+        let mut hasher = sha1::Sha1::new();
+        io::copy(&mut file, &mut hasher)?;
+        Ok(Self::from(hasher))
     }
 }
 
