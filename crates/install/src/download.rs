@@ -1,6 +1,5 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
-    error::Error,
     fmt, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
@@ -15,10 +14,10 @@ use tokio::{
     task::{JoinError, JoinSet},
 };
 
-use crate::{hash::Sha1, progress::Progress};
+use crate::{error::with_causes, hash::Sha1, progress::Progress};
 
 const PARALLEL_DOWNLOADS: usize = 8;
-const RETRIES: u32 = 3;
+pub(crate) const RETRIES: u32 = 3;
 const RETRY_WAIT: Duration = Duration::from_secs(2);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
@@ -86,6 +85,22 @@ impl Downloader {
             http,
             retry_wait: RETRY_WAIT,
         })
+    }
+
+    pub(crate) fn http(&self) -> &Client {
+        &self.http
+    }
+
+    pub(crate) fn retry_wait(&self) -> Duration {
+        self.retry_wait
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_tests() -> Self {
+        Self {
+            http: Client::new(),
+            retry_wait: Duration::from_millis(1),
+        }
     }
 
     /// Brings every file into place. A file that is already there with the right hash is not downloaded again.
@@ -187,17 +202,6 @@ fn name_of(download: &Download) -> String {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned()
-}
-
-fn with_causes(error: &DownloadError) -> String {
-    let mut text = error.to_string();
-    let mut cause = error.source();
-    while let Some(error) = cause {
-        text.push_str(": ");
-        text.push_str(&error.to_string());
-        cause = error.source();
-    }
-    text
 }
 
 async fn fetch_one(
@@ -439,10 +443,7 @@ mod tests {
     }
 
     fn downloader() -> Downloader {
-        Downloader {
-            http: Client::new(),
-            retry_wait: Duration::from_millis(1),
-        }
+        Downloader::for_tests()
     }
 
     fn snapshot(done: u64, total: u64) -> ProgressSnapshot {

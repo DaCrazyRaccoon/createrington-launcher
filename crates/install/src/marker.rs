@@ -1,9 +1,21 @@
 use std::{io, path::Path};
 
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::fs;
 
-use crate::download::{move_into_place, part_path};
+use crate::{
+    download::{move_into_place, part_path},
+    hash::Sha1,
+};
+
+/// One file an install step put on disk, as its record keeps it for later checks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstalledFile {
+    /// Relative to the folder of the installed part, with forward slashes.
+    pub path: String,
+    pub size: u64,
+    pub sha1: Sha1,
+}
 
 /// Records that a part is completely installed. Written last, after every file of the part passed its check.
 pub async fn write<T: Serialize>(path: &Path, record: &T) -> io::Result<()> {
@@ -41,8 +53,6 @@ pub async fn remove(path: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use serde::Deserialize;
-
     use super::*;
     use crate::testing::scratch_dir;
 

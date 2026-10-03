@@ -5,6 +5,7 @@ use launcher_core::{
     config::{self, LauncherInfo},
     instance::{self, Claim},
 };
+use launcher_install::{InstallFailure, InstallStatus, Installer};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
@@ -15,6 +16,7 @@ const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const LOG_FILE_MAX_BYTES: u128 = 1_000_000;
 const LOG_FILES_KEPT: usize = 2;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
+const PLACEHOLDER_MINECRAFT_VERSION: &str = "1.21.1";
 
 #[derive(Default)]
 struct PendingUpdate(Mutex<Option<Update>>);
@@ -71,6 +73,18 @@ fn logs_open(app: AppHandle) -> Result<(), String> {
             log::warn!("could not open {}: {error}", folder.display());
             error.to_string()
         })
+}
+
+#[tauri::command]
+async fn install_start(installer: State<'_, Installer>) -> Result<(), InstallFailure> {
+    Ok(installer
+        .install(PLACEHOLDER_MINECRAFT_VERSION, None)
+        .await?)
+}
+
+#[tauri::command]
+fn install_status(installer: State<'_, Installer>) -> InstallStatus {
+    installer.status()
 }
 
 async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
@@ -212,7 +226,8 @@ pub fn run() {
     builder
         .manage(auth)
         .manage(PendingUpdate::default())
-        .setup(|_| {
+        .setup(|app| {
+            app.manage(Installer::new(app.path().app_local_data_dir()?)?);
             let info = config::launcher_info();
             log::info!(
                 "launcher {} started on the {:?} channel",
@@ -230,7 +245,9 @@ pub fn run() {
             apply_open,
             logs_open,
             update_check,
-            update_install
+            update_install,
+            install_start,
+            install_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
