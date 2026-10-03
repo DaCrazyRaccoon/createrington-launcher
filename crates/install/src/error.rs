@@ -29,6 +29,8 @@ pub enum InstallError {
     UnsupportedVersion(String),
     #[error("There is no Java for this system.")]
     NoRuntime,
+    #[error("This launcher cannot install the mod loader \"{0}\".")]
+    UnsupportedLoader(String),
     #[error("{0} does not exist.")]
     UnknownLoader(String),
     #[error("{loader} is not made for Minecraft {minecraft}.")]
@@ -60,7 +62,7 @@ impl InstallError {
             Self::NoRuntime => "no-runtime",
             Self::UnknownLoader(_) => "unknown-loader",
             Self::LoaderMismatch { .. } => "loader-mismatch",
-            Self::Profile => "unsupported-loader",
+            Self::UnsupportedLoader(_) | Self::Profile => "unsupported-loader",
             Self::Processor(_) => "processor",
             Self::NotInstalled => "not-installed",
             Self::Disk(_) => "disk",

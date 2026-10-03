@@ -303,6 +303,13 @@ pub(crate) async fn run(java: &Path, work: &Path, run: &Run) -> Result<(), Insta
         .map(|path| path.to_string_lossy())
         .collect();
 
+    let untied = |error: io::Error| {
+        log::warn!(
+            "processor {} may keep running after the launcher is closed: {error}",
+            run.name
+        )
+    };
+    let job = Job::new().map_err(untied).ok();
     let started = Instant::now();
     let child = Command::new(java)
         .arg("-cp")
@@ -316,12 +323,9 @@ pub(crate) async fn run(java: &Path, work: &Path, run: &Run) -> Result<(), Insta
         .kill_on_drop(true)
         .spawn()
         .map_err(InstallError::Processor)?;
-    let _job = Job::holding(&child).inspect_err(|error| {
-        log::warn!(
-            "processor {} is not tied to the launcher: {error}",
-            run.name
-        )
-    });
+    if let Some(Err(error)) = job.as_ref().map(|job| job.hold(&child)) {
+        untied(error);
+    }
     let output = tokio::time::timeout(PROCESSOR_TIMEOUT, child.wait_with_output())
         .await
         .map_err(|_| failed("it did not finish in time".to_owned()))?

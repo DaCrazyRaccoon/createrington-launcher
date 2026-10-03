@@ -19,14 +19,17 @@ pub enum Loader {
 }
 
 impl Loader {
-    /// Reads the name a CurseForge pack manifest gives its loader, like `neoforge-21.1.249`. `None` for a loader this launcher does not install.
-    pub fn parse(id: &str) -> Option<Self> {
-        let version = id.strip_prefix(NEOFORGE_PREFIX)?;
-        let plain = version.starts_with(|first: char| first.is_ascii_digit())
-            && version
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b".-_+".contains(&byte));
-        plain.then(|| Self::NeoForge(version.to_owned()))
+    /// Reads the name a CurseForge pack manifest gives its loader, like `neoforge-21.1.249`. A loader this launcher does not install is an error, so it is never taken for a pack without a loader.
+    pub fn parse(id: &str) -> Result<Self, InstallError> {
+        id.strip_prefix(NEOFORGE_PREFIX)
+            .filter(|version| {
+                version.starts_with(|first: char| first.is_ascii_digit())
+                    && version
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b".-_+".contains(&byte))
+            })
+            .map(|version| Self::NeoForge(version.to_owned()))
+            .ok_or_else(|| InstallError::UnsupportedLoader(id.to_owned()))
     }
 }
 
@@ -145,12 +148,12 @@ mod tests {
     #[test]
     fn loader_is_read_from_the_name_a_pack_gives_it() {
         assert_eq!(
-            Loader::parse("neoforge-21.1.249"),
-            Some(Loader::NeoForge("21.1.249".into()))
+            Loader::parse("neoforge-21.1.249").unwrap(),
+            Loader::NeoForge("21.1.249".into())
         );
         assert_eq!(
-            Loader::parse("neoforge-26.3.0.45-beta"),
-            Some(Loader::NeoForge("26.3.0.45-beta".into()))
+            Loader::parse("neoforge-26.3.0.45-beta").unwrap(),
+            Loader::NeoForge("26.3.0.45-beta".into())
         );
         assert_eq!(
             Loader::NeoForge("21.1.249".into()).to_string(),
@@ -159,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn other_loaders_and_unsafe_versions_are_not_read() {
+    fn other_loaders_and_unsafe_versions_are_refused_by_name() {
         for id in [
             "",
             "neoforge-",
@@ -174,7 +177,10 @@ mod tests {
             "neoforge-21.1 249",
             "neoforge-latest",
         ] {
-            assert_eq!(Loader::parse(id), None, "{id}");
+            assert!(
+                matches!(Loader::parse(id), Err(InstallError::UnsupportedLoader(name)) if name == id),
+                "{id}"
+            );
         }
     }
 }

@@ -162,6 +162,36 @@ pub(crate) async fn plan(
     let installer = place.work.join(INSTALLER_FILE);
     fetch_installer(downloader, maven_url, version, &installer).await?;
 
+    let work = place.work.clone();
+    let planned = plan_from(
+        shared,
+        version,
+        minecraft_version,
+        minecraft,
+        place,
+        installer,
+    )
+    .await;
+    if !matches!(planned, Ok(Some(_))) {
+        remove_work(&work, version).await;
+    }
+    planned
+}
+
+async fn remove_work(work: &Path, version: &str) {
+    if let Err(error) = fs::remove_dir_all(work).await {
+        log::warn!("could not remove the installer of NeoForge {version}: {error}");
+    }
+}
+
+async fn plan_from(
+    shared: &Path,
+    version: &str,
+    minecraft_version: &str,
+    minecraft: &VersionMetadata,
+    place: Place,
+    installer: PathBuf,
+) -> Result<Option<NeoForgePlan>, InstallError> {
     let mut entries = archive::read(&installer, &[PROFILE_ENTRY, VERSION_ENTRY]).await?;
     let (stored, profile) = (entries.remove(1), entries.remove(0));
     let profile: InstallProfile =
@@ -247,6 +277,14 @@ impl NeoForgePlan {
     ) -> Result<(), InstallError> {
         downloader.run(self.batch, progress).await?;
         archive::extract(&self.installer, self.extracts).await?;
+        for path in &self.outputs {
+            match fs::remove_file(self.shared.join(path)).await {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                    return Err(InstallError::Disk(error));
+                }
+                _ => {}
+            }
+        }
         for run in &self.runs {
             processors::run(java, &self.work, run).await?;
         }
@@ -278,12 +316,7 @@ impl NeoForgePlan {
         marker::write(&self.marker, &record)
             .await
             .map_err(InstallError::Disk)?;
-        if let Err(error) = fs::remove_dir_all(&self.work).await {
-            log::warn!(
-                "could not remove the installer of NeoForge {}: {error}",
-                self.version
-            );
-        }
+        remove_work(&self.work, &self.version).await;
         log::info!("installed NeoForge {}", self.version);
         Ok(())
     }
@@ -568,6 +601,22 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn output_left_by_an_earlier_run_does_not_count_for_this_one() {
+        let silent = json!([{"jar": TOOL, "args": ["--clean", "{PATCHED}"]}]);
+        let setup = Setup::new("neoforge-stale-output", silent).await;
+        let stale = setup.shared.join(PATCHED);
+        std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
+        std::fs::write(&stale, b"half written by a run that was stopped").unwrap();
+
+        let result = setup.install(&Progress::new()).await;
+
+        assert!(matches!(result, Err(InstallError::Processor(_))));
+        assert!(!stale.exists());
+        assert!(!setup.marker().exists());
+        setup.clean();
+    }
+
+    #[tokio::test]
     async fn neoforge_that_lost_a_file_is_installed_again() {
         let setup = Setup::new("neoforge-damaged", processors()).await;
         setup.install(&Progress::new()).await.unwrap();
@@ -610,6 +659,7 @@ pub(crate) mod tests {
         }
         assert_eq!(setup.asked_for(&format!("/maven/{TOOL_PATH}")), 0);
         assert!(setup.calls().is_empty());
+        assert!(!setup.shared.join("neoforge/21.1.249/install").exists());
         let left: Vec<_> = std::fs::read_dir(&setup.shared)
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
@@ -667,6 +717,7 @@ pub(crate) mod tests {
         let (profile, version, _) = parts(&setup.site, "1.21.4", processors());
         publish_installer(&setup.site, VERSION, &profile, &version);
         assert!(setup.plan(VERSION).await.unwrap().is_none());
+        assert!(!setup.shared.join("neoforge/21.1.249/install").exists());
 
         let (mut profile, version, _) = parts(&setup.site, "1.21.1", processors());
         profile["libraries"][1]["downloads"]["artifact"]["url"] = json!("");

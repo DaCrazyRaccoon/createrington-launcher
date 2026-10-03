@@ -85,9 +85,9 @@ fn logs_open(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 async fn install_start(installer: State<'_, Installer>) -> Result<(), InstallFailure> {
-    let loader = Loader::parse(PLACEHOLDER_LOADER);
+    let loader = Loader::parse(PLACEHOLDER_LOADER)?;
     Ok(installer
-        .install(PLACEHOLDER_MINECRAFT_VERSION, loader.as_ref(), None)
+        .install(PLACEHOLDER_MINECRAFT_VERSION, Some(&loader), None)
         .await?)
 }
 
@@ -129,9 +129,9 @@ async fn game_start(
     game: State<'_, Game>,
 ) -> Result<GameExit, GameFailure> {
     let player = signed_in_player(&auth).await?;
-    let loader = Loader::parse(PLACEHOLDER_LOADER);
+    let loader = Loader::parse(PLACEHOLDER_LOADER).map_err(GameError::from)?;
     let profile = installer
-        .profile(PLACEHOLDER_MINECRAFT_VERSION, loader.as_ref())
+        .profile(PLACEHOLDER_MINECRAFT_VERSION, Some(&loader))
         .await
         .map_err(GameError::from)?;
     let minimized = AtomicBool::new(false);

@@ -43,7 +43,11 @@ pub(crate) fn build(
     let libraries = shared.join(LIBRARIES_DIR);
     let natives_dir = shared.join(MINECRAFT_DIR).join(id).join(NATIVES_DIR);
 
-    let added = loader.map_or(&[][..], |loader| &loader.libraries);
+    let added: Vec<_> = loader
+        .map_or(&[][..], |loader| &loader.libraries)
+        .iter()
+        .filter(|library| rules::allowed(library.rules.as_deref()))
+        .collect();
     let replaced: HashSet<_> = added
         .iter()
         .map(|library| maven::library_key(&library.name))
@@ -54,7 +58,7 @@ pub(crate) fn build(
         .filter(|library| !replaced.contains(&maven::library_key(&library.name)));
 
     let mut class_path = Vec::new();
-    for library in added.iter().chain(kept) {
+    for library in added.into_iter().chain(kept) {
         if !rules::allowed(library.rules.as_deref()) {
             continue;
         }
@@ -278,6 +282,37 @@ mod tests {
             "libraries": libraries,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn loader_library_for_another_system_does_not_replace_the_one_of_minecraft() {
+        let shared = Path::new("shared");
+        let version = version(
+            json!([named(
+                "org.ow2.asm:asm:9.3",
+                "org/ow2/asm/asm/9.3/asm-9.3.jar"
+            )]),
+            json!({"jvm": ["-cp", "${classpath}"]}),
+        );
+        let mut elsewhere = named(
+            "org.ow2.asm:asm:9.10.1",
+            "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+        );
+        elsewhere["rules"] = json!([{"action": "allow", "os": {"name": other_os()}}]);
+        let loader = loader(json!([elsewhere]));
+
+        let profile = build(shared, "1.21.1", &version, &java(), Some(&loader)).unwrap();
+
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        let class_path = [
+            shared
+                .join("libraries")
+                .join("org/ow2/asm/asm/9.3/asm-9.3.jar"),
+            shared.join("minecraft").join("1.21.1").join("client.jar"),
+        ]
+        .map(|path| text(&path))
+        .join(separator);
+        assert_eq!(profile.values["classpath"], class_path);
     }
 
     #[test]
