@@ -251,6 +251,7 @@ impl Installer {
         let minecraft_version = pack.minecraft_version.as_str();
         if let Some(record) = installed.filter(|_| !repair) {
             if record.is_release(&pack)
+                && !pack::under_way(&instance).await
                 && record.intact(&instance).await
                 && is_ready(&shared, minecraft_version, Some(&loader)).await?
             {
@@ -806,6 +807,47 @@ mod tests {
         let requests = site.requests().len();
         installer.install(&source).await.unwrap();
         assert_eq!(site.requests().len(), requests);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn release_that_was_withdrawn_leaves_nothing_next_to_the_installed_one() {
+        let (installer, site, root, _) = installer("installer-pack-withdrawn").await;
+        installer.install(&pack(&site)).await.unwrap();
+        let instance = root.join("instances/dev");
+
+        let loader = format!("neoforge-{VERSION}");
+        let files = [
+            Listed::new(11, "create.jar", b"create mod"),
+            Listed::new(41, "added.jar", b"added"),
+            Listed {
+                served: false,
+                ..Listed::new(21, "blocked.jar", b"blocked mod")
+            },
+        ];
+        let withdrawn = publish_pack(&site, "1.21.1", &loader, &files, OVERRIDES);
+        let withdrawn = released_as(withdrawn, "1.3.4", 9020000);
+        assert!(matches!(
+            installer.install(&withdrawn).await,
+            Err(InstallError::ManualFiles(_))
+        ));
+        std::fs::write(instance.join("mods/blocked.jar"), b"blocked mod").unwrap();
+        assert!(instance.join("pack.new/mods/added.jar").is_file());
+
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+
+        assert!(!instance.join("mods/blocked.jar").exists());
+        assert!(!instance.join("mods/added.jar").exists());
+        assert!(!instance.join("pack.installing.json").exists());
+        assert!(!instance.join("pack.new").exists());
+        assert!(instance.join("mods/optional.jar.disabled").is_file());
+        assert!(installer.profile().await.is_ok());
+
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+        assert_eq!(site.requests().len(), requests);
+        assert_eq!(installer.status(), idle(0, 0));
         let _ = std::fs::remove_dir_all(&root);
     }
 

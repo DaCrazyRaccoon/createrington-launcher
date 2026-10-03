@@ -124,6 +124,16 @@ pub(crate) async fn record(instance: &Path) -> Option<PackRecord> {
     marker::read(&instance.join(RECORD_FILE)).await
 }
 
+/// Whether an install or an update of the instance was started and never finished: its journal or its downloads are still there, and only a plan cleans them up.
+pub(crate) async fn under_way(instance: &Path) -> bool {
+    for left in [SWAP_FILE, STAGING_DIR] {
+        if fs::try_exists(instance.join(left)).await.unwrap_or(true) {
+            return true;
+        }
+    }
+    false
+}
+
 #[derive(Default)]
 struct Before {
     bases: Vec<PackRecord>,

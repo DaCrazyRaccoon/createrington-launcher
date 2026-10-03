@@ -43,7 +43,9 @@ type Play =
   | { status: "installing"; current: InstallStatus | null; joined: boolean }
   | { status: "playing"; joined: boolean }
   | { status: "crashed" }
-  | { status: "failed"; message: string };
+  | { status: "failed"; message: string; action: Action };
+
+type Action = "play" | "repair";
 
 interface AvailableUpdate {
   version: string;
@@ -59,6 +61,11 @@ const STEP_LABELS: Record<InstallStep, string> = {
   minecraft: "Downloading Minecraft",
   loader: "Installing NeoForge",
   pack: "Downloading the modpack",
+};
+
+const UNKNOWN_FAILURES: Record<Action, string> = {
+  play: "The game could not be started.",
+  repair: "The game files could not be checked.",
 };
 
 const INSTALL_STATUS_INTERVAL_MS = 250;
@@ -91,9 +98,9 @@ function describeInstall(current: InstallStatus | null): string {
     : label;
 }
 
-function playFailed(error: unknown): Play {
+function playFailed(error: unknown, action: Action): Play {
   if (!isFailure<GameFailure>(error)) {
-    return { status: "failed", message: "The game could not be started." };
+    return { status: "failed", message: UNKNOWN_FAILURES[action], action };
   }
   if (error.kind === "in-progress") {
     return { status: "installing", current: null, joined: true };
@@ -101,7 +108,7 @@ function playFailed(error: unknown): Play {
   if (error.kind === "already-running") {
     return { status: "playing", joined: true };
   }
-  return { status: "failed", message: error.message };
+  return { status: "failed", message: error.message, action };
 }
 
 function installPolled(now: Play, current: InstallStatus): Play {
@@ -234,7 +241,7 @@ function App() {
     );
   }
 
-  function handlePlayFailed(error: unknown) {
+  function handleFailed(error: unknown, action: Action) {
     if (
       isFailure<GameFailure>(error) &&
       (error.kind === "not-a-member" || error.kind === "banned")
@@ -254,7 +261,7 @@ function App() {
       });
       return;
     }
-    setPlay(playFailed(error));
+    setPlay(playFailed(error, action));
   }
 
   function handlePlay() {
@@ -265,14 +272,14 @@ function App() {
         return startGame();
       })
       .then((exit) => setPlay({ status: exit.crashed ? "crashed" : "idle" }))
-      .catch(handlePlayFailed);
+      .catch((error: unknown) => handleFailed(error, "play"));
   }
 
   function handleRepair() {
     setPlay({ status: "installing", current: null, joined: false });
     repairInstall()
       .then(() => setPlay({ status: "idle" }))
-      .catch(handlePlayFailed);
+      .catch((error: unknown) => handleFailed(error, "repair"));
   }
 
   function handleMemoryMove(memoryMb: number) {
@@ -402,7 +409,9 @@ function App() {
             disabled={play.status === "installing" || play.status === "playing"}
             onClick={handlePlay}
           >
-            {play.status === "failed" ? "Try again" : "Play"}
+            {play.status === "failed" && play.action === "play"
+              ? "Try again"
+              : "Play"}
           </Button>
           {memory && (
             <label className="text-muted-foreground flex items-center gap-3 text-sm">
