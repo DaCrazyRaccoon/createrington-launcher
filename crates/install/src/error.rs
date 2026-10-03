@@ -51,6 +51,10 @@ pub enum InstallError {
     Stopped,
     #[error("Your sign-in has expired. Sign in again to play.")]
     SignedOut,
+    #[error("This Minecraft account is not a Createrington member. Apply on the website to join.")]
+    NotAMember,
+    #[error("This player is banned from Createrington.")]
+    Banned,
     #[error("Createrington cannot be reached right now, and the modpack is not ready to play yet. Try again in a moment.")]
     AppUnavailable,
     #[error("Createrington answered with an error. Try again in a moment.")]
@@ -88,6 +92,8 @@ impl InstallError {
             Self::Disk(_) => "disk",
             Self::Stopped => "stopped",
             Self::SignedOut => "signed-out",
+            Self::NotAMember => "not-a-member",
+            Self::Banned => "banned",
             Self::AppUnavailable => "app-unavailable",
             Self::App(_) => "app",
             Self::NoPack => "no-pack",
@@ -101,15 +107,16 @@ impl From<ApiError> for InstallError {
     fn from(error: ApiError) -> Self {
         match error.code() {
             Some(ErrorCode::PackUnavailable) => Self::NoPack,
+            Some(ErrorCode::NotAMember) => Self::NotAMember,
+            Some(ErrorCode::Banned) => Self::Banned,
             Some(
                 ErrorCode::AuthRequired
                 | ErrorCode::TokenExpired
                 | ErrorCode::InvalidToken
-                | ErrorCode::InvalidRefreshToken
-                | ErrorCode::NotAMember
-                | ErrorCode::Banned,
+                | ErrorCode::InvalidRefreshToken,
             ) => Self::SignedOut,
             _ => match error {
+                ApiError::SignedOut { .. } => Self::SignedOut,
                 ApiError::Network(_) | ApiError::NoSession => Self::AppUnavailable,
                 ApiError::Response(_) => Self::Pack,
                 refused => Self::App(refused),
@@ -209,16 +216,25 @@ mod tests {
             InstallError::from(refused(404, Some(ErrorCode::PackUnavailable))),
             InstallError::NoPack
         ));
-        for code in [
-            ErrorCode::AuthRequired,
-            ErrorCode::TokenExpired,
-            ErrorCode::Banned,
-        ] {
+        for code in [ErrorCode::AuthRequired, ErrorCode::TokenExpired] {
             assert!(matches!(
                 InstallError::from(refused(401, Some(code))),
                 InstallError::SignedOut
             ));
         }
+        assert!(matches!(
+            InstallError::from(ApiError::SignedOut { code: None }),
+            InstallError::SignedOut
+        ));
+        assert!(matches!(
+            InstallError::from(refused(403, Some(ErrorCode::NotAMember))),
+            InstallError::NotAMember
+        ));
+        let banned = InstallError::from(ApiError::SignedOut {
+            code: Some(ErrorCode::Banned),
+        });
+        assert!(matches!(banned, InstallError::Banned));
+        assert_eq!(banned.kind(), "banned");
         assert!(matches!(
             InstallError::from(refused(503, Some(ErrorCode::FileSourcesUnavailable))),
             InstallError::App(_)

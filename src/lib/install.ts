@@ -25,6 +25,8 @@ export type InstallFailureKind =
   | "disk"
   | "stopped"
   | "signed-out"
+  | "not-a-member"
+  | "banned"
   | "app-unavailable"
   | "app"
   | "no-pack"

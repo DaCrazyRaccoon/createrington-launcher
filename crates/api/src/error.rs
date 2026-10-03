@@ -28,6 +28,9 @@ pub enum ApiError {
     /// Nobody is signed in at the app right now, for example because it was down when the player signed in.
     #[error("there is no session of the app")]
     NoSession,
+    /// The player is no longer signed in. `code` is the app's reason when it gave one.
+    #[error("the player is no longer signed in")]
+    SignedOut { code: Option<ErrorCode> },
     #[error("the app answered in a form this launcher does not understand")]
     Response(#[source] reqwest::Error),
     #[error("the app refused the request ({status})")]
@@ -42,7 +45,7 @@ pub enum ApiError {
 impl ApiError {
     pub fn code(&self) -> Option<ErrorCode> {
         match self {
-            Self::Refused { code, .. } => *code,
+            Self::Refused { code, .. } | Self::SignedOut { code } => *code,
             Self::Network(_) | Self::NoSession | Self::Response(_) => None,
         }
     }

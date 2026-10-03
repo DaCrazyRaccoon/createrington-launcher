@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    io,
     path::{Path, PathBuf},
 };
 
@@ -24,7 +25,9 @@ const MANIFEST_ENTRY: &str = "manifest.json";
 const DEFAULT_OVERRIDES: &str = "overrides";
 const DISABLED_SUFFIX: &str = ".disabled";
 const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
-const LAUNCHER_FILES: [&str; 3] = [RECORD_FILE, ZIP_FILE, "launcher.json"];
+const STARTED_FILE: &str = "pack.installing.json";
+const LAUNCHER_FILES: [&str; 4] = [RECORD_FILE, STARTED_FILE, ZIP_FILE, "launcher.json"];
+const PACK_FOLDERS: [&str; 3] = ["mods", "resourcepacks", "shaderpacks"];
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -113,6 +116,39 @@ pub(crate) struct PackPlan {
     restoring: bool,
     manual: Vec<String>,
     record: PackRecord,
+    planned: Vec<PackFileRecord>,
+    leftovers: Vec<String>,
+}
+
+fn is_pack_file(path: &str) -> bool {
+    safe_relative(path).is_some()
+        && PACK_FOLDERS
+            .iter()
+            .any(|folder| path.split('/').next() == Some(folder))
+}
+
+async fn leftovers_of_another_release(
+    instance: &Path,
+    pack: &Pack,
+    planned: &[PackFileRecord],
+) -> Vec<String> {
+    let Some(started) = marker::read::<PackRecord>(&instance.join(STARTED_FILE)).await else {
+        return Vec::new();
+    };
+    if started.is_release(pack) {
+        return Vec::new();
+    }
+    log::warn!(
+        "release {} was never completely installed, its files make way for release {}",
+        started.version,
+        pack.version
+    );
+    started
+        .files
+        .into_iter()
+        .map(|file| file.file.path)
+        .filter(|path| is_pack_file(path) && planned.iter().all(|file| file.file.path != *path))
+        .collect()
 }
 
 fn sha1(text: &str) -> Result<Sha1, InstallError> {
@@ -183,6 +219,7 @@ pub(crate) async fn plan(
     let mut files = Files::new(instance);
     let mut downloads = Vec::new();
     let mut recorded = Vec::new();
+    let mut planned = Vec::new();
     let mut manual = Vec::new();
     for listed in &manifest.files {
         let Some(file) = resolved.get(&listed.file_id) else {
@@ -203,6 +240,16 @@ pub(crate) async fn plan(
         let path = target_path(file, listed.required)?;
         let sha1 = sha1(&file.sha1)?;
         let by_hand = file.url.is_none();
+        if listed.required || !by_hand {
+            planned.push(PackFileRecord {
+                file_id: file.file_id,
+                file: InstalledFile {
+                    path: path.clone(),
+                    size: file.size,
+                    sha1,
+                },
+            });
+        }
         if by_hand {
             let placed = Download {
                 url: String::new(),
@@ -260,6 +307,7 @@ pub(crate) async fn plan(
         });
     }
 
+    let leftovers = leftovers_of_another_release(instance, pack, &planned).await;
     Ok(PackPlan {
         instance: instance.to_owned(),
         zip,
@@ -267,6 +315,8 @@ pub(crate) async fn plan(
         overrides,
         restoring,
         manual,
+        planned,
+        leftovers,
         record: PackRecord {
             version: pack.version.clone(),
             zip_file_id: pack.zip.file_id,
@@ -289,6 +339,22 @@ impl PackPlan {
         downloader: &Downloader,
         progress: &Progress,
     ) -> Result<(), InstallError> {
+        for path in &self.leftovers {
+            match fs::remove_file(self.instance.join(path)).await {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                    return Err(InstallError::Disk(error));
+                }
+                _ => {}
+            }
+        }
+        let started = PackRecord {
+            files: self.planned,
+            ..self.record.clone()
+        };
+        marker::write(&self.instance.join(STARTED_FILE), &started)
+            .await
+            .map_err(InstallError::Disk)?;
+
         downloader.run(self.batch, progress).await?;
         if !self.manual.is_empty() {
             return Err(InstallError::ManualFiles(self.manual));
@@ -321,6 +387,9 @@ impl PackPlan {
         marker::write(&self.instance.join(RECORD_FILE), &record)
             .await
             .map_err(InstallError::Disk)?;
+        marker::remove(&self.instance.join(STARTED_FILE))
+            .await
+            .map_err(InstallError::Disk)?;
         log::info!(
             "installed modpack release {} with {} files",
             record.version,
@@ -348,7 +417,7 @@ pub(crate) mod tests {
         pub pack: Mutex<Pack>,
         pub files: Vec<PackFile>,
         pub unreachable: AtomicBool,
-        pub refusal: Mutex<Option<ErrorCode>>,
+        pub refusal: Mutex<Option<(u16, Option<ErrorCode>)>>,
         pub asked: AtomicUsize,
     }
 
@@ -359,9 +428,9 @@ pub(crate) mod tests {
                 return Err(ApiError::NoSession);
             }
             match *self.refusal.lock().unwrap() {
-                Some(code) => Err(ApiError::Refused {
-                    status: 400,
-                    code: Some(code),
+                Some((status, code)) => Err(ApiError::Refused {
+                    status,
+                    code,
                     message: String::new(),
                 }),
                 None => Ok(()),
@@ -699,6 +768,50 @@ pub(crate) mod tests {
         assert_eq!(ids, [11, 21]);
         assert!(!instance.join("mods/blocked-optional.jar.disabled").exists());
         assert_eq!(asked_for(&site, "/files/11"), 1);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn mods_of_a_release_that_never_finished_do_not_stay_next_to_the_next_one() {
+        let instance = scratch_dir("pack-leftovers");
+        let site = Site::open().await;
+        let first = [
+            Listed::new(11, "create-6.0.6.jar", b"create mod"),
+            Listed::new(12, "jei.jar", b"jei"),
+            Listed {
+                served: false,
+                ..Listed::new(21, "blocked.jar", b"blocked mod")
+            },
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
+        let held = install(&instance, &source, &Progress::new()).await;
+        assert!(matches!(held, Err(InstallError::ManualFiles(_))));
+        assert!(instance.join("mods/create-6.0.6.jar").is_file());
+        assert!(instance.join("pack.installing.json").is_file());
+        std::fs::write(instance.join("mods/blocked.jar"), b"blocked mod").unwrap();
+        std::fs::write(instance.join("mods/my-own-mod.jar"), b"the player's").unwrap();
+
+        let next = [
+            Listed::new(41, "create-6.0.7.jar", b"newer create"),
+            Listed::new(12, "jei.jar", b"jei"),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &next, OVERRIDES);
+        {
+            let mut pack = source.pack.lock().unwrap();
+            pack.version = "1.3.4".into();
+            pack.zip.file_id = 9020000;
+        }
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        let mut mods: Vec<_> = std::fs::read_dir(instance.join("mods"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        mods.sort();
+        assert_eq!(mods, ["create-6.0.7.jar", "jei.jar", "my-own-mod.jar"]);
+        assert_eq!(asked_for(&site, "/files/12"), 1);
+        assert!(!instance.join("pack.installing.json").exists());
+        assert_eq!(record(&instance).await.unwrap().version, "1.3.4");
         let _ = std::fs::remove_dir_all(&instance);
     }
 

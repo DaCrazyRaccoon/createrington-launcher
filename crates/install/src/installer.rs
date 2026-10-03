@@ -3,7 +3,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use launcher_api::{ApiError, PackSource};
+use launcher_api::{ApiError, ErrorCode, PackSource};
 use launcher_core::{
     busy::{Busy, Claimed},
     config::Channel,
@@ -214,14 +214,17 @@ impl Installer {
         let installed = pack::record(&instance).await;
         let pack = match source.latest_pack().await {
             Ok(pack) => pack,
-            Err(error @ (ApiError::Network(_) | ApiError::NoSession)) => {
+            Err(error) if is_definite(&error) => return Err(error.into()),
+            Err(error) => {
                 log::warn!(
                     "the app did not say which release is the newest: {}",
                     with_causes(&error)
                 );
-                return installed_is_ready(&shared, &instance, installed).await;
+                if installed_is_ready(&shared, &instance, installed).await? {
+                    return Ok(());
+                }
+                return Err(error.into());
             }
-            Err(error) => return Err(error.into()),
         };
         let loader = Loader::parse(&pack.mod_loader.id)?;
         let minecraft_version = pack.minecraft_version.as_str();
@@ -251,6 +254,7 @@ impl Installer {
             )
             .await?;
         let restoring = installed.is_some();
+        self.update(|state| state.step = Some(Step::Pack));
         let pack = pack::plan(&instance, &self.downloader, source, &pack, restoring).await?;
         progress.expect(game.size() + pack.size());
         self.execute(game, &shared, progress).await?;
@@ -364,25 +368,40 @@ impl Installer {
     }
 }
 
+fn is_definite(error: &ApiError) -> bool {
+    matches!(error, ApiError::SignedOut { .. })
+        || matches!(
+            error.code(),
+            Some(
+                ErrorCode::PackUnavailable
+                    | ErrorCode::AuthRequired
+                    | ErrorCode::TokenExpired
+                    | ErrorCode::InvalidToken
+                    | ErrorCode::InvalidRefreshToken
+                    | ErrorCode::NotAMember
+                    | ErrorCode::Banned
+            )
+        )
+}
+
 async fn installed_is_ready(
     shared: &Path,
     instance: &Path,
     installed: Option<PackRecord>,
-) -> Result<(), InstallError> {
+) -> Result<bool, InstallError> {
     let Some(record) = installed else {
-        return Err(InstallError::AppUnavailable);
+        return Ok(false);
     };
     let loader = Loader::parse(&record.loader)?;
     let ready = record.intact(instance).await
         && is_ready(shared, &record.minecraft_version, Some(&loader)).await?;
-    if !ready {
-        return Err(InstallError::AppUnavailable);
+    if ready {
+        log::warn!(
+            "release {} is installed and is started without asking the app",
+            record.version
+        );
     }
-    log::warn!(
-        "release {} is installed and is started without asking the app",
-        record.version
-    );
-    Ok(())
+    Ok(ready)
 }
 
 async fn is_ready(
@@ -675,7 +694,20 @@ mod tests {
         assert_eq!(site.requests().len(), requests);
         assert!(installer.profile().await.is_ok());
 
+        unreachable(&source, false);
+        for status in [502, 503, 429] {
+            *source.refusal.lock().unwrap() = Some((status, None));
+            installer.install(&source).await.unwrap();
+        }
+        assert_eq!(site.requests().len(), requests);
+
         std::fs::remove_file(root.join("instances/dev/mods/create.jar")).unwrap();
+        assert!(matches!(
+            installer.install(&source).await,
+            Err(InstallError::App(_))
+        ));
+        *source.refusal.lock().unwrap() = None;
+        unreachable(&source, true);
         assert!(matches!(
             installer.install(&source).await,
             Err(InstallError::AppUnavailable)
@@ -704,12 +736,17 @@ mod tests {
         let (installer, site, root, _) = installer("installer-pack-refused").await;
         let source = pack(&site);
 
-        *source.refusal.lock().unwrap() = Some(launcher_api::ErrorCode::AuthRequired);
+        *source.refusal.lock().unwrap() = Some((401, Some(ErrorCode::AuthRequired)));
         assert!(matches!(
             installer.install(&source).await,
             Err(InstallError::SignedOut)
         ));
-        *source.refusal.lock().unwrap() = Some(launcher_api::ErrorCode::PackUnavailable);
+        *source.refusal.lock().unwrap() = Some((403, Some(ErrorCode::Banned)));
+        assert!(matches!(
+            installer.install(&source).await,
+            Err(InstallError::Banned)
+        ));
+        *source.refusal.lock().unwrap() = Some((404, Some(ErrorCode::PackUnavailable)));
         assert!(matches!(
             installer.install(&source).await,
             Err(InstallError::NoPack)
