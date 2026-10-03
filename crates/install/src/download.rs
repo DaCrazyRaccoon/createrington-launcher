@@ -207,7 +207,7 @@ pub(crate) async fn move_into_place(part: &Path, path: &Path) -> io::Result<()> 
     }
 }
 
-fn path_key(path: &Path) -> PathBuf {
+pub(crate) fn path_key(path: &Path) -> PathBuf {
     if cfg!(windows) {
         PathBuf::from(path.to_string_lossy().to_lowercase())
     } else {

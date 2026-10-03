@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
-    download::{move_into_place, part_path, Batch, Download, Downloader},
+    download::{move_into_place, part_path, path_key, Batch, Download, Downloader},
     error::InstallError,
     hash::Sha1,
     layout::safe_relative,
@@ -77,6 +77,7 @@ pub(crate) struct ClientPlan {
 
 struct Files<'a> {
     shared: &'a Path,
+    listed: HashSet<PathBuf>,
     downloads: Vec<Download>,
     installed: Vec<InstalledFile>,
 }
@@ -88,17 +89,21 @@ impl Files<'_> {
         url: String,
         size: u64,
         sha1: Sha1,
-    ) -> Result<Download, InstallError> {
+    ) -> Result<Option<Download>, InstallError> {
         let target = self
             .shared
             .join(safe_relative(&path).ok_or(InstallError::UnsafePath)?);
+        if !self.listed.insert(path_key(&target)) {
+            log::warn!("{path} is listed more than once, the first one is used");
+            return Ok(None);
+        }
         self.installed.push(InstalledFile { path, size, sha1 });
-        Ok(Download {
+        Ok(Some(Download {
             url,
             path: target,
             size,
             sha1,
-        })
+        }))
     }
 
     fn add(
@@ -109,7 +114,7 @@ impl Files<'_> {
         sha1: Sha1,
     ) -> Result<(), InstallError> {
         let download = self.file(path, url, size, sha1)?;
-        self.downloads.push(download);
+        self.downloads.extend(download);
         Ok(())
     }
 }
@@ -125,6 +130,7 @@ pub(crate) async fn plan(
     let place = place(shared, id)?;
     let mut files = Files {
         shared,
+        listed: HashSet::new(),
         downloads: Vec::new(),
         installed: Vec::new(),
     };
@@ -140,11 +146,15 @@ pub(crate) async fn plan(
         if !rules::allowed(library.rules.as_deref()) {
             continue;
         }
-        let Some(artifact) = library
-            .downloads
-            .as_ref()
-            .and_then(|found| found.artifact.as_ref())
-        else {
+        let downloads = library.downloads.as_ref();
+        if library.natives.is_some() || downloads.is_some_and(|found| found.classifiers.is_some()) {
+            log::error!(
+                "library {} of Minecraft {id} ships its native code the way versions before 1.19 do",
+                library.name
+            );
+            return Err(InstallError::UnsupportedVersion(id.to_owned()));
+        }
+        let Some(artifact) = downloads.and_then(|found| found.artifact.as_ref()) else {
             log::warn!("skipping library {}: it names no file", library.name);
             continue;
         };
@@ -169,22 +179,23 @@ pub(crate) async fn plan(
     }
 
     let index = &version.asset_index;
-    let index = files.file(
-        format!("{ASSETS_DIR}/indexes/{}.json", index.id),
-        index.url.clone(),
-        index.size,
-        index.sha1,
-    )?;
+    let index = files
+        .file(
+            format!("{ASSETS_DIR}/indexes/{}.json", index.id),
+            index.url.clone(),
+            index.size,
+            index.sha1,
+        )?
+        .ok_or(InstallError::UnsafePath)?;
     let index_path = index.path.clone();
     downloader.fetch(vec![index], &Progress::new()).await?;
     let index = fs::read(&index_path).await.map_err(InstallError::Disk)?;
     let index: AssetIndex = serde_json::from_slice(&index).map_err(InstallError::Response)?;
 
-    let objects: BTreeSet<_> = index
-        .objects
-        .into_values()
-        .map(|object| (object.hash, object.size))
-        .collect();
+    let mut objects = BTreeMap::new();
+    for object in index.objects.into_values() {
+        objects.entry(object.hash).or_insert(object.size);
+    }
     for (sha1, size) in objects {
         let hash = sha1.to_string();
         let name = format!("{}/{hash}", &hash[..2]);
@@ -510,6 +521,73 @@ pub(crate) mod tests {
                 Err(InstallError::UnsafePath)
             ));
         }
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+
+    #[tokio::test]
+    async fn file_listed_twice_is_recorded_once_as_it_is_on_disk() {
+        let shared = scratch_dir("minecraft-twice");
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, &[]);
+        let mut listed_twice = version(&site, "1.21.1", ASSETS);
+        let mut copy = listed_twice["libraries"][0].clone();
+        copy["downloads"]["artifact"]["sha1"] = json!(Sha1::of(b"another file").to_string());
+        copy["downloads"]["artifact"]["size"] = json!(12);
+        listed_twice["libraries"].as_array_mut().unwrap().push(copy);
+        publish_versions(&site, &[listed_twice]);
+
+        install(
+            &shared,
+            &Downloader::for_tests(),
+            &mojang,
+            "1.21.1",
+            &Progress::new(),
+        )
+        .await
+        .unwrap();
+
+        let record = std::fs::read(shared.join("minecraft/1.21.1.json")).unwrap();
+        let record: ClientRecord = serde_json::from_slice(&record).unwrap();
+        let entries: Vec<_> = record
+            .files
+            .iter()
+            .filter(|file| file.path == format!("libraries/{LWJGL}"))
+            .collect();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].sha1, Sha1::of(b"lwjgl"));
+        assert_eq!(
+            std::fs::read(shared.join("libraries").join(LWJGL)).unwrap(),
+            b"lwjgl"
+        );
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+
+    #[tokio::test]
+    async fn version_that_ships_native_code_the_old_way_is_refused() {
+        let shared = scratch_dir("minecraft-old");
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, &[]);
+        let downloader = Downloader::for_tests();
+
+        let mut natives = version(&site, "1.16.5", ASSETS);
+        natives["libraries"][0]["natives"] = json!({"windows": "natives-windows"});
+        let mut classifiers = version(&site, "1.12.2", ASSETS);
+        classifiers["libraries"][1]["downloads"]["classifiers"] = json!({"natives-windows": {}});
+        let mut elsewhere = version(&site, "1.21.1", ASSETS);
+        elsewhere["libraries"][2]["natives"] = json!({"osx": "natives-osx"});
+        publish_versions(&site, &[natives, classifiers, elsewhere]);
+
+        for id in ["1.16.5", "1.12.2"] {
+            let result = install(&shared, &downloader, &mojang, id, &Progress::new()).await;
+            assert!(
+                matches!(result, Err(InstallError::UnsupportedVersion(version)) if version == id)
+            );
+        }
+        assert!(std::fs::read_dir(&shared).unwrap().next().is_none());
+
+        install(&shared, &downloader, &mojang, "1.21.1", &Progress::new())
+            .await
+            .unwrap();
         let _ = std::fs::remove_dir_all(&shared);
     }
 

@@ -68,8 +68,8 @@ function megabytes(bytes: number): number {
 }
 
 function describeInstall(current: InstallStatus | null): string {
+  if (current?.waiting) return "Waiting for another launcher to finish";
   if (!current?.step) return "Preparing";
-  if (current.waiting) return "Waiting for another launcher to finish";
   const { done, total } = current.progress;
   const label = STEP_LABELS[current.step];
   return total > 0

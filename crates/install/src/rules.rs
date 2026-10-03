@@ -23,6 +23,8 @@ struct Os {
     name: Option<String>,
     #[serde(default)]
     arch: Option<String>,
+    #[serde(default)]
+    version: Option<String>,
 }
 
 impl Rule {
@@ -31,13 +33,14 @@ impl Rule {
             return false;
         }
         self.os.as_ref().is_none_or(|os| {
-            os.name.as_deref().is_none_or(|name| name == os_name())
+            os.version.is_none()
+                && os.name.as_deref().is_none_or(|name| name == os_name())
                 && os.arch.as_deref().is_none_or(|arch| arch == arch_name())
         })
     }
 }
 
-/// Without rules everything is allowed. With rules the last one that applies decides, and nothing is allowed until one does.
+/// Without rules everything is allowed. With rules the last one that applies decides, and nothing is allowed until one does. A rule for a feature or for a version of the operating system never applies: nothing reads those yet.
 pub(crate) fn allowed(rules: Option<&[Rule]>) -> bool {
     let Some(rules) = rules else {
         return true;
@@ -111,11 +114,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn rule_for_another_processor_or_for_a_feature_does_not_apply() {
+    fn rule_for_another_processor_a_feature_or_a_system_version_does_not_apply() {
         let other_arch = if arch_name() == "x86" { "x64" } else { "x86" };
         let processor = rules(json!([{"action": "allow", "os": {"arch": other_arch}}]));
         let feature = rules(json!([{"action": "allow", "features": {"is_demo_user": true}}]));
+        let system =
+            rules(json!([{"action": "allow", "os": {"name": os_name(), "version": "^10\\."}}]));
         assert!(!allowed(Some(&processor)));
         assert!(!allowed(Some(&feature)));
+        assert!(!allowed(Some(&system)));
+
+        let all_but_one_system_version = rules(json!([
+            {"action": "allow"},
+            {"action": "disallow", "os": {"name": os_name(), "version": "^10\\.5\\.\\d$"}},
+        ]));
+        assert!(allowed(Some(&all_but_one_system_version)));
     }
 }

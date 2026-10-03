@@ -307,7 +307,15 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), waiting)
             .await
             .unwrap();
-        assert!(installer.status().running);
+        assert_eq!(
+            installer.status(),
+            InstallStatus {
+                running: true,
+                step: None,
+                waiting: true,
+                progress: ProgressSnapshot { done: 0, total: 0 },
+            }
+        );
         assert!(site.requests().is_empty());
         drop(other);
 

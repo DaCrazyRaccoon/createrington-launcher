@@ -45,12 +45,17 @@ pub(crate) struct Library {
     pub downloads: Option<LibraryDownloads>,
     #[serde(default)]
     pub rules: Option<Vec<Rule>>,
+    /// Set by versions before 1.19, which ship native code as separate files of the library.
+    #[serde(default)]
+    pub natives: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct LibraryDownloads {
     #[serde(default)]
     pub artifact: Option<Artifact>,
+    #[serde(default)]
+    pub classifiers: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

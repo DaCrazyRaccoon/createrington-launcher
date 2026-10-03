@@ -16,6 +16,7 @@ export type InstallFailureKind =
   | "mismatch"
   | "response"
   | "unknown-version"
+  | "unsupported-version"
   | "no-runtime"
   | "disk"
   | "stopped";

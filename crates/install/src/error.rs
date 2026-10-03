@@ -25,6 +25,8 @@ pub enum InstallError {
     UnsafePath,
     #[error("Minecraft {0} does not exist.")]
     UnknownVersion(String),
+    #[error("Minecraft {0} is too old for this launcher.")]
+    UnsupportedVersion(String),
     #[error("There is no Java for this system.")]
     NoRuntime,
     #[error("Could not write the game files. Check that the disk is not full.")]
@@ -42,6 +44,7 @@ impl InstallError {
             Self::Mismatch => "mismatch",
             Self::Response(_) | Self::Oversized | Self::UnsafePath => "response",
             Self::UnknownVersion(_) => "unknown-version",
+            Self::UnsupportedVersion(_) => "unsupported-version",
             Self::NoRuntime => "no-runtime",
             Self::Disk(_) => "disk",
             Self::Stopped => "stopped",
