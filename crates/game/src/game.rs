@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use launcher_core::busy::Busy;
 use launcher_install::LaunchProfile;
 use serde::Serialize;
 use tokio::{
@@ -59,7 +60,8 @@ pub struct GameExit {
 pub struct Game {
     instance: PathBuf,
     log: PathBuf,
-    running: tokio::sync::Mutex<()>,
+    running: Busy,
+    saving: tokio::sync::Mutex<()>,
 }
 
 impl Game {
@@ -68,12 +70,13 @@ impl Game {
         Self {
             instance: instance.into(),
             log: log.into(),
-            running: tokio::sync::Mutex::new(()),
+            running: Busy::new(),
+            saving: tokio::sync::Mutex::new(()),
         }
     }
 
     pub fn is_running(&self) -> bool {
-        self.running.try_lock().is_err()
+        self.running.is_claimed()
     }
 
     pub async fn memory(&self) -> MemorySetting {
@@ -87,6 +90,7 @@ impl Game {
         let settings = Settings {
             memory_mb: Some(setting.memory_mb),
         };
+        let _saving = self.saving.lock().await;
         settings::save(&self.settings_path(), &settings)
             .await
             .map_err(GameError::Settings)?;
@@ -100,10 +104,7 @@ impl Game {
         player: Player,
         on_window: impl FnOnce(),
     ) -> Result<GameExit, GameError> {
-        let _running = self
-            .running
-            .try_lock()
-            .map_err(|_| GameError::AlreadyRunning)?;
+        let _running = self.running.claim().ok_or(GameError::AlreadyRunning)?;
         let memory_mb = self.memory().await.memory_mb;
         for folder in [&self.instance, &profile.natives_dir] {
             fs::create_dir_all(folder)
@@ -118,9 +119,7 @@ impl Game {
             "Starting Minecraft {version} for {} with {memory_mb} MB",
             player.name
         );
-        let (output, errors) = open_log(&self.log, &headline)
-            .await
-            .map_err(GameError::Folder)?;
+        let (output, errors) = open_log(&self.log, &headline).await;
 
         let mut game = Command::new(&profile.java)
             .args(arguments(profile, &player, &self.instance, memory_mb))
@@ -168,12 +167,25 @@ impl Game {
     }
 }
 
-async fn open_log(log: &Path, headline: &str) -> io::Result<(Stdio, Stdio)> {
+async fn open_log(log: &Path, headline: &str) -> (Stdio, Stdio) {
+    let kept = fs::rename(log, log.with_extension(PREVIOUS_LOG_SUFFIX)).await;
+    if let Err(error) = kept.as_ref().map_err(io::Error::kind) {
+        if error != io::ErrorKind::NotFound {
+            log::warn!("could not keep the game log of the run before: {error}");
+        }
+    }
+    match create_log(log, headline).await {
+        Ok(streams) => streams,
+        Err(error) => {
+            log::warn!("the game runs without a log file: {error}");
+            (Stdio::null(), Stdio::null())
+        }
+    }
+}
+
+async fn create_log(log: &Path, headline: &str) -> io::Result<(Stdio, Stdio)> {
     if let Some(folder) = log.parent() {
         fs::create_dir_all(folder).await?;
-    }
-    if fs::try_exists(log).await? {
-        fs::rename(log, log.with_extension(PREVIOUS_LOG_SUFFIX)).await?;
     }
     let mut file = File::create(log).await?;
     file.write_all(format!("{headline}\n").as_bytes()).await?;
@@ -421,6 +433,44 @@ mod tests {
 
         let read = |name: &str| std::fs::read_to_string(dir.join("logs").join(name)).unwrap();
         assert!(read("game.log").contains("for second with"));
+        assert!(read("game.previous.log").contains("for first with"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn game_starts_even_when_its_log_cannot_be_written() {
+        let dir = scratch_dir("play-no-log");
+        std::fs::write(dir.join("logs"), b"a file where the folder should be").unwrap();
+        let game = Game::new(dir.join("instance"), dir.join("logs").join("game.log"));
+        let profile = profile(fake_java(), dir.join("natives"));
+
+        let exit = game.play(&profile, player("matej"), || {}).await.unwrap();
+
+        assert!(!exit.crashed);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn log_of_the_run_before_held_open_does_not_stop_the_game() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let (game, profile, dir) = game("play-held-log");
+        game.play(&profile, player("first"), || {}).await.unwrap();
+        game.play(&profile, player("second"), || {}).await.unwrap();
+        let previous = dir.join("logs").join("game.previous.log");
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&previous)
+            .unwrap();
+
+        let exit = game.play(&profile, player("third"), || {}).await.unwrap();
+
+        assert!(!exit.crashed);
+        drop(held);
+        let read = |name: &str| std::fs::read_to_string(dir.join("logs").join(name)).unwrap();
+        assert!(read("game.log").contains("for third with"));
         assert!(read("game.previous.log").contains("for first with"));
         let _ = std::fs::remove_dir_all(&dir);
     }

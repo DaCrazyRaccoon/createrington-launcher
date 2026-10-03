@@ -2058,6 +2058,7 @@ dependencies = [
 name = "launcher-game"
 version = "0.1.5"
 dependencies = [
+ "launcher-core",
  "launcher-install",
  "log",
  "serde",

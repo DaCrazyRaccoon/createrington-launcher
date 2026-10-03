@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@createrington/ui";
 import { PlayerHead } from "./components/PlayerHead";
 import {
@@ -125,6 +125,7 @@ function App() {
   const [retrying, setRetrying] = useState(false);
   const [play, setPlay] = useState<Play>({ status: "idle" });
   const [memory, setMemoryState] = useState<MemorySetting | null>(null);
+  const memoryRequest = useRef(0);
 
   useEffect(() => {
     getLauncherInfo()
@@ -237,14 +238,35 @@ function App() {
         return startGame();
       })
       .then((exit) => setPlay({ status: exit.crashed ? "crashed" : "idle" }))
-      .catch((error: unknown) => setPlay(playFailed(error)));
+      .catch((error: unknown) => {
+        if (isFailure<GameFailure>(error) && error.kind === "signed-out") {
+          setPlay({ status: "idle" });
+          setView({
+            status: "signed-out",
+            error: { kind: "session-expired", message: error.message },
+          });
+          return;
+        }
+        setPlay(playFailed(error));
+      });
   }
 
-  function handleMemory(memoryMb: number) {
+  function handleMemoryMove(memoryMb: number) {
     setMemoryState((now) => now && { ...now, memoryMb });
+  }
+
+  function handleMemoryChosen(memoryMb: number) {
+    const request = ++memoryRequest.current;
+    const show = (stored: MemorySetting) => {
+      if (request === memoryRequest.current) setMemoryState(stored);
+    };
     setMemory(memoryMb)
-      .then(setMemoryState)
-      .catch(() => undefined);
+      .then(show)
+      .catch(() =>
+        getMemory()
+          .then(show)
+          .catch(() => undefined),
+      );
   }
 
   function handleOpenApplyPage() {
@@ -369,7 +391,15 @@ function App() {
                 step={memory.stepMb}
                 value={memory.memoryMb}
                 disabled={play.status === "playing"}
-                onChange={(event) => handleMemory(Number(event.target.value))}
+                onChange={(event) =>
+                  handleMemoryMove(Number(event.target.value))
+                }
+                onPointerUp={(event) =>
+                  handleMemoryChosen(Number(event.currentTarget.value))
+                }
+                onKeyUp={(event) =>
+                  handleMemoryChosen(Number(event.currentTarget.value))
+                }
               />
               <span className="text-foreground w-12 tabular-nums">
                 {memory.memoryMb / MB_PER_GB} GB

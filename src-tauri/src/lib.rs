@@ -94,13 +94,25 @@ fn install_status(installer: State<'_, Installer>) -> InstallStatus {
     installer.status()
 }
 
-async fn signed_in_player(auth: &Auth) -> Option<Player> {
+async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
     if auth.access_token().await.is_none() {
-        let _ = auth.restore().await;
+        if let Err(error) = auth.restore().await {
+            let failure = AuthFailure::from(error);
+            let still_signed_in = auth.profile().await.is_some();
+            return Err(GameFailure {
+                kind: if still_signed_in {
+                    failure.kind
+                } else {
+                    GameError::SignedOut.kind()
+                },
+                message: failure.message,
+            });
+        }
     }
-    let access_token = auth.access_token().await?;
-    let profile = auth.profile().await?;
-    Some(Player {
+    let signed_out = || GameFailure::from(GameError::SignedOut);
+    let access_token = auth.access_token().await.ok_or_else(signed_out)?;
+    let profile = auth.profile().await.ok_or_else(signed_out)?;
+    Ok(Player {
         name: profile.name,
         uuid: profile.uuid,
         access_token,
@@ -114,7 +126,7 @@ async fn game_start(
     installer: State<'_, Installer>,
     game: State<'_, Game>,
 ) -> Result<GameExit, GameFailure> {
-    let player = signed_in_player(&auth).await.ok_or(GameError::SignedOut)?;
+    let player = signed_in_player(&auth).await?;
     let profile = installer
         .profile(PLACEHOLDER_MINECRAFT_VERSION)
         .await

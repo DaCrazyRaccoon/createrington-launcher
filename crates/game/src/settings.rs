@@ -3,6 +3,8 @@ use std::{io, path::Path};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
+const PART_EXTENSION: &str = "json.part";
+
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct Settings {
@@ -32,7 +34,9 @@ pub(crate) async fn save(path: &Path, settings: &Settings) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder).await?;
     }
-    fs::write(path, serde_json::to_vec_pretty(settings)?).await
+    let part = path.with_extension(PART_EXTENSION);
+    fs::write(&part, serde_json::to_vec_pretty(settings)?).await?;
+    fs::rename(&part, path).await
 }
 
 #[cfg(test)]
@@ -52,6 +56,7 @@ mod tests {
         save(&path, &chosen).await.unwrap();
 
         assert_eq!(load(&path).await, chosen);
+        assert!(!path.with_extension(PART_EXTENSION).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

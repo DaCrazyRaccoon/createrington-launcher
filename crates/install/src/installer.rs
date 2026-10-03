@@ -3,6 +3,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
+use launcher_core::busy::Busy;
 use serde::Serialize;
 
 use crate::{
@@ -50,7 +51,7 @@ pub struct Installer {
     layout: Layout,
     downloader: Downloader,
     mojang: Mojang,
-    running: tokio::sync::Mutex<()>,
+    running: Busy,
     state: Mutex<State>,
 }
 
@@ -65,7 +66,7 @@ impl Installer {
             layout: Layout::new(root),
             downloader,
             mojang,
-            running: tokio::sync::Mutex::new(()),
+            running: Busy::new(),
             state: Mutex::default(),
         }
     }
@@ -73,7 +74,7 @@ impl Installer {
     pub fn status(&self) -> InstallStatus {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         InstallStatus {
-            running: self.running.try_lock().is_err(),
+            running: self.running.is_claimed(),
             step: state.step,
             waiting: state.waiting,
             progress: state.progress.snapshot(),
@@ -86,10 +87,7 @@ impl Installer {
         minecraft_version: &str,
         expected_java: Option<u32>,
     ) -> Result<(), InstallError> {
-        let _running = self
-            .running
-            .try_lock()
-            .map_err(|_| InstallError::InProgress)?;
+        let _running = self.running.claim().ok_or(InstallError::InProgress)?;
         let progress = Progress::new();
         self.update(|state| {
             *state = State {
@@ -329,7 +327,7 @@ mod tests {
     #[tokio::test]
     async fn second_install_is_refused_while_one_runs() {
         let (installer, _site, root) = installer("installer-twice").await;
-        let running = installer.running.lock().await;
+        let running = installer.running.claim().unwrap();
 
         let result = installer.install("1.21.1", None).await;
 
