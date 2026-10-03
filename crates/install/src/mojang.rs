@@ -2,21 +2,107 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::{download::Downloader, error::InstallError, hash::Sha1, metadata::fetch_json};
+use crate::{
+    download::Downloader,
+    error::InstallError,
+    hash::Sha1,
+    metadata::{fetch_bytes, fetch_json},
+    rules::Rule,
+};
 
 const VERSION_MANIFEST_URL: &str =
     "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const JAVA_RUNTIMES_URL: &str = "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
+const RESOURCES_URL: &str = "https://resources.download.minecraft.net";
 
 pub(crate) struct Mojang {
     pub version_manifest_url: String,
     pub java_runtimes_url: String,
+    /// An asset object with hash `h` is at `<resources_url>/<first two characters of h>/<h>`.
+    pub resources_url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct VersionMetadata {
     pub java_version: JavaVersion,
+    pub downloads: VersionDownloads,
+    pub libraries: Vec<Library>,
+    pub asset_index: AssetIndexLink,
+    #[serde(default)]
+    pub logging: Option<Logging>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct VersionDownloads {
+    pub client: Published,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Library {
+    pub name: String,
+    #[serde(default)]
+    pub downloads: Option<LibraryDownloads>,
+    #[serde(default)]
+    pub rules: Option<Vec<Rule>>,
+    /// Set by versions before 1.19, which ship native code as separate files of the library.
+    #[serde(default)]
+    pub natives: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct LibraryDownloads {
+    #[serde(default)]
+    pub artifact: Option<Artifact>,
+    #[serde(default)]
+    pub classifiers: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Artifact {
+    /// Where the file belongs below the libraries folder.
+    pub path: String,
+    pub url: String,
+    pub size: u64,
+    pub sha1: Sha1,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct AssetIndexLink {
+    pub id: String,
+    pub url: String,
+    pub size: u64,
+    pub sha1: Sha1,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Logging {
+    #[serde(default)]
+    pub client: Option<LoggingClient>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct LoggingClient {
+    pub file: LogFile,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct LogFile {
+    pub id: String,
+    pub url: String,
+    pub size: u64,
+    pub sha1: Sha1,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct AssetIndex {
+    pub objects: BTreeMap<String, AssetObject>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct AssetObject {
+    pub hash: Sha1,
+    pub size: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -47,7 +133,7 @@ pub(crate) struct RuntimeDownloads {
     pub raw: Published,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub(crate) struct Published {
     pub url: String,
     pub size: u64,
@@ -88,16 +174,18 @@ impl Default for Mojang {
         Self {
             version_manifest_url: VERSION_MANIFEST_URL.into(),
             java_runtimes_url: JAVA_RUNTIMES_URL.into(),
+            resources_url: RESOURCES_URL.into(),
         }
     }
 }
 
 impl Mojang {
+    /// The metadata of a Minecraft version, and the bytes it was read from.
     pub(crate) async fn version(
         &self,
         downloader: &Downloader,
         id: &str,
-    ) -> Result<VersionMetadata, InstallError> {
+    ) -> Result<(VersionMetadata, Vec<u8>), InstallError> {
         let manifest: VersionManifest =
             fetch_json(downloader, &self.version_manifest_url, None).await?;
         let entry = manifest
@@ -105,7 +193,9 @@ impl Mojang {
             .into_iter()
             .find(|version| version.id == id)
             .ok_or_else(|| InstallError::UnknownVersion(id.to_owned()))?;
-        fetch_json(downloader, &entry.url, Some(entry.sha1)).await
+        let bytes = fetch_bytes(downloader, &entry.url, Some(entry.sha1)).await?;
+        let metadata = serde_json::from_slice(&bytes).map_err(InstallError::Response)?;
+        Ok((metadata, bytes))
     }
 
     pub(crate) async fn java_runtime(
@@ -152,8 +242,22 @@ mod tests {
 
     #[test]
     fn version_metadata_names_the_java_it_needs() {
-        let json = r#"{"id":"1.21.1","javaVersion":{"component":"java-runtime-delta","majorVersion":21},"mainClass":"net.minecraft.client.main.Main"}"#;
+        let json = r#"{"id":"1.21.1","javaVersion":{"component":"java-runtime-delta","majorVersion":21},"mainClass":"net.minecraft.client.main.Main",
+            "downloads":{"client":{"sha1":"30c73b1c5da787909b2f73340419fdf13b9def88","size":26836906,"url":"https://example.com/client.jar"},"server":{}},
+            "libraries":[
+                {"name":"ca.weblite:java-objc-bridge:1.1","downloads":{"artifact":{"path":"ca/weblite/java-objc-bridge/1.1/java-objc-bridge-1.1.jar","sha1":"1227f9e0666314f9de41477e3ec277e542ed7f7b","size":1330045,"url":"https://example.com/bridge.jar"}},"rules":[{"action":"allow","os":{"name":"osx"}}]},
+                {"name":"com.mojang:logging:1.2.7","downloads":{"artifact":{"path":"com/mojang/logging/1.2.7/logging-1.2.7.jar","sha1":"24cb95ffb0e3433fd6e844c04e68009e504ca1c0","size":15343,"url":"https://example.com/logging.jar"}}}],
+            "assetIndex":{"id":"17","sha1":"9b16298b1dc0697878cec88bb2d96168f5239e4f","size":449557,"totalSize":825003775,"url":"https://example.com/17.json"},
+            "logging":{"client":{"argument":"-Dlog4j.configurationFile=${path}","file":{"id":"client-1.12.xml","sha1":"bd65e7d2e3c237be76cfbef4c2405033d7f91521","size":888,"url":"https://example.com/client-1.12.xml"},"type":"log4j2-xml"}}}"#;
         let metadata: VersionMetadata = serde_json::from_str(json).unwrap();
+        assert_eq!(metadata.downloads.client.size, 26836906);
+        assert_eq!(metadata.libraries.len(), 2);
+        assert!(metadata.libraries[0].rules.is_some());
+        assert_eq!(metadata.asset_index.id, "17");
+        assert_eq!(
+            metadata.logging.unwrap().client.unwrap().file.id,
+            "client-1.12.xml"
+        );
         assert_eq!(
             metadata.java_version,
             JavaVersion {

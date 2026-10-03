@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
-    download::{Download, Downloader},
+    download::{Batch, Download, Downloader},
     error::InstallError,
     layout::safe_relative,
     marker::{self, InstalledFile},
@@ -66,15 +66,24 @@ pub(crate) async fn installed(
     }))
 }
 
-pub(crate) async fn install(
+/// Everything a Java runtime still needs, worked out before the first file is downloaded.
+pub(crate) struct JavaPlan {
+    batch: Batch,
+    folders: Vec<PathBuf>,
+    marker: PathBuf,
+    record: JavaRecord,
+    runtime: JavaRuntime,
+}
+
+/// `None` when the runtime is installed.
+pub(crate) async fn plan(
     shared: &Path,
     downloader: &Downloader,
     mojang: &Mojang,
     component: &str,
-    progress: &Progress,
-) -> Result<JavaRuntime, InstallError> {
-    if let Some(runtime) = installed(shared, component).await? {
-        return Ok(runtime);
+) -> Result<Option<JavaPlan>, InstallError> {
+    if installed(shared, component).await?.is_some() {
+        return Ok(None);
     }
     let place = place(shared, component)?;
     let (version, manifest) = mojang.java_runtime(downloader, component).await?;
@@ -107,22 +116,45 @@ pub(crate) async fn install(
         }
     }
 
-    for folder in folders {
-        fs::create_dir_all(&folder)
+    Ok(Some(JavaPlan {
+        batch: Batch::new(downloads),
+        folders,
+        marker: place.marker,
+        runtime: JavaRuntime {
+            component: component.to_owned(),
+            version: version.clone(),
+            home: place.home,
+        },
+        record: JavaRecord { version, files },
+    }))
+}
+
+impl JavaPlan {
+    pub(crate) fn size(&self) -> u64 {
+        self.batch.size()
+    }
+
+    pub(crate) async fn install(
+        self,
+        downloader: &Downloader,
+        progress: &Progress,
+    ) -> Result<JavaRuntime, InstallError> {
+        for folder in &self.folders {
+            fs::create_dir_all(folder)
+                .await
+                .map_err(InstallError::Disk)?;
+        }
+        downloader.run(self.batch, progress).await?;
+        marker::write(&self.marker, &self.record)
             .await
             .map_err(InstallError::Disk)?;
+        log::info!(
+            "installed Java {} ({})",
+            self.runtime.version,
+            self.runtime.component
+        );
+        Ok(self.runtime)
     }
-    downloader.fetch(downloads, progress).await?;
-    let record = JavaRecord { version, files };
-    marker::write(&place.marker, &record)
-        .await
-        .map_err(InstallError::Disk)?;
-    log::info!("installed Java {} ({component})", record.version);
-    Ok(JavaRuntime {
-        component: component.to_owned(),
-        version: record.version,
-        home: place.home,
-    })
 }
 
 #[cfg(test)]
@@ -137,6 +169,20 @@ pub(crate) mod tests {
     };
 
     pub(crate) const COMPONENT: &str = "java-runtime-delta";
+
+    async fn install(
+        shared: &Path,
+        downloader: &Downloader,
+        mojang: &Mojang,
+        component: &str,
+        progress: &Progress,
+    ) -> Result<JavaRuntime, InstallError> {
+        let Some(plan) = plan(shared, downloader, mojang, component).await? else {
+            return Ok(installed(shared, component).await?.unwrap());
+        };
+        progress.expect(plan.size());
+        plan.install(downloader, progress).await
+    }
 
     pub(crate) fn publish_runtime(site: &Site, files: &[(&str, &[u8])]) -> Mojang {
         let mut entries = serde_json::Map::new();
@@ -172,6 +218,7 @@ pub(crate) mod tests {
         Mojang {
             version_manifest_url: site.url("/version_manifest_v2.json"),
             java_runtimes_url: site.url("/all.json"),
+            resources_url: site.url("/resources"),
         }
     }
 

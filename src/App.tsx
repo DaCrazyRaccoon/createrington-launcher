@@ -46,6 +46,7 @@ const QUIET_FAILURES: AuthFailure["kind"][] = ["cancelled", "in-progress"];
 
 const STEP_LABELS: Record<InstallStep, string> = {
   java: "Downloading Java",
+  minecraft: "Downloading Minecraft",
 };
 
 const INSTALL_STATUS_INTERVAL_MS = 250;
@@ -67,8 +68,8 @@ function megabytes(bytes: number): number {
 }
 
 function describeInstall(current: InstallStatus | null): string {
+  if (current?.waiting) return "Waiting for another launcher to finish";
   if (!current?.step) return "Preparing";
-  if (current.waiting) return "Waiting for another launcher to finish";
   const { done, total } = current.progress;
   const label = STEP_LABELS[current.step];
   return total > 0
@@ -288,7 +289,9 @@ function App() {
             </p>
           )}
           {install.status === "done" && (
-            <p className="text-muted-foreground text-sm">Java is installed</p>
+            <p className="text-muted-foreground text-sm">
+              Minecraft is installed
+            </p>
           )}
           <Button
             size="lg"

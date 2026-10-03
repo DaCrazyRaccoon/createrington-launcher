@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha1::Digest;
 
 /// A SHA-1 digest, the hash Mojang and CurseForge publish for their files. Written as 40 hex characters.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Sha1([u8; 20]);
 

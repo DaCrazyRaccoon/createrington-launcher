@@ -14,10 +14,19 @@ pub(crate) async fn fetch_json<T: DeserializeOwned>(
     url: &str,
     sha1: Option<Sha1>,
 ) -> Result<T, InstallError> {
+    let bytes = fetch_bytes(downloader, url, sha1).await?;
+    serde_json::from_slice(&bytes).map_err(InstallError::Response)
+}
+
+pub(crate) async fn fetch_bytes(
+    downloader: &Downloader,
+    url: &str,
+    sha1: Option<Sha1>,
+) -> Result<Vec<u8>, InstallError> {
     let mut retry = 0;
-    let bytes = loop {
+    loop {
         let error = match attempt(downloader.http(), url, sha1).await {
-            Ok(bytes) => break bytes,
+            Ok(bytes) => return Ok(bytes),
             Err(error) => error,
         };
         if retry == RETRIES {
@@ -29,8 +38,7 @@ pub(crate) async fn fetch_json<T: DeserializeOwned>(
             with_causes(&error)
         );
         tokio::time::sleep(downloader.retry_wait()).await;
-    };
-    serde_json::from_slice(&bytes).map_err(InstallError::Response)
+    }
 }
 
 async fn attempt(http: &Client, url: &str, sha1: Option<Sha1>) -> Result<Vec<u8>, InstallError> {

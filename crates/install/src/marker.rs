@@ -11,7 +11,7 @@ use crate::{
 /// One file an install step put on disk, as its record keeps it for later checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstalledFile {
-    /// Relative to the folder of the installed part, with forward slashes.
+    /// With forward slashes, relative to the base folder of its record: the runtime's own folder for Java, the shared folder for a Minecraft client.
     pub path: String,
     pub size: u64,
     pub sha1: Sha1,

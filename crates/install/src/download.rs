@@ -45,6 +45,37 @@ impl fmt::Debug for Download {
     }
 }
 
+/// Files to bring into place, each target path once.
+pub(crate) struct Batch {
+    downloads: Vec<Download>,
+}
+
+impl Batch {
+    pub(crate) fn new(mut downloads: Vec<Download>) -> Self {
+        let mut listed = HashMap::new();
+        downloads.retain(|download| match listed.entry(path_key(&download.path)) {
+            Entry::Vacant(entry) => {
+                entry.insert(download.sha1);
+                true
+            }
+            Entry::Occupied(entry) => {
+                if *entry.get() != download.sha1 {
+                    log::warn!(
+                        "{} is listed twice with different hashes, the first one is used",
+                        download.path.display()
+                    );
+                }
+                false
+            }
+        });
+        Self { downloads }
+    }
+
+    pub(crate) fn size(&self) -> u64 {
+        self.downloads.iter().map(|download| download.size).sum()
+    }
+}
+
 /// Why a file could not be brought into place. Addresses are left out: some carry a signature.
 #[derive(Debug, thiserror::Error)]
 pub enum DownloadError {
@@ -106,29 +137,18 @@ impl Downloader {
     /// Brings every file into place. A file that is already there with the right hash is not downloaded again.
     pub async fn fetch(
         &self,
-        mut downloads: Vec<Download>,
+        downloads: Vec<Download>,
         progress: &Progress,
     ) -> Result<(), DownloadError> {
-        let mut listed = HashMap::new();
-        downloads.retain(|download| match listed.entry(path_key(&download.path)) {
-            Entry::Vacant(entry) => {
-                entry.insert(download.sha1);
-                true
-            }
-            Entry::Occupied(entry) => {
-                if *entry.get() != download.sha1 {
-                    log::warn!(
-                        "{} is listed twice with different hashes, the first one is used",
-                        download.path.display()
-                    );
-                }
-                false
-            }
-        });
-        progress.expect(downloads.iter().map(|download| download.size).sum());
+        let batch = Batch::new(downloads);
+        progress.expect(batch.size());
+        self.run(batch, progress).await
+    }
 
-        let workers = PARALLEL_DOWNLOADS.min(downloads.len());
-        let queue = Arc::new(Mutex::new(downloads.into_iter()));
+    /// Like `fetch`, for a batch whose size the caller has already added to the progress.
+    pub(crate) async fn run(&self, batch: Batch, progress: &Progress) -> Result<(), DownloadError> {
+        let workers = PARALLEL_DOWNLOADS.min(batch.downloads.len());
+        let queue = Arc::new(Mutex::new(batch.downloads.into_iter()));
         let mut running = JoinSet::new();
         for _ in 0..workers {
             let (http, queue, progress) = (self.http.clone(), queue.clone(), progress.clone());
@@ -187,7 +207,7 @@ pub(crate) async fn move_into_place(part: &Path, path: &Path) -> io::Result<()> 
     }
 }
 
-fn path_key(path: &Path) -> PathBuf {
+pub(crate) fn path_key(path: &Path) -> PathBuf {
     if cfg!(windows) {
         PathBuf::from(path.to_string_lossy().to_lowercase())
     } else {
