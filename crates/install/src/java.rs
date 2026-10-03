@@ -1,0 +1,338 @@
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use tokio::fs;
+
+use crate::{
+    download::{Download, Downloader},
+    error::InstallError,
+    layout::safe_relative,
+    marker::{self, InstalledFile},
+    mojang::{Mojang, RuntimeEntry},
+    progress::Progress,
+};
+
+const JAVA_DIR: &str = "java";
+
+/// A Java runtime the launcher installed for itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JavaRuntime {
+    /// Mojang's name for the runtime, as a Minecraft version asks for it.
+    pub component: String,
+    pub version: String,
+    pub home: PathBuf,
+}
+
+impl JavaRuntime {
+    /// The program that runs the game. On Windows the one that opens no console window.
+    pub fn executable(&self) -> PathBuf {
+        let name = if cfg!(windows) { "javaw.exe" } else { "java" };
+        self.home.join("bin").join(name)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct JavaRecord {
+    version: String,
+    files: Vec<InstalledFile>,
+}
+
+struct Place {
+    home: PathBuf,
+    marker: PathBuf,
+}
+
+fn place(shared: &Path, component: &str) -> Result<Place, InstallError> {
+    let name = safe_relative(component)
+        .filter(|name| name.components().count() == 1)
+        .ok_or(InstallError::UnsafePath)?;
+    let java = shared.join(JAVA_DIR);
+    Ok(Place {
+        home: java.join(&name),
+        marker: java.join(format!("{component}.json")),
+    })
+}
+
+pub(crate) async fn installed(
+    shared: &Path,
+    component: &str,
+) -> Result<Option<JavaRuntime>, InstallError> {
+    let place = place(shared, component)?;
+    let record = marker::read::<JavaRecord>(&place.marker).await;
+    Ok(record.map(|record| JavaRuntime {
+        component: component.to_owned(),
+        version: record.version,
+        home: place.home,
+    }))
+}
+
+pub(crate) async fn install(
+    shared: &Path,
+    downloader: &Downloader,
+    mojang: &Mojang,
+    component: &str,
+    progress: &Progress,
+) -> Result<JavaRuntime, InstallError> {
+    if let Some(runtime) = installed(shared, component).await? {
+        return Ok(runtime);
+    }
+    let place = place(shared, component)?;
+    let (version, manifest) = mojang.java_runtime(downloader, component).await?;
+
+    let mut downloads = Vec::new();
+    let mut files = Vec::new();
+    for (path, entry) in manifest.files {
+        let target = place
+            .home
+            .join(safe_relative(&path).ok_or(InstallError::UnsafePath)?);
+        match entry {
+            RuntimeEntry::Directory => fs::create_dir_all(&target)
+                .await
+                .map_err(InstallError::Disk)?,
+            RuntimeEntry::File { downloads: sources } => {
+                files.push(InstalledFile {
+                    path,
+                    size: sources.raw.size,
+                    sha1: sources.raw.sha1,
+                });
+                downloads.push(Download {
+                    url: sources.raw.url,
+                    path: target,
+                    size: sources.raw.size,
+                    sha1: sources.raw.sha1,
+                });
+            }
+            RuntimeEntry::Other => {
+                log::warn!("skipping {path} of {component}: neither a file nor a directory")
+            }
+        }
+    }
+
+    downloader.fetch(downloads, progress).await?;
+    let record = JavaRecord { version, files };
+    marker::write(&place.marker, &record)
+        .await
+        .map_err(InstallError::Disk)?;
+    log::info!("installed Java {} ({component})", record.version);
+    Ok(JavaRuntime {
+        component: component.to_owned(),
+        version: record.version,
+        home: place.home,
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::{
+        hash::Sha1,
+        mojang::platform,
+        testing::{scratch_dir, Site},
+    };
+
+    pub(crate) const COMPONENT: &str = "java-runtime-delta";
+
+    pub(crate) fn publish_runtime(site: &Site, files: &[(&str, &[u8])]) -> Mojang {
+        let mut entries = serde_json::Map::new();
+        entries.insert("bin".into(), json!({"type": "directory"}));
+        entries.insert("legal".into(), json!({"type": "directory"}));
+        for (path, body) in files {
+            let page = format!("/objects/{path}");
+            site.page(&page, body);
+            entries.insert(
+                (*path).into(),
+                json!({"type": "file", "executable": true, "downloads": {"raw": {
+                    "url": site.url(&page),
+                    "size": body.len(),
+                    "sha1": Sha1::of(body).to_string(),
+                }}}),
+            );
+        }
+        publish_manifest(site, &json!({"files": entries}))
+    }
+
+    pub(crate) fn publish_manifest(site: &Site, manifest: &serde_json::Value) -> Mojang {
+        let manifest = serde_json::to_vec(manifest).unwrap();
+        site.page("/runtime/manifest.json", &manifest);
+        let index = json!({platform().unwrap(): {COMPONENT: [{
+            "manifest": {
+                "url": site.url("/runtime/manifest.json"),
+                "sha1": Sha1::of(&manifest).to_string(),
+                "size": manifest.len(),
+            },
+            "version": {"name": "21.0.7", "released": "2025-05-19T08:34:42+00:00"},
+        }], "jre-legacy": []}, "gamecore": {COMPONENT: []}});
+        site.page("/all.json", &serde_json::to_vec(&index).unwrap());
+        Mojang {
+            version_manifest_url: site.url("/version_manifest_v2.json"),
+            java_runtimes_url: site.url("/all.json"),
+        }
+    }
+
+    const FILES: &[(&str, &[u8])] = &[
+        ("bin/java.exe", b"java"),
+        ("bin/javaw.exe", b"javaw"),
+        ("lib/modules", b"modules of the runtime"),
+    ];
+
+    #[tokio::test]
+    async fn runtime_is_installed_with_its_folders_and_a_record() {
+        let shared = scratch_dir("java-install");
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, FILES);
+        let progress = Progress::new();
+
+        assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
+        let runtime = install(
+            &shared,
+            &Downloader::for_tests(),
+            &mojang,
+            COMPONENT,
+            &progress,
+        )
+        .await
+        .unwrap();
+
+        let home = shared.join("java").join(COMPONENT);
+        assert_eq!(runtime.home, home);
+        assert_eq!(runtime.version, "21.0.7");
+        assert!(runtime.executable().starts_with(home.join("bin")));
+        assert_eq!(std::fs::read(home.join("bin/javaw.exe")).unwrap(), b"javaw");
+        assert_eq!(
+            std::fs::read(home.join("lib/modules")).unwrap(),
+            b"modules of the runtime"
+        );
+        assert!(home.join("legal").is_dir());
+        assert_eq!(progress.snapshot().done, 31);
+        assert_eq!(progress.snapshot().total, 31);
+        assert_eq!(installed(&shared, COMPONENT).await.unwrap(), Some(runtime));
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+
+    #[tokio::test]
+    async fn installed_runtime_asks_the_servers_nothing() {
+        let shared = scratch_dir("java-again");
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, FILES);
+        let downloader = Downloader::for_tests();
+        let first = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new())
+            .await
+            .unwrap();
+        let requests = site.requests().len();
+
+        let progress = Progress::new();
+        let second = install(&shared, &downloader, &mojang, COMPONENT, &progress)
+            .await
+            .unwrap();
+
+        assert_eq!(second, first);
+        assert_eq!(site.requests().len(), requests);
+        assert_eq!(progress.snapshot().total, 0);
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+
+    #[tokio::test]
+    async fn interrupted_install_continues_where_it_stopped() {
+        let shared = scratch_dir("java-resume");
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, FILES);
+        site.remove("/objects/lib/modules");
+        let downloader = Downloader::for_tests();
+
+        let failed = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new()).await;
+        assert!(matches!(failed, Err(InstallError::Service { status: 404 })));
+        assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
+
+        site.page("/objects/lib/modules", b"modules of the runtime");
+        let progress = Progress::new();
+        install(&shared, &downloader, &mojang, COMPONENT, &progress)
+            .await
+            .unwrap();
+
+        let asked_for = |page: &str| {
+            site.requests()
+                .iter()
+                .filter(|request| request.as_str() == page)
+                .count()
+        };
+        assert_eq!(asked_for("/objects/bin/java.exe"), 1);
+        assert_eq!(asked_for("/objects/bin/javaw.exe"), 1);
+        assert_eq!(progress.snapshot().done, 31);
+        assert!(installed(&shared, COMPONENT).await.unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+
+    #[tokio::test]
+    async fn file_outside_the_runtime_folder_is_refused() {
+        let shared = scratch_dir("java-escape");
+        let site = Site::open().await;
+        site.page("/objects/evil", b"evil");
+        let source = json!({"raw": {
+            "url": site.url("/objects/evil"),
+            "size": 4,
+            "sha1": Sha1::of(b"evil").to_string(),
+        }});
+        let downloader = Downloader::for_tests();
+
+        for path in ["../../evil.exe", "/evil.exe", "bin/../../../evil.exe"] {
+            let mojang = publish_manifest(
+                &site,
+                &json!({"files": {path: {"type": "file", "downloads": source}}}),
+            );
+            let result = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new()).await;
+            assert!(matches!(result, Err(InstallError::UnsafePath)), "{path}");
+        }
+        assert!(!site.requests().contains(&"/objects/evil".to_owned()));
+        assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
+
+        let mojang = publish_runtime(&site, FILES);
+        for component in ["../java", "a/b", ""] {
+            let result = install(&shared, &downloader, &mojang, component, &Progress::new()).await;
+            assert!(
+                matches!(result, Err(InstallError::UnsafePath)),
+                "{component}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+
+    #[tokio::test]
+    async fn runtime_mojang_does_not_offer_is_reported() {
+        let shared = scratch_dir("java-missing");
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, FILES);
+        let downloader = Downloader::for_tests();
+
+        for component in ["java-runtime-omega", "jre-legacy"] {
+            let result = install(&shared, &downloader, &mojang, component, &Progress::new()).await;
+            assert!(
+                matches!(result, Err(InstallError::NoRuntime)),
+                "{component}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+
+    #[tokio::test]
+    async fn manifest_that_does_not_match_the_index_is_refused() {
+        let shared = scratch_dir("java-tampered");
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, FILES);
+        site.page("/runtime/manifest.json", br#"{"files":{}}"#);
+
+        let result = install(
+            &shared,
+            &Downloader::for_tests(),
+            &mojang,
+            COMPONENT,
+            &Progress::new(),
+        )
+        .await;
+
+        assert!(matches!(result, Err(InstallError::Mismatch)));
+        assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+}

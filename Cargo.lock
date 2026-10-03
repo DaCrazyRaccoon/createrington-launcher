@@ -592,6 +592,7 @@ version = "0.1.5"
 dependencies = [
  "launcher-auth",
  "launcher-core",
+ "launcher-install",
  "log",
  "serde",
  "serde_json",

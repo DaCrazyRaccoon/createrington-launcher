@@ -14,6 +14,12 @@ import {
   openApplyPage,
   type LauncherInfo,
 } from "./lib/launcher";
+import {
+  getInstallStatus,
+  startInstall,
+  type InstallStatus,
+  type InstallStep,
+} from "./lib/install";
 import { openLogFolder } from "./lib/logs";
 import { checkForUpdate, installUpdate } from "./lib/update";
 
@@ -23,6 +29,12 @@ type View =
   | { status: "waiting" }
   | { status: "signed-in"; profile: Profile };
 
+type Install =
+  | { status: "idle" }
+  | { status: "running"; current: InstallStatus | null }
+  | { status: "done" }
+  | { status: "failed"; message: string };
+
 interface AvailableUpdate {
   version: string;
   installing: boolean;
@@ -31,6 +43,13 @@ interface AvailableUpdate {
 
 const QUIET_FAILURES: AuthFailure["kind"][] = ["cancelled", "in-progress"];
 
+const STEP_LABELS: Record<InstallStep, string> = {
+  java: "Downloading Java",
+};
+
+const INSTALL_STATUS_INTERVAL_MS = 250;
+const BYTES_PER_MB = 1_000_000;
+
 function isAuthFailure(error: unknown): error is AuthFailure {
   return (
     typeof error === "object" &&
@@ -38,6 +57,31 @@ function isAuthFailure(error: unknown): error is AuthFailure {
     "kind" in error &&
     "message" in error
   );
+}
+
+function megabytes(bytes: number): number {
+  return Math.round(bytes / BYTES_PER_MB);
+}
+
+function describeInstall(current: InstallStatus | null): string {
+  if (!current?.step) return "Preparing";
+  if (current.waiting) return "Waiting for another launcher to finish";
+  const { done, total } = current.progress;
+  const label = STEP_LABELS[current.step];
+  return total > 0
+    ? `${label} · ${megabytes(done)} of ${megabytes(total)} MB`
+    : label;
+}
+
+function installFailed(error: unknown): Install {
+  const message =
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+      ? error.message
+      : "The install failed. Try again.";
+  return { status: "failed", message };
 }
 
 function signedOut(error: unknown): View {
@@ -50,6 +94,7 @@ function App() {
   const [view, setView] = useState<View>({ status: "loading" });
   const [update, setUpdate] = useState<AvailableUpdate | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [install, setInstall] = useState<Install>({ status: "idle" });
 
   useEffect(() => {
     getLauncherInfo()
@@ -62,6 +107,20 @@ function App() {
       .catch(() => setUpdate(null));
     handleRestore();
   }, []);
+
+  useEffect(() => {
+    if (install.status !== "running") return;
+    const timer = setInterval(() => {
+      getInstallStatus()
+        .then((current) =>
+          setInstall((now) =>
+            now.status === "running" ? { status: "running", current } : now,
+          ),
+        )
+        .catch(() => undefined);
+    }, INSTALL_STATUS_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [install.status]);
 
   function handleRestore() {
     setView({ status: "loading" });
@@ -116,6 +175,13 @@ function App() {
           },
       ),
     );
+  }
+
+  function handlePlay() {
+    setInstall({ status: "running", current: null });
+    startInstall()
+      .then(() => setInstall({ status: "done" }))
+      .catch((error: unknown) => setInstall(installFailed(error)));
   }
 
   function handleOpenApplyPage() {
@@ -199,8 +265,25 @@ function App() {
               </button>
             </p>
           )}
-          <Button size="lg" disabled>
-            Play
+          {install.status === "running" && (
+            <p className="text-muted-foreground text-sm">
+              {describeInstall(install.current)}
+            </p>
+          )}
+          {install.status === "failed" && (
+            <p className="text-destructive max-w-md text-center text-sm">
+              {install.message}
+            </p>
+          )}
+          {install.status === "done" && (
+            <p className="text-muted-foreground text-sm">Java is installed</p>
+          )}
+          <Button
+            size="lg"
+            disabled={install.status === "running" || install.status === "done"}
+            onClick={handlePlay}
+          >
+            {install.status === "failed" ? "Try again" : "Play"}
           </Button>
         </>
       )}
