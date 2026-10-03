@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use launcher_api::{ApiClient, ErrorCode};
+use launcher_api::{ApiClient, ApiError, ErrorCode, Pack, PackFiles, PackSource};
 use reqwest::Client;
 use tokio::sync::{watch, Mutex, RwLock};
 
@@ -226,6 +226,56 @@ impl Auth {
         }
     }
 
+    async fn app_token_for_a_call(&self) -> Result<String, ApiError> {
+        match self.app_access_token().await {
+            Ok(Some(token)) => Ok(token),
+            Ok(None) => Err(ApiError::NoSession),
+            Err(error) if error.invalidates_stored_token() => Err(ApiError::SignedOut {
+                code: match error {
+                    AuthError::NotAMember => Some(ErrorCode::NotAMember),
+                    AuthError::Banned => Some(ErrorCode::Banned),
+                    _ => None,
+                },
+            }),
+            Err(_) => Err(ApiError::NoSession),
+        }
+    }
+
+    async fn ask_app<T, F, Asked>(&self, ask: F) -> Result<T, ApiError>
+    where
+        F: Fn(String) -> Asked + Send + Sync,
+        Asked: Future<Output = Result<T, ApiError>> + Send,
+    {
+        let token = self.app_token_for_a_call().await?;
+        let answer = match ask(token).await {
+            Err(error)
+                if matches!(
+                    error.code(),
+                    Some(
+                        ErrorCode::AuthRequired | ErrorCode::TokenExpired | ErrorCode::InvalidToken
+                    )
+                ) =>
+            {
+                if let Some(session) = self.session.write().await.as_mut() {
+                    session.app = None;
+                }
+                ask(self.app_token_for_a_call().await?).await
+            }
+            answer => answer,
+        };
+
+        let refusal = match answer.as_ref().err().and_then(ApiError::code) {
+            Some(ErrorCode::NotAMember) => Some(AuthError::NotAMember),
+            Some(ErrorCode::Banned) => Some(AuthError::Banned),
+            _ => None,
+        };
+        if let Some(refusal) = refusal {
+            log_failure("a call to the app", &refusal);
+            let _ = self.attach_app(Err(refusal)).await;
+        }
+        answer
+    }
+
     async fn valid_app_token(&self) -> Option<String> {
         self.session
             .read()
@@ -442,6 +492,18 @@ fn log_failure(action: &str, error: &AuthError) {
     }
 }
 
+impl PackSource for Auth {
+    async fn latest_pack(&self) -> Result<Pack, ApiError> {
+        self.ask_app(|token| async move { self.api.latest_pack(&token).await })
+            .await
+    }
+
+    async fn resolve_pack_files(&self, file_ids: &[u64]) -> Result<PackFiles, ApiError> {
+        self.ask_app(|token| async move { self.api.resolve_pack_files(&token, file_ids).await })
+            .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{
@@ -639,6 +701,147 @@ mod tests {
         assert_eq!(store.token(), None);
         assert_eq!(app_store.token(), None);
         assert_eq!(auth.profile().await, None);
+    }
+
+    async fn app_answering(
+        answers: Vec<(u16, &'static str)>,
+    ) -> (String, Arc<StdMutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let asked = Arc::new(StdMutex::new(Vec::new()));
+        let seen = asked.clone();
+        tokio::spawn(async move {
+            for (status, body) in answers {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                let text = loop {
+                    let read = stream.read(&mut chunk).await.unwrap();
+                    request.extend_from_slice(&chunk[..read]);
+                    let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
+                    let Some((head, sent)) = text.split_once("\r\n\r\n") else {
+                        continue;
+                    };
+                    let length = head
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length: ")?.parse().ok())
+                        .unwrap_or(0);
+                    if read == 0 || sent.len() >= length {
+                        break text;
+                    }
+                };
+                let line = text.lines().next().unwrap_or_default().to_owned();
+                let token = text
+                    .lines()
+                    .find_map(|line| line.strip_prefix("authorization: bearer "))
+                    .unwrap_or("none");
+                seen.lock().unwrap().push(format!("{line} as {token}"));
+                let answer = format!(
+                    "HTTP/1.1 {status} Answer\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        (format!("http://{address}"), asked)
+    }
+
+    async fn signed_in_at(app_url: &str, store: MemoryStore, app_store: MemoryStore) -> Auth {
+        let auth = Auth::new(Some("client"), app_url, store, app_store).unwrap();
+        *auth.session.write().await = Some(Session {
+            profile: steve(),
+            access_token: "minecraft-token".into(),
+            expires_at: Instant::now() + Duration::from_secs(3600),
+            app: Some(app_access(900)),
+        });
+        auth
+    }
+
+    const PACK: &str = r#"{"success":true,"data":{"version":"1.3.3","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"pack.zip","url":"https://example.com/pack.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"}}}"#;
+
+    #[tokio::test]
+    async fn token_the_app_no_longer_takes_is_renewed_once_without_a_new_sign_in() {
+        let invalid =
+            r#"{"success":false,"message":"x","error":{"statusCode":401,"code":"INVALID_TOKEN"}}"#;
+        let renewed = r#"{"success":true,"data":{"accessToken":"app-token-2","expiresIn":900,"refreshToken":"app-refresh-token-2","player":{"minecraftUuid":"abc","minecraftUsername":"Steve"}}}"#;
+        let (app, asked) = app_answering(vec![(401, invalid), (200, renewed), (200, PACK)]).await;
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_at(
+            &app,
+            MemoryStore::holding("refresh-token"),
+            app_store.clone(),
+        )
+        .await;
+
+        let pack = auth.latest_pack().await.unwrap();
+
+        assert_eq!(pack.version, "1.3.3");
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 3, "{asked:?}");
+        assert!(
+            asked[0].starts_with("get /api/launcher/pack/latest ")
+                && asked[0].ends_with("as app-token")
+        );
+        assert!(asked[1].starts_with("post /api/launcher/auth/refresh "));
+        assert!(asked[2].ends_with("as app-token-2"));
+        assert_eq!(
+            app_store.token().as_deref(),
+            Some("abc:app-refresh-token-2")
+        );
+        assert_eq!(auth.profile().await, Some(steve()));
+    }
+
+    #[tokio::test]
+    async fn player_the_app_turns_away_during_a_call_is_signed_out_with_the_reason() {
+        let banned = r#"{"success":false,"message":"This player is banned","error":{"statusCode":403,"code":"BANNED"}}"#;
+        let (app, asked) = app_answering(vec![(403, banned)]).await;
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_at(&app, store.clone(), app_store.clone()).await;
+
+        let error = auth.latest_pack().await.unwrap_err();
+
+        assert_eq!(error.code(), Some(ErrorCode::Banned));
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        assert_eq!(auth.profile().await, None);
+        assert_eq!(store.token(), None);
+        assert_eq!(app_store.token(), None);
+    }
+
+    #[tokio::test]
+    async fn renewal_the_app_refuses_is_told_apart_from_an_app_that_is_down() {
+        let not_a_member =
+            r#"{"success":false,"message":"x","error":{"statusCode":403,"code":"NOT_A_MEMBER"}}"#;
+        let (app, _asked) = app_answering(vec![(403, not_a_member)]).await;
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_at(&app, MemoryStore::holding("refresh-token"), app_store).await;
+        auth.session.write().await.as_mut().unwrap().app = None;
+
+        let error = auth.latest_pack().await.unwrap_err();
+
+        assert!(matches!(
+            error,
+            ApiError::SignedOut {
+                code: Some(ErrorCode::NotAMember)
+            }
+        ));
+        assert_eq!(auth.profile().await, None);
+    }
+
+    #[tokio::test]
+    async fn pack_is_not_asked_for_without_an_app_session() {
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_without_app(store, app_store).await;
+        auth.restore().await.unwrap();
+
+        assert!(matches!(auth.latest_pack().await, Err(ApiError::NoSession)));
+        assert!(matches!(
+            auth.resolve_pack_files(&[1]).await,
+            Err(ApiError::NoSession)
+        ));
     }
 
     #[tokio::test]

@@ -4,6 +4,7 @@ const NOTES_FILES = {
   staging: "release-notes/testers.json",
   production: "release-notes/players.json",
 };
+const NOTES_MAX_LENGTH = 10_000;
 const PLATFORM = "windows-x86_64";
 const TIMEOUT_MS = 30_000;
 const USAGE = [
@@ -47,13 +48,30 @@ function readNotes(channel, version) {
     );
   }
 
-  return [
+  const notes = [
     entry.summary,
     ...changes.map(
       (change) =>
         `${change.type[0].toUpperCase()}${change.type.slice(1)}: ${change.title}\n${change.description}`,
     ),
   ].join("\n\n");
+  if (notes.length > NOTES_MAX_LENGTH) {
+    fail(
+      `the notes for ${version} in ${path} are ${notes.length} characters long as sent to the app, which accepts at most ${NOTES_MAX_LENGTH}`,
+    );
+  }
+
+  return {
+    notes,
+    structuredNotes: {
+      summary: entry.summary,
+      changes: changes.map(({ type, title, description }) => ({
+        type,
+        title,
+        description,
+      })),
+    },
+  };
 }
 
 async function post(body) {
@@ -86,7 +104,7 @@ const [command, channel, version, downloadUrl, signatureFile] =
 
 if (!NOTES_FILES[channel] || !version) fail(USAGE);
 
-const notes = readNotes(channel, version);
+const { notes, structuredNotes } = readNotes(channel, version);
 
 if (command === "check") {
   const { status, text } = await post({});
@@ -109,6 +127,7 @@ if (command === "check") {
     url: downloadUrl,
     signature: readFileSync(signatureFile, "utf8").trim(),
     notes,
+    structuredNotes,
     pubDate: new Date().toISOString(),
   });
   if (status !== 201) fail(`the app answered HTTP ${status}: ${text}`);

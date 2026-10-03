@@ -1,0 +1,107 @@
+use serde::Serialize;
+
+const STEP_MB: u64 = 1024;
+const MIN_MB: u64 = 2 * STEP_MB;
+const DEFAULT_FLOOR_MB: u64 = 4 * STEP_MB;
+const DEFAULT_CEILING_MB: u64 = 8 * STEP_MB;
+
+/// The memory the game may use and the range the player can choose from, in megabytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemorySetting {
+    pub memory_mb: u64,
+    pub min_mb: u64,
+    pub max_mb: u64,
+    pub step_mb: u64,
+}
+
+/// `chosen` is what the player set, `total_mb` the memory of the machine. Without a choice the game gets half of the machine, at least 4 GB and at most 8 GB.
+pub(crate) fn setting(chosen: Option<u64>, total_mb: Option<u64>) -> MemorySetting {
+    let whole = |mb: u64| mb / STEP_MB * STEP_MB;
+    let max_mb = total_mb.map_or(DEFAULT_CEILING_MB, whole).max(MIN_MB);
+    let default_mb = total_mb
+        .map_or(DEFAULT_FLOOR_MB, |total| whole(total / 2))
+        .clamp(DEFAULT_FLOOR_MB, DEFAULT_CEILING_MB);
+    MemorySetting {
+        memory_mb: whole(chosen.unwrap_or(default_mb)).clamp(MIN_MB, max_mb),
+        min_mb: MIN_MB,
+        max_mb,
+        step_mb: STEP_MB,
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn total_memory_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
+    // SAFETY: MEMORYSTATUSEX is plain data, all zeroes is a valid value for it.
+    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+    // SAFETY: the pointer is to a live MEMORYSTATUSEX whose dwLength is set, as the call requires.
+    let answered = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
+    answered.then_some(status.ullTotalPhys / (1024 * 1024))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn total_memory_mb() -> Option<u64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let line = info.lines().find(|line| line.starts_with("MemTotal:"))?;
+    let kilobytes: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kilobytes / 1024)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GB: u64 = 1024;
+
+    #[test]
+    fn default_is_half_of_the_machine_between_4_and_8_gb() {
+        assert_eq!(setting(None, Some(16 * GB)).memory_mb, 8 * GB);
+        assert_eq!(setting(None, Some(64 * GB)).memory_mb, 8 * GB);
+        assert_eq!(setting(None, Some(12 * GB)).memory_mb, 6 * GB);
+        assert_eq!(setting(None, Some(8 * GB)).memory_mb, 4 * GB);
+        assert_eq!(setting(None, Some(16 * GB - 300)).memory_mb, 7 * GB);
+        assert_eq!(setting(None, None).memory_mb, 4 * GB);
+    }
+
+    #[test]
+    fn small_machine_never_gets_more_than_it_has() {
+        let small = setting(None, Some(3 * GB));
+        assert_eq!(small.max_mb, 3 * GB);
+        assert_eq!(small.memory_mb, 3 * GB);
+    }
+
+    #[test]
+    fn choice_of_the_player_is_kept_within_the_machine_in_whole_gigabytes() {
+        let machine = Some(16 * GB);
+        assert_eq!(setting(Some(12 * GB), machine).memory_mb, 12 * GB);
+        assert_eq!(setting(Some(6 * GB + 500), machine).memory_mb, 6 * GB);
+        assert_eq!(setting(Some(64 * GB), machine).memory_mb, 16 * GB);
+        assert_eq!(setting(Some(100), machine).memory_mb, 2 * GB);
+        assert_eq!(
+            setting(Some(12 * GB), machine),
+            MemorySetting {
+                memory_mb: 12 * GB,
+                min_mb: 2 * GB,
+                max_mb: 16 * GB,
+                step_mb: GB
+            }
+        );
+    }
+
+    #[test]
+    fn this_machine_reports_its_memory() {
+        assert!(total_memory_mb().is_some_and(|total| total > 256));
+    }
+
+    #[test]
+    fn setting_serialises_for_the_ui() {
+        let json = serde_json::to_string(&setting(Some(4 * GB), Some(8 * GB))).unwrap();
+        assert_eq!(
+            json,
+            r#"{"memoryMb":4096,"minMb":2048,"maxMb":8192,"stepMb":1024}"#
+        );
+    }
+}

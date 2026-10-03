@@ -1,3 +1,40 @@
+## v0.1.6 (2026-10-03)
+
+### core
+
+- [add] Full modpack installation pipeline that downloads and assembles Java, Minecraft, NeoForge, and the modpack without manual steps
+- [add] Launch Minecraft from the launcher with session validation, process tracking, and crash detection
+- [add] Memory allocation setting with system-aware min/max/step limits, persisted per instance
+- [add] Pack update that re-downloads changed files and repair that re-verifies every file from scratch
+- [add] Instance lock so a second launcher waits for the first to finish installing instead of conflicting
+- [add] API client methods for fetching pack metadata and release data from the app
+- [fix] Clean up on-disk state when a release is withdrawn so the pack stays playable
+- [fix] Keep two releases from mixing files when the app publishes while an install is running
+- [fix] Reject stale NeoForge processor outputs and refuse an unreadable loader name instead of producing a broken install
+- [fix] Rejoin an install that is already running and validate a Java runtime before writing to disk
+- [fix] Clean up partial downloads on cancellation and strip server addresses from debug output
+
+### ui
+
+- [add] Play button that installs the modpack on first click and launches Minecraft, with step-by-step progress and download size
+- [add] Memory slider that lets the player choose how much RAM the game gets, shown in GB
+- [add] Repair link in the launcher footer that re-checks every game file
+- [add] Crash indicator with a link to the log folder when the game exits abnormally
+- [add] "Waiting for another launcher to finish" message when a second instance is installing
+- [fix] Return to the sign-in screen with the correct error when a membership, ban, or session expiry is detected during play
+
+### shell
+
+- [add] Tauri commands for install, repair, install status, game start, game status, memory get, and memory set
+- [add] Launcher window minimizes when the game starts and restores when it exits
+- [fix] Distinguish a failed token renewal from a fully expired sign-in so the UI can show the right recovery action
+
+### chore
+
+- [add] Send structured release notes (type, title, description per change) to the app alongside the plain-text version
+- [add] Fail the announce step when the assembled release notes exceed the app's character limit
+- [fix] Let the Java install tests pass on ARM machines where Mojang ships no Java runtime
+
 ## v0.1.5 (2026-10-01)
 
 ### core

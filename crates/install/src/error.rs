@@ -1,0 +1,263 @@
+use std::{error::Error, io};
+
+use serde::Serialize;
+
+use launcher_api::{ApiError, ErrorCode};
+
+use crate::download::DownloadError;
+
+/// Why an install did not finish. The text is what the player reads.
+#[derive(Debug, thiserror::Error)]
+pub enum InstallError {
+    #[error("An install is already running.")]
+    InProgress,
+    #[error("Could not reach the download servers. Check your connection and try again.")]
+    Network(#[source] reqwest::Error),
+    #[error(
+        "The download servers answered with an unexpected error ({status}). Try again in a moment."
+    )]
+    Service { status: u16 },
+    #[error("A download did not match its published hash. Try again.")]
+    Mismatch,
+    #[error("The download servers answered in a form this launcher does not understand. Check for a launcher update.")]
+    Response(#[source] serde_json::Error),
+    #[error("The download servers sent more data than this launcher accepts. Try again.")]
+    Oversized,
+    #[error("The download servers listed a file outside the game folder.")]
+    UnsafePath,
+    #[error("Minecraft {0} does not exist.")]
+    UnknownVersion(String),
+    #[error("Minecraft {0} is too old for this launcher.")]
+    UnsupportedVersion(String),
+    #[error("There is no Java for this system.")]
+    NoRuntime,
+    #[error("This launcher cannot install the mod loader \"{0}\".")]
+    UnsupportedLoader(String),
+    #[error("{0} does not exist.")]
+    UnknownLoader(String),
+    #[error("{loader} is not made for Minecraft {minecraft}.")]
+    LoaderMismatch { loader: String, minecraft: String },
+    #[error("The mod loader's installer is in a form this launcher does not understand. Check for a launcher update.")]
+    Profile,
+    #[error("A downloaded file is damaged. Try again.")]
+    Archive(#[source] zip::result::ZipError),
+    #[error("Setting up the mod loader failed. Try again.")]
+    Processor(#[source] io::Error),
+    #[error("The game is not installed yet.")]
+    NotInstalled,
+    #[error("Could not write the game files. Check that the disk is not full.")]
+    Disk(#[source] io::Error),
+    #[error("The install stopped unexpectedly. Try again.")]
+    Stopped,
+    #[error("Your sign-in has expired. Sign in again to play.")]
+    SignedOut,
+    #[error("This Minecraft account is not a Createrington member. Apply on the website to join.")]
+    NotAMember,
+    #[error("This player is banned from Createrington.")]
+    Banned,
+    #[error("Createrington cannot be reached right now, and the modpack is not ready to play yet. Try again in a moment.")]
+    AppUnavailable,
+    #[error("Createrington answered with an error. Try again in a moment.")]
+    App(#[source] ApiError),
+    #[error("There is no modpack release to install yet.")]
+    NoPack,
+    #[error("The modpack release is in a form this launcher does not understand. Check for a launcher update.")]
+    Pack,
+    #[error("Createrington cannot be reached right now, so the game files cannot be checked. Try again in a moment.")]
+    RepairUnavailable,
+    #[error("Minecraft is running. Close the game first.")]
+    GameRunning,
+    #[error("The modpack needs files this launcher cannot download by itself yet: {}.", .0.join(", "))]
+    ManualFiles(Vec<String>),
+}
+
+impl InstallError {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::InProgress => "in-progress",
+            Self::Network(_) => "network",
+            Self::Service { .. } => "service",
+            Self::Mismatch => "mismatch",
+            Self::Response(_)
+            | Self::Oversized
+            | Self::UnsafePath
+            | Self::Archive(_)
+            | Self::Pack => "response",
+            Self::UnknownVersion(_) => "unknown-version",
+            Self::UnsupportedVersion(_) => "unsupported-version",
+            Self::NoRuntime => "no-runtime",
+            Self::UnknownLoader(_) => "unknown-loader",
+            Self::LoaderMismatch { .. } => "loader-mismatch",
+            Self::UnsupportedLoader(_) | Self::Profile => "unsupported-loader",
+            Self::Processor(_) => "processor",
+            Self::NotInstalled => "not-installed",
+            Self::Disk(_) => "disk",
+            Self::Stopped => "stopped",
+            Self::SignedOut => "signed-out",
+            Self::NotAMember => "not-a-member",
+            Self::Banned => "banned",
+            Self::AppUnavailable | Self::RepairUnavailable => "app-unavailable",
+            Self::App(_) => "app",
+            Self::NoPack => "no-pack",
+            Self::GameRunning => "game-running",
+            Self::ManualFiles(_) => "manual-files",
+        }
+    }
+}
+
+impl From<ApiError> for InstallError {
+    fn from(error: ApiError) -> Self {
+        match error.code() {
+            Some(ErrorCode::PackUnavailable) => Self::NoPack,
+            Some(ErrorCode::NotAMember) => Self::NotAMember,
+            Some(ErrorCode::Banned) => Self::Banned,
+            Some(
+                ErrorCode::AuthRequired
+                | ErrorCode::TokenExpired
+                | ErrorCode::InvalidToken
+                | ErrorCode::InvalidRefreshToken,
+            ) => Self::SignedOut,
+            _ => match error {
+                ApiError::SignedOut { .. } => Self::SignedOut,
+                ApiError::Network(_) | ApiError::NoSession => Self::AppUnavailable,
+                ApiError::Response(_) => Self::Pack,
+                refused => Self::App(refused),
+            },
+        }
+    }
+}
+
+impl From<DownloadError> for InstallError {
+    fn from(error: DownloadError) -> Self {
+        match error {
+            DownloadError::Network { source, .. } => Self::Network(source),
+            DownloadError::Status { status, .. } => Self::Service { status },
+            DownloadError::Mismatch { .. } => Self::Mismatch,
+            DownloadError::Io { source, .. } => Self::Disk(source),
+            DownloadError::Stopped(_) => Self::Stopped,
+        }
+    }
+}
+
+/// What the UI receives when an install fails. Carries no address and no path.
+#[derive(Debug, Clone, Serialize)]
+pub struct InstallFailure {
+    pub kind: &'static str,
+    pub message: String,
+}
+
+impl From<InstallError> for InstallFailure {
+    fn from(error: InstallError) -> Self {
+        Self {
+            kind: error.kind(),
+            message: error.to_string(),
+        }
+    }
+}
+
+pub(crate) fn with_causes(error: &dyn Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        text.push_str(": ");
+        text.push_str(&error.to_string());
+        cause = error.source();
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    #[test]
+    fn download_failure_becomes_what_the_player_can_act_on() {
+        let status = DownloadError::Status {
+            name: "java.exe".into(),
+            status: 503,
+        };
+        assert!(matches!(
+            InstallError::from(status),
+            InstallError::Service { status: 503 }
+        ));
+
+        let mismatch = DownloadError::Mismatch {
+            name: "java.exe".into(),
+        };
+        assert!(matches!(
+            InstallError::from(mismatch),
+            InstallError::Mismatch
+        ));
+
+        let disk = DownloadError::Io {
+            path: PathBuf::from("java.exe"),
+            source: io::Error::other("disk full"),
+        };
+        assert!(matches!(InstallError::from(disk), InstallError::Disk(_)));
+    }
+
+    #[test]
+    fn failure_serialises_kind_and_message_only() {
+        let failure = InstallFailure::from(InstallError::UnknownVersion("1.99".into()));
+        let value = serde_json::to_value(failure).unwrap();
+        assert_eq!(value["kind"], "unknown-version");
+        assert_eq!(value["message"], "Minecraft 1.99 does not exist.");
+        assert_eq!(value.as_object().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn answer_of_the_app_becomes_what_the_player_can_act_on() {
+        let refused = |status: u16, code: Option<ErrorCode>| ApiError::Refused {
+            status,
+            code,
+            message: String::new(),
+        };
+        assert!(matches!(
+            InstallError::from(refused(404, Some(ErrorCode::PackUnavailable))),
+            InstallError::NoPack
+        ));
+        for code in [ErrorCode::AuthRequired, ErrorCode::TokenExpired] {
+            assert!(matches!(
+                InstallError::from(refused(401, Some(code))),
+                InstallError::SignedOut
+            ));
+        }
+        assert!(matches!(
+            InstallError::from(ApiError::SignedOut { code: None }),
+            InstallError::SignedOut
+        ));
+        assert!(matches!(
+            InstallError::from(refused(403, Some(ErrorCode::NotAMember))),
+            InstallError::NotAMember
+        ));
+        let banned = InstallError::from(ApiError::SignedOut {
+            code: Some(ErrorCode::Banned),
+        });
+        assert!(matches!(banned, InstallError::Banned));
+        assert_eq!(banned.kind(), "banned");
+        assert!(matches!(
+            InstallError::from(refused(503, Some(ErrorCode::FileSourcesUnavailable))),
+            InstallError::App(_)
+        ));
+        assert!(matches!(
+            InstallError::from(refused(429, None)),
+            InstallError::App(_)
+        ));
+        assert!(matches!(
+            InstallError::from(ApiError::NoSession),
+            InstallError::AppUnavailable
+        ));
+
+        let manual = InstallError::ManualFiles(vec!["a.jar".into(), "b.jar".into()]);
+        assert!(manual.to_string().ends_with("yet: a.jar, b.jar."));
+        assert_eq!(manual.kind(), "manual-files");
+    }
+
+    #[test]
+    fn causes_are_listed_after_the_message() {
+        let error = InstallError::Disk(io::Error::other("disk full"));
+        assert!(with_causes(&error).ends_with(": disk full"));
+    }
+}

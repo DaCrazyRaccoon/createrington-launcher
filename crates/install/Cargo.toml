@@ -1,0 +1,27 @@
+[package]
+name = "launcher-install"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+launcher-api = { path = "../api" }
+launcher-core = { path = "../core" }
+log = "0.4"
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "process", "rt", "time"] }
+zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt", "time"] }
