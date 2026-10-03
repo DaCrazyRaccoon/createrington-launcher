@@ -19,6 +19,33 @@ pub(crate) struct Extract {
     pub target: PathBuf,
 }
 
+/// A file inside an archive.
+pub(crate) struct Entry {
+    pub name: String,
+    /// The size of the file once unpacked.
+    pub size: u64,
+}
+
+/// Every file of a zip or jar file. Folders are left out.
+pub(crate) async fn entries(archive: &Path) -> Result<Vec<Entry>, InstallError> {
+    let archive = archive.to_owned();
+    blocking(move || {
+        let mut archive = open(&archive)?;
+        let mut entries = Vec::new();
+        for index in 0..archive.len() {
+            let file = archive.by_index(index).map_err(InstallError::Archive)?;
+            if !file.is_dir() {
+                entries.push(Entry {
+                    name: file.name().to_owned(),
+                    size: file.size(),
+                });
+            }
+        }
+        Ok(entries)
+    })
+    .await
+}
+
 /// The contents of the named entries of a zip or jar file, in the order they were asked for.
 pub(crate) async fn read(archive: &Path, entries: &[&str]) -> Result<Vec<Vec<u8>>, InstallError> {
     let archive = archive.to_owned();
@@ -116,6 +143,33 @@ mod tests {
             .unwrap();
 
         assert_eq!(read, [b"patches".to_vec(), b"version".to_vec()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn files_are_listed_with_their_sizes() {
+        let dir = scratch_dir("archive-entries");
+        let path = dir.join("pack.zip");
+        std::fs::write(
+            &path,
+            archive_of(&[
+                ("manifest.json", b"{}"),
+                ("overrides/", b""),
+                ("overrides/config/create.toml", b"settings"),
+            ]),
+        )
+        .unwrap();
+
+        let entries = entries(&path).await.unwrap();
+
+        let listed: Vec<_> = entries
+            .iter()
+            .map(|entry| (entry.name.as_str(), entry.size))
+            .collect();
+        assert_eq!(
+            listed,
+            [("manifest.json", 2), ("overrides/config/create.toml", 8)]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

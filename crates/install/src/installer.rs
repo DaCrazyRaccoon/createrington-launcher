@@ -3,7 +3,11 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use launcher_core::busy::Busy;
+use launcher_api::{ApiError, PackSource};
+use launcher_core::{
+    busy::{Busy, Claimed},
+    config::Channel,
+};
 use serde::Serialize;
 
 use crate::{
@@ -15,6 +19,7 @@ use crate::{
     lock::SharedLock,
     minecraft::{self, ClientPlan},
     mojang::Mojang,
+    pack::{self, PackRecord},
     profile::{self, LaunchProfile},
     progress::{Progress, ProgressSnapshot},
 };
@@ -26,6 +31,7 @@ pub enum Step {
     Java,
     Minecraft,
     Loader,
+    Pack,
 }
 
 /// What an install is doing right now, for the UI to show.
@@ -55,9 +61,18 @@ struct Plans {
     loader: Option<LoaderPlan>,
 }
 
+impl Plans {
+    fn size(&self) -> u64 {
+        self.java.as_ref().map_or(0, JavaPlan::size)
+            + self.client.as_ref().map_or(0, ClientPlan::size)
+            + self.loader.as_ref().map_or(0, LoaderPlan::size)
+    }
+}
+
 /// Installs what the game needs, one step after the other.
 pub struct Installer {
     layout: Layout,
+    channel: Channel,
     downloader: Downloader,
     mojang: Mojang,
     loaders: LoaderSources,
@@ -66,10 +81,11 @@ pub struct Installer {
 }
 
 impl Installer {
-    /// `root` is the launcher's local data folder.
-    pub fn new(root: impl Into<PathBuf>) -> Result<Self, reqwest::Error> {
+    /// `root` is the launcher's local data folder. The pack goes into the instance of `channel`.
+    pub fn new(root: impl Into<PathBuf>, channel: Channel) -> Result<Self, reqwest::Error> {
         Ok(Self::with(
             root,
+            channel,
             Downloader::new()?,
             Mojang::default(),
             LoaderSources::default(),
@@ -78,12 +94,14 @@ impl Installer {
 
     fn with(
         root: impl Into<PathBuf>,
+        channel: Channel,
         downloader: Downloader,
         mojang: Mojang,
         loaders: LoaderSources,
     ) -> Self {
         Self {
             layout: Layout::new(root),
+            channel,
             downloader,
             mojang,
             loaders,
@@ -102,14 +120,50 @@ impl Installer {
         }
     }
 
-    /// Installs whatever `minecraft_version` and the loader on top of it need and is not installed yet. Once everything is installed it asks the servers nothing. `expected_java` is the Java major version the app recommends for the pack: a cross-check, Mojang's metadata decides.
-    pub async fn install(
+    /// Installs the newest release of the modpack and whatever it runs on: Java, Minecraft and the loader. Once all of it is installed, the only question left is which release is the newest. When the app cannot be asked, a release that is completely installed counts as ready.
+    pub async fn install(&self, source: &impl PackSource) -> Result<(), InstallError> {
+        let (_running, progress) = self.begin()?;
+        let result = self.run(source, &progress).await;
+        self.finish(result)
+    }
+
+    /// How to start the installed release of the modpack. Call `install` first, which also checks that no file went missing.
+    pub async fn profile(&self) -> Result<LaunchProfile, InstallError> {
+        let instance = self.layout.instance(self.channel);
+        let record = pack::record(&instance)
+            .await
+            .ok_or(InstallError::NotInstalled)?;
+        let loader = Loader::parse(&record.loader)?;
+        self.profile_of(&record.minecraft_version, Some(&loader))
+            .await
+    }
+
+    #[cfg(test)]
+    async fn install_game(
         &self,
         minecraft_version: &str,
         loader: Option<&Loader>,
         expected_java: Option<u32>,
     ) -> Result<(), InstallError> {
-        let _running = self.running.claim().ok_or(InstallError::InProgress)?;
+        let (_running, progress) = self.begin()?;
+        let shared = self.layout.shared();
+        let result = async {
+            if is_ready(&shared, minecraft_version, loader).await? {
+                return Ok(());
+            }
+            let _lock = self.lock(&shared).await?;
+            let plans = self
+                .plan(&shared, minecraft_version, loader, expected_java)
+                .await?;
+            progress.expect(plans.size());
+            self.execute(plans, &shared, &progress).await
+        }
+        .await;
+        self.finish(result)
+    }
+
+    fn begin(&self) -> Result<(Claimed<'_>, Progress), InstallError> {
+        let running = self.running.claim().ok_or(InstallError::InProgress)?;
         let progress = Progress::new();
         self.update(|state| {
             *state = State {
@@ -117,10 +171,10 @@ impl Installer {
                 ..State::default()
             }
         });
+        Ok((running, progress))
+    }
 
-        let result = self
-            .run(minecraft_version, loader, expected_java, &progress)
-            .await;
+    fn finish(&self, result: Result<(), InstallError>) -> Result<(), InstallError> {
         self.update(|state| {
             state.step = None;
             state.waiting = false;
@@ -131,8 +185,7 @@ impl Installer {
         result
     }
 
-    /// How to start `minecraft_version`, with `loader` when one is given. Both have to be installed: call `install` first, which also checks that no file went missing.
-    pub async fn profile(
+    async fn profile_of(
         &self,
         minecraft_version: &str,
         loader: Option<&Loader>,
@@ -155,30 +208,70 @@ impl Installer {
         profile::build(&shared, minecraft_version, &version, &java, loader.as_ref())
     }
 
-    async fn run(
-        &self,
-        minecraft_version: &str,
-        loader: Option<&Loader>,
-        expected_java: Option<u32>,
-        progress: &Progress,
-    ) -> Result<(), InstallError> {
+    async fn run(&self, source: &impl PackSource, progress: &Progress) -> Result<(), InstallError> {
         let shared = self.layout.shared();
-        if is_ready(&shared, minecraft_version, loader).await? {
-            return Ok(());
+        let instance = self.layout.instance(self.channel);
+        let installed = pack::record(&instance).await;
+        let pack = match source.latest_pack().await {
+            Ok(pack) => pack,
+            Err(error @ (ApiError::Network(_) | ApiError::NoSession)) => {
+                log::warn!(
+                    "the app did not say which release is the newest: {}",
+                    with_causes(&error)
+                );
+                return installed_is_ready(&shared, &instance, installed).await;
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let loader = Loader::parse(&pack.mod_loader.id)?;
+        let minecraft_version = pack.minecraft_version.as_str();
+        if let Some(record) = &installed {
+            if !record.is_release(&pack) {
+                log::error!(
+                    "release {} is installed and release {} is out",
+                    record.version,
+                    pack.version
+                );
+                return Err(InstallError::PackUpdate);
+            }
+            if record.intact(&instance).await
+                && is_ready(&shared, minecraft_version, Some(&loader)).await?
+            {
+                return Ok(());
+            }
         }
-        let _lock = SharedLock::claim(&shared, || self.update(|state| state.waiting = true))
+
+        let _lock = self.lock(&shared).await?;
+        let game = self
+            .plan(
+                &shared,
+                minecraft_version,
+                Some(&loader),
+                Some(pack.java_major_version),
+            )
+            .await?;
+        let restoring = installed.is_some();
+        let pack = pack::plan(&instance, &self.downloader, source, &pack, restoring).await?;
+        progress.expect(game.size() + pack.size());
+        self.execute(game, &shared, progress).await?;
+        self.update(|state| state.step = Some(Step::Pack));
+        pack.install(&self.downloader, progress).await
+    }
+
+    async fn lock(&self, shared: &Path) -> Result<SharedLock, InstallError> {
+        let lock = SharedLock::claim(shared, || self.update(|state| state.waiting = true))
             .await
             .map_err(InstallError::Disk)?;
         self.update(|state| state.waiting = false);
+        Ok(lock)
+    }
 
-        let plans = self
-            .plan(&shared, minecraft_version, loader, expected_java)
-            .await?;
-        progress.expect(
-            plans.java.as_ref().map_or(0, JavaPlan::size)
-                + plans.client.as_ref().map_or(0, ClientPlan::size)
-                + plans.loader.as_ref().map_or(0, LoaderPlan::size),
-        );
+    async fn execute(
+        &self,
+        plans: Plans,
+        shared: &Path,
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
         if let Some(java) = plans.java {
             self.update(|state| state.step = Some(Step::Java));
             java.install(&self.downloader, progress).await?;
@@ -189,7 +282,7 @@ impl Installer {
         }
         if let Some(loader) = plans.loader {
             self.update(|state| state.step = Some(Step::Loader));
-            let java = java::installed(&shared, &plans.java_component)
+            let java = java::installed(shared, &plans.java_component)
                 .await?
                 .ok_or(InstallError::NotInstalled)?;
             loader
@@ -271,6 +364,27 @@ impl Installer {
     }
 }
 
+async fn installed_is_ready(
+    shared: &Path,
+    instance: &Path,
+    installed: Option<PackRecord>,
+) -> Result<(), InstallError> {
+    let Some(record) = installed else {
+        return Err(InstallError::AppUnavailable);
+    };
+    let loader = Loader::parse(&record.loader)?;
+    let ready = record.intact(instance).await
+        && is_ready(shared, &record.minecraft_version, Some(&loader)).await?;
+    if !ready {
+        return Err(InstallError::AppUnavailable);
+    }
+    log::warn!(
+        "release {} is installed and is started without asking the app",
+        record.version
+    );
+    Ok(())
+}
+
 async fn is_ready(
     shared: &Path,
     minecraft_version: &str,
@@ -304,6 +418,9 @@ mod tests {
         java::tests::{publish_runtime, COMPONENT},
         minecraft::tests::{publish_versions, version, ASSETS},
         neoforge::tests::{publish, VERSION},
+        pack::tests::{
+            publish_pack, FakeSource, Listed, MODS, MODS_BYTES, OVERRIDES, OVERRIDES_BYTES,
+        },
         testing::{scratch_dir, Site},
     };
 
@@ -319,7 +436,13 @@ mod tests {
         let loaders = LoaderSources {
             neoforge_maven_url: maven.url,
         };
-        let installer = Installer::with(&root, Downloader::for_tests(), mojang, loaders);
+        let installer = Installer::with(
+            &root,
+            Channel::Dev,
+            Downloader::for_tests(),
+            mojang,
+            loaders,
+        );
         (installer, site, root, maven.size)
     }
 
@@ -337,7 +460,10 @@ mod tests {
         let (installer, site, root, _) = installer("installer-all").await;
         assert_eq!(installer.status(), idle(0, 0));
 
-        installer.install("1.21.1", None, Some(21)).await.unwrap();
+        installer
+            .install_game("1.21.1", None, Some(21))
+            .await
+            .unwrap();
 
         let shared = root.join("shared");
         let javaw = shared.join("java").join(COMPONENT).join("bin/javaw.exe");
@@ -347,7 +473,7 @@ mod tests {
         assert_eq!(installer.status(), idle(all, all));
 
         let requests = site.requests().len();
-        installer.install("1.21.1", None, None).await.unwrap();
+        installer.install_game("1.21.1", None, None).await.unwrap();
         assert_eq!(site.requests().len(), requests);
         assert_eq!(installer.status(), idle(0, 0));
         let _ = std::fs::remove_dir_all(&root);
@@ -356,12 +482,12 @@ mod tests {
     #[tokio::test]
     async fn only_the_missing_part_is_installed() {
         let (installer, site, root, _) = installer("installer-part").await;
-        installer.install("1.21.1", None, None).await.unwrap();
+        installer.install_game("1.21.1", None, None).await.unwrap();
         let shared = root.join("shared");
         std::fs::remove_file(shared.join("java").join(format!("{COMPONENT}.json"))).unwrap();
         let requests = site.requests().len();
 
-        installer.install("1.21.1", None, None).await.unwrap();
+        installer.install_game("1.21.1", None, None).await.unwrap();
 
         assert_eq!(installer.status(), idle(JAVA_BYTES, JAVA_BYTES));
         let asked: Vec<_> = site.requests().split_off(requests);
@@ -373,12 +499,12 @@ mod tests {
     async fn installed_game_has_a_launch_profile() {
         let (installer, _site, root, _) = installer("installer-profile").await;
         assert!(matches!(
-            installer.profile("1.21.1", None).await,
+            installer.profile_of("1.21.1", None).await,
             Err(InstallError::NotInstalled)
         ));
 
-        installer.install("1.21.1", None, None).await.unwrap();
-        let profile = installer.profile("1.21.1", None).await.unwrap();
+        installer.install_game("1.21.1", None, None).await.unwrap();
+        let profile = installer.profile_of("1.21.1", None).await.unwrap();
 
         let shared = root.join("shared");
         assert!(profile
@@ -394,18 +520,18 @@ mod tests {
     #[tokio::test]
     async fn damaged_game_is_repaired_by_the_next_install() {
         let (installer, _site, root, _) = installer("installer-damaged").await;
-        installer.install("1.21.1", None, None).await.unwrap();
+        installer.install_game("1.21.1", None, None).await.unwrap();
         let client = root.join("shared/minecraft/1.21.1/client.jar");
         std::fs::remove_file(&client).unwrap();
 
         assert!(matches!(
-            installer.profile("1.21.1", None).await,
+            installer.profile_of("1.21.1", None).await,
             Err(InstallError::NotInstalled)
         ));
-        installer.install("1.21.1", None, None).await.unwrap();
+        installer.install_game("1.21.1", None, None).await.unwrap();
 
         assert!(client.is_file());
-        assert!(installer.profile("1.21.1", None).await.is_ok());
+        assert!(installer.profile_of("1.21.1", None).await.is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -413,7 +539,7 @@ mod tests {
     async fn version_mojang_does_not_know_is_reported() {
         let (installer, _site, root, _) = installer("installer-unknown").await;
 
-        let result = installer.install("1.99", None, None).await;
+        let result = installer.install_game("1.99", None, None).await;
 
         assert!(matches!(result, Err(InstallError::UnknownVersion(id)) if id == "1.99"));
         assert_eq!(installer.status(), idle(0, 0));
@@ -425,7 +551,7 @@ mod tests {
         let (installer, _site, root, _) = installer("installer-twice").await;
         let running = installer.running.claim().unwrap();
 
-        let result = installer.install("1.21.1", None, None).await;
+        let result = installer.install_game("1.21.1", None, None).await;
 
         assert!(matches!(result, Err(InstallError::InProgress)));
         assert!(installer.status().running);
@@ -444,7 +570,7 @@ mod tests {
 
         let install = tokio::spawn({
             let installer = installer.clone();
-            async move { installer.install("1.21.1", None, None).await }
+            async move { installer.install_game("1.21.1", None, None).await }
         });
         let waiting = async {
             while !installer.status().waiting {
@@ -476,13 +602,169 @@ mod tests {
         Loader::NeoForge(VERSION.into())
     }
 
+    const PACK_BYTES: u64 = MODS_BYTES + OVERRIDES_BYTES;
+
+    fn pack(site: &Site) -> FakeSource {
+        let loader = format!("neoforge-{VERSION}");
+        publish_pack(site, "1.21.1", &loader, &MODS, OVERRIDES)
+    }
+
+    fn asked(source: &FakeSource) -> usize {
+        source.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn unreachable(source: &FakeSource, unreachable: bool) {
+        source
+            .unreachable
+            .store(unreachable, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[tokio::test]
+    async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked() {
+        let (installer, site, root, loader_bytes) = installer("installer-pack").await;
+        let source = pack(&site);
+        assert!(matches!(
+            installer.profile().await,
+            Err(InstallError::NotInstalled)
+        ));
+
+        installer.install(&source).await.unwrap();
+
+        let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
+        assert_eq!(installer.status(), idle(all, all));
+        let instance = root.join("instances").join("dev");
+        assert!(instance.join("mods/create.jar").is_file());
+        assert!(instance.join("pack.json").is_file());
+        let profile = installer.profile().await.unwrap();
+        assert_eq!(
+            profile.main_class,
+            "cpw.mods.bootstraplauncher.BootstrapLauncher"
+        );
+        assert_eq!(
+            profile.values["version_name"],
+            format!("neoforge-{VERSION}")
+        );
+
+        let requests = site.requests().len();
+        let questions = asked(&source);
+        installer.install(&source).await.unwrap();
+        assert_eq!(site.requests().len(), requests);
+        assert_eq!(asked(&source), questions + 1);
+        assert_eq!(installer.status(), idle(0, 0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn installed_release_is_ready_while_the_app_cannot_be_asked() {
+        let (installer, site, root, _) = installer("installer-pack-offline").await;
+        let source = pack(&site);
+
+        unreachable(&source, true);
+        assert!(matches!(
+            installer.install(&source).await,
+            Err(InstallError::AppUnavailable)
+        ));
+        assert!(site.requests().is_empty());
+
+        unreachable(&source, false);
+        installer.install(&source).await.unwrap();
+        let requests = site.requests().len();
+
+        unreachable(&source, true);
+        installer.install(&source).await.unwrap();
+        assert_eq!(site.requests().len(), requests);
+        assert!(installer.profile().await.is_ok());
+
+        std::fs::remove_file(root.join("instances/dev/mods/create.jar")).unwrap();
+        assert!(matches!(
+            installer.install(&source).await,
+            Err(InstallError::AppUnavailable)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn newer_release_is_not_put_over_an_installed_one() {
+        let (installer, site, root, _) = installer("installer-pack-update").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let requests = site.requests().len();
+
+        source.pack.lock().unwrap().version = "1.3.4".into();
+        let result = installer.install(&source).await;
+
+        assert!(matches!(result, Err(InstallError::PackUpdate)));
+        assert_eq!(site.requests().len(), requests);
+        assert!(root.join("instances/dev/mods/create.jar").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn refusal_of_the_app_is_told_apart_from_an_app_that_is_down() {
+        let (installer, site, root, _) = installer("installer-pack-refused").await;
+        let source = pack(&site);
+
+        *source.refusal.lock().unwrap() = Some(launcher_api::ErrorCode::AuthRequired);
+        assert!(matches!(
+            installer.install(&source).await,
+            Err(InstallError::SignedOut)
+        ));
+        *source.refusal.lock().unwrap() = Some(launcher_api::ErrorCode::PackUnavailable);
+        assert!(matches!(
+            installer.install(&source).await,
+            Err(InstallError::NoPack)
+        ));
+        *source.refusal.lock().unwrap() = None;
+
+        source.pack.lock().unwrap().mod_loader.id = "fabric-0.16.5".into();
+        let result = installer.install(&source).await;
+        assert!(
+            matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "fabric-0.16.5")
+        );
+        assert!(site.requests().is_empty());
+        assert_eq!(installer.status(), idle(0, 0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn file_the_player_has_to_fetch_stops_the_install_after_the_game_is_there() {
+        let (installer, site, root, _) = installer("installer-pack-manual").await;
+        let loader = format!("neoforge-{VERSION}");
+        let files = [
+            Listed::new(11, "create.jar", b"create mod"),
+            Listed {
+                served: false,
+                ..Listed::new(21, "blocked.jar", b"blocked mod")
+            },
+        ];
+        let source = publish_pack(&site, "1.21.1", &loader, &files, OVERRIDES);
+
+        let result = installer.install(&source).await;
+
+        assert!(
+            matches!(&result, Err(InstallError::ManualFiles(names)) if names == &["blocked.jar"])
+        );
+        assert!(root.join("shared/minecraft/1.21.1/client.jar").is_file());
+        assert!(matches!(
+            installer.profile().await,
+            Err(InstallError::NotInstalled)
+        ));
+        assert_eq!(installer.status().step, None);
+
+        let mods = root.join("instances/dev/mods");
+        std::fs::write(mods.join("blocked.jar"), b"blocked mod").unwrap();
+        installer.install(&source).await.unwrap();
+        assert!(installer.profile().await.is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[tokio::test]
     async fn loader_is_installed_after_the_game_and_changes_how_it_starts() {
         let (installer, site, root, loader_bytes) = installer("installer-loader").await;
         let loader = neoforge();
 
         installer
-            .install("1.21.1", Some(&loader), None)
+            .install_game("1.21.1", Some(&loader), None)
             .await
             .unwrap();
 
@@ -492,7 +774,7 @@ mod tests {
             .join("shared/neoforge")
             .join(format!("{VERSION}.json"))
             .is_file());
-        let with_loader = installer.profile("1.21.1", Some(&loader)).await.unwrap();
+        let with_loader = installer.profile_of("1.21.1", Some(&loader)).await.unwrap();
         assert_eq!(
             with_loader.main_class,
             "cpw.mods.bootstraplauncher.BootstrapLauncher"
@@ -501,12 +783,12 @@ mod tests {
             with_loader.values["version_name"],
             format!("neoforge-{VERSION}")
         );
-        let plain = installer.profile("1.21.1", None).await.unwrap();
+        let plain = installer.profile_of("1.21.1", None).await.unwrap();
         assert_eq!(plain.main_class, "net.minecraft.client.main.Main");
 
         let requests = site.requests().len();
         installer
-            .install("1.21.1", Some(&loader), None)
+            .install_game("1.21.1", Some(&loader), None)
             .await
             .unwrap();
         assert_eq!(site.requests().len(), requests);
@@ -517,22 +799,22 @@ mod tests {
     async fn loader_is_added_to_a_game_that_is_already_installed() {
         let (installer, site, root, loader_bytes) = installer("installer-loader-later").await;
         let loader = neoforge();
-        installer.install("1.21.1", None, None).await.unwrap();
+        installer.install_game("1.21.1", None, None).await.unwrap();
         assert!(matches!(
-            installer.profile("1.21.1", Some(&loader)).await,
+            installer.profile_of("1.21.1", Some(&loader)).await,
             Err(InstallError::NotInstalled)
         ));
         let requests = site.requests().len();
 
         installer
-            .install("1.21.1", Some(&loader), None)
+            .install_game("1.21.1", Some(&loader), None)
             .await
             .unwrap();
 
         assert_eq!(installer.status(), idle(loader_bytes, loader_bytes));
         let asked: Vec<_> = site.requests().split_off(requests);
         assert!(asked.iter().all(|page| page.starts_with("/maven/")));
-        assert!(installer.profile("1.21.1", Some(&loader)).await.is_ok());
+        assert!(installer.profile_of("1.21.1", Some(&loader)).await.is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -548,7 +830,7 @@ mod tests {
         );
         let loader = neoforge();
 
-        let planned = installer.install("1.21.4", Some(&loader), None).await;
+        let planned = installer.install_game("1.21.4", Some(&loader), None).await;
         assert!(matches!(
             planned,
             Err(InstallError::LoaderMismatch { loader, minecraft })
@@ -556,11 +838,11 @@ mod tests {
         ));
 
         installer
-            .install("1.21.1", Some(&loader), None)
+            .install_game("1.21.1", Some(&loader), None)
             .await
             .unwrap();
-        installer.install("1.21.4", None, None).await.unwrap();
-        let installed = installer.install("1.21.4", Some(&loader), None).await;
+        installer.install_game("1.21.4", None, None).await.unwrap();
+        let installed = installer.install_game("1.21.4", Some(&loader), None).await;
         assert!(matches!(
             installed,
             Err(InstallError::LoaderMismatch { .. })
@@ -581,5 +863,6 @@ mod tests {
             r#"{"running":true,"step":"minecraft","waiting":true,"progress":{"done":1,"total":2}}"#
         );
         assert_eq!(serde_json::to_string(&Step::Loader).unwrap(), r#""loader""#);
+        assert_eq!(serde_json::to_string(&Step::Pack).unwrap(), r#""pack""#);
     }
 }

@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use launcher_api::{ApiClient, ErrorCode};
+use launcher_api::{ApiClient, ApiError, ErrorCode, Pack, PackFiles, PackSource};
 use reqwest::Client;
 use tokio::sync::{watch, Mutex, RwLock};
 
@@ -226,6 +226,18 @@ impl Auth {
         }
     }
 
+    async fn app_token_for_a_call(&self) -> Result<String, ApiError> {
+        match self.app_access_token().await {
+            Ok(Some(token)) => Ok(token),
+            Ok(None) => Err(ApiError::NoSession),
+            Err(error) => Err(ApiError::Refused {
+                status: 401,
+                code: Some(ErrorCode::AuthRequired),
+                message: error.to_string(),
+            }),
+        }
+    }
+
     async fn valid_app_token(&self) -> Option<String> {
         self.session
             .read()
@@ -442,6 +454,18 @@ fn log_failure(action: &str, error: &AuthError) {
     }
 }
 
+impl PackSource for Auth {
+    async fn latest_pack(&self) -> Result<Pack, ApiError> {
+        let token = self.app_token_for_a_call().await?;
+        self.api.latest_pack(&token).await
+    }
+
+    async fn resolve_pack_files(&self, file_ids: &[u64]) -> Result<PackFiles, ApiError> {
+        let token = self.app_token_for_a_call().await?;
+        self.api.resolve_pack_files(&token, file_ids).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{
@@ -639,6 +663,20 @@ mod tests {
         assert_eq!(store.token(), None);
         assert_eq!(app_store.token(), None);
         assert_eq!(auth.profile().await, None);
+    }
+
+    #[tokio::test]
+    async fn pack_is_not_asked_for_without_an_app_session() {
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_without_app(store, app_store).await;
+        auth.restore().await.unwrap();
+
+        assert!(matches!(auth.latest_pack().await, Err(ApiError::NoSession)));
+        assert!(matches!(
+            auth.resolve_pack_files(&[1]).await,
+            Err(ApiError::NoSession)
+        ));
     }
 
     #[tokio::test]

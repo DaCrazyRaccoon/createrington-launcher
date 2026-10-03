@@ -56,6 +56,7 @@ const STEP_LABELS: Record<InstallStep, string> = {
   java: "Downloading Java",
   minecraft: "Downloading Minecraft",
   loader: "Installing NeoForge",
+  pack: "Downloading the modpack",
 };
 
 const INSTALL_STATUS_INTERVAL_MS = 250;

@@ -264,7 +264,7 @@ async fn fetch_one(
     }
 }
 
-async fn is_in_place(download: &Download) -> bool {
+pub(crate) async fn is_in_place(download: &Download) -> bool {
     match fs::metadata(&download.path).await {
         Ok(found) if found.is_file() && found.len() == download.size => {}
         _ => return false,

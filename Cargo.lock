@@ -2072,6 +2072,7 @@ dependencies = [
 name = "launcher-install"
 version = "0.1.5"
 dependencies = [
+ "launcher-api",
  "launcher-core",
  "log",
  "reqwest",
