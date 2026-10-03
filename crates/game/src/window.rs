@@ -40,11 +40,10 @@ pub(crate) fn has_window(_process: u32) -> bool {
     true
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
-    #[cfg(windows)]
     #[test]
     fn process_that_does_not_exist_has_no_window() {
         assert!(!has_window(u32::MAX - 1));
