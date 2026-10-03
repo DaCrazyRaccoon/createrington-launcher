@@ -56,6 +56,7 @@ const STEP_LABELS: Record<InstallStep, string> = {
   java: "Downloading Java",
   minecraft: "Downloading Minecraft",
   loader: "Installing NeoForge",
+  pack: "Downloading the modpack",
 };
 
 const INSTALL_STATUS_INTERVAL_MS = 250;
@@ -240,6 +241,17 @@ function App() {
       })
       .then((exit) => setPlay({ status: exit.crashed ? "crashed" : "idle" }))
       .catch((error: unknown) => {
+        if (
+          isFailure<GameFailure>(error) &&
+          (error.kind === "not-a-member" || error.kind === "banned")
+        ) {
+          setPlay({ status: "idle" });
+          setView({
+            status: "signed-out",
+            error: { kind: error.kind, message: error.message },
+          });
+          return;
+        }
         if (isFailure<GameFailure>(error) && error.kind === "signed-out") {
           setPlay({ status: "idle" });
           setView({

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use reqwest::{Client, Response};
+use reqwest::{Client, RequestBuilder, Response};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::error::{ApiError, ErrorBody};
@@ -35,17 +35,54 @@ impl ApiClient {
         Ok(response.json::<Envelope<T>>().await?.data)
     }
 
+    pub(crate) async fn get_as<T>(&self, path: &str, access_token: &str) -> Result<T, ApiError>
+    where
+        T: DeserializeOwned,
+    {
+        let request = self
+            .http
+            .get(format!("{}{path}", self.base_url))
+            .timeout(REQUEST_TIMEOUT)
+            .bearer_auth(access_token);
+        let response = self.answer(path, request).await?;
+        Ok(response.json::<Envelope<T>>().await?.data)
+    }
+
+    pub(crate) async fn post_as<B, T>(
+        &self,
+        path: &str,
+        access_token: &str,
+        body: &B,
+        timeout: Duration,
+    ) -> Result<T, ApiError>
+    where
+        B: Serialize + ?Sized,
+        T: DeserializeOwned,
+    {
+        let request = self
+            .http
+            .post(format!("{}{path}", self.base_url))
+            .timeout(timeout)
+            .bearer_auth(access_token)
+            .json(body);
+        let response = self.answer(path, request).await?;
+        Ok(response.json::<Envelope<T>>().await?.data)
+    }
+
     pub(crate) async fn send<B>(&self, path: &str, body: &B) -> Result<Response, ApiError>
     where
         B: Serialize + ?Sized,
     {
-        let response = self
+        let request = self
             .http
             .post(format!("{}{path}", self.base_url))
             .timeout(REQUEST_TIMEOUT)
-            .json(body)
-            .send()
-            .await?;
+            .json(body);
+        self.answer(path, request).await
+    }
+
+    async fn answer(&self, path: &str, request: RequestBuilder) -> Result<Response, ApiError> {
+        let response = request.send().await?;
         let status = response.status();
         if status.is_success() {
             return Ok(response);

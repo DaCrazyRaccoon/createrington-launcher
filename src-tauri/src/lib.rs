@@ -12,7 +12,7 @@ use launcher_core::{
     instance::{self, Claim},
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, MemorySetting, Player};
-use launcher_install::{InstallFailure, InstallStatus, Installer, Layout, Loader};
+use launcher_install::{InstallFailure, InstallStatus, Installer, Layout};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
@@ -23,8 +23,6 @@ const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const LOG_FILE_MAX_BYTES: u128 = 1_000_000;
 const LOG_FILES_KEPT: usize = 2;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
-const PLACEHOLDER_MINECRAFT_VERSION: &str = "1.21.1";
-const PLACEHOLDER_LOADER: &str = "neoforge-21.1.249";
 
 #[derive(Default)]
 struct PendingUpdate(Mutex<Option<Update>>);
@@ -84,11 +82,11 @@ fn logs_open(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn install_start(installer: State<'_, Installer>) -> Result<(), InstallFailure> {
-    let loader = Loader::parse(PLACEHOLDER_LOADER)?;
-    Ok(installer
-        .install(PLACEHOLDER_MINECRAFT_VERSION, Some(&loader), None)
-        .await?)
+async fn install_start(
+    auth: State<'_, Auth>,
+    installer: State<'_, Installer>,
+) -> Result<(), InstallFailure> {
+    Ok(installer.install(auth.inner()).await?)
 }
 
 #[tauri::command]
@@ -129,11 +127,7 @@ async fn game_start(
     game: State<'_, Game>,
 ) -> Result<GameExit, GameFailure> {
     let player = signed_in_player(&auth).await?;
-    let loader = Loader::parse(PLACEHOLDER_LOADER).map_err(GameError::from)?;
-    let profile = installer
-        .profile(PLACEHOLDER_MINECRAFT_VERSION, Some(&loader))
-        .await
-        .map_err(GameError::from)?;
+    let profile = installer.profile().await.map_err(GameError::from)?;
     let minimized = AtomicBool::new(false);
     let exit = game
         .play(&profile, player, || {
@@ -315,7 +309,7 @@ pub fn run() {
                 Layout::new(&root).instance(channel),
                 app.path().app_log_dir()?.join(game_log),
             ));
-            app.manage(Installer::new(root)?);
+            app.manage(Installer::new(root, channel)?);
             let info = config::launcher_info();
             log::info!(
                 "launcher {} started on the {:?} channel",

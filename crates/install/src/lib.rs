@@ -15,6 +15,7 @@ mod metadata;
 mod minecraft;
 mod mojang;
 mod neoforge;
+mod pack;
 mod processors;
 mod profile;
 mod progress;
