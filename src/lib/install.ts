@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type InstallStep = "java";
+export type InstallStep = "java" | "minecraft";
 
 export interface InstallStatus {
   running: boolean;

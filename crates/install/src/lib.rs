@@ -7,8 +7,10 @@ mod layout;
 mod lock;
 pub mod marker;
 mod metadata;
+mod minecraft;
 mod mojang;
 mod progress;
+mod rules;
 
 pub use download::{Download, DownloadError, Downloader};
 pub use error::{InstallError, InstallFailure};

@@ -11,7 +11,7 @@ use crate::{
 /// One file an install step put on disk, as its record keeps it for later checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstalledFile {
-    /// Relative to the folder of the installed part, with forward slashes.
+    /// Relative to the folder the record belongs to, with forward slashes.
     pub path: String,
     pub size: u64,
     pub sha1: Sha1,
