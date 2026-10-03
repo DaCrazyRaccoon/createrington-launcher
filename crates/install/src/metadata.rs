@@ -23,9 +23,19 @@ pub(crate) async fn fetch_bytes(
     url: &str,
     sha1: Option<Sha1>,
 ) -> Result<Vec<u8>, InstallError> {
+    fetch_bytes_within(downloader, url, sha1, MAX_PAGE_BYTES).await
+}
+
+/// Like `fetch_bytes`, for a file that may be larger than a page of metadata.
+pub(crate) async fn fetch_bytes_within(
+    downloader: &Downloader,
+    url: &str,
+    sha1: Option<Sha1>,
+    limit: usize,
+) -> Result<Vec<u8>, InstallError> {
     let mut retry = 0;
     loop {
-        let error = match attempt(downloader.http(), url, sha1).await {
+        let error = match attempt(downloader.http(), url, sha1, limit).await {
             Ok(bytes) => return Ok(bytes),
             Err(error) => error,
         };
@@ -41,7 +51,12 @@ pub(crate) async fn fetch_bytes(
     }
 }
 
-async fn attempt(http: &Client, url: &str, sha1: Option<Sha1>) -> Result<Vec<u8>, InstallError> {
+async fn attempt(
+    http: &Client,
+    url: &str,
+    sha1: Option<Sha1>,
+    limit: usize,
+) -> Result<Vec<u8>, InstallError> {
     let network = |source: reqwest::Error| InstallError::Network(source.without_url());
 
     let mut response = http.get(url).send().await.map_err(network)?;
@@ -53,7 +68,7 @@ async fn attempt(http: &Client, url: &str, sha1: Option<Sha1>) -> Result<Vec<u8>
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(network)? {
-        if bytes.len() + chunk.len() > MAX_PAGE_BYTES {
+        if bytes.len() + chunk.len() > limit {
             return Err(InstallError::Oversized);
         }
         bytes.extend_from_slice(&chunk);

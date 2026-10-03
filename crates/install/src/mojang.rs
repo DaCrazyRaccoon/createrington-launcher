@@ -74,6 +74,9 @@ impl Values {
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct VersionDownloads {
     pub client: Published,
+    /// The names Mojang gave the classes of the client. Versions that ship readable names have none.
+    #[serde(default)]
+    pub client_mappings: Option<Published>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

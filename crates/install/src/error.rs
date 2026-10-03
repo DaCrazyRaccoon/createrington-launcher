@@ -29,6 +29,16 @@ pub enum InstallError {
     UnsupportedVersion(String),
     #[error("There is no Java for this system.")]
     NoRuntime,
+    #[error("{0} does not exist.")]
+    UnknownLoader(String),
+    #[error("{loader} is not made for Minecraft {minecraft}.")]
+    LoaderMismatch { loader: String, minecraft: String },
+    #[error("The mod loader's installer is in a form this launcher does not understand. Check for a launcher update.")]
+    Profile,
+    #[error("A downloaded file is damaged. Try again.")]
+    Archive(#[source] zip::result::ZipError),
+    #[error("Setting up the mod loader failed. Try again.")]
+    Processor(#[source] io::Error),
     #[error("The game is not installed yet.")]
     NotInstalled,
     #[error("Could not write the game files. Check that the disk is not full.")]
@@ -44,10 +54,14 @@ impl InstallError {
             Self::Network(_) => "network",
             Self::Service { .. } => "service",
             Self::Mismatch => "mismatch",
-            Self::Response(_) | Self::Oversized | Self::UnsafePath => "response",
+            Self::Response(_) | Self::Oversized | Self::UnsafePath | Self::Archive(_) => "response",
             Self::UnknownVersion(_) => "unknown-version",
             Self::UnsupportedVersion(_) => "unsupported-version",
             Self::NoRuntime => "no-runtime",
+            Self::UnknownLoader(_) => "unknown-loader",
+            Self::LoaderMismatch { .. } => "loader-mismatch",
+            Self::Profile => "unsupported-loader",
+            Self::Processor(_) => "processor",
             Self::NotInstalled => "not-installed",
             Self::Disk(_) => "disk",
             Self::Stopped => "stopped",

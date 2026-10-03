@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -7,7 +7,9 @@ use crate::{
     error::InstallError,
     java::JavaRuntime,
     layout::safe_relative,
-    minecraft::{ASSETS_DIR, CLIENT_FILE, LIBRARIES_DIR, MINECRAFT_DIR},
+    loader::LoaderMetadata,
+    maven,
+    minecraft::{self, ASSETS_DIR, LIBRARIES_DIR, MINECRAFT_DIR},
     mojang::{Argument, VersionMetadata},
     rules,
 };
@@ -30,18 +32,29 @@ pub struct LaunchProfile {
     pub natives_dir: PathBuf,
 }
 
-pub(crate) fn vanilla(
+/// How to start Minecraft `id`, as Mojang ships it or with the loader that builds on it. The loader's libraries come first and replace Minecraft's own version of the same library, its arguments follow Minecraft's, and its main class starts the game.
+pub(crate) fn build(
     shared: &Path,
     id: &str,
     version: &VersionMetadata,
     java: &JavaRuntime,
+    loader: Option<&LoaderMetadata>,
 ) -> Result<LaunchProfile, InstallError> {
-    let folder = shared.join(MINECRAFT_DIR).join(id);
     let libraries = shared.join(LIBRARIES_DIR);
-    let natives_dir = folder.join(NATIVES_DIR);
+    let natives_dir = shared.join(MINECRAFT_DIR).join(id).join(NATIVES_DIR);
+
+    let added = loader.map_or(&[][..], |loader| &loader.libraries);
+    let replaced: HashSet<_> = added
+        .iter()
+        .map(|library| maven::library_key(&library.name))
+        .collect();
+    let kept = version
+        .libraries
+        .iter()
+        .filter(|library| !replaced.contains(&maven::library_key(&library.name)));
 
     let mut class_path = Vec::new();
-    for library in &version.libraries {
+    for library in added.iter().chain(kept) {
         if !rules::allowed(library.rules.as_deref()) {
             continue;
         }
@@ -57,21 +70,28 @@ pub(crate) fn vanilla(
             class_path.push(path);
         }
     }
-    class_path.push(folder.join(CLIENT_FILE));
+    class_path.push(minecraft::client_jar(shared, id));
     let separator = if cfg!(windows) { ";" } else { ":" };
     let class_path: Vec<_> = class_path.iter().map(|path| text(path)).collect();
 
-    let jvm_arguments = allowed(&version.arguments.jvm);
+    let mut jvm_arguments = allowed(&version.arguments.jvm);
     if jvm_arguments.is_empty() {
         return Err(InstallError::UnsupportedVersion(id.to_owned()));
     }
+    let mut game_arguments = allowed(&version.arguments.game);
+    if let Some(loader) = loader {
+        jvm_arguments.extend(allowed(&loader.arguments.jvm));
+        game_arguments.extend(allowed(&loader.arguments.game));
+    }
+    let started = loader.map_or(&version.main_class, |loader| &loader.main_class);
+    let name = loader.map_or(id, |loader| &loader.id);
     Ok(LaunchProfile {
         java: java.executable(),
-        main_class: version.main_class.clone(),
+        main_class: started.clone(),
         jvm_arguments,
-        game_arguments: allowed(&version.arguments.game),
+        game_arguments,
         values: BTreeMap::from([
-            ("version_name", id.to_owned()),
+            ("version_name", name.to_owned()),
             ("version_type", version.kind.clone()),
             ("assets_root", text(&shared.join(ASSETS_DIR))),
             ("assets_index_name", version.asset_index.id.clone()),
@@ -174,7 +194,7 @@ mod tests {
             }),
         );
 
-        let profile = vanilla(shared, "1.21.1", &version, &java()).unwrap();
+        let profile = build(shared, "1.21.1", &version, &java(), None).unwrap();
 
         assert_eq!(profile.java, java().executable());
         assert_eq!(profile.main_class, "net.minecraft.client.main.Main");
@@ -221,7 +241,7 @@ mod tests {
     #[test]
     fn version_without_arguments_for_java_cannot_be_launched() {
         let old = version(json!([]), json!({"game": ["--demo"]}));
-        let result = vanilla(Path::new("shared"), "1.12.2", &old, &java());
+        let result = build(Path::new("shared"), "1.12.2", &old, &java(), None);
         assert!(matches!(result, Err(InstallError::UnsupportedVersion(id)) if id == "1.12.2"));
     }
 
@@ -231,7 +251,114 @@ mod tests {
             json!([library("../../evil.jar", None)]),
             json!({"jvm": ["-cp", "${classpath}"], "game": []}),
         );
-        let result = vanilla(Path::new("shared"), "1.21.1", &version, &java());
+        let result = build(Path::new("shared"), "1.21.1", &version, &java(), None);
         assert!(matches!(result, Err(InstallError::UnsafePath)));
+
+        let safe = self::version(json!([]), json!({"jvm": ["-cp", "${classpath}"]}));
+        let loader = loader(json!([library("../../evil.jar", None)]));
+        let result = build(Path::new("shared"), "1.21.1", &safe, &java(), Some(&loader));
+        assert!(matches!(result, Err(InstallError::UnsafePath)));
+    }
+
+    fn named(name: &str, path: &str) -> serde_json::Value {
+        let mut library = library(path, None);
+        library["name"] = json!(name);
+        library
+    }
+
+    fn loader(libraries: serde_json::Value) -> LoaderMetadata {
+        serde_json::from_value(json!({
+            "id": "neoforge-21.1.249",
+            "inheritsFrom": "1.21.1",
+            "mainClass": "cpw.mods.bootstraplauncher.BootstrapLauncher",
+            "arguments": {
+                "jvm": ["-DlibraryDirectory=${library_directory}", "-p", "${library_directory}/boot.jar"],
+                "game": ["--launchTarget", "forgeclient"],
+            },
+            "libraries": libraries,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn loader_adds_its_libraries_and_arguments_and_starts_the_game() {
+        let shared = Path::new("shared");
+        let version = version(
+            json!([
+                named("org.ow2.asm:asm:9.3", "org/ow2/asm/asm/9.3/asm-9.3.jar"),
+                named(
+                    "org.lwjgl:lwjgl:3.3.3",
+                    "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar"
+                ),
+                named(
+                    "org.lwjgl:lwjgl:3.3.3:natives",
+                    "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives.jar"
+                ),
+                named(
+                    "com.google.guava:guava:32.1.2-jre",
+                    "com/google/guava/guava.jar"
+                ),
+            ]),
+            json!({"jvm": ["-cp", "${classpath}"], "game": ["--version", "${version_name}"]}),
+        );
+        let loader = loader(json!([
+            named(
+                "net.neoforged.fancymodloader:loader:4.0.44",
+                "net/neoforged/loader.jar"
+            ),
+            named(
+                "org.ow2.asm:asm:9.10.1",
+                "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar"
+            ),
+            named(
+                "com.google.guava:guava:32.1.2-jre",
+                "com/google/guava/guava.jar"
+            ),
+        ]));
+
+        let profile = build(shared, "1.21.1", &version, &java(), Some(&loader)).unwrap();
+
+        assert_eq!(
+            profile.main_class,
+            "cpw.mods.bootstraplauncher.BootstrapLauncher"
+        );
+        assert_eq!(
+            profile.jvm_arguments,
+            [
+                "-cp",
+                "${classpath}",
+                "-DlibraryDirectory=${library_directory}",
+                "-p",
+                "${library_directory}/boot.jar"
+            ]
+        );
+        assert_eq!(
+            profile.game_arguments,
+            [
+                "--version",
+                "${version_name}",
+                "--launchTarget",
+                "forgeclient"
+            ]
+        );
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        let libraries = shared.join("libraries");
+        let class_path = [
+            libraries.join("net/neoforged/loader.jar"),
+            libraries.join("org/ow2/asm/asm/9.10.1/asm-9.10.1.jar"),
+            libraries.join("com/google/guava/guava.jar"),
+            libraries.join("org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar"),
+            libraries.join("org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives.jar"),
+            shared.join("minecraft").join("1.21.1").join("client.jar"),
+        ]
+        .map(|path| text(&path))
+        .join(separator);
+        assert_eq!(profile.values["classpath"], class_path);
+        assert_eq!(profile.values["version_name"], "neoforge-21.1.249");
+        assert_eq!(profile.values["version_type"], "release");
+        assert_eq!(
+            profile.natives_dir,
+            shared.join("minecraft").join("1.21.1").join("natives")
+        );
     }
 }
