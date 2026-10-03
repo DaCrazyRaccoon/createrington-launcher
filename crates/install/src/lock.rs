@@ -15,7 +15,7 @@ pub struct SharedLock {
 }
 
 impl SharedLock {
-    /// `None` while a launcher of another channel is installing.
+    /// `None` while the lock is held, by a launcher of another channel or by an earlier claim in this process.
     pub fn try_claim(shared: &Path) -> io::Result<Option<Self>> {
         fs::create_dir_all(shared)?;
         let file = File::create(shared.join(LOCK_FILE))?;

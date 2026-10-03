@@ -3,7 +3,7 @@ use std::{io, path::Path};
 use serde::{de::DeserializeOwned, Serialize};
 use tokio::fs;
 
-use crate::download::part_path;
+use crate::download::{move_into_place, part_path};
 
 /// Records that a part is completely installed. Written last, after every file of the part passed its check.
 pub async fn write<T: Serialize>(path: &Path, record: &T) -> io::Result<()> {
@@ -13,7 +13,7 @@ pub async fn write<T: Serialize>(path: &Path, record: &T) -> io::Result<()> {
     }
     let part = part_path(path);
     fs::write(&part, json).await?;
-    fs::rename(&part, path).await
+    move_into_place(&part, path).await
 }
 
 /// The record of a completed install. `None` when the marker is missing or unreadable: the part is not installed.

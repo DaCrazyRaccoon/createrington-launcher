@@ -1,7 +1,7 @@
 use std::{
-    collections::HashSet,
+    collections::{hash_map::Entry, HashMap},
     error::Error,
-    io,
+    fmt, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
@@ -23,14 +23,27 @@ const RETRY_WAIT: Duration = Duration::from_secs(2);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const PART_SUFFIX: &str = ".part";
+const MOVE_ATTEMPTS: u32 = 5;
+const MOVE_WAIT: Duration = Duration::from_millis(200);
 
 /// One file to bring into place, with what its source publishes about it.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Download {
     pub url: String,
     pub path: PathBuf,
     pub size: u64,
     pub sha1: Sha1,
+}
+
+impl fmt::Debug for Download {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Download")
+            .field("path", &self.path)
+            .field("size", &self.size)
+            .field("sha1", &self.sha1)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Why a file could not be brought into place. Addresses are left out: some carry a signature.
@@ -81,8 +94,22 @@ impl Downloader {
         mut downloads: Vec<Download>,
         progress: &Progress,
     ) -> Result<(), DownloadError> {
-        let mut paths = HashSet::new();
-        downloads.retain(|download| paths.insert(download.path.clone()));
+        let mut listed = HashMap::new();
+        downloads.retain(|download| match listed.entry(path_key(&download.path)) {
+            Entry::Vacant(entry) => {
+                entry.insert(download.sha1);
+                true
+            }
+            Entry::Occupied(entry) => {
+                if *entry.get() != download.sha1 {
+                    log::warn!(
+                        "{} is listed twice with different hashes, the first one is used",
+                        download.path.display()
+                    );
+                }
+                false
+            }
+        });
         progress.expect(downloads.iter().map(|download| download.size).sum());
 
         let workers = PARALLEL_DOWNLOADS.min(downloads.len());
@@ -103,7 +130,11 @@ impl Downloader {
         }
 
         while let Some(finished) = running.join_next().await {
-            finished.map_err(DownloadError::Stopped)??;
+            let finished = finished.map_err(DownloadError::Stopped);
+            if let Err(error) = finished.and_then(|result| result) {
+                running.shutdown().await;
+                return Err(error);
+            }
         }
         Ok(())
     }
@@ -122,6 +153,31 @@ pub(crate) fn part_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(PART_SUFFIX);
     path.with_file_name(name)
+}
+
+pub(crate) async fn move_into_place(part: &Path, path: &Path) -> io::Result<()> {
+    let mut attempt = 1;
+    loop {
+        match fs::rename(part, path).await {
+            Err(error) if attempt < MOVE_ATTEMPTS => {
+                log::warn!(
+                    "could not move {} into place, trying again: {error}",
+                    path.display()
+                );
+                attempt += 1;
+                tokio::time::sleep(MOVE_WAIT).await;
+            }
+            result => return result,
+        }
+    }
+}
+
+fn path_key(path: &Path) -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    } else {
+        path.to_owned()
+    }
 }
 
 fn name_of(download: &Download) -> String {
@@ -182,28 +238,44 @@ async fn is_in_place(download: &Download) -> bool {
     matches!(Sha1::of_file(&download.path).await, Ok(sha1) if sha1 == download.sha1)
 }
 
+struct Attempt<'a> {
+    part: PathBuf,
+    progress: &'a Progress,
+    received: u64,
+    in_place: bool,
+}
+
+impl Drop for Attempt<'_> {
+    fn drop(&mut self) {
+        if !self.in_place {
+            self.progress.retreat(self.received);
+            let _ = std::fs::remove_file(&self.part);
+        }
+    }
+}
+
 async fn attempt(
     http: &Client,
     download: &Download,
     progress: &Progress,
 ) -> Result<(), DownloadError> {
-    let part = part_path(&download.path);
-    let mut received = 0;
-    let result = receive(http, download, &part, progress, &mut received).await;
-    if result.is_err() {
-        progress.retreat(received);
-        let _ = fs::remove_file(&part).await;
-    }
-    result
+    let mut attempt = Attempt {
+        part: part_path(&download.path),
+        progress,
+        received: 0,
+        in_place: false,
+    };
+    receive(http, download, &mut attempt).await?;
+    attempt.in_place = true;
+    Ok(())
 }
 
 async fn receive(
     http: &Client,
     download: &Download,
-    part: &Path,
-    progress: &Progress,
-    received: &mut u64,
+    attempt: &mut Attempt<'_>,
 ) -> Result<(), DownloadError> {
+    let part = &attempt.part.clone();
     let network = |source: reqwest::Error| DownloadError::Network {
         name: name_of(download),
         source: source.without_url(),
@@ -232,21 +304,21 @@ async fn receive(
     let mut hasher = sha1::Sha1::new();
     while let Some(chunk) = response.chunk().await.map_err(network)? {
         let length = chunk.len() as u64;
-        if *received + length > download.size {
+        if attempt.received + length > download.size {
             return Err(mismatch());
         }
         file.write_all(&chunk).await.map_err(io(part))?;
         hasher.update(&chunk);
-        *received += length;
-        progress.advance(length);
+        attempt.received += length;
+        attempt.progress.advance(length);
     }
     file.flush().await.map_err(io(part))?;
     drop(file);
 
-    if *received != download.size || Sha1::from(hasher) != download.sha1 {
+    if attempt.received != download.size || Sha1::from(hasher) != download.sha1 {
         return Err(mismatch());
     }
-    fs::rename(part, &download.path)
+    move_into_place(part, &download.path)
         .await
         .map_err(io(&download.path))
 }
@@ -255,7 +327,7 @@ async fn receive(
 mod tests {
     use std::{
         net::SocketAddr,
-        sync::atomic::{AtomicUsize, Ordering},
+        sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     };
 
     use tokio::{
@@ -267,6 +339,7 @@ mod tests {
     use crate::{progress::ProgressSnapshot, testing::scratch_dir};
 
     const SERVER_DELAY: Duration = Duration::from_millis(50);
+    const STALLED_SIZE: u64 = 200_000;
 
     struct Server {
         address: SocketAddr,
@@ -324,16 +397,45 @@ mod tests {
         server
     }
 
-    async fn read_head(stream: &mut TcpStream) {
+    async fn read_head(stream: &mut TcpStream) -> String {
         let mut request = Vec::new();
         let mut chunk = [0u8; 1024];
         while !request.windows(4).any(|window| window == b"\r\n\r\n") {
             let read = stream.read(&mut chunk).await.unwrap();
             if read == 0 {
-                return;
+                break;
             }
             request.extend_from_slice(&chunk[..read]);
         }
+        String::from_utf8_lossy(&request).into_owned()
+    }
+
+    async fn stall_halfway(stream: &mut TcpStream) {
+        let head = format!("HTTP/1.1 200 Answer\r\nContent-Length: {STALLED_SIZE}\r\n\r\n");
+        stream.write_all(head.as_bytes()).await.unwrap();
+        let half = vec![b'x'; STALLED_SIZE as usize / 2];
+        stream.write_all(&half).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
+
+    fn stalled(address: SocketAddr, dir: &Path) -> Download {
+        Download {
+            url: format!("http://{address}/slow"),
+            path: dir.join("slow"),
+            size: STALLED_SIZE,
+            sha1: Sha1::of(b"never reached"),
+        }
+    }
+
+    async fn until(condition: impl Fn() -> bool) {
+        let waiting = async {
+            while !condition() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), waiting)
+            .await
+            .expect("the condition must come true");
     }
 
     fn downloader() -> Downloader {
@@ -481,6 +583,8 @@ mod tests {
             sha1: Sha1::of(b"minecraft"),
         };
 
+        assert!(!format!("{download:?}").contains("secret"));
+
         let error = downloader()
             .fetch(vec![download], &Progress::new())
             .await
@@ -524,6 +628,133 @@ mod tests {
 
         assert_eq!(server.hits(), 1);
         assert_eq!(progress.snapshot(), snapshot(5, 5));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn failed_batch_cleans_up_after_the_downloads_it_stops() {
+        let dir = scratch_dir("download-abort");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let release = Arc::new(AtomicBool::new(false));
+        tokio::spawn({
+            let release = release.clone();
+            async move {
+                loop {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let release = release.clone();
+                    tokio::spawn(async move {
+                        if read_head(&mut stream).await.starts_with("GET /slow") {
+                            return stall_halfway(&mut stream).await;
+                        }
+                        while !release.load(Ordering::SeqCst) {
+                            tokio::time::sleep(Duration::from_millis(5)).await;
+                        }
+                        let head =
+                            "HTTP/1.1 404 Answer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = stream.write_all(head.as_bytes()).await;
+                    });
+                }
+            }
+        });
+        let slow = stalled(address, &dir);
+        let broken = Download {
+            url: format!("http://{address}/broken"),
+            path: dir.join("broken"),
+            size: 9,
+            sha1: Sha1::of(b"minecraft"),
+        };
+        let progress = Progress::new();
+
+        let batch = tokio::spawn({
+            let (downloads, progress) = (vec![slow.clone(), broken], progress.clone());
+            async move { downloader().fetch(downloads, &progress).await }
+        });
+        until(|| progress.snapshot().done > 0).await;
+        assert!(part_path(&slow.path).exists());
+        release.store(true, Ordering::SeqCst);
+
+        let result = batch.await.unwrap();
+        assert!(matches!(
+            result,
+            Err(DownloadError::Status { status: 404, .. })
+        ));
+        assert!(!part_path(&slow.path).exists());
+        assert_eq!(progress.snapshot(), snapshot(0, STALLED_SIZE + 9));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cancelled_batch_cleans_up_after_itself() {
+        let dir = scratch_dir("download-cancel");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            read_head(&mut stream).await;
+            stall_halfway(&mut stream).await;
+        });
+        let download = stalled(address, &dir);
+        let part = part_path(&download.path);
+        let progress = Progress::new();
+
+        let batch = tokio::spawn({
+            let progress = progress.clone();
+            async move { downloader().fetch(vec![download], &progress).await }
+        });
+        until(|| progress.snapshot().done > 0).await;
+        assert!(part.exists());
+        batch.abort();
+        let _ = batch.await;
+
+        until(|| progress.snapshot().done == 0).await;
+        assert!(!part.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn names_that_differ_only_in_case_are_one_file_on_windows() {
+        let dir = scratch_dir("download-case");
+        let server = serve(|_| (200, b"asset".to_vec())).await;
+        let downloads = vec![
+            server.download(&dir, "Asset", b"asset"),
+            server.download(&dir, "asset", b"asset"),
+        ];
+        let progress = Progress::new();
+
+        downloader().fetch(downloads, &progress).await.unwrap();
+
+        assert_eq!(server.hits(), 1);
+        assert_eq!(progress.snapshot(), snapshot(5, 5));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn file_held_open_for_a_moment_is_still_replaced() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = scratch_dir("download-held");
+        let server = serve(|_| (200, b"minecraft".to_vec())).await;
+        let download = server.download(&dir, "client.jar", b"minecraft");
+        std::fs::write(&download.path, b"minecrafT").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&download.path)
+            .unwrap();
+        tokio::spawn(async move {
+            tokio::time::sleep(MOVE_WAIT * 2).await;
+            drop(held);
+        });
+
+        downloader()
+            .fetch(vec![download.clone()], &Progress::new())
+            .await
+            .unwrap();
+
+        assert_eq!(std::fs::read(&download.path).unwrap(), b"minecraft");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
