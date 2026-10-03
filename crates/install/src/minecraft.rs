@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     path::{Path, PathBuf},
 };
 
@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
-    download::{move_into_place, part_path, path_key, Batch, Download, Downloader},
+    download::{write_in_place, Batch, Downloader},
     error::InstallError,
+    files::Files,
     hash::Sha1,
     layout::safe_relative,
     marker::{self, InstalledFile},
@@ -44,6 +45,10 @@ fn place(shared: &Path, id: &str) -> Result<Place, InstallError> {
         metadata: minecraft.join(id).join(METADATA_FILE),
         marker: minecraft.join(format!("{id}.json")),
     })
+}
+
+pub(crate) fn client_jar(shared: &Path, id: &str) -> PathBuf {
+    shared.join(MINECRAFT_DIR).join(id).join(CLIENT_FILE)
 }
 
 /// The metadata of a version whose client is completely installed and still has all its files, read from disk.
@@ -82,50 +87,6 @@ pub(crate) struct ClientPlan {
     record: ClientRecord,
 }
 
-struct Files<'a> {
-    shared: &'a Path,
-    listed: HashSet<PathBuf>,
-    downloads: Vec<Download>,
-    installed: Vec<InstalledFile>,
-}
-
-impl Files<'_> {
-    fn file(
-        &mut self,
-        path: String,
-        url: String,
-        size: u64,
-        sha1: Sha1,
-    ) -> Result<Option<Download>, InstallError> {
-        let target = self
-            .shared
-            .join(safe_relative(&path).ok_or(InstallError::UnsafePath)?);
-        if !self.listed.insert(path_key(&target)) {
-            log::warn!("{path} is listed more than once, the first one is used");
-            return Ok(None);
-        }
-        self.installed.push(InstalledFile { path, size, sha1 });
-        Ok(Some(Download {
-            url,
-            path: target,
-            size,
-            sha1,
-        }))
-    }
-
-    fn add(
-        &mut self,
-        path: String,
-        url: String,
-        size: u64,
-        sha1: Sha1,
-    ) -> Result<(), InstallError> {
-        let download = self.file(path, url, size, sha1)?;
-        self.downloads.extend(download);
-        Ok(())
-    }
-}
-
 pub(crate) async fn plan(
     shared: &Path,
     downloader: &Downloader,
@@ -135,12 +96,7 @@ pub(crate) async fn plan(
     metadata: Vec<u8>,
 ) -> Result<ClientPlan, InstallError> {
     let place = place(shared, id)?;
-    let mut files = Files {
-        shared,
-        listed: HashSet::new(),
-        downloads: Vec::new(),
-        installed: Vec::new(),
-    };
+    let mut files = Files::new(shared);
 
     let client = &version.downloads.client;
     files.add(
@@ -243,16 +199,7 @@ impl ClientPlan {
     ) -> Result<(), InstallError> {
         downloader.run(self.batch, progress).await?;
 
-        let part = part_path(&self.metadata_path);
-        if let Some(folder) = self.metadata_path.parent() {
-            fs::create_dir_all(folder)
-                .await
-                .map_err(InstallError::Disk)?;
-        }
-        fs::write(&part, &self.metadata)
-            .await
-            .map_err(InstallError::Disk)?;
-        move_into_place(&part, &self.metadata_path)
+        write_in_place(&self.metadata_path, &self.metadata)
             .await
             .map_err(InstallError::Disk)?;
         marker::write(&self.marker, &self.record)

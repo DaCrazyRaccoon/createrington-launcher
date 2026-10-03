@@ -207,6 +207,16 @@ pub(crate) async fn move_into_place(part: &Path, path: &Path) -> io::Result<()> 
     }
 }
 
+/// Writes a whole file so that it is either complete at `path` or not there at all.
+pub(crate) async fn write_in_place(path: &Path, contents: &[u8]) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).await?;
+    }
+    let part = part_path(path);
+    fs::write(&part, contents).await?;
+    move_into_place(&part, path).await
+}
+
 pub(crate) fn path_key(path: &Path) -> PathBuf {
     if cfg!(windows) {
         PathBuf::from(path.to_string_lossy().to_lowercase())

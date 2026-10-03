@@ -55,6 +55,7 @@ const QUIET_FAILURES: AuthFailure["kind"][] = ["cancelled", "in-progress"];
 const STEP_LABELS: Record<InstallStep, string> = {
   java: "Downloading Java",
   minecraft: "Downloading Minecraft",
+  loader: "Installing NeoForge",
 };
 
 const INSTALL_STATUS_INTERVAL_MS = 250;

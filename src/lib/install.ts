@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type InstallStep = "java" | "minecraft";
+export type InstallStep = "java" | "minecraft" | "loader";
 
 export interface InstallStatus {
   running: boolean;
@@ -18,6 +18,10 @@ export type InstallFailureKind =
   | "unknown-version"
   | "unsupported-version"
   | "no-runtime"
+  | "unknown-loader"
+  | "loader-mismatch"
+  | "unsupported-loader"
+  | "processor"
   | "disk"
   | "stopped";
 

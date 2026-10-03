@@ -3,10 +3,7 @@ use std::{io, path::Path};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::fs;
 
-use crate::{
-    download::{move_into_place, part_path},
-    hash::Sha1,
-};
+use crate::{download::write_in_place, hash::Sha1};
 
 /// One file an install step put on disk, as its record keeps it for later checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,13 +16,7 @@ pub struct InstalledFile {
 
 /// Records that a part is completely installed. Written last, after every file of the part passed its check.
 pub async fn write<T: Serialize>(path: &Path, record: &T) -> io::Result<()> {
-    let json = serde_json::to_vec(record)?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).await?;
-    }
-    let part = part_path(path);
-    fs::write(&part, json).await?;
-    move_into_place(&part, path).await
+    write_in_place(path, &serde_json::to_vec(record)?).await
 }
 
 /// The record of a completed install. `None` when the marker is missing or unreadable: the part is not installed.
@@ -66,7 +57,7 @@ pub async fn remove(path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::scratch_dir;
+    use crate::{download::part_path, testing::scratch_dir};
 
     #[derive(Debug, PartialEq, Serialize, Deserialize)]
     struct Record {
