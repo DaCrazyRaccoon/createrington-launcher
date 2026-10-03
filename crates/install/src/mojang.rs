@@ -20,6 +20,8 @@ pub(crate) struct Mojang {
     pub java_runtimes_url: String,
     /// An asset object with hash `h` is at `<resources_url>/<first two characters of h>/<h>`.
     pub resources_url: String,
+    /// What Mojang calls this machine in its list of Java runtimes. `None` when it ships no Java for it.
+    pub platform: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -216,6 +218,7 @@ impl Default for Mojang {
             version_manifest_url: VERSION_MANIFEST_URL.into(),
             java_runtimes_url: JAVA_RUNTIMES_URL.into(),
             resources_url: RESOURCES_URL.into(),
+            platform: platform(),
         }
     }
 }
@@ -246,7 +249,8 @@ impl Mojang {
     ) -> Result<(String, RuntimeManifest), InstallError> {
         let mut index: serde_json::Value =
             fetch_json(downloader, &self.java_runtimes_url, None).await?;
-        let runtimes = platform()
+        let runtimes = self
+            .platform
             .and_then(|platform| index.get_mut(platform)?.get_mut(component))
             .map(serde_json::Value::take)
             .ok_or(InstallError::NoRuntime)?;
@@ -264,7 +268,7 @@ impl Mojang {
     }
 }
 
-pub(crate) fn platform() -> Option<&'static str> {
+fn platform() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "x86_64") => Some("windows-x64"),
         ("windows", "x86") => Some("windows-x86"),

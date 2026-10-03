@@ -173,11 +173,11 @@ pub(crate) mod tests {
     use super::*;
     use crate::{
         hash::Sha1,
-        mojang::platform,
         testing::{scratch_dir, Site},
     };
 
     pub(crate) const COMPONENT: &str = "java-runtime-delta";
+    const PLATFORM: &str = "windows-x64";
 
     async fn install(
         shared: &Path,
@@ -215,7 +215,7 @@ pub(crate) mod tests {
     pub(crate) fn publish_manifest(site: &Site, manifest: &serde_json::Value) -> Mojang {
         let manifest = serde_json::to_vec(manifest).unwrap();
         site.page("/runtime/manifest.json", &manifest);
-        let index = json!({platform().unwrap(): {COMPONENT: [{
+        let index = json!({PLATFORM: {COMPONENT: [{
             "manifest": {
                 "url": site.url("/runtime/manifest.json"),
                 "sha1": Sha1::of(&manifest).to_string(),
@@ -228,6 +228,7 @@ pub(crate) mod tests {
             version_manifest_url: site.url("/version_manifest_v2.json"),
             java_runtimes_url: site.url("/all.json"),
             resources_url: site.url("/resources"),
+            platform: Some(PLATFORM),
         }
     }
 
@@ -413,6 +414,19 @@ pub(crate) mod tests {
                 "{component}"
             );
         }
+
+        for platform in [None, Some("linux-arm64")] {
+            let mojang = Mojang {
+                platform,
+                ..publish_runtime(&site, FILES)
+            };
+            let result = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new()).await;
+            assert!(
+                matches!(result, Err(InstallError::NoRuntime)),
+                "{platform:?}"
+            );
+        }
+        assert!(!shared.join("java").exists());
         let _ = std::fs::remove_dir_all(&shared);
     }
 
