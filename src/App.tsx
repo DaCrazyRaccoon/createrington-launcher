@@ -17,6 +17,7 @@ import {
 import {
   getInstallStatus,
   startInstall,
+  type InstallFailure,
   type InstallStatus,
   type InstallStep,
 } from "./lib/install";
@@ -31,7 +32,7 @@ type View =
 
 type Install =
   | { status: "idle" }
-  | { status: "running"; current: InstallStatus | null }
+  | { status: "running"; current: InstallStatus | null; joined: boolean }
   | { status: "done" }
   | { status: "failed"; message: string };
 
@@ -50,7 +51,9 @@ const STEP_LABELS: Record<InstallStep, string> = {
 const INSTALL_STATUS_INTERVAL_MS = 250;
 const BYTES_PER_MB = 1_000_000;
 
-function isAuthFailure(error: unknown): error is AuthFailure {
+function isFailure<T extends AuthFailure | InstallFailure>(
+  error: unknown,
+): error is T {
   return (
     typeof error === "object" &&
     error !== null &&
@@ -74,18 +77,24 @@ function describeInstall(current: InstallStatus | null): string {
 }
 
 function installFailed(error: unknown): Install {
-  const message =
-    typeof error === "object" &&
-    error !== null &&
-    "message" in error &&
-    typeof error.message === "string"
-      ? error.message
-      : "The install failed. Try again.";
-  return { status: "failed", message };
+  if (!isFailure<InstallFailure>(error)) {
+    return { status: "failed", message: "The install failed. Try again." };
+  }
+  if (error.kind === "in-progress") {
+    return { status: "running", current: null, joined: true };
+  }
+  return { status: "failed", message: error.message };
+}
+
+function installPolled(now: Install, current: InstallStatus): Install {
+  if (now.status !== "running") return now;
+  if (now.joined && !current.running) return { status: "idle" };
+  return { ...now, current };
 }
 
 function signedOut(error: unknown): View {
-  const visible = isAuthFailure(error) && !QUIET_FAILURES.includes(error.kind);
+  const visible =
+    isFailure<AuthFailure>(error) && !QUIET_FAILURES.includes(error.kind);
   return { status: "signed-out", error: visible ? error : null };
 }
 
@@ -105,6 +114,13 @@ function App() {
         setUpdate(version ? { version, installing: false, error: null } : null),
       )
       .catch(() => setUpdate(null));
+    getInstallStatus()
+      .then((current) => {
+        if (current.running) {
+          setInstall({ status: "running", current, joined: true });
+        }
+      })
+      .catch(() => undefined);
     handleRestore();
   }, []);
 
@@ -112,11 +128,7 @@ function App() {
     if (install.status !== "running") return;
     const timer = setInterval(() => {
       getInstallStatus()
-        .then((current) =>
-          setInstall((now) =>
-            now.status === "running" ? { status: "running", current } : now,
-          ),
-        )
+        .then((current) => setInstall((now) => installPolled(now, current)))
         .catch(() => undefined);
     }, INSTALL_STATUS_INTERVAL_MS);
     return () => clearInterval(timer);
@@ -178,7 +190,7 @@ function App() {
   }
 
   function handlePlay() {
-    setInstall({ status: "running", current: null });
+    setInstall({ status: "running", current: null, joined: false });
     startInstall()
       .then(() => setInstall({ status: "done" }))
       .catch((error: unknown) => setInstall(installFailed(error)));

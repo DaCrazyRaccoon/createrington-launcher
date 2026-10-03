@@ -79,6 +79,7 @@ pub(crate) async fn install(
     let place = place(shared, component)?;
     let (version, manifest) = mojang.java_runtime(downloader, component).await?;
 
+    let mut folders = Vec::new();
     let mut downloads = Vec::new();
     let mut files = Vec::new();
     for (path, entry) in manifest.files {
@@ -86,9 +87,7 @@ pub(crate) async fn install(
             .home
             .join(safe_relative(&path).ok_or(InstallError::UnsafePath)?);
         match entry {
-            RuntimeEntry::Directory => fs::create_dir_all(&target)
-                .await
-                .map_err(InstallError::Disk)?,
+            RuntimeEntry::Directory => folders.push(target),
             RuntimeEntry::File { downloads: sources } => {
                 files.push(InstalledFile {
                     path,
@@ -108,6 +107,11 @@ pub(crate) async fn install(
         }
     }
 
+    for folder in folders {
+        fs::create_dir_all(&folder)
+            .await
+            .map_err(InstallError::Disk)?;
+    }
     downloader.fetch(downloads, progress).await?;
     let record = JavaRecord { version, files };
     marker::write(&place.marker, &record)
@@ -279,12 +283,16 @@ pub(crate) mod tests {
         for path in ["../../evil.exe", "/evil.exe", "bin/../../../evil.exe"] {
             let mojang = publish_manifest(
                 &site,
-                &json!({"files": {path: {"type": "file", "downloads": source}}}),
+                &json!({"files": {
+                    "bin": {"type": "directory"},
+                    path: {"type": "file", "downloads": source},
+                }}),
             );
             let result = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new()).await;
             assert!(matches!(result, Err(InstallError::UnsafePath)), "{path}");
         }
         assert!(!site.requests().contains(&"/objects/evil".to_owned()));
+        assert!(!shared.join("java").exists());
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
 
         let mojang = publish_runtime(&site, FILES);

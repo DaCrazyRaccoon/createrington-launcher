@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 export type InstallStep = "java";
 
 export interface InstallStatus {
+  running: boolean;
   step: InstallStep | null;
   waiting: boolean;
   progress: { done: number; total: number };

@@ -26,7 +26,8 @@ pub enum Step {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallStatus {
-    /// `None` while nothing is being installed.
+    pub running: bool,
+    /// `None` before the first step of a run has started.
     pub step: Option<Step>,
     /// A launcher of another channel is installing and this one waits for it.
     pub waiting: bool,
@@ -68,6 +69,7 @@ impl Installer {
     pub fn status(&self) -> InstallStatus {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         InstallStatus {
+            running: self.running.try_lock().is_err(),
             step: state.step,
             waiting: state.waiting,
             progress: state.progress.snapshot(),
@@ -114,9 +116,9 @@ impl Installer {
             .version(&self.downloader, minecraft_version)
             .await?;
         let java = metadata.java_version;
-        if expected_java.is_some_and(|expected| expected != java.major_version) {
+        if let Some(expected) = expected_java.filter(|expected| *expected != java.major_version) {
             log::warn!(
-                "the app recommends Java {expected_java:?} for the pack, Minecraft {minecraft_version} asks for Java {}",
+                "the app recommends Java {expected} for the pack, Minecraft {minecraft_version} asks for Java {}",
                 java.major_version
             );
         }
@@ -188,6 +190,7 @@ mod tests {
 
     fn idle(done: u64, total: u64) -> InstallStatus {
         InstallStatus {
+            running: false,
             step: None,
             waiting: false,
             progress: ProgressSnapshot { done, total },
@@ -234,7 +237,9 @@ mod tests {
         let result = installer.install("1.21.1", None).await;
 
         assert!(matches!(result, Err(InstallError::InProgress)));
+        assert!(installer.status().running);
         drop(running);
+        assert!(!installer.status().running);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -259,6 +264,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(installer.status().step, Some(Step::Java));
+        assert!(installer.status().running);
         drop(other);
 
         install.await.unwrap().unwrap();
@@ -269,13 +275,14 @@ mod tests {
     #[test]
     fn status_serialises_for_the_ui() {
         let status = InstallStatus {
+            running: true,
             step: Some(Step::Java),
             waiting: true,
             progress: ProgressSnapshot { done: 1, total: 2 },
         };
         assert_eq!(
             serde_json::to_string(&status).unwrap(),
-            r#"{"step":"java","waiting":true,"progress":{"done":1,"total":2}}"#
+            r#"{"running":true,"step":"java","waiting":true,"progress":{"done":1,"total":2}}"#
         );
     }
 }

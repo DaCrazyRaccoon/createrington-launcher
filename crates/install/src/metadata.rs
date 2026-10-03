@@ -7,6 +7,8 @@ use crate::{
     hash::Sha1,
 };
 
+const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
+
 pub(crate) async fn fetch_json<T: DeserializeOwned>(
     downloader: &Downloader,
     url: &str,
@@ -34,18 +36,24 @@ pub(crate) async fn fetch_json<T: DeserializeOwned>(
 async fn attempt(http: &Client, url: &str, sha1: Option<Sha1>) -> Result<Vec<u8>, InstallError> {
     let network = |source: reqwest::Error| InstallError::Network(source.without_url());
 
-    let response = http.get(url).send().await.map_err(network)?;
+    let mut response = http.get(url).send().await.map_err(network)?;
     let status = response.status();
     if !status.is_success() {
         return Err(InstallError::Service {
             status: status.as_u16(),
         });
     }
-    let bytes = response.bytes().await.map_err(network)?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(network)? {
+        if bytes.len() + chunk.len() > MAX_PAGE_BYTES {
+            return Err(InstallError::Oversized);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
     if sha1.is_some_and(|sha1| Sha1::of(&bytes) != sha1) {
         return Err(InstallError::Mismatch);
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -92,6 +100,17 @@ mod tests {
 
         assert!(matches!(result, Err(InstallError::Mismatch)));
         assert_eq!(site.requests().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn page_larger_than_the_launcher_accepts_is_cut_off() {
+        let site = Site::open().await;
+        site.page("/endless.json", &vec![b' '; MAX_PAGE_BYTES + 1]);
+
+        let result =
+            fetch_json::<Page>(&Downloader::for_tests(), &site.url("/endless.json"), None).await;
+
+        assert!(matches!(result, Err(InstallError::Oversized)));
     }
 
     #[tokio::test]

@@ -19,6 +19,8 @@ pub enum InstallError {
     Mismatch,
     #[error("The download servers answered in a form this launcher does not understand. Check for a launcher update.")]
     Response(#[source] serde_json::Error),
+    #[error("The download servers sent more data than this launcher accepts. Try again.")]
+    Oversized,
     #[error("The download servers listed a file outside the game folder.")]
     UnsafePath,
     #[error("Minecraft {0} does not exist.")]
@@ -38,7 +40,7 @@ impl InstallError {
             Self::Network(_) => "network",
             Self::Service { .. } => "service",
             Self::Mismatch => "mismatch",
-            Self::Response(_) | Self::UnsafePath => "response",
+            Self::Response(_) | Self::Oversized | Self::UnsafePath => "response",
             Self::UnknownVersion(_) => "unknown-version",
             Self::NoRuntime => "no-runtime",
             Self::Disk(_) => "disk",
