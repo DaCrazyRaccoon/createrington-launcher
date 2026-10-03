@@ -1,5 +1,52 @@
 [
   {
+    "version": "0.1.6",
+    "date": "2026-10-03",
+    "summary": "You can now install and play the modpack directly from the launcher, choose how much memory the game gets, and repair game files if something goes wrong.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Install and play",
+        "description": "Clicking Play downloads Java, Minecraft, NeoForge, and the modpack automatically, then launches the game. Progress is shown for each step with download sizes."
+      },
+      {
+        "type": "added",
+        "title": "Memory slider",
+        "description": "A slider below the Play button lets you choose how much RAM the game uses. The setting is saved between sessions."
+      },
+      {
+        "type": "added",
+        "title": "Repair",
+        "description": "A Repair link in the footer re-checks every game file and re-downloads anything that is missing or corrupted."
+      },
+      {
+        "type": "added",
+        "title": "Pack updates",
+        "description": "When a new modpack version is released, clicking Play downloads only the files that changed."
+      },
+      {
+        "type": "improved",
+        "title": "Launcher minimizes during play",
+        "description": "The launcher window minimizes when the game starts and comes back when the game exits."
+      },
+      {
+        "type": "improved",
+        "title": "Crash detection",
+        "description": "If the game crashes, the launcher tells you and offers a link to the log folder."
+      },
+      {
+        "type": "improved",
+        "title": "Second-instance handling during install",
+        "description": "If another launcher is already installing, the second one waits instead of failing."
+      },
+      {
+        "type": "fixed",
+        "title": "Session errors during play",
+        "description": "If your session expires or your membership changes while playing, the launcher returns to the sign-in screen with a clear message instead of showing a generic error."
+      }
+    ]
+  },
+  {
     "version": "0.1.5",
     "date": "2026-10-01",
     "summary": "The launcher now checks that you are a Createrington member before letting you in, only allows one launcher per channel, and writes a log file for troubleshooting.",
