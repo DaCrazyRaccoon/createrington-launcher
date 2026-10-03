@@ -1,11 +1,18 @@
-use std::{sync::Mutex, time::Duration};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::Duration,
+};
 
 use launcher_auth::{Auth, AuthFailure, KeyringStore, Profile};
 use launcher_core::{
     config::{self, LauncherInfo},
     instance::{self, Claim},
 };
-use launcher_install::{InstallFailure, InstallStatus, Installer};
+use launcher_game::{Game, GameError, GameExit, GameFailure, MemorySetting, Player};
+use launcher_install::{InstallFailure, InstallStatus, Installer, Layout};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
@@ -87,6 +94,71 @@ fn install_status(installer: State<'_, Installer>) -> InstallStatus {
     installer.status()
 }
 
+async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
+    if auth.access_token().await.is_none() {
+        if let Err(error) = auth.restore().await {
+            let failure = AuthFailure::from(error);
+            let still_signed_in = auth.profile().await.is_some();
+            return Err(GameFailure {
+                kind: if still_signed_in {
+                    failure.kind
+                } else {
+                    GameError::SignedOut.kind()
+                },
+                message: failure.message,
+            });
+        }
+    }
+    let signed_out = || GameFailure::from(GameError::SignedOut);
+    let access_token = auth.access_token().await.ok_or_else(signed_out)?;
+    let profile = auth.profile().await.ok_or_else(signed_out)?;
+    Ok(Player {
+        name: profile.name,
+        uuid: profile.uuid,
+        access_token,
+    })
+}
+
+#[tauri::command]
+async fn game_start(
+    app: AppHandle,
+    auth: State<'_, Auth>,
+    installer: State<'_, Installer>,
+    game: State<'_, Game>,
+) -> Result<GameExit, GameFailure> {
+    let player = signed_in_player(&auth).await?;
+    let profile = installer
+        .profile(PLACEHOLDER_MINECRAFT_VERSION)
+        .await
+        .map_err(GameError::from)?;
+    let minimized = AtomicBool::new(false);
+    let exit = game
+        .play(&profile, player, || {
+            minimize_main_window(&app);
+            minimized.store(true, Ordering::Relaxed);
+        })
+        .await;
+    if minimized.load(Ordering::Relaxed) {
+        show_main_window(&app);
+    }
+    Ok(exit?)
+}
+
+#[tauri::command]
+fn game_status(game: State<'_, Game>) -> bool {
+    game.is_running()
+}
+
+#[tauri::command]
+async fn memory_get(game: State<'_, Game>) -> Result<MemorySetting, GameFailure> {
+    Ok(game.memory().await)
+}
+
+#[tauri::command]
+async fn memory_set(game: State<'_, Game>, memory_mb: u64) -> Result<MemorySetting, GameFailure> {
+    Ok(game.set_memory(memory_mb).await?)
+}
+
 async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
     let Some(source) = config::update_source() else {
         return Ok(None);
@@ -154,6 +226,12 @@ fn show_main_window(app: &AppHandle) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
+}
+
+fn minimize_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.minimize();
+    }
 }
 
 fn single_instance_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -227,7 +305,14 @@ pub fn run() {
         .manage(auth)
         .manage(PendingUpdate::default())
         .setup(|app| {
-            app.manage(Installer::new(app.path().app_local_data_dir()?)?);
+            let root = app.path().app_local_data_dir()?;
+            let channel = config::channel();
+            let game_log = format!("{}.log", channel.game_log_file_name());
+            app.manage(Game::new(
+                Layout::new(&root).instance(channel),
+                app.path().app_log_dir()?.join(game_log),
+            ));
+            app.manage(Installer::new(root)?);
             let info = config::launcher_info();
             log::info!(
                 "launcher {} started on the {:?} channel",
@@ -247,7 +332,11 @@ pub fn run() {
             update_check,
             update_install,
             install_start,
-            install_status
+            install_status,
+            game_start,
+            game_status,
+            memory_get,
+            memory_set
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

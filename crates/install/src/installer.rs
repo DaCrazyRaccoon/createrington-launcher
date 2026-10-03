@@ -3,6 +3,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
+use launcher_core::busy::Busy;
 use serde::Serialize;
 
 use crate::{
@@ -13,6 +14,7 @@ use crate::{
     lock::SharedLock,
     minecraft::{self, ClientPlan},
     mojang::Mojang,
+    profile::{self, LaunchProfile},
     progress::{Progress, ProgressSnapshot},
 };
 
@@ -49,7 +51,7 @@ pub struct Installer {
     layout: Layout,
     downloader: Downloader,
     mojang: Mojang,
-    running: tokio::sync::Mutex<()>,
+    running: Busy,
     state: Mutex<State>,
 }
 
@@ -64,7 +66,7 @@ impl Installer {
             layout: Layout::new(root),
             downloader,
             mojang,
-            running: tokio::sync::Mutex::new(()),
+            running: Busy::new(),
             state: Mutex::default(),
         }
     }
@@ -72,7 +74,7 @@ impl Installer {
     pub fn status(&self) -> InstallStatus {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         InstallStatus {
-            running: self.running.try_lock().is_err(),
+            running: self.running.is_claimed(),
             step: state.step,
             waiting: state.waiting,
             progress: state.progress.snapshot(),
@@ -85,10 +87,7 @@ impl Installer {
         minecraft_version: &str,
         expected_java: Option<u32>,
     ) -> Result<(), InstallError> {
-        let _running = self
-            .running
-            .try_lock()
-            .map_err(|_| InstallError::InProgress)?;
+        let _running = self.running.claim().ok_or(InstallError::InProgress)?;
         let progress = Progress::new();
         self.update(|state| {
             *state = State {
@@ -106,6 +105,18 @@ impl Installer {
             log::error!("install failed: {}", with_causes(error));
         }
         result
+    }
+
+    /// How to start `minecraft_version`. It has to be installed: call `install` first, which also checks that no file went missing.
+    pub async fn profile(&self, minecraft_version: &str) -> Result<LaunchProfile, InstallError> {
+        let shared = self.layout.shared();
+        let version = minecraft::installed(&shared, minecraft_version)
+            .await?
+            .ok_or(InstallError::NotInstalled)?;
+        let java = java::installed(&shared, &version.java_version.component)
+            .await?
+            .ok_or(InstallError::NotInstalled)?;
+        profile::vanilla(&shared, minecraft_version, &version, &java)
     }
 
     async fn run(
@@ -263,6 +274,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn installed_game_has_a_launch_profile() {
+        let (installer, _site, root) = installer("installer-profile").await;
+        assert!(matches!(
+            installer.profile("1.21.1").await,
+            Err(InstallError::NotInstalled)
+        ));
+
+        installer.install("1.21.1", None).await.unwrap();
+        let profile = installer.profile("1.21.1").await.unwrap();
+
+        let shared = root.join("shared");
+        assert!(profile
+            .java
+            .starts_with(shared.join("java").join(COMPONENT)));
+        assert_eq!(profile.main_class, "net.minecraft.client.main.Main");
+        assert_eq!(profile.jvm_arguments, ["-cp", "${classpath}"]);
+        assert_eq!(profile.game_arguments, ["--version", "${version_name}"]);
+        assert!(profile.values["classpath"].ends_with("client.jar"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn damaged_game_is_repaired_by_the_next_install() {
+        let (installer, _site, root) = installer("installer-damaged").await;
+        installer.install("1.21.1", None).await.unwrap();
+        let client = root.join("shared/minecraft/1.21.1/client.jar");
+        std::fs::remove_file(&client).unwrap();
+
+        assert!(matches!(
+            installer.profile("1.21.1").await,
+            Err(InstallError::NotInstalled)
+        ));
+        installer.install("1.21.1", None).await.unwrap();
+
+        assert!(client.is_file());
+        assert!(installer.profile("1.21.1").await.is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn version_mojang_does_not_know_is_reported() {
         let (installer, _site, root) = installer("installer-unknown").await;
 
@@ -276,7 +327,7 @@ mod tests {
     #[tokio::test]
     async fn second_install_is_refused_while_one_runs() {
         let (installer, _site, root) = installer("installer-twice").await;
-        let running = installer.running.lock().await;
+        let running = installer.running.claim().unwrap();
 
         let result = installer.install("1.21.1", None).await;
 

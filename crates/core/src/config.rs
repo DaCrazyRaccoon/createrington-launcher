@@ -35,6 +35,15 @@ impl Channel {
         }
     }
 
+    /// Name of the file the game's output goes to, without the extension. It sits next to the launcher's log.
+    pub fn game_log_file_name(self) -> &'static str {
+        match self {
+            Self::Dev => "game-dev",
+            Self::Staging => "game-staging",
+            Self::Production => "game",
+        }
+    }
+
     /// Name of this channel's game folder. Each channel installs the pack into its own.
     pub fn instance_name(self) -> &'static str {
         match self {
@@ -130,6 +139,13 @@ mod tests {
         assert_eq!(Channel::Dev.log_file_name(), "launcher-dev");
         assert_eq!(Channel::Staging.log_file_name(), "launcher-staging");
         assert_eq!(Channel::Production.log_file_name(), "launcher");
+    }
+
+    #[test]
+    fn each_channel_writes_its_own_game_log() {
+        assert_eq!(Channel::Dev.game_log_file_name(), "game-dev");
+        assert_eq!(Channel::Staging.game_log_file_name(), "game-staging");
+        assert_eq!(Channel::Production.game_log_file_name(), "game");
     }
 
     #[test]

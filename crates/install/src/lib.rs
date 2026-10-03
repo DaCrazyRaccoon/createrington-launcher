@@ -9,6 +9,7 @@ pub mod marker;
 mod metadata;
 mod minecraft;
 mod mojang;
+mod profile;
 mod progress;
 mod rules;
 
@@ -20,6 +21,7 @@ pub use java::JavaRuntime;
 pub use layout::Layout;
 pub use lock::SharedLock;
 pub use marker::InstalledFile;
+pub use profile::LaunchProfile;
 pub use progress::{Progress, ProgressSnapshot};
 
 #[cfg(test)]

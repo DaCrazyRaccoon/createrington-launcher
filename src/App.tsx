@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@createrington/ui";
 import { PlayerHead } from "./components/PlayerHead";
 import {
@@ -15,9 +15,16 @@ import {
   type LauncherInfo,
 } from "./lib/launcher";
 import {
+  getMemory,
+  isGameRunning,
+  setMemory,
+  startGame,
+  type GameFailure,
+  type MemorySetting,
+} from "./lib/game";
+import {
   getInstallStatus,
   startInstall,
-  type InstallFailure,
   type InstallStatus,
   type InstallStep,
 } from "./lib/install";
@@ -30,10 +37,11 @@ type View =
   | { status: "waiting" }
   | { status: "signed-in"; profile: Profile };
 
-type Install =
+type Play =
   | { status: "idle" }
-  | { status: "running"; current: InstallStatus | null; joined: boolean }
-  | { status: "done" }
+  | { status: "installing"; current: InstallStatus | null; joined: boolean }
+  | { status: "playing"; joined: boolean }
+  | { status: "crashed" }
   | { status: "failed"; message: string };
 
 interface AvailableUpdate {
@@ -50,9 +58,11 @@ const STEP_LABELS: Record<InstallStep, string> = {
 };
 
 const INSTALL_STATUS_INTERVAL_MS = 250;
+const GAME_STATUS_INTERVAL_MS = 2000;
 const BYTES_PER_MB = 1_000_000;
+const MB_PER_GB = 1024;
 
-function isFailure<T extends AuthFailure | InstallFailure>(
+function isFailure<T extends AuthFailure | GameFailure>(
   error: unknown,
 ): error is T {
   return (
@@ -77,20 +87,29 @@ function describeInstall(current: InstallStatus | null): string {
     : label;
 }
 
-function installFailed(error: unknown): Install {
-  if (!isFailure<InstallFailure>(error)) {
-    return { status: "failed", message: "The install failed. Try again." };
+function playFailed(error: unknown): Play {
+  if (!isFailure<GameFailure>(error)) {
+    return { status: "failed", message: "The game could not be started." };
   }
   if (error.kind === "in-progress") {
-    return { status: "running", current: null, joined: true };
+    return { status: "installing", current: null, joined: true };
+  }
+  if (error.kind === "already-running") {
+    return { status: "playing", joined: true };
   }
   return { status: "failed", message: error.message };
 }
 
-function installPolled(now: Install, current: InstallStatus): Install {
-  if (now.status !== "running") return now;
+function installPolled(now: Play, current: InstallStatus): Play {
+  if (now.status !== "installing") return now;
   if (now.joined && !current.running) return { status: "idle" };
   return { ...now, current };
+}
+
+function gamePolled(now: Play, running: boolean): Play {
+  return now.status === "playing" && now.joined && !running
+    ? { status: "idle" }
+    : now;
 }
 
 function signedOut(error: unknown): View {
@@ -104,7 +123,9 @@ function App() {
   const [view, setView] = useState<View>({ status: "loading" });
   const [update, setUpdate] = useState<AvailableUpdate | null>(null);
   const [retrying, setRetrying] = useState(false);
-  const [install, setInstall] = useState<Install>({ status: "idle" });
+  const [play, setPlay] = useState<Play>({ status: "idle" });
+  const [memory, setMemoryState] = useState<MemorySetting | null>(null);
+  const memoryRequest = useRef(0);
 
   useEffect(() => {
     getLauncherInfo()
@@ -118,22 +139,41 @@ function App() {
     getInstallStatus()
       .then((current) => {
         if (current.running) {
-          setInstall({ status: "running", current, joined: true });
+          setPlay({ status: "installing", current, joined: true });
         }
       })
       .catch(() => undefined);
+    isGameRunning()
+      .then((running) => {
+        if (running) setPlay({ status: "playing", joined: true });
+      })
+      .catch(() => undefined);
+    getMemory()
+      .then(setMemoryState)
+      .catch(() => setMemoryState(null));
     handleRestore();
   }, []);
 
   useEffect(() => {
-    if (install.status !== "running") return;
+    if (play.status !== "installing") return;
     const timer = setInterval(() => {
       getInstallStatus()
-        .then((current) => setInstall((now) => installPolled(now, current)))
+        .then((current) => setPlay((now) => installPolled(now, current)))
         .catch(() => undefined);
     }, INSTALL_STATUS_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [install.status]);
+  }, [play.status]);
+
+  const joinedGame = play.status === "playing" && play.joined;
+  useEffect(() => {
+    if (!joinedGame) return;
+    const timer = setInterval(() => {
+      isGameRunning()
+        .then((running) => setPlay((now) => gamePolled(now, running)))
+        .catch(() => undefined);
+    }, GAME_STATUS_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [joinedGame]);
 
   function handleRestore() {
     setView({ status: "loading" });
@@ -191,10 +231,42 @@ function App() {
   }
 
   function handlePlay() {
-    setInstall({ status: "running", current: null, joined: false });
+    setPlay({ status: "installing", current: null, joined: false });
     startInstall()
-      .then(() => setInstall({ status: "done" }))
-      .catch((error: unknown) => setInstall(installFailed(error)));
+      .then(() => {
+        setPlay({ status: "playing", joined: false });
+        return startGame();
+      })
+      .then((exit) => setPlay({ status: exit.crashed ? "crashed" : "idle" }))
+      .catch((error: unknown) => {
+        if (isFailure<GameFailure>(error) && error.kind === "signed-out") {
+          setPlay({ status: "idle" });
+          setView({
+            status: "signed-out",
+            error: { kind: "session-expired", message: error.message },
+          });
+          return;
+        }
+        setPlay(playFailed(error));
+      });
+  }
+
+  function handleMemoryMove(memoryMb: number) {
+    setMemoryState((now) => now && { ...now, memoryMb });
+  }
+
+  function handleMemoryChosen(memoryMb: number) {
+    const request = ++memoryRequest.current;
+    const show = (stored: MemorySetting) => {
+      if (request === memoryRequest.current) setMemoryState(stored);
+    };
+    setMemory(memoryMb)
+      .then(show)
+      .catch(() =>
+        getMemory()
+          .then(show)
+          .catch(() => undefined),
+      );
   }
 
   function handleOpenApplyPage() {
@@ -278,28 +350,62 @@ function App() {
               </button>
             </p>
           )}
-          {install.status === "running" && (
+          {play.status === "installing" && (
             <p className="text-muted-foreground text-sm">
-              {describeInstall(install.current)}
+              {describeInstall(play.current)}
             </p>
           )}
-          {install.status === "failed" && (
+          {play.status === "playing" && (
+            <p className="text-muted-foreground text-sm">
+              Minecraft is running
+            </p>
+          )}
+          {play.status === "failed" && (
             <p className="text-destructive max-w-md text-center text-sm">
-              {install.message}
+              {play.message}
             </p>
           )}
-          {install.status === "done" && (
-            <p className="text-muted-foreground text-sm">
-              Minecraft is installed
-            </p>
+          {play.status === "crashed" && (
+            <>
+              <p className="text-destructive text-sm">The game crashed</p>
+              <Button variant="outline" onClick={handleOpenLogFolder}>
+                Open log folder
+              </Button>
+            </>
           )}
           <Button
             size="lg"
-            disabled={install.status === "running" || install.status === "done"}
+            disabled={play.status === "installing" || play.status === "playing"}
             onClick={handlePlay}
           >
-            {install.status === "failed" ? "Try again" : "Play"}
+            {play.status === "failed" ? "Try again" : "Play"}
           </Button>
+          {memory && (
+            <label className="text-muted-foreground flex items-center gap-3 text-sm">
+              Memory
+              <input
+                type="range"
+                className="accent-primary w-40"
+                min={memory.minMb}
+                max={memory.maxMb}
+                step={memory.stepMb}
+                value={memory.memoryMb}
+                disabled={play.status === "playing"}
+                onChange={(event) =>
+                  handleMemoryMove(Number(event.target.value))
+                }
+                onPointerUp={(event) =>
+                  handleMemoryChosen(Number(event.currentTarget.value))
+                }
+                onKeyUp={(event) =>
+                  handleMemoryChosen(Number(event.currentTarget.value))
+                }
+              />
+              <span className="text-foreground w-12 tabular-nums">
+                {memory.memoryMb / MB_PER_GB} GB
+              </span>
+            </label>
+          )}
         </>
       )}
 

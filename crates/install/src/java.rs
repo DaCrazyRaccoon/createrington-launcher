@@ -14,7 +14,7 @@ use crate::{
 
 const JAVA_DIR: &str = "java";
 
-/// A Java runtime the launcher installed for itself.
+/// A Java runtime the launcher installed for itself and that still has all its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JavaRuntime {
     /// Mojang's name for the runtime, as a Minecraft version asks for it.
@@ -58,8 +58,17 @@ pub(crate) async fn installed(
     component: &str,
 ) -> Result<Option<JavaRuntime>, InstallError> {
     let place = place(shared, component)?;
-    let record = marker::read::<JavaRecord>(&place.marker).await;
-    Ok(record.map(|record| JavaRuntime {
+    let Some(record) = marker::read::<JavaRecord>(&place.marker).await else {
+        return Ok(None);
+    };
+    if !marker::files_in_place(&place.home, record.files).await {
+        log::warn!("Java ({component}) has lost files, it is installed again");
+        marker::remove(&place.marker)
+            .await
+            .map_err(InstallError::Disk)?;
+        return Ok(None);
+    }
+    Ok(Some(JavaRuntime {
         component: component.to_owned(),
         version: record.version,
         home: place.home,
@@ -281,6 +290,43 @@ pub(crate) mod tests {
         assert_eq!(second, first);
         assert_eq!(site.requests().len(), requests);
         assert_eq!(progress.snapshot().total, 0);
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+
+    #[tokio::test]
+    async fn runtime_that_lost_a_file_is_installed_again() {
+        let shared = scratch_dir("java-damaged");
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, FILES);
+        let downloader = Downloader::for_tests();
+        let runtime = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new())
+            .await
+            .unwrap();
+        let requests = site.requests().len();
+
+        std::fs::remove_file(runtime.home.join("lib/modules")).unwrap();
+        assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
+        assert!(!shared
+            .join("java")
+            .join(format!("{COMPONENT}.json"))
+            .exists());
+
+        install(&shared, &downloader, &mojang, COMPONENT, &Progress::new())
+            .await
+            .unwrap();
+        assert!(runtime.home.join("lib/modules").is_file());
+        let asked: Vec<_> = site.requests().split_off(requests);
+        assert_eq!(
+            asked,
+            [
+                "/all.json",
+                "/runtime/manifest.json",
+                "/objects/lib/modules"
+            ]
+        );
+
+        std::fs::write(runtime.home.join("bin/java.exe"), b"shorter").unwrap();
+        assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
         let _ = std::fs::remove_dir_all(&shared);
     }
 

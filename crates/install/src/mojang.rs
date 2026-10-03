@@ -25,12 +25,50 @@ pub(crate) struct Mojang {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct VersionMetadata {
+    pub main_class: String,
+    /// Mojang's kind of version, `release` or `snapshot`. The game shows it.
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    #[serde(default)]
+    pub arguments: Arguments,
     pub java_version: JavaVersion,
     pub downloads: VersionDownloads,
     pub libraries: Vec<Library>,
     pub asset_index: AssetIndexLink,
     #[serde(default)]
     pub logging: Option<Logging>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct Arguments {
+    #[serde(default)]
+    pub game: Vec<Argument>,
+    #[serde(default)]
+    pub jvm: Vec<Argument>,
+}
+
+/// One entry of the argument lists: always used, or only where its rules allow it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Argument {
+    Plain(String),
+    Conditional { rules: Vec<Rule>, value: Values },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Values {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Values {
+    pub(crate) fn into_vec(self) -> Vec<String> {
+        match self {
+            Self::One(value) => vec![value],
+            Self::Many(values) => values,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -17,11 +17,11 @@ use crate::{
     rules,
 };
 
-const MINECRAFT_DIR: &str = "minecraft";
-const LIBRARIES_DIR: &str = "libraries";
-const ASSETS_DIR: &str = "assets";
+pub(crate) const MINECRAFT_DIR: &str = "minecraft";
+pub(crate) const LIBRARIES_DIR: &str = "libraries";
+pub(crate) const ASSETS_DIR: &str = "assets";
+pub(crate) const CLIENT_FILE: &str = "client.jar";
 const METADATA_FILE: &str = "version.json";
-const CLIENT_FILE: &str = "client.jar";
 
 #[derive(Serialize, Deserialize)]
 struct ClientRecord {
@@ -46,13 +46,20 @@ fn place(shared: &Path, id: &str) -> Result<Place, InstallError> {
     })
 }
 
-/// The metadata of a version whose client is completely installed, read from disk.
+/// The metadata of a version whose client is completely installed and still has all its files, read from disk.
 pub(crate) async fn installed(
     shared: &Path,
     id: &str,
 ) -> Result<Option<VersionMetadata>, InstallError> {
     let place = place(shared, id)?;
-    if marker::read::<ClientRecord>(&place.marker).await.is_none() {
+    let Some(record) = marker::read::<ClientRecord>(&place.marker).await else {
+        return Ok(None);
+    };
+    if !marker::files_in_place(shared, record.files).await {
+        log::warn!("the client of Minecraft {id} has lost files, it is installed again");
+        marker::remove(&place.marker)
+            .await
+            .map_err(InstallError::Disk)?;
         return Ok(None);
     }
     let Ok(metadata) = fs::read(&place.metadata).await else {
@@ -317,6 +324,8 @@ pub(crate) mod tests {
             "id": id,
             "javaVersion": {"component": COMPONENT, "majorVersion": 21},
             "mainClass": "net.minecraft.client.main.Main",
+            "type": "release",
+            "arguments": {"jvm": ["-cp", "${classpath}"], "game": ["--version", "${version_name}"]},
             "downloads": {"client": published(
                 site,
                 &format!("/objects/{id}/client.jar"),
@@ -588,6 +597,31 @@ pub(crate) mod tests {
         install(&shared, &downloader, &mojang, "1.21.1", &Progress::new())
             .await
             .unwrap();
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+
+    #[tokio::test]
+    async fn client_that_lost_a_file_is_installed_again() {
+        let shared = scratch_dir("minecraft-damaged");
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, &[]);
+        publish_versions(&site, &[version(&site, "1.21.1", ASSETS)]);
+        let downloader = Downloader::for_tests();
+        install(&shared, &downloader, &mojang, "1.21.1", &Progress::new())
+            .await
+            .unwrap();
+
+        std::fs::remove_file(shared.join("libraries").join(LWJGL)).unwrap();
+        assert!(installed(&shared, "1.21.1").await.unwrap().is_none());
+        assert!(!shared.join("minecraft/1.21.1.json").exists());
+
+        install(&shared, &downloader, &mojang, "1.21.1", &Progress::new())
+            .await
+            .unwrap();
+        assert!(shared.join("libraries").join(LWJGL).is_file());
+        assert_eq!(asked_for(&site, &format!("/libraries/{LWJGL}")), 2);
+        assert_eq!(asked_for(&site, "/objects/1.21.1/client.jar"), 1);
+        assert!(installed(&shared, "1.21.1").await.unwrap().is_some());
         let _ = std::fs::remove_dir_all(&shared);
     }
 
