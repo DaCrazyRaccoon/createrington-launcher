@@ -7,7 +7,7 @@ use crate::{
     download::{Batch, Download, Downloader},
     error::InstallError,
     layout::safe_relative,
-    marker::{self, InstalledFile},
+    marker::{self, InstalledFile, Recorded},
     mojang::{Mojang, RuntimeEntry},
     progress::Progress,
 };
@@ -72,6 +72,20 @@ pub(crate) async fn installed(
         component: component.to_owned(),
         version: record.version,
         home: place.home,
+    }))
+}
+
+pub(crate) async fn recorded(
+    shared: &Path,
+    component: &str,
+) -> Result<Option<Recorded>, InstallError> {
+    let place = place(shared, component)?;
+    let record = marker::read::<JavaRecord>(&place.marker).await;
+    Ok(record.map(|record| Recorded {
+        name: format!("Java ({component})"),
+        base: place.home,
+        marker: place.marker,
+        files: record.files,
     }))
 }
 

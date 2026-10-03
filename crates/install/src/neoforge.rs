@@ -14,7 +14,7 @@ use crate::{
     hash::Sha1,
     layout::safe_relative,
     loader::LoaderMetadata,
-    marker::{self, InstalledFile},
+    marker::{self, InstalledFile, Recorded},
     metadata::{fetch_bytes, fetch_bytes_within},
     minecraft::{self, CLIENT_FILE, LIBRARIES_DIR},
     mojang::{Argument, VersionMetadata},
@@ -99,6 +99,20 @@ pub(crate) async fn installed(
             log::warn!("the stored metadata of NeoForge {version} is unreadable: {error}")
         })
         .ok())
+}
+
+pub(crate) async fn recorded(
+    shared: &Path,
+    version: &str,
+) -> Result<Option<Recorded>, InstallError> {
+    let place = place(shared, version)?;
+    let record = marker::read::<NeoForgeRecord>(&place.marker).await;
+    Ok(record.map(|record| Recorded {
+        name: format!("NeoForge {version}"),
+        base: shared.to_owned(),
+        marker: place.marker,
+        files: record.files,
+    }))
 }
 
 /// Everything a NeoForge version still needs, worked out before the first library is downloaded.

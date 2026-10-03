@@ -10,9 +10,8 @@ use tokio::fs;
 
 use crate::{
     archive,
-    download::{is_in_place, write_in_place, Batch, Download, Downloader},
+    download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader},
     error::InstallError,
-    files::Files,
     hash::Sha1,
     layout::safe_relative,
     marker::{self, InstalledFile},
@@ -25,8 +24,15 @@ const MANIFEST_ENTRY: &str = "manifest.json";
 const DEFAULT_OVERRIDES: &str = "overrides";
 const DISABLED_SUFFIX: &str = ".disabled";
 const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
-const STARTED_FILE: &str = "pack.installing.json";
-const LAUNCHER_FILES: [&str; 4] = [RECORD_FILE, STARTED_FILE, ZIP_FILE, "launcher.json"];
+const SWAP_FILE: &str = "pack.installing.json";
+const STAGING_DIR: &str = "pack.new";
+const LAUNCHER_FILES: [&str; 5] = [
+    RECORD_FILE,
+    SWAP_FILE,
+    ZIP_FILE,
+    STAGING_DIR,
+    "launcher.json",
+];
 const PACK_FOLDERS: [&str; 3] = ["mods", "resourcepacks", "shaderpacks"];
 
 #[derive(Deserialize)]
@@ -85,6 +91,12 @@ struct PackFileRecord {
     file: InstalledFile,
 }
 
+#[derive(Serialize, Deserialize)]
+struct Swap {
+    record: PackRecord,
+    replaces: Vec<PackRecord>,
+}
+
 impl PackRecord {
     pub(crate) fn is_release(&self, pack: &Pack) -> bool {
         self.version == pack.version && self.zip_file_id == pack.zip.file_id
@@ -95,29 +107,64 @@ impl PackRecord {
         let files = self.files.iter().map(|file| file.file.clone()).collect();
         marker::files_in_place(instance, files).await
     }
+
+    fn lists(&self, file_id: u64, path: &str) -> bool {
+        self.files
+            .iter()
+            .any(|file| file.file_id == file_id && file.file.path == path)
+    }
+
+    fn shipped(&self, path: &str) -> Option<Sha1> {
+        let file = self.overrides.iter().find(|file| file.path == path)?;
+        Some(file.sha1)
+    }
 }
 
 pub(crate) async fn record(instance: &Path) -> Option<PackRecord> {
     marker::read(&instance.join(RECORD_FILE)).await
 }
 
+#[derive(Default)]
+struct Before {
+    bases: Vec<PackRecord>,
+    strays: Vec<String>,
+}
+
+struct Wanted<'a> {
+    file: &'a PackFile,
+    required: bool,
+    target: InstalledFile,
+}
+
+struct Rename {
+    from: String,
+    to: String,
+}
+
 struct Override {
-    entry: String,
     path: String,
-    size: u64,
+    contents: Vec<u8>,
+    changed: bool,
 }
 
 /// Everything a pack release still needs in an instance, worked out before the first mod is downloaded.
 pub(crate) struct PackPlan {
     instance: PathBuf,
-    zip: PathBuf,
     batch: Batch,
+    incoming: Vec<String>,
+    renames: Vec<Rename>,
+    removals: Vec<String>,
     overrides: Vec<Override>,
-    restoring: bool,
     manual: Vec<String>,
-    record: PackRecord,
-    planned: Vec<PackFileRecord>,
-    leftovers: Vec<String>,
+    swap: Swap,
+}
+
+fn key(path: &str) -> String {
+    if cfg!(windows) {
+        path.to_lowercase()
+    } else {
+        path.to_owned()
+    }
 }
 
 fn is_pack_file(path: &str) -> bool {
@@ -127,28 +174,101 @@ fn is_pack_file(path: &str) -> bool {
             .any(|folder| path.split('/').next() == Some(folder))
 }
 
-async fn leftovers_of_another_release(
-    instance: &Path,
-    pack: &Pack,
-    planned: &[PackFileRecord],
-) -> Vec<String> {
-    let Some(started) = marker::read::<PackRecord>(&instance.join(STARTED_FILE)).await else {
-        return Vec::new();
-    };
-    if started.is_release(pack) {
-        return Vec::new();
+fn is_launcher_file(path: &str) -> bool {
+    let first = path.split('/').next().unwrap_or_default();
+    LAUNCHER_FILES
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(first))
+}
+
+fn is_pack_override(path: &str) -> bool {
+    safe_relative(path).is_some() && !is_launcher_file(path) && !PLAYER_FILES.contains(&path)
+}
+
+fn toggled(path: &str) -> String {
+    match path.strip_suffix(DISABLED_SUFFIX) {
+        Some(enabled) => enabled.to_owned(),
+        None => format!("{path}{DISABLED_SUFFIX}"),
     }
-    log::warn!(
-        "release {} was never completely installed, its files make way for release {}",
-        started.version,
-        pack.version
-    );
-    started
-        .files
-        .into_iter()
-        .map(|file| file.file.path)
-        .filter(|path| is_pack_file(path) && planned.iter().all(|file| file.file.path != *path))
-        .collect()
+}
+
+async fn has_size(path: &Path, size: u64) -> bool {
+    fs::metadata(path)
+        .await
+        .is_ok_and(|found| found.is_file() && found.len() == size)
+}
+
+async fn before(instance: &Path, pack: &Pack) -> Before {
+    let installed = record(instance).await;
+    let unfinished = marker::read::<Swap>(&instance.join(SWAP_FILE)).await;
+    let abandoned = |record: &PackRecord| {
+        let abandoned = !record.is_release(pack);
+        if abandoned {
+            log::warn!(
+                "release {} was never completely installed, its files make way for release {}",
+                record.version,
+                pack.version
+            );
+        }
+        abandoned
+    };
+    match (installed, unfinished) {
+        (Some(installed), unfinished) => {
+            let strays = unfinished
+                .map(|swap| swap.record)
+                .filter(|record| *record != installed && abandoned(record))
+                .map(|record| {
+                    record
+                        .files
+                        .into_iter()
+                        .map(|file| file.file.path)
+                        .collect()
+                })
+                .unwrap_or_default();
+            Before {
+                bases: vec![installed],
+                strays,
+            }
+        }
+        (None, Some(swap)) => {
+            let mut bases = swap.replaces;
+            if abandoned(&swap.record) {
+                bases.push(swap.record);
+            }
+            Before {
+                bases,
+                strays: Vec::new(),
+            }
+        }
+        (None, None) => Before::default(),
+    }
+}
+
+async fn clear_staging(staging: &Path, keep: HashSet<String>) -> io::Result<()> {
+    let staging = staging.to_owned();
+    let clear = move || {
+        let mut folders = vec![(staging, String::new())];
+        while let Some((folder, prefix)) = folders.pop() {
+            let entries = match std::fs::read_dir(&folder) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            for entry in entries {
+                let entry = entry?;
+                let path = format!("{prefix}{}", entry.file_name().to_string_lossy());
+                if entry.file_type()?.is_dir() {
+                    folders.push((entry.path(), format!("{path}/")));
+                } else if !keep.contains(&key(&path)) {
+                    std::fs::remove_file(entry.path())?;
+                }
+            }
+        }
+        Ok(())
+    };
+    tokio::task::spawn_blocking(clear)
+        .await
+        .map_err(io::Error::other)?
 }
 
 fn sha1(text: &str) -> Result<Sha1, InstallError> {
@@ -166,13 +286,13 @@ fn target_path(file: &PackFile, required: bool) -> Result<String, InstallError> 
     Ok(format!("{}/{}{suffix}", file.folder.name(), file.file_name))
 }
 
-/// `restoring` is set when the instance already holds this release and only lost files are brought back: overrides that are still there are then left as the player has them.
+/// Compares the release with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `repair` is set for a full check: every file is hashed and counted into it, and every override goes back to what the pack ships.
 pub(crate) async fn plan(
     instance: &Path,
     downloader: &Downloader,
     source: &impl PackSource,
     pack: &Pack,
-    restoring: bool,
+    repair: Option<&Progress>,
 ) -> Result<PackPlan, InstallError> {
     let zip = instance.join(ZIP_FILE);
     let published = Download {
@@ -216,11 +336,8 @@ pub(crate) async fn plan(
         .map(|file| (file.file_id, file))
         .collect();
 
-    let mut files = Files::new(instance);
-    let mut downloads = Vec::new();
-    let mut recorded = Vec::new();
-    let mut planned = Vec::new();
-    let mut manual = Vec::new();
+    let mut paths = HashSet::new();
+    let mut wanted = Vec::new();
     for listed in &manifest.files {
         let Some(file) = resolved.get(&listed.file_id) else {
             if listed.required {
@@ -238,160 +355,253 @@ pub(crate) async fn plan(
             continue;
         };
         let path = target_path(file, listed.required)?;
-        let sha1 = sha1(&file.sha1)?;
-        let by_hand = file.url.is_none();
-        if listed.required || !by_hand {
-            planned.push(PackFileRecord {
-                file_id: file.file_id,
-                file: InstalledFile {
-                    path: path.clone(),
-                    size: file.size,
-                    sha1,
-                },
-            });
+        if !paths.insert(key(&path)) {
+            log::warn!("{path} is listed more than once, the first one is used");
+            continue;
         }
-        if by_hand {
-            let placed = Download {
-                url: String::new(),
-                path: instance.join(&path),
+        wanted.push(Wanted {
+            file,
+            required: listed.required,
+            target: InstalledFile {
+                path,
                 size: file.size,
-                sha1,
-            };
-            if !is_in_place(&placed).await {
-                if listed.required {
-                    manual.push(file.file_name.clone());
-                }
+                sha1: sha1(&file.sha1)?,
+            },
+        });
+    }
+
+    let before = before(instance, pack).await;
+    let staging = instance.join(STAGING_DIR);
+    if let Some(checked) = repair {
+        checked.expect(wanted.iter().map(|file| file.target.size).sum());
+    }
+    let mut files = Vec::new();
+    let mut downloads = Vec::new();
+    let mut incoming = Vec::new();
+    let mut renames = Vec::new();
+    let mut manual = Vec::new();
+    for Wanted {
+        file,
+        required,
+        target,
+    } in wanted
+    {
+        let at = |folder: &Path, path: &str| Download {
+            url: String::new(),
+            path: folder.join(path),
+            size: target.size,
+            sha1: target.sha1,
+        };
+        let live = at(instance, &target.path);
+        let known = before
+            .bases
+            .iter()
+            .any(|base| base.lists(file.file_id, &target.path));
+        let there = if known && repair.is_none() {
+            has_size(&live.path, live.size).await
+        } else {
+            is_in_place(&live).await
+        };
+        if let Some(checked) = repair {
+            checked.advance(target.size);
+        }
+        if !there {
+            let renamed = toggled(&target.path);
+            let staged = at(&staging, &target.path);
+            if !paths.contains(&key(&renamed)) && is_in_place(&at(instance, &renamed)).await {
+                renames.push(Rename {
+                    from: renamed,
+                    to: target.path.clone(),
+                });
+            } else if let Some(url) = &file.url {
+                incoming.push(target.path.clone());
+                downloads.push(Download {
+                    url: url.clone(),
+                    ..staged
+                });
+            } else if is_in_place(&staged).await {
+                incoming.push(target.path.clone());
+            } else if required {
+                manual.push(file.file_name.clone());
+            } else {
                 continue;
             }
         }
-        let url = file.url.clone().unwrap_or_default();
-        let Some(download) = files.file(path.clone(), url, file.size, sha1)? else {
-            continue;
-        };
-        if !by_hand {
-            downloads.push(download);
-        }
-        recorded.push(PackFileRecord {
+        files.push(PackFileRecord {
             file_id: file.file_id,
-            file: InstalledFile {
-                path,
-                size: file.size,
-                sha1,
-            },
+            file: target,
         });
     }
 
     let folder = manifest.overrides.as_deref().unwrap_or(DEFAULT_OVERRIDES);
     let prefix = format!("{}/", folder.trim_end_matches('/'));
-    let mut overrides = Vec::new();
+    let mut shipped = Vec::new();
     for entry in archive::entries(&zip).await? {
-        let Some(path) = entry
-            .name
-            .strip_prefix(&prefix)
-            .filter(|path| !path.is_empty())
-        else {
+        let Some(path) = entry.strip_prefix(&prefix).filter(|path| !path.is_empty()) else {
             continue;
         };
         safe_relative(path).ok_or(InstallError::UnsafePath)?;
-        if LAUNCHER_FILES
-            .iter()
-            .any(|name| name.eq_ignore_ascii_case(path))
-        {
+        if is_launcher_file(path) {
             log::warn!("skipping {path} of the pack: the launcher keeps its own file there");
             continue;
         }
+        if !paths.insert(key(path)) {
+            log::warn!("skipping {path} of the pack's overrides: the pack lists that file already");
+            continue;
+        }
+        let path = path.to_owned();
+        shipped.push((path, entry));
+    }
+    let entries: Vec<&str> = shipped.iter().map(|(_, entry)| entry.as_str()).collect();
+    let contents = archive::read(&zip, &entries).await?;
+    let mut overrides = Vec::new();
+    let mut recorded = Vec::new();
+    for ((path, _), contents) in shipped.into_iter().zip(contents) {
+        let sha1 = Sha1::of(&contents);
+        let untouched = repair.is_none()
+            && !before.bases.is_empty()
+            && before
+                .bases
+                .iter()
+                .all(|base| base.shipped(&path) == Some(sha1));
+        recorded.push(InstalledFile {
+            path: path.clone(),
+            size: contents.len() as u64,
+            sha1,
+        });
         overrides.push(Override {
-            path: path.to_owned(),
-            size: entry.size,
-            entry: entry.name,
+            path,
+            contents,
+            changed: !untouched,
         });
     }
 
-    let leftovers = leftovers_of_another_release(instance, pack, &planned).await;
+    let files_before = before
+        .bases
+        .iter()
+        .flat_map(|base| base.files.iter().map(|file| &file.file.path))
+        .chain(&before.strays)
+        .filter(|path| is_pack_file(path));
+    let overrides_before = before
+        .bases
+        .iter()
+        .flat_map(|base| base.overrides.iter().map(|file| &file.path))
+        .filter(|path| is_pack_override(path));
+    let mut removals = Vec::new();
+    for path in files_before.chain(overrides_before) {
+        if paths.insert(key(path)) {
+            removals.push(path.clone());
+        }
+    }
+
     Ok(PackPlan {
         instance: instance.to_owned(),
-        zip,
         batch: Batch::new(downloads),
+        incoming,
+        renames,
+        removals,
         overrides,
-        restoring,
         manual,
-        planned,
-        leftovers,
-        record: PackRecord {
-            version: pack.version.clone(),
-            zip_file_id: pack.zip.file_id,
-            minecraft_version: pack.minecraft_version.clone(),
-            loader: pack.mod_loader.id.clone(),
-            files: recorded,
-            overrides: Vec::new(),
+        swap: Swap {
+            record: PackRecord {
+                version: pack.version.clone(),
+                zip_file_id: pack.zip.file_id,
+                minecraft_version: pack.minecraft_version.clone(),
+                loader: pack.mod_loader.id.clone(),
+                files,
+                overrides: recorded,
+            },
+            replaces: before.bases,
         },
     })
 }
 
 impl PackPlan {
     pub(crate) fn size(&self) -> u64 {
-        let overrides: u64 = self.overrides.iter().map(|file| file.size).sum();
+        let overrides: u64 = self
+            .overrides
+            .iter()
+            .map(|file| file.contents.len() as u64)
+            .sum();
         self.batch.size() + overrides
     }
 
+    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped and is the new record written, last. A swap that is interrupted leaves no record, and the next plan finishes it.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,
         progress: &Progress,
     ) -> Result<(), InstallError> {
-        for path in &self.leftovers {
-            match fs::remove_file(self.instance.join(path)).await {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                    return Err(InstallError::Disk(error));
-                }
-                _ => {}
-            }
-        }
-        let started = PackRecord {
-            files: self.planned,
-            ..self.record.clone()
-        };
-        marker::write(&self.instance.join(STARTED_FILE), &started)
+        let instance = &self.instance;
+        let staging = instance.join(STAGING_DIR);
+        let record = &self.swap.record;
+        marker::write(&instance.join(SWAP_FILE), &self.swap)
+            .await
+            .map_err(InstallError::Disk)?;
+        let incoming = self.incoming.iter().map(|path| key(path));
+        clear_staging(&staging, incoming.collect())
             .await
             .map_err(InstallError::Disk)?;
 
+        let brought = self.incoming.len() + self.renames.len();
         downloader.run(self.batch, progress).await?;
         if !self.manual.is_empty() {
             return Err(InstallError::ManualFiles(self.manual));
         }
 
-        let entries: Vec<&str> = self
-            .overrides
-            .iter()
-            .map(|file| file.entry.as_str())
-            .collect();
-        let contents = archive::read(&self.zip, &entries).await?;
-        let mut record = self.record;
-        for (file, contents) in self.overrides.into_iter().zip(contents) {
-            let target = self.instance.join(&file.path);
-            let there = fs::try_exists(&target).await.unwrap_or(false);
-            let kept = there && (self.restoring || PLAYER_FILES.contains(&file.path.as_str()));
-            if !kept {
-                write_in_place(&target, &contents)
+        marker::remove(&instance.join(RECORD_FILE))
+            .await
+            .map_err(InstallError::Disk)?;
+        for rename in &self.renames {
+            move_into_place(&instance.join(&rename.from), &instance.join(&rename.to))
+                .await
+                .map_err(InstallError::Disk)?;
+        }
+        let mut removed = 0;
+        for path in &self.removals {
+            match fs::remove_file(instance.join(path)).await {
+                Ok(()) => removed += 1,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(InstallError::Disk(error)),
+            }
+        }
+        for path in &self.incoming {
+            let target = instance.join(path);
+            if let Some(folder) = target.parent() {
+                fs::create_dir_all(folder)
                     .await
                     .map_err(InstallError::Disk)?;
             }
-            progress.advance(file.size);
-            record.overrides.push(InstalledFile {
-                path: file.path,
-                size: contents.len() as u64,
-                sha1: Sha1::of(&contents),
-            });
+            move_into_place(&staging.join(path), &target)
+                .await
+                .map_err(InstallError::Disk)?;
+        }
+        for file in &self.overrides {
+            let target = instance.join(&file.path);
+            let there = fs::try_exists(&target).await.unwrap_or(false);
+            let kept = there && (!file.changed || PLAYER_FILES.contains(&file.path.as_str()));
+            if !kept {
+                write_in_place(&target, &file.contents)
+                    .await
+                    .map_err(InstallError::Disk)?;
+            }
+            progress.advance(file.contents.len() as u64);
         }
 
-        marker::write(&self.instance.join(RECORD_FILE), &record)
+        marker::write(&instance.join(RECORD_FILE), record)
             .await
             .map_err(InstallError::Disk)?;
-        marker::remove(&self.instance.join(STARTED_FILE))
+        marker::remove(&instance.join(SWAP_FILE))
             .await
             .map_err(InstallError::Disk)?;
+        match fs::remove_dir_all(&staging).await {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                log::warn!("could not remove {}: {error}", staging.display());
+            }
+            _ => {}
+        }
         log::info!(
-            "installed modpack release {} with {} files",
+            "installed modpack release {} with {} files: {brought} brought in, {removed} removed",
             record.version,
             record.files.len()
         );
@@ -610,6 +820,16 @@ pub(crate) mod tests {
         source
     }
 
+    /// Announces what `publish_pack` published as a later release.
+    pub(crate) fn released_as(source: FakeSource, version: &str, zip_file_id: u64) -> FakeSource {
+        {
+            let mut pack = source.pack.lock().unwrap();
+            pack.version = version.to_owned();
+            pack.zip.file_id = zip_file_id;
+        }
+        source
+    }
+
     const LOADER: &str = "neoforge-21.1.249";
 
     async fn install(
@@ -618,15 +838,47 @@ pub(crate) mod tests {
         progress: &Progress,
     ) -> Result<(), InstallError> {
         let downloader = Downloader::for_tests();
-        let restoring = record(instance).await.is_some();
-        let plan = plan(instance, &downloader, source, &source.pack(), restoring).await?;
+        let plan = plan(instance, &downloader, source, &source.pack(), None).await?;
         progress.expect(plan.size());
         plan.install(&downloader, progress).await
+    }
+
+    async fn repair(instance: &Path, source: &FakeSource) -> Result<(), InstallError> {
+        let downloader = Downloader::for_tests();
+        let progress = Progress::new();
+        let plan = plan(
+            instance,
+            &downloader,
+            source,
+            &source.pack(),
+            Some(&progress),
+        )
+        .await?;
+        progress.expect(plan.size());
+        plan.install(&downloader, &progress).await
+    }
+
+    fn next(site: &Site, files: &[Listed], overrides: Overrides) -> FakeSource {
+        let source = publish_pack(site, "1.21.1", LOADER, files, overrides);
+        released_as(source, "1.3.4", 9020000)
     }
 
     fn asked_for(site: &Site, page: &str) -> usize {
         let requests = site.requests();
         requests.iter().filter(|request| *request == page).count()
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn nothing_under_way(instance: &Path) -> bool {
+        !instance.join(SWAP_FILE).exists() && !instance.join(STAGING_DIR).exists()
     }
 
     #[tokio::test]
@@ -637,6 +889,7 @@ pub(crate) mod tests {
             ("config/create.toml", b"pack settings"),
             ("launcher.json", b"not the pack's to write"),
             ("PACK.JSON", b"not the pack's to write"),
+            ("pack.new/mods/sneaked.jar", b"not the pack's to write"),
         ];
         let source = publish_pack(&site, "1.21.1", LOADER, &MODS, overrides);
         std::fs::write(instance.join("stale.toml"), b"left alone").unwrap();
@@ -654,6 +907,8 @@ pub(crate) mod tests {
         assert_eq!(read("config/create.toml"), b"pack settings");
         assert_eq!(read("stale.toml"), b"left alone");
         assert!(!instance.join("launcher.json").exists());
+        assert_eq!(names(&instance.join("mods")).len(), 2);
+        assert!(nothing_under_way(&instance));
 
         let snapshot = progress.snapshot();
         assert_eq!(snapshot.done, snapshot.total);
@@ -719,11 +974,15 @@ pub(crate) mod tests {
         let failed = install(&instance, &source, &Progress::new()).await;
         assert!(matches!(failed, Err(InstallError::Service { status: 404 })));
         assert_eq!(record(&instance).await, None);
+        assert!(!instance.join("mods").exists());
+        assert!(!instance.join("config").exists());
 
         site.page("/files/13", b"textures");
         install(&instance, &source, &Progress::new()).await.unwrap();
 
         assert!(record(&instance).await.is_some());
+        assert!(instance.join("mods/create.jar").is_file());
+        assert!(nothing_under_way(&instance));
         assert_eq!(asked_for(&site, "/files/11"), 1);
         assert_eq!(asked_for(&site, "/pack/pack.zip"), 1);
         let _ = std::fs::remove_dir_all(&instance);
@@ -754,8 +1013,9 @@ pub(crate) mod tests {
             "{held:?}"
         );
         assert_eq!(record(&instance).await, None);
-        assert!(instance.join("mods/create.jar").is_file());
+        assert!(instance.join("pack.new/mods/create.jar").is_file());
 
+        std::fs::create_dir_all(instance.join("mods")).unwrap();
         std::fs::write(instance.join("mods/blocked.jar"), b"another file").unwrap();
         let wrong = install(&instance, &source, &Progress::new()).await;
         assert!(matches!(wrong, Err(InstallError::ManualFiles(_))));
@@ -766,7 +1026,7 @@ pub(crate) mod tests {
         let record = record(&instance).await.unwrap();
         let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
         assert_eq!(ids, [11, 21]);
-        assert!(!instance.join("mods/blocked-optional.jar.disabled").exists());
+        assert_eq!(names(&instance.join("mods")), ["blocked.jar", "create.jar"]);
         assert_eq!(asked_for(&site, "/files/11"), 1);
         let _ = std::fs::remove_dir_all(&instance);
     }
@@ -786,31 +1046,25 @@ pub(crate) mod tests {
         let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
         let held = install(&instance, &source, &Progress::new()).await;
         assert!(matches!(held, Err(InstallError::ManualFiles(_))));
-        assert!(instance.join("mods/create-6.0.6.jar").is_file());
+        assert!(instance.join("pack.new/mods/create-6.0.6.jar").is_file());
         assert!(instance.join("pack.installing.json").is_file());
+        std::fs::create_dir_all(instance.join("mods")).unwrap();
         std::fs::write(instance.join("mods/blocked.jar"), b"blocked mod").unwrap();
         std::fs::write(instance.join("mods/my-own-mod.jar"), b"the player's").unwrap();
 
-        let next = [
+        let files = [
             Listed::new(41, "create-6.0.7.jar", b"newer create"),
             Listed::new(12, "jei.jar", b"jei"),
         ];
-        let source = publish_pack(&site, "1.21.1", LOADER, &next, OVERRIDES);
-        {
-            let mut pack = source.pack.lock().unwrap();
-            pack.version = "1.3.4".into();
-            pack.zip.file_id = 9020000;
-        }
+        let source = next(&site, &files, OVERRIDES);
         install(&instance, &source, &Progress::new()).await.unwrap();
 
-        let mut mods: Vec<_> = std::fs::read_dir(instance.join("mods"))
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        mods.sort();
-        assert_eq!(mods, ["create-6.0.7.jar", "jei.jar", "my-own-mod.jar"]);
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["create-6.0.7.jar", "jei.jar", "my-own-mod.jar"]
+        );
         assert_eq!(asked_for(&site, "/files/12"), 1);
-        assert!(!instance.join("pack.installing.json").exists());
+        assert!(nothing_under_way(&instance));
         assert_eq!(record(&instance).await.unwrap().version, "1.3.4");
         let _ = std::fs::remove_dir_all(&instance);
     }
@@ -843,6 +1097,380 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn newer_release_replaces_the_files_that_changed_and_leaves_the_rest() {
+        let instance = scratch_dir("pack-update");
+        let site = Site::open().await;
+        let faithful = || Listed {
+            folder: PackFolder::Resourcepacks,
+            ..Listed::new(13, "faithful.zip", b"textures")
+        };
+        let first = [
+            Listed::new(11, "create-6.0.6.jar", b"create mod"),
+            Listed::new(12, "jei.jar", b"jei"),
+            Listed::new(15, "dropped.jar", b"dropped"),
+            faithful(),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        std::fs::write(instance.join("mods/my-own-mod.jar"), b"the player's").unwrap();
+
+        let files = [
+            Listed::new(41, "create-6.0.7.jar", b"newer create"),
+            Listed::new(12, "jei.jar", b"jei"),
+            Listed::new(16, "added.jar", b"added"),
+            faithful(),
+        ];
+        let source = next(&site, &files, OVERRIDES);
+        let progress = Progress::new();
+        install(&instance, &source, &progress).await.unwrap();
+
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["added.jar", "create-6.0.7.jar", "jei.jar", "my-own-mod.jar"]
+        );
+        assert_eq!(
+            std::fs::read(instance.join("mods/create-6.0.7.jar")).unwrap(),
+            b"newer create"
+        );
+        assert_eq!(asked_for(&site, "/files/12"), 1);
+        assert_eq!(asked_for(&site, "/files/13"), 1);
+        assert_eq!(progress.snapshot().total, 12 + 5 + OVERRIDES_BYTES);
+        assert_eq!(progress.snapshot().done, 12 + 5 + OVERRIDES_BYTES);
+        assert!(nothing_under_way(&instance));
+        let record = record(&instance).await.unwrap();
+        assert_eq!(record.version, "1.3.4");
+        assert!(record.is_release(&source.pack()));
+        assert!(record.intact(&instance).await);
+        let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
+        assert_eq!(ids, [41, 12, 16, 13]);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn update_overwrites_only_the_overrides_the_pack_changed() {
+        let instance = scratch_dir("pack-update-overrides");
+        let site = Site::open().await;
+        let first: Overrides = &[
+            ("config/create.toml", b"pack settings"),
+            ("config/jei.toml", b"jei settings"),
+            ("kubejs/startup.js", b"script"),
+            ("kubejs/stale.js", b"stale script"),
+            ("options.txt", b"pack options"),
+            ("servers.dat", b"pack servers"),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, first);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        let write = |path: &str, contents: &[u8]| {
+            std::fs::write(instance.join(path), contents).unwrap();
+        };
+        write("config/create.toml", b"my settings");
+        write("config/jei.toml", b"my jei settings");
+        write("config/added.toml", b"written by a mod");
+        write("config/my-own.toml", b"mine");
+        write("kubejs/stale.js", b"my stale script");
+        write("options.txt", b"my options");
+        write("servers.dat", b"my servers");
+        std::fs::remove_file(instance.join("kubejs/startup.js")).unwrap();
+
+        let overrides: Overrides = &[
+            ("config/create.toml", b"pack settings"),
+            ("config/jei.toml", b"new jei settings"),
+            ("config/added.toml", b"added by the pack"),
+            ("kubejs/startup.js", b"script"),
+            ("options.txt", b"new pack options"),
+        ];
+        let source = next(&site, &MODS, overrides);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
+        assert_eq!(read("config/create.toml"), b"my settings");
+        assert_eq!(read("config/jei.toml"), b"new jei settings");
+        assert_eq!(read("config/added.toml"), b"added by the pack");
+        assert_eq!(read("config/my-own.toml"), b"mine");
+        assert_eq!(read("kubejs/startup.js"), b"script");
+        assert!(!instance.join("kubejs/stale.js").exists());
+        assert_eq!(read("options.txt"), b"my options");
+        assert_eq!(read("servers.dat"), b"my servers");
+        assert_eq!(asked_for(&site, "/files/11"), 1);
+        let record = record(&instance).await.unwrap();
+        assert_eq!(
+            record.shipped("config/jei.toml"),
+            Some(Sha1::of(b"new jei settings"))
+        );
+        assert_eq!(record.shipped("kubejs/stale.js"), None);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn update_that_cannot_finish_its_downloads_leaves_the_installed_release_as_it_was() {
+        let instance = scratch_dir("pack-update-failed");
+        let site = Site::open().await;
+        let first = [
+            Listed::new(11, "create-6.0.6.jar", b"create mod"),
+            Listed::new(12, "jei.jar", b"jei"),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        let installed = record(&instance).await.unwrap();
+
+        let files = [
+            Listed::new(41, "create-6.0.7.jar", b"newer create"),
+            Listed::new(12, "jei.jar", b"jei"),
+            Listed {
+                served: false,
+                ..Listed::new(21, "blocked.jar", b"blocked mod")
+            },
+        ];
+        let overrides: Overrides = &[("config/create.toml", b"new pack settings")];
+        let source = next(&site, &files, overrides);
+        site.remove("/files/41");
+
+        let failed = install(&instance, &source, &Progress::new()).await;
+        assert!(matches!(failed, Err(InstallError::Service { status: 404 })));
+        site.page("/files/41", b"newer create");
+        let held = install(&instance, &source, &Progress::new()).await;
+        assert!(matches!(held, Err(InstallError::ManualFiles(_))));
+
+        assert_eq!(record(&instance).await.unwrap(), installed);
+        assert!(installed.intact(&instance).await);
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["create-6.0.6.jar", "jei.jar"]
+        );
+        assert_eq!(
+            std::fs::read(instance.join("config/create.toml")).unwrap(),
+            b"pack settings"
+        );
+        assert!(instance.join("kubejs/startup.js").is_file());
+        assert!(instance.join("pack.new/mods/create-6.0.7.jar").is_file());
+
+        std::fs::write(instance.join("pack.new/mods/blocked.jar"), b"blocked mod").unwrap();
+        let requests = site.requests().len();
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["blocked.jar", "create-6.0.7.jar", "jei.jar"]
+        );
+        assert_eq!(site.requests().len(), requests);
+        assert_eq!(asked_for(&site, "/files/12"), 1);
+        assert!(!instance.join("kubejs/startup.js").exists());
+        assert!(nothing_under_way(&instance));
+        assert_eq!(record(&instance).await.unwrap().version, "1.3.4");
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn download_of_a_release_that_was_withdrawn_never_reaches_the_instance() {
+        let instance = scratch_dir("pack-update-withdrawn");
+        let site = Site::open().await;
+        let first = [Listed::new(11, "create.jar", b"create mod")];
+        let installed = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
+        install(&instance, &installed, &Progress::new())
+            .await
+            .unwrap();
+
+        let files = [
+            Listed::new(41, "create.jar", b"other mod!"),
+            Listed {
+                served: false,
+                ..Listed::new(21, "blocked.jar", b"blocked mod")
+            },
+        ];
+        let withdrawn = next(&site, &files, OVERRIDES);
+        let held = install(&instance, &withdrawn, &Progress::new()).await;
+        assert!(matches!(held, Err(InstallError::ManualFiles(_))));
+        assert_eq!(
+            std::fs::read(instance.join("pack.new/mods/create.jar")).unwrap(),
+            b"other mod!"
+        );
+        std::fs::write(instance.join("mods/blocked.jar"), b"blocked mod").unwrap();
+
+        let zip = zip_of(&manifest_of("1.21.1", LOADER, &first), OVERRIDES);
+        publish_zip(&site, &installed, &zip);
+        install(&instance, &installed, &Progress::new())
+            .await
+            .unwrap();
+
+        assert_eq!(names(&instance.join("mods")), ["create.jar"]);
+        assert_eq!(
+            std::fs::read(instance.join("mods/create.jar")).unwrap(),
+            b"create mod"
+        );
+        assert!(nothing_under_way(&instance));
+        assert_eq!(record(&instance).await.unwrap().version, "1.3.3");
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn interrupted_swap_leaves_no_record_and_the_next_install_finishes_it() {
+        let instance = scratch_dir("pack-swap");
+        let site = Site::open().await;
+        let first = [
+            Listed::new(11, "create-6.0.6.jar", b"create mod"),
+            Listed::new(12, "jei.jar", b"jei"),
+            Listed::new(15, "dropped.jar", b"dropped"),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        std::fs::write(instance.join("kubejs/startup.js"), b"my script").unwrap();
+
+        let files = [
+            Listed::new(41, "create-6.0.7.jar", b"newer create"),
+            Listed::new(12, "jei.jar", b"jei"),
+            Listed::new(16, "added.jar", b"added"),
+        ];
+        let overrides: Overrides = &[
+            ("config/create.toml", b"new pack settings"),
+            ("kubejs/startup.js", b"script"),
+        ];
+        let source = next(&site, &files, overrides);
+        std::fs::create_dir_all(instance.join("mods/added.jar/in-the-way")).unwrap();
+
+        let failed = install(&instance, &source, &Progress::new()).await;
+
+        assert!(matches!(failed, Err(InstallError::Disk(_))), "{failed:?}");
+        assert_eq!(record(&instance).await, None);
+        assert!(instance.join("pack.installing.json").is_file());
+        assert!(!instance.join("mods/dropped.jar").exists());
+        assert!(instance.join("mods/create-6.0.7.jar").is_file());
+        assert!(instance.join("pack.new/mods/added.jar").is_file());
+
+        std::fs::remove_dir_all(instance.join("mods/added.jar")).unwrap();
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["added.jar", "create-6.0.7.jar", "jei.jar"]
+        );
+        assert_eq!(read("mods/added.jar"), b"added");
+        assert_eq!(read("config/create.toml"), b"new pack settings");
+        assert_eq!(read("kubejs/startup.js"), b"my script");
+        assert_eq!(asked_for(&site, "/files/41"), 1);
+        assert_eq!(asked_for(&site, "/files/16"), 1);
+        assert_eq!(asked_for(&site, "/files/12"), 1);
+        assert!(nothing_under_way(&instance));
+        let record = record(&instance).await.unwrap();
+        assert_eq!(record.version, "1.3.4");
+        assert!(record.intact(&instance).await);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn release_that_comes_out_after_an_interrupted_swap_replaces_both_before_it() {
+        let instance = scratch_dir("pack-swap-superseded");
+        let site = Site::open().await;
+        let first = [
+            Listed::new(11, "create-6.0.6.jar", b"create mod"),
+            Listed::new(12, "jei.jar", b"jei"),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        std::fs::write(instance.join("kubejs/startup.js"), b"my script").unwrap();
+
+        let files = [
+            Listed::new(41, "create-6.0.7.jar", b"newer create"),
+            Listed::new(12, "jei.jar", b"jei"),
+            Listed::new(16, "added.jar", b"added"),
+        ];
+        let source = next(&site, &files, OVERRIDES);
+        std::fs::create_dir_all(instance.join("mods/added.jar/in-the-way")).unwrap();
+        let failed = install(&instance, &source, &Progress::new()).await;
+        assert!(matches!(failed, Err(InstallError::Disk(_))), "{failed:?}");
+        std::fs::remove_dir_all(instance.join("mods/added.jar")).unwrap();
+
+        let files = [
+            Listed::new(12, "jei.jar", b"jei"),
+            Listed::new(17, "other.jar", b"other"),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &files, OVERRIDES);
+        let source = released_as(source, "1.3.5", 9030000);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        assert_eq!(names(&instance.join("mods")), ["jei.jar", "other.jar"]);
+        assert_eq!(
+            std::fs::read(instance.join("kubejs/startup.js")).unwrap(),
+            b"my script"
+        );
+        assert_eq!(asked_for(&site, "/files/12"), 1);
+        assert!(nothing_under_way(&instance));
+        assert_eq!(record(&instance).await.unwrap().version, "1.3.5");
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn file_the_player_renamed_is_renamed_back_without_a_download() {
+        let instance = scratch_dir("pack-renamed");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        let mods = instance.join("mods");
+        std::fs::rename(
+            mods.join("optional.jar.disabled"),
+            mods.join("optional.jar"),
+        )
+        .unwrap();
+        std::fs::rename(mods.join("create.jar"), mods.join("create.jar.disabled")).unwrap();
+        assert!(!record(&instance).await.unwrap().intact(&instance).await);
+
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
+        assert!(record(&instance).await.unwrap().intact(&instance).await);
+
+        let enabled = [
+            Listed::new(11, "create.jar", b"create mod"),
+            Listed::new(12, "optional.jar", b"optional mod"),
+        ];
+        let source = next(&site, &enabled, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        assert_eq!(names(&mods), ["create.jar", "optional.jar"]);
+        assert_eq!(asked_for(&site, "/files/11"), 1);
+        assert_eq!(asked_for(&site, "/files/12"), 1);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn repair_checks_every_hash_and_puts_the_overrides_back() {
+        let instance = scratch_dir("pack-repair");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        let installed = record(&instance).await.unwrap();
+
+        let write = |path: &str, contents: &[u8]| {
+            std::fs::write(instance.join(path), contents).unwrap();
+        };
+        write("mods/create.jar", b"corrupted!");
+        write("mods/my-own-mod.jar", b"the player's");
+        write("config/create.toml", b"my settings");
+        write("config/my-own.toml", b"mine");
+        write("options.txt", b"my options");
+        assert!(installed.intact(&instance).await);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        assert_eq!(asked_for(&site, "/files/11"), 1);
+        std::fs::remove_file(instance.join("resourcepacks/faithful.zip")).unwrap();
+
+        repair(&instance, &source).await.unwrap();
+
+        let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
+        assert_eq!(read("mods/create.jar"), b"create mod");
+        assert_eq!(read("resourcepacks/faithful.zip"), b"textures");
+        assert_eq!(read("mods/my-own-mod.jar"), b"the player's");
+        assert_eq!(read("config/create.toml"), b"pack settings");
+        assert_eq!(read("config/my-own.toml"), b"mine");
+        assert_eq!(read("options.txt"), b"my options");
+        assert_eq!(asked_for(&site, "/files/11"), 2);
+        assert_eq!(asked_for(&site, "/files/13"), 2);
+        assert_eq!(asked_for(&site, "/files/14"), 1);
+        assert_eq!(record(&instance).await.unwrap(), installed);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
     async fn file_outside_the_instance_is_refused_before_a_mod_is_downloaded() {
         let root = scratch_dir("pack-escape");
         let instance = root.join("instance");
@@ -871,11 +1499,37 @@ pub(crate) mod tests {
         assert_eq!(asked_for(&site, "/files/11"), 0);
         assert!(!root.join("evil.jar").exists());
         assert!(!root.join("evil.txt").exists());
-        let left: Vec<_> = std::fs::read_dir(&instance)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        assert_eq!(left, ["pack.zip"]);
+        assert_eq!(names(&instance), ["pack.zip"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn record_that_names_a_file_outside_the_instance_removes_nothing_there() {
+        let root = scratch_dir("pack-record-escape");
+        let instance = root.join("instance");
+        std::fs::create_dir(&instance).unwrap();
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        std::fs::write(root.join("outside.jar"), b"not the launcher's").unwrap();
+        std::fs::write(instance.join("launcher.json"), b"{}").unwrap();
+
+        let path = instance.join(RECORD_FILE);
+        let mut tampered: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        tampered["files"][0]["path"] = json!("../outside.jar");
+        tampered["files"][1]["path"] = json!("launcher.json");
+        tampered["overrides"][0]["path"] = json!("../outside.jar");
+        tampered["overrides"][1]["path"] = json!("launcher.json");
+        std::fs::write(&path, serde_json::to_vec(&tampered).unwrap()).unwrap();
+
+        let source = next(&site, &MODS, &[]);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        assert!(root.join("outside.jar").is_file());
+        assert!(instance.join("launcher.json").is_file());
+        assert!(instance.join("options.txt").is_file());
+        assert!(instance.join("servers.dat").is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -927,13 +1581,15 @@ pub(crate) mod tests {
             Listed::new(11, "create.jar", b"create mod"),
             Listed::new(41, "create.jar", b"same name, other file"),
         ];
-        let source = publish_pack(&site, "1.21.1", LOADER, &files, &[]);
+        let overrides: Overrides = &[("mods/create.jar", b"an override in its place")];
+        let source = publish_pack(&site, "1.21.1", LOADER, &files, overrides);
 
         install(&instance, &source, &Progress::new()).await.unwrap();
 
         let record = record(&instance).await.unwrap();
         let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
         assert_eq!(ids, [11]);
+        assert!(record.overrides.is_empty());
         assert_eq!(
             std::fs::read(instance.join("mods/create.jar")).unwrap(),
             b"create mod"

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type InstallStep = "java" | "minecraft" | "loader" | "pack";
+export type InstallStep = "verify" | "java" | "minecraft" | "loader" | "pack";
 
 export interface InstallStatus {
   running: boolean;
@@ -30,7 +30,7 @@ export type InstallFailureKind =
   | "app-unavailable"
   | "app"
   | "no-pack"
-  | "pack-update"
+  | "game-running"
   | "manual-files";
 
 export interface InstallFailure {
@@ -40,6 +40,10 @@ export interface InstallFailure {
 
 export function startInstall(): Promise<void> {
   return invoke<void>("install_start");
+}
+
+export function repairInstall(): Promise<void> {
+  return invoke<void>("install_repair");
 }
 
 export function getInstallStatus(): Promise<InstallStatus> {

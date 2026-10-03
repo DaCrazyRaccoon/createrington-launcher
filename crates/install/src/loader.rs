@@ -5,6 +5,7 @@ use serde::Deserialize;
 use crate::{
     download::Downloader,
     error::InstallError,
+    marker::Recorded,
     mojang::{Arguments, Library, VersionMetadata},
     neoforge::{self, NeoForgePlan},
     progress::Progress,
@@ -87,6 +88,15 @@ pub(crate) async fn installed(
             Err(mismatch(loader, minecraft_version))
         }
         metadata => Ok(metadata),
+    }
+}
+
+pub(crate) async fn recorded(
+    shared: &Path,
+    loader: &Loader,
+) -> Result<Option<Recorded>, InstallError> {
+    match loader {
+        Loader::NeoForge(version) => neoforge::recorded(shared, version).await,
     }
 }
 

@@ -12,7 +12,7 @@ use crate::{
     files::Files,
     hash::Sha1,
     layout::safe_relative,
-    marker::{self, InstalledFile},
+    marker::{self, InstalledFile, Recorded},
     mojang::{AssetIndex, Mojang, VersionMetadata},
     progress::Progress,
     rules,
@@ -75,6 +75,17 @@ pub(crate) async fn installed(
             log::warn!("the stored metadata of Minecraft {id} is unreadable: {error}")
         })
         .ok())
+}
+
+pub(crate) async fn recorded(shared: &Path, id: &str) -> Result<Option<Recorded>, InstallError> {
+    let place = place(shared, id)?;
+    let record = marker::read::<ClientRecord>(&place.marker).await;
+    Ok(record.map(|record| Recorded {
+        name: format!("the client of Minecraft {id}"),
+        base: shared.to_owned(),
+        marker: place.marker,
+        files: record.files,
+    }))
 }
 
 /// Everything a Minecraft client still needs, worked out before the first file is downloaded.

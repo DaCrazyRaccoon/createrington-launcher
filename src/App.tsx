@@ -24,6 +24,7 @@ import {
 } from "./lib/game";
 import {
   getInstallStatus,
+  repairInstall,
   startInstall,
   type InstallStatus,
   type InstallStep,
@@ -53,6 +54,7 @@ interface AvailableUpdate {
 const QUIET_FAILURES: AuthFailure["kind"][] = ["cancelled", "in-progress"];
 
 const STEP_LABELS: Record<InstallStep, string> = {
+  verify: "Checking the game files",
   java: "Downloading Java",
   minecraft: "Downloading Minecraft",
   loader: "Installing NeoForge",
@@ -232,6 +234,29 @@ function App() {
     );
   }
 
+  function handlePlayFailed(error: unknown) {
+    if (
+      isFailure<GameFailure>(error) &&
+      (error.kind === "not-a-member" || error.kind === "banned")
+    ) {
+      setPlay({ status: "idle" });
+      setView({
+        status: "signed-out",
+        error: { kind: error.kind, message: error.message },
+      });
+      return;
+    }
+    if (isFailure<GameFailure>(error) && error.kind === "signed-out") {
+      setPlay({ status: "idle" });
+      setView({
+        status: "signed-out",
+        error: { kind: "session-expired", message: error.message },
+      });
+      return;
+    }
+    setPlay(playFailed(error));
+  }
+
   function handlePlay() {
     setPlay({ status: "installing", current: null, joined: false });
     startInstall()
@@ -240,28 +265,14 @@ function App() {
         return startGame();
       })
       .then((exit) => setPlay({ status: exit.crashed ? "crashed" : "idle" }))
-      .catch((error: unknown) => {
-        if (
-          isFailure<GameFailure>(error) &&
-          (error.kind === "not-a-member" || error.kind === "banned")
-        ) {
-          setPlay({ status: "idle" });
-          setView({
-            status: "signed-out",
-            error: { kind: error.kind, message: error.message },
-          });
-          return;
-        }
-        if (isFailure<GameFailure>(error) && error.kind === "signed-out") {
-          setPlay({ status: "idle" });
-          setView({
-            status: "signed-out",
-            error: { kind: "session-expired", message: error.message },
-          });
-          return;
-        }
-        setPlay(playFailed(error));
-      });
+      .catch(handlePlayFailed);
+  }
+
+  function handleRepair() {
+    setPlay({ status: "installing", current: null, joined: false });
+    repairInstall()
+      .then(() => setPlay({ status: "idle" }))
+      .catch(handlePlayFailed);
   }
 
   function handleMemoryMove(memoryMb: number) {
@@ -448,13 +459,25 @@ function App() {
           ? `v${info.version} · ${info.channel} · ${info.apiBaseUrl}`
           : "Not running inside the launcher shell"}
       </p>
-      <button
-        type="button"
-        className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2"
-        onClick={handleOpenLogFolder}
-      >
-        Open log folder
-      </button>
+      <div className="flex items-center gap-4">
+        {view.status === "signed-in" && (
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2 disabled:no-underline"
+            disabled={play.status === "installing" || play.status === "playing"}
+            onClick={handleRepair}
+          >
+            Repair
+          </button>
+        )}
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2"
+          onClick={handleOpenLogFolder}
+        >
+          Open log folder
+        </button>
+      </div>
     </main>
   );
 }
