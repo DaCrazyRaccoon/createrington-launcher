@@ -47,13 +47,23 @@ function readNotes(channel, version) {
     );
   }
 
-  return [
-    entry.summary,
-    ...changes.map(
-      (change) =>
-        `${change.type[0].toUpperCase()}${change.type.slice(1)}: ${change.title}\n${change.description}`,
-    ),
-  ].join("\n\n");
+  return {
+    notes: [
+      entry.summary,
+      ...changes.map(
+        (change) =>
+          `${change.type[0].toUpperCase()}${change.type.slice(1)}: ${change.title}\n${change.description}`,
+      ),
+    ].join("\n\n"),
+    structuredNotes: {
+      summary: entry.summary,
+      changes: changes.map(({ type, title, description }) => ({
+        type,
+        title,
+        description,
+      })),
+    },
+  };
 }
 
 async function post(body) {
@@ -86,7 +96,7 @@ const [command, channel, version, downloadUrl, signatureFile] =
 
 if (!NOTES_FILES[channel] || !version) fail(USAGE);
 
-const notes = readNotes(channel, version);
+const { notes, structuredNotes } = readNotes(channel, version);
 
 if (command === "check") {
   const { status, text } = await post({});
@@ -109,6 +119,7 @@ if (command === "check") {
     url: downloadUrl,
     signature: readFileSync(signatureFile, "utf8").trim(),
     notes,
+    structuredNotes,
     pubDate: new Date().toISOString(),
   });
   if (status !== 201) fail(`the app answered HTTP ${status}: ${text}`);
