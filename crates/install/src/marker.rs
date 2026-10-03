@@ -43,6 +43,18 @@ pub async fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
         .ok()
 }
 
+/// Whether every recorded file is still below `base` with its recorded size. Nothing is hashed, so it is quick enough for every launch.
+pub(crate) async fn files_in_place(base: &Path, files: Vec<InstalledFile>) -> bool {
+    let base = base.to_owned();
+    let check = move || {
+        files.iter().all(|file| {
+            std::fs::metadata(base.join(&file.path))
+                .is_ok_and(|found| found.is_file() && found.len() == file.size)
+        })
+    };
+    tokio::task::spawn_blocking(check).await.unwrap_or(false)
+}
+
 /// Takes the marker away before an installed part is changed. A missing marker is fine.
 pub async fn remove(path: &Path) -> io::Result<()> {
     match fs::remove_file(path).await {

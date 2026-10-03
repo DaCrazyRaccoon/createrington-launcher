@@ -29,6 +29,8 @@ pub enum InstallError {
     UnsupportedVersion(String),
     #[error("There is no Java for this system.")]
     NoRuntime,
+    #[error("The game is not installed yet.")]
+    NotInstalled,
     #[error("Could not write the game files. Check that the disk is not full.")]
     Disk(#[source] io::Error),
     #[error("The install stopped unexpectedly. Try again.")]
@@ -46,6 +48,7 @@ impl InstallError {
             Self::UnknownVersion(_) => "unknown-version",
             Self::UnsupportedVersion(_) => "unsupported-version",
             Self::NoRuntime => "no-runtime",
+            Self::NotInstalled => "not-installed",
             Self::Disk(_) => "disk",
             Self::Stopped => "stopped",
         }
