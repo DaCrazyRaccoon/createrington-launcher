@@ -4,6 +4,7 @@ const NOTES_FILES = {
   staging: "release-notes/testers.json",
   production: "release-notes/players.json",
 };
+const NOTES_MAX_LENGTH = 10_000;
 const PLATFORM = "windows-x86_64";
 const TIMEOUT_MS = 30_000;
 const USAGE = [
@@ -47,14 +48,21 @@ function readNotes(channel, version) {
     );
   }
 
+  const notes = [
+    entry.summary,
+    ...changes.map(
+      (change) =>
+        `${change.type[0].toUpperCase()}${change.type.slice(1)}: ${change.title}\n${change.description}`,
+    ),
+  ].join("\n\n");
+  if (notes.length > NOTES_MAX_LENGTH) {
+    fail(
+      `the notes for ${version} in ${path} are ${notes.length} characters long as sent to the app, which accepts at most ${NOTES_MAX_LENGTH}`,
+    );
+  }
+
   return {
-    notes: [
-      entry.summary,
-      ...changes.map(
-        (change) =>
-          `${change.type[0].toUpperCase()}${change.type.slice(1)}: ${change.title}\n${change.description}`,
-      ),
-    ].join("\n\n"),
+    notes,
     structuredNotes: {
       summary: entry.summary,
       changes: changes.map(({ type, title, description }) => ({
