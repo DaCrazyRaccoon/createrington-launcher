@@ -122,10 +122,9 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
       ];
     }
     if (release.version === action.latest) {
-      const verb = action.installed ? "Update to" : "Install";
       return [
         {
-          label: `${verb} ${release.version}`,
+          label: action.installed ? "Update" : "Install",
           icon: Download,
           disabled: action.busy,
           onClick: action.action === "play" ? action.update : action.run,
@@ -135,7 +134,7 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
     }
     return [
       {
-        label: `Install ${release.version}`,
+        label: "Install",
         icon: Download,
         disabled: action.busy,
         onClick: () => {
@@ -224,7 +223,7 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={installOlder}>
-              Install {older}
+              Install
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
