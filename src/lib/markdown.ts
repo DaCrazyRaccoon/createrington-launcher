@@ -1,3 +1,5 @@
+import { isWebLink } from "./webLink";
+
 export type Inline =
   | { kind: "text"; text: string }
   | { kind: "code"; text: string }
@@ -25,7 +27,10 @@ export function parseInline(text: string): Inline[] {
     if (match.index > read) {
       nodes.push({ kind: "text", text: text.slice(read, match.index) });
     }
-    if (code !== undefined) {
+    const address = linkUrl ?? bare;
+    if (address !== undefined && !isWebLink(address)) {
+      nodes.push({ kind: "text", text: whole });
+    } else if (code !== undefined) {
       nodes.push({ kind: "code", text: code });
     } else if (linkUrl !== undefined) {
       nodes.push({

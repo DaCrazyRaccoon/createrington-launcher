@@ -2,10 +2,16 @@ import { useMemo, type ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import { openLink } from "../lib/links";
 import { parseMarkdown, type Block, type Inline } from "../lib/markdown";
+import { Hint } from "./Hint";
 
 interface MarkdownProps {
   source: string;
   className?: string;
+}
+
+function showsItsAddress(link: Extract<Inline, { kind: "link" }>): boolean {
+  const [only, ...others] = link.children;
+  return others.length === 0 && only?.kind === "text" && only.text === link.url;
 }
 
 function inline(nodes: Inline[]): ReactNode {
@@ -29,14 +35,20 @@ function inline(nodes: Inline[]): ReactNode {
       return <em key={index}>{inline(node.children)}</em>;
     }
     return (
-      <button
+      <Hint
         key={index}
-        type="button"
-        className="text-primary cursor-pointer text-left underline-offset-4 hover:underline"
-        onClick={() => openLink(node.url).catch(() => undefined)}
+        text={node.url}
+        side="top"
+        when={() => !showsItsAddress(node)}
       >
-        {inline(node.children)}
-      </button>
+        <button
+          type="button"
+          className="text-primary cursor-pointer text-left underline-offset-4 hover:underline"
+          onClick={() => openLink(node.url).catch(() => undefined)}
+        >
+          {inline(node.children)}
+        </button>
+      </Hint>
     );
   });
 }

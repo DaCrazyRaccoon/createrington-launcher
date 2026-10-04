@@ -23,7 +23,7 @@ const ACTION_BUTTON_WIDTH = 38;
 const ACTION_GAP = 8;
 const FLEX_COLUMN_MIN_WIDTH = 120;
 const INTERACTIVE_SELECTOR =
-  "button, a, input, select, textarea, [role=menuitem], [role=checkbox]";
+  "button, a, input, select, textarea, [role=menuitem], [role=checkbox], [data-row-action]";
 
 const ALIGN_CLASSES = {
   left: "text-left",
@@ -79,7 +79,13 @@ function ActionButton({ action }: { action: DataTableAction }) {
 
   return (
     <Hint text={action.label} side="top">
-      {action.disabled ? <span className="inline-flex">{button}</span> : button}
+      {action.disabled ? (
+        <span data-row-action className="inline-flex">
+          {button}
+        </span>
+      ) : (
+        button
+      )}
     </Hint>
   );
 }

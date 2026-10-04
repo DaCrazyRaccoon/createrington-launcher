@@ -38,7 +38,7 @@ function ReleasedCell({ release }: { release: PackRelease }) {
   const date = releaseDate(release.releasedAt);
   if (!date) return null;
   return (
-    <Hint text={date.toLocaleDateString("en-US", FULL_DATE)} side="top">
+    <Hint text={date.toLocaleDateString(undefined, FULL_DATE)} side="top">
       <span>{date.toLocaleDateString()}</span>
     </Hint>
   );
@@ -165,7 +165,7 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
             />
           )}
         </div>
-        {list.pagination && total > 0 && !list.failed && (
+        {list.pagination && total > 0 && (
           <div className="border-border shrink-0 border-t px-6 py-2">
             <Paginator
               page={list.page}

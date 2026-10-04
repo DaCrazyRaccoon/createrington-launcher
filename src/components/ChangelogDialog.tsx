@@ -26,6 +26,7 @@ import { isCutOff } from "../lib/cutOff";
 import { openLink } from "../lib/links";
 import type { PackChange, PackRelease } from "../lib/releases";
 import { keepOpenOnTitleBar } from "../lib/titleBar";
+import { isWebLink } from "../lib/webLink";
 import { Hint } from "./Hint";
 import { Markdown } from "./Markdown";
 import { VersionBadges } from "./VersionBadges";
@@ -118,7 +119,7 @@ function ModLabel({ change, kind }: { change: PackChange; kind: ChangeKind }) {
 }
 
 function ModRow({ change, kind }: { change: PackChange; kind: ChangeKind }) {
-  const url = change.url;
+  const url = change.url && isWebLink(change.url) ? change.url : null;
 
   return (
     <li className="flex min-w-0 items-center gap-2.5">

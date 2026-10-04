@@ -39,7 +39,7 @@ const FRESH_FOR_MS = 5 * 60 * 1000;
 
 export function useReleases(
   active: boolean,
-  action: Pick<MainAction, "installed" | "latest" | "busy">,
+  action: Pick<MainAction, "installed" | "latest" | "busy" | "playing">,
   onRefused: (error: AuthFailure) => void,
 ): Releases {
   const [page, setPage] = useState(0);
@@ -51,14 +51,18 @@ export function useReleases(
   const refused = useRef(onRefused);
 
   const installedState = `${action.installed}|${action.latest}`;
+  const working = action.busy && !action.playing;
   const [seenState, setSeenState] = useState(installedState);
-  const [wasBusy, setWasBusy] = useState(action.busy);
-  if (installedState !== seenState) {
+  const [wasWorking, setWasWorking] = useState(working);
+  if (working !== wasWorking) {
+    setWasWorking(working);
+    if (!working) {
+      setSeenState(installedState);
+      setRound(round + 1);
+    }
+  } else if (!working && installedState !== seenState) {
     setSeenState(installedState);
     setRound(round + 1);
-  } else if (action.busy !== wasBusy) {
-    setWasBusy(action.busy);
-    if (!action.busy) setRound(round + 1);
   }
 
   useEffect(() => {
