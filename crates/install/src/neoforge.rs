@@ -338,6 +338,8 @@ impl NeoForgePlan {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::time::Duration;
+
     use serde_json::{json, Value};
 
     use super::*;
@@ -598,6 +600,35 @@ pub(crate) mod tests {
         let installer =
             format!("/maven/net/neoforged/neoforge/{VERSION}/neoforge-{VERSION}-installer.jar");
         assert_eq!(setup.asked_for(&installer), 1);
+        setup.clean();
+    }
+
+    #[tokio::test]
+    async fn processor_is_ended_when_the_install_is_dropped() {
+        let waits = json!([{"jar": TOOL, "classpath": [TOOL], "args": [
+            "--wait-for", "{ROOT}/go", "--output", "{PATCHED}",
+        ]}]);
+        let setup = Setup::new("neoforge-dropped", waits).await;
+        let progress = Progress::new();
+        let started = tokio::time::timeout(Duration::from_secs(10), async {
+            while setup.calls().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        });
+
+        tokio::select! {
+            result = setup.install(&progress) => panic!("the processor must wait: {result:?}"),
+            started = started => started.expect("the processor must start"),
+        }
+        std::fs::write(setup.shared.join("go"), b"").unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        assert!(!setup.shared.join(PATCHED).exists());
+        assert!(!setup.marker().exists());
+
+        setup.install(&Progress::new()).await.unwrap();
+        assert!(setup.shared.join(PATCHED).is_file());
+        assert_eq!(setup.calls().len(), 2);
         setup.clean();
     }
 

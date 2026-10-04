@@ -29,6 +29,11 @@ export function ActionBar({ action }: ActionBarProps) {
           <p className="text-muted-foreground">{line.text}</p>
         </div>
       )}
+      {action.cancellable && (
+        <Button variant="outline" className="mb-1" onClick={action.cancel}>
+          Cancel
+        </Button>
+      )}
       <Button
         className="mb-1 h-14 min-w-55 px-8 text-2xl"
         disabled={action.busy}

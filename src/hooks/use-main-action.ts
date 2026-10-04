@@ -3,6 +3,7 @@ import type { AuthFailure } from "../lib/auth";
 import { isFailure } from "../lib/failure";
 import { isGameRunning, startGame, type GameFailure } from "../lib/game";
 import {
+  cancelInstall,
   getInstallStatus,
   getPackState,
   repairInstall,
@@ -13,6 +14,7 @@ import {
 import {
   actionOf,
   buttonLabel,
+  canCancel,
   installProgress,
   packLine,
   summary,
@@ -31,10 +33,12 @@ export interface MainAction {
   line: PackLine;
   progress: InstallProgress | null;
   busy: boolean;
+  cancellable: boolean;
   playing: boolean;
   outcome: Outcome | null;
   run: () => void;
   repair: () => void;
+  cancel: () => void;
   retry: () => void;
 }
 
@@ -75,11 +79,16 @@ export function useMainAction(
         purpose: null,
         current: null,
         joined: true,
+        watchedMs: 0,
       });
       return;
     }
     if (error.kind === "already-running" && started) {
       setActivity({ status: "playing", joined: true });
+      return;
+    }
+    if (error.kind === "cancelled" && started) {
+      setActivity(IDLE);
       return;
     }
     if (started) setActivity(IDLE);
@@ -110,6 +119,7 @@ export function useMainAction(
             purpose: null,
             current,
             joined: true,
+            watchedMs: 0,
           });
         }
       })
@@ -141,7 +151,13 @@ export function useMainAction(
             return;
           }
           setActivity((now) =>
-            now.status === "installing" ? { ...now, current } : now,
+            now.status === "installing"
+              ? {
+                  ...now,
+                  current,
+                  watchedMs: now.watchedMs + INSTALL_STATUS_INTERVAL_MS,
+                }
+              : now,
           );
         })
         .catch(() => undefined);
@@ -170,6 +186,7 @@ export function useMainAction(
       purpose: action,
       current: null,
       joined: false,
+      watchedMs: 0,
     });
     startInstall()
       .then(() => {
@@ -191,11 +208,16 @@ export function useMainAction(
       purpose: "repair",
       current: null,
       joined: false,
+      watchedMs: 0,
     });
     repairInstall()
       .then(() => check())
       .then(() => setActivity(IDLE))
       .catch((error: unknown) => fail(error, "repair"));
+  }
+
+  function cancel() {
+    cancelInstall().catch(() => undefined);
   }
 
   function retry() {
@@ -216,10 +238,12 @@ export function useMainAction(
     line: packLine(activity, pack),
     progress: installProgress(activity),
     busy: activity.status !== "idle",
+    cancellable: canCancel(activity),
     playing: activity.status === "playing",
     outcome,
     run,
     repair,
+    cancel,
     retry,
   };
 }
