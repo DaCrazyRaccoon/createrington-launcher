@@ -53,6 +53,7 @@ export function TitleBar({ navigation }: TitleBarProps) {
 
   return (
     <header
+      data-title-bar
       data-tauri-drag-region
       className="bg-sidebar border-border pointer-events-auto relative z-60 flex h-9 shrink-0 items-center border-b text-xs"
     >
