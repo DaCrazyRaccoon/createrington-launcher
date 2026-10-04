@@ -3,7 +3,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use launcher_api::{ApiError, ErrorCode, PackSource};
+use launcher_api::{ApiError, ErrorCode, Pack, PackSource};
 use launcher_core::{
     busy::{Busy, Claimed},
     config::Channel,
@@ -48,6 +48,40 @@ pub struct InstallStatus {
     pub waiting: bool,
     /// Counts every step of the run. The total is known before the first step starts.
     pub progress: ProgressSnapshot,
+}
+
+/// What the main action does to the modpack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PackAction {
+    Install,
+    Update,
+    Play,
+}
+
+/// The release that is installed next to the newest one, for the UI to name its main action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackState {
+    pub action: PackAction,
+    pub installed: Option<String>,
+    /// `None` while the app could not be asked.
+    pub latest: Option<String>,
+}
+
+impl PackState {
+    fn of(installed: Option<PackRecord>, latest: Option<Pack>) -> Self {
+        let action = match (&installed, &latest) {
+            (None, _) => PackAction::Install,
+            (Some(record), Some(pack)) if !record.is_release(pack) => PackAction::Update,
+            (Some(_), _) => PackAction::Play,
+        };
+        Self {
+            action,
+            installed: installed.map(|record| record.version),
+            latest: latest.map(|pack| pack.version),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -121,6 +155,30 @@ impl Installer {
             waiting: state.waiting,
             progress: state.progress.snapshot(),
         }
+    }
+
+    /// Compares the installed release with the newest one and downloads nothing. When the app cannot be asked, an installed release is offered as it is.
+    pub async fn pack_state(&self, source: &impl PackSource) -> Result<PackState, InstallError> {
+        let instance = self.layout.instance(self.channel);
+        let installed = pack::record(&instance).await;
+        let latest = match source.latest_pack().await {
+            Ok(pack) => Some(pack),
+            Err(error) if is_definite(&error) => return Err(error.into()),
+            Err(error) => {
+                log::warn!(
+                    "the app did not say which release is the newest: {}",
+                    with_causes(&error)
+                );
+                None
+            }
+        };
+        Ok(PackState::of(installed, latest))
+    }
+
+    /// The main action for what is installed, without asking the app which release is the newest.
+    pub async fn installed_state(&self) -> PackState {
+        let instance = self.layout.instance(self.channel);
+        PackState::of(pack::record(&instance).await, None)
     }
 
     /// Installs the newest release of the modpack and whatever it runs on: Java, Minecraft and the loader. A release that is already installed is updated to the newest one. Once all of it is installed, the only question left is which release is the newest. When the app cannot be asked, a release that is completely installed counts as ready.
@@ -762,6 +820,75 @@ mod tests {
             installer.install(&source).await,
             Err(InstallError::AppUnavailable)
         ));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn pack_state_names_the_main_action_and_downloads_nothing() {
+        let (installer, site, root, _) = installer("installer-pack-state").await;
+        let source = pack(&site);
+        let release = source.pack.lock().unwrap().version.clone();
+        let state = |action, installed: Option<&str>, latest: Option<&str>| PackState {
+            action,
+            installed: installed.map(str::to_owned),
+            latest: latest.map(str::to_owned),
+        };
+
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Install, None, Some(&release))
+        );
+        unreachable(&source, true);
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Install, None, None)
+        );
+        let questions = asked(&source);
+        assert_eq!(
+            installer.installed_state().await,
+            state(PackAction::Install, None, None)
+        );
+        assert_eq!(asked(&source), questions);
+        assert!(site.requests().is_empty());
+
+        unreachable(&source, false);
+        installer.install(&source).await.unwrap();
+        let requests = site.requests().len();
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Play, Some(&release), Some(&release))
+        );
+        unreachable(&source, true);
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Play, Some(&release), None)
+        );
+
+        let questions = asked(&source);
+        assert_eq!(
+            installer.installed_state().await,
+            state(PackAction::Play, Some(&release), None)
+        );
+        assert_eq!(asked(&source), questions);
+
+        unreachable(&source, false);
+        let source = released_as(source, &release, 9020000);
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Update, Some(&release), Some(&release))
+        );
+        let source = released_as(source, "1.3.4", 9020000);
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Update, Some(&release), Some("1.3.4"))
+        );
+        *source.refusal.lock().unwrap() = Some((404, Some(ErrorCode::PackUnavailable)));
+        assert!(matches!(
+            installer.pack_state(&source).await,
+            Err(InstallError::NoPack)
+        ));
+        assert_eq!(site.requests().len(), requests);
+        assert!(!root.join("instances/dev/pack.new").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 

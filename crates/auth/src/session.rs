@@ -6,6 +6,7 @@ use std::{
 
 use launcher_api::{ApiClient, ApiError, ErrorCode, Pack, PackFiles, PackSource};
 use reqwest::Client;
+use serde::Serialize;
 use tokio::sync::{watch, Mutex, RwLock};
 
 use crate::{
@@ -36,6 +37,28 @@ impl Session {
     }
 }
 
+/// The request a sign-in or a restore is waiting for, in the order they are made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignInStep {
+    Microsoft,
+    XboxLive,
+    /// The second request to Xbox Live, for the token Minecraft takes.
+    Xsts,
+    Minecraft,
+    Profile,
+    /// The main app is asked whether the player is a member.
+    Membership,
+}
+
+struct Steps<'a>(&'a watch::Sender<Option<SignInStep>>);
+
+impl Drop for Steps<'_> {
+    fn drop(&mut self) {
+        self.0.send_if_modified(|step| step.take().is_some());
+    }
+}
+
 /// The player's sign-in state. Holds the Minecraft token and the app's access token in memory only.
 pub struct Auth {
     client_id: Option<String>,
@@ -46,6 +69,7 @@ pub struct Auth {
     session: RwLock<Option<Session>>,
     flow: Mutex<()>,
     cancelled: watch::Sender<bool>,
+    step: watch::Sender<Option<SignInStep>>,
 }
 
 impl Auth {
@@ -69,7 +93,17 @@ impl Auth {
             session: RwLock::new(None),
             flow: Mutex::new(()),
             cancelled: watch::Sender::new(false),
+            step: watch::Sender::new(None),
         })
+    }
+
+    /// The step a running sign-in or restore is at. `None` while none runs, while the browser is open, and when no request is needed.
+    pub fn step(&self) -> Option<SignInStep> {
+        *self.step.borrow()
+    }
+
+    fn reach(&self, step: SignInStep) {
+        self.step.send_replace(Some(step));
     }
 
     /// Runs the browser sign-in, then asks the main app whether the player is a member.
@@ -92,6 +126,7 @@ impl Auth {
     {
         let client_id = self.client_id()?;
         let _flow = self.flow.try_lock().map_err(|_| AuthError::InProgress)?;
+        let _steps = Steps(&self.step);
         self.cancelled.send_replace(false);
 
         let pkce = Pkce::generate()?;
@@ -106,6 +141,7 @@ impl Auth {
         let code = self
             .unless_cancelled(loopback.receive(&state, SIGN_IN_TIMEOUT))
             .await?;
+        self.reach(SignInStep::Microsoft);
         let tokens = self
             .unless_cancelled(microsoft::exchange_code(
                 &self.http,
@@ -142,6 +178,7 @@ impl Auth {
 
     async fn run_restore(&self) -> Result<Option<Profile>, AuthError> {
         let _flow = self.flow.lock().await;
+        let _steps = Steps(&self.step);
         if let Some(profile) = self.resume().await? {
             return Ok(Some(profile));
         }
@@ -151,6 +188,7 @@ impl Auth {
         };
         let client_id = self.client_id()?;
 
+        self.reach(SignInStep::Microsoft);
         let tokens = match microsoft::refresh(&self.http, client_id, &refresh_token).await {
             Ok(tokens) => tokens,
             Err(AuthError::SessionExpired) => {
@@ -287,9 +325,15 @@ impl Auth {
     }
 
     async fn derive_session(&self, microsoft_token: &str) -> Result<Session, AuthError> {
-        let xsts = xbox::authorize(&self.http, microsoft_token).await?;
+        self.reach(SignInStep::XboxLive);
+        let user_token = xbox::authenticate(&self.http, microsoft_token).await?;
+        self.reach(SignInStep::Xsts);
+        let xsts = xbox::authorize(&self.http, &user_token).await?;
+        self.reach(SignInStep::Minecraft);
         let minecraft = minecraft::login(&self.http, &xsts).await?;
+        self.reach(SignInStep::Profile);
         let mut profile = minecraft::profile(&self.http, &minecraft.access_token).await?;
+        self.reach(SignInStep::Membership);
         let app = self.join_app(&minecraft.access_token, &profile).await?;
         profile.app_reachable = app.is_some();
         Ok(Session {
@@ -311,6 +355,7 @@ impl Auth {
             }
             (session.access_token.clone(), session.profile.clone())
         };
+        self.reach(SignInStep::Membership);
         let app = self.join_app(&minecraft_token, &profile).await;
         self.attach_app(app).await.map(Some)
     }
@@ -642,6 +687,91 @@ mod tests {
         assert_eq!(auth.restore().await.unwrap(), None);
         assert_eq!(store.loads.load(Ordering::SeqCst), 1);
         assert_eq!(auth.profile().await, None);
+    }
+
+    async fn steps_during<T>(
+        auth: &Auth,
+        run: impl Future<Output = T>,
+    ) -> (T, Vec<Option<SignInStep>>) {
+        let mut steps = auth.step.subscribe();
+        let mut seen = Vec::new();
+        tokio::pin!(run);
+        loop {
+            tokio::select! {
+                biased;
+                _ = steps.changed() => seen.push(*steps.borrow_and_update()),
+                result = &mut run => {
+                    if steps.has_changed().unwrap() {
+                        seen.push(*steps.borrow_and_update());
+                    }
+                    return (result, seen);
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn restore_that_asks_nobody_reports_no_step() {
+        let signed_out = auth(Some("client"), MemoryStore::default());
+        let (profile, steps) = steps_during(&signed_out, signed_out.restore()).await;
+        assert_eq!(profile.unwrap(), None);
+        assert_eq!(steps, []);
+
+        let expires_at = Instant::now() + Duration::from_secs(3600);
+        let signed_in = signed_in(MemoryStore::holding("refresh-token"), expires_at).await;
+        let (profile, steps) = steps_during(&signed_in, signed_in.restore()).await;
+        assert_eq!(profile.unwrap(), Some(steve()));
+        assert_eq!(steps, []);
+    }
+
+    #[tokio::test]
+    async fn restore_that_only_asks_the_app_reports_the_membership_step() {
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_without_app(store, app_store).await;
+
+        let (profile, steps) = steps_during(&auth, auth.restore()).await;
+
+        assert!(profile.unwrap().is_some());
+        assert_eq!(steps, [Some(SignInStep::Membership), None]);
+        assert_eq!(auth.step(), None);
+    }
+
+    #[tokio::test]
+    async fn failed_restore_leaves_no_step_behind() {
+        let store = MemoryStore::holding("refresh-token");
+        let auth = signed_in_without_app(store, MemoryStore::default()).await;
+
+        let (result, steps) = steps_during(&auth, auth.restore()).await;
+
+        assert!(matches!(result, Err(AuthError::AppUnavailable)));
+        assert_eq!(steps, [Some(SignInStep::Membership), None]);
+    }
+
+    #[tokio::test]
+    async fn sign_in_reports_no_step_while_the_browser_is_open() {
+        let auth = Arc::new(auth(Some("client"), MemoryStore::default()));
+        let (flow, _) = waiting_sign_in(&auth).await;
+        assert_eq!(auth.step(), None);
+
+        auth.cancel_sign_in();
+        assert!(matches!(flow.await.unwrap(), Err(AuthError::Cancelled)));
+        assert_eq!(auth.step(), None);
+    }
+
+    #[test]
+    fn steps_are_named_for_the_ui_in_kebab_case() {
+        let names = [
+            (SignInStep::Microsoft, "microsoft"),
+            (SignInStep::XboxLive, "xbox-live"),
+            (SignInStep::Xsts, "xsts"),
+            (SignInStep::Minecraft, "minecraft"),
+            (SignInStep::Profile, "profile"),
+            (SignInStep::Membership, "membership"),
+        ];
+        for (step, name) in names {
+            assert_eq!(serde_json::to_string(&step).unwrap(), format!("\"{name}\""));
+        }
     }
 
     #[tokio::test]

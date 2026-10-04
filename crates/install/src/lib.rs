@@ -24,7 +24,7 @@ mod rules;
 pub use download::{Download, DownloadError, Downloader};
 pub use error::{InstallError, InstallFailure};
 pub use hash::{InvalidSha1, Sha1};
-pub use installer::{InstallStatus, Installer, Step};
+pub use installer::{InstallStatus, Installer, PackAction, PackState, Step};
 pub use java::JavaRuntime;
 pub use layout::Layout;
 pub use loader::Loader;

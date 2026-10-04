@@ -1,0 +1,244 @@
+import type { ComponentProps, ReactNode } from "react";
+import {
+  Button,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Progress,
+} from "@createrington/ui";
+import {
+  ChevronsUpDown,
+  CircleArrowUp,
+  Download,
+  LogOut,
+  Play,
+  Settings,
+} from "lucide-react";
+import type { LauncherUpdate } from "../hooks/use-launcher-update";
+import type { MainAction } from "../hooks/use-main-action";
+import type { Profile } from "../lib/auth";
+import { percent } from "../lib/mainAction";
+import type { Modpack } from "../lib/modpack";
+import { PlayerHead } from "./PlayerHead";
+
+interface SidebarProps {
+  collapsed: boolean;
+  modpack: Modpack;
+  action: MainAction;
+  update: LauncherUpdate;
+  profile: Profile;
+  onToggle: () => void;
+  onSettings: () => void;
+  onSignOut: () => void;
+}
+
+function statusDot(action: MainAction): string {
+  if (action.busy || action.action === "update") return "bg-primary";
+  if (action.action === "install") return "bg-muted-foreground";
+  return "bg-success";
+}
+
+interface SidebarItemProps extends ComponentProps<"button"> {
+  icon: ReactNode;
+  label: string;
+  hint?: string;
+  failed?: boolean;
+  collapsed: boolean;
+  trailing?: ReactNode;
+}
+
+function SidebarItem({
+  icon,
+  label,
+  hint,
+  failed,
+  collapsed,
+  trailing,
+  className,
+  ...props
+}: SidebarItemProps) {
+  return (
+    <button
+      type="button"
+      title={failed && hint ? `${label}: ${hint}` : label}
+      className={cn(
+        "text-muted-foreground hover:text-foreground flex min-h-11 w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-white/5",
+        collapsed && "px-1",
+        className,
+      )}
+      {...props}
+    >
+      <span className="grid size-8 shrink-0 place-items-center">{icon}</span>
+      {!collapsed && (
+        <>
+          <span className="min-w-0 flex-1 leading-tight">
+            <span className="text-foreground block truncate text-[13.5px] font-medium">
+              {label}
+            </span>
+            {hint && (
+              <span
+                className={cn(
+                  "block text-xs break-words",
+                  failed ? "text-destructive" : "text-primary",
+                )}
+              >
+                {hint}
+              </span>
+            )}
+          </span>
+          {trailing}
+        </>
+      )}
+    </button>
+  );
+}
+
+function SidebarAction({
+  action,
+  collapsed,
+}: Pick<SidebarProps, "action" | "collapsed">) {
+  if (action.progress) {
+    const done = percent(action.progress);
+    return (
+      <div className="text-muted-foreground flex h-9.5 items-center justify-center gap-2 px-2 text-xs tabular-nums">
+        {!collapsed && <Progress value={done} className="h-1.5 flex-1" />}
+        <span>{done}%</span>
+      </div>
+    );
+  }
+  return (
+    <Button
+      title={action.label}
+      className={cn("mb-1 h-8.5 text-base", collapsed ? "mx-1 px-0" : "mx-1.5")}
+      disabled={action.busy}
+      onClick={action.run}
+    >
+      {!collapsed && action.label}
+      {collapsed && (action.action === "play" ? <Play /> : <Download />)}
+    </Button>
+  );
+}
+
+export function Sidebar({
+  collapsed,
+  modpack,
+  action,
+  update,
+  profile,
+  onToggle,
+  onSettings,
+  onSignOut,
+}: SidebarProps) {
+  const offer = update.available;
+
+  return (
+    <aside
+      className={cn(
+        "bg-sidebar border-border relative z-10 flex shrink-0 flex-col gap-0.5 border-r p-2 text-sm",
+        collapsed ? "w-[57px]" : "w-54",
+      )}
+    >
+      <button
+        type="button"
+        aria-label="Collapse or open the sidebar"
+        className={cn(
+          "group absolute inset-y-0 -right-[5px] z-10 w-[9px] focus-visible:outline-none",
+          collapsed ? "cursor-e-resize" : "cursor-w-resize",
+        )}
+        onClick={onToggle}
+      >
+        <span className="group-focus-visible:bg-foreground absolute inset-y-0 left-[3px] w-0.5 group-hover:bg-white/15" />
+      </button>
+
+      <div className="mb-3.5 flex flex-col gap-2">
+        <div
+          title={modpack.name}
+          className={cn(
+            "flex min-h-11 items-center gap-2.5 px-1.5 pt-0.5",
+            collapsed && "justify-center px-0",
+          )}
+        >
+          <img
+            src={modpack.icon}
+            alt=""
+            draggable={false}
+            className="size-9 shrink-0"
+          />
+          {!collapsed && (
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-sm font-semibold">
+                {modpack.name}
+              </span>
+              {action.summary && (
+                <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                  <span
+                    className={cn(
+                      "size-1.5 shrink-0 rounded-full",
+                      statusDot(action),
+                    )}
+                  />
+                  {action.summary}
+                </span>
+              )}
+            </span>
+          )}
+        </div>
+        <SidebarAction action={action} collapsed={collapsed} />
+      </div>
+
+      <div className="flex-1" />
+
+      <SidebarItem
+        icon={<Settings className="size-[18px]" />}
+        label="Settings"
+        collapsed={collapsed}
+        onClick={onSettings}
+      />
+      {offer && (
+        <SidebarItem
+          icon={
+            <CircleArrowUp
+              className={cn(
+                "size-[18px]",
+                offer.error ? "text-destructive" : "text-primary",
+              )}
+            />
+          }
+          label="Update the launcher"
+          hint={
+            offer.error ??
+            (offer.installing ? "Updating" : `${offer.version} is available`)
+          }
+          failed={offer.error !== null}
+          collapsed={collapsed}
+          disabled={offer.installing}
+          onClick={update.install}
+        />
+      )}
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <SidebarItem
+            icon={
+              <PlayerHead
+                skinUrl={profile.skinUrl}
+                className="size-8 rounded-xs"
+              />
+            }
+            label={profile.name}
+            collapsed={collapsed}
+            trailing={<ChevronsUpDown className="mr-1 size-4 shrink-0" />}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" className="min-w-44">
+          <DropdownMenuItem onSelect={onSignOut}>
+            <LogOut />
+            Sign out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </aside>
+  );
+}

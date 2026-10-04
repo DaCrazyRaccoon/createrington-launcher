@@ -6,13 +6,13 @@ use std::{
     time::Duration,
 };
 
-use launcher_auth::{Auth, AuthFailure, KeyringStore, Profile};
+use launcher_auth::{Auth, AuthFailure, KeyringStore, Profile, SignInStep};
 use launcher_core::{
     config::{self, LauncherInfo},
     instance::{self, Claim},
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, MemorySetting, Player};
-use launcher_install::{InstallError, InstallFailure, InstallStatus, Installer, Layout};
+use launcher_install::{InstallError, InstallFailure, InstallStatus, Installer, Layout, PackState};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
@@ -45,6 +45,11 @@ async fn auth_sign_in(app: AppHandle, auth: State<'_, Auth>) -> Result<Profile, 
             .map_err(|error| error.to_string())
     };
     Ok(auth.sign_in(open_browser).await?)
+}
+
+#[tauri::command]
+fn auth_step(auth: State<'_, Auth>) -> Option<SignInStep> {
+    auth.step()
 }
 
 #[tauri::command]
@@ -108,6 +113,18 @@ async fn install_repair(
 #[tauri::command]
 fn install_status(installer: State<'_, Installer>) -> InstallStatus {
     installer.status()
+}
+
+#[tauri::command]
+async fn pack_state(
+    ask_app: bool,
+    auth: State<'_, Auth>,
+    installer: State<'_, Installer>,
+) -> Result<PackState, InstallFailure> {
+    if !ask_app {
+        return Ok(installer.installed_state().await);
+    }
+    Ok(installer.pack_state(auth.inner()).await?)
 }
 
 async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
@@ -338,6 +355,7 @@ pub fn run() {
             launcher_info,
             auth_restore,
             auth_sign_in,
+            auth_step,
             auth_cancel_sign_in,
             auth_sign_out,
             apply_open,
@@ -347,6 +365,7 @@ pub fn run() {
             install_start,
             install_repair,
             install_status,
+            pack_state,
             game_start,
             game_status,
             memory_get,

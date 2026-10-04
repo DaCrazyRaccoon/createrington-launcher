@@ -1,5 +1,47 @@
 [
   {
+    "version": "0.1.7",
+    "date": "2026-10-04",
+    "summary": "The launcher now looks and works like a real app, with a sidebar, title bar, modpack page, and a loading bar on the sign-in screen.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Custom title bar",
+        "description": "The launcher draws its own title bar with minimize, maximize, and close buttons. Back and forward arrows let you navigate once more pages arrive."
+      },
+      {
+        "type": "added",
+        "title": "Sidebar",
+        "description": "A sidebar shows the modpack with its install, update, or play status. It also holds the settings button, launcher update notification, and a player menu where you can sign out."
+      },
+      {
+        "type": "added",
+        "title": "Modpack page",
+        "description": "After signing in, you see a modpack page with a background image, version information, and a large action bar at the bottom that shows download progress during install or update."
+      },
+      {
+        "type": "added",
+        "title": "Settings panel",
+        "description": "A slide-out settings panel replaces the inline controls. It holds the memory slider, a repair button with a description, and a link to the log folder."
+      },
+      {
+        "type": "added",
+        "title": "Sign-in loading bar",
+        "description": "The sign-in screen now shows a progress bar that fills in as each step of the sign-in completes (Microsoft, Xbox, Minecraft, membership check)."
+      },
+      {
+        "type": "improved",
+        "title": "Error recovery",
+        "description": "If something goes wrong inside the launcher, a fallback screen appears with the title bar still working so you can close the window normally."
+      },
+      {
+        "type": "improved",
+        "title": "Modpack status at a glance",
+        "description": "The sidebar and action bar tell you whether the modpack needs to be installed, has an update, or is ready to play, without clicking anything."
+      }
+    ]
+  },
+  {
     "version": "0.1.6",
     "date": "2026-10-03",
     "summary": "You can now install and play the modpack directly from the launcher, choose how much memory the game gets, and repair game files if something goes wrong.",

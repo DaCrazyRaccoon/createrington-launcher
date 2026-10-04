@@ -37,7 +37,7 @@ struct Refusal {
     code: u64,
 }
 
-pub async fn authorize(http: &Client, microsoft_token: &str) -> Result<XstsToken, AuthError> {
+pub async fn authenticate(http: &Client, microsoft_token: &str) -> Result<String, AuthError> {
     let user = http
         .post(USER_AUTHENTICATE_URL)
         .json(&json!({
@@ -55,13 +55,16 @@ pub async fn authorize(http: &Client, microsoft_token: &str) -> Result<XstsToken
         return Err(AuthError::service(SERVICE, user).await);
     }
     let user: TokenResponse = user.json().await?;
+    Ok(user.token)
+}
 
+pub async fn authorize(http: &Client, user_token: &str) -> Result<XstsToken, AuthError> {
     let xsts = http
         .post(XSTS_AUTHORIZE_URL)
         .json(&json!({
             "Properties": {
                 "SandboxId": "RETAIL",
-                "UserTokens": [user.token],
+                "UserTokens": [user_token],
             },
             "RelyingParty": MINECRAFT_RELYING_PARTY,
             "TokenType": "JWT",

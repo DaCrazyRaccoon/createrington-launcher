@@ -1,0 +1,117 @@
+import type {
+  InstallStatus,
+  InstallStep,
+  PackAction,
+  PackState,
+} from "./install";
+
+export type Purpose = PackAction | "repair";
+
+export type Activity =
+  | { status: "idle" }
+  | {
+      status: "installing";
+      purpose: Purpose | null;
+      current: InstallStatus | null;
+      joined: boolean;
+    }
+  | { status: "playing"; joined: boolean };
+
+export type Retry = "action" | "repair" | "check";
+
+export type Outcome =
+  { kind: "crashed" } | { kind: "failed"; message: string; retry: Retry };
+
+export interface InstallProgress {
+  label: string;
+  done: number;
+  total: number;
+}
+
+export interface PackLine {
+  title: string;
+  text: string;
+}
+
+const STEP_LABELS: Record<InstallStep, string> = {
+  verify: "Checking the game files",
+  java: "Downloading Java",
+  minecraft: "Downloading Minecraft",
+  loader: "Installing NeoForge",
+  pack: "Downloading the modpack",
+};
+
+const ACTION_LABELS: Record<PackAction, string> = {
+  install: "Install",
+  update: "Update",
+  play: "Play",
+};
+
+const BUSY_LABELS: Record<Purpose, string> = {
+  install: "Installing",
+  update: "Updating",
+  play: "Starting",
+  repair: "Repairing",
+};
+
+const BYTES_PER_MB = 1_000_000;
+
+export function actionOf(pack: PackState | null): PackAction {
+  return pack?.action ?? "play";
+}
+
+function busyLabel(purpose: Purpose | null): string {
+  return BUSY_LABELS[purpose ?? "install"];
+}
+
+export function buttonLabel(activity: Activity, pack: PackState | null) {
+  if (activity.status === "installing") return busyLabel(activity.purpose);
+  if (activity.status === "playing") return "Playing";
+  return ACTION_LABELS[actionOf(pack)];
+}
+
+export function summary(activity: Activity, pack: PackState | null): string {
+  if (activity.status === "installing") return busyLabel(activity.purpose);
+  if (activity.status === "playing") return "Minecraft is running";
+  if (!pack) return "";
+  if (pack.action === "install") return "Not installed";
+  if (pack.action === "update") return "Update ready";
+  return pack.latest ? "Up to date" : "Installed";
+}
+
+export function packLine(activity: Activity, pack: PackState | null): PackLine {
+  const text = summary(activity, pack);
+  if (!pack) return { title: "Modpack", text };
+  if (pack.action === "update" && activity.status === "idle") {
+    return {
+      title: `Modpack ${pack.latest} is out`,
+      text: `You have ${pack.installed}`,
+    };
+  }
+  const release = pack.installed ?? pack.latest;
+  return { title: release ? `Modpack ${release}` : "Modpack", text };
+}
+
+export function installProgress(activity: Activity): InstallProgress | null {
+  if (activity.status !== "installing") return null;
+  const current = activity.current;
+  if (current?.waiting) {
+    return {
+      label: "Waiting for another launcher to finish",
+      done: 0,
+      total: 0,
+    };
+  }
+  if (!current?.step) return { label: "Preparing", done: 0, total: 0 };
+  return { label: STEP_LABELS[current.step], ...current.progress };
+}
+
+export function megabytes(bytes: number): number {
+  return Math.round(bytes / BYTES_PER_MB);
+}
+
+export function percent(progress: InstallProgress): number {
+  return progress.total > 0
+    ? Math.min(100, Math.floor((progress.done / progress.total) * 100))
+    : 0;
+}
