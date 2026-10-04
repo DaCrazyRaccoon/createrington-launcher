@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { Button } from "@createrington/ui";
+import wordmark from "../assets/createrington-launcher.png";
 import backdrop from "../assets/sign-in-backdrop.webp";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import type { LauncherInfo } from "../lib/launcher";
 import { openLogFolder } from "../lib/logs";
-import { MODPACK } from "../lib/modpack";
 import { TitleBar } from "./TitleBar";
 
 interface GateProps {
@@ -36,8 +36,8 @@ export function Gate({ info, update, children }: GateProps) {
 
         <div className="absolute inset-y-0 left-14 flex w-68 flex-col items-start justify-center gap-4.5">
           <img
-            src={MODPACK.wordmark}
-            alt="Minecraft Createrington"
+            src={wordmark}
+            alt="Createrington Launcher"
             draggable={false}
             className="mb-1 w-65"
           />
