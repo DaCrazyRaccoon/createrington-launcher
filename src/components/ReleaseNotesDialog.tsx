@@ -108,8 +108,8 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
                   {group.title}
                 </h3>
                 <ul className="flex flex-col gap-2.5">
-                  {changes.map((change) => (
-                    <li key={change.title}>
+                  {changes.map((change, position) => (
+                    <li key={position}>
                       <p className="text-[13.5px] font-medium">
                         {change.title}
                       </p>

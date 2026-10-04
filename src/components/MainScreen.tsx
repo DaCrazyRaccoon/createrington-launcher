@@ -41,7 +41,7 @@ export function MainScreen({
     action,
     session.refuse,
   );
-  const releaseNotes = useReleaseNotes();
+  const releaseNotes = useReleaseNotes(action.ready);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useLayoutEffect(() => {

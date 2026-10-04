@@ -14,21 +14,25 @@ export interface ReleaseNotesView {
   goTo: (index: number) => void;
 }
 
-export function useReleaseNotes(): ReleaseNotesView {
+export function useReleaseNotes(onScreen: boolean): ReleaseNotesView {
   const [notes, setNotes] = useState<ReleaseNote[]>([]);
-  const [open, setOpen] = useState(false);
+  const [unseen, setUnseen] = useState(false);
+  const [open, setOpen] = useState<boolean | null>(null);
   const [index, setIndex] = useState(0);
+  const shownAfterUpdate = onScreen && unseen;
 
   useEffect(() => {
     getReleaseNotes()
       .then((loaded) => {
         setNotes(loaded.notes);
-        if (!loaded.unseen) return;
-        setOpen(true);
-        markReleaseNotesSeen().catch(() => undefined);
+        setUnseen(loaded.unseen);
       })
       .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (shownAfterUpdate) markReleaseNotesSeen().catch(() => undefined);
+  }, [shownAfterUpdate]);
 
   function show() {
     setIndex(0);
@@ -37,7 +41,7 @@ export function useReleaseNotes(): ReleaseNotesView {
 
   return {
     notes,
-    open,
+    open: open ?? unseen,
     index,
     show,
     close: () => setOpen(false),

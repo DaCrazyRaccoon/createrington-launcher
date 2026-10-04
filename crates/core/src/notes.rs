@@ -42,7 +42,7 @@ pub enum ChangeKind {
 pub struct ReleaseNotes {
     /// Newest first. Empty for a build without notes.
     pub notes: Vec<ReleaseNote>,
-    /// This version runs here for the first time after another one, and `mark_seen` was not called since.
+    /// This version runs here for the first time after another one, the newest note is about it, and `mark_seen` was not called since.
     pub unseen: bool,
 }
 
@@ -58,7 +58,7 @@ pub fn bundled() -> &'static str {
     include_str!(concat!(env!("OUT_DIR"), "/release-notes.json"))
 }
 
-/// The bundled notes with whether `version` is new here. `dir` is the launcher's local data folder. The first start in a folder is noted as seen and shows nothing: there is no earlier version to compare with. Notes that cannot be read count as no notes.
+/// The bundled notes with whether `version` is new here. `dir` is the launcher's local data folder. The first start in a folder is noted as seen and shows nothing: there is no earlier version to compare with. So is a version the newest note is not about, like a build without a note of its own or an older build started after a newer one. Notes that cannot be read count as no notes.
 pub fn load(dir: &Path, channel: Channel, version: &str) -> ReleaseNotes {
     let notes = parse(bundled()).unwrap_or_else(|error| {
         log::warn!("the bundled release notes cannot be read: {error}");
@@ -73,9 +73,10 @@ fn with_state(
     channel: Channel,
     version: &str,
 ) -> ReleaseNotes {
+    let newest_is_this = notes.first().is_some_and(|note| note.version == version);
     let unseen = match seen(dir, channel) {
         Some(seen) if seen == version => false,
-        Some(_) if !notes.is_empty() => true,
+        Some(_) if newest_is_this => true,
         _ => {
             note_seen(dir, channel, version);
             false
@@ -242,6 +243,22 @@ mod tests {
         assert!(!state.unseen);
         assert_eq!(seen(&dir, channel).as_deref(), Some("0.1.7"));
         assert!(!with_state(some_notes(), &dir, channel, "0.1.7").unseen);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn version_the_newest_note_is_not_about_shows_nothing_and_is_noted() {
+        let dir = scratch_dir("other-version");
+        let channel = Channel::Staging;
+
+        mark_seen(&dir, channel, "0.1.7").unwrap();
+        assert!(!with_state(some_notes(), &dir, channel, "0.1.8").unseen);
+        assert_eq!(seen(&dir, channel).as_deref(), Some("0.1.8"));
+
+        assert!(!with_state(some_notes(), &dir, channel, "0.1.6").unseen);
+        assert_eq!(seen(&dir, channel).as_deref(), Some("0.1.6"));
+
+        assert!(with_state(some_notes(), &dir, channel, "0.1.7").unseen);
         let _ = fs::remove_dir_all(&dir);
     }
 
