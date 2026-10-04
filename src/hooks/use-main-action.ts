@@ -3,8 +3,12 @@ import type { AuthFailure } from "../lib/auth";
 import { isFailure } from "../lib/failure";
 import { isGameRunning, startGame, type GameFailure } from "../lib/game";
 import {
+  cancelInstall,
   getInstallStatus,
   getPackState,
+  installNewest,
+  installRelease,
+  removePack,
   repairInstall,
   startInstall,
   type PackAction,
@@ -13,6 +17,7 @@ import {
 import {
   actionOf,
   buttonLabel,
+  canCancel,
   installProgress,
   packLine,
   summary,
@@ -26,15 +31,24 @@ import {
 export interface MainAction {
   ready: boolean;
   action: PackAction;
+  installed: string | null;
+  latest: string | null;
+  kept: boolean;
   label: string;
   summary: string;
   line: PackLine;
   progress: InstallProgress | null;
   busy: boolean;
+  cancellable: boolean;
   playing: boolean;
+  removals: number;
   outcome: Outcome | null;
   run: () => void;
+  install: (version: string) => void;
+  update: () => void;
   repair: () => void;
+  remove: () => void;
+  cancel: () => void;
   retry: () => void;
 }
 
@@ -44,7 +58,9 @@ const GAME_STATUS_INTERVAL_MS = 2000;
 
 const UNKNOWN_FAILURES: Record<Retry, string> = {
   action: "The game could not be started.",
+  release: "The release could not be installed.",
   repair: "The game files could not be checked.",
+  remove: "The modpack could not be removed.",
   check: "The modpack could not be checked.",
 };
 
@@ -56,6 +72,8 @@ export function useMainAction(
   const [ready, setReady] = useState(false);
   const [activity, setActivity] = useState<Activity>(IDLE);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [removals, setRemovals] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
   const refused = useRef(onRefused);
 
   useEffect(() => {
@@ -64,9 +82,16 @@ export function useMainAction(
 
   const fail = useCallback((error: unknown, retry: Retry) => {
     const started = retry !== "check";
+    const partlyRemoved =
+      isFailure<GameFailure>(error) && error.kind === "remove";
+    const again = retry === "remove" && !partlyRemoved ? "check" : retry;
     if (!isFailure<GameFailure>(error)) {
       if (started) setActivity(IDLE);
-      setOutcome({ kind: "failed", message: UNKNOWN_FAILURES[retry], retry });
+      setOutcome({
+        kind: "failed",
+        message: UNKNOWN_FAILURES[retry],
+        retry: again,
+      });
       return;
     }
     if (error.kind === "in-progress" && started) {
@@ -75,11 +100,16 @@ export function useMainAction(
         purpose: null,
         current: null,
         joined: true,
+        watchedMs: 0,
       });
       return;
     }
     if (error.kind === "already-running" && started) {
       setActivity({ status: "playing", joined: true });
+      return;
+    }
+    if (error.kind === "cancelled" && started) {
+      setActivity(IDLE);
       return;
     }
     if (started) setActivity(IDLE);
@@ -88,7 +118,7 @@ export function useMainAction(
     } else if (error.kind === "signed-out") {
       refused.current({ kind: "session-expired", message: error.message });
     } else {
-      setOutcome({ kind: "failed", message: error.message, retry });
+      setOutcome({ kind: "failed", message: error.message, retry: again });
     }
   }, []);
 
@@ -110,6 +140,7 @@ export function useMainAction(
             purpose: null,
             current,
             joined: true,
+            watchedMs: 0,
           });
         }
       })
@@ -141,7 +172,13 @@ export function useMainAction(
             return;
           }
           setActivity((now) =>
-            now.status === "installing" ? { ...now, current } : now,
+            now.status === "installing"
+              ? {
+                  ...now,
+                  current,
+                  watchedMs: now.watchedMs + INSTALL_STATUS_INTERVAL_MS,
+                }
+              : now,
           );
         })
         .catch(() => undefined);
@@ -170,6 +207,7 @@ export function useMainAction(
       purpose: action,
       current: null,
       joined: false,
+      watchedMs: 0,
     });
     startInstall()
       .then(() => {
@@ -184,6 +222,22 @@ export function useMainAction(
       .catch((error: unknown) => fail(error, "action"));
   }
 
+  function pick(version: string | null) {
+    setPicked(version);
+    setOutcome(null);
+    setActivity({
+      status: "installing",
+      purpose: version === null && pack?.installed ? "update" : "install",
+      current: null,
+      joined: false,
+      watchedMs: 0,
+    });
+    (version === null ? installNewest() : installRelease(version))
+      .then(() => check())
+      .then(() => setActivity(IDLE))
+      .catch((error: unknown) => check().then(() => fail(error, "release")));
+  }
+
   function repair() {
     setOutcome(null);
     setActivity({
@@ -191,6 +245,7 @@ export function useMainAction(
       purpose: "repair",
       current: null,
       joined: false,
+      watchedMs: 0,
     });
     repairInstall()
       .then(() => check())
@@ -198,10 +253,32 @@ export function useMainAction(
       .catch((error: unknown) => fail(error, "repair"));
   }
 
+  function remove() {
+    setOutcome(null);
+    setActivity({
+      status: "installing",
+      purpose: "remove",
+      current: null,
+      joined: false,
+      watchedMs: 0,
+    });
+    removePack()
+      .then(() => check())
+      .then(() => setActivity(IDLE))
+      .catch((error: unknown) => check().then(() => fail(error, "remove")))
+      .finally(() => setRemovals((count) => count + 1));
+  }
+
+  function cancel() {
+    cancelInstall().catch(() => undefined);
+  }
+
   function retry() {
     if (outcome?.kind !== "failed") return;
     if (outcome.retry === "action") run();
+    else if (outcome.retry === "release") pick(picked);
     else if (outcome.retry === "repair") repair();
+    else if (outcome.retry === "remove") remove();
     else {
       setOutcome(null);
       void check();
@@ -211,15 +288,24 @@ export function useMainAction(
   return {
     ready,
     action: actionOf(pack),
+    installed: pack?.installed ?? null,
+    latest: pack?.latest ?? null,
+    kept: pack?.kept ?? false,
     label: buttonLabel(activity, pack),
     summary: summary(activity, pack),
     line: packLine(activity, pack),
     progress: installProgress(activity),
     busy: activity.status !== "idle",
+    cancellable: canCancel(activity),
     playing: activity.status === "playing",
+    removals,
     outcome,
     run,
+    install: pick,
+    update: () => pick(null),
     repair,
+    remove,
+    cancel,
     retry,
   };
 }

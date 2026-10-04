@@ -78,6 +78,9 @@ pub(crate) struct PackRecord {
     pub minecraft_version: String,
     /// The loader as the pack's manifest names it, like `neoforge-21.1.249`.
     pub loader: String,
+    /// The player picked this release, so it stays when a newer one is out.
+    #[serde(default)]
+    pub kept: bool,
     /// Mods, resource packs and shaders, with paths relative to the instance.
     files: Vec<PackFileRecord>,
     /// The pack's overrides as it shipped them, whatever the player made of them since.
@@ -102,6 +105,11 @@ impl PackRecord {
         self.version == pack.version && self.zip_file_id == pack.zip.file_id
     }
 
+    /// Whether the player picked this release over `newest`. A kept release that is the newest one itself is followed like any other.
+    pub(crate) fn stays_behind(&self, newest: &Pack) -> bool {
+        self.kept && self.version != newest.version
+    }
+
     /// Whether every mod, resource pack and shader of the release is still there with its size. Overrides are not checked: the game and the player rewrite them.
     pub(crate) async fn intact(&self, instance: &Path) -> bool {
         let files = self.files.iter().map(|file| file.file.clone()).collect();
@@ -124,6 +132,15 @@ pub(crate) async fn record(instance: &Path) -> Option<PackRecord> {
     marker::read(&instance.join(RECORD_FILE)).await
 }
 
+/// Takes the mark of a kept release off the record of the instance.
+pub(crate) async fn unkeep(instance: &Path, record: &PackRecord) -> io::Result<()> {
+    let record = PackRecord {
+        kept: false,
+        ..record.clone()
+    };
+    marker::write(&instance.join(RECORD_FILE), &record).await
+}
+
 /// Whether an install or an update of the instance was started and never finished: its journal or its downloads are still there, and only a plan cleans them up.
 pub(crate) async fn under_way(instance: &Path) -> bool {
     for left in [SWAP_FILE, STAGING_DIR] {
@@ -132,6 +149,62 @@ pub(crate) async fn under_way(instance: &Path) -> bool {
         }
     }
     false
+}
+
+/// Deletes an instance with everything in it. The record goes first, so an instance that could only be deleted in part counts as not installed. What the launcher had put there stays noted in the journal until the last file is gone, so the next install clears away what was left of the release.
+pub(crate) async fn remove(instance: &Path) -> Result<(), InstallError> {
+    retire(instance).await.map_err(InstallError::Remove)?;
+    delete(instance).await.map_err(InstallError::Remove)
+}
+
+async fn retire(instance: &Path) -> io::Result<()> {
+    let journal = instance.join(SWAP_FILE);
+    if let Some(record) = record(instance).await {
+        if !fs::try_exists(&journal).await? {
+            let swap = Swap {
+                record: record.clone(),
+                replaces: vec![record],
+            };
+            marker::write(&journal, &swap).await?;
+        }
+    }
+    marker::remove(&instance.join(RECORD_FILE)).await
+}
+
+async fn delete(instance: &Path) -> io::Result<()> {
+    let mut entries = match fs::read_dir(instance).await {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let mut failed = None;
+    while let Some(entry) = entries.next_entry().await? {
+        if entry.file_name() == SWAP_FILE {
+            continue;
+        }
+        let path = entry.path();
+        let kind = entry.file_type().await?;
+        let removed = if kind.is_dir() {
+            fs::remove_dir_all(&path).await
+        } else {
+            match fs::remove_file(&path).await {
+                Err(_) if kind.is_symlink() => fs::remove_dir(&path).await,
+                removed => removed,
+            }
+        };
+        if let Err(error) = removed {
+            log::warn!("could not remove {}: {error}", path.display());
+            failed.get_or_insert(error);
+        }
+    }
+    if let Some(error) = failed {
+        return Err(error);
+    }
+    marker::remove(&instance.join(SWAP_FILE)).await?;
+    match fs::remove_dir(instance).await {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 #[derive(Default)]
@@ -296,12 +369,13 @@ fn target_path(file: &PackFile, required: bool) -> Result<String, InstallError> 
     Ok(format!("{}/{}{suffix}", file.folder.name(), file.file_name))
 }
 
-/// Compares the release with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `repair` is set for a full check: every file is hashed and counted into it, and every override goes back to what the pack ships.
+/// Compares the release with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `kept` goes into the record of the release. `repair` is set for a full check: every file is hashed and counted into it, and every override goes back to what the pack ships.
 pub(crate) async fn plan(
     instance: &Path,
     downloader: &Downloader,
     source: &impl PackSource,
     pack: &Pack,
+    kept: bool,
     repair: Option<&Progress>,
 ) -> Result<PackPlan, InstallError> {
     let zip = instance.join(ZIP_FILE);
@@ -518,6 +592,7 @@ pub(crate) async fn plan(
                 zip_file_id: pack.zip.file_id,
                 minecraft_version: pack.minecraft_version.clone(),
                 loader: pack.mod_loader.id.clone(),
+                kept,
                 files,
                 overrides: recorded,
             },
@@ -536,11 +611,12 @@ impl PackPlan {
         self.batch.size() + overrides
     }
 
-    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped and is the new record written, last. A swap that is interrupted leaves no record, and the next plan finishes it.
+    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped and is the new record written, last. A swap that is interrupted leaves no record, and the next plan finishes it. `before_swap` is asked right before the record is taken away, and its error leaves the installed release as it is.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,
         progress: &Progress,
+        before_swap: impl FnOnce() -> Result<(), InstallError>,
     ) -> Result<(), InstallError> {
         let instance = &self.instance;
         let staging = instance.join(STAGING_DIR);
@@ -559,6 +635,7 @@ impl PackPlan {
             return Err(InstallError::ManualFiles(self.manual));
         }
 
+        before_swap()?;
         marker::remove(&instance.join(RECORD_FILE))
             .await
             .map_err(InstallError::Disk)?;
@@ -635,6 +712,8 @@ pub(crate) mod tests {
     /// Stands in for the main app: answers with the pack and the files it was given.
     pub(crate) struct FakeSource {
         pub pack: Mutex<Pack>,
+        /// The releases that can still be installed next to the newest one.
+        pub older: Mutex<Vec<Pack>>,
         pub files: Vec<PackFile>,
         pub unreachable: AtomicBool,
         pub refusal: Mutex<Option<(u16, Option<ErrorCode>)>>,
@@ -666,6 +745,13 @@ pub(crate) mod tests {
         async fn latest_pack(&self) -> Result<Pack, ApiError> {
             self.answer()?;
             Ok(self.pack())
+        }
+
+        async fn pack_release(&self, version: &str) -> Result<Option<Pack>, ApiError> {
+            self.answer()?;
+            let older = self.older.lock().unwrap().clone();
+            let listed = std::iter::once(self.pack()).chain(older);
+            Ok(listed.into_iter().find(|pack| pack.version == version))
         }
 
         async fn resolve_pack_files(&self, file_ids: &[u64]) -> Result<PackFiles, ApiError> {
@@ -820,6 +906,7 @@ pub(crate) mod tests {
                     sha1: String::new(),
                 },
             }),
+            older: Mutex::default(),
             files: resolved,
             unreachable: AtomicBool::new(false),
             refusal: Mutex::new(None),
@@ -840,6 +927,22 @@ pub(crate) mod tests {
         source
     }
 
+    /// Announces `newer` while the release of `older` can still be installed. Call `set_aside` on the older one before the newer one is published.
+    pub(crate) fn listed_with(mut newer: FakeSource, older: &FakeSource, zip: Pack) -> FakeSource {
+        newer.files.extend(older.files.iter().cloned());
+        newer.older.lock().unwrap().push(zip);
+        newer
+    }
+
+    /// Copies the zip of the announced release to an address of its own, where the next `publish_pack` does not replace it.
+    pub(crate) fn set_aside(site: &Site, source: &FakeSource) -> Pack {
+        let mut pack = source.pack();
+        let page = format!("/pack/{}.zip", pack.version);
+        site.page(&page, &site.body("/pack/pack.zip"));
+        pack.zip.url = site.url(&page);
+        pack
+    }
+
     const LOADER: &str = "neoforge-21.1.249";
 
     async fn install(
@@ -848,9 +951,9 @@ pub(crate) mod tests {
         progress: &Progress,
     ) -> Result<(), InstallError> {
         let downloader = Downloader::for_tests();
-        let plan = plan(instance, &downloader, source, &source.pack(), None).await?;
+        let plan = plan(instance, &downloader, source, &source.pack(), false, None).await?;
         progress.expect(plan.size());
-        plan.install(&downloader, progress).await
+        plan.install(&downloader, progress, || Ok(())).await
     }
 
     async fn repair(instance: &Path, source: &FakeSource) -> Result<(), InstallError> {
@@ -861,11 +964,12 @@ pub(crate) mod tests {
             &downloader,
             source,
             &source.pack(),
+            false,
             Some(&progress),
         )
         .await?;
         progress.expect(plan.size());
-        plan.install(&downloader, &progress).await
+        plan.install(&downloader, &progress, || Ok(())).await
     }
 
     fn next(site: &Site, files: &[Listed], overrides: Overrides) -> FakeSource {
@@ -1265,6 +1369,138 @@ pub(crate) mod tests {
         );
         assert_eq!(site.requests().len(), requests);
         assert_eq!(asked_for(&site, "/files/12"), 1);
+        assert!(!instance.join("kubejs/startup.js").exists());
+        assert!(nothing_under_way(&instance));
+        assert_eq!(record(&instance).await.unwrap().version, "1.3.4");
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn update_stopped_before_the_swap_leaves_the_installed_release_as_it_was() {
+        let instance = scratch_dir("pack-update-stopped");
+        let site = Site::open().await;
+        let first = [
+            Listed::new(11, "create-6.0.6.jar", b"create mod"),
+            Listed::new(12, "jei.jar", b"jei"),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        let installed = record(&instance).await.unwrap();
+
+        let files = [
+            Listed::new(41, "create-6.0.7.jar", b"newer create"),
+            Listed::new(12, "jei.jar", b"jei"),
+        ];
+        let source = next(&site, &files, OVERRIDES);
+        let downloader = Downloader::for_tests();
+        let update = plan(&instance, &downloader, &source, &source.pack(), false, None)
+            .await
+            .unwrap();
+        let stopped = update
+            .install(&downloader, &Progress::new(), || {
+                Err(InstallError::Cancelled)
+            })
+            .await;
+
+        assert!(matches!(stopped, Err(InstallError::Cancelled)));
+        assert_eq!(record(&instance).await.unwrap(), installed);
+        assert!(installed.intact(&instance).await);
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["create-6.0.6.jar", "jei.jar"]
+        );
+        assert!(instance.join("pack.new/mods/create-6.0.7.jar").is_file());
+
+        let requests = site.requests().len();
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["create-6.0.7.jar", "jei.jar"]
+        );
+        assert_eq!(site.requests().len(), requests);
+        assert!(nothing_under_way(&instance));
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn removed_instance_is_gone_with_the_players_files_and_installs_again() {
+        let instance = scratch_dir("pack-remove");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        std::fs::create_dir_all(instance.join("saves/world")).unwrap();
+        std::fs::write(instance.join("saves/world/level.dat"), b"a world").unwrap();
+        std::fs::write(instance.join("launcher.json"), b"{}").unwrap();
+
+        remove(&instance).await.unwrap();
+
+        assert!(!instance.exists());
+        assert_eq!(record(&instance).await, None);
+        remove(&instance).await.unwrap();
+
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        assert!(instance.join("mods/create.jar").is_file());
+        assert!(!instance.join("saves").exists());
+        assert_eq!(asked_for(&site, "/files/11"), 2);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn instance_that_is_only_removed_in_part_counts_as_not_installed() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let instance = scratch_dir("pack-remove-held");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(instance.join("mods/create.jar"))
+            .unwrap();
+
+        let result = remove(&instance).await;
+
+        assert!(matches!(result, Err(InstallError::Remove(_))));
+        assert_eq!(record(&instance).await, None);
+        assert!(instance.join(SWAP_FILE).is_file());
+        assert!(instance.join("mods/create.jar").is_file());
+        assert!(!instance.join("config").exists());
+
+        drop(held);
+        remove(&instance).await.unwrap();
+        assert!(!instance.exists());
+    }
+
+    #[tokio::test]
+    async fn install_after_a_removal_that_stopped_halfway_clears_the_old_release_away() {
+        let instance = scratch_dir("pack-remove-halfway");
+        let site = Site::open().await;
+        let first = [
+            Listed::new(11, "create-6.0.6.jar", b"create mod"),
+            Listed::new(12, "jei.jar", b"jei"),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        retire(&instance).await.unwrap();
+        std::fs::remove_file(instance.join("mods/jei.jar")).unwrap();
+        assert_eq!(record(&instance).await, None);
+
+        let files = [
+            Listed::new(41, "create-6.0.7.jar", b"newer create"),
+            Listed::new(12, "jei.jar", b"jei"),
+        ];
+        let overrides: Overrides = &[("config/create.toml", b"new pack settings")];
+        let source = next(&site, &files, overrides);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["create-6.0.7.jar", "jei.jar"]
+        );
         assert!(!instance.join("kubejs/startup.js").exists());
         assert!(nothing_under_way(&instance));
         assert_eq!(record(&instance).await.unwrap().version, "1.3.4");

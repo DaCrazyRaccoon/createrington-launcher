@@ -11,6 +11,8 @@ use crate::download::DownloadError;
 pub enum InstallError {
     #[error("An install is already running.")]
     InProgress,
+    #[error("The install was cancelled.")]
+    Cancelled,
     #[error("Could not reach the download servers. Check your connection and try again.")]
     Network(#[source] reqwest::Error),
     #[error(
@@ -63,10 +65,14 @@ pub enum InstallError {
     NoPack,
     #[error("The modpack release is in a form this launcher does not understand. Check for a launcher update.")]
     Pack,
+    #[error("Release {0} of the modpack can no longer be downloaded. Install the newest release instead.")]
+    ReleaseUnavailable(String),
     #[error("Createrington cannot be reached right now, so the game files cannot be checked. Try again in a moment.")]
     RepairUnavailable,
     #[error("Minecraft is running. Close the game first.")]
     GameRunning,
+    #[error("The modpack could not be removed completely. Close programs that use its game folder and try again.")]
+    Remove(#[source] io::Error),
     #[error("The modpack needs files this launcher cannot download by itself yet: {}.", .0.join(", "))]
     ManualFiles(Vec<String>),
 }
@@ -75,6 +81,7 @@ impl InstallError {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::InProgress => "in-progress",
+            Self::Cancelled => "cancelled",
             Self::Network(_) => "network",
             Self::Service { .. } => "service",
             Self::Mismatch => "mismatch",
@@ -99,7 +106,9 @@ impl InstallError {
             Self::AppUnavailable | Self::RepairUnavailable => "app-unavailable",
             Self::App(_) => "app",
             Self::NoPack => "no-pack",
+            Self::ReleaseUnavailable(_) => "release-unavailable",
             Self::GameRunning => "game-running",
+            Self::Remove(_) => "remove",
             Self::ManualFiles(_) => "manual-files",
         }
     }

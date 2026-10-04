@@ -6,7 +6,7 @@ use std::{
 
 use zip::{result::ZipError, ZipArchive};
 
-use crate::error::InstallError;
+use crate::{abandon, error::InstallError};
 
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MANIFEST_ENTRY: &str = "META-INF/MANIFEST.MF";
@@ -50,12 +50,16 @@ pub(crate) async fn read(archive: &Path, entries: &[&str]) -> Result<Vec<Vec<u8>
     .await
 }
 
-/// Writes entries of a zip or jar file to disk.
+/// Writes entries of a zip or jar file to disk. An extract that is dropped stops after the file it is at.
 pub(crate) async fn extract(archive: &Path, files: Vec<Extract>) -> Result<(), InstallError> {
     let archive = archive.to_owned();
+    let (_waiting, abandoned) = abandon::waiting();
     blocking(move || {
         let mut archive = open(&archive)?;
         for file in &files {
+            if abandoned.is_set() {
+                break;
+            }
             let contents = read_entry(&mut archive, &file.entry)?;
             if let Some(folder) = file.target.parent() {
                 std::fs::create_dir_all(folder).map_err(InstallError::Disk)?;
@@ -112,8 +116,13 @@ fn read_entry(archive: &mut ZipArchive<File>, entry: &str) -> Result<Vec<u8>, In
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::testing::{archive_of, scratch_dir};
+
+    const EXTRACTED_ENTRIES: usize = 2000;
+    const EXTRACTED_ENTRY_BYTES: usize = 16 * 1024;
 
     #[tokio::test]
     async fn entries_are_read_in_the_order_asked() {
@@ -197,6 +206,51 @@ mod tests {
         .unwrap();
 
         assert_eq!(std::fs::read(target).unwrap(), b"patches");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn extract_that_is_dropped_stops_writing() {
+        let dir = scratch_dir("archive-extract-dropped");
+        let path = dir.join("installer.jar");
+        let contents = vec![b'x'; EXTRACTED_ENTRY_BYTES];
+        let names: Vec<String> = (0..EXTRACTED_ENTRIES)
+            .map(|index| format!("data/{index}.bin"))
+            .collect();
+        let entries: Vec<(&str, &[u8])> = names
+            .iter()
+            .map(|name| (name.as_str(), contents.as_slice()))
+            .collect();
+        std::fs::write(&path, archive_of(&entries)).unwrap();
+        let work = dir.join("work");
+        let files = names
+            .iter()
+            .map(|name| Extract {
+                entry: name.clone(),
+                target: work.join(name),
+            })
+            .collect();
+        let written = || {
+            std::fs::read_dir(work.join("data"))
+                .map(|folder| folder.count())
+                .unwrap_or(0)
+        };
+        let started = async {
+            while written() == 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+
+        tokio::select! {
+            result = extract(&path, files) => panic!("the extract must still run: {result:?}"),
+            () = started => {}
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let stopped_at = written();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        assert!(stopped_at < EXTRACTED_ENTRIES);
+        assert_eq!(written(), stopped_at);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

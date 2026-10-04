@@ -1,4 +1,5 @@
 use std::{
+    future::Future,
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
@@ -9,6 +10,7 @@ use launcher_core::{
     config::Channel,
 };
 use serde::Serialize;
+use tokio::sync::watch;
 
 use crate::{
     download::Downloader,
@@ -35,6 +37,8 @@ pub enum Step {
     Minecraft,
     Loader,
     Pack,
+    /// The game folder of the modpack is being deleted.
+    Remove,
 }
 
 /// What an install is doing right now, for the UI to show.
@@ -46,6 +50,8 @@ pub struct InstallStatus {
     pub step: Option<Step>,
     /// A launcher of another channel is installing and this one waits for it.
     pub waiting: bool,
+    /// `cancel` would stop the run. No longer the case once the run replaces the installed release.
+    pub cancellable: bool,
     /// Counts every step of the run. The total is known before the first step starts.
     pub progress: ProgressSnapshot,
 }
@@ -67,17 +73,24 @@ pub struct PackState {
     pub installed: Option<String>,
     /// `None` while the app could not be asked.
     pub latest: Option<String>,
+    /// The player picked the installed release, and it stays although it is not the newest.
+    pub kept: bool,
 }
 
 impl PackState {
     fn of(installed: Option<PackRecord>, latest: Option<Pack>) -> Self {
+        let kept = installed.as_ref().is_some_and(|record| match &latest {
+            Some(pack) => record.stays_behind(pack),
+            None => record.kept,
+        });
         let action = match (&installed, &latest) {
             (None, _) => PackAction::Install,
-            (Some(record), Some(pack)) if !record.is_release(pack) => PackAction::Update,
+            (Some(record), Some(pack)) if !kept && !record.is_release(pack) => PackAction::Update,
             (Some(_), _) => PackAction::Play,
         };
         Self {
             action,
+            kept,
             installed: installed.map(|record| record.version),
             latest: latest.map(|pack| pack.version),
         }
@@ -89,6 +102,20 @@ struct State {
     step: Option<Step>,
     waiting: bool,
     progress: Progress,
+}
+
+#[derive(Clone, Copy)]
+enum Wanted<'a> {
+    Followed,
+    Newest,
+    Release(&'a str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    Possible,
+    Asked,
+    TooLate,
 }
 
 struct Plans {
@@ -115,6 +142,7 @@ pub struct Installer {
     loaders: LoaderSources,
     running: Busy,
     state: Mutex<State>,
+    stop: watch::Sender<Stop>,
 }
 
 impl Installer {
@@ -144,17 +172,35 @@ impl Installer {
             loaders,
             running: Busy::new(),
             state: Mutex::default(),
+            stop: watch::Sender::new(Stop::Possible),
         }
     }
 
     pub fn status(&self) -> InstallStatus {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let running = self.running.is_claimed();
         InstallStatus {
-            running: self.running.is_claimed(),
+            running,
             step: state.step,
             waiting: state.waiting,
+            cancellable: running && *self.stop.borrow() == Stop::Possible,
             progress: state.progress.snapshot(),
         }
+    }
+
+    /// Stops the running install or repair, which then ends with `InstallError::Cancelled`. What it has downloaded stays, and the next run continues from there. `false` when nothing is running or when the run is already replacing the installed release, which it finishes.
+    pub fn cancel(&self) -> bool {
+        if !self.running.is_claimed() {
+            return false;
+        }
+        self.stop.send_if_modified(|stop| {
+            let possible = *stop == Stop::Possible;
+            if possible {
+                *stop = Stop::Asked;
+            }
+            possible
+        });
+        *self.stop.borrow() == Stop::Asked
     }
 
     /// Compares the installed release with the newest one and downloads nothing. When the app cannot be asked, an installed release is offered as it is.
@@ -181,18 +227,59 @@ impl Installer {
         PackState::of(pack::record(&instance).await, None)
     }
 
-    /// Installs the newest release of the modpack and whatever it runs on: Java, Minecraft and the loader. A release that is already installed is updated to the newest one. Once all of it is installed, the only question left is which release is the newest. When the app cannot be asked, a release that is completely installed counts as ready.
+    /// Installs the newest release of the modpack and whatever it runs on: Java, Minecraft and the loader. A release that is already installed is updated to the newest one, unless the player picked it with `install_release`: then it stays. Once all of it is installed, the only question left is which release is the newest. When the app cannot be asked, a release that is completely installed counts as ready.
     pub async fn install(&self, source: &impl PackSource) -> Result<(), InstallError> {
-        let (_running, progress) = self.begin()?;
-        let result = self.run(source, &progress, false).await;
+        let (_running, progress) = self.begin(Stop::Possible)?;
+        let result = self
+            .unless_cancelled(self.run(source, &progress, false, Wanted::Followed))
+            .await;
+        self.finish(result)
+    }
+
+    /// Installs the release with this version in place of the installed one. A release older than the newest is kept from then on: `install` and `repair` stay on it until `install_newest`.
+    pub async fn install_release(
+        &self,
+        source: &impl PackSource,
+        version: &str,
+    ) -> Result<(), InstallError> {
+        let (_running, progress) = self.begin(Stop::Possible)?;
+        let wanted = Wanted::Release(version);
+        let result = self
+            .unless_cancelled(self.run(source, &progress, false, wanted))
+            .await;
+        self.finish(result)
+    }
+
+    /// Installs the newest release in place of the installed one, also when that one is kept.
+    pub async fn install_newest(&self, source: &impl PackSource) -> Result<(), InstallError> {
+        let (_running, progress) = self.begin(Stop::Possible)?;
+        let result = self
+            .unless_cancelled(self.run(source, &progress, false, Wanted::Newest))
+            .await;
         self.finish(result)
     }
 
     /// Checks every installed file against its hash and installs again whatever is damaged. The files the pack ships next to its mods go back to the pack's version, except the ones that belong to the player.
     pub async fn repair(&self, source: &impl PackSource) -> Result<(), InstallError> {
-        let (_running, progress) = self.begin()?;
-        let result = self.run(source, &progress, true).await;
+        let (_running, progress) = self.begin(Stop::Possible)?;
+        let result = self
+            .unless_cancelled(self.run(source, &progress, true, Wanted::Followed))
+            .await;
         self.finish(result)
+    }
+
+    /// Deletes the game folder of the modpack with everything in it: the pack's files and the player's own worlds, settings and screenshots. What the game runs on stays in the shared folder. Cannot be cancelled.
+    pub async fn remove(&self) -> Result<(), InstallError> {
+        let _running = self.begin(Stop::TooLate)?;
+        self.update(|state| state.step = Some(Step::Remove));
+        let instance = self.layout.instance(self.channel);
+        let result = pack::remove(&instance).await;
+        self.update(|state| state.step = None);
+        match &result {
+            Ok(()) => log::info!("removed the game folder of the modpack"),
+            Err(error) => log::error!("removal failed: {}", with_causes(error)),
+        }
+        result
     }
 
     /// How to start the installed release of the modpack. Call `install` first, which also checks that no file went missing.
@@ -213,9 +300,9 @@ impl Installer {
         loader: Option<&Loader>,
         expected_java: Option<u32>,
     ) -> Result<(), InstallError> {
-        let (_running, progress) = self.begin()?;
+        let (_running, progress) = self.begin(Stop::Possible)?;
         let shared = self.layout.shared();
-        let result = async {
+        let run = async {
             if is_ready(&shared, minecraft_version, loader).await? {
                 return Ok(());
             }
@@ -225,13 +312,14 @@ impl Installer {
                 .await?;
             progress.expect(plans.size());
             self.execute(plans, &shared, &progress).await
-        }
-        .await;
+        };
+        let result = self.unless_cancelled(run).await;
         self.finish(result)
     }
 
-    fn begin(&self) -> Result<(Claimed<'_>, Progress), InstallError> {
+    fn begin(&self, stop: Stop) -> Result<(Claimed<'_>, Progress), InstallError> {
         let running = self.running.claim().ok_or(InstallError::InProgress)?;
+        self.stop.send_replace(stop);
         let progress = Progress::new();
         self.update(|state| {
             *state = State {
@@ -247,10 +335,39 @@ impl Installer {
             state.step = None;
             state.waiting = false;
         });
-        if let Err(error) = &result {
-            log::error!("install failed: {}", with_causes(error));
+        match &result {
+            Ok(()) => {}
+            Err(InstallError::Cancelled) => log::info!("install cancelled"),
+            Err(error) => log::error!("install failed: {}", with_causes(error)),
         }
         result
+    }
+
+    async fn unless_cancelled(
+        &self,
+        run: impl Future<Output = Result<(), InstallError>>,
+    ) -> Result<(), InstallError> {
+        let mut stop = self.stop.subscribe();
+        tokio::select! {
+            biased;
+            _ = stop.wait_for(|stop| *stop == Stop::Asked) => Err(InstallError::Cancelled),
+            result = run => result,
+        }
+    }
+
+    fn pass_the_last_stop(&self) -> Result<(), InstallError> {
+        let passed = self.stop.send_if_modified(|stop| {
+            let possible = *stop == Stop::Possible;
+            if possible {
+                *stop = Stop::TooLate;
+            }
+            possible
+        });
+        if passed {
+            Ok(())
+        } else {
+            Err(InstallError::Cancelled)
+        }
     }
 
     async fn profile_of(
@@ -281,11 +398,13 @@ impl Installer {
         source: &impl PackSource,
         progress: &Progress,
         repair: bool,
+        wanted: Wanted<'_>,
     ) -> Result<(), InstallError> {
         let shared = self.layout.shared();
         let instance = self.layout.instance(self.channel);
         let installed = pack::record(&instance).await;
-        let pack = match source.latest_pack().await {
+        let follows = matches!(wanted, Wanted::Followed);
+        let latest = match source.latest_pack().await {
             Ok(pack) => pack,
             Err(error) if is_definite(&error) => return Err(error.into()),
             Err(error) => {
@@ -299,30 +418,72 @@ impl Installer {
                         other => other,
                     });
                 }
-                if installed_is_ready(&shared, &instance, installed).await? {
-                    return Ok(());
+                if let Some(record) = installed.filter(|_| follows) {
+                    if is_complete(&shared, &instance, &record).await? {
+                        log::warn!(
+                            "release {} is installed and is started without asking the app",
+                            record.version
+                        );
+                        return Ok(());
+                    }
                 }
                 return Err(error.into());
             }
         };
-        let loader = Loader::parse(&pack.mod_loader.id)?;
-        let minecraft_version = pack.minecraft_version.as_str();
-        if let Some(record) = installed.filter(|_| !repair) {
-            if record.is_release(&pack)
+        let kept = match wanted {
+            Wanted::Newest => None,
+            Wanted::Release(version) => Some(version).filter(|version| *version != latest.version),
+            Wanted::Followed => installed
+                .as_ref()
+                .filter(|record| record.stays_behind(&latest))
+                .map(|record| record.version.as_str()),
+        };
+        let kept = kept.map(str::to_owned);
+        if let Some(record) = installed.as_ref().filter(|_| !repair) {
+            let there = match &kept {
+                Some(version) => record.kept && record.version == *version,
+                None => record.is_release(&latest),
+            };
+            if there
                 && !pack::under_way(&instance).await
-                && record.intact(&instance).await
-                && is_ready(&shared, minecraft_version, Some(&loader)).await?
+                && is_complete(&shared, &instance, record).await?
             {
+                if record.kept && kept.is_none() {
+                    log::info!(
+                        "release {} is the newest again and no longer kept",
+                        record.version
+                    );
+                    pack::unkeep(&instance, record)
+                        .await
+                        .map_err(InstallError::Disk)?;
+                }
                 return Ok(());
             }
-            if !record.is_release(&pack) {
+            if !there {
                 log::info!(
-                    "release {} is installed and release {} is out",
+                    "release {} is installed and release {} is wanted",
                     record.version,
-                    pack.version
+                    kept.as_deref().unwrap_or(&latest.version)
                 );
             }
         }
+        let pack = match &kept {
+            None => latest,
+            Some(version) => match source.pack_release(version).await? {
+                Some(pack) => pack,
+                None => {
+                    log::warn!("release {version} is no longer in the list of the app");
+                    if let Some(record) = installed.filter(|_| follows && !repair) {
+                        if is_complete(&shared, &instance, &record).await? {
+                            return Ok(());
+                        }
+                    }
+                    return Err(InstallError::ReleaseUnavailable(version.clone()));
+                }
+            },
+        };
+        let loader = Loader::parse(&pack.mod_loader.id)?;
+        let minecraft_version = pack.minecraft_version.as_str();
 
         let _lock = self.lock(&shared).await?;
         if repair {
@@ -342,11 +503,13 @@ impl Installer {
             self.update(|state| state.step = Some(Step::Pack));
         }
         let checked = repair.then_some(progress);
-        let pack = pack::plan(&instance, &self.downloader, source, &pack, checked).await?;
+        let kept = kept.is_some();
+        let pack = pack::plan(&instance, &self.downloader, source, &pack, kept, checked).await?;
         progress.expect(game.size() + pack.size());
         self.execute(game, &shared, progress).await?;
         self.update(|state| state.step = Some(Step::Pack));
-        pack.install(&self.downloader, progress).await
+        pack.install(&self.downloader, progress, || self.pass_the_last_stop())
+            .await
     }
 
     async fn check(
@@ -491,24 +654,14 @@ fn is_definite(error: &ApiError) -> bool {
         )
 }
 
-async fn installed_is_ready(
+async fn is_complete(
     shared: &Path,
     instance: &Path,
-    installed: Option<PackRecord>,
+    record: &PackRecord,
 ) -> Result<bool, InstallError> {
-    let Some(record) = installed else {
-        return Ok(false);
-    };
     let loader = Loader::parse(&record.loader)?;
-    let ready = record.intact(instance).await
-        && is_ready(shared, &record.minecraft_version, Some(&loader)).await?;
-    if ready {
-        log::warn!(
-            "release {} is installed and is started without asking the app",
-            record.version
-        );
-    }
-    Ok(ready)
+    Ok(record.intact(instance).await
+        && is_ready(shared, &record.minecraft_version, Some(&loader)).await?)
 }
 
 async fn is_ready(
@@ -545,8 +698,8 @@ mod tests {
         minecraft::tests::{publish_versions, version, ASSETS},
         neoforge::tests::{publish, VERSION},
         pack::tests::{
-            publish_pack, released_as, FakeSource, Listed, MODS, MODS_BYTES, OVERRIDES,
-            OVERRIDES_BYTES,
+            listed_with, publish_pack, released_as, set_aside, FakeSource, Listed, MODS,
+            MODS_BYTES, OVERRIDES, OVERRIDES_BYTES,
         },
         testing::{scratch_dir, Site},
     };
@@ -573,11 +726,23 @@ mod tests {
         (installer, site, root, maven.size)
     }
 
+    async fn until(condition: impl Fn() -> bool) {
+        let waiting = async {
+            while !condition() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), waiting)
+            .await
+            .expect("the condition must come true");
+    }
+
     fn idle(done: u64, total: u64) -> InstallStatus {
         InstallStatus {
             running: false,
             step: None,
             waiting: false,
+            cancellable: false,
             progress: ProgressSnapshot { done, total },
         }
     }
@@ -699,20 +864,14 @@ mod tests {
             let installer = installer.clone();
             async move { installer.install_game("1.21.1", None, None).await }
         });
-        let waiting = async {
-            while !installer.status().waiting {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        };
-        tokio::time::timeout(Duration::from_secs(10), waiting)
-            .await
-            .unwrap();
+        until(|| installer.status().waiting).await;
         assert_eq!(
             installer.status(),
             InstallStatus {
                 running: true,
                 step: None,
                 waiting: true,
+                cancellable: true,
                 progress: ProgressSnapshot { done: 0, total: 0 },
             }
         );
@@ -722,6 +881,58 @@ mod tests {
         install.await.unwrap().unwrap();
         let all = JAVA_BYTES + CLIENT_BYTES;
         assert_eq!(installer.status(), idle(all, all));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn cancel_ends_an_install_that_waits_for_another_launcher() {
+        let (installer, site, root, _) = installer("installer-cancel-wait").await;
+        let other = SharedLock::try_claim(&root.join("shared"))
+            .unwrap()
+            .unwrap();
+        assert!(!installer.cancel());
+
+        let (result, cancelled) =
+            tokio::join!(installer.install_game("1.21.1", None, None), async {
+                until(|| installer.status().waiting).await;
+                assert!(installer.status().cancellable);
+                installer.cancel()
+            });
+
+        assert!(cancelled);
+        assert!(matches!(result, Err(InstallError::Cancelled)));
+        assert_eq!(installer.status(), idle(0, 0));
+        assert!(site.requests().is_empty());
+        assert!(!installer.cancel());
+
+        drop(other);
+        installer.install_game("1.21.1", None, None).await.unwrap();
+        let all = JAVA_BYTES + CLIENT_BYTES;
+        assert_eq!(installer.status(), idle(all, all));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn cancel_is_refused_once_the_installed_release_is_being_replaced() {
+        let (installer, _site, root, _) = installer("installer-cancel-late").await;
+        {
+            let _running = installer.begin(Stop::Possible).unwrap();
+            assert!(installer.status().cancellable);
+            installer.pass_the_last_stop().unwrap();
+
+            assert!(!installer.status().cancellable);
+            assert!(!installer.cancel());
+            assert!(installer.status().running);
+        }
+
+        let _running = installer.begin(Stop::Possible).unwrap();
+        assert!(installer.cancel());
+        assert!(installer.cancel());
+        assert!(!installer.status().cancellable);
+        assert!(matches!(
+            installer.pass_the_last_stop(),
+            Err(InstallError::Cancelled)
+        ));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -782,6 +993,109 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancelled_install_keeps_its_downloads_and_the_next_one_brings_only_the_rest() {
+        let (installer, site, root, _) = installer("installer-cancel-download").await;
+        let source = pack(&site);
+        let instance = root.join("instances/dev");
+        let staged = instance.join("pack.new");
+        let asked_for = |page: &str| {
+            let requests = site.requests();
+            requests.iter().filter(|request| *request == page).count()
+        };
+        site.hold("/files/13");
+
+        let (result, cancelled) = tokio::join!(installer.install(&source), async {
+            until(|| {
+                asked_for("/files/13") == 1
+                    && staged.join("mods/create.jar").is_file()
+                    && staged.join("mods/optional.jar.disabled").is_file()
+                    && staged.join("shaderpacks/shader.zip").is_file()
+            })
+            .await;
+            let status = installer.status();
+            assert_eq!(status.step, Some(Step::Pack));
+            assert!(status.cancellable);
+            installer.cancel()
+        });
+
+        assert!(cancelled);
+        assert!(matches!(result, Err(InstallError::Cancelled)));
+        assert!(!installer.status().running);
+        assert!(matches!(
+            installer.profile().await,
+            Err(InstallError::NotInstalled)
+        ));
+        assert!(staged.join("mods/create.jar").is_file());
+        assert!(!instance.join("mods").exists());
+
+        site.release("/files/13");
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+
+        assert_eq!(site.requests().split_off(requests), ["/files/13"]);
+        assert!(instance.join("resourcepacks/faithful.zip").is_file());
+        assert!(instance.join("mods/create.jar").is_file());
+        assert!(!staged.exists());
+        assert!(installer.profile().await.is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn removed_modpack_leaves_what_it_runs_on_and_is_installed_again_from_the_pack_alone() {
+        let (installer, site, root, _) = installer("installer-remove").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        std::fs::create_dir_all(instance.join("saves/world")).unwrap();
+        std::fs::write(instance.join("saves/world/level.dat"), b"a world").unwrap();
+
+        installer.remove().await.unwrap();
+
+        assert!(!instance.exists());
+        assert_eq!(installer.status(), idle(0, 0));
+        assert!(matches!(
+            installer.profile().await,
+            Err(InstallError::NotInstalled)
+        ));
+        assert_eq!(
+            installer.installed_state().await.action,
+            PackAction::Install
+        );
+        assert!(root.join("shared/minecraft/1.21.1/client.jar").is_file());
+
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+
+        let asked = site.requests().split_off(requests);
+        assert!(!asked.is_empty());
+        assert!(
+            asked
+                .iter()
+                .all(|page| page.starts_with("/files/") || page == "/pack/pack.zip"),
+            "{asked:?}"
+        );
+        assert!(installer.profile().await.is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn remove_is_refused_while_an_install_runs_and_cannot_be_cancelled() {
+        let (installer, _site, root, _) = installer("installer-remove-busy").await;
+        {
+            let _running = installer.running.claim().unwrap();
+            assert!(matches!(
+                installer.remove().await,
+                Err(InstallError::InProgress)
+            ));
+        }
+
+        let _running = installer.begin(Stop::TooLate).unwrap();
+        assert!(!installer.status().cancellable);
+        assert!(!installer.cancel());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn installed_release_is_ready_while_the_app_cannot_be_asked() {
         let (installer, site, root, _) = installer("installer-pack-offline").await;
         let source = pack(&site);
@@ -832,6 +1146,7 @@ mod tests {
             action,
             installed: installed.map(str::to_owned),
             latest: latest.map(str::to_owned),
+            kept: false,
         };
 
         assert_eq!(
@@ -934,6 +1249,173 @@ mod tests {
         let requests = site.requests().len();
         installer.install(&source).await.unwrap();
         assert_eq!(site.requests().len(), requests);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn two_releases(site: &Site) -> FakeSource {
+        let older = pack(site);
+        let zip = set_aside(site, &older);
+        let loader = format!("neoforge-{VERSION}");
+        let files = [
+            Listed::new(11, "create.jar", b"create mod"),
+            Listed::new(41, "added.jar", b"added"),
+        ];
+        let newer = publish_pack(site, "1.21.1", &loader, &files, OVERRIDES);
+        listed_with(released_as(newer, "1.3.4", 9020000), &older, zip)
+    }
+
+    fn kept(installed: &str, latest: Option<&str>) -> PackState {
+        PackState {
+            action: PackAction::Play,
+            installed: Some(installed.to_owned()),
+            latest: latest.map(str::to_owned),
+            kept: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn older_release_replaces_the_newest_and_stays_until_the_newest_is_picked() {
+        let (installer, site, root, _) = installer("installer-pack-older").await;
+        let source = two_releases(&site);
+        installer.install(&source).await.unwrap();
+        let mods = root.join("instances/dev/mods");
+        assert!(mods.join("added.jar").is_file());
+        assert!(!mods.join("optional.jar.disabled").exists());
+
+        let requests = site.requests().len();
+        installer.install_release(&source, "1.3.3").await.unwrap();
+
+        let mut asked = site.requests().split_off(requests);
+        asked.sort();
+        assert_eq!(
+            asked,
+            ["/files/12", "/files/13", "/files/14", "/pack/1.3.3.zip"]
+        );
+        assert!(mods.join("create.jar").is_file());
+        assert!(mods.join("optional.jar.disabled").is_file());
+        assert!(!mods.join("added.jar").exists());
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            kept("1.3.3", Some("1.3.4"))
+        );
+        assert_eq!(installer.installed_state().await, kept("1.3.3", None));
+
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+        unreachable(&source, true);
+        installer.install(&source).await.unwrap();
+        unreachable(&source, false);
+        assert_eq!(site.requests().len(), requests);
+        assert!(installer.profile().await.is_ok());
+
+        std::fs::remove_file(mods.join("create.jar")).unwrap();
+        installer.install(&source).await.unwrap();
+        assert!(mods.join("create.jar").is_file());
+        installer.repair(&source).await.unwrap();
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            kept("1.3.3", Some("1.3.4"))
+        );
+
+        installer.install_newest(&source).await.unwrap();
+
+        assert!(mods.join("added.jar").is_file());
+        assert!(!mods.join("optional.jar.disabled").exists());
+        let newest = PackState {
+            action: PackAction::Play,
+            installed: Some("1.3.4".into()),
+            latest: Some("1.3.4".into()),
+            kept: false,
+        };
+        assert_eq!(installer.pack_state(&source).await.unwrap(), newest);
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+        assert_eq!(site.requests().len(), requests);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn kept_release_that_left_the_list_is_started_as_it_is_and_installed_no_more() {
+        let (installer, site, root, _) = installer("installer-pack-archived").await;
+        let source = two_releases(&site);
+        installer.install_release(&source, "1.3.3").await.unwrap();
+        let mods = root.join("instances/dev/mods");
+        assert!(mods.join("optional.jar.disabled").is_file());
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            kept("1.3.3", Some("1.3.4"))
+        );
+        let unavailable = |result: Result<(), InstallError>, release: &str| matches!(result, Err(InstallError::ReleaseUnavailable(version)) if version == release);
+
+        source.older.lock().unwrap().clear();
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+        assert!(unavailable(installer.repair(&source).await, "1.3.3"));
+        assert!(unavailable(
+            installer.install_release(&source, "1.3.2").await,
+            "1.3.2"
+        ));
+        assert!(installer.profile().await.is_ok());
+
+        std::fs::remove_file(mods.join("create.jar")).unwrap();
+        assert!(unavailable(installer.install(&source).await, "1.3.3"));
+        assert_eq!(site.requests().len(), requests);
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            kept("1.3.3", Some("1.3.4"))
+        );
+
+        installer.install_release(&source, "1.3.4").await.unwrap();
+
+        assert!(mods.join("create.jar").is_file());
+        assert!(mods.join("added.jar").is_file());
+        assert!(!installer.pack_state(&source).await.unwrap().kept);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn kept_release_that_became_the_newest_is_followed_like_any_other() {
+        let (installer, site, root, _) = installer("installer-pack-kept-newest").await;
+        let source = two_releases(&site);
+        installer.install_release(&source, "1.3.3").await.unwrap();
+        let newer = source.pack();
+        let older = source.older.lock().unwrap()[0].clone();
+        let state = |action, latest: &str| PackState {
+            action,
+            installed: Some("1.3.3".into()),
+            latest: Some(latest.to_owned()),
+            kept: false,
+        };
+
+        let mut republished = older.clone();
+        republished.zip.file_id = 7;
+        *source.pack.lock().unwrap() = republished;
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Update, "1.3.3")
+        );
+
+        *source.pack.lock().unwrap() = older;
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Play, "1.3.3")
+        );
+        assert!(installer.installed_state().await.kept);
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+        assert_eq!(site.requests().len(), requests);
+        assert!(!installer.installed_state().await.kept);
+
+        *source.pack.lock().unwrap() = Pack {
+            version: "1.3.5".into(),
+            ..newer
+        };
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Update, "1.3.5")
+        );
+        installer.install(&source).await.unwrap();
+        assert!(root.join("instances/dev/mods/added.jar").is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1198,14 +1680,16 @@ mod tests {
             running: true,
             step: Some(Step::Minecraft),
             waiting: true,
+            cancellable: true,
             progress: ProgressSnapshot { done: 1, total: 2 },
         };
         assert_eq!(
             serde_json::to_string(&status).unwrap(),
-            r#"{"running":true,"step":"minecraft","waiting":true,"progress":{"done":1,"total":2}}"#
+            r#"{"running":true,"step":"minecraft","waiting":true,"cancellable":true,"progress":{"done":1,"total":2}}"#
         );
         assert_eq!(serde_json::to_string(&Step::Loader).unwrap(), r#""loader""#);
         assert_eq!(serde_json::to_string(&Step::Verify).unwrap(), r#""verify""#);
         assert_eq!(serde_json::to_string(&Step::Pack).unwrap(), r#""pack""#);
+        assert_eq!(serde_json::to_string(&Step::Remove).unwrap(), r#""remove""#);
     }
 }

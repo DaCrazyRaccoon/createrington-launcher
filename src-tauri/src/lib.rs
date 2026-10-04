@@ -6,10 +6,12 @@ use std::{
     time::Duration,
 };
 
-use launcher_auth::{Auth, AuthFailure, KeyringStore, Profile, SignInStep};
+use launcher_auth::{Auth, AuthFailure, KeyringStore, PackReleases, Profile, SignInStep};
 use launcher_core::{
     config::{self, LauncherInfo},
     instance::{self, Claim},
+    link,
+    notes::{self, ReleaseNotes},
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, MemorySetting, Player};
 use launcher_install::{InstallError, InstallFailure, InstallStatus, Installer, Layout, PackState};
@@ -73,6 +75,46 @@ fn apply_open(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn link_open(app: AppHandle, url: String) -> Result<(), String> {
+    if !link::is_web_link(&url) {
+        log::warn!("refused to open an address that is not a web link");
+        return Err("This link cannot be opened".into());
+    }
+    app.opener().open_url(&url, None::<&str>).map_err(|error| {
+        log::warn!("could not open a link: {error}");
+        error.to_string()
+    })
+}
+
+#[tauri::command]
+async fn release_notes(app: AppHandle) -> Result<ReleaseNotes, String> {
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| error.to_string())?;
+    let load = move || notes::load(&dir, config::channel(), config::launcher_info().version);
+    tauri::async_runtime::spawn_blocking(load)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn release_notes_seen(app: AppHandle) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| error.to_string())?;
+    let mark = move || notes::mark_seen(&dir, config::channel(), config::launcher_info().version);
+    tauri::async_runtime::spawn_blocking(mark)
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| {
+            log::warn!("could not note that the release notes were shown: {error}");
+            error.to_string()
+        })
+}
+
+#[tauri::command]
 fn logs_open(app: AppHandle) -> Result<(), String> {
     let folder = app
         .path()
@@ -99,6 +141,31 @@ async fn install_start(
 }
 
 #[tauri::command]
+async fn install_release(
+    version: String,
+    auth: State<'_, Auth>,
+    installer: State<'_, Installer>,
+    game: State<'_, Game>,
+) -> Result<(), InstallFailure> {
+    if game.is_running() {
+        return Err(InstallError::GameRunning.into());
+    }
+    Ok(installer.install_release(auth.inner(), &version).await?)
+}
+
+#[tauri::command]
+async fn install_newest(
+    auth: State<'_, Auth>,
+    installer: State<'_, Installer>,
+    game: State<'_, Game>,
+) -> Result<(), InstallFailure> {
+    if game.is_running() {
+        return Err(InstallError::GameRunning.into());
+    }
+    Ok(installer.install_newest(auth.inner()).await?)
+}
+
+#[tauri::command]
 async fn install_repair(
     auth: State<'_, Auth>,
     installer: State<'_, Installer>,
@@ -111,8 +178,24 @@ async fn install_repair(
 }
 
 #[tauri::command]
+fn install_cancel(installer: State<'_, Installer>) -> bool {
+    installer.cancel()
+}
+
+#[tauri::command]
 fn install_status(installer: State<'_, Installer>) -> InstallStatus {
     installer.status()
+}
+
+#[tauri::command]
+async fn pack_remove(
+    installer: State<'_, Installer>,
+    game: State<'_, Game>,
+) -> Result<(), InstallFailure> {
+    if game.is_running() {
+        return Err(InstallError::GameRunning.into());
+    }
+    Ok(installer.remove().await?)
 }
 
 #[tauri::command]
@@ -125,6 +208,18 @@ async fn pack_state(
         return Ok(installer.installed_state().await);
     }
     Ok(installer.pack_state(auth.inner()).await?)
+}
+
+#[tauri::command]
+async fn pack_releases(
+    page: u32,
+    limit: u32,
+    auth: State<'_, Auth>,
+) -> Result<PackReleases, InstallFailure> {
+    Ok(auth
+        .pack_releases(page, limit)
+        .await
+        .map_err(InstallError::from)?)
 }
 
 async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
@@ -359,13 +454,21 @@ pub fn run() {
             auth_cancel_sign_in,
             auth_sign_out,
             apply_open,
+            link_open,
+            release_notes,
+            release_notes_seen,
             logs_open,
             update_check,
             update_install,
             install_start,
+            install_release,
+            install_newest,
             install_repair,
+            install_cancel,
             install_status,
+            pack_remove,
             pack_state,
+            pack_releases,
             game_start,
             game_status,
             memory_get,

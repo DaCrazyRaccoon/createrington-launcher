@@ -3,6 +3,8 @@ import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import { useMainAction } from "../hooks/use-main-action";
 import { useMemory } from "../hooks/use-memory";
 import { useNavigation } from "../hooks/use-navigation";
+import { useReleaseNotes } from "../hooks/use-release-notes";
+import { useReleases } from "../hooks/use-releases";
 import type { Session } from "../hooks/use-session";
 import { useSidebar } from "../hooks/use-sidebar";
 import type { Profile } from "../lib/auth";
@@ -10,6 +12,7 @@ import type { LauncherInfo } from "../lib/launcher";
 import { MODPACK } from "../lib/modpack";
 import { MainNotice } from "./MainNotice";
 import { ModpackPage } from "./ModpackPage";
+import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
 import { SettingsSheet } from "./SettingsSheet";
 import { Sidebar } from "./Sidebar";
 import { TitleBar } from "./TitleBar";
@@ -30,9 +33,15 @@ export function MainScreen({
   onReady,
 }: MainScreenProps) {
   const action = useMainAction(profile.appReachable, session.refuse);
-  const memory = useMemory();
+  const memory = useMemory(action.removals);
   const sidebar = useSidebar();
   const navigation = useNavigation();
+  const releases = useReleases(
+    navigation.page === "versions",
+    action,
+    session.refuse,
+  );
+  const releaseNotes = useReleaseNotes(action.ready);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useLayoutEffect(() => {
@@ -53,13 +62,19 @@ export function MainScreen({
           action={action}
           update={update}
           profile={profile}
+          version={info?.version ?? null}
           onToggle={sidebar.toggle}
           onSettings={() => setSettingsOpen(true)}
           onSignOut={session.signOut}
+          onReleaseNotes={
+            releaseNotes.notes.length > 0 ? releaseNotes.show : undefined
+          }
         />
         <ModpackPage
           modpack={MODPACK}
           action={action}
+          navigation={navigation}
+          releases={releases}
           notice={
             <MainNotice
               action={action}
@@ -77,6 +92,7 @@ export function MainScreen({
         info={info}
         onOpenChange={setSettingsOpen}
       />
+      <ReleaseNotesDialog view={releaseNotes} />
     </div>
   );
 }

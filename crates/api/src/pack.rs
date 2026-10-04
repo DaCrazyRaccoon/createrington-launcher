@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::{client::ApiClient, error::ApiError};
 
 const LATEST_PATH: &str = "/api/launcher/pack/latest";
+const RELEASES_PATH: &str = "/api/launcher/pack/releases";
+const RELEASES_MAX_LIMIT: u32 = 25;
 const RESOLVE_PATH: &str = "/api/launcher/pack/files/resolve";
 const RESOLVE_MAX_FILES: usize = 1000;
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(90);
@@ -83,6 +85,78 @@ pub struct PackFiles {
     pub unresolved_file_ids: Vec<u64>,
 }
 
+/// One page of the releases a player can install, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackReleases {
+    pub releases: Vec<PackRelease>,
+    pub pagination: Pagination,
+}
+
+/// A release in the list, with what it changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackRelease {
+    pub version: String,
+    /// When the release was published, as an ISO 8601 time.
+    pub released_at: Option<String>,
+    pub minecraft_version: String,
+    pub mod_loader: ReleaseLoader,
+    pub changelog: PackChangelog,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseLoader {
+    /// The loader in lower case, like `neoforge`.
+    pub name: String,
+    pub version: String,
+}
+
+/// What a release changed against the one before it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackChangelog {
+    /// `None` for the first release, which has nothing to be compared with.
+    pub previous_version: Option<String>,
+    pub added: Vec<PackChange>,
+    pub updated: Vec<PackChange>,
+    pub removed: Vec<PackChange>,
+    /// What the publisher wrote about the release, as Markdown.
+    pub notes: Option<String>,
+}
+
+/// One mod, resource pack or shader a release added, updated or removed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackChange {
+    pub project_id: u64,
+    pub name: String,
+    /// The project's page on CurseForge.
+    pub url: Option<String>,
+    pub icon_url: Option<String>,
+    /// The file's name without its ending, or `Enabled` or `Disabled` when only that changed.
+    pub label: String,
+    /// The label in the release before. Set for an updated project.
+    pub previous_label: Option<String>,
+    /// The file ships switched off.
+    pub disabled: bool,
+}
+
+/// Where a page sits in its list. `page` counts from 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pagination {
+    pub page: u32,
+    pub limit: u32,
+    pub total: u32,
+    pub total_pages: u32,
+}
+
+#[derive(Deserialize)]
+struct InstallableReleases {
+    releases: Vec<Pack>,
+    pagination: Pagination,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ResolveBody<'a> {
@@ -92,6 +166,12 @@ struct ResolveBody<'a> {
 /// Answers what the launcher asks the main app about the pack, as the signed-in player.
 pub trait PackSource: Sync {
     fn latest_pack(&self) -> impl Future<Output = Result<Pack, ApiError>> + Send;
+
+    /// The release with this version. `None` when the player can no longer install it.
+    fn pack_release(
+        &self,
+        version: &str,
+    ) -> impl Future<Output = Result<Option<Pack>, ApiError>> + Send;
 
     /// Where to get the files of a pack manifest, by their CurseForge file IDs.
     fn resolve_pack_files(
@@ -103,6 +183,39 @@ pub trait PackSource: Sync {
 impl ApiClient {
     pub async fn latest_pack(&self, access_token: &str) -> Result<Pack, ApiError> {
         self.get_as(LATEST_PATH, access_token).await
+    }
+
+    /// One page of the installable releases. `page` counts from 0.
+    pub async fn pack_releases(
+        &self,
+        access_token: &str,
+        page: u32,
+        limit: u32,
+    ) -> Result<PackReleases, ApiError> {
+        let path = format!("{RELEASES_PATH}?page={page}&limit={limit}");
+        self.get_as(&path, access_token).await
+    }
+
+    /// The installable release with this version, looked up in the list of releases. `None` when the list does not hold it.
+    pub async fn pack_release(
+        &self,
+        access_token: &str,
+        version: &str,
+    ) -> Result<Option<Pack>, ApiError> {
+        let mut page = 0;
+        loop {
+            let path = format!("{RELEASES_PATH}?page={page}&limit={RELEASES_MAX_LIMIT}");
+            let listed: InstallableReleases = self.get_as(&path, access_token).await?;
+            page += 1;
+            let last = listed.releases.is_empty() || page >= listed.pagination.total_pages;
+            let found = listed
+                .releases
+                .into_iter()
+                .find(|pack| pack.version == version);
+            if found.is_some() || last {
+                return Ok(found);
+            }
+        }
     }
 
     pub async fn resolve_pack_files(
@@ -128,7 +241,10 @@ impl ApiClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{client::tests::serve, error::ErrorCode};
+    use crate::{
+        client::tests::{serve, serve_all},
+        error::ErrorCode,
+    };
 
     const LATEST: &str = r#"{"success":true,"data":{"version":"1.3.3","releasedAt":"2026-09-29T15:57:50.123Z","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"cr-rails-n-sails-1.3.3.zip","url":"https://edge.forgecdn.net/files/9010/443/cr-rails-n-sails-1.3.3.zip","size":4521337,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"}}}"#;
     const FILES: &str = r#"{"success":true,"data":{"files":[
@@ -154,6 +270,146 @@ mod tests {
         assert!(request
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
+    }
+
+    #[tokio::test]
+    async fn page_of_releases_is_asked_for_and_read_with_its_changelogs() {
+        let body = r#"{"success":true,"data":{"releases":[
+            {"version":"1.3.4","releasedAt":"2026-10-01T09:12:00.000Z","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010999,"fileName":"cr-rails-n-sails-1.3.4.zip","url":"https://edge.forgecdn.net/files/9010/999/cr-rails-n-sails-1.3.4.zip","size":4521999,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},
+             "changelog":{"previousVersion":"1.3.3","notes":"**Sable** is back.","added":[
+                {"projectId":1,"name":"Sable","url":"https://www.curseforge.com/minecraft/mc-mods/sable","iconUrl":"https://media.forgecdn.net/avatars/thumbnails/1/2/64/64/sable.png","label":"sable-1.21.1-0.4.2","previousLabel":null,"disabled":false}
+             ],"updated":[
+                {"projectId":328085,"name":"Create","url":null,"iconUrl":null,"label":"create-1.21.1-6.0.6","previousLabel":"create-1.21.1-6.0.4","disabled":false},
+                {"projectId":455508,"name":"Iris Shaders","url":null,"iconUrl":null,"label":"Disabled","previousLabel":"Enabled","disabled":true}
+             ],"removed":[]}},
+            {"version":"1.0.0","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.200","name":"neoforge","version":"21.1.200"},"javaMajorVersion":21,"zip":{"fileId":1,"fileName":"a.zip","url":"https://edge.forgecdn.net/a.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},
+             "changelog":{"previousVersion":null,"notes":null,"added":[],"updated":[],"removed":[]}}
+        ],"pagination":{"page":2,"limit":2,"total":6,"totalPages":3}}}"#;
+        let (api, request) = serve(200, body).await;
+
+        let page = api.pack_releases("app-token", 2, 2).await.unwrap();
+
+        assert_eq!(
+            page.pagination,
+            Pagination {
+                page: 2,
+                limit: 2,
+                total: 6,
+                total_pages: 3
+            }
+        );
+        let newest = &page.releases[0];
+        assert_eq!(newest.version, "1.3.4");
+        assert_eq!(
+            newest.released_at.as_deref(),
+            Some("2026-10-01T09:12:00.000Z")
+        );
+        assert_eq!(newest.mod_loader.name, "neoforge");
+        assert_eq!(newest.mod_loader.version, "21.1.249");
+        assert_eq!(newest.changelog.previous_version.as_deref(), Some("1.3.3"));
+        assert_eq!(
+            newest.changelog.notes.as_deref(),
+            Some("**Sable** is back.")
+        );
+        let sable = &newest.changelog.added[0];
+        assert_eq!(sable.name, "Sable");
+        assert!(sable.url.as_deref().unwrap().ends_with("/sable"));
+        assert!(sable.icon_url.as_deref().unwrap().ends_with("sable.png"));
+        assert_eq!(sable.previous_label, None);
+        let create = &newest.changelog.updated[0];
+        assert_eq!(create.label, "create-1.21.1-6.0.6");
+        assert_eq!(
+            create.previous_label.as_deref(),
+            Some("create-1.21.1-6.0.4")
+        );
+        assert!(newest.changelog.updated[1].disabled);
+        assert!(newest.changelog.removed.is_empty());
+
+        let first = &page.releases[1];
+        assert_eq!(first.released_at, None);
+        assert_eq!(first.changelog.previous_version, None);
+        assert_eq!(first.changelog.notes, None);
+
+        let request = request.await.unwrap();
+        assert!(request.starts_with("GET /api/launcher/pack/releases?page=2&limit=2 "));
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("authorization: bearer app-token"));
+    }
+
+    const TWO_RELEASES: &str = r#"{"success":true,"data":{"releases":[
+        {"version":"1.3.4","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010999,"fileName":"b.zip","url":"https://edge.forgecdn.net/b.zip","size":2,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},"changelog":{"previousVersion":"1.3.3","notes":null,"added":[],"updated":[],"removed":[]}},
+        {"version":"1.3.3","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.200","name":"neoforge","version":"21.1.200"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"a.zip","url":"https://edge.forgecdn.net/a.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},"changelog":{"previousVersion":null,"notes":null,"added":[],"updated":[],"removed":[]}}
+    ],"pagination":{"page":0,"limit":25,"total":2,"totalPages":1}}}"#;
+
+    #[tokio::test]
+    async fn named_release_is_found_in_the_list_with_its_zip() {
+        let (api, request) = serve(200, TWO_RELEASES).await;
+
+        let pack = api.pack_release("app-token", "1.3.3").await.unwrap();
+
+        let pack = pack.expect("the release is listed");
+        assert_eq!(pack.version, "1.3.3");
+        assert_eq!(pack.mod_loader.id, "neoforge-21.1.200");
+        assert_eq!(pack.zip.file_id, 9010443);
+        assert_eq!(pack.zip.url, "https://edge.forgecdn.net/a.zip");
+        let request = request.await.unwrap();
+        assert!(request.starts_with("GET /api/launcher/pack/releases?page=0&limit=25 "));
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("authorization: bearer app-token"));
+    }
+
+    #[tokio::test]
+    async fn release_the_list_does_not_hold_is_not_found() {
+        let (api, _request) = serve(200, TWO_RELEASES).await;
+
+        let pack = api.pack_release("app-token", "1.3.2").await.unwrap();
+
+        assert_eq!(pack, None);
+    }
+
+    const FIRST_OF_TWO_PAGES: &str = r#"{"success":true,"data":{"releases":[
+        {"version":"1.3.4","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010999,"fileName":"b.zip","url":"https://edge.forgecdn.net/b.zip","size":2,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},"changelog":{"previousVersion":"1.3.3","notes":null,"added":[],"updated":[],"removed":[]}}
+    ],"pagination":{"page":0,"limit":25,"total":2,"totalPages":2}}}"#;
+    const SECOND_OF_TWO_PAGES: &str = r#"{"success":true,"data":{"releases":[
+        {"version":"1.3.3","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.200","name":"neoforge","version":"21.1.200"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"a.zip","url":"https://edge.forgecdn.net/a.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},"changelog":{"previousVersion":null,"notes":null,"added":[],"updated":[],"removed":[]}}
+    ],"pagination":{"page":1,"limit":25,"total":2,"totalPages":2}}}"#;
+
+    fn asked_for_both_pages(requests: &[String]) -> bool {
+        requests.len() == 2
+            && requests[0].starts_with("GET /api/launcher/pack/releases?page=0&limit=25 ")
+            && requests[1].starts_with("GET /api/launcher/pack/releases?page=1&limit=25 ")
+    }
+
+    #[tokio::test]
+    async fn named_release_on_a_later_page_is_found_there() {
+        let (api, requests) = serve_all(vec![FIRST_OF_TWO_PAGES, SECOND_OF_TWO_PAGES]).await;
+
+        let pack = api.pack_release("app-token", "1.3.3").await.unwrap();
+
+        assert_eq!(pack.map(|pack| pack.zip.file_id), Some(9010443));
+        assert!(asked_for_both_pages(&requests.await.unwrap()));
+    }
+
+    #[tokio::test]
+    async fn lookup_of_a_release_on_no_page_ends_with_the_last_page() {
+        let (api, requests) = serve_all(vec![FIRST_OF_TWO_PAGES, SECOND_OF_TWO_PAGES]).await;
+
+        let pack = api.pack_release("app-token", "1.3.2").await.unwrap();
+
+        assert_eq!(pack, None);
+        assert!(asked_for_both_pages(&requests.await.unwrap()));
+    }
+
+    #[tokio::test]
+    async fn list_without_changelogs_is_not_read_as_a_page() {
+        let body = r#"{"success":true,"data":{"releases":[{"version":"1.3.3","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"}}]}}"#;
+        let (api, _request) = serve(200, body).await;
+
+        let result = api.pack_releases("app-token", 0, 10).await;
+
+        assert!(matches!(result, Err(ApiError::Response(_))));
     }
 
     #[tokio::test]

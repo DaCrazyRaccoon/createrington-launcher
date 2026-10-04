@@ -1,5 +1,57 @@
 [
   {
+    "version": "0.1.8",
+    "date": "2026-10-04",
+    "summary": "You can now browse all modpack releases, install an older version, cancel or remove an install, and see the launcher's own release notes.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Versions tab",
+        "description": "A new tab on the modpack page lists every installable release with its date, Minecraft version, and mod loader."
+      },
+      {
+        "type": "added",
+        "title": "Release changelog",
+        "description": "Selecting a release opens a dialog showing which mods were added, updated, or removed, with icons and links to their project pages."
+      },
+      {
+        "type": "added",
+        "title": "Install an older release",
+        "description": "You can install a specific older release from the versions tab. It stays installed even when a newer one is out, until you choose to update."
+      },
+      {
+        "type": "added",
+        "title": "Cancel an install",
+        "description": "A Cancel button appears during install or update. What was already downloaded is kept for the next attempt."
+      },
+      {
+        "type": "added",
+        "title": "Remove the modpack",
+        "description": "A new option in settings removes the modpack's game folder, including worlds, settings, and screenshots. The shared runtime (Java, Minecraft) stays."
+      },
+      {
+        "type": "added",
+        "title": "Launcher release notes",
+        "description": "The player menu shows the launcher's version and a list of what changed in each update. A badge appears when there are unseen notes after updating."
+      },
+      {
+        "type": "added",
+        "title": "Launcher wordmark",
+        "description": "The sign-in and loading screens show the Createrington Launcher wordmark."
+      },
+      {
+        "type": "improved",
+        "title": "Custom tooltips",
+        "description": "Tooltips are now drawn by the launcher instead of the operating system, so they match the rest of the interface and appear on keyboard focus."
+      },
+      {
+        "type": "improved",
+        "title": "Cleaner loading screen",
+        "description": "The two last loading steps are combined into a single line for a tidier look."
+      }
+    ]
+  },
+  {
     "version": "0.1.7",
     "date": "2026-10-04",
     "summary": "The launcher now looks and works like a real app, with a sidebar, title bar, modpack page, and a loading bar on the sign-in screen.",

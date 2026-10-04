@@ -1,16 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type InstallStep = "verify" | "java" | "minecraft" | "loader" | "pack";
+export type InstallStep =
+  "verify" | "java" | "minecraft" | "loader" | "pack" | "remove";
 
 export interface InstallStatus {
   running: boolean;
   step: InstallStep | null;
   waiting: boolean;
+  cancellable: boolean;
   progress: { done: number; total: number };
 }
 
 export type InstallFailureKind =
   | "in-progress"
+  | "cancelled"
   | "network"
   | "service"
   | "mismatch"
@@ -30,7 +33,9 @@ export type InstallFailureKind =
   | "app-unavailable"
   | "app"
   | "no-pack"
+  | "release-unavailable"
   | "game-running"
+  | "remove"
   | "manual-files";
 
 export interface InstallFailure {
@@ -42,8 +47,20 @@ export function startInstall(): Promise<void> {
   return invoke<void>("install_start");
 }
 
+export function installRelease(version: string): Promise<void> {
+  return invoke<void>("install_release", { version });
+}
+
+export function installNewest(): Promise<void> {
+  return invoke<void>("install_newest");
+}
+
 export function repairInstall(): Promise<void> {
   return invoke<void>("install_repair");
+}
+
+export function cancelInstall(): Promise<boolean> {
+  return invoke<boolean>("install_cancel");
 }
 
 export function getInstallStatus(): Promise<InstallStatus> {
@@ -56,6 +73,11 @@ export interface PackState {
   action: PackAction;
   installed: string | null;
   latest: string | null;
+  kept: boolean;
+}
+
+export function removePack(): Promise<void> {
+  return invoke<void>("pack_remove");
 }
 
 export function getPackState(askApp: boolean): Promise<PackState> {

@@ -18,8 +18,8 @@ const LINES: Record<LoadingStep, string> = {
   xsts: "Signing in",
   minecraft: "Signing in",
   profile: "Signing in",
-  membership: "Checking your membership",
-  modpack: "Checking the modpack",
+  membership: "Loading resources",
+  modpack: "Loading resources",
 };
 
 export function loadingLine(step: LoadingStep): string {
