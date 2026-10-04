@@ -29,6 +29,8 @@ import {
 export interface MainAction {
   ready: boolean;
   action: PackAction;
+  installed: string | null;
+  latest: string | null;
   label: string;
   summary: string;
   line: PackLine;
@@ -262,6 +264,8 @@ export function useMainAction(
   return {
     ready,
     action: actionOf(pack),
+    installed: pack?.installed ?? null,
+    latest: pack?.latest ?? null,
     label: buttonLabel(activity, pack),
     summary: summary(activity, pack),
     line: packLine(activity, pack),

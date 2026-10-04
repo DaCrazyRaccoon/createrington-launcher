@@ -60,6 +60,8 @@ export function MainScreen({
         <ModpackPage
           modpack={MODPACK}
           action={action}
+          navigation={navigation}
+          onRefused={session.refuse}
           notice={
             <MainNotice
               action={action}

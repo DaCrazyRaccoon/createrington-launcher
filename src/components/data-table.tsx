@@ -1,0 +1,263 @@
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import {
+  Button,
+  cn,
+  Skeleton,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@createrington/ui";
+import type { LucideIcon } from "lucide-react";
+import { Hint } from "./Hint";
+
+const DEFAULT_LOADING_ROWS = 10;
+const CELL_PADDING = 32;
+const ACTION_BUTTON_WIDTH = 32;
+const ACTION_GAP = 8;
+const FLEX_COLUMN_MIN_WIDTH = 120;
+const INTERACTIVE_SELECTOR =
+  "button, a, input, select, textarea, [role=menuitem], [role=checkbox]";
+
+const ALIGN_CLASSES = {
+  left: "text-left",
+  center: "text-center",
+  right: "text-right",
+} as const;
+
+export interface DataTableColumn<T> {
+  key: string;
+  header?: ReactNode;
+  width?: number;
+  minWidth?: number;
+  align?: keyof typeof ALIGN_CLASSES;
+  cellClassName?: string;
+  render: (row: T, index: number) => ReactNode;
+  skeleton?: () => ReactNode;
+}
+
+export interface DataTableAction {
+  label: string;
+  icon: LucideIcon;
+  disabled?: boolean;
+  onClick: () => void;
+}
+
+interface DataTableProps<T> {
+  columns: DataTableColumn<T>[];
+  rows: T[];
+  rowKey: (row: T) => string | number;
+  onRowClick?: (row: T) => void;
+  rowClassName?: (row: T) => string | undefined;
+  actions?: (row: T) => DataTableAction[];
+  actionSlots?: 1 | 2;
+  dense?: boolean;
+  headerClassName?: string;
+  headCellClassName?: string;
+  loading?: boolean;
+  loadingRows?: number;
+}
+
+function ActionButton({ action }: { action: DataTableAction }) {
+  return (
+    <Hint text={action.label} side="top">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={action.label}
+        aria-disabled={action.disabled || undefined}
+        className="border-input bg-background border aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        onClick={action.disabled ? undefined : action.onClick}
+      >
+        <action.icon />
+      </Button>
+    </Hint>
+  );
+}
+
+export function DataTable<T>({
+  columns,
+  rows,
+  rowKey,
+  onRowClick,
+  rowClassName,
+  actions,
+  actionSlots = 2,
+  dense = false,
+  headerClassName,
+  headCellClassName,
+  loading = false,
+  loadingRows = DEFAULT_LOADING_ROWS,
+}: DataTableProps<T>) {
+  const hasActions = Boolean(actions);
+  const actionsWidth =
+    CELL_PADDING +
+    actionSlots * ACTION_BUTTON_WIDTH +
+    (actionSlots - 1) * ACTION_GAP;
+  const fixedWidth =
+    columns.reduce((sum, column) => sum + (column.width ?? 0), 0) +
+    (hasActions ? actionsWidth : 0);
+  const flexMinWidths = columns
+    .filter((column) => !column.width)
+    .map((column) => column.minWidth ?? FLEX_COLUMN_MIN_WIDTH);
+  const minWidth =
+    fixedWidth +
+    (flexMinWidths.length > 0
+      ? flexMinWidths.length * Math.max(...flexMinWidths)
+      : 0);
+  const cellClasses = (column: DataTableColumn<T>) =>
+    cn(
+      "overflow-hidden px-4",
+      dense && "py-1",
+      ALIGN_CLASSES[column.align ?? "left"],
+      column.cellClassName,
+    );
+
+  function handleRowClick(event: MouseEvent<HTMLTableRowElement>, row: T) {
+    const target = event.target as Element;
+    if (!event.currentTarget.contains(target)) return;
+    if (target.closest(INTERACTIVE_SELECTOR)) return;
+    onRowClick?.(row);
+  }
+
+  function handleRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>, row: T) {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onRowClick?.(row);
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const forward = event.key === "ArrowDown";
+    let sibling = forward
+      ? event.currentTarget.nextElementSibling
+      : event.currentTarget.previousElementSibling;
+    while (sibling && !sibling.hasAttribute("data-row-key")) {
+      sibling = forward
+        ? sibling.nextElementSibling
+        : sibling.previousElementSibling;
+    }
+    (sibling as HTMLElement | null)?.focus();
+  }
+
+  return (
+    <table
+      className="w-full table-fixed caption-bottom text-sm"
+      style={{ minWidth }}
+    >
+      <colgroup>
+        {columns.map((column) => (
+          <col
+            key={column.key}
+            style={column.width ? { width: column.width } : undefined}
+          />
+        ))}
+        {hasActions && <col style={{ width: actionsWidth }} />}
+      </colgroup>
+      <TableHeader className={headerClassName ?? "bg-sidebar-accent/50"}>
+        <TableRow>
+          {columns.map((column) => (
+            <TableHead
+              key={column.key}
+              className={cn(
+                "px-4",
+                ALIGN_CLASSES[column.align ?? "left"],
+                headCellClassName,
+              )}
+            >
+              {column.header}
+            </TableHead>
+          ))}
+          {hasActions && (
+            <TableHead className={cn("px-4", headCellClassName)}>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          )}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {loading &&
+          Array.from({ length: loadingRows }, (_, index) => (
+            <TableRow key={index}>
+              {columns.map((column) => (
+                <TableCell key={column.key} className={cellClasses(column)}>
+                  {column.skeleton ? (
+                    column.skeleton()
+                  ) : (
+                    <div
+                      className={cn(
+                        "flex h-5 items-center",
+                        column.align === "right" && "justify-end",
+                        column.align === "center" && "justify-center",
+                      )}
+                    >
+                      <Skeleton className="h-4 w-3/5 max-w-32" />
+                    </div>
+                  )}
+                </TableCell>
+              ))}
+              {hasActions && (
+                <TableCell className={cn("px-4", dense && "py-1")}>
+                  <div className="flex justify-end gap-2">
+                    {Array.from({ length: actionSlots }, (_, slot) => (
+                      <Skeleton key={slot} className="size-8" />
+                    ))}
+                  </div>
+                </TableCell>
+              )}
+            </TableRow>
+          ))}
+        {!loading &&
+          rows.map((row, index) => {
+            const key = rowKey(row);
+            return (
+              <TableRow
+                key={key}
+                data-row-key={key}
+                tabIndex={onRowClick ? 0 : undefined}
+                className={cn(
+                  "focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2",
+                  onRowClick && "cursor-pointer",
+                  rowClassName?.(row),
+                )}
+                onClick={
+                  onRowClick ? (event) => handleRowClick(event, row) : undefined
+                }
+                onKeyDown={
+                  onRowClick
+                    ? (event) => handleRowKeyDown(event, row)
+                    : undefined
+                }
+              >
+                {columns.map((column) => {
+                  const content = column.render(row, index);
+                  const empty =
+                    content == null || content === "" || content === false;
+                  return (
+                    <TableCell key={column.key} className={cellClasses(column)}>
+                      {empty ? (
+                        <span className="text-muted-foreground">-</span>
+                      ) : (
+                        content
+                      )}
+                    </TableCell>
+                  );
+                })}
+                {actions && (
+                  <TableCell className={cn("px-4", dense && "py-1")}>
+                    <div className="flex justify-end gap-2">
+                      {actions(row).map((action) => (
+                        <ActionButton key={action.label} action={action} />
+                      ))}
+                    </div>
+                  </TableCell>
+                )}
+              </TableRow>
+            );
+          })}
+      </TableBody>
+    </table>
+  );
+}

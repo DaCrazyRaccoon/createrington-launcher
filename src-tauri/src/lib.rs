@@ -6,10 +6,11 @@ use std::{
     time::Duration,
 };
 
-use launcher_auth::{Auth, AuthFailure, KeyringStore, Profile, SignInStep};
+use launcher_auth::{Auth, AuthFailure, KeyringStore, PackReleases, Profile, SignInStep};
 use launcher_core::{
     config::{self, LauncherInfo},
     instance::{self, Claim},
+    link,
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, MemorySetting, Player};
 use launcher_install::{InstallError, InstallFailure, InstallStatus, Installer, Layout, PackState};
@@ -70,6 +71,18 @@ fn apply_open(app: AppHandle) -> Result<(), String> {
             log::warn!("could not open the application page: {error}");
             error.to_string()
         })
+}
+
+#[tauri::command]
+fn link_open(app: AppHandle, url: String) -> Result<(), String> {
+    if !link::is_web_link(&url) {
+        log::warn!("refused to open an address that is not a web link");
+        return Err("This link cannot be opened".into());
+    }
+    app.opener().open_url(&url, None::<&str>).map_err(|error| {
+        log::warn!("could not open a link: {error}");
+        error.to_string()
+    })
 }
 
 #[tauri::command]
@@ -141,6 +154,18 @@ async fn pack_state(
         return Ok(installer.installed_state().await);
     }
     Ok(installer.pack_state(auth.inner()).await?)
+}
+
+#[tauri::command]
+async fn pack_releases(
+    page: u32,
+    limit: u32,
+    auth: State<'_, Auth>,
+) -> Result<PackReleases, InstallFailure> {
+    Ok(auth
+        .pack_releases(page, limit)
+        .await
+        .map_err(InstallError::from)?)
 }
 
 async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
@@ -375,6 +400,7 @@ pub fn run() {
             auth_cancel_sign_in,
             auth_sign_out,
             apply_open,
+            link_open,
             logs_open,
             update_check,
             update_install,
@@ -384,6 +410,7 @@ pub fn run() {
             install_status,
             pack_remove,
             pack_state,
+            pack_releases,
             game_start,
             game_status,
             memory_get,

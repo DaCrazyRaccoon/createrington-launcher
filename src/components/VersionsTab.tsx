@@ -1,0 +1,192 @@
+import { useRef, useState } from "react";
+import { Button } from "@createrington/ui";
+import { Download, FileText, Wrench } from "lucide-react";
+import type { MainAction } from "../hooks/use-main-action";
+import { useReleases } from "../hooks/use-releases";
+import type { AuthFailure } from "../lib/auth";
+import { loaderLabel, releaseDate } from "../lib/changelog";
+import type { PackRelease } from "../lib/releases";
+import { ChangelogDialog } from "./ChangelogDialog";
+import {
+  DataTable,
+  type DataTableAction,
+  type DataTableColumn,
+} from "./data-table";
+import { Hint } from "./Hint";
+import { Paginator } from "./paginator";
+import { VersionBadges } from "./VersionBadges";
+
+interface VersionsTabProps {
+  action: MainAction;
+  onRefused: (error: AuthFailure) => void;
+}
+
+const FULL_DATE: Intl.DateTimeFormatOptions = {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+};
+
+const HEAD_CELL =
+  "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
+
+function ReleasedCell({ release }: { release: PackRelease }) {
+  const date = releaseDate(release.releasedAt);
+  if (!date) return null;
+  return (
+    <Hint text={date.toLocaleDateString("en-US", FULL_DATE)} side="top">
+      <span>{date.toLocaleDateString()}</span>
+    </Hint>
+  );
+}
+
+export function VersionsTab({ action, onRefused }: VersionsTabProps) {
+  const list = useReleases(action.latest, onRefused);
+  const [open, setOpen] = useState<PackRelease | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const total = list.pagination?.total ?? 0;
+
+  const columns: DataTableColumn<PackRelease>[] = [
+    {
+      key: "version",
+      header: "Version",
+      width: 220,
+      render: (release) => (
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate font-mono text-[13.5px]">
+            {release.version}
+          </span>
+          <VersionBadges
+            version={release.version}
+            installed={action.installed}
+            latest={action.latest}
+          />
+        </div>
+      ),
+    },
+    {
+      key: "released",
+      header: "Released",
+      width: 110,
+      cellClassName: "text-muted-foreground",
+      render: (release) =>
+        releaseDate(release.releasedAt) && <ReleasedCell release={release} />,
+    },
+    {
+      key: "minecraft",
+      header: "Minecraft",
+      width: 100,
+      cellClassName: "text-muted-foreground",
+      render: (release) => release.minecraftVersion,
+    },
+    {
+      key: "loader",
+      header: "Mod loader",
+      cellClassName: "text-muted-foreground",
+      render: (release) => (
+        <span className="block truncate">{loaderLabel(release.modLoader)}</span>
+      ),
+    },
+  ];
+
+  function rowActions(release: PackRelease): DataTableAction[] {
+    const changelog: DataTableAction = {
+      label: "Changelog",
+      icon: FileText,
+      onClick: () => setOpen(release),
+    };
+    if (release.version === action.installed) {
+      return [
+        {
+          label: "Repair",
+          icon: Wrench,
+          disabled: action.busy,
+          onClick: action.repair,
+        },
+        changelog,
+      ];
+    }
+    if (release.version === action.latest && action.action !== "play") {
+      const verb = action.action === "update" ? "Update to" : "Install";
+      return [
+        {
+          label: `${verb} ${release.version}`,
+          icon: Download,
+          disabled: action.busy,
+          onClick: action.run,
+        },
+        changelog,
+      ];
+    }
+    return [changelog];
+  }
+
+  function goTo(page: number) {
+    list.goTo(page);
+    scroller.current?.scrollTo({ top: 0 });
+  }
+
+  return (
+    <section
+      aria-label="Versions"
+      className="relative flex min-h-0 flex-1 px-6 pb-5"
+    >
+      <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border shadow-xl">
+        <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+          {list.failed ? (
+            <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
+              <p>The versions could not be loaded.</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mb-1"
+                onClick={list.retry}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : !list.loading && total === 0 ? (
+            <p className="text-muted-foreground px-4 py-8 text-center">
+              No version of this modpack can be installed yet.
+            </p>
+          ) : (
+            <DataTable
+              dense
+              columns={columns}
+              rows={list.releases}
+              rowKey={(release) => release.version}
+              actions={rowActions}
+              actionSlots={2}
+              headerClassName="[&_tr]:border-b-0"
+              headCellClassName={HEAD_CELL}
+              loading={list.loading}
+              loadingRows={list.loadingRows}
+              onRowClick={setOpen}
+            />
+          )}
+        </div>
+        {list.pagination && total > 0 && !list.failed && (
+          <div className="border-border shrink-0 border-t px-4 py-2">
+            <Paginator
+              page={list.page}
+              limit={list.pagination.limit}
+              total={total}
+              totalPages={list.pagination.totalPages}
+              itemLabel="version"
+              onPageChange={goTo}
+            />
+          </div>
+        )}
+      </div>
+      <ChangelogDialog
+        release={open}
+        installed={action.installed}
+        latest={action.latest}
+        onClose={() => setOpen(null)}
+      />
+    </section>
+  );
+}

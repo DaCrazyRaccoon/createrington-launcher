@@ -9,6 +9,7 @@ mod store;
 mod xbox;
 
 pub use error::{AuthError, AuthFailure, RedirectError, StoreError, XstsError};
+pub use launcher_api::PackReleases;
 pub use minecraft::Profile;
 pub use session::{Auth, SignInStep};
 pub use store::{KeyringStore, TokenStore};

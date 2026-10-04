@@ -19,6 +19,7 @@ import {
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Profile } from "../lib/auth";
+import { isCutOff } from "../lib/cutOff";
 import { percent } from "../lib/mainAction";
 import type { Modpack } from "../lib/modpack";
 import { Hint } from "./Hint";
@@ -48,10 +49,6 @@ interface SidebarItemProps extends ComponentProps<"button"> {
   failed?: boolean;
   collapsed: boolean;
   trailing?: ReactNode;
-}
-
-function isCutOff(text: HTMLElement | null): boolean {
-  return text !== null && text.scrollWidth > text.clientWidth;
 }
 
 function SidebarItem({
