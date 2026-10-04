@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import { useRef, type ComponentProps, type ReactNode } from "react";
 import {
   Button,
   cn,
@@ -21,6 +21,7 @@ import type { MainAction } from "../hooks/use-main-action";
 import type { Profile } from "../lib/auth";
 import { percent } from "../lib/mainAction";
 import type { Modpack } from "../lib/modpack";
+import { Hint } from "./Hint";
 import { PlayerHead } from "./PlayerHead";
 
 interface SidebarProps {
@@ -49,6 +50,10 @@ interface SidebarItemProps extends ComponentProps<"button"> {
   trailing?: ReactNode;
 }
 
+function isCutOff(text: HTMLElement | null): boolean {
+  return text !== null && text.scrollWidth > text.clientWidth;
+}
+
 function SidebarItem({
   icon,
   label,
@@ -56,42 +61,57 @@ function SidebarItem({
   failed,
   collapsed,
   trailing,
+  disabled,
   className,
+  onClick,
   ...props
 }: SidebarItemProps) {
+  const labelText = useRef<HTMLSpanElement>(null);
+
   return (
-    <button
-      type="button"
-      title={failed && hint ? `${label}: ${hint}` : label}
-      className={cn(
-        "text-muted-foreground hover:text-foreground flex min-h-11 w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-white/5",
-        collapsed && "px-1",
-        className,
-      )}
-      {...props}
+    <Hint
+      text={hint ? `${label}: ${hint}` : label}
+      side="right"
+      when={() => collapsed || isCutOff(labelText.current)}
     >
-      <span className="grid size-8 shrink-0 place-items-center">{icon}</span>
-      {!collapsed && (
-        <>
-          <span className="min-w-0 flex-1 leading-tight">
-            <span className="text-foreground block truncate text-[13.5px] font-medium">
-              {label}
-            </span>
-            {hint && (
+      <button
+        type="button"
+        aria-label={collapsed ? label : undefined}
+        aria-disabled={disabled || undefined}
+        className={cn(
+          "text-muted-foreground hover:text-foreground flex min-h-11 w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-white/5",
+          collapsed && "px-1",
+          className,
+        )}
+        onClick={disabled ? undefined : onClick}
+        {...props}
+      >
+        <span className="grid size-8 shrink-0 place-items-center">{icon}</span>
+        {!collapsed && (
+          <>
+            <span className="min-w-0 flex-1 leading-tight">
               <span
-                className={cn(
-                  "block text-xs break-words",
-                  failed ? "text-destructive" : "text-primary",
-                )}
+                ref={labelText}
+                className="text-foreground block truncate text-[13.5px] font-medium"
               >
-                {hint}
+                {label}
               </span>
-            )}
-          </span>
-          {trailing}
-        </>
-      )}
-    </button>
+              {hint && (
+                <span
+                  className={cn(
+                    "block text-xs break-words",
+                    failed ? "text-destructive" : "text-primary",
+                  )}
+                >
+                  {hint}
+                </span>
+              )}
+            </span>
+            {trailing}
+          </>
+        )}
+      </button>
+    </Hint>
   );
 }
 
@@ -109,15 +129,19 @@ function SidebarAction({
     );
   }
   return (
-    <Button
-      title={action.label}
-      className={cn("mb-1 h-8.5 text-base", collapsed ? "mx-1 px-0" : "mx-1.5")}
-      disabled={action.busy}
-      onClick={action.run}
-    >
-      {!collapsed && action.label}
-      {collapsed && (action.action === "play" ? <Play /> : <Download />)}
-    </Button>
+    <Hint text={action.label} side="right" when={() => collapsed}>
+      <span className={cn("mb-1 flex flex-col", collapsed ? "mx-1" : "mx-1.5")}>
+        <Button
+          aria-label={collapsed ? action.label : undefined}
+          className={cn("h-8.5 text-base", collapsed && "px-0")}
+          disabled={action.busy}
+          onClick={action.run}
+        >
+          {!collapsed && action.label}
+          {collapsed && (action.action === "play" ? <Play /> : <Download />)}
+        </Button>
+      </span>
+    </Hint>
   );
 }
 
@@ -132,6 +156,7 @@ export function Sidebar({
   onSignOut,
 }: SidebarProps) {
   const offer = update.available;
+  const modpackName = useRef<HTMLSpanElement>(null);
 
   return (
     <aside
@@ -153,38 +178,46 @@ export function Sidebar({
       </button>
 
       <div className="mb-3.5 flex flex-col gap-2">
-        <div
-          title={modpack.name}
-          className={cn(
-            "flex min-h-11 items-center gap-2.5 px-1.5 pt-0.5",
-            collapsed && "justify-center px-0",
-          )}
+        <Hint
+          text={modpack.name}
+          side="right"
+          when={() => collapsed || isCutOff(modpackName.current)}
         >
-          <img
-            src={modpack.icon}
-            alt=""
-            draggable={false}
-            className="size-9 shrink-0"
-          />
-          {!collapsed && (
-            <span className="min-w-0 leading-tight">
-              <span className="block truncate text-sm font-semibold">
-                {modpack.name}
-              </span>
-              {action.summary && (
-                <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                  <span
-                    className={cn(
-                      "size-1.5 shrink-0 rounded-full",
-                      statusDot(action),
-                    )}
-                  />
-                  {action.summary}
+          <div
+            className={cn(
+              "flex min-h-11 items-center gap-2.5 px-1.5 pt-0.5",
+              collapsed && "justify-center px-0",
+            )}
+          >
+            <img
+              src={modpack.icon}
+              alt={collapsed ? modpack.name : ""}
+              draggable={false}
+              className="size-9 shrink-0"
+            />
+            {!collapsed && (
+              <span className="min-w-0 leading-tight">
+                <span
+                  ref={modpackName}
+                  className="block truncate text-sm font-semibold"
+                >
+                  {modpack.name}
                 </span>
-              )}
-            </span>
-          )}
-        </div>
+                {action.summary && (
+                  <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                    <span
+                      className={cn(
+                        "size-1.5 shrink-0 rounded-full",
+                        statusDot(action),
+                      )}
+                    />
+                    {action.summary}
+                  </span>
+                )}
+              </span>
+            )}
+          </div>
+        </Hint>
         <SidebarAction action={action} collapsed={collapsed} />
       </div>
 
