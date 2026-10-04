@@ -12,7 +12,7 @@ use launcher_core::{
     instance::{self, Claim},
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, MemorySetting, Player};
-use launcher_install::{InstallError, InstallFailure, InstallStatus, Installer, Layout};
+use launcher_install::{InstallError, InstallFailure, InstallStatus, Installer, Layout, PackState};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
@@ -108,6 +108,14 @@ async fn install_repair(
 #[tauri::command]
 fn install_status(installer: State<'_, Installer>) -> InstallStatus {
     installer.status()
+}
+
+#[tauri::command]
+async fn pack_state(
+    auth: State<'_, Auth>,
+    installer: State<'_, Installer>,
+) -> Result<PackState, InstallFailure> {
+    Ok(installer.pack_state(auth.inner()).await?)
 }
 
 async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
@@ -347,6 +355,7 @@ pub fn run() {
             install_start,
             install_repair,
             install_status,
+            pack_state,
             game_start,
             game_status,
             memory_get,
