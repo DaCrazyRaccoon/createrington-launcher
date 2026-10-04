@@ -1,5 +1,6 @@
 mod abandon;
 mod archive;
+mod disk;
 mod download;
 mod error;
 mod files;
@@ -20,6 +21,7 @@ mod pack;
 mod processors;
 mod profile;
 mod progress;
+mod retry;
 mod rules;
 
 pub use download::{Download, DownloadError, Downloader};
@@ -56,7 +58,30 @@ pub(crate) mod testing {
     struct Pages {
         bodies: HashMap<String, Vec<u8>>,
         held: HashSet<String>,
+        refusals: HashMap<String, Refusal>,
         requests: Vec<String>,
+    }
+
+    struct Refusal {
+        status: u16,
+        times: usize,
+        wait: Option<u64>,
+    }
+
+    impl Pages {
+        fn answer(&mut self, path: &str) -> (u16, String, Vec<u8>) {
+            if let Some(refusal) = self.refusals.get_mut(path).filter(|left| left.times > 0) {
+                refusal.times -= 1;
+                let wait = refusal
+                    .wait
+                    .map(|seconds| format!("Retry-After: {seconds}\r\n"));
+                return (refusal.status, wait.unwrap_or_default(), Vec::new());
+            }
+            match self.bodies.get(path) {
+                Some(body) => (200, String::new(), body.clone()),
+                None => (404, String::new(), Vec::new()),
+            }
+        }
     }
 
     pub(crate) struct Site {
@@ -92,13 +117,9 @@ pub(crate) mod testing {
                         while pages.lock().unwrap().held.contains(&path) {
                             tokio::time::sleep(HELD_PAGE_CHECK).await;
                         }
-                        let body = pages.lock().unwrap().bodies.get(&path).cloned();
-                        let (status, body) = match body {
-                            Some(body) => (200, body),
-                            None => (404, Vec::new()),
-                        };
+                        let (status, wait, body) = pages.lock().unwrap().answer(&path);
                         let head = format!(
-                            "HTTP/1.1 {status} Answer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            "HTTP/1.1 {status} Answer\r\nContent-Length: {}\r\n{wait}Connection: close\r\n\r\n",
                             body.len()
                         );
                         let _ = stream.write_all(head.as_bytes()).await;
@@ -125,6 +146,17 @@ pub(crate) mod testing {
 
         pub(crate) fn remove(&self, path: &str) {
             self.pages.lock().unwrap().bodies.remove(path);
+        }
+
+        /// The next `times` requests for `path` are answered with `status`, and with a `Retry-After` of `wait` seconds when it is given.
+        pub(crate) fn refuse(&self, path: &str, status: u16, times: usize, wait: Option<u64>) {
+            let refusal = Refusal {
+                status,
+                times,
+                wait,
+            };
+            let mut pages = self.pages.lock().unwrap();
+            pages.refusals.insert(path.to_owned(), refusal);
         }
 
         /// A request for `path` gets no answer until `release`.

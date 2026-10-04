@@ -1,3 +1,4 @@
+import type { Crash } from "./crash";
 import type {
   InstallStatus,
   InstallStep,
@@ -21,7 +22,8 @@ export type Activity =
 export type Retry = "action" | "release" | "repair" | "remove" | "check";
 
 export type Outcome =
-  { kind: "crashed" } | { kind: "failed"; message: string; retry: Retry };
+  | ({ kind: "crashed" } & Crash)
+  | { kind: "failed"; message: string; retry: Retry };
 
 export interface InstallProgress {
   label: string;
@@ -35,12 +37,12 @@ export interface PackLine {
 }
 
 const STEP_LABELS: Record<InstallStep, string> = {
-  verify: "Checking the game files",
-  java: "Downloading Java",
-  minecraft: "Downloading Minecraft",
-  loader: "Installing NeoForge",
-  pack: "Downloading the modpack",
-  remove: "Removing the modpack",
+  verify: "Checking...",
+  java: "Downloading...",
+  minecraft: "Downloading...",
+  loader: "Installing...",
+  pack: "Downloading...",
+  remove: "Removing...",
 };
 
 const ACTION_LABELS: Record<PackAction, string> = {
@@ -115,7 +117,7 @@ export function installProgress(activity: Activity): InstallProgress | null {
       total: 0,
     };
   }
-  if (!current?.step) return { label: "Preparing", done: 0, total: 0 };
+  if (!current?.step) return { label: "Preparing...", done: 0, total: 0 };
   return { label: STEP_LABELS[current.step], ...current.progress };
 }
 

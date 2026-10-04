@@ -1,3 +1,34 @@
+## v0.1.9 (2026-10-04)
+
+### ui
+
+- [add] Crash notice explains why the game crashed when its log says so (currently: out of memory) and offers a Share log button that uploads the log to mclo.gs with personal info masked
+- [add] Share log button in the settings panel for uploading the game log outside of a crash
+- [add] Repair button on the crash notice so the player can re-check game files without opening settings
+- [fix] Hide the log folder link and the update offer while the launcher is still loading, unless the update is already installing or failed
+- [fix] Put "Older" on the left and "Newer" on the right in the release notes navigation
+- [refactor] Shorten progress labels ("Downloading Java" to "Downloading...") and install labels in the versions tab ("Install 1.3.3" to "Install")
+
+### core
+
+- [add] Detect an out-of-memory crash by reading the tail of the game log for known Java heap errors
+- [add] Upload the game log to mclo.gs, masking the system user name, folder paths, access tokens, and JWT-shaped strings before anything leaves the machine
+- [add] Refuse an install that does not fit on the drive by checking free disk space before downloading (Windows only, skipped elsewhere)
+- [add] Report how much space the install needs and how much is free when the drive runs full during an install
+- [add] Retry downloads with exponential backoff, respect the server's Retry-After header, and stop retrying permanent refusals (404, 403)
+- [add] Keep downloading the rest of a batch when individual files are refused or do not match, collecting up to eight failures before stopping
+- [fix] Write the pack's manifest.json into the game folder so the modpack's in-game menus can read the installed version
+- [fix] Restore a missing manifest from the pack zip before starting the game, only when it belongs to the installed release
+- [fix] Warn when a pack's manifest names a different version than the one the app announced
+
+### shell
+
+- [add] Tauri command for sharing the game log and pass the crash cause to the UI alongside the exit code
+
+### chore
+
+- [chore] Add a CI job that cross-compiles and lints the Rust code for Windows (x86_64-pc-windows-msvc) with cargo-xwin
+
 ## v0.1.8 (2026-10-04)
 
 ### ui

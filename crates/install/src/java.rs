@@ -354,7 +354,7 @@ pub(crate) mod tests {
         let downloader = Downloader::for_tests();
 
         let failed = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new()).await;
-        assert!(matches!(failed, Err(InstallError::Service { status: 404 })));
+        assert!(matches!(failed, Err(InstallError::Downloads(names)) if names == ["modules"]));
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
 
         site.page("/objects/lib/modules", b"modules of the runtime");

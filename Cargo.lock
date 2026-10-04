@@ -588,7 +588,7 @@ dependencies = [
 
 [[package]]
 name = "createrington-launcher"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "launcher-auth",
  "launcher-core",
@@ -2017,7 +2017,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-api"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "log",
  "reqwest",
@@ -2029,7 +2029,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-auth"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-core"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "log",
  "serde",
@@ -2057,11 +2057,12 @@ dependencies = [
 
 [[package]]
 name = "launcher-game"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "launcher-core",
  "launcher-install",
  "log",
+ "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2071,7 +2072,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-install"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "launcher-api",
  "launcher-core",
@@ -5567,3 +5568,4 @@ dependencies = [
  "syn 3.0.6",
  "winnow 1.0.4",
 ]
+

@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use launcher_api::{ApiError, ErrorCode};
 
-use crate::download::DownloadError;
+use crate::download::{file_names, DownloadError};
 
 /// Why an install did not finish. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
@@ -21,6 +21,8 @@ pub enum InstallError {
     Service { status: u16 },
     #[error("A download did not match its published hash. Try again.")]
     Mismatch,
+    #[error("Could not download {}. Try again in a moment.", .0.join(", "))]
+    Downloads(Vec<String>),
     #[error("The download servers answered in a form this launcher does not understand. Check for a launcher update.")]
     Response(#[source] serde_json::Error),
     #[error("The download servers sent more data than this launcher accepts. Try again.")]
@@ -49,6 +51,9 @@ pub enum InstallError {
     NotInstalled,
     #[error("Could not write the game files. Check that the disk is not full.")]
     Disk(#[source] io::Error),
+    /// `needed` is what the install still has to write with its margin, `free` what the drive has left, both in bytes.
+    #[error("There is not enough free disk space: the install needs {} and only {} is free. Free up some space and try again.", at_least(.needed), at_most(.free))]
+    DiskFull { needed: u64, free: u64 },
     #[error("The install stopped unexpectedly. Try again.")]
     Stopped,
     #[error("Your sign-in has expired. Sign in again to play.")]
@@ -77,6 +82,25 @@ pub enum InstallError {
     ManualFiles(Vec<String>),
 }
 
+const BYTES_PER_MB: u64 = 1_000_000;
+const BYTES_PER_GB: u64 = 1_000 * BYTES_PER_MB;
+
+fn at_least(bytes: &u64) -> String {
+    size(*bytes, u64::div_ceil)
+}
+
+fn at_most(bytes: &u64) -> String {
+    size(*bytes, |bytes, unit| bytes / unit)
+}
+
+fn size(bytes: u64, rounded: fn(u64, u64) -> u64) -> String {
+    if bytes < BYTES_PER_GB {
+        return format!("{} MB", rounded(bytes, BYTES_PER_MB));
+    }
+    let tenths = rounded(bytes, BYTES_PER_GB / 10);
+    format!("{}.{} GB", tenths / 10, tenths % 10)
+}
+
 impl InstallError {
     pub fn kind(&self) -> &'static str {
         match self {
@@ -85,6 +109,7 @@ impl InstallError {
             Self::Network(_) => "network",
             Self::Service { .. } => "service",
             Self::Mismatch => "mismatch",
+            Self::Downloads(_) => "download",
             Self::Response(_)
             | Self::Oversized
             | Self::UnsafePath
@@ -99,6 +124,7 @@ impl InstallError {
             Self::Processor(_) => "processor",
             Self::NotInstalled => "not-installed",
             Self::Disk(_) => "disk",
+            Self::DiskFull { .. } => "disk-full",
             Self::Stopped => "stopped",
             Self::SignedOut => "signed-out",
             Self::NotAMember => "not-a-member",
@@ -140,8 +166,13 @@ impl From<DownloadError> for InstallError {
     fn from(error: DownloadError) -> Self {
         match error {
             DownloadError::Network { source, .. } => Self::Network(source),
-            DownloadError::Status { status, .. } => Self::Service { status },
-            DownloadError::Mismatch { .. } => Self::Mismatch,
+            DownloadError::Status { name, .. } | DownloadError::Mismatch { name } => {
+                Self::Downloads(vec![name])
+            }
+            DownloadError::Files(failed) => {
+                let names = file_names(&failed).into_iter().map(str::to_owned);
+                Self::Downloads(names.collect())
+            }
             DownloadError::Io { source, .. } => Self::Disk(source),
             DownloadError::Stopped(_) => Self::Stopped,
         }
@@ -183,22 +214,28 @@ mod tests {
 
     #[test]
     fn download_failure_becomes_what_the_player_can_act_on() {
-        let status = DownloadError::Status {
+        let status = || DownloadError::Status {
             name: "java.exe".into(),
             status: 503,
         };
-        assert!(matches!(
-            InstallError::from(status),
-            InstallError::Service { status: 503 }
-        ));
-
-        let mismatch = DownloadError::Mismatch {
-            name: "java.exe".into(),
+        let mismatch = || DownloadError::Mismatch {
+            name: "create.jar".into(),
         };
-        assert!(matches!(
-            InstallError::from(mismatch),
-            InstallError::Mismatch
-        ));
+        for (failed, names) in [
+            (status(), "java.exe"),
+            (mismatch(), "create.jar"),
+            (
+                DownloadError::Files(vec![status(), mismatch(), status()]),
+                "create.jar, java.exe",
+            ),
+        ] {
+            let error = InstallError::from(failed);
+            assert_eq!(error.kind(), "download");
+            assert_eq!(
+                error.to_string(),
+                format!("Could not download {names}. Try again in a moment.")
+            );
+        }
 
         let disk = DownloadError::Io {
             path: PathBuf::from("java.exe"),
@@ -262,6 +299,22 @@ mod tests {
         let manual = InstallError::ManualFiles(vec!["a.jar".into(), "b.jar".into()]);
         assert!(manual.to_string().ends_with("yet: a.jar, b.jar."));
         assert_eq!(manual.kind(), "manual-files");
+    }
+
+    #[test]
+    fn full_drive_is_told_with_the_space_the_install_needs_and_the_space_that_is_free() {
+        let full = |needed, free| InstallError::DiskFull { needed, free }.to_string();
+        assert_eq!(
+            full(1_540_000_001, 912_999_999),
+            "There is not enough free disk space: the install needs 1.6 GB and only 912 MB is free. Free up some space and try again."
+        );
+        assert!(full(105_000_000, 0).contains("needs 105 MB and only 0 MB is free"));
+        assert!(full(2_000_000_000, 1_999_999_999).contains("needs 2.0 GB and only 1.9 GB"));
+        assert!(full(999_000_001, 999_000_000).contains("needs 1000 MB and only 999 MB"));
+        assert_eq!(
+            InstallError::DiskFull { needed: 1, free: 0 }.kind(),
+            "disk-full"
+        );
     }
 
     #[test]

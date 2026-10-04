@@ -15,13 +15,15 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@createrington/ui";
-import { FolderOpen, Trash2, Wrench } from "lucide-react";
+import { FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
+import type { LogShare } from "../hooks/use-log-share";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Memory } from "../hooks/use-memory";
 import type { LauncherInfo } from "../lib/launcher";
 import { openLogFolder } from "../lib/logs";
 import type { Modpack } from "../lib/modpack";
 import { keepOpenOnTitleBar } from "../lib/titleBar";
+import { LogShareResult } from "./LogShareResult";
 
 const MB_PER_GB = 1024;
 
@@ -30,6 +32,7 @@ interface SettingsSheetProps {
   modpack: Modpack;
   action: MainAction;
   memory: Memory;
+  share: LogShare;
   info: LauncherInfo | null;
   onOpenChange: (open: boolean) => void;
 }
@@ -50,10 +53,12 @@ export function SettingsSheet({
   modpack,
   action,
   memory,
+  share,
   info,
   onOpenChange,
 }: SettingsSheetProps) {
   const setting = memory.setting;
+  const sharing = share.state.status === "sharing";
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
 
   function handleRepair() {
@@ -124,6 +129,26 @@ export function SettingsSheet({
               Repair
             </Button>
           </div>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="font-medium">Game log</p>
+              <p className="text-muted-foreground max-w-50 text-xs">
+                Uploads the log of your last game to mclo.gs, where anyone with
+                the link can read it
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mb-1"
+              disabled={sharing}
+              onClick={share.share}
+            >
+              <Share2 />
+              {sharing ? "Sharing" : "Share log"}
+            </Button>
+          </div>
+          <LogShareResult state={share.state} />
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="font-medium">Remove</p>

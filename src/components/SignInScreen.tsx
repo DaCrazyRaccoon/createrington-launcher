@@ -40,7 +40,7 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
   const loading = view.status === "loading" || step !== null;
 
   return (
-    <Gate info={info} update={update}>
+    <Gate info={info} update={update} loading={loading}>
       {loading && <LoadingBar step={step} />}
 
       {view.status === "waiting" && !loading && (

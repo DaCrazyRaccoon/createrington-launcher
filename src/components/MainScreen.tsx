@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from "react";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
+import { useLogShare } from "../hooks/use-log-share";
 import { useMainAction } from "../hooks/use-main-action";
 import { useMemory } from "../hooks/use-memory";
 import { useNavigation } from "../hooks/use-navigation";
@@ -42,6 +43,7 @@ export function MainScreen({
     session.refuse,
   );
   const releaseNotes = useReleaseNotes(action.ready);
+  const logShare = useLogShare(action.playing);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useLayoutEffect(() => {
@@ -78,6 +80,7 @@ export function MainScreen({
           notice={
             <MainNotice
               action={action}
+              share={logShare}
               session={session}
               appReachable={profile.appReachable}
             />
@@ -89,6 +92,7 @@ export function MainScreen({
         modpack={MODPACK}
         action={action}
         memory={memory}
+        share={logShare}
         info={info}
         onOpenChange={setSettingsOpen}
       />

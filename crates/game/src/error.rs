@@ -3,6 +3,8 @@ use std::io;
 use launcher_install::InstallError;
 use serde::Serialize;
 
+use crate::share::ShareError;
+
 /// Why the game did not start or could not be followed. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum GameError {
@@ -12,6 +14,8 @@ pub enum GameError {
     SignedOut,
     #[error(transparent)]
     Install(#[from] InstallError),
+    #[error(transparent)]
+    Share(#[from] ShareError),
     #[error("Could not prepare the game folder. Check that the disk is not full.")]
     Folder(#[source] io::Error),
     #[error("Could not start the game.")]
@@ -28,6 +32,7 @@ impl GameError {
             Self::AlreadyRunning => "already-running",
             Self::SignedOut => "signed-out",
             Self::Install(error) => error.kind(),
+            Self::Share(error) => error.kind(),
             Self::Folder(_) => "folder",
             Self::Start(_) => "start",
             Self::Wait(_) => "wait",
