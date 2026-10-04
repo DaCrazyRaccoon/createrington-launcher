@@ -8,6 +8,9 @@ import { openLogFolder } from "../lib/logs";
 import { LogShareResult } from "./LogShareResult";
 import { Notice } from "./Notice";
 
+const SHARE_NOTE =
+  "Share log uploads the game log to mclo.gs, where anyone with the link can read it.";
+
 interface MainNoticeProps {
   action: MainAction;
   share: LogShare;
@@ -26,7 +29,7 @@ export function MainNotice({
     return (
       <Notice
         title="The game crashed"
-        text={crashText(action.outcome)}
+        text={`${crashText(action.outcome)} ${SHARE_NOTE}`}
         detail={<LogShareResult state={share.state} />}
       >
         <Button

@@ -1,14 +1,24 @@
-use std::{io, path::Path, time::Duration};
+use std::{
+    cmp::Reverse,
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    path::Path,
+    time::Duration,
+};
 
 use launcher_core::link::is_web_link;
 use serde::{Deserialize, Serialize};
 
 const UPLOAD_URL: &str = "https://api.mclo.gs/1/log";
+const LOG_URL_START: &str = "https://mclo.gs/";
 const SOURCE: &str = "Createrington Launcher";
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_LINES: usize = 25_000;
 const MAX_BYTES: usize = 10_000_000;
 const HEAD_LINES: usize = 2_000;
+const HEAD_BYTES: usize = MAX_BYTES / 4;
+const WHOLE_READ_BYTES: u64 = 2 * MAX_BYTES as u64;
+const NAME_MIN_CHARS: usize = 3;
 const MASK: &str = "********";
 const USER_FOLDERS: [&str; 2] = ["users", "home"];
 const TOKEN_START: &str = "eyJ";
@@ -56,14 +66,15 @@ struct Answer {
 pub struct LogShare {
     client: reqwest::Client,
     upload_url: String,
+    user_names: Vec<String>,
 }
 
 impl LogShare {
     pub fn new() -> Result<Self, reqwest::Error> {
-        Self::at(UPLOAD_URL)
+        Self::at(UPLOAD_URL, user_names())
     }
 
-    fn at(upload_url: &str) -> Result<Self, reqwest::Error> {
+    fn at(upload_url: &str, user_names: Vec<String>) -> Result<Self, reqwest::Error> {
         let client = reqwest::Client::builder()
             .user_agent(concat!("CreateringtonLauncher/", env!("CARGO_PKG_VERSION")))
             .timeout(UPLOAD_TIMEOUT)
@@ -71,12 +82,13 @@ impl LogShare {
         Ok(Self {
             client,
             upload_url: upload_url.to_owned(),
+            user_names,
         })
     }
 
-    /// Uploads the log and answers with the address it can be read at. Access tokens and the user name in folder paths are masked before anything leaves the machine, and a log over the service's limits keeps its start and its end.
+    /// Uploads the log and answers with the address it can be read at. Access tokens, the name of the system's user and the name in folder paths are masked before anything leaves the machine, and a log over the service's limits keeps its start and its end.
     pub async fn share(&self, log: &Path) -> Result<String, ShareError> {
-        let content = prepared(log).await?;
+        let content = prepared(log, self.user_names.clone()).await?;
         let upload = Upload {
             content: &content,
             source: SOURCE,
@@ -100,7 +112,7 @@ impl LogShare {
             ShareError::Refused
         })?;
         match answer.url {
-            Some(url) if answer.success && is_web_link(&url) => {
+            Some(url) if answer.success && url.starts_with(LOG_URL_START) && is_web_link(&url) => {
                 log::info!("shared the game log as {url}");
                 Ok(url)
             }
@@ -112,34 +124,122 @@ impl LogShare {
     }
 }
 
-async fn prepared(log: &Path) -> Result<String, ShareError> {
+fn user_names() -> Vec<String> {
+    let named = |variable: &str| std::env::var(variable).ok();
+    let folder = |variable: &str| {
+        let home = std::env::var_os(variable)?;
+        let name = Path::new(&home).file_name()?;
+        Some(name.to_string_lossy().into_owned())
+    };
+    let names = [
+        named("USERNAME"),
+        named("USER"),
+        folder("USERPROFILE"),
+        folder("HOME"),
+    ];
+    let mut names: Vec<String> = names
+        .into_iter()
+        .flatten()
+        .map(|name| name.to_ascii_lowercase())
+        .filter(|name| name.chars().count() >= NAME_MIN_CHARS)
+        .collect();
+    names.sort_by_key(|name| (Reverse(name.len()), name.clone()));
+    names.dedup();
+    names
+}
+
+struct Excerpt {
+    start: Vec<u8>,
+    end: Option<Vec<u8>>,
+}
+
+fn excerpt(log: &Path) -> io::Result<Excerpt> {
+    let mut file = File::open(log)?;
+    let mut start = Vec::new();
+    if file.metadata()?.len() <= WHOLE_READ_BYTES {
+        file.take(WHOLE_READ_BYTES).read_to_end(&mut start)?;
+        return Ok(Excerpt { start, end: None });
+    }
+    (&file).take(HEAD_BYTES as u64).read_to_end(&mut start)?;
+    let whole_lines = start.iter().rposition(|byte| *byte == b'\n');
+    start.truncate(whole_lines.map_or(0, |at| at + 1));
+    let mut end = Vec::new();
+    file.seek(SeekFrom::End(-(MAX_BYTES as i64)))?;
+    file.take(MAX_BYTES as u64).read_to_end(&mut end)?;
+    if let Some(cut_line) = end.iter().position(|byte| *byte == b'\n') {
+        end.drain(..=cut_line);
+    }
+    Ok(Excerpt {
+        start,
+        end: Some(end),
+    })
+}
+
+async fn prepared(log: &Path, user_names: Vec<String>) -> Result<String, ShareError> {
     let log = log.to_owned();
     let prepare = move || {
-        let bytes = match std::fs::read(&log) {
-            Ok(bytes) => bytes,
+        let excerpt = match excerpt(&log) {
+            Ok(excerpt) => excerpt,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(ShareError::NoLog),
             Err(error) => return Err(ShareError::Read(error)),
         };
-        if bytes.is_empty() {
+        if excerpt.start.is_empty() && excerpt.end.is_none() {
             return Err(ShareError::NoLog);
         }
-        Ok(trimmed(&scrubbed(&String::from_utf8_lossy(&bytes))))
+        let scrub = |bytes: &[u8]| scrubbed(&String::from_utf8_lossy(bytes), &user_names);
+        let start = scrub(&excerpt.start);
+        let end = excerpt.end.as_deref().map(scrub);
+        let mut lines: Vec<&str> = start.split_inclusive('\n').collect();
+        let seam = end.as_ref().map(|_| lines.len());
+        if let Some(end) = &end {
+            lines.extend(end.split_inclusive('\n'));
+        }
+        Ok(trimmed(&lines, seam))
     };
     tokio::task::spawn_blocking(prepare)
         .await
         .map_err(|error| ShareError::Read(io::Error::other(error)))?
 }
 
-fn scrubbed(text: &str) -> String {
+fn scrubbed(text: &str, user_names: &[String]) -> String {
     text.split_inclusive('\n')
         .map(|line| {
-            let line = without_user_folders(line);
+            let line = without_names(line, user_names);
+            let line = without_user_folders(&line);
             let line = masked_after(&line, "--accesstoken", " ,=:", " ,]\r\n");
             let line = masked_after(&line, "session id is token:", "", " )\r\n");
             let line = masked_after(&line, "username=", "", " \t\r\n");
             without_tokens(&line)
         })
         .collect()
+}
+
+fn without_names(line: &str, names: &[String]) -> String {
+    let mut line = line.to_owned();
+    for name in names {
+        let lower = line.to_ascii_lowercase();
+        if !lower.contains(name.as_str()) {
+            continue;
+        }
+        let mut masked = String::with_capacity(line.len());
+        let mut copied = 0;
+        let mut from = 0;
+        while let Some(found) = lower[from..].find(name.as_str()) {
+            let start = from + found;
+            let end = start + name.len();
+            let stands_alone = !line[..start].ends_with(char::is_alphanumeric)
+                && !line[end..].starts_with(char::is_alphanumeric);
+            if stands_alone {
+                masked.push_str(&line[copied..start]);
+                masked.push_str(MASK);
+                copied = end;
+            }
+            from = end;
+        }
+        masked.push_str(&line[copied..]);
+        line = masked;
+    }
+    line
 }
 
 fn is_separator(c: char) -> bool {
@@ -231,20 +331,28 @@ fn without_tokens(line: &str) -> String {
     scrubbed
 }
 
-fn trimmed(text: &str) -> String {
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    if lines.len() <= MAX_LINES && text.len() <= MAX_BYTES {
-        return text.to_owned();
-    }
+fn trimmed(lines: &[&str], seam: Option<usize>) -> String {
     let size = |lines: &[&str]| lines.iter().map(|line| line.len()).sum::<usize>();
-    let mut head = HEAD_LINES.min(lines.len());
-    if size(&lines[..head]) > MAX_BYTES / 4 {
-        head = 0;
+    if seam.is_none() && lines.len() <= MAX_LINES && size(lines) <= MAX_BYTES {
+        return lines.concat();
     }
-    let note =
-        |left_out: usize| format!("[{SOURCE}] {left_out} lines of the log are left out here\n");
-    let room = MAX_BYTES - size(&lines[..head]) - note(lines.len()).len();
-    let mut tail = lines.len().saturating_sub(MAX_LINES - head - 1).max(head);
+    let head_limit = HEAD_LINES.min(seam.unwrap_or(lines.len()));
+    let mut head = 0;
+    let mut head_size = 0;
+    while head < head_limit && head_size + lines[head].len() <= HEAD_BYTES {
+        head_size += lines[head].len();
+        head += 1;
+    }
+    let note = |left_out: usize| match seam {
+        Some(_) => format!("[{SOURCE}] the middle of the log is left out here\n"),
+        None => format!("[{SOURCE}] {left_out} lines of the log are left out here\n"),
+    };
+    let room = MAX_BYTES - head_size - note(lines.len()).len();
+    let first_after_head = seam.unwrap_or(head).max(head);
+    let mut tail = lines
+        .len()
+        .saturating_sub(MAX_LINES - head - 1)
+        .max(first_after_head);
     let mut tail_size = size(&lines[tail..]);
     while tail < lines.len() && tail_size > room {
         tail_size -= lines[tail].len();
@@ -278,9 +386,14 @@ mod tests {
 
     const TOKEN: &str = "eyJraWQiOiJhYzg0YSIsImFsZyI6IkhTMjU2In0.eyJ4dWlkIjoiMjUzNTQyMzQ1Njc4OTAxMiJ9.c2lnbmF0dXJl-_x";
 
+    fn trim(text: &str) -> String {
+        let lines: Vec<&str> = text.split_inclusive('\n').collect();
+        trimmed(&lines, None)
+    }
+
     #[test]
     fn user_name_is_masked_in_every_form_of_a_folder_path() {
-        let scrub = |line: &str| scrubbed(line);
+        let scrub = |line: &str| scrubbed(line, &[]);
         assert_eq!(
             scrub(
                 r"--gameDir, C:\Users\matej\AppData\Local\com.createrington.launcher\instances\dev,"
@@ -319,13 +432,37 @@ mod tests {
             "[Render thread/INFO]: Stopping!",
             "žluťoučký kůň \\Usersž",
         ] {
-            assert_eq!(scrubbed(line), line, "{line}");
+            assert_eq!(scrubbed(line, &[]), line, "{line}");
         }
     }
 
     #[test]
+    fn name_of_the_systems_user_is_masked_wherever_it_stands_alone() {
+        let names = ["d'angelo".to_owned(), "smith, john".to_owned()];
+        let scrub = |line: &str| scrubbed(line, &names);
+        assert_eq!(
+            scrub(r"C:\Users\D'Angelo\AppData and C:\Users\Smith, John\AppData"),
+            r"C:\Users\********\AppData and C:\Users\********\AppData"
+        );
+        assert_eq!(
+            scrub("user.name=D'Angelo, LOGNAME=d'angelo (D'ANGELO)"),
+            "user.name=********, LOGNAME=******** (********)"
+        );
+        assert_eq!(
+            scrub("D'Angelos and McD'Angelo stay"),
+            "D'Angelos and McD'Angelo stay"
+        );
+
+        let names = user_names();
+        assert!(names
+            .iter()
+            .all(|name| name.chars().count() >= NAME_MIN_CHARS));
+        assert!(names.iter().all(|name| *name == name.to_ascii_lowercase()));
+    }
+
+    #[test]
     fn access_token_is_masked_wherever_the_game_prints_it() {
-        let scrub = |line: &str| scrubbed(line);
+        let scrub = |line: &str| scrubbed(line, &[]);
         assert_eq!(
             scrub(&format!(
                 "args [--username, matej, --accessToken, {TOKEN}, --clientId, x]"
@@ -363,15 +500,15 @@ mod tests {
     #[test]
     fn log_within_the_limits_is_shared_whole() {
         let log = "first\nsecond\nlast without a line end";
-        assert_eq!(trimmed(log), log);
-        assert_eq!(trimmed(""), "");
+        assert_eq!(trim(log), log);
+        assert_eq!(trim(""), "");
     }
 
     #[test]
     fn log_with_too_many_lines_keeps_its_start_and_its_end() {
         let log: String = (0..40_000).map(|line| format!("line {line}\n")).collect();
 
-        let kept = trimmed(&log);
+        let kept = trim(&log);
 
         let lines: Vec<&str> = kept.lines().collect();
         assert_eq!(lines.len(), MAX_LINES);
@@ -393,7 +530,7 @@ mod tests {
             .collect();
         assert!(log.len() > MAX_BYTES);
 
-        let kept = trimmed(&log);
+        let kept = trim(&log);
 
         assert!(kept.len() <= MAX_BYTES);
         assert!(kept.len() > MAX_BYTES - 2_000);
@@ -402,9 +539,39 @@ mod tests {
         assert!(kept.ends_with(&format!("11999 {long}\n")));
 
         let one_line = "é".repeat(MAX_BYTES);
-        let kept = trimmed(&one_line);
+        let kept = trim(&one_line);
         assert!(kept.len() <= MAX_BYTES);
         assert!(kept.ends_with("ééé"));
+    }
+
+    #[tokio::test]
+    async fn runaway_log_is_read_only_at_its_start_and_its_end() {
+        let dir = scratch_dir("share-runaway");
+        let log = dir.join("game.log");
+        let filler = "x".repeat(90);
+        let lines: String = (0..260_000)
+            .map(|line| format!("{line:06} {filler}\n"))
+            .collect();
+        assert!(lines.len() as u64 > WHOLE_READ_BYTES);
+        std::fs::write(&log, &lines).unwrap();
+
+        let kept = prepared(&log, Vec::new()).await.unwrap();
+
+        let lines: Vec<&str> = kept.lines().collect();
+        assert_eq!(lines.len(), MAX_LINES);
+        assert!(kept.len() <= MAX_BYTES);
+        assert!(lines[0].starts_with("000000 "));
+        assert!(lines[HEAD_LINES - 1].starts_with("001999 "));
+        assert_eq!(
+            lines[HEAD_LINES],
+            "[Createrington Launcher] the middle of the log is left out here"
+        );
+        assert!(lines[HEAD_LINES + 1].starts_with("237001 "));
+        assert!(lines[MAX_LINES - 1].starts_with("259999 "));
+        assert!(lines
+            .iter()
+            .all(|line| line.len() == 97 || line.starts_with('[')));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     async fn serve(status: u16, body: &'static str) -> (LogShare, JoinHandle<String>) {
@@ -442,7 +609,8 @@ mod tests {
             stream.write_all(response.as_bytes()).await.unwrap();
             String::from_utf8_lossy(&request).into_owned()
         });
-        let share = LogShare::at(&format!("http://{address}/1/log")).unwrap();
+        let upload_url = format!("http://{address}/1/log");
+        let share = LogShare::at(&upload_url, vec!["matej".into()]).unwrap();
         (share, request)
     }
 
@@ -470,9 +638,10 @@ mod tests {
         assert_eq!(body["source"], "Createrington Launcher");
         assert_eq!(
             body["content"],
-            "Starting Minecraft for matej\nargs [--gameDir, C:\\Users\\********\\AppData, --accessToken, ********]\nStopping!\n"
+            "Starting Minecraft for ********\nargs [--gameDir, C:\\Users\\********\\AppData, --accessToken, ********]\nStopping!\n"
         );
         assert!(!request.contains(TOKEN));
+        assert!(!request.contains("matej"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -488,6 +657,14 @@ mod tests {
                 r#"{"success":false,"error":"Required POST argument 'content' is empty."}"#,
             ),
             (200, r#"{"success":true,"url":"javascript:alert(1)"}"#),
+            (
+                200,
+                r#"{"success":true,"url":"https://example.com/HpAwPry"}"#,
+            ),
+            (
+                200,
+                r#"{"success":true,"url":"https://mclo.gs.example.com/x"}"#,
+            ),
             (200, r#"{"success":true}"#),
             (200, "not json"),
             (429, r#"{"success":false,"error":"rate limit"}"#),
@@ -506,7 +683,7 @@ mod tests {
     #[tokio::test]
     async fn log_that_is_not_there_is_not_uploaded() {
         let dir = scratch_dir("share-none");
-        let share = LogShare::at("http://127.0.0.1:9/1/log").unwrap();
+        let share = LogShare::at("http://127.0.0.1:9/1/log", Vec::new()).unwrap();
 
         let missing = share.share(&dir.join("game.log")).await;
         assert!(matches!(missing, Err(ShareError::NoLog)));

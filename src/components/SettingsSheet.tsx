@@ -133,8 +133,8 @@ export function SettingsSheet({
             <div>
               <p className="font-medium">Game log</p>
               <p className="text-muted-foreground max-w-50 text-xs">
-                Uploads the log of your last game to mclo.gs and gives you a
-                link to pass on
+                Uploads the log of your last game to mclo.gs, where anyone with
+                the link can read it
               </p>
             </div>
             <Button

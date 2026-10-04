@@ -5,7 +5,7 @@ import { isWebLink } from "../lib/webLink";
 
 export type LogShareState =
   | { status: "idle" }
-  | { status: "sharing" }
+  | { status: "sharing"; run: number }
   | { status: "shared"; url: string }
   | { status: "failed"; message: string };
 
@@ -20,7 +20,7 @@ const UNKNOWN_FAILURE = "The log could not be shared.";
 export function useLogShare(playing: boolean): LogShare {
   const [state, setState] = useState<LogShareState>(IDLE);
   const [wasPlaying, setWasPlaying] = useState(playing);
-  const run = useRef(0);
+  const runs = useRef(0);
 
   if (playing !== wasPlaying) {
     setWasPlaying(playing);
@@ -28,23 +28,26 @@ export function useLogShare(playing: boolean): LogShare {
   }
 
   function share() {
-    const started = ++run.current;
-    setState({ status: "sharing" });
+    if (state.status === "sharing") return;
+    const run = ++runs.current;
+    const settle = (result: LogShareState) =>
+      setState((now) =>
+        now.status === "sharing" && now.run === run ? result : now,
+      );
+    setState({ status: "sharing", run });
     shareGameLog()
-      .then((url) => {
-        if (started !== run.current) return;
-        setState(
+      .then((url) =>
+        settle(
           isWebLink(url)
             ? { status: "shared", url }
             : { status: "failed", message: UNKNOWN_FAILURE },
-        );
-      })
+        ),
+      )
       .catch((error: unknown) => {
-        if (started !== run.current) return;
         const message = isFailure<Failure>(error)
           ? error.message
           : UNKNOWN_FAILURE;
-        setState({ status: "failed", message });
+        settle({ status: "failed", message });
       });
   }
 
