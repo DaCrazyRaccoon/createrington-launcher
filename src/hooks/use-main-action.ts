@@ -6,6 +6,7 @@ import {
   cancelInstall,
   getInstallStatus,
   getPackState,
+  removePack,
   repairInstall,
   startInstall,
   type PackAction,
@@ -38,6 +39,7 @@ export interface MainAction {
   outcome: Outcome | null;
   run: () => void;
   repair: () => void;
+  remove: () => void;
   cancel: () => void;
   retry: () => void;
 }
@@ -49,6 +51,7 @@ const GAME_STATUS_INTERVAL_MS = 2000;
 const UNKNOWN_FAILURES: Record<Retry, string> = {
   action: "The game could not be started.",
   repair: "The game files could not be checked.",
+  remove: "The modpack could not be removed.",
   check: "The modpack could not be checked.",
 };
 
@@ -216,6 +219,24 @@ export function useMainAction(
       .catch((error: unknown) => fail(error, "repair"));
   }
 
+  function remove() {
+    setOutcome(null);
+    setActivity({
+      status: "installing",
+      purpose: "remove",
+      current: null,
+      joined: false,
+      watchedMs: 0,
+    });
+    removePack()
+      .then(() => check())
+      .then(() => setActivity(IDLE))
+      .catch((error: unknown) => {
+        void check();
+        fail(error, "remove");
+      });
+  }
+
   function cancel() {
     cancelInstall().catch(() => undefined);
   }
@@ -224,6 +245,7 @@ export function useMainAction(
     if (outcome?.kind !== "failed") return;
     if (outcome.retry === "action") run();
     else if (outcome.retry === "repair") repair();
+    else if (outcome.retry === "remove") remove();
     else {
       setOutcome(null);
       void check();
@@ -243,6 +265,7 @@ export function useMainAction(
     outcome,
     run,
     repair,
+    remove,
     cancel,
     retry,
   };

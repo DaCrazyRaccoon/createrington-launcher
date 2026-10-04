@@ -134,6 +134,19 @@ pub(crate) async fn under_way(instance: &Path) -> bool {
     false
 }
 
+/// Deletes an instance with everything in it. Its record goes first, so an instance that could only be deleted in part counts as not installed.
+pub(crate) async fn remove(instance: &Path) -> Result<(), InstallError> {
+    for marker in [RECORD_FILE, SWAP_FILE] {
+        marker::remove(&instance.join(marker))
+            .await
+            .map_err(InstallError::Remove)?;
+    }
+    match fs::remove_dir_all(instance).await {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(InstallError::Remove(error)),
+        _ => Ok(()),
+    }
+}
+
 #[derive(Default)]
 struct Before {
     bases: Vec<PackRecord>,
@@ -1319,6 +1332,56 @@ pub(crate) mod tests {
         assert_eq!(site.requests().len(), requests);
         assert!(nothing_under_way(&instance));
         let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn removed_instance_is_gone_with_the_players_files_and_installs_again() {
+        let instance = scratch_dir("pack-remove");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        std::fs::create_dir_all(instance.join("saves/world")).unwrap();
+        std::fs::write(instance.join("saves/world/level.dat"), b"a world").unwrap();
+        std::fs::write(instance.join("launcher.json"), b"{}").unwrap();
+
+        remove(&instance).await.unwrap();
+
+        assert!(!instance.exists());
+        assert_eq!(record(&instance).await, None);
+        remove(&instance).await.unwrap();
+
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        assert!(instance.join("mods/create.jar").is_file());
+        assert!(!instance.join("saves").exists());
+        assert_eq!(asked_for(&site, "/files/11"), 2);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn instance_that_is_only_removed_in_part_counts_as_not_installed() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let instance = scratch_dir("pack-remove-held");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(instance.join("mods/create.jar"))
+            .unwrap();
+
+        let result = remove(&instance).await;
+
+        assert!(matches!(result, Err(InstallError::Remove(_))));
+        assert_eq!(record(&instance).await, None);
+        assert!(!under_way(&instance).await);
+        assert!(instance.join("mods/create.jar").is_file());
+
+        drop(held);
+        remove(&instance).await.unwrap();
+        assert!(!instance.exists());
     }
 
     #[tokio::test]

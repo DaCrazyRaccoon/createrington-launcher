@@ -5,7 +5,7 @@ import type {
   PackState,
 } from "./install";
 
-export type Purpose = PackAction | "repair";
+export type Purpose = PackAction | "repair" | "remove";
 
 export type Activity =
   | { status: "idle" }
@@ -18,7 +18,7 @@ export type Activity =
     }
   | { status: "playing"; joined: boolean };
 
-export type Retry = "action" | "repair" | "check";
+export type Retry = "action" | "repair" | "remove" | "check";
 
 export type Outcome =
   { kind: "crashed" } | { kind: "failed"; message: string; retry: Retry };
@@ -40,6 +40,7 @@ const STEP_LABELS: Record<InstallStep, string> = {
   minecraft: "Downloading Minecraft",
   loader: "Installing NeoForge",
   pack: "Downloading the modpack",
+  remove: "Removing the modpack",
 };
 
 const ACTION_LABELS: Record<PackAction, string> = {
@@ -53,6 +54,7 @@ const BUSY_LABELS: Record<Purpose, string> = {
   update: "Updating",
   play: "Starting",
   repair: "Repairing",
+  remove: "Removing",
 };
 
 const BYTES_PER_MB = 1_000_000;

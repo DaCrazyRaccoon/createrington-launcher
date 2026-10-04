@@ -30,7 +30,7 @@ export function MainScreen({
   onReady,
 }: MainScreenProps) {
   const action = useMainAction(profile.appReachable, session.refuse);
-  const memory = useMemory();
+  const memory = useMemory(action.action);
   const sidebar = useSidebar();
   const navigation = useNavigation();
   const [settingsOpen, setSettingsOpen] = useState(false);

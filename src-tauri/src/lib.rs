@@ -121,6 +121,17 @@ fn install_status(installer: State<'_, Installer>) -> InstallStatus {
 }
 
 #[tauri::command]
+async fn pack_remove(
+    installer: State<'_, Installer>,
+    game: State<'_, Game>,
+) -> Result<(), InstallFailure> {
+    if game.is_running() {
+        return Err(InstallError::GameRunning.into());
+    }
+    Ok(installer.remove().await?)
+}
+
+#[tauri::command]
 async fn pack_state(
     ask_app: bool,
     auth: State<'_, Auth>,
@@ -371,6 +382,7 @@ pub fn run() {
             install_repair,
             install_cancel,
             install_status,
+            pack_remove,
             pack_state,
             game_start,
             game_status,

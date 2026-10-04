@@ -37,6 +37,8 @@ pub enum Step {
     Minecraft,
     Loader,
     Pack,
+    /// The game folder of the modpack is being deleted.
+    Remove,
 }
 
 /// What an install is doing right now, for the UI to show.
@@ -213,7 +215,7 @@ impl Installer {
 
     /// Installs the newest release of the modpack and whatever it runs on: Java, Minecraft and the loader. A release that is already installed is updated to the newest one. Once all of it is installed, the only question left is which release is the newest. When the app cannot be asked, a release that is completely installed counts as ready.
     pub async fn install(&self, source: &impl PackSource) -> Result<(), InstallError> {
-        let (_running, progress) = self.begin()?;
+        let (_running, progress) = self.begin(Stop::Possible)?;
         let result = self
             .unless_cancelled(self.run(source, &progress, false))
             .await;
@@ -222,11 +224,25 @@ impl Installer {
 
     /// Checks every installed file against its hash and installs again whatever is damaged. The files the pack ships next to its mods go back to the pack's version, except the ones that belong to the player.
     pub async fn repair(&self, source: &impl PackSource) -> Result<(), InstallError> {
-        let (_running, progress) = self.begin()?;
+        let (_running, progress) = self.begin(Stop::Possible)?;
         let result = self
             .unless_cancelled(self.run(source, &progress, true))
             .await;
         self.finish(result)
+    }
+
+    /// Deletes the game folder of the modpack with everything in it: the pack's files and the player's own worlds, settings and screenshots. What the game runs on stays in the shared folder. Cannot be cancelled.
+    pub async fn remove(&self) -> Result<(), InstallError> {
+        let _running = self.begin(Stop::TooLate)?;
+        self.update(|state| state.step = Some(Step::Remove));
+        let instance = self.layout.instance(self.channel);
+        let result = pack::remove(&instance).await;
+        self.update(|state| state.step = None);
+        match &result {
+            Ok(()) => log::info!("removed the game folder of the modpack"),
+            Err(error) => log::error!("removal failed: {}", with_causes(error)),
+        }
+        result
     }
 
     /// How to start the installed release of the modpack. Call `install` first, which also checks that no file went missing.
@@ -247,7 +263,7 @@ impl Installer {
         loader: Option<&Loader>,
         expected_java: Option<u32>,
     ) -> Result<(), InstallError> {
-        let (_running, progress) = self.begin()?;
+        let (_running, progress) = self.begin(Stop::Possible)?;
         let shared = self.layout.shared();
         let run = async {
             if is_ready(&shared, minecraft_version, loader).await? {
@@ -264,9 +280,9 @@ impl Installer {
         self.finish(result)
     }
 
-    fn begin(&self) -> Result<(Claimed<'_>, Progress), InstallError> {
+    fn begin(&self, stop: Stop) -> Result<(Claimed<'_>, Progress), InstallError> {
         let running = self.running.claim().ok_or(InstallError::InProgress)?;
-        self.stop.send_replace(Stop::Possible);
+        self.stop.send_replace(stop);
         let progress = Progress::new();
         self.update(|state| {
             *state = State {
@@ -828,7 +844,7 @@ mod tests {
     async fn cancel_is_refused_once_the_installed_release_is_being_replaced() {
         let (installer, _site, root, _) = installer("installer-cancel-late").await;
         {
-            let _running = installer.begin().unwrap();
+            let _running = installer.begin(Stop::Possible).unwrap();
             assert!(installer.status().cancellable);
             installer.pass_the_last_stop().unwrap();
 
@@ -837,7 +853,7 @@ mod tests {
             assert!(installer.status().running);
         }
 
-        let _running = installer.begin().unwrap();
+        let _running = installer.begin(Stop::Possible).unwrap();
         assert!(installer.cancel());
         assert!(installer.cancel());
         assert!(!installer.status().cancellable);
@@ -949,6 +965,61 @@ mod tests {
         assert!(instance.join("mods/create.jar").is_file());
         assert!(!staged.exists());
         assert!(installer.profile().await.is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn removed_modpack_leaves_what_it_runs_on_and_is_installed_again_from_the_pack_alone() {
+        let (installer, site, root, _) = installer("installer-remove").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        std::fs::create_dir_all(instance.join("saves/world")).unwrap();
+        std::fs::write(instance.join("saves/world/level.dat"), b"a world").unwrap();
+
+        installer.remove().await.unwrap();
+
+        assert!(!instance.exists());
+        assert_eq!(installer.status(), idle(0, 0));
+        assert!(matches!(
+            installer.profile().await,
+            Err(InstallError::NotInstalled)
+        ));
+        assert_eq!(
+            installer.installed_state().await.action,
+            PackAction::Install
+        );
+        assert!(root.join("shared/minecraft/1.21.1/client.jar").is_file());
+
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+
+        let asked = site.requests().split_off(requests);
+        assert!(!asked.is_empty());
+        assert!(
+            asked
+                .iter()
+                .all(|page| page.starts_with("/files/") || page == "/pack/pack.zip"),
+            "{asked:?}"
+        );
+        assert!(installer.profile().await.is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn remove_is_refused_while_an_install_runs_and_cannot_be_cancelled() {
+        let (installer, _site, root, _) = installer("installer-remove-busy").await;
+        {
+            let _running = installer.running.claim().unwrap();
+            assert!(matches!(
+                installer.remove().await,
+                Err(InstallError::InProgress)
+            ));
+        }
+
+        let _running = installer.begin(Stop::TooLate).unwrap();
+        assert!(!installer.status().cancellable);
+        assert!(!installer.cancel());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1379,5 +1450,6 @@ mod tests {
         assert_eq!(serde_json::to_string(&Step::Loader).unwrap(), r#""loader""#);
         assert_eq!(serde_json::to_string(&Step::Verify).unwrap(), r#""verify""#);
         assert_eq!(serde_json::to_string(&Step::Pack).unwrap(), r#""pack""#);
+        assert_eq!(serde_json::to_string(&Step::Remove).unwrap(), r#""remove""#);
     }
 }
