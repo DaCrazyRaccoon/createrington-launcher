@@ -130,19 +130,19 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
           <Button
             variant="ghost"
             size="sm"
-            disabled={isNewest}
-            onClick={() => view.goTo(index - 1)}
+            disabled={isOldest}
+            onClick={() => view.goTo(index + 1)}
           >
             <ChevronLeft />
-            Newer
+            Older
           </Button>
           <Button
             variant="ghost"
             size="sm"
-            disabled={isOldest}
-            onClick={() => view.goTo(index + 1)}
+            disabled={isNewest}
+            onClick={() => view.goTo(index - 1)}
           >
-            Older
+            Newer
             <ChevronRight />
           </Button>
         </div>
