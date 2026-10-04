@@ -112,3 +112,63 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --locked
+
+  rust-windows:
+    runs-on: ubuntu-latest
+    env:
+      WINDOWS_TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross-compile packages
+        run: |
+          SUDO=""
+          if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
+          $SUDO apt-get update
+          $SUDO apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            clang \
+            llvm \
+            lld
+
+      - name: Setup
+        uses: ./.gitea/actions/setup
+
+      - name: Setup Rust
+        uses: ./.gitea/actions/setup-rust
+        with:
+          cache-target: "false"
+
+      - name: Add the Windows target
+        run: rustup target add "$WINDOWS_TARGET"
+
+      - name: Cache target directory
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-target-windows-check-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-cargo-target-windows-check-${{ hashFiles('rust-toolchain.toml') }}-
+
+      - name: Cache cargo-xwin
+        id: xwin-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-xwin
+            ~/.cache/cargo-xwin
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-xwin-v1
+
+      - name: Install cargo-xwin
+        if: steps.xwin-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-xwin
+
+      - name: Build UI
+        run: pnpm build:web
+
+      - name: Check without dev-dependencies
+        run: cargo xwin check --workspace --target "$WINDOWS_TARGET" --locked
+
+      - name: Lint
+        run: cargo xwin clippy --workspace --all-targets --target "$WINDOWS_TARGET" --locked -- -D warnings
