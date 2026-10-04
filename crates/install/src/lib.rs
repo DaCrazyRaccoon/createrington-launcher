@@ -118,6 +118,11 @@ pub(crate) mod testing {
             pages.bodies.insert(path.to_owned(), body.to_vec());
         }
 
+        pub(crate) fn body(&self, path: &str) -> Vec<u8> {
+            let pages = self.pages.lock().unwrap();
+            pages.bodies.get(path).cloned().unwrap_or_default()
+        }
+
         pub(crate) fn remove(&self, path: &str) {
             self.pages.lock().unwrap().bodies.remove(path);
         }

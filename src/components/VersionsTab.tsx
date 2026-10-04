@@ -1,5 +1,15 @@
 import { useRef, useState } from "react";
-import { Button } from "@createrington/ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+} from "@createrington/ui";
 import { Download, FileText, Wrench } from "lucide-react";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Releases } from "../hooks/use-releases";
@@ -46,6 +56,8 @@ function ReleasedCell({ release }: { release: PackRelease }) {
 
 export function VersionsTab({ action, list }: VersionsTabProps) {
   const [open, setOpen] = useState<PackRelease | null>(null);
+  const [older, setOlder] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const total = list.pagination?.total ?? 0;
 
@@ -109,19 +121,34 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
         changelog,
       ];
     }
-    if (release.version === action.latest && action.action !== "play") {
-      const verb = action.action === "update" ? "Update to" : "Install";
+    if (release.version === action.latest) {
+      const verb = action.installed ? "Update to" : "Install";
       return [
         {
           label: `${verb} ${release.version}`,
           icon: Download,
           disabled: action.busy,
-          onClick: action.run,
+          onClick: action.action === "play" ? action.update : action.run,
         },
         changelog,
       ];
     }
-    return [changelog];
+    return [
+      {
+        label: `Install ${release.version}`,
+        icon: Download,
+        disabled: action.busy,
+        onClick: () => {
+          setOlder(release.version);
+          setConfirming(true);
+        },
+      },
+      changelog,
+    ];
+  }
+
+  function installOlder() {
+    if (older) action.install(older);
   }
 
   function goTo(page: number) {
@@ -184,6 +211,24 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
         latest={action.latest}
         onClose={() => setOpen(null)}
       />
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Install {older}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The server runs the newest release, so you may not be able to join
+              it with this one. The launcher keeps {older} until you install the
+              newest release again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={installOlder}>
+              Install {older}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

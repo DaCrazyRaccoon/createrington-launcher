@@ -65,6 +65,8 @@ pub enum InstallError {
     NoPack,
     #[error("The modpack release is in a form this launcher does not understand. Check for a launcher update.")]
     Pack,
+    #[error("Release {0} of the modpack can no longer be downloaded. Install the newest release instead.")]
+    ReleaseUnavailable(String),
     #[error("Createrington cannot be reached right now, so the game files cannot be checked. Try again in a moment.")]
     RepairUnavailable,
     #[error("Minecraft is running. Close the game first.")]
@@ -104,6 +106,7 @@ impl InstallError {
             Self::AppUnavailable | Self::RepairUnavailable => "app-unavailable",
             Self::App(_) => "app",
             Self::NoPack => "no-pack",
+            Self::ReleaseUnavailable(_) => "release-unavailable",
             Self::GameRunning => "game-running",
             Self::Remove(_) => "remove",
             Self::ManualFiles(_) => "manual-files",
