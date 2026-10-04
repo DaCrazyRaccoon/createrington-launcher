@@ -11,7 +11,7 @@ use tokio::fs;
 use crate::{
     archive,
     download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader},
-    error::InstallError,
+    error::{with_causes, InstallError},
     hash::Sha1,
     layout::safe_relative,
     marker::{self, InstalledFile},
@@ -21,22 +21,26 @@ use crate::{
 const RECORD_FILE: &str = "pack.json";
 const ZIP_FILE: &str = "pack.zip";
 const MANIFEST_ENTRY: &str = "manifest.json";
+const MANIFEST_FILE: &str = "manifest.json";
 const DEFAULT_OVERRIDES: &str = "overrides";
 const DISABLED_SUFFIX: &str = ".disabled";
 const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
 const SWAP_FILE: &str = "pack.installing.json";
 const STAGING_DIR: &str = "pack.new";
-const LAUNCHER_FILES: [&str; 5] = [
+const LAUNCHER_FILES: [&str; 6] = [
     RECORD_FILE,
     SWAP_FILE,
     ZIP_FILE,
     STAGING_DIR,
+    MANIFEST_FILE,
     "launcher.json",
 ];
 const PACK_FOLDERS: [&str; 3] = ["mods", "resourcepacks", "shaderpacks"];
 
 #[derive(Deserialize)]
 struct Manifest {
+    #[serde(default)]
+    version: String,
     minecraft: ManifestMinecraft,
     #[serde(default)]
     files: Vec<ManifestFile>,
@@ -141,6 +145,44 @@ pub(crate) async fn unkeep(instance: &Path, record: &PackRecord) -> io::Result<(
     marker::write(&instance.join(RECORD_FILE), &record).await
 }
 
+/// Puts the manifest of the installed release into the game folder when it is missing there, from the pack zip the instance keeps. The pack's menus read the installed version from that file. A zip that belongs to another release is not used, and a failure only leaves the file missing.
+pub(crate) async fn restore_manifest(instance: &Path, record: &PackRecord) {
+    let target = instance.join(MANIFEST_FILE);
+    if fs::try_exists(&target).await.unwrap_or(true) {
+        return;
+    }
+    let restore = async {
+        let zip = instance.join(ZIP_FILE);
+        let shipped = archive::read(&zip, &[MANIFEST_ENTRY]).await?.remove(0);
+        let manifest: Manifest =
+            serde_json::from_slice(&shipped).map_err(InstallError::Response)?;
+        if manifest.version != record.version {
+            log::warn!(
+                "the manifest in the pack zip names release {:?} and release {} is installed, the game folder stays without its manifest",
+                manifest.version,
+                record.version
+            );
+            return Ok(false);
+        }
+        write_in_place(&target, &shipped)
+            .await
+            .map_err(InstallError::Disk)?;
+        Ok::<_, InstallError>(true)
+    };
+    match restore.await {
+        Ok(true) => log::info!(
+            "put the manifest of release {} back into the game folder",
+            record.version
+        ),
+        Ok(false) => {}
+        Err(error) => log::warn!(
+            "could not put the manifest of release {} into the game folder: {}",
+            record.version,
+            with_causes(&error)
+        ),
+    }
+}
+
 /// Whether an install or an update of the instance was started and never finished: its journal or its downloads are still there, and only a plan cleans them up.
 pub(crate) async fn under_way(instance: &Path) -> bool {
     for left in [SWAP_FILE, STAGING_DIR] {
@@ -238,6 +280,7 @@ pub(crate) struct PackPlan {
     renames: Vec<Rename>,
     removals: Vec<String>,
     overrides: Vec<Override>,
+    manifest: Vec<u8>,
     manual: Vec<String>,
     swap: Swap,
 }
@@ -387,9 +430,9 @@ pub(crate) async fn plan(
     };
     downloader.fetch(vec![published], &Progress::new()).await?;
 
-    let manifest = archive::read(&zip, &[MANIFEST_ENTRY]).await?.remove(0);
+    let shipped_manifest = archive::read(&zip, &[MANIFEST_ENTRY]).await?.remove(0);
     let mut manifest: Manifest =
-        serde_json::from_slice(&manifest).map_err(InstallError::Response)?;
+        serde_json::from_slice(&shipped_manifest).map_err(InstallError::Response)?;
     let loaders = &manifest.minecraft.mod_loaders;
     let loader = loaders
         .iter()
@@ -405,6 +448,13 @@ pub(crate) async fn plan(
             pack.mod_loader.id
         );
         return Err(InstallError::Pack);
+    }
+    if manifest.version != pack.version {
+        log::warn!(
+            "pack {} is announced under that version, its manifest names {:?}: the game's menus read the installed release from the manifest",
+            pack.version,
+            manifest.version
+        );
     }
 
     let mut listed = HashSet::new();
@@ -585,6 +635,7 @@ pub(crate) async fn plan(
         renames,
         removals,
         overrides,
+        manifest: shipped_manifest,
         manual,
         swap: Swap {
             record: PackRecord {
@@ -611,7 +662,7 @@ impl PackPlan {
         self.batch.size() + overrides
     }
 
-    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped and is the new record written, last. A swap that is interrupted leaves no record, and the next plan finishes it. `before_swap` is asked right before the record is taken away, and its error leaves the installed release as it is.
+    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped, is the pack's manifest put into the game folder and is the new record written, last. A swap that is interrupted leaves no record, and the next plan finishes it. `before_swap` is asked right before the record is taken away, and its error leaves the installed release as it is.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,
@@ -674,6 +725,9 @@ impl PackPlan {
             }
             progress.advance(file.contents.len() as u64);
         }
+        write_in_place(&instance.join(MANIFEST_FILE), &self.manifest)
+            .await
+            .map_err(InstallError::Disk)?;
 
         marker::write(&instance.join(RECORD_FILE), record)
             .await
@@ -995,6 +1049,10 @@ pub(crate) mod tests {
         !instance.join(SWAP_FILE).exists() && !instance.join(STAGING_DIR).exists()
     }
 
+    fn shipped_manifest(files: &[Listed]) -> Vec<u8> {
+        serde_json::to_vec(&manifest_of("1.21.1", LOADER, files)).unwrap()
+    }
+
     #[tokio::test]
     async fn release_goes_into_the_folders_the_app_names_with_its_overrides_and_a_record() {
         let instance = scratch_dir("pack-install");
@@ -1004,6 +1062,7 @@ pub(crate) mod tests {
             ("launcher.json", b"not the pack's to write"),
             ("PACK.JSON", b"not the pack's to write"),
             ("pack.new/mods/sneaked.jar", b"not the pack's to write"),
+            ("manifest.json", b"not the pack's to write"),
         ];
         let source = publish_pack(&site, "1.21.1", LOADER, &MODS, overrides);
         std::fs::write(instance.join("stale.toml"), b"left alone").unwrap();
@@ -1021,6 +1080,7 @@ pub(crate) mod tests {
         assert_eq!(read("config/create.toml"), b"pack settings");
         assert_eq!(read("stale.toml"), b"left alone");
         assert!(!instance.join("launcher.json").exists());
+        assert_eq!(read(MANIFEST_FILE), shipped_manifest(&MODS));
         assert_eq!(names(&instance.join("mods")).len(), 2);
         assert!(nothing_under_way(&instance));
 
@@ -1713,6 +1773,69 @@ pub(crate) mod tests {
         assert_eq!(asked_for(&site, "/files/13"), 2);
         assert_eq!(asked_for(&site, "/files/14"), 1);
         assert_eq!(record(&instance).await.unwrap(), installed);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn update_and_repair_leave_the_manifest_of_their_release_in_the_game_folder() {
+        let instance = scratch_dir("pack-manifest");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        let manifest = instance.join(MANIFEST_FILE);
+        assert_eq!(std::fs::read(&manifest).unwrap(), shipped_manifest(&MODS));
+
+        let files = [
+            Listed::new(11, "create.jar", b"create mod"),
+            Listed::new(41, "added.jar", b"added"),
+        ];
+        let source = next(&site, &files, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        assert_eq!(std::fs::read(&manifest).unwrap(), shipped_manifest(&files));
+
+        std::fs::write(&manifest, b"damaged").unwrap();
+        repair(&instance, &source).await.unwrap();
+        assert_eq!(std::fs::read(&manifest).unwrap(), shipped_manifest(&files));
+
+        std::fs::remove_file(&manifest).unwrap();
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        assert_eq!(std::fs::read(&manifest).unwrap(), shipped_manifest(&files));
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn missing_manifest_comes_back_from_the_zip_of_the_installed_release_only() {
+        let instance = scratch_dir("pack-manifest-restore");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        let installed = record(&instance).await.unwrap();
+        let manifest = instance.join(MANIFEST_FILE);
+
+        std::fs::write(&manifest, b"the player's").unwrap();
+        restore_manifest(&instance, &installed).await;
+        assert_eq!(std::fs::read(&manifest).unwrap(), b"the player's");
+
+        std::fs::remove_file(&manifest).unwrap();
+        restore_manifest(&instance, &installed).await;
+        assert_eq!(std::fs::read(&manifest).unwrap(), shipped_manifest(&MODS));
+        assert_eq!(asked_for(&site, "/pack/pack.zip"), 1);
+
+        std::fs::remove_file(&manifest).unwrap();
+        let other = PackRecord {
+            version: "1.3.2".into(),
+            ..installed.clone()
+        };
+        restore_manifest(&instance, &other).await;
+        assert!(!manifest.exists());
+
+        std::fs::write(instance.join(ZIP_FILE), b"not a zip").unwrap();
+        restore_manifest(&instance, &installed).await;
+        assert!(!manifest.exists());
+        std::fs::remove_file(instance.join(ZIP_FILE)).unwrap();
+        restore_manifest(&instance, &installed).await;
+        assert!(!manifest.exists());
+        assert_eq!(record(&instance).await, Some(installed));
         let _ = std::fs::remove_dir_all(&instance);
     }
 

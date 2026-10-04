@@ -424,6 +424,7 @@ impl Installer {
                             "release {} is installed and is started without asking the app",
                             record.version
                         );
+                        pack::restore_manifest(&instance, &record).await;
                         return Ok(());
                     }
                 }
@@ -457,6 +458,7 @@ impl Installer {
                         .await
                         .map_err(InstallError::Disk)?;
                 }
+                pack::restore_manifest(&instance, record).await;
                 return Ok(());
             }
             if !there {
@@ -475,6 +477,7 @@ impl Installer {
                     log::warn!("release {version} is no longer in the list of the app");
                     if let Some(record) = installed.filter(|_| follows && !repair) {
                         if is_complete(&shared, &instance, &record).await? {
+                            pack::restore_manifest(&instance, &record).await;
                             return Ok(());
                         }
                     }
@@ -1370,6 +1373,33 @@ mod tests {
         assert!(mods.join("create.jar").is_file());
         assert!(mods.join("added.jar").is_file());
         assert!(!installer.pack_state(&source).await.unwrap().kept);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn release_installed_without_its_manifest_gets_it_from_the_check_before_the_game() {
+        let (installer, site, root, _) = installer("installer-pack-manifest").await;
+        let source = two_releases(&site);
+        installer.install_release(&source, "1.3.3").await.unwrap();
+        let manifest = root.join("instances/dev/manifest.json");
+        let shipped = std::fs::read(&manifest).unwrap();
+        let requests = site.requests().len();
+
+        std::fs::remove_file(&manifest).unwrap();
+        installer.install(&source).await.unwrap();
+        assert_eq!(std::fs::read(&manifest).unwrap(), shipped);
+
+        std::fs::remove_file(&manifest).unwrap();
+        unreachable(&source, true);
+        installer.install(&source).await.unwrap();
+        assert_eq!(std::fs::read(&manifest).unwrap(), shipped);
+
+        std::fs::remove_file(&manifest).unwrap();
+        unreachable(&source, false);
+        source.older.lock().unwrap().clear();
+        installer.install(&source).await.unwrap();
+        assert_eq!(std::fs::read(&manifest).unwrap(), shipped);
+        assert_eq!(site.requests().len(), requests);
         let _ = std::fs::remove_dir_all(&root);
     }
 
