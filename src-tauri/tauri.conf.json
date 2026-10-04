@@ -15,8 +15,8 @@
         "title": "Createrington Launcher",
         "width": 1100,
         "height": 716,
-        "minWidth": 900,
-        "minHeight": 596,
+        "minWidth": 916,
+        "minHeight": 605,
         "center": true,
         "decorations": false,
         "shadow": true
