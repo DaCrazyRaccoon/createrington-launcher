@@ -26,6 +26,7 @@ export type InstallFailureKind =
   | "unsupported-loader"
   | "processor"
   | "disk"
+  | "disk-full"
   | "stopped"
   | "signed-out"
   | "not-a-member"

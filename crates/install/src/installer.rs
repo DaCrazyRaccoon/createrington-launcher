@@ -1,5 +1,6 @@
 use std::{
     future::Future,
+    io,
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
@@ -13,6 +14,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::{
+    disk,
     download::Downloader,
     error::{with_causes, InstallError},
     java::{self, JavaPlan},
@@ -131,7 +133,18 @@ impl Plans {
             + self.client.as_ref().map_or(0, ClientPlan::size)
             + self.loader.as_ref().map_or(0, LoaderPlan::size)
     }
+
+    fn space(&self) -> u64 {
+        let loader_work = match self.loader {
+            Some(_) => LOADER_WORK_BYTES,
+            None => 0,
+        };
+        self.size() + loader_work
+    }
 }
+
+const LOADER_WORK_BYTES: u64 = 200_000_000;
+const SPARE_BYTES: u64 = 100_000_000;
 
 /// Installs what the game needs, one step after the other.
 pub struct Installer {
@@ -140,6 +153,7 @@ pub struct Installer {
     downloader: Downloader,
     mojang: Mojang,
     loaders: LoaderSources,
+    free_space: fn(&Path) -> io::Result<u64>,
     running: Busy,
     state: Mutex<State>,
     stop: watch::Sender<Stop>,
@@ -170,6 +184,7 @@ impl Installer {
             downloader,
             mojang,
             loaders,
+            free_space: disk::free_space,
             running: Busy::new(),
             state: Mutex::default(),
             stop: watch::Sender::new(Stop::Possible),
@@ -400,6 +415,64 @@ impl Installer {
         repair: bool,
         wanted: Wanted<'_>,
     ) -> Result<(), InstallError> {
+        let result = self.bring(source, progress, repair, wanted).await;
+        self.told_when_full(result, progress).await
+    }
+
+    async fn free_space(&self) -> Option<u64> {
+        let folder = self.layout.shared();
+        let ask = self.free_space;
+        let asked = tokio::task::spawn_blocking(move || ask(&folder)).await;
+        match asked.map_err(io::Error::other).and_then(|free| free) {
+            Ok(free) => Some(free),
+            Err(error) => {
+                log::warn!("the free disk space is not known: {error}");
+                None
+            }
+        }
+    }
+
+    async fn fits(&self, space: u64) -> Result<(), InstallError> {
+        if space == 0 {
+            return Ok(());
+        }
+        let needed = space + SPARE_BYTES;
+        match self.free_space().await {
+            Some(free) if free < needed => {
+                log::warn!("the install needs {needed} bytes and the drive has {free} free");
+                Err(InstallError::DiskFull { needed, free })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    async fn told_when_full(
+        &self,
+        result: Result<(), InstallError>,
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
+        let error = match result {
+            Err(InstallError::Disk(error)) if disk::is_full(&error) => error,
+            result => return result,
+        };
+        let snapshot = progress.snapshot();
+        let needed = snapshot.total.saturating_sub(snapshot.done) + SPARE_BYTES;
+        match self.free_space().await {
+            Some(free) if free < needed => {
+                log::warn!("the drive ran full during the install: {error}");
+                Err(InstallError::DiskFull { needed, free })
+            }
+            _ => Err(InstallError::Disk(error)),
+        }
+    }
+
+    async fn bring(
+        &self,
+        source: &impl PackSource,
+        progress: &Progress,
+        repair: bool,
+        wanted: Wanted<'_>,
+    ) -> Result<(), InstallError> {
         let shared = self.layout.shared();
         let instance = self.layout.instance(self.channel);
         let installed = pack::record(&instance).await;
@@ -508,6 +581,7 @@ impl Installer {
         let checked = repair.then_some(progress);
         let kept = kept.is_some();
         let pack = pack::plan(&instance, &self.downloader, source, &pack, kept, checked).await?;
+        self.fits(game.space() + pack.size()).await?;
         progress.expect(game.size() + pack.size());
         self.execute(game, &shared, progress).await?;
         self.update(|state| state.step = Some(Step::Pack));
@@ -992,6 +1066,94 @@ mod tests {
         assert_eq!(site.requests().len(), requests);
         assert_eq!(asked(&source), questions + 1);
         assert_eq!(installer.status(), idle(0, 0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn install_that_does_not_fit_on_the_drive_is_refused_before_its_downloads() {
+        let (mut installer, site, root, loader_bytes) = installer("installer-disk-full").await;
+        let source = pack(&site);
+        let instance = root.join("instances/dev");
+        let downloaded = |page: &str| site.requests().iter().any(|request| request == page);
+
+        installer.free_space = |_| Ok(250_000_000);
+        let refused = installer.install(&source).await;
+
+        let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
+        let expected = all + LOADER_WORK_BYTES + SPARE_BYTES;
+        assert!(
+            matches!(
+                refused,
+                Err(InstallError::DiskFull { needed, free: 250_000_000 }) if needed == expected
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(installer.status(), idle(0, 0));
+        assert!(!downloaded("/files/11"));
+        assert!(!root.join("shared/minecraft/1.21.1/client.jar").exists());
+        assert!(!instance.join("pack.new").exists());
+        assert!(!instance.join("mods").exists());
+
+        installer.free_space = |_| Err(io::ErrorKind::Unsupported.into());
+        installer.install(&source).await.unwrap();
+        assert_eq!(installer.status(), idle(all, all));
+
+        installer.free_space = |_| Ok(0);
+        installer.install(&source).await.unwrap();
+
+        std::fs::remove_file(instance.join("mods/create.jar")).unwrap();
+        installer.free_space = |_| Ok(50_000_000);
+        let refused = installer.install(&source).await;
+        let expected = 10 + OVERRIDES_BYTES + SPARE_BYTES;
+        assert!(
+            matches!(
+                refused,
+                Err(InstallError::DiskFull { needed, free: 50_000_000 }) if needed == expected
+            ),
+            "{refused:?}"
+        );
+        assert!(!instance.join("mods/create.jar").exists());
+
+        installer.free_space = |_| Ok(200_000_000);
+        installer.install(&source).await.unwrap();
+        assert!(instance.join("mods/create.jar").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn write_that_fails_on_a_full_drive_is_told_like_an_install_that_does_not_fit() {
+        let (mut installer, _site, root, _) = installer("installer-disk-ran-full").await;
+        let progress = Progress::new();
+        progress.expect(500_000_000);
+        progress.advance(200_000_000);
+        let failed = |kind: io::ErrorKind| Err(InstallError::Disk(kind.into()));
+        let full = || failed(io::ErrorKind::StorageFull);
+
+        installer.free_space = |_| Ok(4_096);
+        assert!(matches!(
+            installer.told_when_full(full(), &progress).await,
+            Err(InstallError::DiskFull {
+                needed: 400_000_000,
+                free: 4_096
+            })
+        ));
+        let denied = failed(io::ErrorKind::PermissionDenied);
+        assert!(matches!(
+            installer.told_when_full(denied, &progress).await,
+            Err(InstallError::Disk(_))
+        ));
+        assert!(installer.told_when_full(Ok(()), &progress).await.is_ok());
+
+        installer.free_space = |_| Ok(400_000_000);
+        assert!(matches!(
+            installer.told_when_full(full(), &progress).await,
+            Err(InstallError::Disk(_))
+        ));
+        installer.free_space = |_| Err(io::ErrorKind::Unsupported.into());
+        assert!(matches!(
+            installer.told_when_full(full(), &progress).await,
+            Err(InstallError::Disk(_))
+        ));
         let _ = std::fs::remove_dir_all(&root);
     }
 

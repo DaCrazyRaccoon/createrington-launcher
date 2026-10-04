@@ -1,5 +1,6 @@
 mod abandon;
 mod archive;
+mod disk;
 mod download;
 mod error;
 mod files;

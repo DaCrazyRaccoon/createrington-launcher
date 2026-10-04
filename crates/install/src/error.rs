@@ -49,6 +49,9 @@ pub enum InstallError {
     NotInstalled,
     #[error("Could not write the game files. Check that the disk is not full.")]
     Disk(#[source] io::Error),
+    /// `needed` is what the install still has to write with its margin, `free` what the drive has left, both in bytes.
+    #[error("There is not enough free disk space: the install needs {} and only {} is free. Free up some space and try again.", at_least(.needed), at_most(.free))]
+    DiskFull { needed: u64, free: u64 },
     #[error("The install stopped unexpectedly. Try again.")]
     Stopped,
     #[error("Your sign-in has expired. Sign in again to play.")]
@@ -77,6 +80,25 @@ pub enum InstallError {
     ManualFiles(Vec<String>),
 }
 
+const BYTES_PER_MB: u64 = 1_000_000;
+const BYTES_PER_GB: u64 = 1_000 * BYTES_PER_MB;
+
+fn at_least(bytes: &u64) -> String {
+    size(*bytes, u64::div_ceil)
+}
+
+fn at_most(bytes: &u64) -> String {
+    size(*bytes, |bytes, unit| bytes / unit)
+}
+
+fn size(bytes: u64, rounded: fn(u64, u64) -> u64) -> String {
+    if bytes < BYTES_PER_GB {
+        return format!("{} MB", rounded(bytes, BYTES_PER_MB));
+    }
+    let tenths = rounded(bytes, BYTES_PER_GB / 10);
+    format!("{}.{} GB", tenths / 10, tenths % 10)
+}
+
 impl InstallError {
     pub fn kind(&self) -> &'static str {
         match self {
@@ -99,6 +121,7 @@ impl InstallError {
             Self::Processor(_) => "processor",
             Self::NotInstalled => "not-installed",
             Self::Disk(_) => "disk",
+            Self::DiskFull { .. } => "disk-full",
             Self::Stopped => "stopped",
             Self::SignedOut => "signed-out",
             Self::NotAMember => "not-a-member",
@@ -262,6 +285,22 @@ mod tests {
         let manual = InstallError::ManualFiles(vec!["a.jar".into(), "b.jar".into()]);
         assert!(manual.to_string().ends_with("yet: a.jar, b.jar."));
         assert_eq!(manual.kind(), "manual-files");
+    }
+
+    #[test]
+    fn full_drive_is_told_with_the_space_the_install_needs_and_the_space_that_is_free() {
+        let full = |needed, free| InstallError::DiskFull { needed, free }.to_string();
+        assert_eq!(
+            full(1_540_000_001, 912_999_999),
+            "There is not enough free disk space: the install needs 1.6 GB and only 912 MB is free. Free up some space and try again."
+        );
+        assert!(full(105_000_000, 0).contains("needs 105 MB and only 0 MB is free"));
+        assert!(full(2_000_000_000, 1_999_999_999).contains("needs 2.0 GB and only 1.9 GB"));
+        assert!(full(999_000_001, 999_000_000).contains("needs 1000 MB and only 999 MB"));
+        assert_eq!(
+            InstallError::DiskFull { needed: 1, free: 0 }.kind(),
+            "disk-full"
+        );
     }
 
     #[test]
