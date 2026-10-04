@@ -56,8 +56,22 @@ export function TitleBar({ navigation }: TitleBarProps) {
       data-tauri-drag-region
       className="bg-sidebar border-border pointer-events-auto relative z-60 flex h-9 shrink-0 items-center border-b text-xs"
     >
+      <div
+        data-tauri-drag-region
+        className="text-muted-foreground flex min-w-0 items-center gap-2 pr-2.5 pl-3"
+      >
+        <img
+          src={icon}
+          alt=""
+          draggable={false}
+          className="pointer-events-none size-4"
+        />
+        <span className="pointer-events-none truncate">
+          Createrington Launcher
+        </span>
+      </div>
       {navigation && (
-        <div className="flex items-center gap-0.5 pl-1.5">
+        <div className="flex items-center gap-0.5">
           <ArrowButton
             label="Back"
             disabled={!navigation.canGoBack}
@@ -74,20 +88,7 @@ export function TitleBar({ navigation }: TitleBarProps) {
           </ArrowButton>
         </div>
       )}
-      <div
-        data-tauri-drag-region
-        className="text-muted-foreground flex min-w-0 flex-1 items-center gap-2 px-3"
-      >
-        <img
-          src={icon}
-          alt=""
-          draggable={false}
-          className="pointer-events-none size-4"
-        />
-        <span className="pointer-events-none truncate">
-          Createrington Launcher
-        </span>
-      </div>
+      <div data-tauri-drag-region className="flex-1 self-stretch" />
       <div className="flex">
         <WindowButton
           label="Minimise"

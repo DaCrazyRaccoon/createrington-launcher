@@ -9,7 +9,7 @@ import {
   Progress,
 } from "@createrington/ui";
 import {
-  ChevronDown,
+  ChevronsUpDown,
   CircleArrowUp,
   Download,
   LogOut,
@@ -32,6 +32,12 @@ interface SidebarProps {
   onToggle: () => void;
   onSettings: () => void;
   onSignOut: () => void;
+}
+
+function statusDot(action: MainAction): string {
+  if (action.busy || action.action === "update") return "bg-primary";
+  if (action.action === "install") return "bg-muted-foreground";
+  return "bg-success";
 }
 
 interface SidebarItemProps extends ComponentProps<"button"> {
@@ -139,31 +145,32 @@ export function Sidebar({
         <div
           title={modpack.name}
           className={cn(
-            "bg-secondary flex min-h-11 items-center gap-2.5 rounded-lg p-1.5",
-            collapsed && "px-1",
+            "flex min-h-11 items-center gap-2.5 px-1.5 pt-0.5",
+            collapsed && "justify-center px-0",
           )}
         >
           <img
             src={modpack.icon}
             alt=""
             draggable={false}
-            className="size-8 shrink-0 rounded-lg"
+            className="size-9 shrink-0"
           />
           {!collapsed && (
             <span className="min-w-0 leading-tight">
-              <span className="block truncate text-[13.5px] font-medium">
+              <span className="block truncate text-sm font-semibold">
                 {modpack.name}
               </span>
-              <span
-                className={cn(
-                  "text-xs",
-                  action.action === "update" && !action.busy
-                    ? "text-primary"
-                    : "text-muted-foreground",
-                )}
-              >
-                {action.summary}
-              </span>
+              {action.summary && (
+                <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                  <span
+                    className={cn(
+                      "size-1.5 shrink-0 rounded-full",
+                      statusDot(action),
+                    )}
+                  />
+                  {action.summary}
+                </span>
+              )}
             </span>
           )}
         </div>
@@ -189,24 +196,27 @@ export function Sidebar({
         />
       )}
 
-      <div className="border-border mt-1.5 border-t pt-2">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <SidebarItem
-              icon={<PlayerHead skinUrl={profile.skinUrl} className="size-7" />}
-              label={profile.name}
-              collapsed={collapsed}
-              trailing={<ChevronDown className="mr-1 size-4 shrink-0" />}
-            />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="start" className="min-w-44">
-            <DropdownMenuItem onSelect={onSignOut}>
-              <LogOut />
-              Sign out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <SidebarItem
+            icon={
+              <PlayerHead
+                skinUrl={profile.skinUrl}
+                className="size-8 rounded-xs"
+              />
+            }
+            label={profile.name}
+            collapsed={collapsed}
+            trailing={<ChevronsUpDown className="mr-1 size-4 shrink-0" />}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" className="min-w-44">
+          <DropdownMenuItem onSelect={onSignOut}>
+            <LogOut />
+            Sign out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </aside>
   );
 }
