@@ -2,8 +2,7 @@ import { useRef, useState } from "react";
 import { Button } from "@createrington/ui";
 import { Download, FileText, Wrench } from "lucide-react";
 import type { MainAction } from "../hooks/use-main-action";
-import { useReleases } from "../hooks/use-releases";
-import type { AuthFailure } from "../lib/auth";
+import type { Releases } from "../hooks/use-releases";
 import { loaderLabel, releaseDate } from "../lib/changelog";
 import type { PackRelease } from "../lib/releases";
 import { ChangelogDialog } from "./ChangelogDialog";
@@ -18,7 +17,7 @@ import { VersionBadges } from "./VersionBadges";
 
 interface VersionsTabProps {
   action: MainAction;
-  onRefused: (error: AuthFailure) => void;
+  list: Releases;
 }
 
 const FULL_DATE: Intl.DateTimeFormatOptions = {
@@ -29,6 +28,8 @@ const FULL_DATE: Intl.DateTimeFormatOptions = {
   hour: "numeric",
   minute: "2-digit",
 };
+
+const EDGE_PADDING = 24;
 
 const HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
@@ -43,8 +44,7 @@ function ReleasedCell({ release }: { release: PackRelease }) {
   );
 }
 
-export function VersionsTab({ action, onRefused }: VersionsTabProps) {
-  const list = useReleases(action.latest, onRefused);
+export function VersionsTab({ action, list }: VersionsTabProps) {
   const [open, setOpen] = useState<PackRelease | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const total = list.pagination?.total ?? 0;
@@ -53,7 +53,7 @@ export function VersionsTab({ action, onRefused }: VersionsTabProps) {
     {
       key: "version",
       header: "Version",
-      width: 220,
+      width: 228,
       render: (release) => (
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="min-w-0 truncate font-mono text-[13.5px]">
@@ -130,11 +130,8 @@ export function VersionsTab({ action, onRefused }: VersionsTabProps) {
   }
 
   return (
-    <section
-      aria-label="Versions"
-      className="relative flex min-h-0 flex-1 px-6 pb-5"
-    >
-      <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border shadow-xl">
+    <section aria-label="Versions" className="relative flex min-h-0 flex-1">
+      <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
         <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
           {list.failed ? (
             <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
@@ -154,12 +151,12 @@ export function VersionsTab({ action, onRefused }: VersionsTabProps) {
             </p>
           ) : (
             <DataTable
-              dense
               columns={columns}
               rows={list.releases}
               rowKey={(release) => release.version}
               actions={rowActions}
               actionSlots={2}
+              edgePadding={EDGE_PADDING}
               headerClassName="[&_tr]:border-b-0"
               headCellClassName={HEAD_CELL}
               loading={list.loading}
@@ -169,7 +166,7 @@ export function VersionsTab({ action, onRefused }: VersionsTabProps) {
           )}
         </div>
         {list.pagination && total > 0 && !list.failed && (
-          <div className="border-border shrink-0 border-t px-4 py-2">
+          <div className="border-border shrink-0 border-t px-6 py-2">
             <Paginator
               page={list.page}
               limit={list.pagination.limit}

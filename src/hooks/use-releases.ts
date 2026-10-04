@@ -6,8 +6,10 @@ import { loadingRowCount } from "../lib/paging";
 import {
   getPackReleases,
   type PackRelease,
+  type PackReleases,
   type Pagination,
 } from "../lib/releases";
+import type { MainAction } from "./use-main-action";
 
 export interface Releases {
   releases: PackRelease[];
@@ -20,46 +22,75 @@ export interface Releases {
   retry: () => void;
 }
 
-interface Request {
+interface KeptPage {
+  answer: PackReleases;
+  at: number;
+  round: number;
+}
+
+interface Failure {
   page: number;
+  round: number;
+  attempt: number;
 }
 
 const PAGE_SIZE = 10;
+const FRESH_FOR_MS = 5 * 60 * 1000;
 
 export function useReleases(
-  latest: string | null,
+  active: boolean,
+  action: Pick<MainAction, "installed" | "latest" | "busy">,
   onRefused: (error: AuthFailure) => void,
 ): Releases {
-  const [request, setRequest] = useState<Request>({ page: 0 });
-  const [settled, setSettled] = useState<Request | null>(null);
-  const [releases, setReleases] = useState<PackRelease[]>([]);
+  const [page, setPage] = useState(0);
+  const [kept, setKept] = useState<ReadonlyMap<number, KeptPage>>(new Map());
   const [pagination, setPagination] = useState<Pagination | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [round, setRound] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const refused = useRef(onRefused);
+
+  const installedState = `${action.installed}|${action.latest}`;
+  const [seenState, setSeenState] = useState(installedState);
+  const [wasBusy, setWasBusy] = useState(action.busy);
+  if (installedState !== seenState) {
+    setSeenState(installedState);
+    setRound(round + 1);
+  } else if (action.busy !== wasBusy) {
+    setWasBusy(action.busy);
+    if (!action.busy) setRound(round + 1);
+  }
 
   useEffect(() => {
     refused.current = onRefused;
   });
 
   useEffect(() => {
+    if (!active) return;
+    const held = kept.get(page);
+    const fresh =
+      held !== undefined &&
+      held.round === round &&
+      Date.now() - held.at < FRESH_FOR_MS;
+    if (fresh) return;
+
     let stale = false;
-    getPackReleases(request.page, PAGE_SIZE)
+    getPackReleases(page, PAGE_SIZE)
       .then((answer) => {
         if (stale) return;
         const lastPage = Math.max(answer.pagination.totalPages - 1, 0);
-        if (request.page > lastPage) {
-          setRequest({ page: lastPage });
+        if (page > lastPage) {
+          setPage(lastPage);
           return;
         }
-        setReleases(answer.releases);
         setPagination(answer.pagination);
-        setFailed(false);
-        setSettled(request);
+        setKept((pages) =>
+          new Map(pages).set(page, { answer, at: Date.now(), round }),
+        );
       })
       .catch((error: unknown) => {
         if (stale) return;
-        setFailed(true);
-        setSettled(request);
+        setFailure({ page, round, attempt });
         if (!isFailure<InstallFailure>(error)) return;
         if (error.kind === "not-a-member" || error.kind === "banned") {
           refused.current({ kind: error.kind, message: error.message });
@@ -70,24 +101,26 @@ export function useReleases(
     return () => {
       stale = true;
     };
-  }, [request, latest]);
+  }, [active, page, round, attempt, kept]);
+
+  const shown = kept.get(page);
+  const failed =
+    shown === undefined &&
+    failure !== null &&
+    failure.page === page &&
+    failure.round === round &&
+    failure.attempt === attempt;
 
   return {
-    releases,
-    pagination,
-    page: request.page,
-    loading: settled !== request,
-    loadingRows: loadingRowCount(
-      request.page,
-      PAGE_SIZE,
-      pagination?.total ?? 0,
-    ),
-    failed: failed && settled === request,
-    goTo(page) {
-      if (page !== request.page) setRequest({ page });
-    },
+    releases: shown?.answer.releases ?? [],
+    pagination: shown?.answer.pagination ?? pagination,
+    page,
+    loading: shown === undefined && !failed,
+    loadingRows: loadingRowCount(page, PAGE_SIZE, pagination?.total ?? 0),
+    failed,
+    goTo: setPage,
     retry() {
-      setRequest({ page: request.page });
+      setAttempt(attempt + 1);
     },
   };
 }

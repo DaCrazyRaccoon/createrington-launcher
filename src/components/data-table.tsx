@@ -1,4 +1,9 @@
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type {
+  CSSProperties,
+  KeyboardEvent,
+  MouseEvent,
+  ReactNode,
+} from "react";
 import {
   Button,
   cn,
@@ -13,8 +18,8 @@ import type { LucideIcon } from "lucide-react";
 import { Hint } from "./Hint";
 
 const DEFAULT_LOADING_ROWS = 10;
-const CELL_PADDING = 32;
-const ACTION_BUTTON_WIDTH = 32;
+const CELL_SIDE_PADDING = 16;
+const ACTION_BUTTON_WIDTH = 38;
 const ACTION_GAP = 8;
 const FLEX_COLUMN_MIN_WIDTH = 120;
 const INTERACTIVE_SELECTOR =
@@ -52,7 +57,7 @@ interface DataTableProps<T> {
   rowClassName?: (row: T) => string | undefined;
   actions?: (row: T) => DataTableAction[];
   actionSlots?: 1 | 2;
-  dense?: boolean;
+  edgePadding?: number;
   headerClassName?: string;
   headCellClassName?: string;
   loading?: boolean;
@@ -60,18 +65,21 @@ interface DataTableProps<T> {
 }
 
 function ActionButton({ action }: { action: DataTableAction }) {
+  const button = (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={action.label}
+      disabled={action.disabled}
+      onClick={action.onClick}
+    >
+      <action.icon />
+    </Button>
+  );
+
   return (
     <Hint text={action.label} side="top">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={action.label}
-        aria-disabled={action.disabled || undefined}
-        className="border-input bg-background border aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-        onClick={action.disabled ? undefined : action.onClick}
-      >
-        <action.icon />
-      </Button>
+      {action.disabled ? <span className="inline-flex">{button}</span> : button}
     </Hint>
   );
 }
@@ -84,7 +92,7 @@ export function DataTable<T>({
   rowClassName,
   actions,
   actionSlots = 2,
-  dense = false,
+  edgePadding = CELL_SIDE_PADDING,
   headerClassName,
   headCellClassName,
   loading = false,
@@ -92,9 +100,20 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const hasActions = Boolean(actions);
   const actionsWidth =
-    CELL_PADDING +
+    CELL_SIDE_PADDING +
+    edgePadding +
     actionSlots * ACTION_BUTTON_WIDTH +
     (actionSlots - 1) * ACTION_GAP;
+  const actionsStyle = { paddingRight: edgePadding };
+  const edgeStyle = (index: number): CSSProperties | undefined => {
+    const first = index === 0;
+    const last = !hasActions && index === columns.length - 1;
+    if (!first && !last) return undefined;
+    return {
+      paddingLeft: first ? edgePadding : undefined,
+      paddingRight: last ? edgePadding : undefined,
+    };
+  };
   const fixedWidth =
     columns.reduce((sum, column) => sum + (column.width ?? 0), 0) +
     (hasActions ? actionsWidth : 0);
@@ -109,7 +128,6 @@ export function DataTable<T>({
   const cellClasses = (column: DataTableColumn<T>) =>
     cn(
       "overflow-hidden px-4",
-      dense && "py-1",
       ALIGN_CLASSES[column.align ?? "left"],
       column.cellClassName,
     );
@@ -158,9 +176,10 @@ export function DataTable<T>({
       </colgroup>
       <TableHeader className={headerClassName ?? "bg-sidebar-accent/50"}>
         <TableRow>
-          {columns.map((column) => (
+          {columns.map((column, index) => (
             <TableHead
               key={column.key}
+              style={edgeStyle(index)}
               className={cn(
                 "px-4",
                 ALIGN_CLASSES[column.align ?? "left"],
@@ -171,7 +190,10 @@ export function DataTable<T>({
             </TableHead>
           ))}
           {hasActions && (
-            <TableHead className={cn("px-4", headCellClassName)}>
+            <TableHead
+              style={actionsStyle}
+              className={cn("px-4", headCellClassName)}
+            >
               <span className="sr-only">Actions</span>
             </TableHead>
           )}
@@ -181,8 +203,12 @@ export function DataTable<T>({
         {loading &&
           Array.from({ length: loadingRows }, (_, index) => (
             <TableRow key={index}>
-              {columns.map((column) => (
-                <TableCell key={column.key} className={cellClasses(column)}>
+              {columns.map((column, position) => (
+                <TableCell
+                  key={column.key}
+                  style={edgeStyle(position)}
+                  className={cellClasses(column)}
+                >
                   {column.skeleton ? (
                     column.skeleton()
                   ) : (
@@ -199,10 +225,14 @@ export function DataTable<T>({
                 </TableCell>
               ))}
               {hasActions && (
-                <TableCell className={cn("px-4", dense && "py-1")}>
+                <TableCell style={actionsStyle} className="px-4">
                   <div className="flex justify-end gap-2">
                     {Array.from({ length: actionSlots }, (_, slot) => (
-                      <Skeleton key={slot} className="size-8" />
+                      <Skeleton
+                        key={slot}
+                        className="h-8"
+                        style={{ width: ACTION_BUTTON_WIDTH }}
+                      />
                     ))}
                   </div>
                 </TableCell>
@@ -231,12 +261,16 @@ export function DataTable<T>({
                     : undefined
                 }
               >
-                {columns.map((column) => {
+                {columns.map((column, position) => {
                   const content = column.render(row, index);
                   const empty =
                     content == null || content === "" || content === false;
                   return (
-                    <TableCell key={column.key} className={cellClasses(column)}>
+                    <TableCell
+                      key={column.key}
+                      style={edgeStyle(position)}
+                      className={cellClasses(column)}
+                    >
                       {empty ? (
                         <span className="text-muted-foreground">-</span>
                       ) : (
@@ -246,7 +280,7 @@ export function DataTable<T>({
                   );
                 })}
                 {actions && (
-                  <TableCell className={cn("px-4", dense && "py-1")}>
+                  <TableCell style={actionsStyle} className="px-4">
                     <div className="flex justify-end gap-2">
                       {actions(row).map((action) => (
                         <ActionButton key={action.label} action={action} />

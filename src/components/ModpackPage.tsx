@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Navigation, Page } from "../hooks/use-navigation";
-import type { AuthFailure } from "../lib/auth";
+import type { Releases } from "../hooks/use-releases";
 import type { Modpack } from "../lib/modpack";
 import { ActionBar } from "./ActionBar";
 import { VersionsTab } from "./VersionsTab";
@@ -11,8 +11,8 @@ interface ModpackPageProps {
   modpack: Modpack;
   action: MainAction;
   navigation: Navigation;
+  releases: Releases;
   notice: ReactNode;
-  onRefused: (error: AuthFailure) => void;
 }
 
 const TABS: { page: Page; label: string }[] = [
@@ -24,8 +24,8 @@ export function ModpackPage({
   modpack,
   action,
   navigation,
+  releases,
   notice,
-  onRefused,
 }: ModpackPageProps) {
   const onVersions = navigation.page === "versions";
 
@@ -68,8 +68,8 @@ export function ModpackPage({
 
       {onVersions ? (
         <>
-          <VersionsTab action={action} onRefused={onRefused} />
-          <div className="relative flex shrink-0 justify-end px-6 pb-5 empty:hidden">
+          <VersionsTab action={action} list={releases} />
+          <div className="border-border relative flex shrink-0 justify-end border-t px-6 py-4 empty:hidden">
             {notice}
           </div>
         </>

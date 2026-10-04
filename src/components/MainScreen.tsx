@@ -3,6 +3,7 @@ import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import { useMainAction } from "../hooks/use-main-action";
 import { useMemory } from "../hooks/use-memory";
 import { useNavigation } from "../hooks/use-navigation";
+import { useReleases } from "../hooks/use-releases";
 import type { Session } from "../hooks/use-session";
 import { useSidebar } from "../hooks/use-sidebar";
 import type { Profile } from "../lib/auth";
@@ -33,6 +34,11 @@ export function MainScreen({
   const memory = useMemory(action.removals);
   const sidebar = useSidebar();
   const navigation = useNavigation();
+  const releases = useReleases(
+    navigation.page === "versions",
+    action,
+    session.refuse,
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useLayoutEffect(() => {
@@ -61,7 +67,7 @@ export function MainScreen({
           modpack={MODPACK}
           action={action}
           navigation={navigation}
-          onRefused={session.refuse}
+          releases={releases}
           notice={
             <MainNotice
               action={action}
