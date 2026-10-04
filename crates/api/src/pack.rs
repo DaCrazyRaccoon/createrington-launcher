@@ -241,7 +241,10 @@ impl ApiClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{client::tests::serve, error::ErrorCode};
+    use crate::{
+        client::tests::{serve, serve_all},
+        error::ErrorCode,
+    };
 
     const LATEST: &str = r#"{"success":true,"data":{"version":"1.3.3","releasedAt":"2026-09-29T15:57:50.123Z","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"cr-rails-n-sails-1.3.3.zip","url":"https://edge.forgecdn.net/files/9010/443/cr-rails-n-sails-1.3.3.zip","size":4521337,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"}}}"#;
     const FILES: &str = r#"{"success":true,"data":{"files":[
@@ -364,6 +367,39 @@ mod tests {
         let pack = api.pack_release("app-token", "1.3.2").await.unwrap();
 
         assert_eq!(pack, None);
+    }
+
+    const FIRST_OF_TWO_PAGES: &str = r#"{"success":true,"data":{"releases":[
+        {"version":"1.3.4","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010999,"fileName":"b.zip","url":"https://edge.forgecdn.net/b.zip","size":2,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},"changelog":{"previousVersion":"1.3.3","notes":null,"added":[],"updated":[],"removed":[]}}
+    ],"pagination":{"page":0,"limit":25,"total":2,"totalPages":2}}}"#;
+    const SECOND_OF_TWO_PAGES: &str = r#"{"success":true,"data":{"releases":[
+        {"version":"1.3.3","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.200","name":"neoforge","version":"21.1.200"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"a.zip","url":"https://edge.forgecdn.net/a.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},"changelog":{"previousVersion":null,"notes":null,"added":[],"updated":[],"removed":[]}}
+    ],"pagination":{"page":1,"limit":25,"total":2,"totalPages":2}}}"#;
+
+    fn asked_for_both_pages(requests: &[String]) -> bool {
+        requests.len() == 2
+            && requests[0].starts_with("GET /api/launcher/pack/releases?page=0&limit=25 ")
+            && requests[1].starts_with("GET /api/launcher/pack/releases?page=1&limit=25 ")
+    }
+
+    #[tokio::test]
+    async fn named_release_on_a_later_page_is_found_there() {
+        let (api, requests) = serve_all(vec![FIRST_OF_TWO_PAGES, SECOND_OF_TWO_PAGES]).await;
+
+        let pack = api.pack_release("app-token", "1.3.3").await.unwrap();
+
+        assert_eq!(pack.map(|pack| pack.zip.file_id), Some(9010443));
+        assert!(asked_for_both_pages(&requests.await.unwrap()));
+    }
+
+    #[tokio::test]
+    async fn lookup_of_a_release_on_no_page_ends_with_the_last_page() {
+        let (api, requests) = serve_all(vec![FIRST_OF_TWO_PAGES, SECOND_OF_TWO_PAGES]).await;
+
+        let pack = api.pack_release("app-token", "1.3.2").await.unwrap();
+
+        assert_eq!(pack, None);
+        assert!(asked_for_both_pages(&requests.await.unwrap()));
     }
 
     #[tokio::test]

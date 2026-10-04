@@ -129,6 +129,29 @@ pub(crate) mod tests {
         (api, request)
     }
 
+    /// Answers one request per body, in their order, and then no more.
+    pub(crate) async fn serve_all(
+        bodies: Vec<&'static str>,
+    ) -> (ApiClient, JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = tokio::spawn(async move {
+            let mut requests = Vec::new();
+            for body in bodies {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                requests.push(read_request(&mut stream).await);
+                let response = format!(
+                    "HTTP/1.1 200 Answer\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).await.unwrap();
+            }
+            requests
+        });
+        let api = ApiClient::new(Client::new(), &format!("http://{address}/"));
+        (api, requests)
+    }
+
     async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
         let mut request = Vec::new();
         let mut chunk = [0u8; 1024];

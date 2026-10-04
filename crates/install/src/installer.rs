@@ -79,16 +79,15 @@ pub struct PackState {
 
 impl PackState {
     fn of(installed: Option<PackRecord>, latest: Option<Pack>) -> Self {
-        let outdated =
-            |record: &PackRecord| latest.as_ref().is_some_and(|pack| !record.is_release(pack));
-        let action = match &installed {
-            None => PackAction::Install,
-            Some(record) if !record.kept && outdated(record) => PackAction::Update,
-            Some(_) => PackAction::Play,
+        let kept = installed.as_ref().is_some_and(|record| match &latest {
+            Some(pack) => record.stays_behind(pack),
+            None => record.kept,
+        });
+        let action = match (&installed, &latest) {
+            (None, _) => PackAction::Install,
+            (Some(record), Some(pack)) if !kept && !record.is_release(pack) => PackAction::Update,
+            (Some(_), _) => PackAction::Play,
         };
-        let kept = installed
-            .as_ref()
-            .is_some_and(|record| record.kept && (latest.is_none() || outdated(record)));
         Self {
             action,
             kept,
@@ -436,7 +435,7 @@ impl Installer {
             Wanted::Release(version) => Some(version).filter(|version| *version != latest.version),
             Wanted::Followed => installed
                 .as_ref()
-                .filter(|record| record.kept && !record.is_release(&latest))
+                .filter(|record| record.stays_behind(&latest))
                 .map(|record| record.version.as_str()),
         };
         let kept = kept.map(str::to_owned);
@@ -449,6 +448,15 @@ impl Installer {
                 && !pack::under_way(&instance).await
                 && is_complete(&shared, &instance, record).await?
             {
+                if record.kept && kept.is_none() {
+                    log::info!(
+                        "release {} is the newest again and no longer kept",
+                        record.version
+                    );
+                    pack::unkeep(&instance, record)
+                        .await
+                        .map_err(InstallError::Disk)?;
+                }
                 return Ok(());
             }
             if !there {
@@ -1362,6 +1370,52 @@ mod tests {
         assert!(mods.join("create.jar").is_file());
         assert!(mods.join("added.jar").is_file());
         assert!(!installer.pack_state(&source).await.unwrap().kept);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn kept_release_that_became_the_newest_is_followed_like_any_other() {
+        let (installer, site, root, _) = installer("installer-pack-kept-newest").await;
+        let source = two_releases(&site);
+        installer.install_release(&source, "1.3.3").await.unwrap();
+        let newer = source.pack();
+        let older = source.older.lock().unwrap()[0].clone();
+        let state = |action, latest: &str| PackState {
+            action,
+            installed: Some("1.3.3".into()),
+            latest: Some(latest.to_owned()),
+            kept: false,
+        };
+
+        let mut republished = older.clone();
+        republished.zip.file_id = 7;
+        *source.pack.lock().unwrap() = republished;
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Update, "1.3.3")
+        );
+
+        *source.pack.lock().unwrap() = older;
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Play, "1.3.3")
+        );
+        assert!(installer.installed_state().await.kept);
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+        assert_eq!(site.requests().len(), requests);
+        assert!(!installer.installed_state().await.kept);
+
+        *source.pack.lock().unwrap() = Pack {
+            version: "1.3.5".into(),
+            ..newer
+        };
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Update, "1.3.5")
+        );
+        installer.install(&source).await.unwrap();
+        assert!(root.join("instances/dev/mods/added.jar").is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -105,6 +105,11 @@ impl PackRecord {
         self.version == pack.version && self.zip_file_id == pack.zip.file_id
     }
 
+    /// Whether the player picked this release over `newest`. A kept release that is the newest one itself is followed like any other.
+    pub(crate) fn stays_behind(&self, newest: &Pack) -> bool {
+        self.kept && self.version != newest.version
+    }
+
     /// Whether every mod, resource pack and shader of the release is still there with its size. Overrides are not checked: the game and the player rewrite them.
     pub(crate) async fn intact(&self, instance: &Path) -> bool {
         let files = self.files.iter().map(|file| file.file.clone()).collect();
@@ -125,6 +130,15 @@ impl PackRecord {
 
 pub(crate) async fn record(instance: &Path) -> Option<PackRecord> {
     marker::read(&instance.join(RECORD_FILE)).await
+}
+
+/// Takes the mark of a kept release off the record of the instance.
+pub(crate) async fn unkeep(instance: &Path, record: &PackRecord) -> io::Result<()> {
+    let record = PackRecord {
+        kept: false,
+        ..record.clone()
+    };
+    marker::write(&instance.join(RECORD_FILE), &record).await
 }
 
 /// Whether an install or an update of the instance was started and never finished: its journal or its downloads are still there, and only a plan cleans them up.
