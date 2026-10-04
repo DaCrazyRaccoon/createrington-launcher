@@ -11,6 +11,7 @@ use launcher_core::{
     config::{self, LauncherInfo},
     instance::{self, Claim},
     link,
+    notes::{self, ReleaseNotes},
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, MemorySetting, Player};
 use launcher_install::{InstallError, InstallFailure, InstallStatus, Installer, Layout, PackState};
@@ -83,6 +84,34 @@ fn link_open(app: AppHandle, url: String) -> Result<(), String> {
         log::warn!("could not open a link: {error}");
         error.to_string()
     })
+}
+
+#[tauri::command]
+async fn release_notes(app: AppHandle) -> Result<ReleaseNotes, String> {
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| error.to_string())?;
+    let load = move || notes::load(&dir, config::channel(), config::launcher_info().version);
+    tauri::async_runtime::spawn_blocking(load)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn release_notes_seen(app: AppHandle) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| error.to_string())?;
+    let mark = move || notes::mark_seen(&dir, config::channel(), config::launcher_info().version);
+    tauri::async_runtime::spawn_blocking(mark)
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| {
+            log::warn!("could not note that the release notes were shown: {error}");
+            error.to_string()
+        })
 }
 
 #[tauri::command]
@@ -426,6 +455,8 @@ pub fn run() {
             auth_sign_out,
             apply_open,
             link_open,
+            release_notes,
+            release_notes_seen,
             logs_open,
             update_check,
             update_install,
