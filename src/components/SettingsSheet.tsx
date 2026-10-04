@@ -1,0 +1,132 @@
+import type { ReactNode } from "react";
+import {
+  Button,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@createrington/ui";
+import { FolderOpen, Wrench } from "lucide-react";
+import type { MainAction } from "../hooks/use-main-action";
+import type { Memory } from "../hooks/use-memory";
+import type { LauncherInfo } from "../lib/launcher";
+import { openLogFolder } from "../lib/logs";
+import type { Modpack } from "../lib/modpack";
+
+const MB_PER_GB = 1024;
+
+interface SettingsSheetProps {
+  open: boolean;
+  modpack: Modpack;
+  action: MainAction;
+  memory: Memory;
+  info: LauncherInfo | null;
+  onOpenChange: (open: boolean) => void;
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="border-border flex flex-col gap-3 border-t pt-4">
+      <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+export function SettingsSheet({
+  open,
+  modpack,
+  action,
+  memory,
+  info,
+  onOpenChange,
+}: SettingsSheetProps) {
+  const setting = memory.setting;
+
+  function handleRepair() {
+    onOpenChange(false);
+    action.repair();
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="gap-4 overflow-y-auto px-6 pb-6 text-sm">
+        <SheetHeader className="px-0 pb-0">
+          <SheetTitle>Settings</SheetTitle>
+          <SheetDescription className="sr-only">
+            Settings of the modpack and of the launcher
+          </SheetDescription>
+        </SheetHeader>
+
+        <Section title={modpack.name}>
+          {setting && (
+            <label className="flex items-center justify-between gap-3 font-medium">
+              Memory
+              <span className="flex items-center gap-2.5 font-normal">
+                <input
+                  type="range"
+                  className="accent-primary w-32"
+                  min={setting.minMb}
+                  max={setting.maxMb}
+                  step={setting.stepMb}
+                  value={setting.memoryMb}
+                  disabled={action.playing}
+                  onChange={(event) => memory.move(Number(event.target.value))}
+                  onPointerUp={(event) =>
+                    memory.choose(Number(event.currentTarget.value))
+                  }
+                  onKeyUp={(event) =>
+                    memory.choose(Number(event.currentTarget.value))
+                  }
+                />
+                <span className="w-12 text-right tabular-nums">
+                  {setting.memoryMb / MB_PER_GB} GB
+                </span>
+              </span>
+            </label>
+          )}
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="font-medium">Repair</p>
+              <p className="text-muted-foreground max-w-50 text-xs">
+                Checks every game file and downloads the damaged ones again
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mb-1"
+              disabled={action.busy}
+              onClick={handleRepair}
+            >
+              <Wrench />
+              Repair
+            </Button>
+          </div>
+        </Section>
+
+        <Section title="Launcher">
+          <div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mb-1"
+              onClick={() => openLogFolder().catch(() => undefined)}
+            >
+              <FolderOpen />
+              Open log folder
+            </Button>
+          </div>
+          <p className="text-muted-foreground text-xs">
+            {info
+              ? `v${info.version} · ${info.channel} · ${info.apiBaseUrl}`
+              : "Not running inside the launcher shell"}
+          </p>
+        </Section>
+      </SheetContent>
+    </Sheet>
+  );
+}
