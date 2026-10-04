@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type InstallStep = "verify" | "java" | "minecraft" | "loader" | "pack";
+export type InstallStep =
+  "verify" | "java" | "minecraft" | "loader" | "pack" | "remove";
 
 export interface InstallStatus {
   running: boolean;
@@ -33,6 +34,7 @@ export type InstallFailureKind =
   | "app"
   | "no-pack"
   | "game-running"
+  | "remove"
   | "manual-files";
 
 export interface InstallFailure {
@@ -62,6 +64,10 @@ export interface PackState {
   action: PackAction;
   installed: string | null;
   latest: string | null;
+}
+
+export function removePack(): Promise<void> {
+  return invoke<void>("pack_remove");
 }
 
 export function getPackState(askApp: boolean): Promise<PackState> {

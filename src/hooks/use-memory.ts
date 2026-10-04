@@ -7,7 +7,7 @@ export interface Memory {
   choose: (memoryMb: number) => void;
 }
 
-export function useMemory(): Memory {
+export function useMemory(removals: number): Memory {
   const [setting, setSetting] = useState<MemorySetting | null>(null);
   const request = useRef(0);
 
@@ -15,7 +15,7 @@ export function useMemory(): Memory {
     getMemory()
       .then(setSetting)
       .catch(() => setSetting(null));
-  }, []);
+  }, [removals]);
 
   return {
     setting,

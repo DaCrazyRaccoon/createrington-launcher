@@ -1,5 +1,13 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
   Button,
   Sheet,
   SheetContent,
@@ -7,7 +15,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@createrington/ui";
-import { FolderOpen, Wrench } from "lucide-react";
+import { FolderOpen, Trash2, Wrench } from "lucide-react";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Memory } from "../hooks/use-memory";
 import type { LauncherInfo } from "../lib/launcher";
@@ -52,10 +60,16 @@ export function SettingsSheet({
   onOpenChange,
 }: SettingsSheetProps) {
   const setting = memory.setting;
+  const [confirmingRemoval, setConfirmingRemoval] = useState(false);
 
   function handleRepair() {
     onOpenChange(false);
     action.repair();
+  }
+
+  function handleRemove() {
+    onOpenChange(false);
+    action.remove();
   }
 
   return (
@@ -116,6 +130,24 @@ export function SettingsSheet({
               Repair
             </Button>
           </div>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="font-medium">Remove</p>
+              <p className="text-muted-foreground max-w-50 text-xs">
+                Deletes the modpack with your worlds and settings
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mb-1"
+              disabled={action.busy}
+              onClick={() => setConfirmingRemoval(true)}
+            >
+              <Trash2 />
+              Remove
+            </Button>
+          </div>
         </Section>
 
         <Section title="Launcher">
@@ -136,6 +168,28 @@ export function SettingsSheet({
               : "Not running inside the launcher shell"}
           </p>
         </Section>
+
+        <AlertDialog
+          open={confirmingRemoval}
+          onOpenChange={setConfirmingRemoval}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Remove {modpack.name}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This deletes the game folder of the modpack for good: its mods,
+                your worlds, settings, screenshots and maps. Java and Minecraft
+                stay installed.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={handleRemove}>
+                Remove
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </SheetContent>
     </Sheet>
   );

@@ -5,7 +5,7 @@ import type {
   PackState,
 } from "./install";
 
-export type Purpose = PackAction | "repair";
+export type Purpose = PackAction | "repair" | "remove";
 
 export type Activity =
   | { status: "idle" }
@@ -18,7 +18,7 @@ export type Activity =
     }
   | { status: "playing"; joined: boolean };
 
-export type Retry = "action" | "repair" | "check";
+export type Retry = "action" | "repair" | "remove" | "check";
 
 export type Outcome =
   { kind: "crashed" } | { kind: "failed"; message: string; retry: Retry };
@@ -40,6 +40,7 @@ const STEP_LABELS: Record<InstallStep, string> = {
   minecraft: "Downloading Minecraft",
   loader: "Installing NeoForge",
   pack: "Downloading the modpack",
+  remove: "Removing the modpack",
 };
 
 const ACTION_LABELS: Record<PackAction, string> = {
@@ -53,6 +54,7 @@ const BUSY_LABELS: Record<Purpose, string> = {
   update: "Updating",
   play: "Starting",
   repair: "Repairing",
+  remove: "Removing",
 };
 
 const BYTES_PER_MB = 1_000_000;
@@ -62,18 +64,20 @@ export function actionOf(pack: PackState | null): PackAction {
   return pack?.action ?? "play";
 }
 
-function busyLabel(purpose: Purpose | null): string {
-  return BUSY_LABELS[purpose ?? "install"];
+function busyLabel(activity: Extract<Activity, { status: "installing" }>) {
+  const joinedPurpose =
+    activity.current?.step === "remove" ? "remove" : "install";
+  return BUSY_LABELS[activity.purpose ?? joinedPurpose];
 }
 
 export function buttonLabel(activity: Activity, pack: PackState | null) {
-  if (activity.status === "installing") return busyLabel(activity.purpose);
+  if (activity.status === "installing") return busyLabel(activity);
   if (activity.status === "playing") return "Playing";
   return ACTION_LABELS[actionOf(pack)];
 }
 
 export function summary(activity: Activity, pack: PackState | null): string {
-  if (activity.status === "installing") return busyLabel(activity.purpose);
+  if (activity.status === "installing") return busyLabel(activity);
   if (activity.status === "playing") return "Minecraft is running";
   if (!pack) return "";
   if (pack.action === "install") return "Not installed";

@@ -134,6 +134,62 @@ pub(crate) async fn under_way(instance: &Path) -> bool {
     false
 }
 
+/// Deletes an instance with everything in it. The record goes first, so an instance that could only be deleted in part counts as not installed. What the launcher had put there stays noted in the journal until the last file is gone, so the next install clears away what was left of the release.
+pub(crate) async fn remove(instance: &Path) -> Result<(), InstallError> {
+    retire(instance).await.map_err(InstallError::Remove)?;
+    delete(instance).await.map_err(InstallError::Remove)
+}
+
+async fn retire(instance: &Path) -> io::Result<()> {
+    let journal = instance.join(SWAP_FILE);
+    if let Some(record) = record(instance).await {
+        if !fs::try_exists(&journal).await? {
+            let swap = Swap {
+                record: record.clone(),
+                replaces: vec![record],
+            };
+            marker::write(&journal, &swap).await?;
+        }
+    }
+    marker::remove(&instance.join(RECORD_FILE)).await
+}
+
+async fn delete(instance: &Path) -> io::Result<()> {
+    let mut entries = match fs::read_dir(instance).await {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let mut failed = None;
+    while let Some(entry) = entries.next_entry().await? {
+        if entry.file_name() == SWAP_FILE {
+            continue;
+        }
+        let path = entry.path();
+        let kind = entry.file_type().await?;
+        let removed = if kind.is_dir() {
+            fs::remove_dir_all(&path).await
+        } else {
+            match fs::remove_file(&path).await {
+                Err(_) if kind.is_symlink() => fs::remove_dir(&path).await,
+                removed => removed,
+            }
+        };
+        if let Err(error) = removed {
+            log::warn!("could not remove {}: {error}", path.display());
+            failed.get_or_insert(error);
+        }
+    }
+    if let Some(error) = failed {
+        return Err(error);
+    }
+    marker::remove(&instance.join(SWAP_FILE)).await?;
+    match fs::remove_dir(instance).await {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 #[derive(Default)]
 struct Before {
     bases: Vec<PackRecord>,
@@ -1318,6 +1374,90 @@ pub(crate) mod tests {
         );
         assert_eq!(site.requests().len(), requests);
         assert!(nothing_under_way(&instance));
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn removed_instance_is_gone_with_the_players_files_and_installs_again() {
+        let instance = scratch_dir("pack-remove");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        std::fs::create_dir_all(instance.join("saves/world")).unwrap();
+        std::fs::write(instance.join("saves/world/level.dat"), b"a world").unwrap();
+        std::fs::write(instance.join("launcher.json"), b"{}").unwrap();
+
+        remove(&instance).await.unwrap();
+
+        assert!(!instance.exists());
+        assert_eq!(record(&instance).await, None);
+        remove(&instance).await.unwrap();
+
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        assert!(instance.join("mods/create.jar").is_file());
+        assert!(!instance.join("saves").exists());
+        assert_eq!(asked_for(&site, "/files/11"), 2);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn instance_that_is_only_removed_in_part_counts_as_not_installed() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let instance = scratch_dir("pack-remove-held");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(instance.join("mods/create.jar"))
+            .unwrap();
+
+        let result = remove(&instance).await;
+
+        assert!(matches!(result, Err(InstallError::Remove(_))));
+        assert_eq!(record(&instance).await, None);
+        assert!(instance.join(SWAP_FILE).is_file());
+        assert!(instance.join("mods/create.jar").is_file());
+        assert!(!instance.join("config").exists());
+
+        drop(held);
+        remove(&instance).await.unwrap();
+        assert!(!instance.exists());
+    }
+
+    #[tokio::test]
+    async fn install_after_a_removal_that_stopped_halfway_clears_the_old_release_away() {
+        let instance = scratch_dir("pack-remove-halfway");
+        let site = Site::open().await;
+        let first = [
+            Listed::new(11, "create-6.0.6.jar", b"create mod"),
+            Listed::new(12, "jei.jar", b"jei"),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        retire(&instance).await.unwrap();
+        std::fs::remove_file(instance.join("mods/jei.jar")).unwrap();
+        assert_eq!(record(&instance).await, None);
+
+        let files = [
+            Listed::new(41, "create-6.0.7.jar", b"newer create"),
+            Listed::new(12, "jei.jar", b"jei"),
+        ];
+        let overrides: Overrides = &[("config/create.toml", b"new pack settings")];
+        let source = next(&site, &files, overrides);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["create-6.0.7.jar", "jei.jar"]
+        );
+        assert!(!instance.join("kubejs/startup.js").exists());
+        assert!(nothing_under_way(&instance));
+        assert_eq!(record(&instance).await.unwrap().version, "1.3.4");
         let _ = std::fs::remove_dir_all(&instance);
     }
 
