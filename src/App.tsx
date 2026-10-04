@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { MainScreen } from "./components/MainScreen";
 import { SignInScreen } from "./components/SignInScreen";
 import { useLauncherInfo } from "./hooks/use-launcher-info";
@@ -8,17 +9,25 @@ function App() {
   const session = useSession();
   const info = useLauncherInfo();
   const update = useLauncherUpdate();
+  const [mainReady, setMainReady] = useState(false);
+  const profile =
+    session.view.status === "signed-in" ? session.view.profile : null;
 
-  if (session.view.status !== "signed-in") {
-    return <SignInScreen session={session} info={info} update={update} />;
-  }
   return (
-    <MainScreen
-      profile={session.view.profile}
-      session={session}
-      info={info}
-      update={update}
-    />
+    <>
+      {!(profile && mainReady) && (
+        <SignInScreen session={session} info={info} update={update} />
+      )}
+      {profile && (
+        <MainScreen
+          profile={profile}
+          session={session}
+          info={info}
+          update={update}
+          onReady={setMainReady}
+        />
+      )}
+    </>
   );
 }
 

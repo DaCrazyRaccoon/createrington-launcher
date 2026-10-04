@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import { useMainAction } from "../hooks/use-main-action";
 import { useMemory } from "../hooks/use-memory";
@@ -8,7 +8,6 @@ import { useSidebar } from "../hooks/use-sidebar";
 import type { Profile } from "../lib/auth";
 import type { LauncherInfo } from "../lib/launcher";
 import { MODPACK } from "../lib/modpack";
-import { Gate, GateLine } from "./Gate";
 import { MainNotice } from "./MainNotice";
 import { ModpackPage } from "./ModpackPage";
 import { SettingsSheet } from "./SettingsSheet";
@@ -20,6 +19,7 @@ interface MainScreenProps {
   session: Session;
   info: LauncherInfo | null;
   update: LauncherUpdate;
+  onReady: (ready: boolean) => void;
 }
 
 export function MainScreen({
@@ -27,6 +27,7 @@ export function MainScreen({
   session,
   info,
   update,
+  onReady,
 }: MainScreenProps) {
   const action = useMainAction(profile.appReachable, session.refuse);
   const memory = useMemory();
@@ -34,13 +35,13 @@ export function MainScreen({
   const navigation = useNavigation();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  if (!action.ready) {
-    return (
-      <Gate info={info} update={update}>
-        <GateLine>Checking the modpack</GateLine>
-      </Gate>
-    );
-  }
+  useLayoutEffect(() => {
+    if (!action.ready) return;
+    onReady(true);
+    return () => onReady(false);
+  }, [action.ready, onReady]);
+
+  if (!action.ready) return null;
 
   return (
     <div className="bg-background text-foreground flex h-full flex-col">

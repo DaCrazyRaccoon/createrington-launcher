@@ -10,5 +10,5 @@ mod xbox;
 
 pub use error::{AuthError, AuthFailure, RedirectError, StoreError, XstsError};
 pub use minecraft::Profile;
-pub use session::Auth;
+pub use session::{Auth, SignInStep};
 pub use store::{KeyringStore, TokenStore};

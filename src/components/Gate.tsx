@@ -85,7 +85,3 @@ export function Gate({ info, update, children }: GateProps) {
     </div>
   );
 }
-
-export function GateLine({ children }: { children: ReactNode }) {
-  return <p className="text-muted-foreground text-sm">{children}</p>;
-}

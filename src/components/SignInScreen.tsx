@@ -2,8 +2,11 @@ import { Button } from "@createrington/ui";
 import { ExternalLink } from "lucide-react";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import type { Session } from "../hooks/use-session";
+import { useSignInStep } from "../hooks/use-sign-in-step";
 import { openApplyPage, type LauncherInfo } from "../lib/launcher";
-import { Gate, GateLine } from "./Gate";
+import type { LoadingStep } from "../lib/loading";
+import { Gate } from "./Gate";
+import { LoadingBar } from "./LoadingBar";
 
 const SIGN_IN_HINT =
   "Sign in with the Microsoft account you play Minecraft with.";
@@ -29,12 +32,18 @@ function MicrosoftMark() {
 
 export function SignInScreen({ session, info, update }: SignInScreenProps) {
   const { view } = session;
+  const signInStep = useSignInStep(
+    view.status === "loading" || view.status === "waiting",
+  );
+  const step: LoadingStep | null =
+    view.status === "signed-in" ? "modpack" : signInStep;
+  const loading = view.status === "loading" || step !== null;
 
   return (
     <Gate info={info} update={update}>
-      {view.status === "loading" && <GateLine>Signing in</GateLine>}
+      {loading && <LoadingBar step={step} />}
 
-      {view.status === "waiting" && (
+      {view.status === "waiting" && !loading && (
         <>
           <p className="text-foreground/85 text-[15px] leading-relaxed">
             {BROWSER_HINT}

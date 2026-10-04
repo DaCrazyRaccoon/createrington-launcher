@@ -39,6 +39,13 @@ export interface AuthFailure {
   message: string;
 }
 
+export type SignInStep =
+  "microsoft" | "xbox-live" | "xsts" | "minecraft" | "profile" | "membership";
+
+export function getSignInStep(): Promise<SignInStep | null> {
+  return invoke<SignInStep | null>("auth_step");
+}
+
 export function restoreSession(): Promise<Profile | null> {
   return invoke<Profile | null>("auth_restore");
 }

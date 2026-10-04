@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use launcher_auth::{Auth, AuthFailure, KeyringStore, Profile};
+use launcher_auth::{Auth, AuthFailure, KeyringStore, Profile, SignInStep};
 use launcher_core::{
     config::{self, LauncherInfo},
     instance::{self, Claim},
@@ -45,6 +45,11 @@ async fn auth_sign_in(app: AppHandle, auth: State<'_, Auth>) -> Result<Profile, 
             .map_err(|error| error.to_string())
     };
     Ok(auth.sign_in(open_browser).await?)
+}
+
+#[tauri::command]
+fn auth_step(auth: State<'_, Auth>) -> Option<SignInStep> {
+    auth.step()
 }
 
 #[tauri::command]
@@ -350,6 +355,7 @@ pub fn run() {
             launcher_info,
             auth_restore,
             auth_sign_in,
+            auth_step,
             auth_cancel_sign_in,
             auth_sign_out,
             apply_open,
