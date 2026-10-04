@@ -26,7 +26,7 @@ export function MainScreen({
   info,
   update,
 }: MainScreenProps) {
-  const action = useMainAction(session.refuse);
+  const action = useMainAction(profile.appReachable, session.refuse);
   const memory = useMemory();
   const sidebar = useSidebar();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -59,7 +59,6 @@ export function MainScreen({
             action={action}
             session={session}
             appReachable={profile.appReachable}
-            updateError={update.available?.error ?? null}
           />
         }
       />

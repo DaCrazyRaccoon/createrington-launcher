@@ -58,6 +58,6 @@ export interface PackState {
   latest: string | null;
 }
 
-export function getPackState(): Promise<PackState> {
-  return invoke<PackState>("pack_state");
+export function getPackState(askApp: boolean): Promise<PackState> {
+  return invoke<PackState>("pack_state", { askApp });
 }
