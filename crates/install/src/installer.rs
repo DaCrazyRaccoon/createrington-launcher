@@ -1,5 +1,6 @@
 use std::{
     future::Future,
+    io,
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
@@ -13,6 +14,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::{
+    disk,
     download::Downloader,
     error::{with_causes, InstallError},
     java::{self, JavaPlan},
@@ -131,7 +133,18 @@ impl Plans {
             + self.client.as_ref().map_or(0, ClientPlan::size)
             + self.loader.as_ref().map_or(0, LoaderPlan::size)
     }
+
+    fn space(&self) -> u64 {
+        let loader_work = match self.loader {
+            Some(_) => LOADER_WORK_BYTES,
+            None => 0,
+        };
+        self.size() + loader_work
+    }
 }
+
+const LOADER_WORK_BYTES: u64 = 200_000_000;
+const SPARE_BYTES: u64 = 100_000_000;
 
 /// Installs what the game needs, one step after the other.
 pub struct Installer {
@@ -140,6 +153,7 @@ pub struct Installer {
     downloader: Downloader,
     mojang: Mojang,
     loaders: LoaderSources,
+    ask_free_space: fn(&Path) -> io::Result<u64>,
     running: Busy,
     state: Mutex<State>,
     stop: watch::Sender<Stop>,
@@ -170,6 +184,7 @@ impl Installer {
             downloader,
             mojang,
             loaders,
+            ask_free_space: disk::free_space,
             running: Busy::new(),
             state: Mutex::default(),
             stop: watch::Sender::new(Stop::Possible),
@@ -393,6 +408,57 @@ impl Installer {
         profile::build(&shared, minecraft_version, &version, &java, loader.as_ref())
     }
 
+    async fn free_space(&self) -> Option<u64> {
+        let folder = self.layout.shared();
+        let ask = self.ask_free_space;
+        let asked = tokio::task::spawn_blocking(move || ask(&folder)).await;
+        match asked.map_err(io::Error::other).and_then(|free| free) {
+            Ok(free) => Some(free),
+            Err(error) => {
+                log::warn!("the free disk space is not known: {error}");
+                None
+            }
+        }
+    }
+
+    async fn fits(&self, space: u64) -> Result<(), InstallError> {
+        if space == 0 {
+            return Ok(());
+        }
+        let needed = space + SPARE_BYTES;
+        match self.free_space().await {
+            Some(free) if free < needed => {
+                log::warn!("the install needs {needed} bytes and the drive has {free} free");
+                Err(InstallError::DiskFull { needed, free })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    async fn told_when_full(
+        &self,
+        result: Result<(), InstallError>,
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
+        let error = match result {
+            Err(InstallError::Disk(error)) if disk::is_full(&error) => error,
+            result => return result,
+        };
+        let snapshot = progress.snapshot();
+        let left = snapshot.total.saturating_sub(snapshot.done);
+        if left == 0 {
+            return Err(InstallError::Disk(error));
+        }
+        let needed = left + SPARE_BYTES;
+        match self.free_space().await {
+            Some(free) if free < needed => {
+                log::warn!("the drive ran full during the install: {error}");
+                Err(InstallError::DiskFull { needed, free })
+            }
+            _ => Err(InstallError::Disk(error)),
+        }
+    }
+
     async fn run(
         &self,
         source: &impl PackSource,
@@ -508,11 +574,15 @@ impl Installer {
         let checked = repair.then_some(progress);
         let kept = kept.is_some();
         let pack = pack::plan(&instance, &self.downloader, source, &pack, kept, checked).await?;
+        self.fits(game.space() + pack.size()).await?;
         progress.expect(game.size() + pack.size());
-        self.execute(game, &shared, progress).await?;
-        self.update(|state| state.step = Some(Step::Pack));
-        pack.install(&self.downloader, progress, || self.pass_the_last_stop())
-            .await
+        let installed = async {
+            self.execute(game, &shared, progress).await?;
+            self.update(|state| state.step = Some(Step::Pack));
+            pack.install(&self.downloader, progress, || self.pass_the_last_stop())
+                .await
+        };
+        self.told_when_full(installed.await, progress).await
     }
 
     async fn check(
@@ -992,6 +1062,144 @@ mod tests {
         assert_eq!(site.requests().len(), requests);
         assert_eq!(asked(&source), questions + 1);
         assert_eq!(installer.status(), idle(0, 0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn install_that_does_not_fit_on_the_drive_is_refused_before_its_downloads() {
+        let (mut installer, site, root, loader_bytes) = installer("installer-disk-full").await;
+        let source = pack(&site);
+        let instance = root.join("instances/dev");
+        let downloaded = |page: &str| site.requests().iter().any(|request| request == page);
+
+        installer.ask_free_space = |_| Ok(250_000_000);
+        let refused = installer.install(&source).await;
+
+        let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
+        let expected = all + LOADER_WORK_BYTES + SPARE_BYTES;
+        assert!(
+            matches!(
+                refused,
+                Err(InstallError::DiskFull { needed, free: 250_000_000 }) if needed == expected
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(installer.status(), idle(0, 0));
+        assert!(!downloaded("/files/11"));
+        assert!(!root.join("shared/minecraft/1.21.1/client.jar").exists());
+        assert!(!instance.join("pack.new").exists());
+        assert!(!instance.join("mods").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn install_goes_on_when_the_free_space_cannot_be_asked() {
+        let (mut installer, site, root, loader_bytes) = installer("installer-disk-unknown").await;
+        let source = pack(&site);
+
+        installer.ask_free_space = |_| Err(io::ErrorKind::Unsupported.into());
+        installer.install(&source).await.unwrap();
+
+        let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
+        assert_eq!(installer.status(), idle(all, all));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn complete_install_is_ready_on_a_full_drive() {
+        let (mut installer, site, root, _) = installer("installer-disk-full-ready").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+
+        installer.ask_free_space = |_| Ok(0);
+        installer.install(&source).await.unwrap();
+
+        assert!(installer.profile().await.is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn lost_file_needs_its_own_room_and_the_spare() {
+        let (mut installer, site, root, _) = installer("installer-disk-full-mend").await;
+        let source = pack(&site);
+        let instance = root.join("instances/dev");
+        installer.install(&source).await.unwrap();
+
+        std::fs::remove_file(instance.join("mods/create.jar")).unwrap();
+        installer.ask_free_space = |_| Ok(50_000_000);
+        let refused = installer.install(&source).await;
+        let expected = 10 + OVERRIDES_BYTES + SPARE_BYTES;
+        assert!(
+            matches!(
+                refused,
+                Err(InstallError::DiskFull { needed, free: 50_000_000 }) if needed == expected
+            ),
+            "{refused:?}"
+        );
+        assert!(!instance.join("mods/create.jar").exists());
+
+        installer.ask_free_space = |_| Ok(200_000_000);
+        installer.install(&source).await.unwrap();
+        assert!(instance.join("mods/create.jar").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn write_that_fails_on_a_full_drive_is_told_like_an_install_that_does_not_fit() {
+        let (mut installer, _site, root, _) = installer("installer-disk-ran-full").await;
+        let progress = Progress::new();
+        progress.expect(500_000_000);
+        progress.advance(200_000_000);
+        let failed = |kind: io::ErrorKind| Err(InstallError::Disk(kind.into()));
+        let full = || failed(io::ErrorKind::StorageFull);
+
+        installer.ask_free_space = |_| Ok(4_096);
+        assert!(matches!(
+            installer.told_when_full(full(), &progress).await,
+            Err(InstallError::DiskFull {
+                needed: 400_000_000,
+                free: 4_096
+            })
+        ));
+        let denied = failed(io::ErrorKind::PermissionDenied);
+        assert!(matches!(
+            installer.told_when_full(denied, &progress).await,
+            Err(InstallError::Disk(_))
+        ));
+        assert!(installer.told_when_full(Ok(()), &progress).await.is_ok());
+
+        installer.ask_free_space = |_| Ok(400_000_000);
+        assert!(matches!(
+            installer.told_when_full(full(), &progress).await,
+            Err(InstallError::Disk(_))
+        ));
+        installer.ask_free_space = |_| Err(io::ErrorKind::Unsupported.into());
+        assert!(matches!(
+            installer.told_when_full(full(), &progress).await,
+            Err(InstallError::Disk(_))
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn full_drive_is_told_without_an_amount_while_nothing_is_left_to_download() {
+        let (mut installer, _site, root, _) = installer("installer-disk-full-unplanned").await;
+        installer.ask_free_space = |_| Ok(0);
+        let full = || Err(InstallError::Disk(io::ErrorKind::StorageFull.into()));
+
+        let unplanned = Progress::new();
+        assert!(matches!(
+            installer.told_when_full(full(), &unplanned).await,
+            Err(InstallError::Disk(_))
+        ));
+
+        let checked = Progress::new();
+        checked.expect(300_000_000);
+        checked.advance(300_000_000);
+        assert!(matches!(
+            installer.told_when_full(full(), &checked).await,
+            Err(InstallError::Disk(_))
+        ));
         let _ = std::fs::remove_dir_all(&root);
     }
 
