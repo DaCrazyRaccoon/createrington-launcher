@@ -157,6 +157,11 @@ pub(crate) async fn restore_manifest(instance: &Path, record: &PackRecord) {
         let manifest: Manifest =
             serde_json::from_slice(&shipped).map_err(InstallError::Response)?;
         if manifest.version != record.version {
+            log::warn!(
+                "the manifest in the pack zip names release {:?} and release {} is installed, the game folder stays without its manifest",
+                manifest.version,
+                record.version
+            );
             return Ok(false);
         }
         write_in_place(&target, &shipped)
@@ -169,10 +174,7 @@ pub(crate) async fn restore_manifest(instance: &Path, record: &PackRecord) {
             "put the manifest of release {} back into the game folder",
             record.version
         ),
-        Ok(false) => log::warn!(
-            "the pack zip is not the one of release {}, the game folder stays without its manifest",
-            record.version
-        ),
+        Ok(false) => {}
         Err(error) => log::warn!(
             "could not put the manifest of release {} into the game folder: {}",
             record.version,
@@ -446,6 +448,13 @@ pub(crate) async fn plan(
             pack.mod_loader.id
         );
         return Err(InstallError::Pack);
+    }
+    if manifest.version != pack.version {
+        log::warn!(
+            "pack {} is announced under that version, its manifest names {:?}: the game's menus read the installed release from the manifest",
+            pack.version,
+            manifest.version
+        );
     }
 
     let mut listed = HashSet::new();
