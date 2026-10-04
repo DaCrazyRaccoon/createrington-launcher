@@ -10,11 +10,14 @@ import { TitleBar } from "./TitleBar";
 interface GateProps {
   info: LauncherInfo | null;
   update: LauncherUpdate;
+  loading: boolean;
   children: ReactNode;
 }
 
-export function Gate({ info, update, children }: GateProps) {
-  const offer = update.available;
+export function Gate({ info, update, loading, children }: GateProps) {
+  const { available } = update;
+  const idle = !available?.installing && !available?.error;
+  const offer = loading && idle ? null : available;
 
   return (
     <div className="flex h-full flex-col">
@@ -70,13 +73,15 @@ export function Gate({ info, update, children }: GateProps) {
               v{info.version} · {info.channel}
             </span>
           )}
-          <button
-            type="button"
-            className="hover:text-foreground underline underline-offset-2"
-            onClick={() => openLogFolder().catch(() => undefined)}
-          >
-            Open log folder
-          </button>
+          {!loading && (
+            <button
+              type="button"
+              className="hover:text-foreground underline underline-offset-2"
+              onClick={() => openLogFolder().catch(() => undefined)}
+            >
+              Open log folder
+            </button>
+          )}
         </div>
         <span className="text-foreground/85 absolute right-4 bottom-3 text-xs [text-shadow:0_1px_3px_rgb(0_0_0/0.5)]">
           Screenshot by MindHardt
