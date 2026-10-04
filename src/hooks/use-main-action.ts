@@ -79,6 +79,7 @@ export function useMainAction(
         purpose: null,
         current: null,
         joined: true,
+        watchedMs: 0,
       });
       return;
     }
@@ -118,6 +119,7 @@ export function useMainAction(
             purpose: null,
             current,
             joined: true,
+            watchedMs: 0,
           });
         }
       })
@@ -149,7 +151,13 @@ export function useMainAction(
             return;
           }
           setActivity((now) =>
-            now.status === "installing" ? { ...now, current } : now,
+            now.status === "installing"
+              ? {
+                  ...now,
+                  current,
+                  watchedMs: now.watchedMs + INSTALL_STATUS_INTERVAL_MS,
+                }
+              : now,
           );
         })
         .catch(() => undefined);
@@ -178,6 +186,7 @@ export function useMainAction(
       purpose: action,
       current: null,
       joined: false,
+      watchedMs: 0,
     });
     startInstall()
       .then(() => {
@@ -199,6 +208,7 @@ export function useMainAction(
       purpose: "repair",
       current: null,
       joined: false,
+      watchedMs: 0,
     });
     repairInstall()
       .then(() => check())

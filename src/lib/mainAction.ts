@@ -14,6 +14,7 @@ export type Activity =
       purpose: Purpose | null;
       current: InstallStatus | null;
       joined: boolean;
+      watchedMs: number;
     }
   | { status: "playing"; joined: boolean };
 
@@ -55,6 +56,7 @@ const BUSY_LABELS: Record<Purpose, string> = {
 };
 
 const BYTES_PER_MB = 1_000_000;
+const PLAY_CHECK_GRACE_MS = 1000;
 
 export function actionOf(pack: PackState | null): PackAction {
   return pack?.action ?? "play";
@@ -110,9 +112,12 @@ export function canCancel(activity: Activity): boolean {
   if (activity.status !== "installing") return false;
   const current = activity.current;
   if (!current?.cancellable) return false;
-  const checkingBeforePlay =
-    activity.purpose === "play" && current.step === null && !current.waiting;
-  return !checkingBeforePlay;
+  const quickCheckBeforePlay =
+    activity.purpose === "play" &&
+    current.step === null &&
+    !current.waiting &&
+    activity.watchedMs < PLAY_CHECK_GRACE_MS;
+  return !quickCheckBeforePlay;
 }
 
 export function megabytes(bytes: number): number {

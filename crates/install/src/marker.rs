@@ -6,7 +6,7 @@ use std::{
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::fs;
 
-use crate::{download::write_in_place, hash::Sha1, progress::Progress};
+use crate::{abandon, download::write_in_place, hash::Sha1, progress::Progress};
 
 /// One file an install step put on disk, as its record keeps it for later checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,12 +63,16 @@ impl Recorded {
         self.files.iter().map(|file| file.size).sum()
     }
 
-    /// Hashes every recorded file and counts it into `progress`. A part with a damaged file loses its marker, so the install that follows brings it back.
+    /// Hashes every recorded file and counts it into `progress`. A part with a damaged file loses its marker, so the install that follows brings it back. A check that is dropped stops after the file it is at.
     pub(crate) async fn check(self, progress: &Progress) -> io::Result<()> {
         let (base, files, progress) = (self.base, self.files, progress.clone());
+        let (_waiting, abandoned) = abandon::waiting();
         let hash = move || {
             let mut damaged = Vec::new();
             for file in files {
+                if abandoned.is_set() {
+                    break;
+                }
                 let path = base.join(&file.path);
                 let sound = std::fs::metadata(&path)
                     .is_ok_and(|found| found.is_file() && found.len() == file.size)
@@ -105,8 +109,13 @@ pub async fn remove(path: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::{download::part_path, testing::scratch_dir};
+
+    const CHECKED_FILES: usize = 256;
+    const CHECKED_FILE_BYTES: usize = 256 * 1024;
 
     #[derive(Debug, PartialEq, Serialize, Deserialize)]
     struct Record {
@@ -154,6 +163,49 @@ mod tests {
         remove(&path).await.unwrap();
         assert_eq!(read::<Record>(&path).await, None);
         remove(&path).await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn check_that_is_dropped_stops_hashing() {
+        let dir = scratch_dir("marker-check-dropped");
+        let contents = vec![b'x'; CHECKED_FILE_BYTES];
+        let sha1 = Sha1::of(&contents);
+        let files = (0..CHECKED_FILES)
+            .map(|index| {
+                let path = format!("{index}.bin");
+                std::fs::write(dir.join(&path), &contents).unwrap();
+                InstalledFile {
+                    path,
+                    size: contents.len() as u64,
+                    sha1,
+                }
+            })
+            .collect();
+        let part = Recorded {
+            name: "a part".into(),
+            base: dir.clone(),
+            marker: dir.join("part.json"),
+            files,
+        };
+        let total = part.size();
+        let progress = Progress::new();
+        let started = async {
+            while progress.snapshot().done == 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+
+        tokio::select! {
+            result = part.check(&progress) => panic!("the check must still run: {result:?}"),
+            () = started => {}
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let stopped_at = progress.snapshot().done;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        assert!(stopped_at < total);
+        assert_eq!(progress.snapshot().done, stopped_at);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
