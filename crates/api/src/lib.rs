@@ -6,4 +6,7 @@ mod pack;
 pub use auth::{Challenge, Player, SessionData};
 pub use client::ApiClient;
 pub use error::{ApiError, ErrorCode};
-pub use pack::{Pack, PackFile, PackFiles, PackFolder, PackLoader, PackSource, PackZip};
+pub use pack::{
+    Pack, PackChange, PackChangelog, PackFile, PackFiles, PackFolder, PackLoader, PackRelease,
+    PackReleases, PackSource, PackZip, Pagination, ReleaseLoader,
+};

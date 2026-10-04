@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use launcher_api::{ApiClient, ApiError, ErrorCode, Pack, PackFiles, PackSource};
+use launcher_api::{ApiClient, ApiError, ErrorCode, Pack, PackFiles, PackReleases, PackSource};
 use reqwest::Client;
 use serde::Serialize;
 use tokio::sync::{watch, Mutex, RwLock};
@@ -262,6 +262,12 @@ impl Auth {
                 Err(error)
             }
         }
+    }
+
+    /// One page of the releases the player can install, newest first. `page` counts from 0.
+    pub async fn pack_releases(&self, page: u32, limit: u32) -> Result<PackReleases, ApiError> {
+        self.ask_app(|token| async move { self.api.pack_releases(&token, page, limit).await })
+            .await
     }
 
     async fn app_token_for_a_call(&self) -> Result<String, ApiError> {
@@ -921,6 +927,29 @@ mod tests {
             Some("abc:app-refresh-token-2")
         );
         assert_eq!(auth.profile().await, Some(steve()));
+    }
+
+    #[tokio::test]
+    async fn releases_are_asked_for_by_page_as_the_player() {
+        let releases = r#"{"success":true,"data":{"releases":[],"pagination":{"page":1,"limit":5,"total":0,"totalPages":0}}}"#;
+        let (app, asked) = app_answering(vec![(200, releases)]).await;
+        let auth = signed_in_at(
+            &app,
+            MemoryStore::holding("refresh-token"),
+            MemoryStore::holding("abc:app-refresh-token"),
+        )
+        .await;
+
+        let page = auth.pack_releases(1, 5).await.unwrap();
+
+        assert!(page.releases.is_empty());
+        assert_eq!(page.pagination.page, 1);
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(
+            asked[0].starts_with("get /api/launcher/pack/releases?page=1&limit=5 ")
+                && asked[0].ends_with("as app-token")
+        );
     }
 
     #[tokio::test]

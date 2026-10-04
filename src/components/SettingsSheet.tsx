@@ -21,15 +21,9 @@ import type { Memory } from "../hooks/use-memory";
 import type { LauncherInfo } from "../lib/launcher";
 import { openLogFolder } from "../lib/logs";
 import type { Modpack } from "../lib/modpack";
+import { keepOpenOnTitleBar } from "../lib/titleBar";
 
 const MB_PER_GB = 1024;
-
-function keepOpenOnTitleBar(event: Event) {
-  const pressed = event.target;
-  if (pressed instanceof Element && pressed.closest("[data-title-bar]")) {
-    event.preventDefault();
-  }
-}
 
 interface SettingsSheetProps {
   open: boolean;

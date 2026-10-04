@@ -44,7 +44,7 @@ export function Hint({ text, side, when, children }: HintProps) {
       <TooltipContent
         side={side}
         collisionPadding={WINDOW_EDGE_GAP_PX}
-        className="pointer-events-none z-70 max-w-64"
+        className="pointer-events-none z-70 max-w-64 wrap-anywhere"
       >
         {text}
       </TooltipContent>
