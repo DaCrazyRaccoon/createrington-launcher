@@ -14,3 +14,32 @@ body {
   user-select: none;
   overflow: hidden;
 }
+
+.gate-blur {
+  mask-image: linear-gradient(to right, #000 24%, transparent 56%);
+}
+
+.gate-shade {
+  background: linear-gradient(
+    to right,
+    var(--background) 0%,
+    color-mix(in oklab, var(--background) 82%, transparent) 22%,
+    color-mix(in oklab, var(--background) 45%, transparent) 38%,
+    transparent 58%
+  );
+}
+
+.picture-shade {
+  background:
+    linear-gradient(
+      to bottom,
+      color-mix(in oklab, var(--background) 82%, transparent),
+      transparent 18%
+    ),
+    linear-gradient(
+      to top,
+      var(--background) 13%,
+      color-mix(in oklab, var(--background) 82%, transparent) 30%,
+      transparent 56%
+    );
+}

@@ -49,3 +49,15 @@ export function repairInstall(): Promise<void> {
 export function getInstallStatus(): Promise<InstallStatus> {
   return invoke<InstallStatus>("install_status");
 }
+
+export type PackAction = "install" | "update" | "play";
+
+export interface PackState {
+  action: PackAction;
+  installed: string | null;
+  latest: string | null;
+}
+
+export function getPackState(): Promise<PackState> {
+  return invoke<PackState>("pack_state");
+}
