@@ -44,6 +44,7 @@ interface SidebarItemProps extends ComponentProps<"button"> {
   icon: ReactNode;
   label: string;
   hint?: string;
+  failed?: boolean;
   collapsed: boolean;
   trailing?: ReactNode;
 }
@@ -52,6 +53,7 @@ function SidebarItem({
   icon,
   label,
   hint,
+  failed,
   collapsed,
   trailing,
   className,
@@ -60,7 +62,7 @@ function SidebarItem({
   return (
     <button
       type="button"
-      title={label}
+      title={failed && hint ? `${label}: ${hint}` : label}
       className={cn(
         "text-muted-foreground hover:text-foreground flex min-h-11 w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-white/5",
         collapsed && "px-1",
@@ -75,7 +77,16 @@ function SidebarItem({
             <span className="text-foreground block truncate text-[13.5px] font-medium">
               {label}
             </span>
-            {hint && <span className="text-primary text-xs">{hint}</span>}
+            {hint && (
+              <span
+                className={cn(
+                  "block text-xs break-words",
+                  failed ? "text-destructive" : "text-primary",
+                )}
+              >
+                {hint}
+              </span>
+            )}
           </span>
           {trailing}
         </>
@@ -187,9 +198,20 @@ export function Sidebar({
       />
       {offer && (
         <SidebarItem
-          icon={<CircleArrowUp className="text-primary size-[18px]" />}
+          icon={
+            <CircleArrowUp
+              className={cn(
+                "size-[18px]",
+                offer.error ? "text-destructive" : "text-primary",
+              )}
+            />
+          }
           label="Update the launcher"
-          hint={offer.installing ? "Updating" : `${offer.version} is available`}
+          hint={
+            offer.error ??
+            (offer.installing ? "Updating" : `${offer.version} is available`)
+          }
+          failed={offer.error !== null}
           collapsed={collapsed}
           disabled={offer.installing}
           onClick={update.install}

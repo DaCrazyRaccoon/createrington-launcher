@@ -9,15 +9,9 @@ interface MainNoticeProps {
   action: MainAction;
   session: Session;
   appReachable: boolean;
-  updateError: string | null;
 }
 
-export function MainNotice({
-  action,
-  session,
-  appReachable,
-  updateError,
-}: MainNoticeProps) {
+export function MainNotice({ action, session, appReachable }: MainNoticeProps) {
   if (action.outcome?.kind === "crashed") {
     return (
       <Notice title="The game crashed">
@@ -55,6 +49,5 @@ export function MainNotice({
       </Notice>
     );
   }
-  if (updateError) return <Notice title={updateError} />;
   return null;
 }

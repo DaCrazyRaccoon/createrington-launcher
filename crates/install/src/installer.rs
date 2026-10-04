@@ -3,7 +3,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use launcher_api::{ApiError, ErrorCode, PackSource};
+use launcher_api::{ApiError, ErrorCode, Pack, PackSource};
 use launcher_core::{
     busy::{Busy, Claimed},
     config::Channel,
@@ -67,6 +67,21 @@ pub struct PackState {
     pub installed: Option<String>,
     /// `None` while the app could not be asked.
     pub latest: Option<String>,
+}
+
+impl PackState {
+    fn of(installed: Option<PackRecord>, latest: Option<Pack>) -> Self {
+        let action = match (&installed, &latest) {
+            (None, _) => PackAction::Install,
+            (Some(record), Some(pack)) if !record.is_release(pack) => PackAction::Update,
+            (Some(_), _) => PackAction::Play,
+        };
+        Self {
+            action,
+            installed: installed.map(|record| record.version),
+            latest: latest.map(|pack| pack.version),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -157,16 +172,13 @@ impl Installer {
                 None
             }
         };
-        let action = match (&installed, &latest) {
-            (None, _) => PackAction::Install,
-            (Some(record), Some(pack)) if !record.is_release(pack) => PackAction::Update,
-            (Some(_), _) => PackAction::Play,
-        };
-        Ok(PackState {
-            action,
-            installed: installed.map(|record| record.version),
-            latest: latest.map(|pack| pack.version),
-        })
+        Ok(PackState::of(installed, latest))
+    }
+
+    /// The main action for what is installed, without asking the app which release is the newest.
+    pub async fn installed_state(&self) -> PackState {
+        let instance = self.layout.instance(self.channel);
+        PackState::of(pack::record(&instance).await, None)
     }
 
     /// Installs the newest release of the modpack and whatever it runs on: Java, Minecraft and the loader. A release that is already installed is updated to the newest one. Once all of it is installed, the only question left is which release is the newest. When the app cannot be asked, a release that is completely installed counts as ready.
@@ -831,6 +843,12 @@ mod tests {
             installer.pack_state(&source).await.unwrap(),
             state(PackAction::Install, None, None)
         );
+        let questions = asked(&source);
+        assert_eq!(
+            installer.installed_state().await,
+            state(PackAction::Install, None, None)
+        );
+        assert_eq!(asked(&source), questions);
         assert!(site.requests().is_empty());
 
         unreachable(&source, false);
@@ -846,7 +864,19 @@ mod tests {
             state(PackAction::Play, Some(&release), None)
         );
 
+        let questions = asked(&source);
+        assert_eq!(
+            installer.installed_state().await,
+            state(PackAction::Play, Some(&release), None)
+        );
+        assert_eq!(asked(&source), questions);
+
         unreachable(&source, false);
+        let source = released_as(source, &release, 9020000);
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            state(PackAction::Update, Some(&release), Some(&release))
+        );
         let source = released_as(source, "1.3.4", 9020000);
         assert_eq!(
             installer.pack_state(&source).await.unwrap(),

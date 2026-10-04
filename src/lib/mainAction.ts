@@ -5,9 +5,16 @@ import type {
   PackState,
 } from "./install";
 
+export type Purpose = PackAction | "repair";
+
 export type Activity =
   | { status: "idle" }
-  | { status: "installing"; current: InstallStatus | null; joined: boolean }
+  | {
+      status: "installing";
+      purpose: Purpose | null;
+      current: InstallStatus | null;
+      joined: boolean;
+    }
   | { status: "playing"; joined: boolean };
 
 export type Retry = "action" | "repair" | "check";
@@ -40,20 +47,31 @@ const ACTION_LABELS: Record<PackAction, string> = {
   play: "Play",
 };
 
+const BUSY_LABELS: Record<Purpose, string> = {
+  install: "Installing",
+  update: "Updating",
+  play: "Starting",
+  repair: "Repairing",
+};
+
 const BYTES_PER_MB = 1_000_000;
 
 export function actionOf(pack: PackState | null): PackAction {
   return pack?.action ?? "play";
 }
 
+function busyLabel(purpose: Purpose | null): string {
+  return BUSY_LABELS[purpose ?? "install"];
+}
+
 export function buttonLabel(activity: Activity, pack: PackState | null) {
-  if (activity.status === "installing") return "Installing";
+  if (activity.status === "installing") return busyLabel(activity.purpose);
   if (activity.status === "playing") return "Playing";
   return ACTION_LABELS[actionOf(pack)];
 }
 
 export function summary(activity: Activity, pack: PackState | null): string {
-  if (activity.status === "installing") return "Installing";
+  if (activity.status === "installing") return busyLabel(activity.purpose);
   if (activity.status === "playing") return "Minecraft is running";
   if (!pack) return "";
   if (pack.action === "install") return "Not installed";

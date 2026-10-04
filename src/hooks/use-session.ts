@@ -34,8 +34,12 @@ function signedOut(error: unknown): SessionView {
   return { status: "signed-out", error: visible ? error : null };
 }
 
-function restored(profile: Profile | null): SessionView {
-  return profile ? { status: "signed-in", profile } : signedOut(null);
+function restoredView(): Promise<SessionView> {
+  return restoreSession()
+    .then((profile): SessionView =>
+      profile ? { status: "signed-in", profile } : signedOut(null),
+    )
+    .catch(signedOut);
 }
 
 export function useSession(): Session {
@@ -43,9 +47,7 @@ export function useSession(): Session {
   const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
-    restoreSession()
-      .then((profile) => setView(restored(profile)))
-      .catch((error: unknown) => setView(signedOut(error)));
+    void restoredView().then(setView);
   }, []);
 
   return {
@@ -53,15 +55,12 @@ export function useSession(): Session {
     retrying,
     restore() {
       setView({ status: "loading" });
-      restoreSession()
-        .then((profile) => setView(restored(profile)))
-        .catch((error: unknown) => setView(signedOut(error)));
+      void restoredView().then(setView);
     },
     retryApp() {
       setRetrying(true);
-      restoreSession()
-        .then((profile) => setView(restored(profile)))
-        .catch((error: unknown) => setView(signedOut(error)))
+      void restoredView()
+        .then(setView)
         .finally(() => setRetrying(false));
     },
     signIn() {

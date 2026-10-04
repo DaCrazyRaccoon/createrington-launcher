@@ -112,9 +112,13 @@ fn install_status(installer: State<'_, Installer>) -> InstallStatus {
 
 #[tauri::command]
 async fn pack_state(
+    ask_app: bool,
     auth: State<'_, Auth>,
     installer: State<'_, Installer>,
 ) -> Result<PackState, InstallFailure> {
+    if !ask_app {
+        return Ok(installer.installed_state().await);
+    }
     Ok(installer.pack_state(auth.inner()).await?)
 }
 
