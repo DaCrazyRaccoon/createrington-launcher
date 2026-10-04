@@ -11,6 +11,8 @@ use crate::download::DownloadError;
 pub enum InstallError {
     #[error("An install is already running.")]
     InProgress,
+    #[error("The install was cancelled.")]
+    Cancelled,
     #[error("Could not reach the download servers. Check your connection and try again.")]
     Network(#[source] reqwest::Error),
     #[error(
@@ -75,6 +77,7 @@ impl InstallError {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::InProgress => "in-progress",
+            Self::Cancelled => "cancelled",
             Self::Network(_) => "network",
             Self::Service { .. } => "service",
             Self::Mismatch => "mismatch",

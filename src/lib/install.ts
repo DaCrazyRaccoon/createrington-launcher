@@ -6,11 +6,13 @@ export interface InstallStatus {
   running: boolean;
   step: InstallStep | null;
   waiting: boolean;
+  cancellable: boolean;
   progress: { done: number; total: number };
 }
 
 export type InstallFailureKind =
   | "in-progress"
+  | "cancelled"
   | "network"
   | "service"
   | "mismatch"
@@ -44,6 +46,10 @@ export function startInstall(): Promise<void> {
 
 export function repairInstall(): Promise<void> {
   return invoke<void>("install_repair");
+}
+
+export function cancelInstall(): Promise<boolean> {
+  return invoke<boolean>("install_cancel");
 }
 
 export function getInstallStatus(): Promise<InstallStatus> {

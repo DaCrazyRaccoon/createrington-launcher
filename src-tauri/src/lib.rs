@@ -111,6 +111,11 @@ async fn install_repair(
 }
 
 #[tauri::command]
+fn install_cancel(installer: State<'_, Installer>) -> bool {
+    installer.cancel()
+}
+
+#[tauri::command]
 fn install_status(installer: State<'_, Installer>) -> InstallStatus {
     installer.status()
 }
@@ -364,6 +369,7 @@ pub fn run() {
             update_install,
             install_start,
             install_repair,
+            install_cancel,
             install_status,
             pack_state,
             game_start,

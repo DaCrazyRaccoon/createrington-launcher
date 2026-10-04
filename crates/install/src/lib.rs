@@ -36,11 +36,12 @@ pub use progress::{Progress, ProgressSnapshot};
 #[cfg(test)]
 pub(crate) mod testing {
     use std::{
-        collections::HashMap,
+        collections::{HashMap, HashSet},
         io::Write,
         net::SocketAddr,
         path::{Path, PathBuf},
         sync::{Arc, Mutex, OnceLock},
+        time::Duration,
     };
 
     use tokio::{
@@ -48,9 +49,12 @@ pub(crate) mod testing {
         net::TcpListener,
     };
 
+    const HELD_PAGE_CHECK: Duration = Duration::from_millis(5);
+
     #[derive(Default)]
     struct Pages {
         bodies: HashMap<String, Vec<u8>>,
+        held: HashSet<String>,
         requests: Vec<String>,
     }
 
@@ -83,11 +87,11 @@ pub(crate) mod testing {
                         }
                         let request = String::from_utf8_lossy(&request).into_owned();
                         let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
-                        let body = {
-                            let mut pages = pages.lock().unwrap();
-                            pages.requests.push(path.clone());
-                            pages.bodies.get(&path).cloned()
-                        };
+                        pages.lock().unwrap().requests.push(path.clone());
+                        while pages.lock().unwrap().held.contains(&path) {
+                            tokio::time::sleep(HELD_PAGE_CHECK).await;
+                        }
+                        let body = pages.lock().unwrap().bodies.get(&path).cloned();
                         let (status, body) = match body {
                             Some(body) => (200, body),
                             None => (404, Vec::new()),
@@ -117,6 +121,15 @@ pub(crate) mod testing {
             self.pages.lock().unwrap().bodies.remove(path);
         }
 
+        /// A request for `path` gets no answer until `release`.
+        pub(crate) fn hold(&self, path: &str) {
+            self.pages.lock().unwrap().held.insert(path.to_owned());
+        }
+
+        pub(crate) fn release(&self, path: &str) {
+            self.pages.lock().unwrap().held.remove(path);
+        }
+
         pub(crate) fn requests(&self) -> Vec<String> {
             self.pages.lock().unwrap().requests.clone()
         }
@@ -136,15 +149,15 @@ pub(crate) mod testing {
     #[cfg(windows)]
     const FAKE_JAVA: (&str, &str) = (
         "java.cmd",
-        "@echo off\r\n>> \"..\\calls.txt\" echo %*\r\n:next\r\nif \"%~1\"==\"\" exit /b 0\r\nif \"%~1\"==\"--fail-if-exists\" if exist \"%~2\" exit /b 3\r\nif \"%~1\"==\"--output\" (\r\n  if not exist \"%~dp2\" mkdir \"%~dp2\"\r\n  > \"%~2\" echo made\r\n)\r\nshift\r\ngoto next\r\n",
+        "@echo off\r\n>> \"..\\calls.txt\" echo %*\r\n:next\r\nif \"%~1\"==\"\" exit /b 0\r\nif \"%~1\"==\"--fail-if-exists\" if exist \"%~2\" exit /b 3\r\nif \"%~1\"==\"--wait-for\" goto wait\r\nif \"%~1\"==\"--output\" (\r\n  if not exist \"%~dp2\" mkdir \"%~dp2\"\r\n  > \"%~2\" echo made\r\n)\r\n:step\r\nshift\r\ngoto next\r\n:wait\r\nif exist \"%~2\" goto step\r\nping -n 1 127.0.0.1 > nul\r\ngoto wait\r\n",
     );
     #[cfg(not(windows))]
     const FAKE_JAVA: (&str, &str) = (
         "java.sh",
-        "#!/bin/sh\necho \"$*\" >> ../calls.txt\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    --fail-if-exists) [ -e \"$2\" ] && exit 3;;\n    --output) mkdir -p \"$(dirname \"$2\")\"; echo made > \"$2\";;\n  esac\n  shift\ndone\nexit 0\n",
+        "#!/bin/sh\necho \"$*\" >> ../calls.txt\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    --fail-if-exists) [ -e \"$2\" ] && exit 3;;\n    --wait-for) while [ ! -e \"$2\" ]; do sleep 0.05; done;;\n    --output) mkdir -p \"$(dirname \"$2\")\"; echo made > \"$2\";;\n  esac\n  shift\ndone\nexit 0\n",
     );
 
-    /// A program that stands in for Java. It notes each call in `calls.txt` in the folder above the one it runs in, writes a file for `--output <path>` and fails for `--fail-if-exists <path>` when that path exists.
+    /// A program that stands in for Java. It notes each call in `calls.txt` in the folder above the one it runs in, writes a file for `--output <path>`, fails for `--fail-if-exists <path>` when that path exists and goes no further for `--wait-for <path>` until that path exists.
     pub(crate) fn fake_java() -> PathBuf {
         static JAVA: OnceLock<PathBuf> = OnceLock::new();
         JAVA.get_or_init(|| {

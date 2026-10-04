@@ -106,6 +106,15 @@ export function installProgress(activity: Activity): InstallProgress | null {
   return { label: STEP_LABELS[current.step], ...current.progress };
 }
 
+export function canCancel(activity: Activity): boolean {
+  if (activity.status !== "installing") return false;
+  const current = activity.current;
+  if (!current?.cancellable) return false;
+  const checkingBeforePlay =
+    activity.purpose === "play" && current.step === null && !current.waiting;
+  return !checkingBeforePlay;
+}
+
 export function megabytes(bytes: number): number {
   return Math.round(bytes / BYTES_PER_MB);
 }

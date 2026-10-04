@@ -536,11 +536,12 @@ impl PackPlan {
         self.batch.size() + overrides
     }
 
-    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped and is the new record written, last. A swap that is interrupted leaves no record, and the next plan finishes it.
+    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped and is the new record written, last. A swap that is interrupted leaves no record, and the next plan finishes it. `before_swap` is asked right before the record is taken away, and its error leaves the installed release as it is.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,
         progress: &Progress,
+        before_swap: impl FnOnce() -> Result<(), InstallError>,
     ) -> Result<(), InstallError> {
         let instance = &self.instance;
         let staging = instance.join(STAGING_DIR);
@@ -559,6 +560,7 @@ impl PackPlan {
             return Err(InstallError::ManualFiles(self.manual));
         }
 
+        before_swap()?;
         marker::remove(&instance.join(RECORD_FILE))
             .await
             .map_err(InstallError::Disk)?;
@@ -850,7 +852,7 @@ pub(crate) mod tests {
         let downloader = Downloader::for_tests();
         let plan = plan(instance, &downloader, source, &source.pack(), None).await?;
         progress.expect(plan.size());
-        plan.install(&downloader, progress).await
+        plan.install(&downloader, progress, || Ok(())).await
     }
 
     async fn repair(instance: &Path, source: &FakeSource) -> Result<(), InstallError> {
@@ -865,7 +867,7 @@ pub(crate) mod tests {
         )
         .await?;
         progress.expect(plan.size());
-        plan.install(&downloader, &progress).await
+        plan.install(&downloader, &progress, || Ok(())).await
     }
 
     fn next(site: &Site, files: &[Listed], overrides: Overrides) -> FakeSource {
@@ -1268,6 +1270,54 @@ pub(crate) mod tests {
         assert!(!instance.join("kubejs/startup.js").exists());
         assert!(nothing_under_way(&instance));
         assert_eq!(record(&instance).await.unwrap().version, "1.3.4");
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn update_stopped_before_the_swap_leaves_the_installed_release_as_it_was() {
+        let instance = scratch_dir("pack-update-stopped");
+        let site = Site::open().await;
+        let first = [
+            Listed::new(11, "create-6.0.6.jar", b"create mod"),
+            Listed::new(12, "jei.jar", b"jei"),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        let installed = record(&instance).await.unwrap();
+
+        let files = [
+            Listed::new(41, "create-6.0.7.jar", b"newer create"),
+            Listed::new(12, "jei.jar", b"jei"),
+        ];
+        let source = next(&site, &files, OVERRIDES);
+        let downloader = Downloader::for_tests();
+        let update = plan(&instance, &downloader, &source, &source.pack(), None)
+            .await
+            .unwrap();
+        let stopped = update
+            .install(&downloader, &Progress::new(), || {
+                Err(InstallError::Cancelled)
+            })
+            .await;
+
+        assert!(matches!(stopped, Err(InstallError::Cancelled)));
+        assert_eq!(record(&instance).await.unwrap(), installed);
+        assert!(installed.intact(&instance).await);
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["create-6.0.6.jar", "jei.jar"]
+        );
+        assert!(instance.join("pack.new/mods/create-6.0.7.jar").is_file());
+
+        let requests = site.requests().len();
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["create-6.0.7.jar", "jei.jar"]
+        );
+        assert_eq!(site.requests().len(), requests);
+        assert!(nothing_under_way(&instance));
         let _ = std::fs::remove_dir_all(&instance);
     }
 
