@@ -446,7 +446,7 @@ pub(crate) mod tests {
         let downloader = Downloader::for_tests();
 
         let failed = install(&shared, &downloader, &mojang, "1.21.1", &Progress::new()).await;
-        assert!(matches!(failed, Err(InstallError::Service { status: 404 })));
+        assert!(matches!(failed, Err(InstallError::Downloads(names)) if names.len() == 1));
         assert!(installed(&shared, "1.21.1").await.unwrap().is_none());
 
         site.page(&object_page(b"icon"), b"icon");

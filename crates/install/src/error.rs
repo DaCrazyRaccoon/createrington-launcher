@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use launcher_api::{ApiError, ErrorCode};
 
-use crate::download::DownloadError;
+use crate::download::{file_names, DownloadError};
 
 /// Why an install did not finish. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
@@ -21,6 +21,8 @@ pub enum InstallError {
     Service { status: u16 },
     #[error("A download did not match its published hash. Try again.")]
     Mismatch,
+    #[error("Could not download {}. Try again in a moment.", .0.join(", "))]
+    Downloads(Vec<String>),
     #[error("The download servers answered in a form this launcher does not understand. Check for a launcher update.")]
     Response(#[source] serde_json::Error),
     #[error("The download servers sent more data than this launcher accepts. Try again.")]
@@ -107,6 +109,7 @@ impl InstallError {
             Self::Network(_) => "network",
             Self::Service { .. } => "service",
             Self::Mismatch => "mismatch",
+            Self::Downloads(_) => "download",
             Self::Response(_)
             | Self::Oversized
             | Self::UnsafePath
@@ -163,8 +166,13 @@ impl From<DownloadError> for InstallError {
     fn from(error: DownloadError) -> Self {
         match error {
             DownloadError::Network { source, .. } => Self::Network(source),
-            DownloadError::Status { status, .. } => Self::Service { status },
-            DownloadError::Mismatch { .. } => Self::Mismatch,
+            DownloadError::Status { name, .. } | DownloadError::Mismatch { name } => {
+                Self::Downloads(vec![name])
+            }
+            DownloadError::Files(failed) => {
+                let names = file_names(&failed).into_iter().map(str::to_owned);
+                Self::Downloads(names.collect())
+            }
             DownloadError::Io { source, .. } => Self::Disk(source),
             DownloadError::Stopped(_) => Self::Stopped,
         }
@@ -206,22 +214,28 @@ mod tests {
 
     #[test]
     fn download_failure_becomes_what_the_player_can_act_on() {
-        let status = DownloadError::Status {
+        let status = || DownloadError::Status {
             name: "java.exe".into(),
             status: 503,
         };
-        assert!(matches!(
-            InstallError::from(status),
-            InstallError::Service { status: 503 }
-        ));
-
-        let mismatch = DownloadError::Mismatch {
-            name: "java.exe".into(),
+        let mismatch = || DownloadError::Mismatch {
+            name: "create.jar".into(),
         };
-        assert!(matches!(
-            InstallError::from(mismatch),
-            InstallError::Mismatch
-        ));
+        for (failed, names) in [
+            (status(), "java.exe"),
+            (mismatch(), "create.jar"),
+            (
+                DownloadError::Files(vec![status(), mismatch(), status()]),
+                "create.jar, java.exe",
+            ),
+        ] {
+            let error = InstallError::from(failed);
+            assert_eq!(error.kind(), "download");
+            assert_eq!(
+                error.to_string(),
+                format!("Could not download {names}. Try again in a moment.")
+            );
+        }
 
         let disk = DownloadError::Io {
             path: PathBuf::from("java.exe"),
