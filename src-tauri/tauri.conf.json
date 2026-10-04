@@ -14,10 +14,12 @@
       {
         "title": "Createrington Launcher",
         "width": 1100,
-        "height": 680,
+        "height": 716,
         "minWidth": 900,
-        "minHeight": 560,
-        "center": true
+        "minHeight": 596,
+        "center": true,
+        "decorations": false,
+        "shadow": true
       }
     ],
     "security": {

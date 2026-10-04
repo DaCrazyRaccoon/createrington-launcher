@@ -53,7 +53,7 @@ export function SettingsSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="gap-4 overflow-y-auto px-6 pb-6 text-sm">
+      <SheetContent className="top-9 bottom-0 h-auto gap-4 overflow-y-auto px-6 pb-6 text-sm">
         <SheetHeader className="px-0 pb-0">
           <SheetTitle>Settings</SheetTitle>
           <SheetDescription className="sr-only">

@@ -1,0 +1,105 @@
+import type { ComponentProps } from "react";
+import { cn } from "@createrington/ui";
+import { ArrowLeft, ArrowRight, Copy, Minus, Square, X } from "lucide-react";
+import type { Navigation } from "../hooks/use-navigation";
+import { useWindowMaximized } from "../hooks/use-window-maximized";
+import {
+  closeWindow,
+  minimizeWindow,
+  toggleMaximizeWindow,
+} from "../lib/window";
+
+interface TitleBarProps {
+  navigation?: Navigation;
+}
+
+interface BarButtonProps extends ComponentProps<"button"> {
+  label: string;
+}
+
+function ArrowButton({ label, className, ...props }: BarButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cn(
+        "text-muted-foreground hover:text-foreground grid size-7 place-items-center rounded-md hover:bg-white/8 disabled:pointer-events-none disabled:opacity-35 [&_svg]:size-4",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+function WindowButton({ label, className, ...props }: BarButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cn(
+        "text-muted-foreground hover:text-foreground grid h-9 w-11.5 place-items-center hover:bg-white/8 [&_svg]:size-3.5",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function TitleBar({ navigation }: TitleBarProps) {
+  const maximized = useWindowMaximized();
+
+  return (
+    <header
+      data-tauri-drag-region
+      className="bg-sidebar border-border pointer-events-auto relative z-60 flex h-9 shrink-0 items-center border-b text-xs"
+    >
+      {navigation && (
+        <div className="flex items-center gap-0.5 pl-1.5">
+          <ArrowButton
+            label="Back"
+            disabled={!navigation.canGoBack}
+            onClick={navigation.back}
+          >
+            <ArrowLeft />
+          </ArrowButton>
+          <ArrowButton
+            label="Forward"
+            disabled={!navigation.canGoForward}
+            onClick={navigation.forward}
+          >
+            <ArrowRight />
+          </ArrowButton>
+        </div>
+      )}
+      <span
+        data-tauri-drag-region
+        className="text-muted-foreground flex-1 truncate px-3"
+      >
+        Createrington Launcher
+      </span>
+      <div className="flex">
+        <WindowButton
+          label="Minimise"
+          onClick={() => minimizeWindow().catch(() => undefined)}
+        >
+          <Minus />
+        </WindowButton>
+        <WindowButton
+          label={maximized ? "Restore" : "Maximise"}
+          onClick={() => toggleMaximizeWindow().catch(() => undefined)}
+        >
+          {maximized ? <Copy /> : <Square />}
+        </WindowButton>
+        <WindowButton
+          label="Close"
+          className="hover:bg-red-600 hover:text-white"
+          onClick={() => closeWindow().catch(() => undefined)}
+        >
+          <X />
+        </WindowButton>
+      </div>
+    </header>
+  );
+}
