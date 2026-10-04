@@ -1,3 +1,27 @@
+## v0.1.7 (2026-10-04)
+
+### ui
+
+- [add] Launcher frame with a custom title bar, minimize/maximize/close buttons, and back/forward navigation arrows
+- [add] Sidebar showing the modpack with install/update/play status, a settings button, launcher update notification, and a player menu with sign-out
+- [add] Modpack page with a background image, version info, and an action bar that shows download progress during install or update
+- [add] Sign-in screen with a backdrop image and a loading bar that tracks each step of the sign-in process
+- [add] Settings panel with memory slider, repair button, and log folder access
+- [add] Error boundary that catches rendering failures and shows a recovery screen with the title bar intact
+- [refactor] Split the single-file App component into dedicated screens, hooks, and library modules
+
+### core
+
+- [add] Sign-in step tracking that reports which service (Microsoft, Xbox Live, XSTS, Minecraft, profile, membership) is being contacted
+- [add] Pack state query that checks whether the modpack needs to be installed, updated, or is ready to play without downloading anything
+- [refactor] Split Xbox authentication into separate user-token and XSTS-token requests for step-by-step progress reporting
+
+### shell
+
+- [add] Tauri commands for reading the current sign-in step and querying the pack state
+- [add] Window capabilities for title-bar dragging, minimize, maximize toggle, and close
+- [fix] Set the smallest window size to 916x605 to fit the new layout and enable frameless mode with shadow
+
 ## v0.1.6 (2026-10-03)
 
 ### core
