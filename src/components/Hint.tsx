@@ -10,13 +10,23 @@ interface HintProps {
 
 const WINDOW_EDGE_GAP_PX = 6;
 
-let keyboardInUse = false;
+let focusMovesByKeyboard = false;
 
-document.addEventListener("keydown", () => (keyboardInUse = true), true);
-document.addEventListener("pointerdown", () => (keyboardInUse = false), true);
+function trackTab(event: KeyboardEvent) {
+  if (event.key !== "Tab") return;
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  focusMovesByKeyboard = true;
+}
+
+document.addEventListener("keydown", trackTab, true);
+document.addEventListener(
+  "pointerdown",
+  () => (focusMovesByKeyboard = false),
+  true,
+);
 
 function skipFocusWithoutKeyboard(event: FocusEvent<HTMLElement>) {
-  if (!keyboardInUse) event.preventDefault();
+  if (!focusMovesByKeyboard) event.preventDefault();
 }
 
 export function Hint({ text, side, when, children }: HintProps) {

@@ -191,7 +191,7 @@ export function Sidebar({
           >
             <img
               src={modpack.icon}
-              alt=""
+              alt={collapsed ? modpack.name : ""}
               draggable={false}
               className="size-9 shrink-0"
             />
