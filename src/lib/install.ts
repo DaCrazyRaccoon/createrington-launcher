@@ -33,6 +33,7 @@ export type InstallFailureKind =
   | "app-unavailable"
   | "app"
   | "no-pack"
+  | "release-unavailable"
   | "game-running"
   | "remove"
   | "manual-files";
@@ -44,6 +45,14 @@ export interface InstallFailure {
 
 export function startInstall(): Promise<void> {
   return invoke<void>("install_start");
+}
+
+export function installRelease(version: string): Promise<void> {
+  return invoke<void>("install_release", { version });
+}
+
+export function installNewest(): Promise<void> {
+  return invoke<void>("install_newest");
 }
 
 export function repairInstall(): Promise<void> {
@@ -64,6 +73,7 @@ export interface PackState {
   action: PackAction;
   installed: string | null;
   latest: string | null;
+  kept: boolean;
 }
 
 export function removePack(): Promise<void> {

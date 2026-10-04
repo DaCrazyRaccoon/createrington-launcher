@@ -112,6 +112,31 @@ async fn install_start(
 }
 
 #[tauri::command]
+async fn install_release(
+    version: String,
+    auth: State<'_, Auth>,
+    installer: State<'_, Installer>,
+    game: State<'_, Game>,
+) -> Result<(), InstallFailure> {
+    if game.is_running() {
+        return Err(InstallError::GameRunning.into());
+    }
+    Ok(installer.install_release(auth.inner(), &version).await?)
+}
+
+#[tauri::command]
+async fn install_newest(
+    auth: State<'_, Auth>,
+    installer: State<'_, Installer>,
+    game: State<'_, Game>,
+) -> Result<(), InstallFailure> {
+    if game.is_running() {
+        return Err(InstallError::GameRunning.into());
+    }
+    Ok(installer.install_newest(auth.inner()).await?)
+}
+
+#[tauri::command]
 async fn install_repair(
     auth: State<'_, Auth>,
     installer: State<'_, Installer>,
@@ -405,6 +430,8 @@ pub fn run() {
             update_check,
             update_install,
             install_start,
+            install_release,
+            install_newest,
             install_repair,
             install_cancel,
             install_status,

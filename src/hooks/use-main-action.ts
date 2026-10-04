@@ -6,6 +6,8 @@ import {
   cancelInstall,
   getInstallStatus,
   getPackState,
+  installNewest,
+  installRelease,
   removePack,
   repairInstall,
   startInstall,
@@ -31,6 +33,7 @@ export interface MainAction {
   action: PackAction;
   installed: string | null;
   latest: string | null;
+  kept: boolean;
   label: string;
   summary: string;
   line: PackLine;
@@ -41,6 +44,8 @@ export interface MainAction {
   removals: number;
   outcome: Outcome | null;
   run: () => void;
+  install: (version: string) => void;
+  update: () => void;
   repair: () => void;
   remove: () => void;
   cancel: () => void;
@@ -53,6 +58,7 @@ const GAME_STATUS_INTERVAL_MS = 2000;
 
 const UNKNOWN_FAILURES: Record<Retry, string> = {
   action: "The game could not be started.",
+  release: "The release could not be installed.",
   repair: "The game files could not be checked.",
   remove: "The modpack could not be removed.",
   check: "The modpack could not be checked.",
@@ -67,6 +73,7 @@ export function useMainAction(
   const [activity, setActivity] = useState<Activity>(IDLE);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [removals, setRemovals] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
   const refused = useRef(onRefused);
 
   useEffect(() => {
@@ -215,6 +222,22 @@ export function useMainAction(
       .catch((error: unknown) => fail(error, "action"));
   }
 
+  function pick(version: string | null) {
+    setPicked(version);
+    setOutcome(null);
+    setActivity({
+      status: "installing",
+      purpose: version === null && pack?.installed ? "update" : "install",
+      current: null,
+      joined: false,
+      watchedMs: 0,
+    });
+    (version === null ? installNewest() : installRelease(version))
+      .then(() => check())
+      .then(() => setActivity(IDLE))
+      .catch((error: unknown) => check().then(() => fail(error, "release")));
+  }
+
   function repair() {
     setOutcome(null);
     setActivity({
@@ -253,6 +276,7 @@ export function useMainAction(
   function retry() {
     if (outcome?.kind !== "failed") return;
     if (outcome.retry === "action") run();
+    else if (outcome.retry === "release") pick(picked);
     else if (outcome.retry === "repair") repair();
     else if (outcome.retry === "remove") remove();
     else {
@@ -266,6 +290,7 @@ export function useMainAction(
     action: actionOf(pack),
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,
+    kept: pack?.kept ?? false,
     label: buttonLabel(activity, pack),
     summary: summary(activity, pack),
     line: packLine(activity, pack),
@@ -276,6 +301,8 @@ export function useMainAction(
     removals,
     outcome,
     run,
+    install: pick,
+    update: () => pick(null),
     repair,
     remove,
     cancel,

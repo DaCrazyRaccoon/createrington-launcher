@@ -6,6 +6,7 @@ use crate::{client::ApiClient, error::ApiError};
 
 const LATEST_PATH: &str = "/api/launcher/pack/latest";
 const RELEASES_PATH: &str = "/api/launcher/pack/releases";
+const RELEASES_MAX_LIMIT: u32 = 25;
 const RESOLVE_PATH: &str = "/api/launcher/pack/files/resolve";
 const RESOLVE_MAX_FILES: usize = 1000;
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(90);
@@ -150,6 +151,12 @@ pub struct Pagination {
     pub total_pages: u32,
 }
 
+#[derive(Deserialize)]
+struct InstallableReleases {
+    releases: Vec<Pack>,
+    pagination: Pagination,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ResolveBody<'a> {
@@ -159,6 +166,12 @@ struct ResolveBody<'a> {
 /// Answers what the launcher asks the main app about the pack, as the signed-in player.
 pub trait PackSource: Sync {
     fn latest_pack(&self) -> impl Future<Output = Result<Pack, ApiError>> + Send;
+
+    /// The release with this version. `None` when the player can no longer install it.
+    fn pack_release(
+        &self,
+        version: &str,
+    ) -> impl Future<Output = Result<Option<Pack>, ApiError>> + Send;
 
     /// Where to get the files of a pack manifest, by their CurseForge file IDs.
     fn resolve_pack_files(
@@ -181,6 +194,28 @@ impl ApiClient {
     ) -> Result<PackReleases, ApiError> {
         let path = format!("{RELEASES_PATH}?page={page}&limit={limit}");
         self.get_as(&path, access_token).await
+    }
+
+    /// The installable release with this version, looked up in the list of releases. `None` when the list does not hold it.
+    pub async fn pack_release(
+        &self,
+        access_token: &str,
+        version: &str,
+    ) -> Result<Option<Pack>, ApiError> {
+        let mut page = 0;
+        loop {
+            let path = format!("{RELEASES_PATH}?page={page}&limit={RELEASES_MAX_LIMIT}");
+            let listed: InstallableReleases = self.get_as(&path, access_token).await?;
+            page += 1;
+            let last = listed.releases.is_empty() || page >= listed.pagination.total_pages;
+            let found = listed
+                .releases
+                .into_iter()
+                .find(|pack| pack.version == version);
+            if found.is_some() || last {
+                return Ok(found);
+            }
+        }
     }
 
     pub async fn resolve_pack_files(
@@ -297,6 +332,38 @@ mod tests {
         assert!(request
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
+    }
+
+    const TWO_RELEASES: &str = r#"{"success":true,"data":{"releases":[
+        {"version":"1.3.4","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010999,"fileName":"b.zip","url":"https://edge.forgecdn.net/b.zip","size":2,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},"changelog":{"previousVersion":"1.3.3","notes":null,"added":[],"updated":[],"removed":[]}},
+        {"version":"1.3.3","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.200","name":"neoforge","version":"21.1.200"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"a.zip","url":"https://edge.forgecdn.net/a.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},"changelog":{"previousVersion":null,"notes":null,"added":[],"updated":[],"removed":[]}}
+    ],"pagination":{"page":0,"limit":25,"total":2,"totalPages":1}}}"#;
+
+    #[tokio::test]
+    async fn named_release_is_found_in_the_list_with_its_zip() {
+        let (api, request) = serve(200, TWO_RELEASES).await;
+
+        let pack = api.pack_release("app-token", "1.3.3").await.unwrap();
+
+        let pack = pack.expect("the release is listed");
+        assert_eq!(pack.version, "1.3.3");
+        assert_eq!(pack.mod_loader.id, "neoforge-21.1.200");
+        assert_eq!(pack.zip.file_id, 9010443);
+        assert_eq!(pack.zip.url, "https://edge.forgecdn.net/a.zip");
+        let request = request.await.unwrap();
+        assert!(request.starts_with("GET /api/launcher/pack/releases?page=0&limit=25 "));
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("authorization: bearer app-token"));
+    }
+
+    #[tokio::test]
+    async fn release_the_list_does_not_hold_is_not_found() {
+        let (api, _request) = serve(200, TWO_RELEASES).await;
+
+        let pack = api.pack_release("app-token", "1.3.2").await.unwrap();
+
+        assert_eq!(pack, None);
     }
 
     #[tokio::test]

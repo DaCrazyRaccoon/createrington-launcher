@@ -549,6 +549,11 @@ impl PackSource for Auth {
             .await
     }
 
+    async fn pack_release(&self, version: &str) -> Result<Option<Pack>, ApiError> {
+        self.ask_app(|token| async move { self.api.pack_release(&token, version).await })
+            .await
+    }
+
     async fn resolve_pack_files(&self, file_ids: &[u64]) -> Result<PackFiles, ApiError> {
         self.ask_app(|token| async move { self.api.resolve_pack_files(&token, file_ids).await })
             .await

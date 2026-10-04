@@ -78,6 +78,9 @@ pub(crate) struct PackRecord {
     pub minecraft_version: String,
     /// The loader as the pack's manifest names it, like `neoforge-21.1.249`.
     pub loader: String,
+    /// The player picked this release, so it stays when a newer one is out.
+    #[serde(default)]
+    pub kept: bool,
     /// Mods, resource packs and shaders, with paths relative to the instance.
     files: Vec<PackFileRecord>,
     /// The pack's overrides as it shipped them, whatever the player made of them since.
@@ -352,12 +355,13 @@ fn target_path(file: &PackFile, required: bool) -> Result<String, InstallError> 
     Ok(format!("{}/{}{suffix}", file.folder.name(), file.file_name))
 }
 
-/// Compares the release with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `repair` is set for a full check: every file is hashed and counted into it, and every override goes back to what the pack ships.
+/// Compares the release with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `kept` goes into the record of the release. `repair` is set for a full check: every file is hashed and counted into it, and every override goes back to what the pack ships.
 pub(crate) async fn plan(
     instance: &Path,
     downloader: &Downloader,
     source: &impl PackSource,
     pack: &Pack,
+    kept: bool,
     repair: Option<&Progress>,
 ) -> Result<PackPlan, InstallError> {
     let zip = instance.join(ZIP_FILE);
@@ -574,6 +578,7 @@ pub(crate) async fn plan(
                 zip_file_id: pack.zip.file_id,
                 minecraft_version: pack.minecraft_version.clone(),
                 loader: pack.mod_loader.id.clone(),
+                kept,
                 files,
                 overrides: recorded,
             },
@@ -693,6 +698,8 @@ pub(crate) mod tests {
     /// Stands in for the main app: answers with the pack and the files it was given.
     pub(crate) struct FakeSource {
         pub pack: Mutex<Pack>,
+        /// The releases that can still be installed next to the newest one.
+        pub older: Mutex<Vec<Pack>>,
         pub files: Vec<PackFile>,
         pub unreachable: AtomicBool,
         pub refusal: Mutex<Option<(u16, Option<ErrorCode>)>>,
@@ -724,6 +731,13 @@ pub(crate) mod tests {
         async fn latest_pack(&self) -> Result<Pack, ApiError> {
             self.answer()?;
             Ok(self.pack())
+        }
+
+        async fn pack_release(&self, version: &str) -> Result<Option<Pack>, ApiError> {
+            self.answer()?;
+            let older = self.older.lock().unwrap().clone();
+            let listed = std::iter::once(self.pack()).chain(older);
+            Ok(listed.into_iter().find(|pack| pack.version == version))
         }
 
         async fn resolve_pack_files(&self, file_ids: &[u64]) -> Result<PackFiles, ApiError> {
@@ -878,6 +892,7 @@ pub(crate) mod tests {
                     sha1: String::new(),
                 },
             }),
+            older: Mutex::default(),
             files: resolved,
             unreachable: AtomicBool::new(false),
             refusal: Mutex::new(None),
@@ -898,6 +913,22 @@ pub(crate) mod tests {
         source
     }
 
+    /// Announces `newer` while the release of `older` can still be installed. Call `set_aside` on the older one before the newer one is published.
+    pub(crate) fn listed_with(mut newer: FakeSource, older: &FakeSource, zip: Pack) -> FakeSource {
+        newer.files.extend(older.files.iter().cloned());
+        newer.older.lock().unwrap().push(zip);
+        newer
+    }
+
+    /// Copies the zip of the announced release to an address of its own, where the next `publish_pack` does not replace it.
+    pub(crate) fn set_aside(site: &Site, source: &FakeSource) -> Pack {
+        let mut pack = source.pack();
+        let page = format!("/pack/{}.zip", pack.version);
+        site.page(&page, &site.body("/pack/pack.zip"));
+        pack.zip.url = site.url(&page);
+        pack
+    }
+
     const LOADER: &str = "neoforge-21.1.249";
 
     async fn install(
@@ -906,7 +937,7 @@ pub(crate) mod tests {
         progress: &Progress,
     ) -> Result<(), InstallError> {
         let downloader = Downloader::for_tests();
-        let plan = plan(instance, &downloader, source, &source.pack(), None).await?;
+        let plan = plan(instance, &downloader, source, &source.pack(), false, None).await?;
         progress.expect(plan.size());
         plan.install(&downloader, progress, || Ok(())).await
     }
@@ -919,6 +950,7 @@ pub(crate) mod tests {
             &downloader,
             source,
             &source.pack(),
+            false,
             Some(&progress),
         )
         .await?;
@@ -1347,7 +1379,7 @@ pub(crate) mod tests {
         ];
         let source = next(&site, &files, OVERRIDES);
         let downloader = Downloader::for_tests();
-        let update = plan(&instance, &downloader, &source, &source.pack(), None)
+        let update = plan(&instance, &downloader, &source, &source.pack(), false, None)
             .await
             .unwrap();
         let stopped = update

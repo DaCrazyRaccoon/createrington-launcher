@@ -18,7 +18,7 @@ export type Activity =
     }
   | { status: "playing"; joined: boolean };
 
-export type Retry = "action" | "repair" | "remove" | "check";
+export type Retry = "action" | "release" | "repair" | "remove" | "check";
 
 export type Outcome =
   { kind: "crashed" } | { kind: "failed"; message: string; retry: Retry };
@@ -82,6 +82,7 @@ export function summary(activity: Activity, pack: PackState | null): string {
   if (!pack) return "";
   if (pack.action === "install") return "Not installed";
   if (pack.action === "update") return "Update ready";
+  if (pack.kept) return `Kept on ${pack.installed}`;
   return pack.latest ? "Up to date" : "Installed";
 }
 
@@ -92,6 +93,12 @@ export function packLine(activity: Activity, pack: PackState | null): PackLine {
     return {
       title: `Modpack ${pack.latest} is out`,
       text: `You have ${pack.installed}`,
+    };
+  }
+  if (pack.kept && activity.status === "idle") {
+    return {
+      title: `Modpack ${pack.installed}`,
+      text: pack.latest ? `Kept, ${pack.latest} is the newest` : "Kept",
     };
   }
   const release = pack.installed ?? pack.latest;
