@@ -36,6 +36,7 @@ export interface MainAction {
   busy: boolean;
   cancellable: boolean;
   playing: boolean;
+  removals: number;
   outcome: Outcome | null;
   run: () => void;
   repair: () => void;
@@ -63,6 +64,7 @@ export function useMainAction(
   const [ready, setReady] = useState(false);
   const [activity, setActivity] = useState<Activity>(IDLE);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [removals, setRemovals] = useState(0);
   const refused = useRef(onRefused);
 
   useEffect(() => {
@@ -71,9 +73,16 @@ export function useMainAction(
 
   const fail = useCallback((error: unknown, retry: Retry) => {
     const started = retry !== "check";
+    const partlyRemoved =
+      isFailure<GameFailure>(error) && error.kind === "remove";
+    const again = retry === "remove" && !partlyRemoved ? "check" : retry;
     if (!isFailure<GameFailure>(error)) {
       if (started) setActivity(IDLE);
-      setOutcome({ kind: "failed", message: UNKNOWN_FAILURES[retry], retry });
+      setOutcome({
+        kind: "failed",
+        message: UNKNOWN_FAILURES[retry],
+        retry: again,
+      });
       return;
     }
     if (error.kind === "in-progress" && started) {
@@ -100,7 +109,7 @@ export function useMainAction(
     } else if (error.kind === "signed-out") {
       refused.current({ kind: "session-expired", message: error.message });
     } else {
-      setOutcome({ kind: "failed", message: error.message, retry });
+      setOutcome({ kind: "failed", message: error.message, retry: again });
     }
   }, []);
 
@@ -231,10 +240,8 @@ export function useMainAction(
     removePack()
       .then(() => check())
       .then(() => setActivity(IDLE))
-      .catch((error: unknown) => {
-        void check();
-        fail(error, "remove");
-      });
+      .catch((error: unknown) => check().then(() => fail(error, "remove")))
+      .finally(() => setRemovals((count) => count + 1));
   }
 
   function cancel() {
@@ -262,6 +269,7 @@ export function useMainAction(
     busy: activity.status !== "idle",
     cancellable: canCancel(activity),
     playing: activity.status === "playing",
+    removals,
     outcome,
     run,
     repair,

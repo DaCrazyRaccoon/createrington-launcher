@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { getMemory, setMemory, type MemorySetting } from "../lib/game";
-import type { PackAction } from "../lib/install";
 
 export interface Memory {
   setting: MemorySetting | null;
@@ -8,7 +7,7 @@ export interface Memory {
   choose: (memoryMb: number) => void;
 }
 
-export function useMemory(action: PackAction): Memory {
+export function useMemory(removals: number): Memory {
   const [setting, setSetting] = useState<MemorySetting | null>(null);
   const request = useRef(0);
 
@@ -16,7 +15,7 @@ export function useMemory(action: PackAction): Memory {
     getMemory()
       .then(setSetting)
       .catch(() => setSetting(null));
-  }, [action]);
+  }, [removals]);
 
   return {
     setting,
