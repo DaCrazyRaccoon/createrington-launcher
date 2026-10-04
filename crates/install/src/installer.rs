@@ -1435,7 +1435,7 @@ mod tests {
         site.remove("/files/41");
         assert!(matches!(
             installer.install(&source).await,
-            Err(InstallError::Service { status: 404 })
+            Err(InstallError::Downloads(names)) if names == ["added.jar"]
         ));
         assert!(!mods.join("added.jar").exists());
 

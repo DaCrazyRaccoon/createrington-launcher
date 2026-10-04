@@ -1,6 +1,6 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
-    fmt, io,
+    fmt, io, mem,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
@@ -14,11 +14,15 @@ use tokio::{
     task::{JoinError, JoinSet},
 };
 
-use crate::{error::with_causes, hash::Sha1, progress::Progress};
+use crate::{
+    error::with_causes,
+    hash::Sha1,
+    progress::Progress,
+    retry::{self, Failed, Waits, RETRIES},
+};
 
 const PARALLEL_DOWNLOADS: usize = 8;
-pub(crate) const RETRIES: u32 = 3;
-const RETRY_WAIT: Duration = Duration::from_secs(2);
+const FAILED_FILES_LIMIT: usize = 8;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const PART_SUFFIX: &str = ".part";
@@ -89,6 +93,9 @@ pub enum DownloadError {
     Status { name: String, status: u16 },
     #[error("{name} does not match its published size and hash")]
     Mismatch { name: String },
+    /// Files that were refused or did not match, in a batch whose other files were downloaded.
+    #[error("could not download {}", file_names(.0))]
+    Files(Vec<DownloadError>),
     #[error("could not write {}", path.display())]
     Io {
         path: PathBuf,
@@ -102,7 +109,7 @@ pub enum DownloadError {
 /// Downloads files to disk and lets none into place that does not match its hash.
 pub struct Downloader {
     http: Client,
-    retry_wait: Duration,
+    waits: Waits,
 }
 
 impl Downloader {
@@ -114,7 +121,7 @@ impl Downloader {
             .build()?;
         Ok(Self {
             http,
-            retry_wait: RETRY_WAIT,
+            waits: Waits::new(),
         })
     }
 
@@ -122,15 +129,15 @@ impl Downloader {
         &self.http
     }
 
-    pub(crate) fn retry_wait(&self) -> Duration {
-        self.retry_wait
+    pub(crate) fn waits(&self) -> Waits {
+        self.waits
     }
 
     #[cfg(test)]
     pub(crate) fn for_tests() -> Self {
         Self {
             http: Client::new(),
-            retry_wait: Duration::from_millis(1),
+            waits: Waits::for_tests(),
         }
     }
 
@@ -145,21 +152,31 @@ impl Downloader {
         self.run(batch, progress).await
     }
 
-    /// Like `fetch`, for a batch whose size the caller has already added to the progress.
+    /// Like `fetch`, for a batch whose size the caller has already added to the progress. A file that is refused or does not match is left out and named in the error, and the rest of the batch is still downloaded. Anything else that fails stops the batch, and so do too many such files.
     pub(crate) async fn run(&self, batch: Batch, progress: &Progress) -> Result<(), DownloadError> {
         let workers = PARALLEL_DOWNLOADS.min(batch.downloads.len());
         let queue = Arc::new(Mutex::new(batch.downloads.into_iter()));
+        let failed = Arc::new(Mutex::new(Vec::new()));
         let mut running = JoinSet::new();
         for _ in 0..workers {
             let (http, queue, progress) = (self.http.clone(), queue.clone(), progress.clone());
-            let retry_wait = self.retry_wait;
+            let (failed, waits) = (failed.clone(), self.waits);
             running.spawn(async move {
                 loop {
                     let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
                     let Some(download) = next else {
                         return Ok(());
                     };
-                    fetch_one(&http, &download, &progress, retry_wait).await?;
+                    let error = match fetch_one(&http, &download, &progress, waits).await {
+                        Ok(()) => continue,
+                        Err(error) if error.file().is_none() => return Err(error),
+                        Err(error) => error,
+                    };
+                    let mut failed = failed.lock().unwrap_or_else(PoisonError::into_inner);
+                    failed.push(error);
+                    if failed.len() == FAILED_FILES_LIMIT {
+                        return Err(DownloadError::files(mem::take(&mut *failed)));
+                    }
                 }
             });
         }
@@ -171,17 +188,41 @@ impl Downloader {
                 return Err(error);
             }
         }
-        Ok(())
+        let failed = mem::take(&mut *failed.lock().unwrap_or_else(PoisonError::into_inner));
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(DownloadError::files(failed))
+        }
     }
 }
 
 impl DownloadError {
-    fn is_worth_retrying(&self) -> bool {
+    /// The file this error is about, when it says nothing about the other files of the batch.
+    pub(crate) fn file(&self) -> Option<&str> {
         match self {
-            Self::Network { .. } | Self::Status { .. } | Self::Mismatch { .. } => true,
-            Self::Io { .. } | Self::Stopped(_) => false,
+            Self::Status { name, .. } | Self::Mismatch { name } => Some(name),
+            _ => None,
         }
     }
+
+    fn files(mut failed: Vec<Self>) -> Self {
+        failed.sort_by(|one, other| one.file().cmp(&other.file()));
+        Self::Files(failed)
+    }
+
+    fn is_worth_retrying(&self) -> bool {
+        match self {
+            Self::Network { .. } | Self::Mismatch { .. } => true,
+            Self::Status { status, .. } => retry::is_temporary(*status),
+            Self::Files(_) | Self::Io { .. } | Self::Stopped(_) => false,
+        }
+    }
+}
+
+fn file_names(failed: &[DownloadError]) -> String {
+    let names: Vec<_> = failed.iter().filter_map(DownloadError::file).collect();
+    names.join(", ")
 }
 
 pub(crate) fn part_path(path: &Path) -> PathBuf {
@@ -238,7 +279,7 @@ async fn fetch_one(
     http: &Client,
     download: &Download,
     progress: &Progress,
-    retry_wait: Duration,
+    waits: Waits,
 ) -> Result<(), DownloadError> {
     if is_in_place(download).await {
         progress.advance(download.size);
@@ -247,20 +288,22 @@ async fn fetch_one(
 
     let mut retry = 0;
     loop {
-        let error = match attempt(http, download, progress).await {
+        let Failed { error, asked } = match attempt(http, download, progress).await {
             Ok(()) => return Ok(()),
-            Err(error) => error,
+            Err(failed) => failed,
         };
         if retry == RETRIES || !error.is_worth_retrying() {
             log::error!("download failed: {}", with_causes(&error));
             return Err(error);
         }
         retry += 1;
+        let wait = waits.before(retry, asked);
         log::warn!(
-            "{}, retry {retry} of {RETRIES} follows",
-            with_causes(&error)
+            "{}, retry {retry} of {RETRIES} follows in {} ms",
+            with_causes(&error),
+            wait.as_millis()
         );
-        tokio::time::sleep(retry_wait).await;
+        tokio::time::sleep(wait).await;
     }
 }
 
@@ -292,7 +335,7 @@ async fn attempt(
     http: &Client,
     download: &Download,
     progress: &Progress,
-) -> Result<(), DownloadError> {
+) -> Result<(), Failed<DownloadError>> {
     let mut attempt = Attempt {
         part: part_path(&download.path),
         progress,
@@ -308,7 +351,7 @@ async fn receive(
     http: &Client,
     download: &Download,
     attempt: &mut Attempt<'_>,
-) -> Result<(), DownloadError> {
+) -> Result<(), Failed<DownloadError>> {
     let part = &attempt.part.clone();
     let network = |source: reqwest::Error| DownloadError::Network {
         name: name_of(download),
@@ -325,9 +368,12 @@ async fn receive(
     let mut response = http.get(&download.url).send().await.map_err(network)?;
     let status = response.status();
     if !status.is_success() {
-        return Err(DownloadError::Status {
-            name: name_of(download),
-            status: status.as_u16(),
+        return Err(Failed {
+            error: DownloadError::Status {
+                name: name_of(download),
+                status: status.as_u16(),
+            },
+            asked: retry::asked_wait(&response),
         });
     }
 
@@ -339,7 +385,7 @@ async fn receive(
     while let Some(chunk) = response.chunk().await.map_err(network)? {
         let length = chunk.len() as u64;
         if attempt.received + length > download.size {
-            return Err(mismatch());
+            return Err(mismatch().into());
         }
         file.write_all(&chunk).await.map_err(io(part))?;
         hasher.update(&chunk);
@@ -350,11 +396,12 @@ async fn receive(
     drop(file);
 
     if attempt.received != download.size || Sha1::from(hasher) != download.sha1 {
-        return Err(mismatch());
+        return Err(mismatch().into());
     }
     move_into_place(part, &download.path)
         .await
-        .map_err(io(&download.path))
+        .map_err(io(&download.path))?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -362,6 +409,7 @@ mod tests {
     use std::{
         net::SocketAddr,
         sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+        time::Instant,
     };
 
     use tokio::{
@@ -370,7 +418,10 @@ mod tests {
     };
 
     use super::*;
-    use crate::{progress::ProgressSnapshot, testing::scratch_dir};
+    use crate::{
+        progress::ProgressSnapshot,
+        testing::{scratch_dir, Site},
+    };
 
     const SERVER_DELAY: Duration = Duration::from_millis(50);
     const STALLED_SIZE: u64 = 200_000;
@@ -480,6 +531,30 @@ mod tests {
         ProgressSnapshot { done, total }
     }
 
+    fn failed_files(result: Result<(), DownloadError>) -> Vec<DownloadError> {
+        match result {
+            Err(DownloadError::Files(failed)) => failed,
+            other => panic!("expected failed files, got {other:?}"),
+        }
+    }
+
+    fn published(site: &Site, dir: &Path, name: &str) -> Download {
+        Download {
+            url: site.url(&format!("/{name}")),
+            path: dir.join(name),
+            size: name.len() as u64,
+            sha1: Sha1::of(name.as_bytes()),
+        }
+    }
+
+    fn asked_for(site: &Site, name: &str) -> usize {
+        let page = format!("/{name}");
+        site.requests()
+            .iter()
+            .filter(|request| **request == page)
+            .count()
+    }
+
     #[tokio::test]
     async fn downloaded_file_lands_in_place_and_counts_its_bytes() {
         let dir = scratch_dir("download-ok");
@@ -539,7 +614,10 @@ mod tests {
 
         let result = downloader().fetch(vec![download.clone()], &progress).await;
 
-        assert!(matches!(result, Err(DownloadError::Mismatch { name }) if name == "client.jar"));
+        assert!(matches!(
+            failed_files(result).as_slice(),
+            [DownloadError::Mismatch { name }] if name == "client.jar"
+        ));
         assert_eq!(server.hits(), 4);
         assert!(!download.path.exists());
         assert!(!part_path(&download.path).exists());
@@ -557,7 +635,10 @@ mod tests {
             .fetch(vec![download.clone()], &Progress::new())
             .await;
 
-        assert!(matches!(result, Err(DownloadError::Mismatch { .. })));
+        assert!(matches!(
+            failed_files(result).as_slice(),
+            [DownloadError::Mismatch { .. }]
+        ));
         assert!(!download.path.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -586,7 +667,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refusal_is_reported_with_its_status() {
+    async fn lasting_refusal_is_reported_with_its_status_without_a_retry() {
         let dir = scratch_dir("download-status");
         let server = serve(|_| (404, b"gone".to_vec())).await;
         let download = server.download(&dir, "client.jar", b"minecraft");
@@ -594,10 +675,51 @@ mod tests {
         let result = downloader().fetch(vec![download], &Progress::new()).await;
 
         assert!(matches!(
-            result,
-            Err(DownloadError::Status { status: 404, .. })
+            failed_files(result).as_slice(),
+            [DownloadError::Status { status: 404, .. }]
+        ));
+        assert_eq!(server.hits(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn passing_refusal_is_retried_until_the_retries_run_out() {
+        let dir = scratch_dir("download-busy");
+        let server = serve(|_| (503, b"busy".to_vec())).await;
+        let download = server.download(&dir, "client.jar", b"minecraft");
+
+        let result = downloader().fetch(vec![download], &Progress::new()).await;
+
+        assert!(matches!(
+            failed_files(result).as_slice(),
+            [DownloadError::Status { status: 503, .. }]
         ));
         assert_eq!(server.hits(), 4);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn wait_the_server_asks_for_is_kept() {
+        let dir = scratch_dir("download-asked-wait");
+        let site = Site::open().await;
+        site.page("/client.jar", b"minecraft");
+        site.refuse("/client.jar", 429, 1, Some(1));
+        let download = Download {
+            url: site.url("/client.jar"),
+            path: dir.join("client.jar"),
+            size: 9,
+            sha1: Sha1::of(b"minecraft"),
+        };
+        let started = Instant::now();
+
+        downloader()
+            .fetch(vec![download.clone()], &Progress::new())
+            .await
+            .unwrap();
+
+        assert!(started.elapsed() >= Duration::from_secs(1));
+        assert_eq!(site.requests().len(), 2);
+        assert_eq!(std::fs::read(&download.path).unwrap(), b"minecraft");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -663,7 +785,81 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_batch_cleans_up_after_the_downloads_it_stops() {
+    async fn refused_file_does_not_stop_the_rest_of_the_batch() {
+        let dir = scratch_dir("download-keep-going");
+        let site = Site::open().await;
+        let names: Vec<_> = (0..12).map(|index| format!("mod-{index}.jar")).collect();
+        for name in &names {
+            site.page(&format!("/{name}"), name.as_bytes());
+        }
+        let batch = || -> Vec<_> {
+            let gone = std::iter::once("gone.jar");
+            gone.chain(names.iter().map(String::as_str))
+                .map(|name| published(&site, &dir, name))
+                .collect()
+        };
+
+        let result = downloader().fetch(batch(), &Progress::new()).await;
+
+        assert!(matches!(
+            failed_files(result).as_slice(),
+            [DownloadError::Status { name, status: 404 }] if name == "gone.jar"
+        ));
+        for name in &names {
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), name.as_bytes());
+        }
+
+        site.page("/gone.jar", b"gone.jar");
+        downloader().fetch(batch(), &Progress::new()).await.unwrap();
+
+        assert_eq!(asked_for(&site, "gone.jar"), 2);
+        for name in &names {
+            assert_eq!(asked_for(&site, name), 1, "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn every_file_that_failed_is_named() {
+        let dir = scratch_dir("download-named");
+        let site = Site::open().await;
+        site.page("/create.jar", b"create.jar");
+        site.page("/tampered.jar", b"something else");
+        site.refuse("/busy.jar", 503, usize::MAX, None);
+        let downloads = ["tampered.jar", "create.jar", "gone.jar", "busy.jar"]
+            .map(|name| published(&site, &dir, name))
+            .to_vec();
+
+        let error = downloader()
+            .fetch(downloads, &Progress::new())
+            .await
+            .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "could not download busy.jar, gone.jar, tampered.jar"
+        );
+        assert!(dir.join("create.jar").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn too_many_failed_files_stop_the_batch() {
+        let dir = scratch_dir("download-limit");
+        let site = Site::open().await;
+        let downloads: Vec<_> = (0..40)
+            .map(|index| published(&site, &dir, &format!("gone-{index}.jar")))
+            .collect();
+
+        let result = downloader().fetch(downloads, &Progress::new()).await;
+
+        assert_eq!(failed_files(result).len(), FAILED_FILES_LIMIT);
+        assert!(site.requests().len() < 40);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn failure_that_is_not_about_one_file_stops_the_batch_and_cleans_up() {
         let dir = scratch_dir("download-abort");
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -681,17 +877,17 @@ mod tests {
                         while !release.load(Ordering::SeqCst) {
                             tokio::time::sleep(Duration::from_millis(5)).await;
                         }
-                        let head =
-                            "HTTP/1.1 404 Answer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                        let _ = stream.write_all(head.as_bytes()).await;
+                        let answer = "HTTP/1.1 200 Answer\r\nContent-Length: 9\r\nConnection: close\r\n\r\nminecraft";
+                        let _ = stream.write_all(answer.as_bytes()).await;
                     });
                 }
             }
         });
         let slow = stalled(address, &dir);
+        std::fs::write(dir.join("blocked"), b"a file where a folder has to be").unwrap();
         let broken = Download {
             url: format!("http://{address}/broken"),
-            path: dir.join("broken"),
+            path: dir.join("blocked").join("broken"),
             size: 9,
             sha1: Sha1::of(b"minecraft"),
         };
@@ -706,10 +902,7 @@ mod tests {
         release.store(true, Ordering::SeqCst);
 
         let result = batch.await.unwrap();
-        assert!(matches!(
-            result,
-            Err(DownloadError::Status { status: 404, .. })
-        ));
+        assert!(matches!(result, Err(DownloadError::Io { .. })));
         assert!(!part_path(&slow.path).exists());
         assert_eq!(progress.snapshot(), snapshot(0, STALLED_SIZE + 9));
         let _ = std::fs::remove_dir_all(&dir);

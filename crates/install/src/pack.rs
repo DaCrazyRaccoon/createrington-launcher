@@ -1146,7 +1146,7 @@ pub(crate) mod tests {
         site.remove("/files/13");
 
         let failed = install(&instance, &source, &Progress::new()).await;
-        assert!(matches!(failed, Err(InstallError::Service { status: 404 })));
+        assert!(matches!(failed, Err(InstallError::Downloads(names)) if names == ["faithful.zip"]));
         assert_eq!(record(&instance).await, None);
         assert!(!instance.join("mods").exists());
         assert!(!instance.join("config").exists());
@@ -1401,7 +1401,9 @@ pub(crate) mod tests {
         site.remove("/files/41");
 
         let failed = install(&instance, &source, &Progress::new()).await;
-        assert!(matches!(failed, Err(InstallError::Service { status: 404 })));
+        assert!(
+            matches!(failed, Err(InstallError::Downloads(names)) if names == ["create-6.0.7.jar"])
+        );
         site.page("/files/41", b"newer create");
         let held = install(&instance, &source, &Progress::new()).await;
         assert!(matches!(held, Err(InstallError::ManualFiles(_))));
@@ -1910,7 +1912,7 @@ pub(crate) mod tests {
         let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
         site.page("/pack/pack.zip", &archive_of(&[(MANIFEST_ENTRY, b"{}")]));
         let tampered = install(&instance, &source, &Progress::new()).await;
-        assert!(matches!(tampered, Err(InstallError::Mismatch)));
+        assert!(matches!(tampered, Err(InstallError::Downloads(names)) if names == [ZIP_FILE]));
 
         let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
         for (minecraft, loader) in [("1.21.4", LOADER), ("1.21.1", "neoforge-21.1.200")] {
