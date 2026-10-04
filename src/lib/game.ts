@@ -1,9 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { InstallFailureKind } from "./install";
 
+export type CrashCause = "out-of-memory";
+
 export interface GameExit {
   crashed: boolean;
   code: number | null;
+  cause: CrashCause | null;
 }
 
 export type GameFailureKind =
@@ -14,7 +17,11 @@ export type GameFailureKind =
   | "folder"
   | "start"
   | "wait"
-  | "settings";
+  | "settings"
+  | "no-log"
+  | "log-read"
+  | "share-network"
+  | "share-refused";
 
 export interface GameFailure {
   kind: GameFailureKind;

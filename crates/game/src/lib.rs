@@ -1,12 +1,16 @@
+mod crash;
 mod error;
 mod game;
 mod memory;
 mod settings;
+mod share;
 mod window;
 
+pub use crash::CrashCause;
 pub use error::{GameError, GameFailure};
 pub use game::{Game, GameExit, Player};
 pub use memory::MemorySetting;
+pub use share::{LogShare, ShareError};
 
 #[cfg(test)]
 pub(crate) mod testing {
