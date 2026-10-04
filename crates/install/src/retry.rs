@@ -29,11 +29,13 @@ impl Waits {
         }
     }
 
-    /// The wait before retry number `retry`, counted from 1: what the server asked for, or else a wait that doubles with every retry. Never longer than the longest wait.
+    /// The wait before retry number `retry`, counted from 1: what the server asked for, or else a wait that doubles with every retry. Never shorter than the first wait and never longer than the longest.
     pub(crate) fn before(&self, retry: u32, asked: Option<Duration>) -> Duration {
         let doublings = retry.saturating_sub(1);
         let grown = self.first.saturating_mul(2u32.saturating_pow(doublings));
-        asked.unwrap_or(grown).min(self.longest)
+        asked
+            .map_or(grown, |asked| asked.max(self.first))
+            .min(self.longest)
     }
 }
 
@@ -79,10 +81,11 @@ mod tests {
     }
 
     #[test]
-    fn wait_the_server_asks_for_is_kept_up_to_the_longest() {
+    fn wait_the_server_asks_for_is_kept_between_the_first_and_the_longest() {
         let asked = |seconds| Some(Duration::from_secs(seconds));
         assert_eq!(WAITS.before(1, asked(11)), Duration::from_secs(11));
-        assert_eq!(WAITS.before(3, asked(0)), Duration::ZERO);
+        assert_eq!(WAITS.before(3, asked(3)), Duration::from_secs(3));
+        assert_eq!(WAITS.before(3, asked(0)), Duration::from_secs(2));
         assert_eq!(WAITS.before(1, asked(3600)), Duration::from_secs(30));
     }
 

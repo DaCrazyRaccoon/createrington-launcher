@@ -93,8 +93,8 @@ pub enum DownloadError {
     Status { name: String, status: u16 },
     #[error("{name} does not match its published size and hash")]
     Mismatch { name: String },
-    /// Files that were refused or did not match, in a batch whose other files were downloaded.
-    #[error("could not download {}", file_names(.0))]
+    /// Files of a batch that were refused or did not match.
+    #[error("could not download {}", file_names(.0).join(", "))]
     Files(Vec<DownloadError>),
     #[error("could not write {}", path.display())]
     Io {
@@ -220,9 +220,12 @@ impl DownloadError {
     }
 }
 
-fn file_names(failed: &[DownloadError]) -> String {
-    let names: Vec<_> = failed.iter().filter_map(DownloadError::file).collect();
-    names.join(", ")
+/// The names of the files that failed, in order and each once: files in different folders can share a name.
+pub(crate) fn file_names(failed: &[DownloadError]) -> Vec<&str> {
+    let mut names: Vec<_> = failed.iter().filter_map(DownloadError::file).collect();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 pub(crate) fn part_path(path: &Path) -> PathBuf {
@@ -293,7 +296,11 @@ async fn fetch_one(
             Err(failed) => failed,
         };
         if retry == RETRIES || !error.is_worth_retrying() {
-            log::error!("download failed: {}", with_causes(&error));
+            log::error!(
+                "download of {} failed: {}",
+                download.path.display(),
+                with_causes(&error)
+            );
             return Err(error);
         }
         retry += 1;

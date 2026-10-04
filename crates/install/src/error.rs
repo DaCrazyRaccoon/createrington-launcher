@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use launcher_api::{ApiError, ErrorCode};
 
-use crate::download::DownloadError;
+use crate::download::{file_names, DownloadError};
 
 /// Why an install did not finish. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
@@ -169,13 +169,10 @@ impl From<DownloadError> for InstallError {
             DownloadError::Status { name, .. } | DownloadError::Mismatch { name } => {
                 Self::Downloads(vec![name])
             }
-            DownloadError::Files(failed) => Self::Downloads(
-                failed
-                    .iter()
-                    .filter_map(DownloadError::file)
-                    .map(str::to_owned)
-                    .collect(),
-            ),
+            DownloadError::Files(failed) => {
+                let names = file_names(&failed).into_iter().map(str::to_owned);
+                Self::Downloads(names.collect())
+            }
             DownloadError::Io { source, .. } => Self::Disk(source),
             DownloadError::Stopped(_) => Self::Stopped,
         }
@@ -228,7 +225,7 @@ mod tests {
             (status(), "java.exe"),
             (mismatch(), "create.jar"),
             (
-                DownloadError::Files(vec![mismatch(), status()]),
+                DownloadError::Files(vec![status(), mismatch(), status()]),
                 "create.jar, java.exe",
             ),
         ] {
