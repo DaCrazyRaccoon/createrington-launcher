@@ -23,7 +23,6 @@ function ArrowButton({ label, className, ...props }: BarButtonProps) {
     <button
       type="button"
       aria-label={label}
-      title={label}
       className={cn(
         "text-muted-foreground hover:text-foreground grid size-7 place-items-center rounded-md hover:bg-white/8 disabled:pointer-events-none disabled:opacity-35 [&_svg]:size-4",
         className,
@@ -38,7 +37,6 @@ function WindowButton({ label, className, ...props }: BarButtonProps) {
     <button
       type="button"
       aria-label={label}
-      title={label}
       className={cn(
         "text-muted-foreground hover:text-foreground grid h-9 w-11.5 place-items-center hover:bg-white/8 [&_svg]:size-3.5",
         className,
