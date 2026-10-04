@@ -1,3 +1,35 @@
+## v0.1.8 (2026-10-04)
+
+### ui
+
+- [add] Versions tab on the modpack page with a paginated table of installable releases showing release date, Minecraft version, and mod loader
+- [add] Changelog dialog for each release displaying which mods were added, updated, or removed, with icons, file-version labels, and links to CurseForge
+- [add] Markdown renderer for publisher notes inside the changelog dialog
+- [add] Release notes dialog in the player menu showing what changed in the launcher, with a badge when notes are unseen after an update
+- [add] Cancel button on the action bar during install or update, available until the installed release starts being replaced
+- [add] Remove option in the settings panel that deletes the modpack's game folder with all its worlds, settings, and screenshots
+- [add] Update button on the action bar when an older release is kept, switching to the newest one
+- [add] Custom tooltips replacing native title hints, appearing on hover and on keyboard focus after Tab
+- [add] Version badges ("installed", "latest") next to the release version on the modpack page and in the changelog dialog
+- [add] Launcher wordmark on the sign-in and loading screens
+- [refactor] Combine the two last loading-screen steps into a single progress line
+
+### core
+
+- [add] Paginated releases API for fetching installable modpack releases with their per-mod changelogs
+- [add] Install a named older release of the modpack and keep it from being overwritten by automatic updates
+- [add] Remove an installed modpack by deleting its instance folder while keeping the shared runtime (Java, Minecraft, loader)
+- [add] Cancel a running install or repair, stopping after the current file and preserving downloaded files for the next run
+- [add] Release-notes reader that bundles per-channel notes into the binary, tracks which version the player last saw, and flags unseen updates
+- [add] Web-link validator that allows only HTTPS addresses with visible ASCII characters to be opened in the browser
+- [fix] Drop the kept mark once a kept release becomes the newest again so it follows updates normally
+- [fix] Mark release notes as seen only once they appear on screen, not when the dialog component mounts
+
+### shell
+
+- [add] Tauri commands for fetching paginated releases, installing a named release, installing the newest, cancelling, removing, reading release notes, marking them seen, and opening validated web links
+- [add] Allow mod icon images from media.forgecdn.net in the content security policy
+
 ## v0.1.7 (2026-10-04)
 
 ### ui
