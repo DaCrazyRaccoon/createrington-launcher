@@ -5,6 +5,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Progress,
 } from "@createrington/ui";
@@ -31,9 +32,11 @@ interface SidebarProps {
   action: MainAction;
   update: LauncherUpdate;
   profile: Profile;
+  version: string | null;
   onToggle: () => void;
   onSettings: () => void;
   onSignOut: () => void;
+  onReleaseNotes?: () => void;
 }
 
 function statusDot(action: MainAction): string {
@@ -148,9 +151,11 @@ export function Sidebar({
   action,
   update,
   profile,
+  version,
   onToggle,
   onSettings,
   onSignOut,
+  onReleaseNotes,
 }: SidebarProps) {
   const offer = update.available;
   const modpackName = useRef<HTMLSpanElement>(null);
@@ -267,6 +272,24 @@ export function Sidebar({
             <LogOut />
             Sign out
           </DropdownMenuItem>
+          {version && (
+            <>
+              <DropdownMenuSeparator />
+              {onReleaseNotes ? (
+                <DropdownMenuItem
+                  aria-label={`Release notes of version ${version}`}
+                  className="text-muted-foreground focus:text-foreground justify-center py-1 text-[0.625rem] tabular-nums"
+                  onSelect={onReleaseNotes}
+                >
+                  v{version}
+                </DropdownMenuItem>
+              ) : (
+                <p className="text-muted-foreground py-1 text-center text-[0.625rem] tabular-nums">
+                  v{version}
+                </p>
+              )}
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </aside>
