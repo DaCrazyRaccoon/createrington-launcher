@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { cn } from "@createrington/ui";
 import { ArrowLeft, ArrowRight, Copy, Minus, Square, X } from "lucide-react";
+import icon from "../../src-tauri/icons/icon.png";
 import type { Navigation } from "../hooks/use-navigation";
 import { useWindowMaximized } from "../hooks/use-window-maximized";
 import {
@@ -73,12 +74,20 @@ export function TitleBar({ navigation }: TitleBarProps) {
           </ArrowButton>
         </div>
       )}
-      <span
+      <div
         data-tauri-drag-region
-        className="text-muted-foreground flex-1 truncate px-3"
+        className="text-muted-foreground flex min-w-0 flex-1 items-center gap-2 px-3"
       >
-        Createrington Launcher
-      </span>
+        <img
+          src={icon}
+          alt=""
+          draggable={false}
+          className="pointer-events-none size-4"
+        />
+        <span className="pointer-events-none truncate">
+          Createrington Launcher
+        </span>
+      </div>
       <div className="flex">
         <WindowButton
           label="Minimise"
