@@ -1,20 +1,43 @@
 import { Button } from "@createrington/ui";
-import { FolderOpen } from "lucide-react";
+import { FolderOpen, Share2, Wrench } from "lucide-react";
+import type { LogShare } from "../hooks/use-log-share";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Session } from "../hooks/use-session";
+import { crashText } from "../lib/crash";
 import { openLogFolder } from "../lib/logs";
+import { LogShareResult } from "./LogShareResult";
 import { Notice } from "./Notice";
 
 interface MainNoticeProps {
   action: MainAction;
+  share: LogShare;
   session: Session;
   appReachable: boolean;
 }
 
-export function MainNotice({ action, session, appReachable }: MainNoticeProps) {
+export function MainNotice({
+  action,
+  share,
+  session,
+  appReachable,
+}: MainNoticeProps) {
   if (action.outcome?.kind === "crashed") {
+    const sharing = share.state.status === "sharing";
     return (
-      <Notice title="The game crashed">
+      <Notice
+        title="The game crashed"
+        text={crashText(action.outcome)}
+        detail={<LogShareResult state={share.state} />}
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={sharing}
+          onClick={share.share}
+        >
+          <Share2 />
+          {sharing ? "Sharing" : "Share log"}
+        </Button>
         <Button
           variant="outline"
           size="sm"
@@ -22,6 +45,15 @@ export function MainNotice({ action, session, appReachable }: MainNoticeProps) {
         >
           <FolderOpen />
           Open log folder
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={action.busy}
+          onClick={action.repair}
+        >
+          <Wrench />
+          Repair
         </Button>
       </Notice>
     );

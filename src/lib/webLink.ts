@@ -9,3 +9,9 @@ export function isWebLink(address: string): boolean {
   const host = rest.split(/[/?#]/)[0];
   return HOST.test(host) && VISIBLE_ASCII.test(rest) && !QUOTING.test(rest);
 }
+
+export function linkLabel(address: string): string {
+  return address.startsWith(WEB_SCHEME)
+    ? address.slice(WEB_SCHEME.length)
+    : address;
+}

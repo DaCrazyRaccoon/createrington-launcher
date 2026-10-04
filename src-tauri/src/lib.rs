@@ -13,7 +13,7 @@ use launcher_core::{
     link,
     notes::{self, ReleaseNotes},
 };
-use launcher_game::{Game, GameError, GameExit, GameFailure, MemorySetting, Player};
+use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySetting, Player};
 use launcher_install::{InstallError, InstallFailure, InstallStatus, Installer, Layout, PackState};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
@@ -275,6 +275,14 @@ fn game_status(game: State<'_, Game>) -> bool {
 }
 
 #[tauri::command]
+async fn log_share(
+    game: State<'_, Game>,
+    share: State<'_, LogShare>,
+) -> Result<String, GameFailure> {
+    Ok(game.share_log(&share).await?)
+}
+
+#[tauri::command]
 async fn memory_get(game: State<'_, Game>) -> Result<MemorySetting, GameFailure> {
     Ok(game.memory().await)
 }
@@ -438,6 +446,7 @@ pub fn run() {
                 app.path().app_log_dir()?.join(game_log),
             ));
             app.manage(Installer::new(root, channel)?);
+            app.manage(LogShare::new()?);
             let info = config::launcher_info();
             log::info!(
                 "launcher {} started on the {:?} channel",
@@ -471,6 +480,7 @@ pub fn run() {
             pack_releases,
             game_start,
             game_status,
+            log_share,
             memory_get,
             memory_set
         ])

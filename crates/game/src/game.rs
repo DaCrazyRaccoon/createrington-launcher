@@ -16,9 +16,11 @@ use tokio::{
 };
 
 use crate::{
+    crash::{self, CrashCause},
     error::GameError,
     memory::{self, MemorySetting},
     settings::{self, Settings},
+    share::LogShare,
     window,
 };
 
@@ -54,6 +56,8 @@ pub struct GameExit {
     /// The game ended with an error code or was killed.
     pub crashed: bool,
     pub code: Option<i32>,
+    /// Why it crashed, when its output says so.
+    pub cause: Option<CrashCause>,
 }
 
 /// Starts the game in one instance folder and follows it until it ends.
@@ -150,16 +154,31 @@ impl Game {
             }
         };
 
+        let crashed = !status.success();
+        let cause = match crashed {
+            true => crash::cause(&self.log).await,
+            false => None,
+        };
         let exit = GameExit {
-            crashed: !status.success(),
+            crashed,
             code: status.code(),
+            cause,
         };
         if exit.crashed {
-            log::warn!("Minecraft ended with code {:?}", exit.code);
+            log::warn!(
+                "Minecraft ended with code {:?}, known cause: {:?}",
+                exit.code,
+                exit.cause
+            );
         } else {
             log::info!("Minecraft was closed");
         }
         Ok(exit)
+    }
+
+    /// Uploads the output of the last run and answers with the address it can be read at.
+    pub async fn share_log(&self, share: &LogShare) -> Result<String, GameError> {
+        Ok(share.share(&self.log).await?)
     }
 
     fn settings_path(&self) -> PathBuf {
@@ -302,12 +321,12 @@ mod tests {
     #[cfg(windows)]
     const FAKE_JAVA: (&str, &str) = (
         "java.cmd",
-        "@echo off\r\necho game output\r\necho %* | findstr /C:\"sleeper\" >nul && ping -n 3 127.0.0.1 >nul\r\necho %* | findstr /C:\"crasher\" >nul && exit /b 3\r\nexit /b 0\r\n",
+        "@echo off\r\necho game output\r\necho %* | findstr /C:\"sleeper\" >nul && ping -n 3 127.0.0.1 >nul\r\necho %* | findstr /C:\"crasher\" >nul && exit /b 3\r\necho %* | findstr /C:\"hungry\" >nul && echo java.lang.OutOfMemoryError: Java heap space&& exit /b 1\r\nexit /b 0\r\n",
     );
     #[cfg(not(windows))]
     const FAKE_JAVA: (&str, &str) = (
         "java.sh",
-        "#!/bin/sh\necho game output\ncase \"$*\" in *sleeper*) sleep 2;; esac\ncase \"$*\" in *crasher*) exit 3;; esac\nexit 0\n",
+        "#!/bin/sh\necho game output\ncase \"$*\" in *sleeper*) sleep 2;; esac\ncase \"$*\" in *crasher*) exit 3;; esac\ncase \"$*\" in *hungry*) echo \"java.lang.OutOfMemoryError: Java heap space\"; exit 1;; esac\nexit 0\n",
     );
 
     fn fake_java() -> PathBuf {
@@ -395,7 +414,8 @@ mod tests {
             exit,
             GameExit {
                 crashed: false,
-                code: Some(0)
+                code: Some(0),
+                cause: None,
             }
         );
         assert!(!game.is_running());
@@ -418,7 +438,25 @@ mod tests {
             exit,
             GameExit {
                 crashed: true,
-                code: Some(3)
+                code: Some(3),
+                cause: None,
+            }
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn game_that_ran_out_of_memory_crashed_with_that_cause() {
+        let (game, profile, dir) = game("play-out-of-memory");
+
+        let exit = game.play(&profile, player("hungry"), || {}).await.unwrap();
+
+        assert_eq!(
+            exit,
+            GameExit {
+                crashed: true,
+                code: Some(1),
+                cause: Some(CrashCause::OutOfMemory),
             }
         );
         let _ = std::fs::remove_dir_all(&dir);

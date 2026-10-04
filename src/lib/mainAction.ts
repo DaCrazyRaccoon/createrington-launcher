@@ -1,3 +1,4 @@
+import type { Crash } from "./crash";
 import type {
   InstallStatus,
   InstallStep,
@@ -21,7 +22,8 @@ export type Activity =
 export type Retry = "action" | "release" | "repair" | "remove" | "check";
 
 export type Outcome =
-  { kind: "crashed" } | { kind: "failed"; message: string; retry: Retry };
+  | ({ kind: "crashed" } & Crash)
+  | { kind: "failed"; message: string; retry: Retry };
 
 export interface InstallProgress {
   label: string;

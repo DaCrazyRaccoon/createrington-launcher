@@ -216,7 +216,9 @@ export function useMainAction(
         setActivity({ status: "playing", joined: false });
         return startGame().then((exit) => {
           setActivity(IDLE);
-          if (exit.crashed) setOutcome({ kind: "crashed" });
+          if (exit.crashed) {
+            setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
+          }
         });
       })
       .catch((error: unknown) => fail(error, "action"));
