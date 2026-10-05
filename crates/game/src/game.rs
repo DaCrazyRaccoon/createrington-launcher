@@ -18,8 +18,8 @@ use tokio::{
 use crate::{
     crash::{self, CrashCause},
     error::GameError,
-    memory::{self, MemorySetting},
-    settings::{self, Settings},
+    memory::{self, MemorySettings},
+    settings::{self, InstanceSettings, LauncherSettings},
     share::LogShare,
     window,
 };
@@ -63,16 +63,22 @@ pub struct GameExit {
 /// Starts the game in one instance folder and follows it until it ends.
 pub struct Game {
     instance: PathBuf,
+    settings: PathBuf,
     log: PathBuf,
     running: Busy,
     saving: tokio::sync::Mutex<()>,
 }
 
 impl Game {
-    /// `instance` is the folder the game runs in, `log` the file its output goes to.
-    pub fn new(instance: impl Into<PathBuf>, log: impl Into<PathBuf>) -> Self {
+    /// `instance` is the folder the game runs in, `settings` the file of the launcher's own settings, `log` the file the game's output goes to.
+    pub fn new(
+        instance: impl Into<PathBuf>,
+        settings: impl Into<PathBuf>,
+        log: impl Into<PathBuf>,
+    ) -> Self {
         Self {
             instance: instance.into(),
+            settings: settings.into(),
             log: log.into(),
             running: Busy::new(),
             saving: tokio::sync::Mutex::new(()),
@@ -83,22 +89,50 @@ impl Game {
         self.running.is_claimed()
     }
 
-    pub async fn memory(&self) -> MemorySetting {
-        let settings = settings::load(&self.settings_path()).await;
-        memory::setting(settings.memory_mb, memory::total_memory_mb())
+    /// The launcher's memory setting and this instance's own, when it has one.
+    pub async fn memory(&self) -> MemorySettings {
+        let _saving = self.saving.lock().await;
+        let (launcher, instance) = self.settings().await;
+        memory::settings(
+            launcher.memory_mb,
+            instance.custom_memory_mb,
+            memory::total_memory_mb(),
+        )
     }
 
-    /// Stores how much memory the game may use. The answer is what was stored: a whole number of gigabytes within the machine.
-    pub async fn set_memory(&self, memory_mb: u64) -> Result<MemorySetting, GameError> {
-        let setting = memory::setting(Some(memory_mb), memory::total_memory_mb());
-        let settings = Settings {
-            memory_mb: Some(setting.memory_mb),
-        };
+    /// Stores how much memory the game may use in every instance without a setting of its own. The answer holds what was stored: a whole number of gigabytes within the machine.
+    pub async fn set_launcher_memory(&self, memory_mb: u64) -> Result<MemorySettings, GameError> {
         let _saving = self.saving.lock().await;
-        settings::save(&self.settings_path(), &settings)
-            .await
-            .map_err(GameError::Settings)?;
-        Ok(setting)
+        let (mut launcher, instance) = self.settings().await;
+        let wanted = memory::settings(
+            Some(memory_mb),
+            instance.custom_memory_mb,
+            memory::total_memory_mb(),
+        );
+        if launcher.memory_mb != Some(wanted.launcher_mb) {
+            launcher.memory_mb = Some(wanted.launcher_mb);
+            settings::save(&self.settings, &launcher)
+                .await
+                .map_err(GameError::Settings)?;
+        }
+        Ok(wanted)
+    }
+
+    /// Gives this instance a memory setting of its own. `None` takes it away, so the launcher's applies again.
+    pub async fn set_custom_memory(
+        &self,
+        memory_mb: Option<u64>,
+    ) -> Result<MemorySettings, GameError> {
+        let _saving = self.saving.lock().await;
+        let (launcher, mut instance) = self.settings().await;
+        let wanted = memory::settings(launcher.memory_mb, memory_mb, memory::total_memory_mb());
+        if instance.custom_memory_mb != wanted.custom_mb {
+            instance.custom_memory_mb = wanted.custom_mb;
+            self.save_instance(&instance)
+                .await
+                .map_err(GameError::Settings)?;
+        }
+        Ok(wanted)
     }
 
     /// Starts the game and returns when it has ended. `on_window` is called once, when the game shows its window.
@@ -109,7 +143,7 @@ impl Game {
         on_window: impl FnOnce(),
     ) -> Result<GameExit, GameError> {
         let _running = self.running.claim().ok_or(GameError::AlreadyRunning)?;
-        let memory_mb = self.memory().await.memory_mb;
+        let memory_mb = self.memory().await.in_effect_mb();
         for folder in [&self.instance, &profile.natives_dir] {
             fs::create_dir_all(folder)
                 .await
@@ -181,7 +215,46 @@ impl Game {
         Ok(share.share(&self.log).await?)
     }
 
-    fn settings_path(&self) -> PathBuf {
+    async fn settings(&self) -> (LauncherSettings, InstanceSettings) {
+        let mut launcher: LauncherSettings = settings::load(&self.settings).await;
+        let mut instance: InstanceSettings = settings::load(&self.instance_settings_path()).await;
+        if let Some(before) = instance.memory_before_launcher_settings.take() {
+            let moved = self.move_memory(before, &mut launcher, &mut instance).await;
+            if let Err(error) = moved {
+                log::warn!("could not move the memory setting to the launcher's settings: {error}");
+            }
+        }
+        (launcher, instance)
+    }
+
+    async fn move_memory(
+        &self,
+        before: u64,
+        launcher: &mut LauncherSettings,
+        instance: &mut InstanceSettings,
+    ) -> io::Result<()> {
+        match launcher.memory_mb {
+            None => {
+                launcher.memory_mb = Some(before);
+                settings::save(&self.settings, launcher).await?;
+            }
+            Some(now) if now != before && instance.custom_memory_mb.is_none() => {
+                instance.custom_memory_mb = Some(before);
+            }
+            Some(_) => {}
+        }
+        self.save_instance(instance).await
+    }
+
+    async fn save_instance(&self, instance: &InstanceSettings) -> io::Result<()> {
+        let path = self.instance_settings_path();
+        if *instance == InstanceSettings::default() {
+            return settings::remove(&path).await;
+        }
+        settings::save(&path, instance).await
+    }
+
+    fn instance_settings_path(&self) -> PathBuf {
         self.instance.join(SETTINGS_FILE)
     }
 }
@@ -346,9 +419,17 @@ mod tests {
 
     fn game(test: &str) -> (Game, LaunchProfile, PathBuf) {
         let dir = scratch_dir(test);
-        let game = Game::new(dir.join("instance"), dir.join("logs").join("game.log"));
+        let game = game_in(&dir);
         let profile = profile(fake_java(), dir.join("natives"));
         (game, profile, dir)
+    }
+
+    fn game_in(dir: &Path) -> Game {
+        Game::new(
+            dir.join("instance"),
+            dir.join("settings.json"),
+            dir.join("logs").join("game.log"),
+        )
     }
 
     #[test]
@@ -479,7 +560,7 @@ mod tests {
     async fn game_starts_even_when_its_log_cannot_be_written() {
         let dir = scratch_dir("play-no-log");
         std::fs::write(dir.join("logs"), b"a file where the folder should be").unwrap();
-        let game = Game::new(dir.join("instance"), dir.join("logs").join("game.log"));
+        let game = game_in(&dir);
         let profile = profile(fake_java(), dir.join("natives"));
 
         let exit = game.play(&profile, player("matej"), || {}).await.unwrap();
@@ -552,16 +633,164 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn memory_choice_is_stored_with_the_instance() {
+    async fn launchers_memory_is_stored_outside_the_instance() {
         let (game, _profile, dir) = game("play-memory");
         let default = game.memory().await;
-        assert!(default.memory_mb >= default.min_mb && default.memory_mb <= default.max_mb);
+        assert!(default.launcher_mb >= default.min_mb && default.launcher_mb <= default.max_mb);
+        assert_eq!(default.custom_mb, None);
+        assert!(!dir.join("settings.json").exists());
 
-        let stored = game.set_memory(default.min_mb + 100).await.unwrap();
+        let stored = game
+            .set_launcher_memory(default.min_mb + 100)
+            .await
+            .unwrap();
 
-        assert_eq!(stored.memory_mb, default.min_mb);
+        assert_eq!(stored.launcher_mb, default.min_mb);
+        assert_eq!(stored.in_effect_mb(), default.min_mb);
         assert_eq!(game.memory().await, stored);
-        assert!(dir.join("instance").join("launcher.json").is_file());
+        assert!(dir.join("settings.json").is_file());
+        assert!(!dir.join("instance").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn instance_keeps_its_own_memory_until_it_is_taken_away() {
+        let (game, _profile, dir) = game("play-memory-custom");
+        let launcher_mb = game.memory().await.min_mb;
+        game.set_launcher_memory(launcher_mb).await.unwrap();
+        let instance_file = dir.join("instance").join("launcher.json");
+
+        let custom = game
+            .set_custom_memory(Some(launcher_mb + 1024))
+            .await
+            .unwrap();
+        assert_eq!(custom.custom_mb, Some(launcher_mb + 1024));
+        assert_eq!(custom.in_effect_mb(), launcher_mb + 1024);
+        assert_eq!(custom.launcher_mb, launcher_mb);
+        assert_eq!(game.memory().await, custom);
+        assert!(instance_file.is_file());
+
+        let back = game.set_custom_memory(None).await.unwrap();
+        assert_eq!(back.custom_mb, None);
+        assert_eq!(back.in_effect_mb(), launcher_mb);
+        assert_eq!(game.memory().await, back);
+        assert!(!instance_file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn storing_what_is_already_stored_writes_no_file() {
+        let (game, _profile, dir) = game("play-memory-unchanged");
+
+        game.set_custom_memory(None).await.unwrap();
+        assert!(!dir.join("instance").exists());
+
+        let stored = game.memory().await.min_mb;
+        game.set_launcher_memory(stored).await.unwrap();
+        std::fs::write(
+            dir.join("settings.json"),
+            format!(r#"{{"memoryMb":{stored},"somethingNewer":true}}"#),
+        )
+        .unwrap();
+        game.set_launcher_memory(stored).await.unwrap();
+
+        let untouched = std::fs::read_to_string(dir.join("settings.json")).unwrap();
+        assert!(untouched.contains("somethingNewer"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn memory_set_before_the_launcher_had_settings_becomes_the_launchers() {
+        let (game, _profile, dir) = game("play-memory-moved");
+        let instance_file = dir.join("instance").join("launcher.json");
+        std::fs::create_dir_all(dir.join("instance")).unwrap();
+        std::fs::write(&instance_file, br#"{"memoryMb":3072}"#).unwrap();
+
+        let moved = game.memory().await;
+
+        assert_eq!(moved.launcher_mb, 3072);
+        assert_eq!(moved.custom_mb, None);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("settings.json")).unwrap(),
+            "{\n  \"memoryMb\": 3072\n}"
+        );
+        assert!(!instance_file.exists());
+        assert_eq!(game.memory().await, moved);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn memory_that_cannot_be_moved_stays_in_effect_and_is_moved_later() {
+        let (game, _profile, dir) = game("play-memory-move-fails");
+        let instance_file = dir.join("instance").join("launcher.json");
+        std::fs::create_dir_all(dir.join("instance")).unwrap();
+        std::fs::write(&instance_file, br#"{"memoryMb":3072}"#).unwrap();
+        std::fs::create_dir_all(dir.join("settings.json")).unwrap();
+
+        for _ in 0..2 {
+            let waiting = game.memory().await;
+            assert_eq!(waiting.launcher_mb, 3072);
+            assert_eq!(waiting.custom_mb, None);
+            assert_eq!(waiting.in_effect_mb(), 3072);
+        }
+        assert_eq!(
+            std::fs::read_to_string(&instance_file).unwrap(),
+            r#"{"memoryMb":3072}"#
+        );
+
+        std::fs::remove_dir(dir.join("settings.json")).unwrap();
+        let moved = game.memory().await;
+
+        assert_eq!(moved.launcher_mb, 3072);
+        assert_eq!(moved.custom_mb, None);
+        assert!(dir.join("settings.json").is_file());
+        assert!(!instance_file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn settings_this_launcher_does_not_know_keep_the_instance_file() {
+        let (game, _profile, dir) = game("play-memory-newer-instance");
+        let instance_file = dir.join("instance").join("launcher.json");
+        std::fs::create_dir_all(dir.join("instance")).unwrap();
+        std::fs::write(
+            &instance_file,
+            br#"{"customMemoryMb":3072,"gameWindow":"fullscreen"}"#,
+        )
+        .unwrap();
+
+        let back = game.set_custom_memory(None).await.unwrap();
+
+        assert_eq!(back.custom_mb, None);
+        assert_eq!(
+            std::fs::read_to_string(&instance_file).unwrap(),
+            "{\n  \"gameWindow\": \"fullscreen\"\n}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn memory_of_a_second_instance_stays_its_own_when_the_launcher_has_another() {
+        let (game, _profile, dir) = game("play-memory-second");
+        game.set_launcher_memory(2048).await.unwrap();
+        let instance_file = dir.join("instance").join("launcher.json");
+        std::fs::create_dir_all(dir.join("instance")).unwrap();
+        std::fs::write(&instance_file, br#"{"memoryMb":3072}"#).unwrap();
+
+        let kept = game.memory().await;
+
+        assert_eq!(kept.launcher_mb, 2048);
+        assert_eq!(kept.custom_mb, Some(3072));
+        assert_eq!(kept.in_effect_mb(), 3072);
+        assert_eq!(
+            std::fs::read_to_string(&instance_file).unwrap(),
+            "{\n  \"customMemoryMb\": 3072\n}"
+        );
+
+        std::fs::write(&instance_file, br#"{"memoryMb":2048}"#).unwrap();
+        let same = game.memory().await;
+        assert_eq!(same.custom_mb, None);
+        assert!(!instance_file.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

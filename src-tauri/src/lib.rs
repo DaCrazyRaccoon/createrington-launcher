@@ -13,7 +13,7 @@ use launcher_core::{
     link,
     notes::{self, ReleaseNotes},
 };
-use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySetting, Player};
+use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
 use launcher_install::{InstallError, InstallFailure, InstallStatus, Installer, Layout, PackState};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
@@ -283,13 +283,24 @@ async fn log_share(
 }
 
 #[tauri::command]
-async fn memory_get(game: State<'_, Game>) -> Result<MemorySetting, GameFailure> {
+async fn memory_get(game: State<'_, Game>) -> Result<MemorySettings, GameFailure> {
     Ok(game.memory().await)
 }
 
 #[tauri::command]
-async fn memory_set(game: State<'_, Game>, memory_mb: u64) -> Result<MemorySetting, GameFailure> {
-    Ok(game.set_memory(memory_mb).await?)
+async fn memory_set_launcher(
+    game: State<'_, Game>,
+    memory_mb: u64,
+) -> Result<MemorySettings, GameFailure> {
+    Ok(game.set_launcher_memory(memory_mb).await?)
+}
+
+#[tauri::command]
+async fn memory_set_custom(
+    game: State<'_, Game>,
+    memory_mb: Option<u64>,
+) -> Result<MemorySettings, GameFailure> {
+    Ok(game.set_custom_memory(memory_mb).await?)
 }
 
 async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
@@ -441,8 +452,10 @@ pub fn run() {
             let root = app.path().app_local_data_dir()?;
             let channel = config::channel();
             let game_log = format!("{}.log", channel.game_log_file_name());
+            let layout = Layout::new(&root);
             app.manage(Game::new(
-                Layout::new(&root).instance(channel),
+                layout.instance(channel),
+                layout.settings(),
                 app.path().app_log_dir()?.join(game_log),
             ));
             app.manage(Installer::new(root, channel)?);
@@ -482,7 +495,8 @@ pub fn run() {
             game_status,
             log_share,
             memory_get,
-            memory_set
+            memory_set_launcher,
+            memory_set_custom
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

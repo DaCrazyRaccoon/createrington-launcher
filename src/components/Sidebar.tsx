@@ -46,7 +46,6 @@ interface SidebarProps {
   profile: Profile;
   version: string | null;
   onToggle: () => void;
-  onSettings: () => void;
   onSignOut: () => void;
   onReleaseNotes?: () => void;
 }
@@ -178,7 +177,6 @@ export function Sidebar({
   profile,
   version,
   onToggle,
-  onSettings,
   onSignOut,
   onReleaseNotes,
 }: SidebarProps) {
@@ -268,8 +266,9 @@ export function Sidebar({
       <SidebarItem
         icon={<Settings className="size-[18px]" />}
         label="Settings"
+        current={navigation.page === "settings"}
         collapsed={collapsed}
-        onClick={onSettings}
+        onClick={() => navigation.go("settings")}
       />
       {offer && (
         <SidebarItem

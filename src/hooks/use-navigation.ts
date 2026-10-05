@@ -9,7 +9,9 @@ import {
   wentForward,
 } from "../lib/history";
 
-export type Page = "overview" | "versions" | "options";
+export type ModpackSection = "overview" | "versions" | "options";
+
+export type Page = ModpackSection | "settings";
 
 export interface Navigation {
   page: Page;

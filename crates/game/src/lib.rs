@@ -9,7 +9,7 @@ mod window;
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure};
 pub use game::{Game, GameExit, Player};
-pub use memory::MemorySetting;
+pub use memory::MemorySettings;
 pub use share::{LogShare, ShareError};
 
 #[cfg(test)]

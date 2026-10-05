@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect } from "react";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import { useLogShare } from "../hooks/use-log-share";
 import { useMainAction } from "../hooks/use-main-action";
@@ -14,8 +14,9 @@ import { MODPACK } from "../lib/modpack";
 import { Downloads } from "./Downloads";
 import { MainNotice } from "./MainNotice";
 import { ModpackPage } from "./ModpackPage";
+import { PageFrame } from "./page-frame";
 import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
-import { SettingsSheet } from "./SettingsSheet";
+import { SettingsPage } from "./SettingsPage";
 import { Sidebar } from "./Sidebar";
 import { TitleBar } from "./TitleBar";
 
@@ -45,7 +46,6 @@ export function MainScreen({
   );
   const releaseNotes = useReleaseNotes(action.ready);
   const logShare = useLogShare(action.playing);
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useLayoutEffect(() => {
     if (!action.ready) return;
@@ -54,6 +54,15 @@ export function MainScreen({
   }, [action.ready, onReady]);
 
   if (!action.ready) return null;
+
+  const notice = (
+    <MainNotice
+      action={action}
+      share={logShare}
+      session={session}
+      appReachable={profile.appReachable}
+    />
+  );
 
   return (
     <div className="bg-background text-foreground flex h-full flex-col">
@@ -70,34 +79,36 @@ export function MainScreen({
           profile={profile}
           version={info?.version ?? null}
           onToggle={sidebar.toggle}
-          onSettings={() => setSettingsOpen(true)}
           onSignOut={session.signOut}
           onReleaseNotes={
             releaseNotes.notes.length > 0 ? releaseNotes.show : undefined
           }
         />
-        <ModpackPage
-          modpack={MODPACK}
-          action={action}
-          navigation={navigation}
-          releases={releases}
-          memory={memory}
-          share={logShare}
-          notice={
-            <MainNotice
-              action={action}
-              share={logShare}
-              session={session}
-              appReachable={profile.appReachable}
+        <PageFrame
+          picture={MODPACK.picture}
+          dimmed={navigation.page !== "overview"}
+        >
+          {navigation.page === "settings" ? (
+            <SettingsPage
+              info={info}
+              memory={memory}
+              playing={action.playing}
+              notice={notice}
             />
-          }
-        />
+          ) : (
+            <ModpackPage
+              modpack={MODPACK}
+              page={navigation.page}
+              action={action}
+              releases={releases}
+              memory={memory}
+              share={logShare}
+              notice={notice}
+              onOpenSettings={() => navigation.go("settings")}
+            />
+          )}
+        </PageFrame>
       </div>
-      <SettingsSheet
-        open={settingsOpen}
-        info={info}
-        onOpenChange={setSettingsOpen}
-      />
       <ReleaseNotesDialog view={releaseNotes} />
     </div>
   );
