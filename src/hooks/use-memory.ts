@@ -16,14 +16,14 @@ export interface Memory {
 
 export function useMemory(removals: number): Memory {
   const [settings, setSettings] = useState<MemorySettings | null>(null);
-  const stored = useRef<MemorySettings | null>(null);
+  const wanted = useRef<MemorySettings | null>(null);
   const request = useRef(0);
 
   useEffect(() => {
     const current = ++request.current;
     const show = (loaded: MemorySettings | null) => {
       if (current !== request.current) return;
-      stored.current = loaded;
+      wanted.current = loaded;
       setSettings(loaded);
     };
     getMemory()
@@ -31,19 +31,23 @@ export function useMemory(removals: number): Memory {
       .catch(() => show(null));
   }, [removals]);
 
-  function store(save: () => Promise<MemorySettings>) {
+  function store(
+    change: Partial<MemorySettings>,
+    save: () => Promise<MemorySettings>,
+  ) {
     const current = ++request.current;
-    const show = (answer: MemorySettings) => {
+    wanted.current = wanted.current && { ...wanted.current, ...change };
+    const show = (answer: MemorySettings | null) => {
       if (current !== request.current) return;
-      stored.current = answer;
-      setSettings(answer);
+      wanted.current = answer;
+      if (answer) setSettings(answer);
     };
     save()
       .then(show)
       .catch(() =>
         getMemory()
           .then(show)
-          .catch(() => undefined),
+          .catch(() => show(null)),
       );
   }
 
@@ -53,16 +57,16 @@ export function useMemory(removals: number): Memory {
       setSettings((now) => now && { ...now, launcherMb: memoryMb });
     },
     chooseLauncher(memoryMb) {
-      if (stored.current?.launcherMb === memoryMb) return;
-      store(() => setLauncherMemory(memoryMb));
+      if (wanted.current?.launcherMb === memoryMb) return;
+      store({ launcherMb: memoryMb }, () => setLauncherMemory(memoryMb));
     },
     moveCustom(memoryMb) {
       setSettings((now) => now && { ...now, customMb: memoryMb });
     },
     chooseCustom(memoryMb) {
-      if (stored.current?.customMb === memoryMb) return;
+      if (wanted.current?.customMb === memoryMb) return;
       setSettings((now) => now && { ...now, customMb: memoryMb });
-      store(() => setCustomMemory(memoryMb));
+      store({ customMb: memoryMb }, () => setCustomMemory(memoryMb));
     },
   };
 }
