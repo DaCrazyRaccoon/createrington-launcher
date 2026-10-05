@@ -64,7 +64,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
     >
       <DialogContent
         ref={content}
-        className="flex h-135 max-h-[calc(100%-6rem)] flex-col gap-0 p-0 text-sm outline-none sm:max-w-140"
+        className="flex h-[clamp(33.75rem,72%,50rem)] max-h-[calc(100%-6rem)] flex-col gap-0 p-0 text-sm outline-none sm:max-w-140"
         onInteractOutside={keepOpenOnTitleBar}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
