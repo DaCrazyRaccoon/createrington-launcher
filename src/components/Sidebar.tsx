@@ -18,6 +18,7 @@ import {
   LogOut,
   Play,
   Settings,
+  SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
@@ -33,6 +34,7 @@ import { PlayerHead } from "./PlayerHead";
 const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: "overview", label: "Overview", icon: LayoutGrid },
   { page: "versions", label: "Versions", icon: History },
+  { page: "options", label: "Options", icon: SlidersHorizontal },
 ];
 
 interface SidebarProps {

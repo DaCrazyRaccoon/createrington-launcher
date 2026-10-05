@@ -9,7 +9,7 @@ import {
   wentForward,
 } from "../lib/history";
 
-export type Page = "overview" | "versions";
+export type Page = "overview" | "versions" | "options";
 
 export interface Navigation {
   page: Page;

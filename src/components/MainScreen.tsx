@@ -76,8 +76,10 @@ export function MainScreen({
         <ModpackPage
           modpack={MODPACK}
           action={action}
-          page={navigation.page}
+          navigation={navigation}
           releases={releases}
+          memory={memory}
+          share={logShare}
           notice={
             <MainNotice
               action={action}
@@ -90,10 +92,6 @@ export function MainScreen({
       </div>
       <SettingsSheet
         open={settingsOpen}
-        modpack={MODPACK}
-        action={action}
-        memory={memory}
-        share={logShare}
         info={info}
         onOpenChange={setSettingsOpen}
       />
