@@ -34,7 +34,6 @@ export interface MainAction {
   action: PackAction;
   installed: string | null;
   latest: string | null;
-  kept: boolean;
   label: string;
   summary: string;
   line: PackLine;
@@ -294,7 +293,6 @@ export function useMainAction(
     action: actionOf(pack),
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,
-    kept: pack?.kept ?? false,
     label: buttonLabel(activity, pack),
     summary: summary(activity, pack),
     line: packLine(activity, pack),
