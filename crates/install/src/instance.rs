@@ -90,8 +90,8 @@ impl Instance {
             .into_owned()
     }
 
-    /// An error for an instance a newer launcher created: this one neither installs into it nor starts it.
-    pub(crate) fn usable(&self) -> Result<(), InstallError> {
+    /// An error for an instance a newer launcher created: this one neither installs into it, nor starts it, nor writes anything into its folder. It can only be removed.
+    pub fn usable(&self) -> Result<(), InstallError> {
         match self.newer {
             true => Err(InstallError::NewerLauncher),
             false => Ok(()),
@@ -126,7 +126,7 @@ impl Instances {
         }
     }
 
-    /// Every instance of this channel, the oldest first. The game folder a channel had before there were instances becomes one where it is, a copied folder gets an ID of its own, and a channel without an instance gets an empty one for Createrington.
+    /// Every instance of this channel, the oldest first. The game folder a channel had before there were instances becomes one where it is, unless it already holds an instance file, readable or not. A copied folder gets an ID of its own and the folder it was copied from keeps its ID. A channel without an instance gets an empty one for Createrington.
     pub async fn list(&self) -> Result<Vec<Instance>, InstallError> {
         let _changing = self.changing.lock().await;
         let listed = async {
@@ -164,15 +164,25 @@ impl Instances {
         };
         let mut instances = Vec::new();
         while let Some(entry) = entries.next_entry().await? {
-            if !entry.file_type().await?.is_dir() {
+            let found = entry.metadata().await?;
+            if !found.is_dir() {
                 continue;
             }
-            instances.extend(self.read_one(entry.path()).await);
+            if let Some(instance) = self.read_one(entry.path()).await {
+                instances.push((instance, found.created().ok()));
+            }
         }
-        instances.sort_by(|one, other| {
-            (one.created_at, &one.folder).cmp(&(other.created_at, &other.folder))
+        instances.sort_by(|(one, one_made), (other, other_made)| {
+            (one.created_at, one_made, &one.folder).cmp(&(
+                other.created_at,
+                other_made,
+                &other.folder,
+            ))
         });
-        Ok(instances)
+        Ok(instances
+            .into_iter()
+            .map(|(instance, _)| instance)
+            .collect())
     }
 
     async fn read_one(&self, folder: PathBuf) -> Option<Instance> {
@@ -194,7 +204,7 @@ impl Instances {
             return Ok(());
         };
         let file = folder.join(INSTANCE_FILE);
-        if !found.is_dir() || !matches!(marker::read_shared::<Stored>(&file).await, Ok(None)) {
+        if !found.is_dir() || fs::try_exists(&file).await? {
             return Ok(());
         }
         let stored = Stored {
@@ -252,7 +262,12 @@ impl Instances {
             let folder = self.folder.join(candidate);
             match fs::create_dir(&folder).await {
                 Ok(()) => break folder,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    if is_empty_folder(&folder).await {
+                        break folder;
+                    }
+                    number += 1;
+                }
                 Err(error) => return Err(error),
             }
         };
@@ -272,6 +287,13 @@ impl Instances {
             instance.folder.display()
         );
         Ok(instance)
+    }
+}
+
+async fn is_empty_folder(folder: &Path) -> bool {
+    match fs::read_dir(folder).await {
+        Ok(mut entries) => matches!(entries.next_entry().await, Ok(None)),
+        Err(_) => false,
     }
 }
 
@@ -437,7 +459,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_folder_name_that_is_taken_gets_a_number() {
         let root = scratch_dir("instance-taken");
-        std::fs::create_dir_all(root.join("instances/dev-createrington")).unwrap();
+        std::fs::create_dir_all(root.join("instances/dev-createrington/saves")).unwrap();
         std::fs::write(root.join("instances/dev-createrington-2"), b"a file").unwrap();
 
         let listed = Instances::new(&root, Channel::Dev).list().await.unwrap();
@@ -446,6 +468,20 @@ pub(crate) mod tests {
             listed[0].folder(),
             root.join("instances/dev-createrington-3")
         );
+        assert!(!root
+            .join("instances/dev-createrington/instance.json")
+            .exists());
+    }
+
+    #[tokio::test]
+    async fn an_empty_folder_of_that_name_is_taken_over() {
+        let root = scratch_dir("instance-empty-folder");
+        std::fs::create_dir_all(root.join("instances/dev-createrington")).unwrap();
+
+        let listed = Instances::new(&root, Channel::Dev).list().await.unwrap();
+
+        assert_eq!(listed[0].folder(), root.join("instances/dev-createrington"));
+        assert_eq!(folders(&root), ["dev-createrington"]);
     }
 
     #[tokio::test]
@@ -467,6 +503,31 @@ pub(crate) mod tests {
         assert_eq!(file_of(first.folder())["id"], json!(first.id));
         assert_eq!(instances.list().await.unwrap(), listed);
         assert_eq!(instances.find(&listed[1].id).await.unwrap(), listed[1]);
+    }
+
+    #[tokio::test]
+    async fn a_copy_whose_name_comes_first_does_not_take_the_place_of_the_original() {
+        let root = scratch_dir("instance-copy-first");
+        let instances = Instances::new(&root, Channel::Dev);
+        let first = instances.list().await.unwrap().remove(0);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let copy = root.join("instances").join("Backup");
+        std::fs::create_dir_all(&copy).unwrap();
+        std::fs::copy(first.folder().join(INSTANCE_FILE), copy.join(INSTANCE_FILE)).unwrap();
+        if std::fs::metadata(&copy)
+            .and_then(|found| found.created())
+            .is_err()
+        {
+            return;
+        }
+
+        let listed = instances.list().await.unwrap();
+
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0], first);
+        assert_eq!(listed[1].folder(), copy);
+        assert_ne!(listed[1].id, first.id);
+        assert_eq!(file_of(first.folder())["id"], json!(first.id));
     }
 
     #[tokio::test]
@@ -527,6 +588,10 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&broken).unwrap();
         std::fs::write(broken.join(INSTANCE_FILE), b"{ not json").unwrap();
         std::fs::create_dir_all(root.join("instances/dev-plain/saves")).unwrap();
+        let before = root.join("instances").join("dev");
+        std::fs::create_dir_all(&before).unwrap();
+        let unknown = br#"{"id":"kept","name":"Other","channel":"dev","origin":{"source":"somewhere-new"},"createdAt":1}"#;
+        std::fs::write(before.join(INSTANCE_FILE), unknown).unwrap();
 
         let listed = Instances::new(&root, Channel::Dev).list().await.unwrap();
 
@@ -536,6 +601,7 @@ pub(crate) mod tests {
             std::fs::read(broken.join(INSTANCE_FILE)).unwrap(),
             b"{ not json"
         );
+        assert_eq!(std::fs::read(before.join(INSTANCE_FILE)).unwrap(), unknown);
     }
 
     #[test]

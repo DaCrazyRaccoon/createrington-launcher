@@ -77,8 +77,15 @@ export function useMainAction(
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [removals, setRemovals] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
+  const [shown, setShown] = useState(instance);
   const refused = useRef(onRefused);
   const gone = useRef(onGone);
+
+  if (instance !== shown) {
+    setShown(instance);
+    setOutcome(null);
+    setPicked(null);
+  }
 
   useEffect(() => {
     refused.current = onRefused;
@@ -101,7 +108,6 @@ export function useMainAction(
     }
     if (error.kind === "unknown-instance") {
       if (started) setActivity(IDLE);
-      void gone.current();
       return;
     }
     if (error.kind === "in-progress" && started) {

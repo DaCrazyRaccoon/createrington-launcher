@@ -205,7 +205,7 @@ pub(crate) async fn under_way(instance: &Path) -> bool {
     false
 }
 
-/// Deletes an instance with everything in it. The record goes first, so an instance that could only be deleted in part counts as not installed. What the launcher had put there stays noted in the journal until the last file is gone, so the next install clears away what was left of the release. The instance file goes after everything else: a folder that could only be deleted in part is still the instance it was.
+/// Deletes an instance with everything in it. The record goes first, so an instance that could only be deleted in part counts as not installed. What the launcher had put there stays noted in the journal until the last file is gone, so the next install clears away what was left of the release. The instance file goes after everything else: a folder that could only be deleted in part is still the instance it was. Once that file is gone the instance is removed, also when the emptied folder itself cannot be deleted.
 pub(crate) async fn remove(instance: &Path) -> Result<(), InstallError> {
     retire(instance).await.map_err(InstallError::Remove)?;
     delete(instance).await.map_err(InstallError::Remove)
@@ -257,9 +257,13 @@ async fn delete(instance: &Path) -> io::Result<()> {
     marker::remove(&instance.join(SWAP_FILE)).await?;
     marker::remove(&instance.join(INSTANCE_FILE)).await?;
     match fs::remove_dir(instance).await {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => log::warn!(
+            "the emptied folder {} could not be removed: {error}",
+            instance.display()
+        ),
+        _ => {}
     }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -1594,6 +1598,34 @@ pub(crate) mod tests {
         drop(held);
         remove(&instance).await.unwrap();
         assert!(!instance.exists());
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn instance_whose_emptied_folder_cannot_be_deleted_is_removed_all_the_same() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        const OPEN_A_FOLDER: u32 = 0x0200_0000;
+        const SHARE_READ_AND_WRITE: u32 = 0x1 | 0x2;
+
+        let instance = scratch_dir("pack-remove-held-folder");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        std::fs::write(instance.join(INSTANCE_FILE), b"the instance").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ_AND_WRITE)
+            .custom_flags(OPEN_A_FOLDER)
+            .open(&instance)
+            .unwrap();
+
+        remove(&instance).await.unwrap();
+
+        assert!(instance.is_dir());
+        assert_eq!(std::fs::read_dir(&instance).unwrap().count(), 0);
+        drop(held);
+        let _ = std::fs::remove_dir_all(&instance);
     }
 
     #[tokio::test]

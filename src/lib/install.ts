@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invokeFor } from "./instances";
 
 export type InstallStep =
   "verify" | "java" | "minecraft" | "loader" | "pack" | "remove";
@@ -48,30 +48,30 @@ export interface InstallFailure {
 }
 
 export function startInstall(instance: string): Promise<void> {
-  return invoke<void>("install_start", { instance });
+  return invokeFor<void>("install_start", instance);
 }
 
 export function installRelease(
   instance: string,
   version: string,
 ): Promise<void> {
-  return invoke<void>("install_release", { instance, version });
+  return invokeFor<void>("install_release", instance, { version });
 }
 
 export function installNewest(instance: string): Promise<void> {
-  return invoke<void>("install_newest", { instance });
+  return invokeFor<void>("install_newest", instance);
 }
 
 export function repairInstall(instance: string): Promise<void> {
-  return invoke<void>("install_repair", { instance });
+  return invokeFor<void>("install_repair", instance);
 }
 
 export function cancelInstall(instance: string): Promise<boolean> {
-  return invoke<boolean>("install_cancel", { instance });
+  return invokeFor<boolean>("install_cancel", instance);
 }
 
 export function getInstallStatus(instance: string): Promise<InstallStatus> {
-  return invoke<InstallStatus>("install_status", { instance });
+  return invokeFor<InstallStatus>("install_status", instance);
 }
 
 export type PackAction = "install" | "update" | "play";
@@ -84,12 +84,12 @@ export interface PackState {
 }
 
 export function removePack(instance: string): Promise<void> {
-  return invoke<void>("pack_remove", { instance });
+  return invokeFor<void>("pack_remove", instance);
 }
 
 export function getPackState(
   instance: string,
   askApp: boolean,
 ): Promise<PackState> {
-  return invoke<PackState>("pack_state", { instance, askApp });
+  return invokeFor<PackState>("pack_state", instance, { askApp });
 }

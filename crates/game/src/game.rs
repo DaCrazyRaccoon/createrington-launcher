@@ -94,6 +94,11 @@ impl Game {
         self.playing().as_ref() == Some(id)
     }
 
+    /// Whether a game is running, of whichever instance.
+    pub fn is_any_running(&self) -> bool {
+        self.playing().is_some()
+    }
+
     /// The launcher's memory setting and this instance's own, when it has one.
     pub async fn memory(&self, instance: &Instance) -> MemorySettings {
         let _saving = self.saving.lock().await;
@@ -715,6 +720,7 @@ mod tests {
         let other = other_instance_in(&dir).await;
         let game = std::sync::Arc::new(game);
         assert!(!game.is_running(&instance.id));
+        assert!(!game.is_any_running());
 
         let first = tokio::spawn({
             let (game, instance, profile) = (game.clone(), instance.clone(), profile.clone());
@@ -732,6 +738,7 @@ mod tests {
             .await
             .unwrap();
         assert!(!game.is_running(&other.id));
+        assert!(game.is_any_running());
 
         for refused in [&instance, &other] {
             let second = game.play(refused, &profile, player("matej"), || {}).await;
@@ -741,6 +748,7 @@ mod tests {
 
         assert!(!first.await.unwrap().unwrap().crashed);
         assert!(!game.is_running(&instance.id));
+        assert!(!game.is_any_running());
         let exit = game.play(&other, &profile, player("matej"), || {}).await;
         assert!(!exit.unwrap().crashed);
         let _ = std::fs::remove_dir_all(&dir);

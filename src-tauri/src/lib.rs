@@ -141,7 +141,7 @@ async fn instance_at_rest(
     instances: &Instances,
     game: &Game,
 ) -> Result<Instance, InstallError> {
-    if game.is_running(id) {
+    if game.is_any_running() {
         return Err(InstallError::GameRunning);
     }
     instances.find(id).await
@@ -278,8 +278,10 @@ async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
     })
 }
 
-async fn known_instance(id: &InstanceId, instances: &Instances) -> Result<Instance, GameError> {
-    Ok(instances.find(id).await?)
+async fn usable_instance(id: &InstanceId, instances: &Instances) -> Result<Instance, GameError> {
+    let instance = instances.find(id).await?;
+    instance.usable()?;
+    Ok(instance)
 }
 
 #[tauri::command]
@@ -291,7 +293,7 @@ async fn game_start(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<GameExit, GameFailure> {
-    let instance = known_instance(&instance, &instances).await?;
+    let instance = usable_instance(&instance, &instances).await?;
     let player = signed_in_player(&auth).await?;
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
@@ -320,7 +322,7 @@ async fn log_share(
     game: State<'_, Game>,
     share: State<'_, LogShare>,
 ) -> Result<String, GameFailure> {
-    let instance = known_instance(&instance, &instances).await?;
+    let instance = usable_instance(&instance, &instances).await?;
     Ok(game.share_log(&instance, &share).await?)
 }
 
@@ -330,7 +332,7 @@ async fn memory_get(
     instances: State<'_, Instances>,
     game: State<'_, Game>,
 ) -> Result<MemorySettings, GameFailure> {
-    let instance = known_instance(&instance, &instances).await?;
+    let instance = usable_instance(&instance, &instances).await?;
     Ok(game.memory(&instance).await)
 }
 
@@ -341,7 +343,7 @@ async fn memory_set_launcher(
     instances: State<'_, Instances>,
     game: State<'_, Game>,
 ) -> Result<MemorySettings, GameFailure> {
-    let instance = known_instance(&instance, &instances).await?;
+    let instance = usable_instance(&instance, &instances).await?;
     Ok(game.set_launcher_memory(&instance, memory_mb).await?)
 }
 
@@ -352,7 +354,7 @@ async fn memory_set_custom(
     instances: State<'_, Instances>,
     game: State<'_, Game>,
 ) -> Result<MemorySettings, GameFailure> {
-    let instance = known_instance(&instance, &instances).await?;
+    let instance = usable_instance(&instance, &instances).await?;
     Ok(game.set_custom_memory(&instance, memory_mb).await?)
 }
 

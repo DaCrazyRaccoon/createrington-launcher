@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { listInstances, type Instance } from "../lib/instances";
+import { listInstances, onInstanceGone, type Instance } from "../lib/instances";
 
 export interface Instances {
   picked: Instance | null;
@@ -30,6 +30,8 @@ export function useInstances(wanted: boolean): Instances {
   useEffect(() => {
     if (wanted) void reload();
   }, [wanted, reload]);
+
+  useEffect(() => onInstanceGone(() => void reload()), [reload]);
 
   return { picked, failed, reload };
 }

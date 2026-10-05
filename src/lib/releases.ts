@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invokeFor } from "./instances";
 
 export interface PackChange {
   projectId: number;
@@ -43,5 +43,5 @@ export function getPackReleases(
   page: number,
   limit: number,
 ): Promise<PackReleases> {
-  return invoke<PackReleases>("pack_releases", { instance, page, limit });
+  return invokeFor<PackReleases>("pack_releases", instance, { page, limit });
 }

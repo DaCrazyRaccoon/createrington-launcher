@@ -1,5 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
 import type { InstallFailureKind } from "./install";
+import { invokeFor } from "./instances";
 
 export type CrashCause = "out-of-memory";
 
@@ -37,27 +37,31 @@ export interface MemorySettings {
 }
 
 export function startGame(instance: string): Promise<GameExit> {
-  return invoke<GameExit>("game_start", { instance });
+  return invokeFor<GameExit>("game_start", instance);
 }
 
 export function isGameRunning(instance: string): Promise<boolean> {
-  return invoke<boolean>("game_status", { instance });
+  return invokeFor<boolean>("game_status", instance);
 }
 
 export function getMemory(instance: string): Promise<MemorySettings> {
-  return invoke<MemorySettings>("memory_get", { instance });
+  return invokeFor<MemorySettings>("memory_get", instance);
 }
 
 export function setLauncherMemory(
   instance: string,
   memoryMb: number,
 ): Promise<MemorySettings> {
-  return invoke<MemorySettings>("memory_set_launcher", { instance, memoryMb });
+  return invokeFor<MemorySettings>("memory_set_launcher", instance, {
+    memoryMb,
+  });
 }
 
 export function setCustomMemory(
   instance: string,
   memoryMb: number | null,
 ): Promise<MemorySettings> {
-  return invoke<MemorySettings>("memory_set_custom", { instance, memoryMb });
+  return invokeFor<MemorySettings>("memory_set_custom", instance, {
+    memoryMb,
+  });
 }
