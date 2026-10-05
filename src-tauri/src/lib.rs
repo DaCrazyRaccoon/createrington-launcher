@@ -14,7 +14,10 @@ use launcher_core::{
     notes::{self, ReleaseNotes},
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
-use launcher_install::{InstallError, InstallFailure, InstallStatus, Installer, Layout, PackState};
+use launcher_install::{
+    InstallError, InstallFailure, InstallStatus, Installers, Instance, InstanceId, Instances,
+    Layout, PackState,
+};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
@@ -129,81 +132,106 @@ fn logs_open(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn instances_list(instances: State<'_, Instances>) -> Result<Vec<Instance>, InstallFailure> {
+    Ok(instances.list().await?)
+}
+
+async fn instance_at_rest(
+    id: &InstanceId,
+    instances: &Instances,
+    game: &Game,
+) -> Result<Instance, InstallError> {
+    if game.is_any_running() {
+        return Err(InstallError::GameRunning);
+    }
+    instances.find(id).await
+}
+
+#[tauri::command]
 async fn install_start(
+    instance: InstanceId,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    if game.is_running() {
-        return Err(InstallError::GameRunning.into());
-    }
-    Ok(installer.install(auth.inner()).await?)
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    Ok(installers.of(&instance).install(auth.inner()).await?)
 }
 
 #[tauri::command]
 async fn install_release(
+    instance: InstanceId,
     version: String,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    if game.is_running() {
-        return Err(InstallError::GameRunning.into());
-    }
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    let installer = installers.of(&instance);
     Ok(installer.install_release(auth.inner(), &version).await?)
 }
 
 #[tauri::command]
 async fn install_newest(
+    instance: InstanceId,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    if game.is_running() {
-        return Err(InstallError::GameRunning.into());
-    }
-    Ok(installer.install_newest(auth.inner()).await?)
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    Ok(installers
+        .of(&instance)
+        .install_newest(auth.inner())
+        .await?)
 }
 
 #[tauri::command]
 async fn install_repair(
+    instance: InstanceId,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    if game.is_running() {
-        return Err(InstallError::GameRunning.into());
-    }
-    Ok(installer.repair(auth.inner()).await?)
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    Ok(installers.of(&instance).repair(auth.inner()).await?)
 }
 
 #[tauri::command]
-fn install_cancel(installer: State<'_, Installer>) -> bool {
-    installer.cancel()
+fn install_cancel(instance: InstanceId, installers: State<'_, Installers>) -> bool {
+    installers.cancel(&instance)
 }
 
 #[tauri::command]
-fn install_status(installer: State<'_, Installer>) -> InstallStatus {
-    installer.status()
+fn install_status(instance: InstanceId, installers: State<'_, Installers>) -> InstallStatus {
+    installers.status(&instance)
 }
 
 #[tauri::command]
 async fn pack_remove(
-    installer: State<'_, Installer>,
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    if game.is_running() {
-        return Err(InstallError::GameRunning.into());
-    }
-    Ok(installer.remove().await?)
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    installers.remove(&instance).await?;
+    game.remove_logs(&instance).await;
+    Ok(())
 }
 
 #[tauri::command]
 async fn pack_state(
+    instance: InstanceId,
     ask_app: bool,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
 ) -> Result<PackState, InstallFailure> {
+    let installer = installers.of(&instances.find(&instance).await?);
     if !ask_app {
         return Ok(installer.installed_state().await?);
     }
@@ -212,10 +240,13 @@ async fn pack_state(
 
 #[tauri::command]
 async fn pack_releases(
+    instance: InstanceId,
     page: u32,
     limit: u32,
     auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
 ) -> Result<PackReleases, InstallFailure> {
+    instances.find(&instance).await?;
     Ok(auth
         .pack_releases(page, limit)
         .await
@@ -247,18 +278,28 @@ async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
     })
 }
 
+async fn usable_instance(id: &InstanceId, instances: &Instances) -> Result<Instance, GameError> {
+    let instance = instances.find(id).await?;
+    instance.usable()?;
+    Ok(instance)
+}
+
 #[tauri::command]
 async fn game_start(
+    instance: InstanceId,
     app: AppHandle,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<GameExit, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
     let player = signed_in_player(&auth).await?;
+    let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
     let minimized = AtomicBool::new(false);
     let exit = game
-        .play(&profile, player, || {
+        .play(&instance, &profile, player, || {
             minimize_main_window(&app);
             minimized.store(true, Ordering::Relaxed);
         })
@@ -270,37 +311,51 @@ async fn game_start(
 }
 
 #[tauri::command]
-fn game_status(game: State<'_, Game>) -> bool {
-    game.is_running()
+fn game_status(instance: InstanceId, game: State<'_, Game>) -> bool {
+    game.is_running(&instance)
 }
 
 #[tauri::command]
 async fn log_share(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
     game: State<'_, Game>,
     share: State<'_, LogShare>,
 ) -> Result<String, GameFailure> {
-    Ok(game.share_log(&share).await?)
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.share_log(&instance, &share).await?)
 }
 
 #[tauri::command]
-async fn memory_get(game: State<'_, Game>) -> Result<MemorySettings, GameFailure> {
-    Ok(game.memory().await)
+async fn memory_get(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<MemorySettings, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.memory(&instance).await)
 }
 
 #[tauri::command]
 async fn memory_set_launcher(
-    game: State<'_, Game>,
+    instance: InstanceId,
     memory_mb: u64,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
 ) -> Result<MemorySettings, GameFailure> {
-    Ok(game.set_launcher_memory(memory_mb).await?)
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.set_launcher_memory(&instance, memory_mb).await?)
 }
 
 #[tauri::command]
 async fn memory_set_custom(
-    game: State<'_, Game>,
+    instance: InstanceId,
     memory_mb: Option<u64>,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
 ) -> Result<MemorySettings, GameFailure> {
-    Ok(game.set_custom_memory(memory_mb).await?)
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.set_custom_memory(&instance, memory_mb).await?)
 }
 
 async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
@@ -450,15 +505,10 @@ pub fn run() {
         .manage(PendingUpdate::default())
         .setup(|app| {
             let root = app.path().app_local_data_dir()?;
-            let channel = config::channel();
-            let game_log = format!("{}.log", channel.game_log_file_name());
-            let layout = Layout::new(&root);
-            app.manage(Game::new(
-                layout.instance(channel),
-                layout.settings(),
-                app.path().app_log_dir()?.join(game_log),
-            ));
-            app.manage(Installer::new(root, channel)?);
+            let settings = Layout::new(&root).settings();
+            app.manage(Game::new(settings, app.path().app_log_dir()?));
+            app.manage(Instances::new(&root, config::channel()));
+            app.manage(Installers::new(root)?);
             app.manage(LogShare::new()?);
             let info = config::launcher_info();
             log::info!(
@@ -482,6 +532,7 @@ pub fn run() {
             logs_open,
             update_check,
             update_install,
+            instances_list,
             install_start,
             install_release,
             install_newest,

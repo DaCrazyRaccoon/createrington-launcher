@@ -9,8 +9,9 @@ import { useReleases } from "../hooks/use-releases";
 import type { Session } from "../hooks/use-session";
 import { useSidebar } from "../hooks/use-sidebar";
 import type { Profile } from "../lib/auth";
+import type { Instance } from "../lib/instances";
 import type { LauncherInfo } from "../lib/launcher";
-import { MODPACK } from "../lib/modpack";
+import { modpackOf } from "../lib/modpack";
 import { Downloads } from "./Downloads";
 import { MainNotice } from "./MainNotice";
 import { ModpackPage } from "./ModpackPage";
@@ -21,31 +22,42 @@ import { Sidebar } from "./Sidebar";
 import { TitleBar } from "./TitleBar";
 
 interface MainScreenProps {
+  instance: Instance;
   profile: Profile;
   session: Session;
   info: LauncherInfo | null;
   update: LauncherUpdate;
+  onInstanceGone: () => Promise<Instance | null>;
   onReady: (ready: boolean) => void;
 }
 
 export function MainScreen({
+  instance,
   profile,
   session,
   info,
   update,
+  onInstanceGone,
   onReady,
 }: MainScreenProps) {
-  const action = useMainAction(profile.appReachable, session.refuse);
-  const memory = useMemory(action.removals);
+  const modpack = modpackOf(instance);
+  const action = useMainAction(
+    instance.id,
+    profile.appReachable,
+    session.refuse,
+    () => onInstanceGone().then((next) => next?.id ?? null),
+  );
+  const memory = useMemory(instance.id, action.removals);
   const sidebar = useSidebar();
   const navigation = useNavigation();
   const releases = useReleases(
+    instance.id,
     navigation.page === "versions",
     action,
     session.refuse,
   );
   const releaseNotes = useReleaseNotes(action.ready);
-  const logShare = useLogShare(action.playing);
+  const logShare = useLogShare(instance.id, action.playing);
 
   useLayoutEffect(() => {
     if (!action.ready) return;
@@ -67,12 +79,12 @@ export function MainScreen({
   return (
     <div className="bg-background text-foreground flex h-full flex-col">
       <TitleBar navigation={navigation}>
-        <Downloads modpack={MODPACK} action={action} />
+        <Downloads modpack={modpack} action={action} />
       </TitleBar>
       <div className="flex min-h-0 flex-1">
         <Sidebar
           collapsed={sidebar.collapsed}
-          modpack={MODPACK}
+          modpack={modpack}
           action={action}
           navigation={navigation}
           update={update}
@@ -85,7 +97,7 @@ export function MainScreen({
           }
         />
         <PageFrame
-          picture={MODPACK.picture}
+          picture={modpack.picture}
           dimmed={navigation.page !== "overview"}
         >
           {navigation.page === "settings" ? (
@@ -97,7 +109,7 @@ export function MainScreen({
             />
           ) : (
             <ModpackPage
-              modpack={MODPACK}
+              modpack={modpack}
               page={navigation.page}
               action={action}
               releases={releases}

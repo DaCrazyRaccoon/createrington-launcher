@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const MSA_AUTHORITY: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
 pub const MSA_SCOPE: &str = "XboxLive.signin offline_access";
@@ -8,7 +8,7 @@ const APPLY_PATH: &str = "/apply-to-join";
 const UPDATE_CHECK_PATH: &str = "/api/launcher/updates/{{target}}-{{arch}}/{{current_version}}";
 
 /// Which audience a build is for. Decided at build time by `LAUNCHER_CHANNEL`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Channel {
     Dev,
@@ -35,21 +35,21 @@ impl Channel {
         }
     }
 
-    /// Name of the file the game's output goes to, without the extension. It sits next to the launcher's log.
-    pub fn game_log_file_name(self) -> &'static str {
-        match self {
-            Self::Dev => "game-dev",
-            Self::Staging => "game-staging",
-            Self::Production => "game",
-        }
-    }
-
-    /// Name of this channel's game folder. Each channel installs the pack into its own.
-    pub fn instance_name(self) -> &'static str {
+    /// Name of the game folder this channel had while a channel held one modpack. A folder of that name becomes an instance of the channel.
+    pub fn first_instance_name(self) -> &'static str {
         match self {
             Self::Dev => "dev",
             Self::Staging => "staging",
             Self::Production => "production",
+        }
+    }
+
+    /// What the name of a new instance folder of this channel starts with. Channels share one folder of instances.
+    pub fn instance_prefix(self) -> &'static str {
+        match self {
+            Self::Dev => "dev-",
+            Self::Staging => "staging-",
+            Self::Production => "",
         }
     }
 }
@@ -142,17 +142,29 @@ mod tests {
     }
 
     #[test]
-    fn each_channel_writes_its_own_game_log() {
-        assert_eq!(Channel::Dev.game_log_file_name(), "game-dev");
-        assert_eq!(Channel::Staging.game_log_file_name(), "game-staging");
-        assert_eq!(Channel::Production.game_log_file_name(), "game");
+    fn each_channel_had_its_own_game_folder() {
+        assert_eq!(Channel::Dev.first_instance_name(), "dev");
+        assert_eq!(Channel::Staging.first_instance_name(), "staging");
+        assert_eq!(Channel::Production.first_instance_name(), "production");
     }
 
     #[test]
-    fn each_channel_plays_in_its_own_game_folder() {
-        assert_eq!(Channel::Dev.instance_name(), "dev");
-        assert_eq!(Channel::Staging.instance_name(), "staging");
-        assert_eq!(Channel::Production.instance_name(), "production");
+    fn only_a_production_build_names_its_folders_without_the_channel() {
+        assert_eq!(Channel::Dev.instance_prefix(), "dev-");
+        assert_eq!(Channel::Staging.instance_prefix(), "staging-");
+        assert_eq!(Channel::Production.instance_prefix(), "");
+    }
+
+    #[test]
+    fn a_channel_is_stored_by_its_lowercase_name() {
+        for (channel, name) in [
+            (Channel::Dev, "\"dev\""),
+            (Channel::Staging, "\"staging\""),
+            (Channel::Production, "\"production\""),
+        ] {
+            assert_eq!(serde_json::to_string(&channel).unwrap(), name);
+            assert_eq!(serde_json::from_str::<Channel>(name).unwrap(), channel);
+        }
     }
 
     #[test]

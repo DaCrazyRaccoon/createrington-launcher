@@ -1,15 +1,13 @@
 use std::{
+    collections::HashMap,
     future::Future,
     io,
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
 };
 
 use launcher_api::{ApiError, ErrorCode, Pack, PackSource};
-use launcher_core::{
-    busy::{Busy, Claimed},
-    config::Channel,
-};
+use launcher_core::busy::{Busy, Claimed};
 use serde::Serialize;
 use tokio::sync::watch;
 
@@ -17,6 +15,7 @@ use crate::{
     disk,
     download::Downloader,
     error::{with_causes, InstallError},
+    instance::{Instance, InstanceId},
     java::{self, JavaPlan},
     layout::Layout,
     loader::{self, Loader, LoaderPlan, LoaderSources},
@@ -50,12 +49,24 @@ pub struct InstallStatus {
     pub running: bool,
     /// `None` before the first step of a run has started.
     pub step: Option<Step>,
-    /// A launcher of another channel is installing and this one waits for it.
+    /// Another install is putting Java, Minecraft or the loader in place, in this launcher or in one of another channel, and this one waits for it.
     pub waiting: bool,
     /// `cancel` would stop the run. No longer the case once the run replaces the installed release.
     pub cancellable: bool,
     /// Counts every step of the run. The total is known before the first step starts.
     pub progress: ProgressSnapshot,
+}
+
+impl InstallStatus {
+    fn idle() -> Self {
+        Self {
+            running: false,
+            step: None,
+            waiting: false,
+            cancellable: false,
+            progress: ProgressSnapshot { done: 0, total: 0 },
+        }
+    }
 }
 
 /// What the main action does to the modpack.
@@ -146,25 +157,20 @@ impl Plans {
 const LOADER_WORK_BYTES: u64 = 200_000_000;
 const SPARE_BYTES: u64 = 100_000_000;
 
-/// Installs what the game needs, one step after the other.
-pub struct Installer {
+/// Hands out the installer of each instance. Every instance has one of its own, so an install into one instance runs next to an install into another.
+pub struct Installers {
     layout: Layout,
-    channel: Channel,
-    downloader: Downloader,
-    mojang: Mojang,
-    loaders: LoaderSources,
-    ask_free_space: fn(&Path) -> io::Result<u64>,
-    running: Busy,
-    state: Mutex<State>,
-    stop: watch::Sender<Stop>,
+    downloader: Arc<Downloader>,
+    mojang: Arc<Mojang>,
+    loaders: Arc<LoaderSources>,
+    installers: Mutex<HashMap<InstanceId, Arc<Installer>>>,
 }
 
-impl Installer {
-    /// `root` is the launcher's local data folder. The pack goes into the instance of `channel`.
-    pub fn new(root: impl Into<PathBuf>, channel: Channel) -> Result<Self, reqwest::Error> {
+impl Installers {
+    /// `root` is the launcher's local data folder.
+    pub fn new(root: impl Into<PathBuf>) -> Result<Self, reqwest::Error> {
         Ok(Self::with(
             root,
-            channel,
             Downloader::new()?,
             Mojang::default(),
             LoaderSources::default(),
@@ -173,17 +179,65 @@ impl Installer {
 
     fn with(
         root: impl Into<PathBuf>,
-        channel: Channel,
         downloader: Downloader,
         mojang: Mojang,
         loaders: LoaderSources,
     ) -> Self {
         Self {
             layout: Layout::new(root),
-            channel,
-            downloader,
-            mojang,
-            loaders,
+            downloader: Arc::new(downloader),
+            mojang: Arc::new(mojang),
+            loaders: Arc::new(loaders),
+            installers: Mutex::default(),
+        }
+    }
+
+    /// The installer of this instance: the same one for as long as the instance stays in its folder, so what it is doing can be asked and stopped at any time. An instance whose folder was renamed gets a new one, for where it is now.
+    pub fn of(&self, instance: &Instance) -> Arc<Installer> {
+        let mut installers = self.installers();
+        let known = installers
+            .get(&instance.id)
+            .filter(|known| known.instance.folder() == instance.folder());
+        if let Some(known) = known {
+            return Arc::clone(known);
+        }
+        let installer = Arc::new(self.new_for(instance));
+        installers.insert(instance.id.clone(), Arc::clone(&installer));
+        installer
+    }
+
+    /// What the installer of the instance with this ID is doing. Nothing, when the instance was never installed into or is gone.
+    pub fn status(&self, id: &InstanceId) -> InstallStatus {
+        self.known(id)
+            .map_or_else(InstallStatus::idle, |installer| installer.status())
+    }
+
+    /// Stops the run of the instance with this ID, as `Installer::cancel` does.
+    pub fn cancel(&self, id: &InstanceId) -> bool {
+        self.known(id).is_some_and(|installer| installer.cancel())
+    }
+
+    /// Deletes the instance, as `Installer::remove` does. An instance that is gone no longer has an installer.
+    pub async fn remove(&self, instance: &Instance) -> Result<(), InstallError> {
+        let installer = self.of(instance);
+        installer.remove().await?;
+        let mut installers = self.installers();
+        let still_this_one = installers
+            .get(&instance.id)
+            .is_some_and(|kept| Arc::ptr_eq(kept, &installer));
+        if still_this_one {
+            installers.remove(&instance.id);
+        }
+        Ok(())
+    }
+
+    fn new_for(&self, instance: &Instance) -> Installer {
+        Installer {
+            layout: self.layout.clone(),
+            instance: instance.clone(),
+            downloader: Arc::clone(&self.downloader),
+            mojang: Arc::clone(&self.mojang),
+            loaders: Arc::clone(&self.loaders),
             ask_free_space: disk::free_space,
             running: Busy::new(),
             state: Mutex::default(),
@@ -191,6 +245,31 @@ impl Installer {
         }
     }
 
+    fn known(&self, id: &InstanceId) -> Option<Arc<Installer>> {
+        self.installers().get(id).cloned()
+    }
+
+    fn installers(&self) -> std::sync::MutexGuard<'_, HashMap<InstanceId, Arc<Installer>>> {
+        self.installers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Installs what the game of one instance needs, one step after the other.
+pub struct Installer {
+    layout: Layout,
+    instance: Instance,
+    downloader: Arc<Downloader>,
+    mojang: Arc<Mojang>,
+    loaders: Arc<LoaderSources>,
+    ask_free_space: fn(&Path) -> io::Result<u64>,
+    running: Busy,
+    state: Mutex<State>,
+    stop: watch::Sender<Stop>,
+}
+
+impl Installer {
     pub fn status(&self) -> InstallStatus {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let running = self.running.is_claimed();
@@ -220,8 +299,7 @@ impl Installer {
 
     /// Compares the installed release with the newest one and downloads nothing. When the app cannot be asked, an installed release is offered as it is.
     pub async fn pack_state(&self, source: &impl PackSource) -> Result<PackState, InstallError> {
-        let instance = self.layout.instance(self.channel);
-        let installed = pack::record(&instance).await?;
+        let installed = self.record().await?;
         let latest = match source.latest_pack().await {
             Ok(pack) => Some(pack),
             Err(error) if is_definite(&error) => return Err(error.into()),
@@ -238,8 +316,7 @@ impl Installer {
 
     /// The main action for what is installed, without asking the app which release is the newest.
     pub async fn installed_state(&self) -> Result<PackState, InstallError> {
-        let instance = self.layout.instance(self.channel);
-        Ok(PackState::of(pack::record(&instance).await?, None))
+        Ok(PackState::of(self.record().await?, None))
     }
 
     /// Installs the newest release of the modpack and whatever it runs on: Java, Minecraft and the loader. A release that is already installed is updated to the newest one, unless the player picked it with `install_release`: then it stays. Once all of it is installed, the only question left is which release is the newest. When the app cannot be asked, a release that is completely installed counts as ready.
@@ -287,8 +364,7 @@ impl Installer {
     pub async fn remove(&self) -> Result<(), InstallError> {
         let _running = self.begin(Stop::TooLate)?;
         self.update(|state| state.step = Some(Step::Remove));
-        let instance = self.layout.instance(self.channel);
-        let result = pack::remove(&instance).await;
+        let result = pack::remove(self.instance.folder()).await;
         self.update(|state| state.step = None);
         match &result {
             Ok(()) => log::info!("removed the game folder of the modpack"),
@@ -299,10 +375,7 @@ impl Installer {
 
     /// How to start the installed release of the modpack. Call `install` first, which also checks that no file went missing.
     pub async fn profile(&self) -> Result<LaunchProfile, InstallError> {
-        let instance = self.layout.instance(self.channel);
-        let record = pack::record(&instance)
-            .await?
-            .ok_or(InstallError::NotInstalled)?;
+        let record = self.record().await?.ok_or(InstallError::NotInstalled)?;
         let loader = Loader::parse(&record.loader)?;
         self.profile_of(&record.minecraft_version, Some(&loader))
             .await
@@ -330,6 +403,11 @@ impl Installer {
         };
         let result = self.unless_cancelled(run).await;
         self.finish(result)
+    }
+
+    async fn record(&self) -> Result<Option<PackRecord>, InstallError> {
+        self.instance.usable()?;
+        pack::record(self.instance.folder()).await
     }
 
     fn begin(&self, stop: Stop) -> Result<(Claimed<'_>, Progress), InstallError> {
@@ -467,8 +545,8 @@ impl Installer {
         wanted: Wanted<'_>,
     ) -> Result<(), InstallError> {
         let shared = self.layout.shared();
-        let instance = self.layout.instance(self.channel);
-        let installed = pack::record(&instance).await?;
+        let instance = self.instance.folder();
+        let installed = self.record().await?;
         let follows = matches!(wanted, Wanted::Followed);
         let latest = match source.latest_pack().await {
             Ok(pack) => pack,
@@ -485,12 +563,12 @@ impl Installer {
                     });
                 }
                 if let Some(record) = installed.filter(|_| follows) {
-                    if is_complete(&shared, &instance, &record).await? {
+                    if is_complete(&shared, instance, &record).await? {
                         log::warn!(
                             "release {} is installed and is started without asking the app",
                             record.version
                         );
-                        pack::restore_manifest(&instance, &record).await;
+                        pack::restore_manifest(instance, &record).await;
                         return Ok(());
                     }
                 }
@@ -512,19 +590,19 @@ impl Installer {
                 None => record.is_release(&latest),
             };
             if there
-                && !pack::under_way(&instance).await
-                && is_complete(&shared, &instance, record).await?
+                && !pack::under_way(instance).await
+                && is_complete(&shared, instance, record).await?
             {
                 if record.kept && kept.is_none() {
                     log::info!(
                         "release {} is the newest again and no longer kept",
                         record.version
                     );
-                    pack::unkeep(&instance, record)
+                    pack::unkeep(instance, record)
                         .await
                         .map_err(InstallError::Disk)?;
                 }
-                pack::restore_manifest(&instance, record).await;
+                pack::restore_manifest(instance, record).await;
                 return Ok(());
             }
             if !there {
@@ -542,8 +620,8 @@ impl Installer {
                 None => {
                     log::warn!("release {version} is no longer in the list of the app");
                     if let Some(record) = installed.filter(|_| follows && !repair) {
-                        if is_complete(&shared, &instance, &record).await? {
-                            pack::restore_manifest(&instance, &record).await;
+                        if is_complete(&shared, instance, &record).await? {
+                            pack::restore_manifest(instance, &record).await;
                             return Ok(());
                         }
                     }
@@ -554,7 +632,7 @@ impl Installer {
         let loader = Loader::parse(&pack.mod_loader.id)?;
         let minecraft_version = pack.minecraft_version.as_str();
 
-        let _lock = self.lock(&shared).await?;
+        let lock = self.lock(&shared).await?;
         if repair {
             self.update(|state| state.step = Some(Step::Verify));
             self.check(&shared, minecraft_version, &loader, progress)
@@ -573,11 +651,12 @@ impl Installer {
         }
         let checked = repair.then_some(progress);
         let kept = kept.is_some();
-        let pack = pack::plan(&instance, &self.downloader, source, &pack, kept, checked).await?;
+        let pack = pack::plan(instance, &self.downloader, source, &pack, kept, checked).await?;
         self.fits(game.space() + pack.size()).await?;
         progress.expect(game.size() + pack.size());
         let installed = async {
             self.execute(game, &shared, progress).await?;
+            drop(lock);
             self.update(|state| state.step = Some(Step::Pack));
             pack.install(&self.downloader, progress, || self.pass_the_last_stop())
                 .await
@@ -763,10 +842,15 @@ async fn is_ready(
 mod tests {
     use std::{sync::Arc, time::Duration};
 
+    use launcher_core::config::Channel;
     use serde_json::json;
 
     use super::*;
     use crate::{
+        instance::{
+            tests::{another_instance, first_instance},
+            Instances,
+        },
         java::tests::{publish_runtime, COMPONENT},
         minecraft::tests::{publish_versions, version, ASSETS},
         neoforge::tests::{publish, VERSION},
@@ -780,7 +864,7 @@ mod tests {
     const JAVA_BYTES: u64 = 5;
     const CLIENT_BYTES: u64 = 58;
 
-    async fn installer(test: &str) -> (Installer, Site, PathBuf, u64) {
+    async fn installers(test: &str) -> (Installers, Site, PathBuf, u64) {
         let root = scratch_dir(test);
         let site = Site::open().await;
         let mojang = publish_runtime(&site, &[("bin/javaw.exe", b"javaw")]);
@@ -789,14 +873,14 @@ mod tests {
         let loaders = LoaderSources {
             neoforge_maven_url: maven.url,
         };
-        let installer = Installer::with(
-            &root,
-            Channel::Dev,
-            Downloader::for_tests(),
-            mojang,
-            loaders,
-        );
-        (installer, site, root, maven.size)
+        let installers = Installers::with(&root, Downloader::for_tests(), mojang, loaders);
+        (installers, site, root, maven.size)
+    }
+
+    async fn installer(test: &str) -> (Installer, Site, PathBuf, u64) {
+        let (installers, site, root, loader_bytes) = installers(test).await;
+        let instance = first_instance(&root).await;
+        (installers.new_for(&instance), site, root, loader_bytes)
     }
 
     async fn until(condition: impl Fn() -> bool) {
@@ -2038,6 +2122,243 @@ mod tests {
             installed,
             Err(InstallError::LoaderMismatch { .. })
         ));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn files_in(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut files = Vec::new();
+        let mut folders = vec![folder.to_owned()];
+        while let Some(next) = folders.pop() {
+            for entry in std::fs::read_dir(next).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    let name = path.strip_prefix(folder).unwrap().to_owned();
+                    files.push((name, std::fs::read(&path).unwrap()));
+                }
+            }
+        }
+        files.sort();
+        files
+    }
+
+    #[tokio::test]
+    async fn install_from_before_there_were_instances_is_started_without_a_download() {
+        let (installers, site, root, _) = installers("installer-adopted").await;
+        let source = pack(&site);
+        let before = first_instance(&root).await;
+        installers.of(&before).install(&source).await.unwrap();
+        std::fs::remove_file(before.folder().join("instance.json")).unwrap();
+        let kept = files_in(before.folder());
+
+        let adopted = first_instance(&root).await;
+
+        assert_eq!(adopted.folder(), before.folder());
+        assert_ne!(adopted.id, before.id);
+        let installer = installers.of(&adopted);
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+        assert_eq!(site.requests().len(), requests);
+        assert!(installer.profile().await.is_ok());
+        let mut now = files_in(adopted.folder());
+        now.retain(|(name, _)| name != Path::new("instance.json"));
+        assert_eq!(now, kept);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn two_instances_in_one_data_folder_do_not_touch_each_other() {
+        let (installers, site, root, _) = installers("installer-two").await;
+        let source = pack(&site);
+        let first = first_instance(&root).await;
+        let second = another_instance(&root, "Createrington").await;
+        assert_eq!(second.folder(), root.join("instances/dev-createrington"));
+
+        installers.of(&first).install(&source).await.unwrap();
+
+        assert!(first.folder().join("mods/create.jar").is_file());
+        assert_eq!(std::fs::read_dir(second.folder()).unwrap().count(), 1);
+        let untouched = installers.of(&second);
+        assert_eq!(
+            untouched.installed_state().await.unwrap().action,
+            PackAction::Install
+        );
+        assert!(matches!(
+            untouched.profile().await,
+            Err(InstallError::NotInstalled)
+        ));
+
+        std::fs::write(first.folder().join("mods/own.jar"), b"the player's own").unwrap();
+        let before = files_in(first.folder());
+        let requests = site.requests().len();
+        installers.of(&second).install(&source).await.unwrap();
+
+        let asked = site.requests().split_off(requests);
+        assert!(
+            asked
+                .iter()
+                .all(|page| page.starts_with("/files/") || page == "/pack/pack.zip"),
+            "{asked:?}"
+        );
+        assert!(second.folder().join("mods/create.jar").is_file());
+        assert!(!second.folder().join("mods/own.jar").exists());
+        assert_eq!(files_in(first.folder()), before);
+
+        let kept = files_in(second.folder());
+        installers.remove(&first).await.unwrap();
+
+        assert!(!first.folder().exists());
+        assert_eq!(files_in(second.folder()), kept);
+        let requests = site.requests().len();
+        installers.of(&second).install(&source).await.unwrap();
+        assert_eq!(site.requests().len(), requests);
+        assert!(installers.of(&second).profile().await.is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn two_instances_install_at_the_same_time_and_one_is_cancelled_alone() {
+        let (installers, site, root, _) = installers("installer-two-running").await;
+        let source = pack(&site);
+        let first = first_instance(&root).await;
+        let second = another_instance(&root, "Second").await;
+        let (one, other) = (installers.of(&first), installers.of(&second));
+        let asked_for = |page: &str| {
+            let requests = site.requests();
+            requests.iter().filter(|request| *request == page).count()
+        };
+        site.hold("/files/13");
+
+        let (stopped, finished, ()) =
+            tokio::join!(one.install(&source), other.install(&source), async {
+                until(|| asked_for("/files/13") == 2).await;
+                for id in [&first.id, &second.id] {
+                    let status = installers.status(id);
+                    assert!(status.running);
+                    assert!(!status.waiting);
+                    assert_eq!(status.step, Some(Step::Pack));
+                }
+                assert!(installers.cancel(&first.id));
+                until(|| !installers.status(&first.id).running).await;
+                assert!(installers.status(&second.id).running);
+                site.release("/files/13");
+            });
+
+        assert!(matches!(stopped, Err(InstallError::Cancelled)));
+        finished.unwrap();
+        assert!(!first.folder().join("mods").exists());
+        assert!(matches!(
+            one.profile().await,
+            Err(InstallError::NotInstalled)
+        ));
+        assert!(second.folder().join("mods/create.jar").is_file());
+        assert!(other.profile().await.is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn an_instance_keeps_its_installer_until_it_is_removed() {
+        let (installers, site, root, _) = installers("installer-of").await;
+        let source = pack(&site);
+        let instance = first_instance(&root).await;
+        let other = another_instance(&root, "Other").await;
+        assert_eq!(installers.status(&instance.id), idle(0, 0));
+        assert!(!installers.cancel(&instance.id));
+
+        let installer = installers.of(&instance);
+        assert!(Arc::ptr_eq(&installer, &installers.of(&instance)));
+        assert!(!Arc::ptr_eq(&installer, &installers.of(&other)));
+
+        installer.install(&source).await.unwrap();
+        assert_ne!(installers.status(&instance.id), idle(0, 0));
+        assert_eq!(installers.status(&instance.id), installer.status());
+        assert_eq!(installers.status(&other.id), idle(0, 0));
+
+        installers.remove(&instance).await.unwrap();
+
+        assert!(!instance.folder().exists());
+        assert_eq!(installers.status(&instance.id), idle(0, 0));
+        assert!(!Arc::ptr_eq(&installer, &installers.of(&instance)));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn instance_whose_folder_was_renamed_is_installed_into_where_it_is_now() {
+        let (installers, site, root, _) = installers("installer-renamed").await;
+        let source = pack(&site);
+        let instance = first_instance(&root).await;
+        let before = installers.of(&instance);
+        before.install(&source).await.unwrap();
+        let renamed = root.join("instances").join("renamed by hand");
+        std::fs::rename(instance.folder(), &renamed).unwrap();
+        let instances = Instances::new(&root, Channel::Dev);
+        let moved = instances.find(&instance.id).await.unwrap();
+        assert_eq!(moved.folder(), renamed);
+
+        let installer = installers.of(&moved);
+
+        assert!(!Arc::ptr_eq(&installer, &before));
+        assert!(Arc::ptr_eq(&installer, &installers.of(&moved)));
+        assert_eq!(
+            installer.installed_state().await.unwrap().action,
+            PackAction::Play
+        );
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+        assert_eq!(site.requests().len(), requests);
+        assert!(installer.profile().await.is_ok());
+        assert!(!root.join("instances/dev").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn instance_of_a_newer_launcher_is_refused_before_anything_is_asked_and_can_be_removed() {
+        let (installers, site, root, _) = installers("installer-newer-instance").await;
+        let source = pack(&site);
+        let folder = root.join("instances/dev");
+        std::fs::create_dir_all(&folder).unwrap();
+        let newer = json!({
+            "format": 2,
+            "id": "made-by-a-newer-launcher",
+            "name": "Createrington",
+            "channel": "dev",
+            "origin": { "source": "createrington" },
+            "createdAt": 1_790_000_000,
+        });
+        std::fs::write(folder.join("instance.json"), newer.to_string()).unwrap();
+        let instance = first_instance(&root).await;
+        let installer = installers.of(&instance);
+        let requests = site.requests().len();
+
+        let refused = [
+            installer.install(&source).await,
+            installer.install_newest(&source).await,
+            installer.install_release(&source, "1.0.0").await,
+            installer.repair(&source).await,
+        ];
+
+        for result in refused {
+            assert!(matches!(result, Err(InstallError::NewerLauncher)));
+        }
+        assert!(matches!(
+            installer.pack_state(&source).await,
+            Err(InstallError::NewerLauncher)
+        ));
+        assert!(matches!(
+            installer.installed_state().await,
+            Err(InstallError::NewerLauncher)
+        ));
+        assert!(matches!(
+            installer.profile().await,
+            Err(InstallError::NewerLauncher)
+        ));
+        assert_eq!(asked(&source), 0);
+        assert_eq!(site.requests().len(), requests);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+
+        installers.remove(&instance).await.unwrap();
+        assert!(!folder.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 

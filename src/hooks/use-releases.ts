@@ -38,6 +38,7 @@ const PAGE_SIZE = 10;
 const FRESH_FOR_MS = 5 * 60 * 1000;
 
 export function useReleases(
+  instance: string,
   active: boolean,
   action: Pick<MainAction, "installed" | "latest" | "busy" | "playing">,
   onRefused: (error: AuthFailure) => void,
@@ -48,7 +49,16 @@ export function useReleases(
   const [round, setRound] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const [listed, setListed] = useState(instance);
   const refused = useRef(onRefused);
+
+  if (instance !== listed) {
+    setListed(instance);
+    setPage(0);
+    setKept(new Map());
+    setPagination(null);
+    setFailure(null);
+  }
 
   const installedState = `${action.installed}|${action.latest}`;
   const working = action.busy && !action.playing;
@@ -79,7 +89,7 @@ export function useReleases(
     if (fresh) return;
 
     let stale = false;
-    getPackReleases(page, PAGE_SIZE)
+    getPackReleases(instance, page, PAGE_SIZE)
       .then((answer) => {
         if (stale) return;
         const lastPage = Math.max(answer.pagination.totalPages - 1, 0);
@@ -105,7 +115,7 @@ export function useReleases(
     return () => {
       stale = true;
     };
-  }, [active, page, round, attempt, kept]);
+  }, [instance, active, page, round, attempt, kept]);
 
   const shown = kept.get(page);
   const failed =

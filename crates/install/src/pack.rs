@@ -13,6 +13,7 @@ use crate::{
     download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader},
     error::{with_causes, InstallError},
     hash::Sha1,
+    instance::INSTANCE_FILE,
     layout::safe_relative,
     marker::{self, InstalledFile, Versioned},
     progress::Progress,
@@ -27,12 +28,13 @@ const DISABLED_SUFFIX: &str = ".disabled";
 const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
 const SWAP_FILE: &str = "pack.installing.json";
 const STAGING_DIR: &str = "pack.new";
-const LAUNCHER_FILES: [&str; 6] = [
+const LAUNCHER_FILES: [&str; 7] = [
     RECORD_FILE,
     SWAP_FILE,
     ZIP_FILE,
     STAGING_DIR,
     MANIFEST_FILE,
+    INSTANCE_FILE,
     "launcher.json",
 ];
 const PACK_FOLDERS: [&str; 3] = ["mods", "resourcepacks", "shaderpacks"];
@@ -203,7 +205,7 @@ pub(crate) async fn under_way(instance: &Path) -> bool {
     false
 }
 
-/// Deletes an instance with everything in it. The record goes first, so an instance that could only be deleted in part counts as not installed. What the launcher had put there stays noted in the journal until the last file is gone, so the next install clears away what was left of the release.
+/// Deletes an instance with everything in it. The record goes first, so an instance that could only be deleted in part counts as not installed. What the launcher had put there stays noted in the journal until the last file is gone, so the next install clears away what was left of the release. The instance file goes after everything else: a folder that could only be deleted in part is still the instance it was. Once that file is gone the instance is removed, also when the emptied folder itself cannot be deleted.
 pub(crate) async fn remove(instance: &Path) -> Result<(), InstallError> {
     retire(instance).await.map_err(InstallError::Remove)?;
     delete(instance).await.map_err(InstallError::Remove)
@@ -231,7 +233,7 @@ async fn delete(instance: &Path) -> io::Result<()> {
     };
     let mut failed = None;
     while let Some(entry) = entries.next_entry().await? {
-        if entry.file_name() == SWAP_FILE {
+        if entry.file_name() == SWAP_FILE || entry.file_name() == INSTANCE_FILE {
             continue;
         }
         let path = entry.path();
@@ -253,10 +255,15 @@ async fn delete(instance: &Path) -> io::Result<()> {
         return Err(error);
     }
     marker::remove(&instance.join(SWAP_FILE)).await?;
+    marker::remove(&instance.join(INSTANCE_FILE)).await?;
     match fs::remove_dir(instance).await {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => log::warn!(
+            "the emptied folder {} could not be removed: {error}",
+            instance.display()
+        ),
+        _ => {}
     }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -1108,12 +1115,14 @@ pub(crate) mod tests {
         let overrides: Overrides = &[
             ("config/create.toml", b"pack settings"),
             ("launcher.json", b"not the pack's to write"),
+            ("instance.json", b"not the pack's to write"),
             ("PACK.JSON", b"not the pack's to write"),
             ("pack.new/mods/sneaked.jar", b"not the pack's to write"),
             ("manifest.json", b"not the pack's to write"),
         ];
         let source = publish_pack(&site, "1.21.1", LOADER, &MODS, overrides);
         std::fs::write(instance.join("stale.toml"), b"left alone").unwrap();
+        std::fs::write(instance.join(INSTANCE_FILE), b"the instance").unwrap();
         let progress = Progress::new();
 
         assert_eq!(record(&instance).await.unwrap(), None);
@@ -1127,6 +1136,7 @@ pub(crate) mod tests {
         assert_eq!(read("shaderpacks/shader.zip"), b"shader");
         assert_eq!(read("config/create.toml"), b"pack settings");
         assert_eq!(read("stale.toml"), b"left alone");
+        assert_eq!(read(INSTANCE_FILE), b"the instance");
         assert!(!instance.join("launcher.json").exists());
         assert_eq!(read(MANIFEST_FILE), shipped_manifest(&MODS));
         assert_eq!(names(&instance.join("mods")).len(), 2);
@@ -1542,6 +1552,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(instance.join("saves/world")).unwrap();
         std::fs::write(instance.join("saves/world/level.dat"), b"a world").unwrap();
         std::fs::write(instance.join("launcher.json"), b"{}").unwrap();
+        std::fs::write(instance.join(INSTANCE_FILE), b"the instance").unwrap();
 
         remove(&instance).await.unwrap();
 
@@ -1565,6 +1576,7 @@ pub(crate) mod tests {
         let site = Site::open().await;
         let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
         install(&instance, &source, &Progress::new()).await.unwrap();
+        std::fs::write(instance.join(INSTANCE_FILE), b"the instance").unwrap();
         let held = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(0)
@@ -1576,12 +1588,44 @@ pub(crate) mod tests {
         assert!(matches!(result, Err(InstallError::Remove(_))));
         assert_eq!(record(&instance).await.unwrap(), None);
         assert!(instance.join(SWAP_FILE).is_file());
+        assert_eq!(
+            std::fs::read(instance.join(INSTANCE_FILE)).unwrap(),
+            b"the instance"
+        );
         assert!(instance.join("mods/create.jar").is_file());
         assert!(!instance.join("config").exists());
 
         drop(held);
         remove(&instance).await.unwrap();
         assert!(!instance.exists());
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn instance_whose_emptied_folder_cannot_be_deleted_is_removed_all_the_same() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        const OPEN_A_FOLDER: u32 = 0x0200_0000;
+        const SHARE_READ_AND_WRITE: u32 = 0x1 | 0x2;
+
+        let instance = scratch_dir("pack-remove-held-folder");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        std::fs::write(instance.join(INSTANCE_FILE), b"the instance").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ_AND_WRITE)
+            .custom_flags(OPEN_A_FOLDER)
+            .open(&instance)
+            .unwrap();
+
+        remove(&instance).await.unwrap();
+
+        assert!(instance.is_dir());
+        assert_eq!(std::fs::read_dir(&instance).unwrap().count(), 0);
+        drop(held);
+        let _ = std::fs::remove_dir_all(&instance);
     }
 
     #[tokio::test]

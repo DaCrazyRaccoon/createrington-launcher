@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invokeFor } from "./instances";
 
 export type InstallStep =
   "verify" | "java" | "minecraft" | "loader" | "pack" | "remove";
@@ -39,35 +39,39 @@ export type InstallFailureKind =
   | "game-running"
   | "remove"
   | "manual-files"
-  | "newer-launcher";
+  | "newer-launcher"
+  | "unknown-instance";
 
 export interface InstallFailure {
   kind: InstallFailureKind;
   message: string;
 }
 
-export function startInstall(): Promise<void> {
-  return invoke<void>("install_start");
+export function startInstall(instance: string): Promise<void> {
+  return invokeFor<void>("install_start", instance);
 }
 
-export function installRelease(version: string): Promise<void> {
-  return invoke<void>("install_release", { version });
+export function installRelease(
+  instance: string,
+  version: string,
+): Promise<void> {
+  return invokeFor<void>("install_release", instance, { version });
 }
 
-export function installNewest(): Promise<void> {
-  return invoke<void>("install_newest");
+export function installNewest(instance: string): Promise<void> {
+  return invokeFor<void>("install_newest", instance);
 }
 
-export function repairInstall(): Promise<void> {
-  return invoke<void>("install_repair");
+export function repairInstall(instance: string): Promise<void> {
+  return invokeFor<void>("install_repair", instance);
 }
 
-export function cancelInstall(): Promise<boolean> {
-  return invoke<boolean>("install_cancel");
+export function cancelInstall(instance: string): Promise<boolean> {
+  return invokeFor<boolean>("install_cancel", instance);
 }
 
-export function getInstallStatus(): Promise<InstallStatus> {
-  return invoke<InstallStatus>("install_status");
+export function getInstallStatus(instance: string): Promise<InstallStatus> {
+  return invokeFor<InstallStatus>("install_status", instance);
 }
 
 export type PackAction = "install" | "update" | "play";
@@ -79,10 +83,13 @@ export interface PackState {
   kept: boolean;
 }
 
-export function removePack(): Promise<void> {
-  return invoke<void>("pack_remove");
+export function removePack(instance: string): Promise<void> {
+  return invokeFor<void>("pack_remove", instance);
 }
 
-export function getPackState(askApp: boolean): Promise<PackState> {
-  return invoke<PackState>("pack_state", { askApp });
+export function getPackState(
+  instance: string,
+  askApp: boolean,
+): Promise<PackState> {
+  return invokeFor<PackState>("pack_state", instance, { askApp });
 }
