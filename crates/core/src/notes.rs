@@ -4,8 +4,12 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::config::Channel;
+
+const STATE_FORMAT: u32 = 1;
+const FIRST_FORMAT: u32 = 1;
 
 /// What one release of the launcher changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,7 +53,15 @@ pub struct ReleaseNotes {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Seen {
+    #[serde(default = "first_format")]
+    format: u32,
     seen_version: String,
+    #[serde(flatten)]
+    unknown: Map<String, Value>,
+}
+
+fn first_format() -> u32 {
+    FIRST_FORMAT
 }
 
 /// Release notes bundled into this build, as a JSON array with the newest entry first.
@@ -88,8 +100,16 @@ fn with_state(
 /// Notes that the release notes of `version` were shown, so the next start does not show them again.
 pub fn mark_seen(dir: &Path, channel: Channel, version: &str) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let seen = Seen {
-        seen_version: version.to_owned(),
+    let seen = match state(dir, channel) {
+        Some(state) => Seen {
+            seen_version: version.to_owned(),
+            ..state
+        },
+        None => Seen {
+            format: STATE_FORMAT,
+            seen_version: version.to_owned(),
+            unknown: Map::new(),
+        },
     };
     let text = serde_json::to_string(&seen).map_err(io::Error::other)?;
     fs::write(state_file(dir, channel), text)
@@ -103,10 +123,13 @@ fn state_file(dir: &Path, channel: Channel) -> PathBuf {
     dir.join(format!("{}.json", channel.log_file_name()))
 }
 
-fn seen(dir: &Path, channel: Channel) -> Option<String> {
+fn state(dir: &Path, channel: Channel) -> Option<Seen> {
     let text = fs::read_to_string(state_file(dir, channel)).ok()?;
-    let seen: Seen = serde_json::from_str(&text).ok()?;
-    Some(seen.seen_version)
+    serde_json::from_str(&text).ok()
+}
+
+fn seen(dir: &Path, channel: Channel) -> Option<String> {
+    Some(state(dir, channel)?.seen_version)
 }
 
 fn note_seen(dir: &Path, channel: Channel, version: &str) {
@@ -226,7 +249,48 @@ mod tests {
         assert!(!unseen("0.1.7"));
         assert_eq!(
             fs::read_to_string(dir.join("launcher-staging.json")).unwrap(),
-            r#"{"seenVersion":"0.1.7"}"#
+            r#"{"format":1,"seenVersion":"0.1.7"}"#
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn state_written_before_formats_were_numbered_is_read_and_gets_its_number() {
+        let dir = scratch_dir("state-format-1");
+        let channel = Channel::Staging;
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("launcher-staging.json"),
+            r#"{"seenVersion":"0.1.9"}"#,
+        )
+        .unwrap();
+
+        assert_eq!(seen(&dir, channel).as_deref(), Some("0.1.9"));
+        mark_seen(&dir, channel, "0.2.0").unwrap();
+
+        assert_eq!(
+            fs::read_to_string(dir.join("launcher-staging.json")).unwrap(),
+            r#"{"format":1,"seenVersion":"0.2.0"}"#
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn state_of_a_newer_launcher_keeps_what_this_one_does_not_know() {
+        let dir = scratch_dir("state-newer");
+        let channel = Channel::Staging;
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("launcher-staging.json"),
+            r#"{"format":2,"seenVersion":"0.3.0","lastModpack":"createrington"}"#,
+        )
+        .unwrap();
+
+        mark_seen(&dir, channel, "0.2.0").unwrap();
+
+        assert_eq!(
+            fs::read_to_string(dir.join("launcher-staging.json")).unwrap(),
+            r#"{"format":2,"seenVersion":"0.2.0","lastModpack":"createrington"}"#
         );
         let _ = fs::remove_dir_all(&dir);
     }

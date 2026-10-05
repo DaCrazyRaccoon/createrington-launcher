@@ -38,7 +38,8 @@ export type InstallFailureKind =
   | "release-unavailable"
   | "game-running"
   | "remove"
-  | "manual-files";
+  | "manual-files"
+  | "newer-launcher";
 
 export interface InstallFailure {
   kind: InstallFailureKind;

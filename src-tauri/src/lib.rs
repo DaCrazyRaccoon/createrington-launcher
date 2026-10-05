@@ -205,7 +205,7 @@ async fn pack_state(
     installer: State<'_, Installer>,
 ) -> Result<PackState, InstallFailure> {
     if !ask_app {
-        return Ok(installer.installed_state().await);
+        return Ok(installer.installed_state().await?);
     }
     Ok(installer.pack_state(auth.inner()).await?)
 }

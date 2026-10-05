@@ -712,7 +712,7 @@ mod tests {
         assert_eq!(moved.custom_mb, None);
         assert_eq!(
             std::fs::read_to_string(dir.join("settings.json")).unwrap(),
-            "{\n  \"memoryMb\": 3072\n}"
+            "{\n  \"format\": 1,\n  \"memoryMb\": 3072\n}"
         );
         assert!(!instance_file.exists());
         assert_eq!(game.memory().await, moved);
@@ -755,7 +755,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("instance")).unwrap();
         std::fs::write(
             &instance_file,
-            br#"{"customMemoryMb":3072,"gameWindow":"fullscreen"}"#,
+            br#"{"format":2,"customMemoryMb":3072,"gameWindow":"fullscreen"}"#,
         )
         .unwrap();
 
@@ -764,7 +764,7 @@ mod tests {
         assert_eq!(back.custom_mb, None);
         assert_eq!(
             std::fs::read_to_string(&instance_file).unwrap(),
-            "{\n  \"gameWindow\": \"fullscreen\"\n}"
+            "{\n  \"format\": 2,\n  \"gameWindow\": \"fullscreen\"\n}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -784,7 +784,7 @@ mod tests {
         assert_eq!(kept.in_effect_mb(), 3072);
         assert_eq!(
             std::fs::read_to_string(&instance_file).unwrap(),
-            "{\n  \"customMemoryMb\": 3072\n}"
+            "{\n  \"format\": 1,\n  \"customMemoryMb\": 3072\n}"
         );
 
         std::fs::write(&instance_file, br#"{"memoryMb":2048}"#).unwrap();

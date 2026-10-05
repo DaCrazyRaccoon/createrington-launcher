@@ -7,24 +7,56 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::fs;
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+const FORMAT: u32 = 1;
+const FIRST_FORMAT: u32 = 1;
+
+fn first_format() -> u32 {
+    FIRST_FORMAT
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct LauncherSettings {
+    #[serde(default = "first_format")]
+    pub format: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+impl Default for LauncherSettings {
+    fn default() -> Self {
+        Self {
+            format: FORMAT,
+            memory_mb: None,
+            unknown: Map::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct InstanceSettings {
+    #[serde(default = "first_format")]
+    pub format: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_memory_mb: Option<u64>,
     #[serde(rename = "memoryMb", skip_serializing)]
     pub memory_before_launcher_settings: Option<u64>,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
+}
+
+impl Default for InstanceSettings {
+    fn default() -> Self {
+        Self {
+            format: FORMAT,
+            custom_memory_mb: None,
+            memory_before_launcher_settings: None,
+            unknown: Map::new(),
+        }
+    }
 }
 
 fn part_of(path: &Path) -> PathBuf {
@@ -114,7 +146,7 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
-            br#"{"memoryMb":4096,"gameWindow":{"width":1280},"closeWhilePlaying":true}"#,
+            br#"{"format":2,"memoryMb":4096,"gameWindow":{"width":1280},"closeWhilePlaying":true}"#,
         )
         .unwrap();
 
@@ -127,6 +159,7 @@ mod tests {
         assert_eq!(
             written,
             serde_json::json!({
+                "format": 2,
                 "memoryMb": 6144,
                 "gameWindow": { "width": 1280 },
                 "closeWhilePlaying": true
@@ -155,11 +188,15 @@ mod tests {
         std::fs::write(&path, br#"{"memoryMb":6144}"#).unwrap();
 
         let older: InstanceSettings = load(&path).await;
+        assert_eq!(older.format, 1);
         assert_eq!(older.memory_before_launcher_settings, Some(6144));
         assert_eq!(older.custom_memory_mb, None);
 
         save(&path, &older).await.unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{\n  \"format\": 1\n}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
