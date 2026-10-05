@@ -1,15 +1,19 @@
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{Map, Value};
 use tokio::fs;
-
-const PART_EXTENSION: &str = "json.part";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct LauncherSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
+    #[serde(flatten)]
+    pub unknown: Map<String, Value>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +23,12 @@ pub(crate) struct InstanceSettings {
     pub custom_memory_mb: Option<u64>,
     #[serde(rename = "memoryMb", skip_serializing)]
     pub memory_before_launcher_settings: Option<u64>,
+    #[serde(flatten)]
+    pub unknown: Map<String, Value>,
+}
+
+fn part_of(path: &Path) -> PathBuf {
+    path.with_extension(format!("json.{}.part", std::process::id()))
 }
 
 pub(crate) async fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
@@ -44,9 +54,13 @@ pub(crate) async fn save<T: Serialize>(path: &Path, settings: &T) -> io::Result<
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder).await?;
     }
-    let part = path.with_extension(PART_EXTENSION);
+    let part = part_of(path);
     fs::write(&part, serde_json::to_vec_pretty(settings)?).await?;
-    fs::rename(&part, path).await
+    if let Err(error) = fs::rename(&part, path).await {
+        let _ = fs::remove_file(&part).await;
+        return Err(error);
+    }
+    Ok(())
 }
 
 pub(crate) async fn remove(path: &Path) -> io::Result<()> {
@@ -72,17 +86,17 @@ mod tests {
 
         let chosen = InstanceSettings {
             custom_memory_mb: Some(6144),
-            memory_before_launcher_settings: None,
+            ..InstanceSettings::default()
         };
         save(&path, &chosen).await.unwrap();
 
         assert_eq!(load::<InstanceSettings>(&path).await, chosen);
-        assert!(!path.with_extension(PART_EXTENSION).exists());
+        assert!(!part_of(&path).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
-    async fn unreadable_or_newer_settings_fall_back_to_the_defaults() {
+    async fn unreadable_settings_fall_back_to_the_defaults() {
         let dir = scratch_dir("settings-broken");
         let path = dir.join("settings.json");
 
@@ -91,11 +105,46 @@ mod tests {
             load::<LauncherSettings>(&path).await,
             LauncherSettings::default()
         );
-        std::fs::write(&path, br#"{"somethingNew":true}"#).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn settings_of_a_newer_launcher_are_kept_when_the_file_is_written_again() {
+        let dir = scratch_dir("settings-newer");
+        let path = dir.join("settings.json");
+        std::fs::write(
+            &path,
+            br#"{"memoryMb":4096,"gameWindow":{"width":1280},"closeWhilePlaying":true}"#,
+        )
+        .unwrap();
+
+        let mut newer: LauncherSettings = load(&path).await;
+        assert_eq!(newer.memory_mb, Some(4096));
+        newer.memory_mb = Some(6144);
+        save(&path, &newer).await.unwrap();
+
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(
-            load::<LauncherSettings>(&path).await,
-            LauncherSettings::default()
+            written,
+            serde_json::json!({
+                "memoryMb": 6144,
+                "gameWindow": { "width": 1280 },
+                "closeWhilePlaying": true
+            })
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn file_that_could_not_replace_the_settings_is_not_left_behind() {
+        let dir = scratch_dir("settings-blocked");
+        let path = dir.join("settings.json");
+        std::fs::create_dir_all(&path).unwrap();
+
+        let saved = save(&path, &LauncherSettings::default()).await;
+
+        assert!(saved.is_err());
+        assert!(!part_of(&path).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

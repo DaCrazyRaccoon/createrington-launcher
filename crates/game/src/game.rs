@@ -720,6 +720,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn memory_that_cannot_be_moved_stays_in_effect_and_is_moved_later() {
+        let (game, _profile, dir) = game("play-memory-move-fails");
+        let instance_file = dir.join("instance").join("launcher.json");
+        std::fs::create_dir_all(dir.join("instance")).unwrap();
+        std::fs::write(&instance_file, br#"{"memoryMb":3072}"#).unwrap();
+        std::fs::create_dir_all(dir.join("settings.json")).unwrap();
+
+        for _ in 0..2 {
+            let waiting = game.memory().await;
+            assert_eq!(waiting.launcher_mb, 3072);
+            assert_eq!(waiting.custom_mb, None);
+            assert_eq!(waiting.in_effect_mb(), 3072);
+        }
+        assert_eq!(
+            std::fs::read_to_string(&instance_file).unwrap(),
+            r#"{"memoryMb":3072}"#
+        );
+
+        std::fs::remove_dir(dir.join("settings.json")).unwrap();
+        let moved = game.memory().await;
+
+        assert_eq!(moved.launcher_mb, 3072);
+        assert_eq!(moved.custom_mb, None);
+        assert!(dir.join("settings.json").is_file());
+        assert!(!instance_file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn settings_this_launcher_does_not_know_keep_the_instance_file() {
+        let (game, _profile, dir) = game("play-memory-newer-instance");
+        let instance_file = dir.join("instance").join("launcher.json");
+        std::fs::create_dir_all(dir.join("instance")).unwrap();
+        std::fs::write(
+            &instance_file,
+            br#"{"customMemoryMb":3072,"gameWindow":"fullscreen"}"#,
+        )
+        .unwrap();
+
+        let back = game.set_custom_memory(None).await.unwrap();
+
+        assert_eq!(back.custom_mb, None);
+        assert_eq!(
+            std::fs::read_to_string(&instance_file).unwrap(),
+            "{\n  \"gameWindow\": \"fullscreen\"\n}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn memory_of_a_second_instance_stays_its_own_when_the_launcher_has_another() {
         let (game, _profile, dir) = game("play-memory-second");
         game.set_launcher_memory(2048).await.unwrap();
