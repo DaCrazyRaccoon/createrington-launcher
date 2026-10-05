@@ -12,7 +12,6 @@ use crate::{
 };
 
 const FORMAT_KEY: &str = "format";
-const FIRST_FORMAT: u32 = 1;
 
 /// A record the launcher writes for itself. Its format number is written into the file, and a file without one counts as format 1.
 pub trait Versioned: Serialize + DeserializeOwned {
@@ -70,7 +69,7 @@ pub async fn read<T: Versioned>(path: &Path) -> Result<Option<T>, Newer> {
         return Ok(None);
     };
     if format > T::FORMAT {
-        return Err(Newer { format });
+        return Err(newer::<T>(path, format));
     }
     Ok(known(path, format, json))
 }
@@ -81,7 +80,7 @@ pub async fn read_shared<T: Versioned>(path: &Path) -> Result<Option<Shared<T>>,
         return Ok(None);
     };
     if format > T::FORMAT {
-        let record = serde_json::from_value(json).map_err(|_| Newer { format })?;
+        let record = serde_json::from_value(json).map_err(|_| newer::<T>(path, format))?;
         return Ok(Some(Shared {
             record,
             newer: true,
@@ -91,6 +90,23 @@ pub async fn read_shared<T: Versioned>(path: &Path) -> Result<Option<Shared<T>>,
         record,
         newer: false,
     }))
+}
+
+/// Refuses a record in a newer format without reading it. A file that is missing or unreadable passes.
+pub async fn refuse_newer<T: Versioned>(path: &Path) -> Result<(), Newer> {
+    match stored(path).await {
+        Some((format, _)) if format > T::FORMAT => Err(newer::<T>(path, format)),
+        _ => Ok(()),
+    }
+}
+
+fn newer<T: Versioned>(path: &Path, format: u32) -> Newer {
+    log::warn!(
+        "{} is format {format}, this launcher reads up to {}",
+        path.display(),
+        T::FORMAT
+    );
+    Newer { format }
 }
 
 async fn stored(path: &Path) -> Option<(u32, Value)> {
@@ -106,7 +122,7 @@ async fn stored(path: &Path) -> Option<(u32, Value)> {
         .inspect_err(|error| log::warn!("{} is not a valid record: {error}", path.display()))
         .ok()?;
     let format = match json.get(FORMAT_KEY) {
-        None => Some(FIRST_FORMAT),
+        None => Some(launcher_core::format::FIRST),
         Some(format) => format
             .as_u64()
             .and_then(|format| u32::try_from(format).ok()),

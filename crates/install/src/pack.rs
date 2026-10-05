@@ -140,8 +140,9 @@ impl PackRecord {
     }
 }
 
-/// The release the instance holds. An instance that a newer launcher installed is an error: this launcher neither starts it nor changes it.
+/// The release the instance holds. An instance that a newer launcher installed, or began to install, is an error: this launcher neither starts it nor changes it.
 pub(crate) async fn record(instance: &Path) -> Result<Option<PackRecord>, InstallError> {
+    marker::refuse_newer::<Swap>(&instance.join(SWAP_FILE)).await?;
     Ok(marker::read(&instance.join(RECORD_FILE)).await?)
 }
 

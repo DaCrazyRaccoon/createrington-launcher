@@ -1304,16 +1304,35 @@ mod tests {
         std::fs::create_dir_all(&instance).unwrap();
         let journal = br#"{"format":2,"installing":{"release":"1.4.0"}}"#;
         std::fs::write(instance.join("pack.installing.json"), journal).unwrap();
+        let requests = site.requests().len();
+        let questions = asked(&source);
 
-        let refused = installer.install(&source).await;
+        let refused = [
+            installer.pack_state(&source).await.map(|_| ()),
+            installer.installed_state().await.map(|_| ()),
+            installer.profile().await.map(|_| ()),
+            installer.install(&source).await,
+            installer.repair(&source).await,
+        ];
 
-        assert!(matches!(refused, Err(InstallError::NewerLauncher)));
+        for refusal in refused {
+            assert!(
+                matches!(refusal, Err(InstallError::NewerLauncher)),
+                "{refusal:?}"
+            );
+        }
+        assert_eq!(site.requests().len(), requests);
+        assert_eq!(asked(&source), questions);
         assert_eq!(
             std::fs::read(instance.join("pack.installing.json")).unwrap(),
             journal
         );
         assert!(!instance.join("pack.json").exists());
         assert!(!instance.join("mods").exists());
+        assert!(!root.join("shared").exists());
+
+        installer.remove().await.unwrap();
+        assert!(!instance.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
