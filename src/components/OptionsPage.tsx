@@ -24,7 +24,6 @@ interface OptionsPageProps {
   action: MainAction;
   memory: Memory;
   share: LogShare;
-  onWorkStarted: () => void;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -61,21 +60,10 @@ export function OptionsPage({
   action,
   memory,
   share,
-  onWorkStarted,
 }: OptionsPageProps) {
   const setting = memory.setting;
   const sharing = share.state.status === "sharing";
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
-
-  function handleRepair() {
-    onWorkStarted();
-    action.repair();
-  }
-
-  function handleRemove() {
-    onWorkStarted();
-    action.remove();
-  }
 
   return (
     <section
@@ -122,7 +110,7 @@ export function OptionsPage({
               size="sm"
               className="mb-1"
               disabled={action.busy}
-              onClick={handleRepair}
+              onClick={action.repair}
             >
               <Wrench />
               Repair
@@ -177,7 +165,7 @@ export function OptionsPage({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={handleRemove}>
+            <AlertDialogAction variant="destructive" onClick={action.remove}>
               Remove
             </AlertDialogAction>
           </AlertDialogFooter>

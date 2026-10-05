@@ -87,7 +87,6 @@ export function ModpackPage({
               action={action}
               memory={memory}
               share={share}
-              onWorkStarted={() => navigation.go("overview")}
             />
           )}
           <div className="border-border relative flex shrink-0 justify-end border-t px-6 py-4 empty:hidden">

@@ -11,6 +11,7 @@ import { useSidebar } from "../hooks/use-sidebar";
 import type { Profile } from "../lib/auth";
 import type { LauncherInfo } from "../lib/launcher";
 import { MODPACK } from "../lib/modpack";
+import { Downloads } from "./Downloads";
 import { MainNotice } from "./MainNotice";
 import { ModpackPage } from "./ModpackPage";
 import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
@@ -56,7 +57,9 @@ export function MainScreen({
 
   return (
     <div className="bg-background text-foreground flex h-full flex-col">
-      <TitleBar navigation={navigation} />
+      <TitleBar navigation={navigation}>
+        <Downloads modpack={MODPACK} action={action} />
+      </TitleBar>
       <div className="flex min-h-0 flex-1">
         <Sidebar
           collapsed={sidebar.collapsed}
