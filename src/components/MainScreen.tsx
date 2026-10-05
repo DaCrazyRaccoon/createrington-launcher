@@ -62,6 +62,7 @@ export function MainScreen({
           collapsed={sidebar.collapsed}
           modpack={MODPACK}
           action={action}
+          navigation={navigation}
           update={update}
           profile={profile}
           version={info?.version ?? null}
@@ -77,6 +78,8 @@ export function MainScreen({
           action={action}
           navigation={navigation}
           releases={releases}
+          memory={memory}
+          share={logShare}
           notice={
             <MainNotice
               action={action}
@@ -89,10 +92,6 @@ export function MainScreen({
       </div>
       <SettingsSheet
         open={settingsOpen}
-        modpack={MODPACK}
-        action={action}
-        memory={memory}
-        share={logShare}
         info={info}
         onOpenChange={setSettingsOpen}
       />

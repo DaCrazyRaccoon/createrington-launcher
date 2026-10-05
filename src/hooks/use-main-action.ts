@@ -19,6 +19,7 @@ import {
   buttonLabel,
   canCancel,
   installProgress,
+  isWorking,
   packLine,
   summary,
   type Activity,
@@ -33,12 +34,12 @@ export interface MainAction {
   action: PackAction;
   installed: string | null;
   latest: string | null;
-  kept: boolean;
   label: string;
   summary: string;
   line: PackLine;
   progress: InstallProgress | null;
   busy: boolean;
+  working: boolean;
   cancellable: boolean;
   playing: boolean;
   removals: number;
@@ -292,12 +293,12 @@ export function useMainAction(
     action: actionOf(pack),
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,
-    kept: pack?.kept ?? false,
     label: buttonLabel(activity, pack),
     summary: summary(activity, pack),
     line: packLine(activity, pack),
     progress: installProgress(activity),
     busy: activity.status !== "idle",
+    working: isWorking(activity),
     cancellable: canCancel(activity),
     playing: activity.status === "playing",
     removals,
