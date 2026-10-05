@@ -96,7 +96,7 @@ function SidebarItem({
         aria-disabled={disabled || undefined}
         aria-current={current ? "page" : undefined}
         className={cn(
-          "text-muted-foreground hover:text-foreground flex w-full items-center gap-2.5 rounded-lg text-left hover:bg-white/5",
+          "text-muted-foreground hover:text-foreground flex w-full items-center gap-2.5 rounded-md text-left hover:bg-white/5",
           section ? "min-h-9 px-1.5 py-0.5" : "min-h-11 p-1.5",
           current && "bg-secondary text-foreground hover:bg-secondary",
           collapsed && "px-1",
@@ -146,12 +146,7 @@ function SidebarAction({
   if (action.progress) {
     const done = percent(action.progress);
     return (
-      <div
-        className={cn(
-          "text-muted-foreground flex items-center justify-center gap-2 px-2 text-xs tabular-nums",
-          collapsed ? "h-9" : "h-11",
-        )}
-      >
+      <div className="text-muted-foreground flex h-11 items-center justify-center gap-2 px-2 text-xs tabular-nums">
         {!collapsed && <Progress value={done} className="h-1.5 flex-1" />}
         <span>{done}%</span>
       </div>
@@ -162,7 +157,7 @@ function SidebarAction({
       <span className={cn("mb-1 flex flex-col", collapsed ? "mx-1" : "mx-1.5")}>
         <Button
           aria-label={collapsed ? action.label : undefined}
-          className={cn("h-10 text-lg", collapsed && "h-8 px-0")}
+          className={cn("h-10 text-lg", collapsed && "px-0")}
           disabled={action.busy}
           onClick={action.run}
         >
