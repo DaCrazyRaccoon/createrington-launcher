@@ -7,18 +7,47 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::fs;
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+const FORMAT: u32 = 1;
+
+pub(crate) trait Stored: DeserializeOwned + Default {
+    fn in_this_format(self) -> Self;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct LauncherSettings {
+    #[serde(default = "launcher_core::format::first")]
+    pub format: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+impl Default for LauncherSettings {
+    fn default() -> Self {
+        Self {
+            format: FORMAT,
+            memory_mb: None,
+            unknown: Map::new(),
+        }
+    }
+}
+
+impl Stored for LauncherSettings {
+    fn in_this_format(self) -> Self {
+        Self {
+            format: self.format.max(FORMAT),
+            ..self
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct InstanceSettings {
+    #[serde(default = "launcher_core::format::first")]
+    pub format: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_memory_mb: Option<u64>,
     #[serde(rename = "memoryMb", skip_serializing)]
@@ -27,11 +56,31 @@ pub(crate) struct InstanceSettings {
     pub unknown: Map<String, Value>,
 }
 
+impl Default for InstanceSettings {
+    fn default() -> Self {
+        Self {
+            format: FORMAT,
+            custom_memory_mb: None,
+            memory_before_launcher_settings: None,
+            unknown: Map::new(),
+        }
+    }
+}
+
+impl Stored for InstanceSettings {
+    fn in_this_format(self) -> Self {
+        Self {
+            format: self.format.max(FORMAT),
+            ..self
+        }
+    }
+}
+
 fn part_of(path: &Path) -> PathBuf {
     path.with_extension(format!("json.{}.part", std::process::id()))
 }
 
-pub(crate) async fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
+pub(crate) async fn load<T: Stored>(path: &Path) -> T {
     let json = match fs::read(path).await {
         Ok(json) => json,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return T::default(),
@@ -41,6 +90,7 @@ pub(crate) async fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
         }
     };
     serde_json::from_slice(&json)
+        .map(T::in_this_format)
         .inspect_err(|error| {
             log::warn!(
                 "{} is not valid, using the defaults: {error}",
@@ -114,7 +164,7 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
-            br#"{"memoryMb":4096,"gameWindow":{"width":1280},"closeWhilePlaying":true}"#,
+            br#"{"format":2,"memoryMb":4096,"gameWindow":{"width":1280},"closeWhilePlaying":true}"#,
         )
         .unwrap();
 
@@ -127,10 +177,35 @@ mod tests {
         assert_eq!(
             written,
             serde_json::json!({
+                "format": 2,
                 "memoryMb": 6144,
                 "gameWindow": { "width": 1280 },
                 "closeWhilePlaying": true
             })
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn settings_with_a_lower_number_are_written_with_the_number_of_this_launcher() {
+        let dir = scratch_dir("settings-lower");
+        let launcher = dir.join("settings.json");
+        let instance = dir.join("launcher.json");
+        std::fs::write(&launcher, br#"{"format":0,"memoryMb":4096}"#).unwrap();
+        std::fs::write(&instance, br#"{"format":0,"customMemoryMb":6144}"#).unwrap();
+
+        let read: LauncherSettings = load(&launcher).await;
+        save(&launcher, &read).await.unwrap();
+        let read: InstanceSettings = load(&instance).await;
+        save(&instance, &read).await.unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&launcher).unwrap(),
+            "{\n  \"format\": 1,\n  \"memoryMb\": 4096\n}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&instance).unwrap(),
+            "{\n  \"format\": 1,\n  \"customMemoryMb\": 6144\n}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -155,11 +230,15 @@ mod tests {
         std::fs::write(&path, br#"{"memoryMb":6144}"#).unwrap();
 
         let older: InstanceSettings = load(&path).await;
+        assert_eq!(older.format, 1);
         assert_eq!(older.memory_before_launcher_settings, Some(6144));
         assert_eq!(older.custom_memory_mb, None);
 
         save(&path, &older).await.unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{\n  \"format\": 1\n}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

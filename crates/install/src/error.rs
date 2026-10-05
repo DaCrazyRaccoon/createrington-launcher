@@ -4,7 +4,10 @@ use serde::Serialize;
 
 use launcher_api::{ApiError, ErrorCode};
 
-use crate::download::{file_names, DownloadError};
+use crate::{
+    download::{file_names, DownloadError},
+    marker::Newer,
+};
 
 /// Why an install did not finish. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
@@ -80,6 +83,10 @@ pub enum InstallError {
     Remove(#[source] io::Error),
     #[error("The modpack needs files this launcher cannot download by itself yet: {}.", .0.join(", "))]
     ManualFiles(Vec<String>),
+    #[error(
+        "This was installed by a newer version of the launcher. Update the launcher to continue."
+    )]
+    NewerLauncher,
 }
 
 const BYTES_PER_MB: u64 = 1_000_000;
@@ -136,6 +143,7 @@ impl InstallError {
             Self::GameRunning => "game-running",
             Self::Remove(_) => "remove",
             Self::ManualFiles(_) => "manual-files",
+            Self::NewerLauncher => "newer-launcher",
         }
     }
 }
@@ -159,6 +167,12 @@ impl From<ApiError> for InstallError {
                 refused => Self::App(refused),
             },
         }
+    }
+}
+
+impl From<Newer> for InstallError {
+    fn from(_: Newer) -> Self {
+        Self::NewerLauncher
     }
 }
 

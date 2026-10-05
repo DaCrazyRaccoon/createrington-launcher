@@ -14,7 +14,7 @@ use crate::{
     error::{with_causes, InstallError},
     hash::Sha1,
     layout::safe_relative,
-    marker::{self, InstalledFile},
+    marker::{self, InstalledFile, Versioned},
     progress::Progress,
 };
 
@@ -98,10 +98,18 @@ struct PackFileRecord {
     file: InstalledFile,
 }
 
+impl Versioned for PackRecord {
+    const FORMAT: u32 = 1;
+}
+
 #[derive(Serialize, Deserialize)]
 struct Swap {
     record: PackRecord,
     replaces: Vec<PackRecord>,
+}
+
+impl Versioned for Swap {
+    const FORMAT: u32 = 1;
 }
 
 impl PackRecord {
@@ -132,8 +140,10 @@ impl PackRecord {
     }
 }
 
-pub(crate) async fn record(instance: &Path) -> Option<PackRecord> {
-    marker::read(&instance.join(RECORD_FILE)).await
+/// The release the instance holds. An instance that a newer launcher installed, or began to install, is an error: this launcher neither starts it nor changes it.
+pub(crate) async fn record(instance: &Path) -> Result<Option<PackRecord>, InstallError> {
+    marker::refuse_newer::<Swap>(&instance.join(SWAP_FILE)).await?;
+    Ok(marker::read(&instance.join(RECORD_FILE)).await?)
 }
 
 /// Takes the mark of a kept release off the record of the instance.
@@ -201,7 +211,7 @@ pub(crate) async fn remove(instance: &Path) -> Result<(), InstallError> {
 
 async fn retire(instance: &Path) -> io::Result<()> {
     let journal = instance.join(SWAP_FILE);
-    if let Some(record) = record(instance).await {
+    if let Ok(Some(record)) = record(instance).await {
         if !fs::try_exists(&journal).await? {
             let swap = Swap {
                 record: record.clone(),
@@ -324,9 +334,9 @@ async fn has_size(path: &Path, size: u64) -> bool {
         .is_ok_and(|found| found.is_file() && found.len() == size)
 }
 
-async fn before(instance: &Path, pack: &Pack) -> Before {
-    let installed = record(instance).await;
-    let unfinished = marker::read::<Swap>(&instance.join(SWAP_FILE)).await;
+async fn before(instance: &Path, pack: &Pack) -> Result<Before, InstallError> {
+    let installed = record(instance).await?;
+    let unfinished = marker::read::<Swap>(&instance.join(SWAP_FILE)).await?;
     let abandoned = |record: &PackRecord| {
         let abandoned = !record.is_release(pack);
         if abandoned {
@@ -338,7 +348,7 @@ async fn before(instance: &Path, pack: &Pack) -> Before {
         }
         abandoned
     };
-    match (installed, unfinished) {
+    Ok(match (installed, unfinished) {
         (Some(installed), unfinished) => {
             let strays = unfinished
                 .map(|swap| swap.record)
@@ -367,7 +377,7 @@ async fn before(instance: &Path, pack: &Pack) -> Before {
             }
         }
         (None, None) => Before::default(),
-    }
+    })
 }
 
 async fn clear_staging(staging: &Path, keep: HashSet<String>) -> io::Result<()> {
@@ -504,7 +514,7 @@ pub(crate) async fn plan(
         });
     }
 
-    let before = before(instance, pack).await;
+    let before = before(instance, pack).await?;
     let staging = instance.join(STAGING_DIR);
     if let Some(checked) = repair {
         checked.expect(wanted.iter().map(|file| file.target.size).sum());
@@ -1054,6 +1064,44 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn records_written_before_formats_were_numbered_are_still_read() {
+        let instance = scratch_dir("pack-format-1");
+        let write = |name: &str, fixture: &str| std::fs::write(instance.join(name), fixture);
+
+        write(RECORD_FILE, include_str!("fixtures/format-1/pack.json")).unwrap();
+        let kept = record(&instance).await.unwrap().unwrap();
+        assert_eq!(kept.version, "1.3.3");
+        assert_eq!(kept.zip_file_id, 9010443);
+        assert_eq!(kept.loader, "neoforge-21.1.249");
+        assert!(kept.kept);
+        assert!(kept.lists(
+            8650198,
+            "mods/sophisticatedbackpacks-1.21.1-3.25.77.2086.jar"
+        ));
+        assert!(kept.shipped("servers.dat").is_some());
+
+        let before_kept = include_str!("fixtures/format-1/pack-before-kept.json");
+        write(RECORD_FILE, before_kept).unwrap();
+        let followed = record(&instance).await.unwrap().unwrap();
+        assert!(!followed.kept);
+
+        let journal = include_str!("fixtures/format-1/pack.installing.json");
+        write(SWAP_FILE, journal).unwrap();
+        let swap = marker::read::<Swap>(&instance.join(SWAP_FILE))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(swap.record.version, "1.3.4");
+        assert_eq!(swap.replaces.len(), 1);
+        assert_eq!(swap.replaces[0].version, "1.3.3");
+
+        unkeep(&instance, &kept).await.unwrap();
+        let rewritten = std::fs::read_to_string(instance.join(RECORD_FILE)).unwrap();
+        assert!(rewritten.starts_with(r#"{"format":1,"version":"1.3.3","#));
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
     async fn release_goes_into_the_folders_the_app_names_with_its_overrides_and_a_record() {
         let instance = scratch_dir("pack-install");
         let site = Site::open().await;
@@ -1068,7 +1116,7 @@ pub(crate) mod tests {
         std::fs::write(instance.join("stale.toml"), b"left alone").unwrap();
         let progress = Progress::new();
 
-        assert_eq!(record(&instance).await, None);
+        assert_eq!(record(&instance).await.unwrap(), None);
         install(&instance, &source, &progress).await.unwrap();
 
         let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
@@ -1088,7 +1136,7 @@ pub(crate) mod tests {
         assert_eq!(snapshot.done, snapshot.total);
         assert_eq!(snapshot.total, MODS_BYTES + 13);
 
-        let record = record(&instance).await.unwrap();
+        let record = record(&instance).await.unwrap().unwrap();
         assert_eq!(record.version, "1.3.3");
         assert_eq!(record.zip_file_id, 9010443);
         assert_eq!(record.minecraft_version, "1.21.1");
@@ -1128,7 +1176,7 @@ pub(crate) mod tests {
         assert_eq!(read("servers.dat"), b"pack servers");
         assert_eq!(progress.snapshot().total, MODS_BYTES + OVERRIDES_BYTES);
         assert_eq!(progress.snapshot().done, MODS_BYTES + OVERRIDES_BYTES);
-        let record = record(&instance).await.unwrap();
+        let record = record(&instance).await.unwrap().unwrap();
         let options = record
             .overrides
             .iter()
@@ -1147,14 +1195,14 @@ pub(crate) mod tests {
 
         let failed = install(&instance, &source, &Progress::new()).await;
         assert!(matches!(failed, Err(InstallError::Downloads(names)) if names == ["faithful.zip"]));
-        assert_eq!(record(&instance).await, None);
+        assert_eq!(record(&instance).await.unwrap(), None);
         assert!(!instance.join("mods").exists());
         assert!(!instance.join("config").exists());
 
         site.page("/files/13", b"textures");
         install(&instance, &source, &Progress::new()).await.unwrap();
 
-        assert!(record(&instance).await.is_some());
+        assert!(record(&instance).await.unwrap().is_some());
         assert!(instance.join("mods/create.jar").is_file());
         assert!(nothing_under_way(&instance));
         assert_eq!(asked_for(&site, "/files/11"), 1);
@@ -1186,7 +1234,7 @@ pub(crate) mod tests {
             matches!(&held, Err(InstallError::ManualFiles(names)) if names == &["blocked.jar"]),
             "{held:?}"
         );
-        assert_eq!(record(&instance).await, None);
+        assert_eq!(record(&instance).await.unwrap(), None);
         assert!(instance.join("pack.new/mods/create.jar").is_file());
 
         std::fs::create_dir_all(instance.join("mods")).unwrap();
@@ -1197,7 +1245,7 @@ pub(crate) mod tests {
         std::fs::write(instance.join("mods/blocked.jar"), b"blocked mod").unwrap();
         install(&instance, &source, &Progress::new()).await.unwrap();
 
-        let record = record(&instance).await.unwrap();
+        let record = record(&instance).await.unwrap().unwrap();
         let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
         assert_eq!(ids, [11, 21]);
         assert_eq!(names(&instance.join("mods")), ["blocked.jar", "create.jar"]);
@@ -1239,7 +1287,7 @@ pub(crate) mod tests {
         );
         assert_eq!(asked_for(&site, "/files/12"), 1);
         assert!(nothing_under_way(&instance));
-        assert_eq!(record(&instance).await.unwrap().version, "1.3.4");
+        assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
         let _ = std::fs::remove_dir_all(&instance);
     }
 
@@ -1253,7 +1301,7 @@ pub(crate) mod tests {
         std::fs::remove_file(instance.join("mods/create.jar")).unwrap();
         std::fs::write(instance.join("config/create.toml"), b"my settings").unwrap();
         std::fs::remove_file(instance.join("kubejs/startup.js")).unwrap();
-        let kept = record(&instance).await.unwrap();
+        let kept = record(&instance).await.unwrap().unwrap();
         assert!(!kept.intact(&instance).await);
 
         install(&instance, &source, &Progress::new()).await.unwrap();
@@ -1262,7 +1310,7 @@ pub(crate) mod tests {
         assert_eq!(read("mods/create.jar"), b"create mod");
         assert_eq!(read("config/create.toml"), b"my settings");
         assert_eq!(read("kubejs/startup.js"), b"script");
-        let restored = record(&instance).await.unwrap();
+        let restored = record(&instance).await.unwrap().unwrap();
         assert!(restored.intact(&instance).await);
         assert_eq!(restored, kept);
         assert_eq!(asked_for(&site, "/files/11"), 2);
@@ -1311,7 +1359,7 @@ pub(crate) mod tests {
         assert_eq!(progress.snapshot().total, 12 + 5 + OVERRIDES_BYTES);
         assert_eq!(progress.snapshot().done, 12 + 5 + OVERRIDES_BYTES);
         assert!(nothing_under_way(&instance));
-        let record = record(&instance).await.unwrap();
+        let record = record(&instance).await.unwrap().unwrap();
         assert_eq!(record.version, "1.3.4");
         assert!(record.is_release(&source.pack()));
         assert!(record.intact(&instance).await);
@@ -1367,7 +1415,7 @@ pub(crate) mod tests {
         assert_eq!(read("options.txt"), b"my options");
         assert_eq!(read("servers.dat"), b"my servers");
         assert_eq!(asked_for(&site, "/files/11"), 1);
-        let record = record(&instance).await.unwrap();
+        let record = record(&instance).await.unwrap().unwrap();
         assert_eq!(
             record.shipped("config/jei.toml"),
             Some(Sha1::of(b"new jei settings"))
@@ -1386,7 +1434,7 @@ pub(crate) mod tests {
         ];
         let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
         install(&instance, &source, &Progress::new()).await.unwrap();
-        let installed = record(&instance).await.unwrap();
+        let installed = record(&instance).await.unwrap().unwrap();
 
         let files = [
             Listed::new(41, "create-6.0.7.jar", b"newer create"),
@@ -1408,7 +1456,7 @@ pub(crate) mod tests {
         let held = install(&instance, &source, &Progress::new()).await;
         assert!(matches!(held, Err(InstallError::ManualFiles(_))));
 
-        assert_eq!(record(&instance).await.unwrap(), installed);
+        assert_eq!(record(&instance).await.unwrap().unwrap(), installed);
         assert!(installed.intact(&instance).await);
         assert_eq!(
             names(&instance.join("mods")),
@@ -1433,7 +1481,7 @@ pub(crate) mod tests {
         assert_eq!(asked_for(&site, "/files/12"), 1);
         assert!(!instance.join("kubejs/startup.js").exists());
         assert!(nothing_under_way(&instance));
-        assert_eq!(record(&instance).await.unwrap().version, "1.3.4");
+        assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
         let _ = std::fs::remove_dir_all(&instance);
     }
 
@@ -1447,7 +1495,7 @@ pub(crate) mod tests {
         ];
         let source = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
         install(&instance, &source, &Progress::new()).await.unwrap();
-        let installed = record(&instance).await.unwrap();
+        let installed = record(&instance).await.unwrap().unwrap();
 
         let files = [
             Listed::new(41, "create-6.0.7.jar", b"newer create"),
@@ -1465,7 +1513,7 @@ pub(crate) mod tests {
             .await;
 
         assert!(matches!(stopped, Err(InstallError::Cancelled)));
-        assert_eq!(record(&instance).await.unwrap(), installed);
+        assert_eq!(record(&instance).await.unwrap().unwrap(), installed);
         assert!(installed.intact(&instance).await);
         assert_eq!(
             names(&instance.join("mods")),
@@ -1498,7 +1546,7 @@ pub(crate) mod tests {
         remove(&instance).await.unwrap();
 
         assert!(!instance.exists());
-        assert_eq!(record(&instance).await, None);
+        assert_eq!(record(&instance).await.unwrap(), None);
         remove(&instance).await.unwrap();
 
         install(&instance, &source, &Progress::new()).await.unwrap();
@@ -1526,7 +1574,7 @@ pub(crate) mod tests {
         let result = remove(&instance).await;
 
         assert!(matches!(result, Err(InstallError::Remove(_))));
-        assert_eq!(record(&instance).await, None);
+        assert_eq!(record(&instance).await.unwrap(), None);
         assert!(instance.join(SWAP_FILE).is_file());
         assert!(instance.join("mods/create.jar").is_file());
         assert!(!instance.join("config").exists());
@@ -1549,7 +1597,7 @@ pub(crate) mod tests {
 
         retire(&instance).await.unwrap();
         std::fs::remove_file(instance.join("mods/jei.jar")).unwrap();
-        assert_eq!(record(&instance).await, None);
+        assert_eq!(record(&instance).await.unwrap(), None);
 
         let files = [
             Listed::new(41, "create-6.0.7.jar", b"newer create"),
@@ -1565,7 +1613,7 @@ pub(crate) mod tests {
         );
         assert!(!instance.join("kubejs/startup.js").exists());
         assert!(nothing_under_way(&instance));
-        assert_eq!(record(&instance).await.unwrap().version, "1.3.4");
+        assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
         let _ = std::fs::remove_dir_all(&instance);
     }
 
@@ -1607,7 +1655,7 @@ pub(crate) mod tests {
             b"create mod"
         );
         assert!(nothing_under_way(&instance));
-        assert_eq!(record(&instance).await.unwrap().version, "1.3.3");
+        assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.3");
         let _ = std::fs::remove_dir_all(&instance);
     }
 
@@ -1639,7 +1687,7 @@ pub(crate) mod tests {
         let failed = install(&instance, &source, &Progress::new()).await;
 
         assert!(matches!(failed, Err(InstallError::Disk(_))), "{failed:?}");
-        assert_eq!(record(&instance).await, None);
+        assert_eq!(record(&instance).await.unwrap(), None);
         assert!(instance.join("pack.installing.json").is_file());
         assert!(!instance.join("mods/dropped.jar").exists());
         assert!(instance.join("mods/create-6.0.7.jar").is_file());
@@ -1660,7 +1708,7 @@ pub(crate) mod tests {
         assert_eq!(asked_for(&site, "/files/16"), 1);
         assert_eq!(asked_for(&site, "/files/12"), 1);
         assert!(nothing_under_way(&instance));
-        let record = record(&instance).await.unwrap();
+        let record = record(&instance).await.unwrap().unwrap();
         assert_eq!(record.version, "1.3.4");
         assert!(record.intact(&instance).await);
         let _ = std::fs::remove_dir_all(&instance);
@@ -1704,7 +1752,7 @@ pub(crate) mod tests {
         );
         assert_eq!(asked_for(&site, "/files/12"), 1);
         assert!(nothing_under_way(&instance));
-        assert_eq!(record(&instance).await.unwrap().version, "1.3.5");
+        assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.5");
         let _ = std::fs::remove_dir_all(&instance);
     }
 
@@ -1721,12 +1769,26 @@ pub(crate) mod tests {
         )
         .unwrap();
         std::fs::rename(mods.join("create.jar"), mods.join("create.jar.disabled")).unwrap();
-        assert!(!record(&instance).await.unwrap().intact(&instance).await);
+        assert!(
+            !record(&instance)
+                .await
+                .unwrap()
+                .unwrap()
+                .intact(&instance)
+                .await
+        );
 
         install(&instance, &source, &Progress::new()).await.unwrap();
 
         assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
-        assert!(record(&instance).await.unwrap().intact(&instance).await);
+        assert!(
+            record(&instance)
+                .await
+                .unwrap()
+                .unwrap()
+                .intact(&instance)
+                .await
+        );
 
         let enabled = [
             Listed::new(11, "create.jar", b"create mod"),
@@ -1747,7 +1809,7 @@ pub(crate) mod tests {
         let site = Site::open().await;
         let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
         install(&instance, &source, &Progress::new()).await.unwrap();
-        let installed = record(&instance).await.unwrap();
+        let installed = record(&instance).await.unwrap().unwrap();
 
         let write = |path: &str, contents: &[u8]| {
             std::fs::write(instance.join(path), contents).unwrap();
@@ -1774,7 +1836,7 @@ pub(crate) mod tests {
         assert_eq!(asked_for(&site, "/files/11"), 2);
         assert_eq!(asked_for(&site, "/files/13"), 2);
         assert_eq!(asked_for(&site, "/files/14"), 1);
-        assert_eq!(record(&instance).await.unwrap(), installed);
+        assert_eq!(record(&instance).await.unwrap().unwrap(), installed);
         let _ = std::fs::remove_dir_all(&instance);
     }
 
@@ -1811,7 +1873,7 @@ pub(crate) mod tests {
         let site = Site::open().await;
         let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
         install(&instance, &source, &Progress::new()).await.unwrap();
-        let installed = record(&instance).await.unwrap();
+        let installed = record(&instance).await.unwrap().unwrap();
         let manifest = instance.join(MANIFEST_FILE);
 
         std::fs::write(&manifest, b"the player's").unwrap();
@@ -1837,7 +1899,7 @@ pub(crate) mod tests {
         std::fs::remove_file(instance.join(ZIP_FILE)).unwrap();
         restore_manifest(&instance, &installed).await;
         assert!(!manifest.exists());
-        assert_eq!(record(&instance).await, Some(installed));
+        assert_eq!(record(&instance).await.unwrap(), Some(installed));
         let _ = std::fs::remove_dir_all(&instance);
     }
 
@@ -1957,7 +2019,7 @@ pub(crate) mod tests {
 
         install(&instance, &source, &Progress::new()).await.unwrap();
 
-        let record = record(&instance).await.unwrap();
+        let record = record(&instance).await.unwrap().unwrap();
         let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
         assert_eq!(ids, [11]);
         assert!(record.overrides.is_empty());
