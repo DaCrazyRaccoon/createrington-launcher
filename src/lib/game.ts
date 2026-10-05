@@ -28,8 +28,9 @@ export interface GameFailure {
   message: string;
 }
 
-export interface MemorySetting {
-  memoryMb: number;
+export interface MemorySettings {
+  launcherMb: number;
+  customMb: number | null;
   minMb: number;
   maxMb: number;
   stepMb: number;
@@ -43,10 +44,16 @@ export function isGameRunning(): Promise<boolean> {
   return invoke<boolean>("game_status");
 }
 
-export function getMemory(): Promise<MemorySetting> {
-  return invoke<MemorySetting>("memory_get");
+export function getMemory(): Promise<MemorySettings> {
+  return invoke<MemorySettings>("memory_get");
 }
 
-export function setMemory(memoryMb: number): Promise<MemorySetting> {
-  return invoke<MemorySetting>("memory_set", { memoryMb });
+export function setLauncherMemory(memoryMb: number): Promise<MemorySettings> {
+  return invoke<MemorySettings>("memory_set_launcher", { memoryMb });
+}
+
+export function setCustomMemory(
+  memoryMb: number | null,
+): Promise<MemorySettings> {
+  return invoke<MemorySettings>("memory_set_custom", { memoryMb });
 }

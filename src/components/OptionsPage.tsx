@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,49 +10,22 @@ import {
   AlertDialogTitle,
   Button,
 } from "@createrington/ui";
-import { Share2, Trash2, Wrench } from "lucide-react";
+import { ArrowRight, Share2, Trash2, Wrench } from "lucide-react";
 import type { LogShare } from "../hooks/use-log-share";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Memory } from "../hooks/use-memory";
+import { gigabytes } from "../lib/memory";
 import type { Modpack } from "../lib/modpack";
 import { LogShareResult } from "./LogShareResult";
-
-const MB_PER_GB = 1024;
+import { MemorySlider } from "./memory-slider";
+import { SettingRow, SettingsSection, SettingText } from "./setting-rows";
 
 interface OptionsPageProps {
   modpack: Modpack;
   action: MainAction;
   memory: Memory;
   share: LogShare;
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="border-border flex flex-col gap-3 border-t pt-4 first:border-t-0 first:pt-0">
-      <h2 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
-interface RowProps {
-  name: string;
-  hint: string;
-  children: ReactNode;
-}
-
-function Row({ name, hint, children }: RowProps) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <div>
-        <p className="font-medium">{name}</p>
-        <p className="text-muted-foreground max-w-[46ch] text-xs">{hint}</p>
-      </div>
-      {children}
-    </div>
-  );
+  onOpenSettings: () => void;
 }
 
 export function OptionsPage({
@@ -60,8 +33,10 @@ export function OptionsPage({
   action,
   memory,
   share,
+  onOpenSettings,
 }: OptionsPageProps) {
-  const setting = memory.setting;
+  const settings = memory.settings;
+  const custom = settings?.customMb ?? null;
   const sharing = share.state.status === "sharing";
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
 
@@ -71,37 +46,69 @@ export function OptionsPage({
       className="bg-card border-border relative min-h-0 flex-1 overflow-y-auto border-t"
     >
       <div className="flex max-w-175 flex-col gap-5 px-6 py-5">
-        {setting && (
-          <Section title="Game">
-            <label className="flex items-center justify-between gap-4 font-medium">
-              Memory
-              <span className="flex items-center gap-2.5 font-normal">
-                <input
-                  type="range"
-                  className="accent-primary w-40"
-                  min={setting.minMb}
-                  max={setting.maxMb}
-                  step={setting.stepMb}
-                  value={setting.memoryMb}
-                  disabled={action.playing}
-                  onChange={(event) => memory.move(Number(event.target.value))}
-                  onPointerUp={(event) =>
-                    memory.choose(Number(event.currentTarget.value))
-                  }
-                  onKeyUp={(event) =>
-                    memory.choose(Number(event.currentTarget.value))
-                  }
+        {settings && (
+          <SettingsSection title="Game">
+            <SettingText
+              name="Memory allocation"
+              hint="How much memory Minecraft may use in this modpack"
+            />
+            <div
+              role="radiogroup"
+              aria-label="Memory allocation"
+              className="flex flex-col gap-0.5"
+            >
+              <div className="flex min-h-9 items-center gap-2.5">
+                <label className="flex items-center gap-2.5">
+                  <input
+                    type="radio"
+                    name="memory-allocation"
+                    className="accent-primary size-4"
+                    checked={custom === null}
+                    disabled={action.playing}
+                    onChange={() => memory.chooseCustom(null)}
+                  />
+                  Createrington settings
+                  <span className="text-muted-foreground tabular-nums">
+                    {gigabytes(settings.launcherMb)}
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  className="text-muted-foreground hover:text-foreground ml-auto flex items-center gap-1 rounded-sm text-[12.5px] [&_svg]:size-3.5"
+                  onClick={onOpenSettings}
+                >
+                  Change in Settings
+                  <ArrowRight />
+                </button>
+              </div>
+              <div className="flex min-h-9 items-center gap-2.5">
+                <label className="flex items-center gap-2.5">
+                  <input
+                    type="radio"
+                    name="memory-allocation"
+                    className="accent-primary size-4"
+                    checked={custom !== null}
+                    disabled={action.playing}
+                    onChange={() => memory.chooseCustom(settings.launcherMb)}
+                  />
+                  Custom RAM allocation
+                </label>
+                <MemorySlider
+                  label="Custom RAM allocation"
+                  className="ml-auto"
+                  memoryMb={custom ?? settings.launcherMb}
+                  range={settings}
+                  disabled={custom === null || action.playing}
+                  onMove={memory.moveCustom}
+                  onChoose={memory.chooseCustom}
                 />
-                <span className="w-12 text-right tabular-nums">
-                  {setting.memoryMb / MB_PER_GB} GB
-                </span>
-              </span>
-            </label>
-          </Section>
+              </div>
+            </div>
+          </SettingsSection>
         )}
 
-        <Section title="Files">
-          <Row
+        <SettingsSection title="Files">
+          <SettingRow
             name="Repair"
             hint="Checks every game file and downloads the damaged ones again"
           >
@@ -115,8 +122,8 @@ export function OptionsPage({
               <Wrench />
               Repair
             </Button>
-          </Row>
-          <Row
+          </SettingRow>
+          <SettingRow
             name="Game log"
             hint="Uploads the log of your last game to mclo.gs, where anyone with the link can read it"
           >
@@ -130,12 +137,12 @@ export function OptionsPage({
               <Share2 />
               {sharing ? "Sharing" : "Share log"}
             </Button>
-          </Row>
+          </SettingRow>
           <LogShareResult state={share.state} />
-        </Section>
+        </SettingsSection>
 
-        <Section title="Remove">
-          <Row
+        <SettingsSection title="Remove">
+          <SettingRow
             name="Remove"
             hint="Deletes the modpack with your worlds and settings"
           >
@@ -149,8 +156,8 @@ export function OptionsPage({
               <Trash2 />
               Remove
             </Button>
-          </Row>
-        </Section>
+          </SettingRow>
+        </SettingsSection>
       </div>
 
       <AlertDialog open={confirmingRemoval} onOpenChange={setConfirmingRemoval}>

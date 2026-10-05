@@ -4,6 +4,7 @@ use launcher_core::config::Channel;
 
 const SHARED_DIR: &str = "shared";
 const INSTANCES_DIR: &str = "instances";
+const SETTINGS_FILE: &str = "settings.json";
 
 /// Where the launcher keeps game files, below its local data folder.
 #[derive(Debug, Clone)]
@@ -24,6 +25,11 @@ impl Layout {
     /// The game folder of a channel: mods, config, saves, options.
     pub fn instance(&self, channel: Channel) -> PathBuf {
         self.root.join(INSTANCES_DIR).join(channel.instance_name())
+    }
+
+    /// The launcher's own settings, which every instance starts from. Common to all channels.
+    pub fn settings(&self) -> PathBuf {
+        self.root.join(SETTINGS_FILE)
     }
 }
 
@@ -72,6 +78,7 @@ mod tests {
         let layout = Layout::new("data");
 
         assert_eq!(layout.shared(), Path::new("data").join("shared"));
+        assert_eq!(layout.settings(), Path::new("data").join("settings.json"));
         assert_eq!(
             layout.instance(Channel::Production),
             Path::new("data").join("instances").join("production")
