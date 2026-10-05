@@ -22,8 +22,15 @@ export function Downloads({ modpack, action }: DownloadsProps) {
   const progress = action.working ? action.progress : null;
   const done = progress ? percent(progress) : 0;
   const [open, setOpen] = useState(false);
-  const [shown, setShown] = useState(0);
-  if (progress && shown !== done) setShown(done);
+  const working = progress !== null;
+  const [meter, setMeter] = useState({ run: 0, working: false, done: 0 });
+  if (working !== meter.working || (working && done !== meter.done)) {
+    setMeter({
+      run: working && !meter.working ? meter.run + 1 : meter.run,
+      working,
+      done: working ? done : meter.done,
+    });
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -41,15 +48,16 @@ export function Downloads({ modpack, action }: DownloadsProps) {
               aria-hidden
               className={cn(
                 "flex items-center justify-end gap-1.5 overflow-hidden pr-1.5 transition-[width,padding,opacity] duration-200 ease-out motion-reduce:transition-none",
-                progress ? "w-20 opacity-100" : "w-0 pr-0 opacity-0",
+                working ? "w-20 opacity-100" : "w-0 pr-0 opacity-0",
               )}
-              onTransitionEnd={() => {
-                if (!progress) setShown(0);
-              }}
             >
-              <Progress value={shown} className="h-1 w-9 shrink-0" />
+              <Progress
+                key={meter.run}
+                value={meter.done}
+                className="h-1 w-9 shrink-0"
+              />
               <span className="text-foreground/85 w-8 shrink-0 text-right tabular-nums">
-                {shown}%
+                {meter.done}%
               </span>
             </span>
             <Download />
