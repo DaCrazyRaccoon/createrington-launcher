@@ -134,7 +134,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
             onClick={() => view.goTo(index + 1)}
           >
             <ChevronLeft />
-            Older
+            Previous
           </Button>
           <Button
             variant="ghost"
@@ -142,7 +142,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
             disabled={isNewest}
             onClick={() => view.goTo(index - 1)}
           >
-            Newer
+            Next
             <ChevronRight />
           </Button>
         </div>
