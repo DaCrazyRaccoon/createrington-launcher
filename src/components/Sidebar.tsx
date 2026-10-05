@@ -154,7 +154,9 @@ function SidebarAction({
   }
   return (
     <Hint text={action.label} side="right" when={() => collapsed}>
-      <span className={cn("mb-1 flex flex-col", collapsed ? "mx-1" : "mx-1.5")}>
+      <span
+        className={cn("mb-1 flex flex-col", collapsed ? "-mx-1" : "mx-1.5")}
+      >
         <Button
           aria-label={collapsed ? action.label : undefined}
           className={cn("h-10 text-lg", collapsed && "px-0")}
