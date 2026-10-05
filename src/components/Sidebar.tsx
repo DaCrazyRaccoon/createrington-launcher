@@ -143,7 +143,7 @@ function SidebarAction({
   action,
   collapsed,
 }: Pick<SidebarProps, "action" | "collapsed">) {
-  if (action.progress) {
+  if (action.working && action.progress) {
     const done = percent(action.progress);
     return (
       <div className="text-muted-foreground flex h-11 items-center justify-center gap-2 px-2 text-xs tabular-nums">
