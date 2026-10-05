@@ -19,6 +19,7 @@ import {
   buttonLabel,
   canCancel,
   installProgress,
+  isWorking,
   packLine,
   summary,
   type Activity,
@@ -39,6 +40,7 @@ export interface MainAction {
   line: PackLine;
   progress: InstallProgress | null;
   busy: boolean;
+  working: boolean;
   cancellable: boolean;
   playing: boolean;
   removals: number;
@@ -298,6 +300,7 @@ export function useMainAction(
     line: packLine(activity, pack),
     progress: installProgress(activity),
     busy: activity.status !== "idle",
+    working: isWorking(activity),
     cancellable: canCancel(activity),
     playing: activity.status === "playing",
     removals,

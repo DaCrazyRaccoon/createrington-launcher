@@ -9,7 +9,7 @@ import {
   wentForward,
 } from "../lib/history";
 
-export type Page = "play" | "versions";
+export type Page = "overview" | "versions";
 
 export interface Navigation {
   page: Page;
@@ -20,7 +20,7 @@ export interface Navigation {
   forward: () => void;
 }
 
-const FIRST_PAGE: Page = "play";
+const FIRST_PAGE: Page = "overview";
 
 export function useNavigation(): Navigation {
   const [history, setHistory] = useState(() => startedAt(FIRST_PAGE));

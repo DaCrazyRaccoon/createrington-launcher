@@ -13,12 +13,16 @@ import {
   ChevronsUpDown,
   CircleArrowUp,
   Download,
+  History,
+  LayoutGrid,
   LogOut,
   Play,
   Settings,
+  type LucideIcon,
 } from "lucide-react";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import type { MainAction } from "../hooks/use-main-action";
+import type { Navigation, Page } from "../hooks/use-navigation";
 import type { Profile } from "../lib/auth";
 import { isCutOff } from "../lib/cutOff";
 import { percent } from "../lib/mainAction";
@@ -26,10 +30,16 @@ import type { Modpack } from "../lib/modpack";
 import { Hint } from "./Hint";
 import { PlayerHead } from "./PlayerHead";
 
+const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
+  { page: "overview", label: "Overview", icon: LayoutGrid },
+  { page: "versions", label: "Versions", icon: History },
+];
+
 interface SidebarProps {
   collapsed: boolean;
   modpack: Modpack;
   action: MainAction;
+  navigation: Navigation;
   update: LauncherUpdate;
   profile: Profile;
   version: string | null;
@@ -50,6 +60,8 @@ interface SidebarItemProps extends ComponentProps<"button"> {
   label: string;
   hint?: string;
   failed?: boolean;
+  section?: boolean;
+  current?: boolean;
   collapsed: boolean;
   trailing?: ReactNode;
 }
@@ -59,6 +71,8 @@ function SidebarItem({
   label,
   hint,
   failed,
+  section,
+  current,
   collapsed,
   trailing,
   disabled,
@@ -78,8 +92,11 @@ function SidebarItem({
         type="button"
         aria-label={collapsed ? label : undefined}
         aria-disabled={disabled || undefined}
+        aria-current={current ? "page" : undefined}
         className={cn(
-          "text-muted-foreground hover:text-foreground flex min-h-11 w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-white/5",
+          "text-muted-foreground hover:text-foreground flex w-full items-center gap-2.5 rounded-lg text-left hover:bg-white/5",
+          section ? "min-h-9 px-1.5 py-0.5" : "min-h-11 p-1.5",
+          current && "bg-secondary text-foreground hover:bg-secondary",
           collapsed && "px-1",
           className,
         )}
@@ -92,7 +109,12 @@ function SidebarItem({
             <span className="min-w-0 flex-1 leading-tight">
               <span
                 ref={labelText}
-                className="text-foreground block truncate text-[13.5px] font-medium"
+                className={cn(
+                  "block truncate text-[13.5px]",
+                  section && !current
+                    ? "text-foreground/85"
+                    : "text-foreground font-medium",
+                )}
               >
                 {label}
               </span>
@@ -122,7 +144,12 @@ function SidebarAction({
   if (action.progress) {
     const done = percent(action.progress);
     return (
-      <div className="text-muted-foreground flex h-9.5 items-center justify-center gap-2 px-2 text-xs tabular-nums">
+      <div
+        className={cn(
+          "text-muted-foreground flex items-center justify-center gap-2 px-2 text-xs tabular-nums",
+          collapsed ? "h-9" : "h-11",
+        )}
+      >
         {!collapsed && <Progress value={done} className="h-1.5 flex-1" />}
         <span>{done}%</span>
       </div>
@@ -133,7 +160,7 @@ function SidebarAction({
       <span className={cn("mb-1 flex flex-col", collapsed ? "mx-1" : "mx-1.5")}>
         <Button
           aria-label={collapsed ? action.label : undefined}
-          className={cn("h-8.5 text-base", collapsed && "px-0")}
+          className={cn("h-10 text-lg", collapsed && "h-8 px-0")}
           disabled={action.busy}
           onClick={action.run}
         >
@@ -149,6 +176,7 @@ export function Sidebar({
   collapsed,
   modpack,
   action,
+  navigation,
   update,
   profile,
   version,
@@ -223,7 +251,22 @@ export function Sidebar({
         <SidebarAction action={action} collapsed={collapsed} />
       </div>
 
-      <div className="flex-1" />
+      <nav
+        aria-label="Sections of this modpack"
+        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
+      >
+        {SECTIONS.map((section) => (
+          <SidebarItem
+            key={section.page}
+            section
+            icon={<section.icon className="size-[18px]" />}
+            label={section.label}
+            current={navigation.page === section.page}
+            collapsed={collapsed}
+            onClick={() => navigation.go(section.page)}
+          />
+        ))}
+      </nav>
 
       <SidebarItem
         icon={<Settings className="size-[18px]" />}

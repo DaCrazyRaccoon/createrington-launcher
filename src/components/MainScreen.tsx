@@ -62,6 +62,7 @@ export function MainScreen({
           collapsed={sidebar.collapsed}
           modpack={MODPACK}
           action={action}
+          navigation={navigation}
           update={update}
           profile={profile}
           version={info?.version ?? null}
@@ -75,7 +76,7 @@ export function MainScreen({
         <ModpackPage
           modpack={MODPACK}
           action={action}
-          navigation={navigation}
+          page={navigation.page}
           releases={releases}
           notice={
             <MainNotice
