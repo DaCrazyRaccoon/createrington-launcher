@@ -1,5 +1,7 @@
+import { useState } from "react";
 import {
   Button,
+  cn,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -9,6 +11,7 @@ import { Download } from "lucide-react";
 import type { MainAction } from "../hooks/use-main-action";
 import { megabytes, percent } from "../lib/mainAction";
 import type { Modpack } from "../lib/modpack";
+import { Hint } from "./Hint";
 
 interface DownloadsProps {
   modpack: Modpack;
@@ -18,30 +21,41 @@ interface DownloadsProps {
 export function Downloads({ modpack, action }: DownloadsProps) {
   const progress = action.working ? action.progress : null;
   const done = progress ? percent(progress) : 0;
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(0);
+  if (progress && shown !== done) setShown(done);
 
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={progress ? `Downloads, ${done}%` : undefined}
-          className="text-muted-foreground hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground data-[state=open]:hover:bg-secondary flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-white/8 [&_svg]:size-3.5"
-        >
-          <Download />
-          <span className="flex w-18 items-center gap-1.5">
-            {progress ? (
-              <>
-                <Progress value={done} className="h-1 flex-1" />
-                <span className="text-foreground/85 w-8 text-right tabular-nums">
-                  {done}%
-                </span>
-              </>
-            ) : (
-              "Downloads"
+    <Popover open={open} onOpenChange={setOpen}>
+      <Hint text="Downloads" side="bottom" when={() => !open}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={progress ? `Downloads, ${done}%` : "Downloads"}
+            className={cn(
+              "text-muted-foreground hover:text-foreground flex h-7 items-center rounded-md px-[7px] hover:bg-white/8 [&_svg]:size-3.5",
+              open && "bg-secondary text-foreground hover:bg-secondary",
             )}
-          </span>
-        </button>
-      </PopoverTrigger>
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "flex items-center justify-end gap-1.5 overflow-hidden pr-1.5 transition-[width,padding,opacity] duration-200 ease-out motion-reduce:transition-none",
+                progress ? "w-20 opacity-100" : "w-0 pr-0 opacity-0",
+              )}
+              onTransitionEnd={() => {
+                if (!progress) setShown(0);
+              }}
+            >
+              <Progress value={shown} className="h-1 w-9 shrink-0" />
+              <span className="text-foreground/85 w-8 shrink-0 text-right tabular-nums">
+                {shown}%
+              </span>
+            </span>
+            <Download />
+          </button>
+        </PopoverTrigger>
+      </Hint>
       <PopoverContent
         data-title-bar
         aria-label="Downloads"
