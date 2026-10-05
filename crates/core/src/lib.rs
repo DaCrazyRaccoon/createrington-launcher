@@ -1,5 +1,6 @@
 pub mod busy;
 pub mod config;
+pub mod format;
 pub mod instance;
 pub mod link;
 pub mod notes;

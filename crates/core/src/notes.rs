@@ -9,7 +9,6 @@ use serde_json::{Map, Value};
 use crate::config::Channel;
 
 const STATE_FORMAT: u32 = 1;
-const FIRST_FORMAT: u32 = 1;
 
 /// What one release of the launcher changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,15 +52,11 @@ pub struct ReleaseNotes {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Seen {
-    #[serde(default = "first_format")]
+    #[serde(default = "crate::format::first")]
     format: u32,
     seen_version: String,
     #[serde(flatten)]
     unknown: Map<String, Value>,
-}
-
-fn first_format() -> u32 {
-    FIRST_FORMAT
 }
 
 /// Release notes bundled into this build, as a JSON array with the newest entry first.
@@ -125,7 +120,11 @@ fn state_file(dir: &Path, channel: Channel) -> PathBuf {
 
 fn state(dir: &Path, channel: Channel) -> Option<Seen> {
     let text = fs::read_to_string(state_file(dir, channel)).ok()?;
-    serde_json::from_str(&text).ok()
+    let state: Seen = serde_json::from_str(&text).ok()?;
+    Some(Seen {
+        format: state.format.max(STATE_FORMAT),
+        ..state
+    })
 }
 
 fn seen(dir: &Path, channel: Channel) -> Option<String> {
@@ -266,6 +265,26 @@ mod tests {
         .unwrap();
 
         assert_eq!(seen(&dir, channel).as_deref(), Some("0.1.9"));
+        mark_seen(&dir, channel, "0.2.0").unwrap();
+
+        assert_eq!(
+            fs::read_to_string(dir.join("launcher-staging.json")).unwrap(),
+            r#"{"format":1,"seenVersion":"0.2.0"}"#
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn state_with_a_lower_number_is_written_with_the_number_of_this_launcher() {
+        let dir = scratch_dir("state-lower");
+        let channel = Channel::Staging;
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("launcher-staging.json"),
+            r#"{"format":0,"seenVersion":"0.1.9"}"#,
+        )
+        .unwrap();
+
         mark_seen(&dir, channel, "0.2.0").unwrap();
 
         assert_eq!(
