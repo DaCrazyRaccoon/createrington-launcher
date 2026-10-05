@@ -66,8 +66,10 @@ const UNKNOWN_FAILURES: Record<Retry, string> = {
 };
 
 export function useMainAction(
+  instance: string,
   appReachable: boolean,
   onRefused: (error: AuthFailure) => void,
+  onGone: () => Promise<string | null>,
 ): MainAction {
   const [pack, setPack] = useState<PackState | null>(null);
   const [ready, setReady] = useState(false);
@@ -76,9 +78,11 @@ export function useMainAction(
   const [removals, setRemovals] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const refused = useRef(onRefused);
+  const gone = useRef(onGone);
 
   useEffect(() => {
     refused.current = onRefused;
+    gone.current = onGone;
   });
 
   const fail = useCallback((error: unknown, retry: Retry) => {
@@ -93,6 +97,11 @@ export function useMainAction(
         message: UNKNOWN_FAILURES[retry],
         retry: again,
       });
+      return;
+    }
+    if (error.kind === "unknown-instance") {
+      if (started) setActivity(IDLE);
+      void gone.current();
       return;
     }
     if (error.kind === "in-progress" && started) {
@@ -123,17 +132,18 @@ export function useMainAction(
     }
   }, []);
 
-  const check = useCallback(
-    () =>
-      getPackState(appReachable)
+  const checkOf = useCallback(
+    (of: string) =>
+      getPackState(of, appReachable)
         .then(setPack)
         .catch((error: unknown) => fail(error, "check"))
         .finally(() => setReady(true)),
     [appReachable, fail],
   );
+  const check = useCallback(() => checkOf(instance), [checkOf, instance]);
 
   useEffect(() => {
-    getInstallStatus()
+    getInstallStatus(instance)
       .then((current) => {
         if (current.running) {
           setActivity({
@@ -146,12 +156,12 @@ export function useMainAction(
         }
       })
       .catch(() => undefined);
-    isGameRunning()
+    isGameRunning(instance)
       .then((running) => {
         if (running) setActivity({ status: "playing", joined: true });
       })
       .catch(() => undefined);
-  }, []);
+  }, [instance]);
 
   useEffect(() => {
     void check();
@@ -163,7 +173,7 @@ export function useMainAction(
     if (!installing) return;
     let finished = false;
     const timer = setInterval(() => {
-      getInstallStatus()
+      getInstallStatus(instance)
         .then((current) => {
           if (finished) return;
           if (joinedInstall && !current.running) {
@@ -185,20 +195,20 @@ export function useMainAction(
         .catch(() => undefined);
     }, INSTALL_STATUS_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [installing, joinedInstall, check]);
+  }, [instance, installing, joinedInstall, check]);
 
   const joinedGame = activity.status === "playing" && activity.joined;
   useEffect(() => {
     if (!joinedGame) return;
     const timer = setInterval(() => {
-      isGameRunning()
+      isGameRunning(instance)
         .then((running) => {
           if (!running) setActivity(IDLE);
         })
         .catch(() => undefined);
     }, GAME_STATUS_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [joinedGame]);
+  }, [instance, joinedGame]);
 
   function run() {
     const action = actionOf(pack);
@@ -210,12 +220,12 @@ export function useMainAction(
       joined: false,
       watchedMs: 0,
     });
-    startInstall()
+    startInstall(instance)
       .then(() => {
         if (action !== "play") return check().then(() => setActivity(IDLE));
         void check();
         setActivity({ status: "playing", joined: false });
-        return startGame().then((exit) => {
+        return startGame(instance).then((exit) => {
           setActivity(IDLE);
           if (exit.crashed) {
             setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
@@ -235,7 +245,10 @@ export function useMainAction(
       joined: false,
       watchedMs: 0,
     });
-    (version === null ? installNewest() : installRelease(version))
+    (version === null
+      ? installNewest(instance)
+      : installRelease(instance, version)
+    )
       .then(() => check())
       .then(() => setActivity(IDLE))
       .catch((error: unknown) => check().then(() => fail(error, "release")));
@@ -250,7 +263,7 @@ export function useMainAction(
       joined: false,
       watchedMs: 0,
     });
-    repairInstall()
+    repairInstall(instance)
       .then(() => check())
       .then(() => setActivity(IDLE))
       .catch((error: unknown) => fail(error, "repair"));
@@ -265,15 +278,16 @@ export function useMainAction(
       joined: false,
       watchedMs: 0,
     });
-    removePack()
-      .then(() => check())
+    removePack(instance)
+      .then(() => gone.current())
+      .then((next) => (next === null ? undefined : checkOf(next)))
       .then(() => setActivity(IDLE))
       .catch((error: unknown) => check().then(() => fail(error, "remove")))
       .finally(() => setRemovals((count) => count + 1));
   }
 
   function cancel() {
-    cancelInstall().catch(() => undefined);
+    cancelInstall(instance).catch(() => undefined);
   }
 
   function retry() {

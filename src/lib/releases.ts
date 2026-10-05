@@ -39,8 +39,9 @@ export interface PackReleases {
 }
 
 export function getPackReleases(
+  instance: string,
   page: number,
   limit: number,
 ): Promise<PackReleases> {
-  return invoke<PackReleases>("pack_releases", { page, limit });
+  return invoke<PackReleases>("pack_releases", { instance, page, limit });
 }

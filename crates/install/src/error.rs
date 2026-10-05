@@ -87,6 +87,8 @@ pub enum InstallError {
         "This was installed by a newer version of the launcher. Update the launcher to continue."
     )]
     NewerLauncher,
+    #[error("This modpack is no longer on this computer.")]
+    UnknownInstance,
 }
 
 const BYTES_PER_MB: u64 = 1_000_000;
@@ -144,6 +146,7 @@ impl InstallError {
             Self::Remove(_) => "remove",
             Self::ManualFiles(_) => "manual-files",
             Self::NewerLauncher => "newer-launcher",
+            Self::UnknownInstance => "unknown-instance",
         }
     }
 }

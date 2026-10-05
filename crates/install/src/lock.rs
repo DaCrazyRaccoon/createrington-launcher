@@ -8,7 +8,7 @@ use std::{
 const LOCK_FILE: &str = "install.lock";
 const WAIT_INTERVAL: Duration = Duration::from_millis(500);
 
-/// Held while a launcher installs into the shared folder. Dropping it lets the next launcher in.
+/// Held while an install puts Java, Minecraft or the loader into the shared folder. Dropping it lets the next install in, of this launcher or of another.
 #[derive(Debug)]
 pub struct SharedLock {
     _file: File,

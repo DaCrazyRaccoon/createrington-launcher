@@ -14,7 +14,7 @@ export interface Memory {
   chooseCustom: (memoryMb: number | null) => void;
 }
 
-export function useMemory(removals: number): Memory {
+export function useMemory(instance: string, removals: number): Memory {
   const [settings, setSettings] = useState<MemorySettings | null>(null);
   const wanted = useRef<MemorySettings | null>(null);
   const request = useRef(0);
@@ -26,10 +26,10 @@ export function useMemory(removals: number): Memory {
       wanted.current = loaded;
       setSettings(loaded);
     };
-    getMemory()
+    getMemory(instance)
       .then(show)
       .catch(() => show(null));
-  }, [removals]);
+  }, [instance, removals]);
 
   function store(
     change: Partial<MemorySettings>,
@@ -45,7 +45,7 @@ export function useMemory(removals: number): Memory {
     save()
       .then(show)
       .catch(() =>
-        getMemory()
+        getMemory(instance)
           .then(show)
           .catch(() => show(null)),
       );
@@ -58,7 +58,9 @@ export function useMemory(removals: number): Memory {
     },
     chooseLauncher(memoryMb) {
       if (wanted.current?.launcherMb === memoryMb) return;
-      store({ launcherMb: memoryMb }, () => setLauncherMemory(memoryMb));
+      store({ launcherMb: memoryMb }, () =>
+        setLauncherMemory(instance, memoryMb),
+      );
     },
     moveCustom(memoryMb) {
       setSettings((now) => now && { ...now, customMb: memoryMb });
@@ -66,7 +68,7 @@ export function useMemory(removals: number): Memory {
     chooseCustom(memoryMb) {
       if (wanted.current?.customMb === memoryMb) return;
       setSettings((now) => now && { ...now, customMb: memoryMb });
-      store({ customMb: memoryMb }, () => setCustomMemory(memoryMb));
+      store({ customMb: memoryMb }, () => setCustomMemory(instance, memoryMb));
     },
   };
 }

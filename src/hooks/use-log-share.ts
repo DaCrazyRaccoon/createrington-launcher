@@ -17,14 +17,19 @@ export interface LogShare {
 const IDLE: LogShareState = { status: "idle" };
 const UNKNOWN_FAILURE = "The log could not be shared.";
 
-export function useLogShare(playing: boolean): LogShare {
+export function useLogShare(instance: string, playing: boolean): LogShare {
   const [state, setState] = useState<LogShareState>(IDLE);
   const [wasPlaying, setWasPlaying] = useState(playing);
+  const [shown, setShown] = useState(instance);
   const runs = useRef(0);
 
   if (playing !== wasPlaying) {
     setWasPlaying(playing);
     if (playing) setState(IDLE);
+  }
+  if (instance !== shown) {
+    setShown(instance);
+    setState(IDLE);
   }
 
   function share() {
@@ -35,7 +40,7 @@ export function useLogShare(playing: boolean): LogShare {
         now.status === "sharing" && now.run === run ? result : now,
       );
     setState({ status: "sharing", run });
-    shareGameLog()
+    shareGameLog(instance)
       .then((url) =>
         settle(
           isWebLink(url)

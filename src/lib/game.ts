@@ -36,24 +36,28 @@ export interface MemorySettings {
   stepMb: number;
 }
 
-export function startGame(): Promise<GameExit> {
-  return invoke<GameExit>("game_start");
+export function startGame(instance: string): Promise<GameExit> {
+  return invoke<GameExit>("game_start", { instance });
 }
 
-export function isGameRunning(): Promise<boolean> {
-  return invoke<boolean>("game_status");
+export function isGameRunning(instance: string): Promise<boolean> {
+  return invoke<boolean>("game_status", { instance });
 }
 
-export function getMemory(): Promise<MemorySettings> {
-  return invoke<MemorySettings>("memory_get");
+export function getMemory(instance: string): Promise<MemorySettings> {
+  return invoke<MemorySettings>("memory_get", { instance });
 }
 
-export function setLauncherMemory(memoryMb: number): Promise<MemorySettings> {
-  return invoke<MemorySettings>("memory_set_launcher", { memoryMb });
+export function setLauncherMemory(
+  instance: string,
+  memoryMb: number,
+): Promise<MemorySettings> {
+  return invoke<MemorySettings>("memory_set_launcher", { instance, memoryMb });
 }
 
 export function setCustomMemory(
+  instance: string,
   memoryMb: number | null,
 ): Promise<MemorySettings> {
-  return invoke<MemorySettings>("memory_set_custom", { memoryMb });
+  return invoke<MemorySettings>("memory_set_custom", { instance, memoryMb });
 }
