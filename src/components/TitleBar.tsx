@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import { ArrowLeft, ArrowRight, Copy, Minus, Square, X } from "lucide-react";
 import icon from "../../src-tauri/icons/icon.png";
@@ -12,6 +12,7 @@ import {
 
 interface TitleBarProps {
   navigation?: Navigation;
+  children?: ReactNode;
 }
 
 interface BarButtonProps extends ComponentProps<"button"> {
@@ -46,7 +47,7 @@ function WindowButton({ label, className, ...props }: BarButtonProps) {
   );
 }
 
-export function TitleBar({ navigation }: TitleBarProps) {
+export function TitleBar({ navigation, children }: TitleBarProps) {
   const maximized = useWindowMaximized();
 
   return (
@@ -88,6 +89,12 @@ export function TitleBar({ navigation }: TitleBarProps) {
         </div>
       )}
       <div data-tauri-drag-region className="flex-1 self-stretch" />
+      {children && (
+        <>
+          {children}
+          <span className="bg-border mr-1 ml-2 h-4 w-px" />
+        </>
+      )}
       <div className="flex">
         <WindowButton
           label="Minimise"
