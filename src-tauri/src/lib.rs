@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use launcher_auth::{Auth, AuthFailure, KeyringStore, PackReleases, Profile, SignInStep};
+use launcher_auth::{Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep};
 use launcher_core::{
     config::{self, LauncherInfo},
     instance::{self, Claim},
@@ -18,6 +18,7 @@ use launcher_install::{
     InstallError, InstallFailure, InstallStatus, Installers, Instance, InstanceId, Instances,
     Layout, PackState,
 };
+use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
@@ -31,6 +32,21 @@ const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 struct PendingUpdate(Mutex<Option<Update>>);
+
+#[derive(Default)]
+struct UpdateProgress(Mutex<Option<UpdateDownload>>);
+
+#[derive(Debug, Clone, Copy, Serialize)]
+struct UpdateDownload {
+    downloaded: u64,
+    total: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct UpdateOffer {
+    version: String,
+    required: bool,
+}
 
 #[tauri::command]
 fn launcher_info() -> LauncherInfo {
@@ -371,7 +387,7 @@ async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Upd
 }
 
 #[tauri::command]
-async fn update_check(app: AppHandle) -> Option<String> {
+async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
     let mut update = match find_update(&app).await {
         Ok(update) => update?,
         Err(error) => {
@@ -381,9 +397,20 @@ async fn update_check(app: AppHandle) -> Option<String> {
     };
     update.timeout = Some(UPDATE_DOWNLOAD_TIMEOUT);
     let version = update.version.clone();
-    log::info!("version {version} is available");
+    let required = update.raw_json["required"].as_bool().unwrap_or(false);
+    if required {
+        log::info!("version {version} is available and required");
+    } else {
+        log::info!("version {version} is available");
+    }
     *app.state::<PendingUpdate>().0.lock().ok()? = Some(update);
-    Some(version)
+    Some(UpdateOffer { version, required })
+}
+
+fn set_update_progress(app: &AppHandle, progress: Option<UpdateDownload>) {
+    if let Ok(mut current) = app.state::<UpdateProgress>().0.lock() {
+        *current = progress;
+    }
 }
 
 #[tauri::command]
@@ -395,14 +422,39 @@ async fn update_install(app: AppHandle) -> Result<(), String> {
         .ok()
         .and_then(|pending| pending.clone())
         .ok_or("No update is waiting to be installed")?;
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|error| {
-            log::error!("update install failed: {error}");
-            error.to_string()
-        })?;
+    set_update_progress(
+        &app,
+        Some(UpdateDownload {
+            downloaded: 0,
+            total: None,
+        }),
+    );
+    let downloaded = Mutex::new(0u64);
+    let on_chunk = |chunk: usize, total: Option<u64>| {
+        let Ok(mut downloaded) = downloaded.lock() else {
+            return;
+        };
+        *downloaded += chunk as u64;
+        set_update_progress(
+            &app,
+            Some(UpdateDownload {
+                downloaded: *downloaded,
+                total,
+            }),
+        );
+    };
+    let result = update.download_and_install(on_chunk, || {}).await;
+    set_update_progress(&app, None);
+    result.map_err(|error| {
+        log::error!("update install failed: {error}");
+        error.to_string()
+    })?;
     app.restart()
+}
+
+#[tauri::command]
+fn update_progress(progress: State<'_, UpdateProgress>) -> Option<UpdateDownload> {
+    progress.0.lock().ok().and_then(|current| *current)
 }
 
 fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -480,9 +532,14 @@ fn log_panics() {
 pub fn run() {
     log_panics();
 
+    let build = Build {
+        version: config::launcher_info().version.to_owned(),
+        platform: config::platform(),
+    };
     let auth = Auth::new(
         config::msa_client_id(),
         config::api_base_url(),
+        &build,
         KeyringStore::microsoft(config::channel()),
         KeyringStore::app(config::channel()),
     )
@@ -503,6 +560,7 @@ pub fn run() {
     builder
         .manage(auth)
         .manage(PendingUpdate::default())
+        .manage(UpdateProgress::default())
         .setup(|app| {
             let root = app.path().app_local_data_dir()?;
             let settings = Layout::new(&root).settings();
@@ -532,6 +590,7 @@ pub fn run() {
             logs_open,
             update_check,
             update_install,
+            update_progress,
             instances_list,
             install_start,
             install_release,

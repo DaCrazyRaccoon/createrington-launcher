@@ -1,5 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
 import { isFailure } from "./failure";
+import { invoke } from "./invoke";
 
 export interface Origin {
   source: "createrington";

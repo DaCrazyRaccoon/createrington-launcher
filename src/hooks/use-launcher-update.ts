@@ -1,46 +1,121 @@
-import { useEffect, useState } from "react";
-import { checkForUpdate, installUpdate } from "../lib/update";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { onUpdateRequired } from "../lib/invoke";
+import {
+  checkForUpdate,
+  getUpdateProgress,
+  installUpdate,
+  type UpdateProgress,
+} from "../lib/update";
 
 export interface AvailableUpdate {
   version: string;
   installing: boolean;
+  progress: UpdateProgress | null;
   error: string | null;
 }
 
 export interface LauncherUpdate {
   available: AvailableUpdate | null;
+  required: boolean;
+  checking: boolean;
   install: () => void;
+  recheck: () => void;
 }
 
 const UNKNOWN_FAILURE = "The update could not be installed";
+const PROGRESS_INTERVAL_MS = 250;
 
 export function useLauncherUpdate(): LauncherUpdate {
   const [available, setAvailable] = useState<AvailableUpdate | null>(null);
+  const [required, setRequired] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const refused = useRef(false);
+  const inFlight = useRef<Promise<void> | null>(null);
+
+  const check = useCallback(() => {
+    if (inFlight.current) return inFlight.current;
+    const run = checkForUpdate()
+      .then((offer) => {
+        const found: AvailableUpdate | null = offer
+          ? {
+              version: offer.version,
+              installing: false,
+              progress: null,
+              error: null,
+            }
+          : null;
+        setAvailable((now) => (now?.installing ? now : found));
+        if (offer?.required) {
+          refused.current = true;
+          setRequired(true);
+        }
+      })
+      .catch(() => setAvailable((now) => (now?.installing ? now : null)))
+      .finally(() => {
+        inFlight.current = null;
+        setChecking(false);
+      });
+    inFlight.current = run;
+    return run;
+  }, []);
 
   useEffect(() => {
-    checkForUpdate()
-      .then((version) =>
-        setAvailable(
-          version ? { version, installing: false, error: null } : null,
-        ),
-      )
-      .catch(() => setAvailable(null));
-  }, []);
+    void check();
+  }, [check]);
+
+  useEffect(
+    () =>
+      onUpdateRequired(() => {
+        if (refused.current) return;
+        refused.current = true;
+        setRequired(true);
+        setChecking(true);
+        void check();
+      }),
+    [check],
+  );
+
+  const installing = available?.installing ?? false;
+  useEffect(() => {
+    if (!installing) return;
+    const timer = setInterval(() => {
+      getUpdateProgress()
+        .then((progress) =>
+          setAvailable((now) =>
+            now?.installing
+              ? { ...now, progress: progress ?? now.progress }
+              : now,
+          ),
+        )
+        .catch(() => undefined);
+    }, PROGRESS_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [installing]);
 
   return {
     available,
+    required,
+    checking,
     install() {
-      setAvailable((now) => now && { ...now, installing: true, error: null });
+      setAvailable(
+        (now) =>
+          now && { ...now, installing: true, progress: null, error: null },
+      );
       installUpdate().catch((error: unknown) =>
         setAvailable(
           (now) =>
             now && {
               ...now,
               installing: false,
+              progress: null,
               error: typeof error === "string" ? error : UNKNOWN_FAILURE,
             },
         ),
       );
+    },
+    recheck() {
+      setChecking(true);
+      void check();
     },
   };
 }

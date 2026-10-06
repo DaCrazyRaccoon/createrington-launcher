@@ -48,6 +48,10 @@ pub enum AuthError {
     MultiplayerDisabled,
     #[error("This Minecraft account is banned from multiplayer.")]
     MultiplayerBanned,
+    #[error(
+        "This version of the launcher is no longer supported. Update the launcher to continue."
+    )]
+    UpdateRequired,
 }
 
 impl AuthError {
@@ -79,6 +83,7 @@ impl AuthError {
             Self::AppUnavailable => "app-unavailable",
             Self::MultiplayerDisabled => "multiplayer-disabled",
             Self::MultiplayerBanned => "multiplayer-banned",
+            Self::UpdateRequired => "update-required",
         }
     }
 
@@ -109,7 +114,11 @@ impl AuthError {
     pub(crate) fn is_expected(&self) -> bool {
         matches!(
             self,
-            Self::InProgress | Self::Cancelled | Self::NotAMember | Self::Banned
+            Self::InProgress
+                | Self::Cancelled
+                | Self::NotAMember
+                | Self::Banned
+                | Self::UpdateRequired
         )
     }
 

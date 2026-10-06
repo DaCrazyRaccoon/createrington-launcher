@@ -75,6 +75,26 @@ pub fn msa_client_id() -> Option<&'static str> {
     option_env!("MSA_CLIENT_ID").filter(|id| !id.is_empty())
 }
 
+/// The `{target}-{arch}` string of this build, as the update check path carries it: `windows-x86_64`.
+/// The names are the ones the updater fills into the path, so the app sees one platform everywhere.
+pub fn platform() -> String {
+    let target = if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        "linux"
+    };
+    let arch = if cfg!(target_arch = "x86") {
+        "i686"
+    } else if cfg!(target_arch = "arm") {
+        "armv7"
+    } else {
+        std::env::consts::ARCH
+    };
+    format!("{target}-{arch}")
+}
+
 /// Where a build looks for a newer version of itself, and the key an update has to be signed with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateSource {
@@ -164,6 +184,17 @@ mod tests {
         ] {
             assert_eq!(serde_json::to_string(&channel).unwrap(), name);
             assert_eq!(serde_json::from_str::<Channel>(name).unwrap(), channel);
+        }
+    }
+
+    #[test]
+    fn platform_is_the_target_and_arch_of_the_update_check_path() {
+        let platform = platform();
+        let (target, arch) = platform.split_once('-').unwrap();
+        assert!(["windows", "darwin", "linux"].contains(&target));
+        assert!(["x86_64", "aarch64", "i686", "armv7"].contains(&arch));
+        if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+            assert_eq!(platform, "windows-x86_64");
         }
     }
 
