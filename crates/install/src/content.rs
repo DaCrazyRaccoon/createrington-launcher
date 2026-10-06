@@ -176,9 +176,7 @@ pub(crate) async fn list(
                 });
             }
         }
-        entries.sort_by(|one, other| {
-            (one.folder.name(), key(&one.name)).cmp(&(other.folder.name(), key(&other.name)))
-        });
+        entries.sort_by_cached_key(|entry| (entry.folder.name(), entry.name.to_lowercase()));
         Ok(entries)
     };
     tokio::task::spawn_blocking(scan)
