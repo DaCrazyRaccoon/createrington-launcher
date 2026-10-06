@@ -802,6 +802,7 @@ fn is_definite(error: &ApiError) -> bool {
                     | ErrorCode::InvalidRefreshToken
                     | ErrorCode::NotAMember
                     | ErrorCode::Banned
+                    | ErrorCode::UpdateRequired
             )
         )
 }
@@ -1964,6 +1965,31 @@ mod tests {
 
         assert!(matches!(result, Err(InstallError::RepairUnavailable)));
         assert_eq!(result.unwrap_err().kind(), "app-unavailable");
+        assert!(installer.profile().await.is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn installed_release_is_not_started_once_the_app_refuses_the_build() {
+        let (installer, site, root, _) = installer("installer-pack-outdated").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let requests = site.requests().len();
+
+        *source.refusal.lock().unwrap() = Some((426, Some(ErrorCode::UpdateRequired)));
+        assert!(matches!(
+            installer.install(&source).await,
+            Err(InstallError::UpdateRequired)
+        ));
+        assert!(matches!(
+            installer.pack_state(&source).await,
+            Err(InstallError::UpdateRequired)
+        ));
+        assert!(matches!(
+            installer.repair(&source).await,
+            Err(InstallError::UpdateRequired)
+        ));
+        assert_eq!(site.requests().len(), requests);
         assert!(installer.profile().await.is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -30,27 +30,33 @@ export function useLauncherUpdate(): LauncherUpdate {
   const [required, setRequired] = useState(false);
   const [checking, setChecking] = useState(true);
   const refused = useRef(false);
+  const inFlight = useRef<Promise<void> | null>(null);
 
   const check = useCallback(() => {
-    return checkForUpdate()
+    if (inFlight.current) return inFlight.current;
+    const run = checkForUpdate()
       .then((offer) => {
-        setAvailable(
-          offer
-            ? {
-                version: offer.version,
-                installing: false,
-                progress: null,
-                error: null,
-              }
-            : null,
-        );
+        const found: AvailableUpdate | null = offer
+          ? {
+              version: offer.version,
+              installing: false,
+              progress: null,
+              error: null,
+            }
+          : null;
+        setAvailable((now) => (now?.installing ? now : found));
         if (offer?.required) {
           refused.current = true;
           setRequired(true);
         }
       })
-      .catch(() => setAvailable(null))
-      .finally(() => setChecking(false));
+      .catch(() => setAvailable((now) => (now?.installing ? now : null)))
+      .finally(() => {
+        inFlight.current = null;
+        setChecking(false);
+      });
+    inFlight.current = run;
+    return run;
   }, []);
 
   useEffect(() => {
