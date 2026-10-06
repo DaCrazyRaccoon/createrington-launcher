@@ -41,7 +41,7 @@ pub struct PackZip {
 }
 
 /// The folder of the game a pack file belongs in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PackFolder {
     Mods,
@@ -86,7 +86,9 @@ pub struct PackFile {
     pub size: u64,
     pub sha1: String,
     pub folder: PackFolder,
-    pub source: PackFileSource,
+    /// `None` when the app did not say which source serves the file.
+    #[serde(default)]
+    pub source: Option<PackFileSource>,
     /// `None` for a file no source serves: the player has to download it in the browser.
     pub url: Option<String>,
     /// The file's page on CurseForge.
@@ -446,17 +448,17 @@ mod tests {
         assert_eq!(create.folder, PackFolder::Mods);
         assert_eq!(create.folder.name(), "mods");
         assert!(create.url.as_deref().unwrap().ends_with("6.0.6.jar"));
-        assert_eq!(create.source, PackFileSource::Curseforge);
+        assert_eq!(create.source, Some(PackFileSource::Curseforge));
         let manual = &resolved.files[1];
         assert_eq!(manual.url, None);
         assert_eq!(manual.folder, PackFolder::Resourcepacks);
-        assert_eq!(manual.source, PackFileSource::Manual);
+        assert_eq!(manual.source, Some(PackFileSource::Manual));
         assert!(manual.page_url.as_deref().unwrap().ends_with("/8584761"));
         assert_eq!(resolved.files[2].folder, PackFolder::Shaderpacks);
         assert_eq!(resolved.files[2].page_url, None);
         assert_eq!(
             resolved.files[2].source,
-            PackFileSource::Other("a-new-source".into())
+            Some(PackFileSource::Other("a-new-source".into()))
         );
 
         let request = request.await.unwrap();
@@ -484,6 +486,18 @@ mod tests {
                 source
             );
         }
+    }
+
+    #[tokio::test]
+    async fn file_without_a_source_is_still_placed() {
+        let body = r#"{"success":true,"data":{"files":[{"projectId":1,"fileId":2,"fileName":"x.jar","size":1,"sha1":"e96df283231368b7d7e5ab17d742bfba1647042e","folder":"mods","url":"https://example.com/x.jar"}]}}"#;
+        let (api, _request) = serve(200, body).await;
+
+        let resolved = api.resolve_pack_files("app-token", &[2]).await.unwrap();
+
+        assert_eq!(resolved.files.len(), 1);
+        assert_eq!(resolved.files[0].source, None);
+        assert_eq!(resolved.files[0].folder, PackFolder::Mods);
     }
 
     #[tokio::test]

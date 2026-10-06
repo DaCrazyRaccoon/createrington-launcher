@@ -26,7 +26,7 @@ mod progress;
 mod retry;
 mod rules;
 
-pub use content::{AddedFile, ContentEntry, ContentOrigin, ContentSource};
+pub use content::{AddedFile, ContentEntry, ContentOrigin, ContentSource, EntryKind};
 pub use download::{Download, DownloadError, Downloader};
 pub use error::{InstallError, InstallFailure};
 pub use hash::{InvalidSha1, Sha1};

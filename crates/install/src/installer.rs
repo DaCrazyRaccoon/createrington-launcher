@@ -4,6 +4,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
+    time::Duration,
 };
 
 use launcher_api::{ApiError, ErrorCode, Pack, PackSource};
@@ -157,6 +158,8 @@ impl Plans {
 
 const LOADER_WORK_BYTES: u64 = 200_000_000;
 const SPARE_BYTES: u64 = 100_000_000;
+/// How long the check before the game waits for the app to place the installed files. Nothing the game needs depends on the answer.
+const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Hands out the installer of each instance. Every instance has one of its own, so an install into one instance runs next to an install into another.
 pub struct Installers {
@@ -243,6 +246,7 @@ impl Installers {
             running: Busy::new(),
             state: Mutex::default(),
             stop: watch::Sender::new(Stop::Possible),
+            details_asked: Mutex::default(),
         }
     }
 
@@ -268,9 +272,27 @@ pub struct Installer {
     running: Busy,
     state: Mutex<State>,
     stop: watch::Sender<Stop>,
+    /// The release the app was asked about for the project and the source of its files, so a file the app cannot place is asked about once per run of the launcher, not on every start.
+    details_asked: Mutex<Option<String>>,
 }
 
 impl Installer {
+    fn asked_about(&self, version: &str) -> bool {
+        let asked = self
+            .details_asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        asked.as_deref() == Some(version)
+    }
+
+    fn remember_asked(&self, version: &str) {
+        let mut asked = self
+            .details_asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *asked = Some(version.to_owned());
+    }
+
     pub fn status(&self) -> InstallStatus {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let running = self.running.is_claimed();
@@ -616,12 +638,22 @@ impl Installer {
                     record.kept = false;
                 }
                 pack::restore_manifest(instance, &record).await;
-                if record.lacks_details() {
-                    if let Err(error) = pack::complete_details(instance, &record, source).await {
-                        log::warn!(
+                if record.lacks_details() && !self.asked_about(&record.version) {
+                    let completed = tokio::time::timeout(
+                        DETAILS_TIMEOUT,
+                        pack::complete_details(instance, &record, source),
+                    )
+                    .await;
+                    match completed {
+                        Ok(Ok(())) => self.remember_asked(&record.version),
+                        Ok(Err(error)) => log::warn!(
                             "the project and the source of the installed files stay unknown: {}",
                             with_causes(&error)
-                        );
+                        ),
+                        Err(_) => log::warn!(
+                            "the app did not place the installed files within {} s, their project and source stay unknown until the next start",
+                            DETAILS_TIMEOUT.as_secs()
+                        ),
                     }
                 }
                 return Ok(());
@@ -1970,6 +2002,34 @@ mod tests {
                 ("shaderpacks/shader.zip", true, shipped(14, 1014)),
             ]
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn file_the_app_cannot_place_is_asked_about_once_per_run_of_the_launcher() {
+        let (installer, site, root, _) = installer("installer-pack-details-unplaced").await;
+        let mut source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        forget_details(&instance).await;
+        source.files.retain(|file| file.file_id != 13);
+        let before = asked(&source);
+
+        installer.install(&source).await.unwrap();
+
+        assert_eq!(asked(&source) - before, 2);
+        let record = pack::record(&instance).await.unwrap().unwrap();
+        assert!(record.lacks_details());
+        let placed = record
+            .files
+            .iter()
+            .filter(|file| file.project_id.is_some())
+            .count();
+        assert_eq!(placed, 3);
+
+        installer.install(&source).await.unwrap();
+        assert_eq!(asked(&source) - before, 3);
+        assert_eq!(pack::record(&instance).await.unwrap().unwrap(), record);
         let _ = std::fs::remove_dir_all(&root);
     }
 

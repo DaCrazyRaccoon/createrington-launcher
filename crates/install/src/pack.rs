@@ -10,7 +10,7 @@ use tokio::fs;
 
 use crate::{
     archive,
-    content::ADDED_FILE,
+    content::{ADDED_FILE, FOLDERS},
     download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader},
     error::{with_causes, InstallError},
     hash::Sha1,
@@ -39,7 +39,6 @@ const LAUNCHER_FILES: [&str; 8] = [
     ADDED_FILE,
     "launcher.json",
 ];
-pub(crate) const PACK_FOLDERS: [&str; 3] = ["mods", "resourcepacks", "shaderpacks"];
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -95,7 +94,7 @@ pub(crate) struct PackRecord {
     overrides: Vec<InstalledFile>,
 }
 
-/// One mod, resource pack or shader the pack release shipped. The project and the source come from the app's answer, and a record from before the launcher kept them lacks both until the app is asked again.
+/// One mod, resource pack or shader the pack release shipped. The project and the source are the app's answer at the time they were recorded: for a file this install downloaded, the source that served the bytes; for a record completed later, or a file an update found in place, the source the app would pick now. A record from before the launcher kept them lacks both until the app is asked again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct PackFileRecord {
     pub file_id: u64,
@@ -110,7 +109,7 @@ pub(crate) struct PackFileRecord {
 impl PackFileRecord {
     fn details_from(&mut self, file: &PackFile) {
         self.project_id = Some(file.project_id);
-        self.source = Some(file.source.clone());
+        self.source = file.source.clone();
     }
 }
 
@@ -377,9 +376,9 @@ pub(crate) fn key(path: &str) -> String {
 
 fn is_pack_file(path: &str) -> bool {
     safe_relative(path).is_some()
-        && PACK_FOLDERS
+        && FOLDERS
             .iter()
-            .any(|folder| path.split('/').next() == Some(folder))
+            .any(|folder| path.split('/').next() == Some(folder.name()))
 }
 
 fn is_launcher_file(path: &str) -> bool {
@@ -646,7 +645,7 @@ pub(crate) async fn plan(
         files.push(PackFileRecord {
             file_id: file.file_id,
             project_id: Some(file.project_id),
-            source: Some(file.source.clone()),
+            source: file.source.clone(),
             file: target,
         });
     }
@@ -1023,10 +1022,10 @@ pub(crate) mod tests {
                     size: file.contents.len() as u64,
                     sha1: Sha1::of(file.contents).to_string(),
                     folder: file.folder,
-                    source: match file.served {
+                    source: Some(match file.served {
                         true => PackFileSource::Curseforge,
                         false => PackFileSource::Manual,
-                    },
+                    }),
                     url: file.served.then(|| site.url(&page)),
                     page_url: None,
                 }

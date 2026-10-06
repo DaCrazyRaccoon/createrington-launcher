@@ -15,7 +15,8 @@ use crate::{
 };
 
 pub(crate) const ADDED_FILE: &str = "added.json";
-const FOLDERS: [PackFolder; 3] = [
+/// The folders of the instance that hold content.
+pub(crate) const FOLDERS: [PackFolder; 3] = [
     PackFolder::Mods,
     PackFolder::Resourcepacks,
     PackFolder::Shaderpacks,
@@ -86,11 +87,21 @@ pub enum ContentOrigin {
     ByHand,
 }
 
+/// What an entry of a content folder is on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EntryKind {
+    File,
+    /// An unpacked resource pack or shader.
+    Folder,
+}
+
 /// One mod, resource pack or shader an instance holds, as its folder has it right now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContentEntry {
     pub folder: PackFolder,
+    pub kind: EntryKind,
     /// The name in the folder, without the ending that switches a file off.
     pub name: String,
     /// Relative to the instance, with forward slashes.
@@ -99,6 +110,67 @@ pub struct ContentEntry {
     pub size: u64,
     pub enabled: bool,
     pub origin: ContentOrigin,
+}
+
+struct Known {
+    origin: ContentOrigin,
+    size: u64,
+    sha1: Sha1,
+}
+
+struct Claim {
+    entry: usize,
+    on_disk: PathBuf,
+    exact: bool,
+}
+
+fn is_content(folder: PackFolder, kind: EntryKind, name: &str) -> bool {
+    if name.starts_with('.') {
+        return false;
+    }
+    let lower = name.to_lowercase();
+    match (folder, kind) {
+        (PackFolder::Mods, EntryKind::File) => lower.ends_with(".jar"),
+        (PackFolder::Mods, EntryKind::Folder) => false,
+        (_, EntryKind::File) => lower.ends_with(".zip"),
+        (_, EntryKind::Folder) => true,
+    }
+}
+
+fn is_gone(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound
+}
+
+/// Of two files that both answer to one recorded path, the one that is the recorded file: by size, then by hash, then the one at the recorded path itself.
+fn recorded_one(claims: &[Claim], known: &Known) -> usize {
+    let by_size: Vec<&Claim> = claims
+        .iter()
+        .filter(|claim| {
+            std::fs::metadata(&claim.on_disk).is_ok_and(|found| found.len() == known.size)
+        })
+        .collect();
+    let candidates = match by_size.len() {
+        0 => claims.iter().collect(),
+        _ => by_size,
+    };
+    if candidates.len() == 1 {
+        return candidates[0].entry;
+    }
+    let by_hash: Vec<&Claim> = candidates
+        .iter()
+        .copied()
+        .filter(|claim| Sha1::read(&claim.on_disk).is_ok_and(|sha1| sha1 == known.sha1))
+        .collect();
+    let candidates = match by_hash.len() {
+        0 => candidates,
+        _ => by_hash,
+    };
+    candidates
+        .iter()
+        .copied()
+        .find(|claim| claim.exact)
+        .unwrap_or(candidates[0])
+        .entry
 }
 
 /// The content the player added through the launcher, as the instance records it. An instance without the record holds none. A record a newer launcher wrote is an error.
@@ -112,17 +184,25 @@ pub(crate) async fn write_added(instance: &Path, files: Vec<AddedFile>) -> io::R
     marker::write(&instance.join(ADDED_FILE), &Added { files }).await
 }
 
-/// Everything in the mods, resource packs and shaders folders of the instance, told apart by where it came from. A file of the pack or of the added content is recognised whether the player switched it on or off since, and whatever else is there was put there by hand.
+/// The content in the mods, resource packs and shaders folders of the instance, told apart by where it came from: a `.jar` in `mods`, a `.zip` or a folder in the other two, each with or without the ending that switches it off, and every file a record names whatever it is called. Hidden entries and what the game keeps next to the content (a loader's working folder, a shader's settings file) are left out. A file of the pack or of the added content is recognised whether the player switched it on or off since; when a file and its switched twin both answer to one recorded path, the one that matches the record by size, then by hash, is the recorded one and the other was put there by hand. An entry that vanishes while the folders are read is left out.
 pub(crate) async fn list(
     instance: &Path,
     record: Option<&PackRecord>,
     added: &[AddedFile],
 ) -> io::Result<Vec<ContentEntry>> {
     let mut known = HashMap::new();
-    let mut know = |path: &str, origin: ContentOrigin| {
-        known.insert(key(&toggled(path)), origin.clone());
-        known.insert(key(path), origin);
-    };
+    for file in added {
+        let origin = ContentOrigin::Added {
+            source: file.source.clone(),
+            added_at: file.added_at,
+        };
+        let known_file = Known {
+            origin,
+            size: file.size,
+            sha1: file.sha1,
+        };
+        known.insert(key(&file.path), known_file);
+    }
     for file in record
         .map(|record| record.files.as_slice())
         .unwrap_or_default()
@@ -132,42 +212,60 @@ pub(crate) async fn list(
             project_id: file.project_id,
             source: file.source.clone(),
         };
-        know(&file.file.path, origin);
-    }
-    for file in added {
-        let origin = ContentOrigin::Added {
-            source: file.source.clone(),
-            added_at: file.added_at,
+        let known_file = Known {
+            origin,
+            size: file.file.size,
+            sha1: file.file.sha1,
         };
-        know(&file.path, origin);
+        known.insert(key(&file.file.path), known_file);
     }
     let instance = instance.to_owned();
     let scan = move || {
-        let mut entries = Vec::new();
+        let mut entries: Vec<ContentEntry> = Vec::new();
+        let mut claims: HashMap<String, Vec<Claim>> = HashMap::new();
         for folder in FOLDERS {
             let found = match std::fs::read_dir(instance.join(folder.name())) {
                 Ok(found) => found,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) if is_gone(&error) => continue,
                 Err(error) => return Err(error),
             };
             for entry in found {
                 let entry = entry?;
+                let on_disk = entry.path();
                 let found = entry.file_name().to_string_lossy().into_owned();
-                let size = match entry.file_type()?.is_dir() {
-                    true => size_of_folder(entry.path())?,
-                    false => entry.metadata()?.len(),
+                let (kind, size) = match looked_at(&on_disk) {
+                    Ok(looked) => looked,
+                    Err(error) if is_gone(&error) => continue,
+                    Err(error) => return Err(error),
                 };
                 let path = format!("{}/{found}", folder.name());
                 let (name, enabled) = match found.strip_suffix(DISABLED_SUFFIX) {
                     Some(name) => (name.to_owned(), false),
                     None => (found.clone(), true),
                 };
-                let origin = known
-                    .get(&key(&path))
-                    .cloned()
-                    .unwrap_or(ContentOrigin::ByHand);
+                let exact = key(&path);
+                let twin = key(&toggled(&path));
+                let recorded = [(&exact, true), (&twin, false)]
+                    .into_iter()
+                    .find(|(record_key, _)| known.contains_key(*record_key));
+                if recorded.is_none() && !is_content(folder, kind, &name) {
+                    continue;
+                }
+                let origin = match recorded {
+                    Some((record_key, exact)) => {
+                        let claim = Claim {
+                            entry: entries.len(),
+                            on_disk,
+                            exact,
+                        };
+                        claims.entry(record_key.clone()).or_default().push(claim);
+                        known[record_key].origin.clone()
+                    }
+                    None => ContentOrigin::ByHand,
+                };
                 entries.push(ContentEntry {
                     folder,
+                    kind,
                     name,
                     path,
                     size,
@@ -176,7 +274,19 @@ pub(crate) async fn list(
                 });
             }
         }
-        entries.sort_by_cached_key(|entry| (entry.folder.name(), entry.name.to_lowercase()));
+        for (record_key, claims) in claims.iter().filter(|(_, claims)| claims.len() > 1) {
+            let recorded = recorded_one(claims, &known[record_key]);
+            for claim in claims.iter().filter(|claim| claim.entry != recorded) {
+                entries[claim.entry].origin = ContentOrigin::ByHand;
+            }
+        }
+        entries.sort_by_cached_key(|entry| {
+            (
+                entry.folder.name(),
+                entry.name.to_lowercase(),
+                entry.path.clone(),
+            )
+        });
         Ok(entries)
     };
     tokio::task::spawn_blocking(scan)
@@ -184,16 +294,30 @@ pub(crate) async fn list(
         .map_err(io::Error::other)?
 }
 
+fn looked_at(on_disk: &Path) -> io::Result<(EntryKind, u64)> {
+    let found = std::fs::symlink_metadata(on_disk)?;
+    match found.is_dir() {
+        true => Ok((EntryKind::Folder, size_of_folder(on_disk.to_owned())?)),
+        false => Ok((EntryKind::File, found.len())),
+    }
+}
+
 fn size_of_folder(folder: PathBuf) -> io::Result<u64> {
     let mut folders = vec![folder];
     let mut size = 0;
     while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(folder)? {
+        let entries = match std::fs::read_dir(folder) {
+            Ok(entries) => entries,
+            Err(error) if is_gone(&error) => continue,
+            Err(error) => return Err(error),
+        };
+        for entry in entries {
             let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                folders.push(entry.path());
-            } else {
-                size += entry.metadata()?.len();
+            match std::fs::symlink_metadata(entry.path()) {
+                Ok(found) if found.is_dir() => folders.push(entry.path()),
+                Ok(found) => size += found.len(),
+                Err(error) if is_gone(&error) => {}
+                Err(error) => return Err(error),
             }
         }
     }
@@ -297,8 +421,18 @@ mod tests {
         write_added(&instance, recorded.clone()).await.unwrap();
         write(&instance, "mods/Handmade.jar", b"by hand");
         write(&instance, "mods/old.jar.disabled", b"old");
+        write(&instance, "mods/create.jar", b"create mod");
+        write(
+            &instance,
+            "resourcepacks/faithful.zip.disabled",
+            b"other textures",
+        );
         write(&instance, "resourcepacks/unpacked/pack.mcmeta", b"{}");
         write(&instance, "resourcepacks/unpacked/assets/a.png", b"png");
+        write(&instance, "mods/.connector/index", b"loader");
+        write(&instance, "mods/readme.txt", b"not a mod");
+        write(&instance, "shaderpacks/shader.zip.txt", b"shader settings");
+        write(&instance, "shaderpacks/.hidden.zip", b"hidden");
 
         let added = added(&instance).await.unwrap();
         assert_eq!(added, recorded);
@@ -306,12 +440,14 @@ mod tests {
 
         let summaries: Vec<_> = listed.iter().map(summary).collect();
         let expected = [
-            ("mods/create.jar.disabled", false, "pack"),
+            ("mods/create.jar", true, "pack"),
+            ("mods/create.jar.disabled", false, "by hand"),
             ("mods/Handmade.jar", true, "by hand"),
             ("mods/old.jar.disabled", false, "by hand"),
             ("mods/optional.jar", true, "pack"),
             ("mods/sodium.jar", true, "added"),
             ("resourcepacks/faithful.zip", true, "pack"),
+            ("resourcepacks/faithful.zip.disabled", false, "by hand"),
             ("resourcepacks/stay-true.zip.disabled", false, "added"),
             ("resourcepacks/unpacked", true, "by hand"),
             ("shaderpacks/shader.zip", true, "pack"),
@@ -324,6 +460,7 @@ mod tests {
 
         let create = &listed[0];
         assert_eq!(create.folder, PackFolder::Mods);
+        assert_eq!(create.kind, EntryKind::File);
         assert_eq!(create.name, "create.jar");
         assert_eq!(create.size, 10);
         assert_eq!(
@@ -334,29 +471,71 @@ mod tests {
                 source: Some(PackFileSource::Curseforge),
             }
         );
-        assert_eq!(listed[3].name, "optional.jar");
+        assert_eq!(listed[1].name, "create.jar");
+        assert_eq!(listed[4].name, "optional.jar");
         assert!(matches!(
-            listed[3].origin,
+            listed[4].origin,
             ContentOrigin::Pack { file_id: 12, .. }
         ));
         assert_eq!(
-            listed[4].origin,
+            listed[5].origin,
             ContentOrigin::Added {
                 source: added[0].source.clone(),
                 added_at: 1_790_000_000,
             }
         );
-        assert_eq!(listed[6].name, "stay-true.zip");
+        assert_eq!(listed[7].size, 14);
+        assert_eq!(listed[8].name, "stay-true.zip");
         assert_eq!(
-            listed[6].origin,
+            listed[8].origin,
             ContentOrigin::Added {
                 source: added[1].source.clone(),
                 added_at: 1_790_000_001,
             }
         );
-        let unpacked = &listed[7];
+        let unpacked = &listed[9];
         assert_eq!(unpacked.folder, PackFolder::Resourcepacks);
+        assert_eq!(unpacked.kind, EntryKind::Folder);
         assert_eq!(unpacked.size, 2 + 3);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn of_two_twins_the_one_that_matches_the_record_is_the_recorded_file() {
+        let instance = scratch_dir("content-twins");
+        let site = Site::open().await;
+        let record = install_pack(&instance, &site).await;
+        let mods = instance.join("mods");
+        std::fs::rename(mods.join("create.jar"), mods.join("create.jar.disabled")).unwrap();
+        write(
+            &instance,
+            "mods/create.jar",
+            b"the player's build of create",
+        );
+        write(&instance, "shaderpacks/shader.zip.disabled", b"shadeX");
+        write(
+            &instance,
+            "resourcepacks/faithful.zip.disabled",
+            b"textures",
+        );
+
+        let listed = list(&instance, Some(&record), &[]).await.unwrap();
+
+        let summaries: Vec<_> = listed.iter().map(summary).collect();
+        let expected = [
+            ("mods/create.jar", true, "by hand"),
+            ("mods/create.jar.disabled", false, "pack"),
+            ("mods/optional.jar.disabled", false, "pack"),
+            ("resourcepacks/faithful.zip", true, "pack"),
+            ("resourcepacks/faithful.zip.disabled", false, "by hand"),
+            ("shaderpacks/shader.zip", true, "pack"),
+            ("shaderpacks/shader.zip.disabled", false, "by hand"),
+        ];
+        let expected: Vec<_> = expected
+            .iter()
+            .map(|(path, enabled, origin)| (path.to_string(), *enabled, *origin))
+            .collect();
+        assert_eq!(summaries, expected);
         let _ = std::fs::remove_dir_all(&instance);
     }
 
@@ -424,6 +603,7 @@ mod tests {
     fn an_entry_is_told_to_the_ui_with_its_origin_flat() {
         let entry = ContentEntry {
             folder: PackFolder::Mods,
+            kind: EntryKind::File,
             name: "sodium.jar".into(),
             path: "mods/sodium.jar.disabled".into(),
             size: 6,
@@ -440,6 +620,7 @@ mod tests {
             serde_json::to_value(&entry).unwrap(),
             json!({
                 "folder": "mods",
+                "kind": "file",
                 "name": "sodium.jar",
                 "path": "mods/sodium.jar.disabled",
                 "size": 6,
