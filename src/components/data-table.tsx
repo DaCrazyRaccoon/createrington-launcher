@@ -1,8 +1,9 @@
-import type {
-  CSSProperties,
-  KeyboardEvent,
-  MouseEvent,
-  ReactNode,
+import {
+  memo,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
 } from "react";
 import {
   Button,
@@ -46,6 +47,7 @@ export interface DataTableAction {
   label: string;
   icon: LucideIcon;
   disabled?: boolean;
+  hint?: boolean;
   onClick: () => void;
 }
 
@@ -63,6 +65,7 @@ interface DataTableProps<T> {
   loading?: boolean;
   loadingRows?: number;
   spacers?: { before: number; after: number };
+  firstIndex?: number;
 }
 
 function Spacer({ height, span }: { height: number; span: number }) {
@@ -86,6 +89,7 @@ function ActionButton({ action }: { action: DataTableAction }) {
       <action.icon />
     </Button>
   );
+  if (action.hint === false) return button;
 
   return (
     <Hint text={action.label} side="top">
@@ -100,64 +104,60 @@ function ActionButton({ action }: { action: DataTableAction }) {
   );
 }
 
-export function DataTable<T>({
-  columns,
-  rows,
-  rowKey,
-  onRowClick,
-  rowClassName,
-  actions,
-  actionSlots = 2,
-  edgePadding = CELL_SIDE_PADDING,
-  headerClassName,
-  headCellClassName,
-  loading = false,
-  loadingRows = DEFAULT_LOADING_ROWS,
-  spacers,
-}: DataTableProps<T>) {
-  const hasActions = Boolean(actions);
-  const span = columns.length + (hasActions ? 1 : 0);
-  const actionsWidth =
-    CELL_SIDE_PADDING +
-    edgePadding +
-    actionSlots * ACTION_BUTTON_WIDTH +
-    (actionSlots - 1) * ACTION_GAP;
-  const actionsStyle = { paddingRight: edgePadding };
-  const edgeStyle = (index: number): CSSProperties | undefined => {
-    const first = index === 0;
-    const last = !hasActions && index === columns.length - 1;
-    if (!first && !last) return undefined;
-    return {
-      paddingLeft: first ? edgePadding : undefined,
-      paddingRight: last ? edgePadding : undefined,
-    };
+function edgeStyleOf(
+  index: number,
+  count: number,
+  hasActions: boolean,
+  edgePadding: number,
+): CSSProperties | undefined {
+  const first = index === 0;
+  const last = !hasActions && index === count - 1;
+  if (!first && !last) return undefined;
+  return {
+    paddingLeft: first ? edgePadding : undefined,
+    paddingRight: last ? edgePadding : undefined,
   };
-  const fixedWidth =
-    columns.reduce((sum, column) => sum + (column.width ?? 0), 0) +
-    (hasActions ? actionsWidth : 0);
-  const flexMinWidths = columns
-    .filter((column) => !column.width)
-    .map((column) => column.minWidth ?? FLEX_COLUMN_MIN_WIDTH);
-  const minWidth =
-    fixedWidth +
-    (flexMinWidths.length > 0
-      ? flexMinWidths.length * Math.max(...flexMinWidths)
-      : 0);
-  const cellClasses = (column: DataTableColumn<T>) =>
-    cn(
-      "overflow-hidden px-4",
-      ALIGN_CLASSES[column.align ?? "left"],
-      column.cellClassName,
-    );
+}
 
-  function handleRowClick(event: MouseEvent<HTMLTableRowElement>, row: T) {
+function cellClassesOf<T>(column: DataTableColumn<T>) {
+  return cn(
+    "overflow-hidden px-4",
+    ALIGN_CLASSES[column.align ?? "left"],
+    column.cellClassName,
+  );
+}
+
+interface DataTableRowProps<T> {
+  rowKey: string | number;
+  row: T;
+  index: number;
+  columns: DataTableColumn<T>[];
+  edgePadding: number;
+  actions?: (row: T) => DataTableAction[];
+  rowClassName?: (row: T) => string | undefined;
+  onRowClick?: (row: T) => void;
+}
+
+function DataTableRowInner<T>({
+  rowKey,
+  row,
+  index,
+  columns,
+  edgePadding,
+  actions,
+  rowClassName,
+  onRowClick,
+}: DataTableRowProps<T>) {
+  const hasActions = Boolean(actions);
+
+  function handleRowClick(event: MouseEvent<HTMLTableRowElement>) {
     const target = event.target as Element;
     if (!event.currentTarget.contains(target)) return;
     if (target.closest(INTERACTIVE_SELECTOR)) return;
     onRowClick?.(row);
   }
 
-  function handleRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>, row: T) {
+  function handleRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>) {
     if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -177,6 +177,90 @@ export function DataTable<T>({
     }
     (sibling as HTMLElement | null)?.focus();
   }
+
+  return (
+    <TableRow
+      data-row-key={rowKey}
+      tabIndex={onRowClick ? 0 : undefined}
+      className={cn(
+        "focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2",
+        onRowClick && "cursor-pointer",
+        rowClassName?.(row),
+      )}
+      onClick={onRowClick ? handleRowClick : undefined}
+      onKeyDown={onRowClick ? handleRowKeyDown : undefined}
+    >
+      {columns.map((column, position) => {
+        const content = column.render(row, index);
+        const empty = content == null || content === "" || content === false;
+        return (
+          <TableCell
+            key={column.key}
+            style={edgeStyleOf(
+              position,
+              columns.length,
+              hasActions,
+              edgePadding,
+            )}
+            className={cellClassesOf(column)}
+          >
+            {empty ? <span className="text-muted-foreground">-</span> : content}
+          </TableCell>
+        );
+      })}
+      {actions && (
+        <TableCell style={{ paddingRight: edgePadding }} className="px-4">
+          <div className="flex justify-end gap-2">
+            {actions(row).map((action) => (
+              <ActionButton key={action.label} action={action} />
+            ))}
+          </div>
+        </TableCell>
+      )}
+    </TableRow>
+  );
+}
+
+const DataTableRow = memo(DataTableRowInner) as typeof DataTableRowInner;
+
+export function DataTable<T>({
+  columns,
+  rows,
+  rowKey,
+  onRowClick,
+  rowClassName,
+  actions,
+  actionSlots = 2,
+  edgePadding = CELL_SIDE_PADDING,
+  headerClassName,
+  headCellClassName,
+  loading = false,
+  loadingRows = DEFAULT_LOADING_ROWS,
+  spacers,
+  firstIndex = 0,
+}: DataTableProps<T>) {
+  const hasActions = Boolean(actions);
+  const span = columns.length + (hasActions ? 1 : 0);
+  const actionsWidth =
+    CELL_SIDE_PADDING +
+    edgePadding +
+    actionSlots * ACTION_BUTTON_WIDTH +
+    (actionSlots - 1) * ACTION_GAP;
+  const actionsStyle = { paddingRight: edgePadding };
+  const edgeStyle = (index: number) =>
+    edgeStyleOf(index, columns.length, hasActions, edgePadding);
+  const fixedWidth =
+    columns.reduce((sum, column) => sum + (column.width ?? 0), 0) +
+    (hasActions ? actionsWidth : 0);
+  const flexMinWidths = columns
+    .filter((column) => !column.width)
+    .map((column) => column.minWidth ?? FLEX_COLUMN_MIN_WIDTH);
+  const minWidth =
+    fixedWidth +
+    (flexMinWidths.length > 0
+      ? flexMinWidths.length * Math.max(...flexMinWidths)
+      : 0);
+  const cellClasses = (column: DataTableColumn<T>) => cellClassesOf(column);
 
   return (
     <table
@@ -259,55 +343,20 @@ export function DataTable<T>({
           ))}
         {!loading && spacers && <Spacer height={spacers.before} span={span} />}
         {!loading &&
-          rows.map((row, index) => {
+          rows.map((row, position) => {
             const key = rowKey(row);
             return (
-              <TableRow
+              <DataTableRow
                 key={key}
-                data-row-key={key}
-                tabIndex={onRowClick ? 0 : undefined}
-                className={cn(
-                  "focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2",
-                  onRowClick && "cursor-pointer",
-                  rowClassName?.(row),
-                )}
-                onClick={
-                  onRowClick ? (event) => handleRowClick(event, row) : undefined
-                }
-                onKeyDown={
-                  onRowClick
-                    ? (event) => handleRowKeyDown(event, row)
-                    : undefined
-                }
-              >
-                {columns.map((column, position) => {
-                  const content = column.render(row, index);
-                  const empty =
-                    content == null || content === "" || content === false;
-                  return (
-                    <TableCell
-                      key={column.key}
-                      style={edgeStyle(position)}
-                      className={cellClasses(column)}
-                    >
-                      {empty ? (
-                        <span className="text-muted-foreground">-</span>
-                      ) : (
-                        content
-                      )}
-                    </TableCell>
-                  );
-                })}
-                {actions && (
-                  <TableCell style={actionsStyle} className="px-4">
-                    <div className="flex justify-end gap-2">
-                      {actions(row).map((action) => (
-                        <ActionButton key={action.label} action={action} />
-                      ))}
-                    </div>
-                  </TableCell>
-                )}
-              </TableRow>
+                rowKey={key}
+                row={row}
+                index={firstIndex + position}
+                columns={columns}
+                edgePadding={edgePadding}
+                actions={actions}
+                rowClassName={rowClassName}
+                onRowClick={onRowClick}
+              />
             );
           })}
         {!loading && spacers && <Spacer height={spacers.after} span={span} />}

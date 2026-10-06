@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -43,7 +44,8 @@ const EDGE_PADDING = 24;
 const LOADING_ROWS = 8;
 const ROW_HEIGHT = 53;
 const HEADER_HEIGHT = 40;
-const OVERSCAN_ROWS = 6;
+const OVERSCAN_ROWS = 12;
+const KEEP_ROWS = 4;
 
 const HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
@@ -90,39 +92,78 @@ function OriginCell({ item }: { item: ContentItem }) {
   }
 }
 
-function useViewport(scroller: RefObject<HTMLDivElement | null>) {
-  const [view, setView] = useState({ top: 0, height: 0 });
+function useRowWindow(
+  scroller: RefObject<HTMLDivElement | null>,
+  count: number,
+) {
+  const [range, setRange] = useState({ start: 0, end: 0 });
 
   useEffect(() => {
     const element = scroller.current;
     if (!element) return;
     let frame = 0;
-    const measure = () => {
+    const update = () => {
       frame = 0;
-      setView({ top: element.scrollTop, height: element.clientHeight });
+      const top = Math.max(0, element.scrollTop - HEADER_HEIGHT);
+      const first = Math.floor(top / ROW_HEIGHT);
+      const last = Math.ceil((top + element.clientHeight) / ROW_HEIGHT);
+      setRange((previous) => {
+        const { start, end } = previous;
+        const keptAbove = start > 0 ? KEEP_ROWS : 0;
+        const keptBelow = end < count ? KEEP_ROWS : 0;
+        const inside =
+          first >= start + keptAbove && last <= end - keptBelow && end <= count;
+        if (inside) return previous;
+        return {
+          start: Math.max(0, first - OVERSCAN_ROWS),
+          end: Math.min(count, last + OVERSCAN_ROWS),
+        };
+      });
     };
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(measure);
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
     };
-    measure();
-    element.addEventListener("scroll", onScroll, { passive: true });
-    const resize = new ResizeObserver(onScroll);
+    update();
+    element.addEventListener("scroll", schedule, { passive: true });
+    const resize = new ResizeObserver(schedule);
     resize.observe(element);
     return () => {
-      element.removeEventListener("scroll", onScroll);
+      element.removeEventListener("scroll", schedule);
       resize.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [scroller]);
+  }, [scroller, count]);
 
-  return view;
+  return range;
+}
+
+function rowActions(item: ContentItem): DataTableAction[] {
+  const page = item.pageUrl;
+  if (!page) return [];
+  return [
+    {
+      label: "Open page",
+      icon: ExternalLink,
+      hint: false,
+      onClick: () => {
+        openLink(page).catch(() => undefined);
+      },
+    },
+  ];
+}
+
+function rowClass(item: ContentItem): string {
+  return cn("h-[53px]", !item.enabled && "opacity-60");
+}
+
+function rowKeyOf(item: ContentItem): string {
+  return item.path;
 }
 
 export function ContentsPage({ contents, notice }: ContentsPageProps) {
   const [tab, setTab] = useState<Kind>("all");
   const [search, setSearch] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
-  const view = useViewport(scroller);
 
   const counts = TABS.map(({ id }) =>
     id === "all"
@@ -132,81 +173,71 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
   const shown = contents.items.filter(
     (item) => (tab === "all" || item.folder === tab) && matches(item, search),
   );
-  const bodyTop = Math.max(0, view.top - HEADER_HEIGHT);
-  const start = Math.max(0, Math.floor(bodyTop / ROW_HEIGHT) - OVERSCAN_ROWS);
-  const end = Math.min(
-    shown.length,
-    Math.ceil((bodyTop + view.height) / ROW_HEIGHT) + OVERSCAN_ROWS,
-  );
+  const range = useRowWindow(scroller, shown.length);
+  const start = Math.min(range.start, shown.length);
+  const end = Math.min(range.end, shown.length);
   const spacers = {
     before: start * ROW_HEIGHT,
     after: (shown.length - end) * ROW_HEIGHT,
   };
 
-  const columns: DataTableColumn<ContentItem>[] = [
-    {
-      key: "name",
-      header: "Name",
-      minWidth: 240,
-      render: (item) => (
-        <div className="flex min-w-0 items-center gap-3">
-          <ContentIcon key={item.iconUrl ?? item.logoUrl ?? ""} item={item} />
-          <div className="flex min-w-0 flex-col">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="min-w-0 truncate font-medium">{item.title}</span>
-              {!item.enabled && (
-                <Badge
-                  variant="outline"
-                  className="text-muted-foreground h-4.5 py-0"
-                >
-                  Disabled
-                </Badge>
-              )}
-            </div>
-            <span className="text-muted-foreground truncate text-xs">
-              {item.name}
-            </span>
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: "version",
-      header: "Version",
-      width: 130,
-      cellClassName: "text-muted-foreground tabular-nums",
-      render: (item) =>
-        item.version && <span className="block truncate">{item.version}</span>,
-    },
-    {
-      key: "author",
-      header: "Author",
-      width: 150,
-      cellClassName: "text-muted-foreground",
-      render: (item) =>
-        item.author && <span className="block truncate">{item.author}</span>,
-    },
-    {
-      key: "origin",
-      header: "Origin",
-      width: 150,
-      render: (item) => <OriginCell item={item} />,
-    },
-  ];
-
-  function rowActions(item: ContentItem): DataTableAction[] {
-    const page = item.pageUrl;
-    if (!page) return [];
-    return [
+  const columns = useMemo<DataTableColumn<ContentItem>[]>(
+    () => [
       {
-        label: "Open page",
-        icon: ExternalLink,
-        onClick: () => {
-          openLink(page).catch(() => undefined);
-        },
+        key: "name",
+        header: "Name",
+        minWidth: 240,
+        render: (item) => (
+          <div className="flex min-w-0 items-center gap-3">
+            <ContentIcon key={item.iconUrl ?? item.logoUrl ?? ""} item={item} />
+            <div className="flex min-w-0 flex-col">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 truncate font-medium">
+                  {item.title}
+                </span>
+                {!item.enabled && (
+                  <Badge
+                    variant="outline"
+                    className="text-muted-foreground h-4.5 py-0"
+                  >
+                    Disabled
+                  </Badge>
+                )}
+              </div>
+              <span className="text-muted-foreground truncate text-xs">
+                {item.name}
+              </span>
+            </div>
+          </div>
+        ),
       },
-    ];
-  }
+      {
+        key: "version",
+        header: "Version",
+        width: 130,
+        cellClassName: "text-muted-foreground tabular-nums",
+        render: (item) =>
+          item.version && (
+            <span className="block truncate">{item.version}</span>
+          ),
+      },
+      {
+        key: "author",
+        header: "Author",
+        width: 150,
+        cellClassName: "text-muted-foreground",
+        render: (item) =>
+          item.author && <span className="block truncate">{item.author}</span>,
+      },
+      {
+        key: "origin",
+        header: "Origin",
+        width: 150,
+        render: (item) => <OriginCell item={item} />,
+      },
+    ],
+    [],
+  );
 
   function changeTab(next: string) {
     setTab(next as Kind);
@@ -281,11 +312,10 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
                 <DataTable
                   columns={columns}
                   rows={shown.slice(start, end)}
-                  rowKey={(item) => item.path}
-                  rowClassName={(item) =>
-                    cn("h-[53px]", !item.enabled && "opacity-60")
-                  }
+                  rowKey={rowKeyOf}
+                  rowClassName={rowClass}
                   spacers={spacers}
+                  firstIndex={start}
                   actions={rowActions}
                   actionSlots={1}
                   edgePadding={EDGE_PADDING}
