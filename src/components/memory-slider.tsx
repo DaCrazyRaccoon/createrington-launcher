@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { cn, Slider } from "@createrington/ui";
 import type { MemorySettings } from "../lib/game";
 import { gigabytes } from "../lib/memory";
@@ -21,6 +22,7 @@ export function MemorySlider({
   onMove,
   onChoose,
 }: MemorySliderProps) {
+  const held = useRef(false);
   const first = (values: number[], then: (memoryMb: number) => void) => {
     const [value] = values;
     if (value !== undefined) then(value);
@@ -43,7 +45,16 @@ export function MemorySlider({
         value={[memoryMb]}
         disabled={disabled}
         onValueChange={(values) => first(values, onMove)}
-        onValueCommit={(values) => first(values, onChoose)}
+        onValueCommit={(values) => {
+          if (!held.current) first(values, onChoose);
+        }}
+        onKeyDown={(event) => {
+          held.current = event.repeat;
+        }}
+        onKeyUp={() => {
+          if (held.current) onChoose(memoryMb);
+          held.current = false;
+        }}
       />
       <span className="w-12 text-right tabular-nums">
         {gigabytes(memoryMb)}
