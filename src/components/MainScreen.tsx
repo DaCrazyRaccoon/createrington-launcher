@@ -1,4 +1,5 @@
 import { useLayoutEffect } from "react";
+import { useContents } from "../hooks/use-contents";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import { useLogShare } from "../hooks/use-log-share";
 import { useMainAction } from "../hooks/use-main-action";
@@ -55,6 +56,11 @@ export function MainScreen({
     navigation.page === "versions",
     action,
     session.refuse,
+  );
+  const contents = useContents(
+    instance.id,
+    navigation.page === "contents",
+    action,
   );
   const releaseNotes = useReleaseNotes(action.ready);
   const logShare = useLogShare(instance.id, action.playing);
@@ -113,6 +119,7 @@ export function MainScreen({
               page={navigation.page}
               action={action}
               releases={releases}
+              contents={contents}
               memory={memory}
               share={logShare}
               notice={notice}

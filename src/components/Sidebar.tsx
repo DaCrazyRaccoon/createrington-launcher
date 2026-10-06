@@ -16,6 +16,7 @@ import {
   History,
   LayoutGrid,
   LogOut,
+  Package,
   Play,
   Settings,
   SlidersHorizontal,
@@ -34,6 +35,7 @@ import { PlayerHead } from "./PlayerHead";
 const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: "overview", label: "Overview", icon: LayoutGrid },
   { page: "versions", label: "Versions", icon: History },
+  { page: "contents", label: "Contents", icon: Package },
   { page: "options", label: "Options", icon: SlidersHorizontal },
 ];
 

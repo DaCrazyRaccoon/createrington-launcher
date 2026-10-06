@@ -4,16 +4,17 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use launcher_api::{ApiError, ErrorCode, Pack, PackSource};
+use launcher_api::{ApiError, ErrorCode, Pack, PackSource, Project, ProjectSource};
 use launcher_core::busy::{Busy, Claimed};
 use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::{
-    content::{self, ContentEntry},
+    cache::{CacheError, CachedFile, ProjectCache},
+    content::{self, ContentEntry, ContentItem},
     disk,
     download::Downloader,
     error::{with_causes, InstallError},
@@ -158,8 +159,36 @@ impl Plans {
 
 const LOADER_WORK_BYTES: u64 = 200_000_000;
 const SPARE_BYTES: u64 = 100_000_000;
-/// How long the check before the game waits for the app to place the installed files. Nothing the game needs depends on the answer.
+/// How long the check before the game, and the listing of the contents, wait for the app to place the installed files. Nothing the game needs depends on the answer.
 const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the listing of the contents leaves the app alone after it did not answer about the projects.
+const PROJECTS_RETRY_AFTER: Duration = Duration::from_secs(60);
+/// How long the cache's word on a project is taken without asking the app again. A logo's address changes when its author uploads a new one.
+const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;
+
+fn seconds_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// What an instance holds, as `Installer::contents` lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Contents {
+    pub items: Vec<ContentItem>,
+    /// Some pack files are named from an answer older than a day. A call with `refresh` asks the app about them.
+    pub stale: bool,
+}
+
+/// Why the installers could not be set up.
+#[derive(Debug, thiserror::Error)]
+pub enum SetupError {
+    #[error("the HTTP client could not be made")]
+    Client(#[from] reqwest::Error),
+    #[error(transparent)]
+    Cache(#[from] CacheError),
+}
 
 /// Hands out the installer of each instance. Every instance has one of its own, so an install into one instance runs next to an install into another.
 pub struct Installers {
@@ -167,31 +196,37 @@ pub struct Installers {
     downloader: Arc<Downloader>,
     mojang: Arc<Mojang>,
     loaders: Arc<LoaderSources>,
+    cache: ProjectCache,
     installers: Mutex<HashMap<InstanceId, Arc<Installer>>>,
 }
 
 impl Installers {
-    /// `root` is the launcher's local data folder.
-    pub fn new(root: impl Into<PathBuf>) -> Result<Self, reqwest::Error> {
+    /// `root` is the launcher's local data folder, `cache_file_name` the name of this channel's project cache in it.
+    pub fn new(root: impl Into<PathBuf>, cache_file_name: &str) -> Result<Self, SetupError> {
+        let layout = Layout::new(root);
+        let cache = ProjectCache::open(&layout.cache(cache_file_name))?;
         Ok(Self::with(
-            root,
+            layout,
             Downloader::new()?,
             Mojang::default(),
             LoaderSources::default(),
+            cache,
         ))
     }
 
     fn with(
-        root: impl Into<PathBuf>,
+        layout: Layout,
         downloader: Downloader,
         mojang: Mojang,
         loaders: LoaderSources,
+        cache: ProjectCache,
     ) -> Self {
         Self {
-            layout: Layout::new(root),
+            layout,
             downloader: Arc::new(downloader),
             mojang: Arc::new(mojang),
             loaders: Arc::new(loaders),
+            cache,
             installers: Mutex::default(),
         }
     }
@@ -243,10 +278,12 @@ impl Installers {
             mojang: Arc::clone(&self.mojang),
             loaders: Arc::clone(&self.loaders),
             ask_free_space: disk::free_space,
+            cache: self.cache.clone(),
             running: Busy::new(),
             state: Mutex::default(),
             stop: watch::Sender::new(Stop::Possible),
             details_asked: Mutex::default(),
+            projects_failed_at: Mutex::default(),
         }
     }
 
@@ -269,14 +306,33 @@ pub struct Installer {
     mojang: Arc<Mojang>,
     loaders: Arc<LoaderSources>,
     ask_free_space: fn(&Path) -> io::Result<u64>,
+    cache: ProjectCache,
     running: Busy,
     state: Mutex<State>,
     stop: watch::Sender<Stop>,
     /// The release the app was asked about for the project and the source of its files, so a file the app cannot place is asked about once per run of the launcher, not on every start.
     details_asked: Mutex<Option<String>>,
+    /// When the app last failed to answer about the projects of the contents, so the listing does not wait for it again right away.
+    projects_failed_at: Mutex<Option<Instant>>,
 }
 
 impl Installer {
+    fn may_ask_about_projects(&self) -> bool {
+        let failed_at = self
+            .projects_failed_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        failed_at.is_none_or(|at| at.elapsed() >= PROJECTS_RETRY_AFTER)
+    }
+
+    fn projects_failed(&self) {
+        let mut failed_at = self
+            .projects_failed_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *failed_at = Some(Instant::now());
+    }
+
     fn asked_about(&self, version: &str) -> bool {
         let asked = self
             .details_asked
@@ -396,14 +452,111 @@ impl Installer {
         result
     }
 
-    /// Every mod, resource pack and shader the instance holds and where each came from, as its folders are right now. Asks the app nothing: a pack file whose project is not recorded yet gets it with the next `install`.
-    pub async fn contents(&self) -> Result<Vec<ContentEntry>, InstallError> {
+    /// Every mod, resource pack and shader the instance holds, where each came from and what is known about it: the app's word on its project from the cache, else what the file says about itself. The app is asked, once and for `DETAILS_TIMEOUT` at most, about the pack files the cache has never heard of; a file the app knows no project for is remembered as such and not asked about again for a day. Pack files whose answer is older than a day are shown from the cache and reported as stale; with `refresh` the app is asked about them too. When the app does not answer, the files are shown by what they say themselves and it is left alone for a minute.
+    pub async fn contents(
+        &self,
+        source: &impl PackSource,
+        refresh: bool,
+    ) -> Result<Contents, InstallError> {
         let record = self.record().await?;
         let instance = self.instance.folder();
         let added = content::added(instance).await?;
-        content::list(instance, record.as_ref(), &added)
+        let entries = content::list(instance, record.as_ref(), &added)
             .await
-            .map_err(InstallError::Disk)
+            .map_err(InstallError::Disk)?;
+
+        let pack_ids: Vec<u64> = entries
+            .iter()
+            .filter_map(ContentEntry::pack_file_id)
+            .collect();
+        let files = match self.cache.lookup_files(pack_ids.clone()).await {
+            Ok(files) => files,
+            Err(error) => {
+                log::warn!("the project cache did not answer: {error}");
+                Vec::new()
+            }
+        };
+        let now = seconds_now();
+        let known: HashMap<u64, &CachedFile> =
+            files.iter().map(|file| (file.file_id, file)).collect();
+        let mut wanted = Vec::new();
+        let mut stale = false;
+        for id in &pack_ids {
+            match known.get(id) {
+                None => wanted.push(*id),
+                Some(file) if now.saturating_sub(file.seen_at) >= PROJECTS_FRESH_FOR_SECS => {
+                    stale = true;
+                    if refresh {
+                        wanted.push(*id);
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+
+        let mut keys: Vec<_> = entries
+            .iter()
+            .filter_map(ContentEntry::project_key)
+            .collect();
+        keys.extend(files.iter().filter_map(|file| file.project.clone()));
+        let mut projects: HashMap<(ProjectSource, String), Project> =
+            match self.cache.lookup(keys).await {
+                Ok(cached) => cached
+                    .into_iter()
+                    .map(|cached| {
+                        let key = (cached.project.source.clone(), cached.project.id.clone());
+                        (key, cached.project)
+                    })
+                    .collect(),
+                Err(error) => {
+                    log::warn!("the project cache did not answer: {error}");
+                    HashMap::new()
+                }
+            };
+        let mut by_file_id: HashMap<u64, Project> = files
+            .iter()
+            .filter_map(|file| {
+                let project = projects.get(file.project.as_ref()?)?;
+                Some((file.file_id, project.clone()))
+            })
+            .collect();
+
+        if !wanted.is_empty() && self.may_ask_about_projects() {
+            let asked = tokio::time::timeout(DETAILS_TIMEOUT, source.resolve_pack_files(&wanted));
+            match asked.await {
+                Ok(Ok(answer)) => {
+                    self.cache.remember_files(&answer).await;
+                    for file in answer.files {
+                        if let Some(project) = file.project {
+                            let key = (project.source.clone(), project.id.clone());
+                            projects.insert(key, project.clone());
+                            by_file_id.insert(file.file_id, project);
+                        }
+                    }
+                    if refresh {
+                        stale = false;
+                    }
+                }
+                Ok(Err(error)) => {
+                    log::warn!(
+                        "the app did not say what the installed files are: {}",
+                        with_causes(&error)
+                    );
+                    self.projects_failed();
+                }
+                Err(_) => {
+                    log::warn!(
+                        "the app did not say what the installed files are within {} s",
+                        DETAILS_TIMEOUT.as_secs()
+                    );
+                    self.projects_failed();
+                }
+            }
+        }
+        Ok(Contents {
+            items: content::describe(instance, entries, projects, by_file_id).await,
+            stale,
+        })
     }
 
     /// How to start the installed release of the modpack. Call `install` first, which also checks that no file went missing.
@@ -641,7 +794,7 @@ impl Installer {
                 if record.lacks_details() && !self.asked_about(&record.version) {
                     let completed = tokio::time::timeout(
                         DETAILS_TIMEOUT,
-                        pack::complete_details(instance, &record, source),
+                        pack::complete_details(instance, &record, source, &self.cache),
                     )
                     .await;
                     match completed {
@@ -704,7 +857,16 @@ impl Installer {
         }
         let checked = repair.then_some(progress);
         let kept = kept.is_some();
-        let pack = pack::plan(instance, &self.downloader, source, &pack, kept, checked).await?;
+        let pack = pack::plan(
+            instance,
+            &self.downloader,
+            source,
+            &pack,
+            kept,
+            checked,
+            &self.cache,
+        )
+        .await?;
         self.fits(game.space() + pack.size()).await?;
         progress.expect(game.size() + pack.size());
         let installed = async {
@@ -896,13 +1058,13 @@ async fn is_ready(
 mod tests {
     use std::{sync::Arc, time::Duration};
 
-    use launcher_api::PackFileSource;
+    use launcher_api::{PackFileSource, Project, ProjectSource};
     use launcher_core::config::Channel;
     use serde_json::json;
 
     use super::*;
     use crate::{
-        content::ContentOrigin,
+        content::{AddedFile, ContentOrigin, ContentSource},
         instance::{
             tests::{another_instance, first_instance},
             Instances,
@@ -915,7 +1077,7 @@ mod tests {
             listed_with, publish_pack, released_as, set_aside, FakeSource, Listed, MODS,
             MODS_BYTES, OVERRIDES, OVERRIDES_BYTES,
         },
-        testing::{scratch_dir, Site},
+        testing::{archive_of, scratch_dir, Site},
     };
 
     const JAVA_BYTES: u64 = 5;
@@ -930,7 +1092,13 @@ mod tests {
         let loaders = LoaderSources {
             neoforge_maven_url: maven.url,
         };
-        let installers = Installers::with(&root, Downloader::for_tests(), mojang, loaders);
+        let installers = Installers::with(
+            Layout::new(&root),
+            Downloader::for_tests(),
+            mojang,
+            loaders,
+            ProjectCache::in_memory().unwrap(),
+        );
         (installers, site, root, maven.size)
     }
 
@@ -1983,10 +2151,17 @@ mod tests {
         installer.install(&source).await.unwrap();
         assert_eq!(asked(&source) - asked_before, 3);
 
-        let contents = installer.contents().await.unwrap();
+        let contents = installer.contents(&source, false).await.unwrap().items;
+        assert_eq!(asked(&source) - asked_before, 3);
         let listed: Vec<_> = contents
             .iter()
-            .map(|entry| (entry.path.as_str(), entry.enabled, entry.origin.clone()))
+            .map(|item| {
+                (
+                    item.entry.path.as_str(),
+                    item.entry.enabled,
+                    item.entry.origin.clone(),
+                )
+            })
             .collect();
         let shipped = |file_id, project_id| ContentOrigin::Pack {
             file_id,
@@ -2054,16 +2229,256 @@ mod tests {
 
     #[tokio::test]
     async fn contents_of_an_empty_instance_are_what_the_player_put_there() {
-        let (installer, _site, root, _) = installer("installer-contents-empty").await;
+        let (installer, site, root, _) = installer("installer-contents-empty").await;
+        let source = pack(&site);
         let mods = root.join("instances/dev/mods");
         std::fs::create_dir_all(&mods).unwrap();
         std::fs::write(mods.join("own.jar"), b"own").unwrap();
+        let before = asked(&source);
 
-        let contents = installer.contents().await.unwrap();
+        let contents = installer.contents(&source, false).await.unwrap();
 
+        assert!(!contents.stale);
+        let contents = contents.items;
         assert_eq!(contents.len(), 1);
-        assert_eq!(contents[0].path, "mods/own.jar");
-        assert_eq!(contents[0].origin, ContentOrigin::ByHand);
+        assert_eq!(contents[0].entry.path, "mods/own.jar");
+        assert_eq!(contents[0].entry.origin, ContentOrigin::ByHand);
+        assert_eq!(contents[0].title, "own");
+        assert_eq!(contents[0].version, None);
+        assert_eq!(asked(&source), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    const HANDMADE_TOML: &[u8] = br#"
+modLoader = "javafml"
+loaderVersion = "[4,)"
+[[mods]]
+modId = "handmade"
+version = "2.0.0"
+displayName = "Handmade Mod"
+authors = "The Player"
+logoFile = "logo.png"
+displayURL = "https://example.com/handmade"
+"#;
+
+    #[tokio::test]
+    async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
+        let (installers, site, root, _) = installers("installer-contents-named").await;
+        let source = pack(&site);
+        let instance = first_instance(&root).await;
+        installers.of(&instance).install(&source).await.unwrap();
+        let folder = instance.folder();
+        std::fs::write(
+            folder.join("mods/handmade.jar"),
+            archive_of(&[
+                ("META-INF/neoforge.mods.toml", HANDMADE_TOML),
+                ("logo.png", b"\x89PNG\r\n\x1a\nfake"),
+            ]),
+        )
+        .unwrap();
+        std::fs::write(folder.join("mods/sodium.jar"), b"sodium").unwrap();
+        let sodium = Project {
+            source: ProjectSource::Modrinth,
+            id: "AANobbMI".into(),
+            slug: "sodium".into(),
+            kind: "mod".into(),
+            name: "Sodium".into(),
+            summary: Some("Fast".into()),
+            author: Some("jellysquid3".into()),
+            icon_url: Some("https://cdn.modrinth.com/sodium.png".into()),
+            url: "https://modrinth.com/mod/sodium".into(),
+        };
+        content::write_added(
+            folder,
+            vec![AddedFile {
+                source: ContentSource::Modrinth {
+                    project_id: "AANobbMI".into(),
+                    version_id: "v1".into(),
+                },
+                path: "mods/sodium.jar".into(),
+                size: 6,
+                sha1: crate::hash::Sha1::of(b"sodium"),
+                added_at: 1,
+            }],
+        )
+        .await
+        .unwrap();
+        installers
+            .cache
+            .remember(vec![sodium.clone()])
+            .await
+            .unwrap();
+        let before = asked(&source);
+
+        let contents = installers
+            .of(&instance)
+            .contents(&source, false)
+            .await
+            .unwrap()
+            .items;
+
+        assert_eq!(asked(&source), before);
+        let titles: Vec<_> = contents
+            .iter()
+            .map(|item| (item.entry.path.as_str(), item.title.as_str()))
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                ("mods/create.jar", "Project create.jar"),
+                ("mods/handmade.jar", "Handmade Mod"),
+                ("mods/optional.jar.disabled", "Project optional.jar"),
+                ("mods/sodium.jar", "Sodium"),
+                ("resourcepacks/faithful.zip", "Project faithful.zip"),
+                ("shaderpacks/shader.zip", "Project shader.zip"),
+            ]
+        );
+        let create = &contents[0];
+        assert_eq!(create.author.as_deref(), Some("author"));
+        assert_eq!(
+            create.icon_url.as_deref(),
+            Some("https://media.example/11.png")
+        );
+        assert_eq!(
+            create.page_url.as_deref(),
+            Some("https://www.curseforge.com/minecraft/mc-mods/11")
+        );
+        assert_eq!(create.logo, None);
+        let handmade = &contents[1];
+        assert_eq!(handmade.version.as_deref(), Some("2.0.0"));
+        assert_eq!(handmade.author.as_deref(), Some("The Player"));
+        assert_eq!(handmade.logo.as_deref(), Some("logo.png"));
+        assert_eq!(handmade.icon_url, None);
+        assert_eq!(
+            handmade.page_url.as_deref(),
+            Some("https://example.com/handmade")
+        );
+        assert_eq!(handmade.entry.origin, ContentOrigin::ByHand);
+        let sodium_item = &contents[3];
+        assert_eq!(sodium_item.author.as_deref(), Some("jellysquid3"));
+        assert_eq!(sodium_item.summary.as_deref(), Some("Fast"));
+        assert_eq!(sodium_item.icon_url, sodium.icon_url);
+        assert!(matches!(
+            sodium_item.entry.origin,
+            ContentOrigin::Added { .. }
+        ));
+
+        let fresh = Installers::with(
+            Layout::new(&root),
+            Downloader::for_tests(),
+            Mojang::default(),
+            LoaderSources::default(),
+            ProjectCache::in_memory().unwrap(),
+        );
+        let contents = fresh.of(&instance).contents(&source, false).await.unwrap();
+        assert_eq!(asked(&source), before + 1);
+        assert!(!contents.stale);
+        assert_eq!(contents.items[0].title, "Project create.jar");
+        assert_eq!(contents.items[3].title, "sodium");
+        fresh.of(&instance).contents(&source, false).await.unwrap();
+        assert_eq!(asked(&source), before + 1);
+
+        installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+        let contents = installers
+            .of(&instance)
+            .contents(&source, false)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before + 1);
+        assert!(contents.stale);
+        assert_eq!(contents.items[0].title, "Project create.jar");
+        let contents = installers
+            .of(&instance)
+            .contents(&source, true)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before + 2);
+        assert!(!contents.stale);
+        let contents = installers
+            .of(&instance)
+            .contents(&source, false)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before + 2);
+        assert!(!contents.stale);
+
+        unreachable(&source, true);
+        installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+        let contents = installers
+            .of(&instance)
+            .contents(&source, true)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before + 3);
+        assert!(contents.stale);
+        assert_eq!(contents.items[0].title, "Project create.jar");
+        installers
+            .of(&instance)
+            .contents(&source, true)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before + 3);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn file_the_app_knows_no_project_for_is_asked_about_once_a_day() {
+        let (installers, site, root, _) = installers("installer-contents-no-project").await;
+        let mut source = pack(&site);
+        source.files[2].project = None;
+        source.files[3].project = Some(Project {
+            source: ProjectSource::Modrinth,
+            id: "shader-on-modrinth".into(),
+            slug: "shader".into(),
+            kind: "shader".into(),
+            name: "Shader from Modrinth".into(),
+            summary: None,
+            author: None,
+            icon_url: None,
+            url: "https://modrinth.com/shader/shader".into(),
+        });
+        let instance = first_instance(&root).await;
+        installers.of(&instance).install(&source).await.unwrap();
+        let before = asked(&source);
+
+        let contents = installers
+            .of(&instance)
+            .contents(&source, false)
+            .await
+            .unwrap();
+
+        assert_eq!(asked(&source), before);
+        assert!(!contents.stale);
+        let titles: Vec<_> = contents
+            .items
+            .iter()
+            .map(|item| item.title.as_str())
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Project create.jar",
+                "Project optional.jar",
+                "faithful",
+                "Shader from Modrinth",
+            ]
+        );
+        installers
+            .of(&instance)
+            .contents(&source, false)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before);
+
+        installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+        let contents = installers
+            .of(&instance)
+            .contents(&source, true)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before + 1);
+        assert_eq!(contents.items[2].title, "faithful");
+        assert_eq!(contents.items[3].title, "Shader from Modrinth");
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -9,7 +9,7 @@ import {
   wentForward,
 } from "../lib/history";
 
-export type ModpackSection = "overview" | "versions" | "options";
+export type ModpackSection = "overview" | "versions" | "contents" | "options";
 
 export type Page = ModpackSection | "settings";
 

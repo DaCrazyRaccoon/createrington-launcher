@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' https://textures.minecraft.net https://media.forgecdn.net; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' https://textures.minecraft.net https://media.forgecdn.net https://cdn.modrinth.com logo: http://logo.localhost; connect-src ipc: http://ipc.localhost"
     }
   },
   "plugins": {
