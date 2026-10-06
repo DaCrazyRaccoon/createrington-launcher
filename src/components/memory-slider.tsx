@@ -1,4 +1,5 @@
-import { cn } from "@createrington/ui";
+import { useRef } from "react";
+import { cn, Slider } from "@createrington/ui";
 import type { MemorySettings } from "../lib/game";
 import { gigabytes } from "../lib/memory";
 
@@ -21,26 +22,39 @@ export function MemorySlider({
   onMove,
   onChoose,
 }: MemorySliderProps) {
+  const held = useRef(false);
+  const first = (values: number[], then: (memoryMb: number) => void) => {
+    const [value] = values;
+    if (value !== undefined) then(value);
+  };
+
   return (
     <span
       className={cn(
         "flex items-center gap-2.5",
-        disabled && "opacity-40",
+        disabled && "opacity-50",
         className,
       )}
     >
-      <input
-        type="range"
+      <Slider
         aria-label={label}
-        className="accent-primary w-40"
+        className="w-40 data-[disabled]:opacity-100"
         min={range.minMb}
         max={range.maxMb}
         step={range.stepMb}
-        value={memoryMb}
+        value={[memoryMb]}
         disabled={disabled}
-        onChange={(event) => onMove(Number(event.target.value))}
-        onPointerUp={(event) => onChoose(Number(event.currentTarget.value))}
-        onKeyUp={(event) => onChoose(Number(event.currentTarget.value))}
+        onValueChange={(values) => first(values, onMove)}
+        onValueCommit={(values) => {
+          if (!held.current) first(values, onChoose);
+        }}
+        onKeyDown={(event) => {
+          held.current = event.repeat;
+        }}
+        onKeyUp={() => {
+          if (held.current) onChoose(memoryMb);
+          held.current = false;
+        }}
       />
       <span className="w-12 text-right tabular-nums">
         {gigabytes(memoryMb)}

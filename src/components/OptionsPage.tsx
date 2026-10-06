@@ -9,6 +9,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
+  Label,
+  RadioGroup,
+  RadioGroupItem,
 } from "@createrington/ui";
 import { ArrowRight, Share2, Trash2, Wrench } from "lucide-react";
 import type { LogShare } from "../hooks/use-log-share";
@@ -52,26 +55,28 @@ export function OptionsPage({
               name="Memory allocation"
               hint="How much memory Minecraft may use in this modpack"
             />
-            <div
-              role="radiogroup"
+            <RadioGroup
               aria-label="Memory allocation"
               className="flex flex-col gap-0.5"
+              value={custom === null ? "launcher" : "custom"}
+              disabled={action.playing}
+              onValueChange={(value) =>
+                memory.chooseCustom(
+                  value === "custom" ? settings.launcherMb : null,
+                )
+              }
             >
               <div className="flex min-h-9 items-center gap-2.5">
-                <label className="flex items-center gap-2.5">
-                  <input
-                    type="radio"
-                    name="memory-allocation"
-                    className="accent-primary size-4"
-                    checked={custom === null}
-                    disabled={action.playing}
-                    onChange={() => memory.chooseCustom(null)}
-                  />
+                <RadioGroupItem id="memory-launcher" value="launcher" />
+                <Label
+                  htmlFor="memory-launcher"
+                  className="gap-2.5 font-normal"
+                >
                   Createrington settings
                   <span className="text-muted-foreground tabular-nums">
                     {gigabytes(settings.launcherMb)}
                   </span>
-                </label>
+                </Label>
                 <button
                   type="button"
                   className="text-muted-foreground hover:text-foreground ml-auto flex items-center gap-1 rounded-sm text-[12.5px] [&_svg]:size-3.5"
@@ -82,17 +87,10 @@ export function OptionsPage({
                 </button>
               </div>
               <div className="flex min-h-9 items-center gap-2.5">
-                <label className="flex items-center gap-2.5">
-                  <input
-                    type="radio"
-                    name="memory-allocation"
-                    className="accent-primary size-4"
-                    checked={custom !== null}
-                    disabled={action.playing}
-                    onChange={() => memory.chooseCustom(settings.launcherMb)}
-                  />
+                <RadioGroupItem id="memory-custom" value="custom" />
+                <Label htmlFor="memory-custom" className="font-normal">
                   Custom RAM allocation
-                </label>
+                </Label>
                 <MemorySlider
                   label="Custom RAM allocation"
                   className="ml-auto"
@@ -103,7 +101,7 @@ export function OptionsPage({
                   onChoose={memory.chooseCustom}
                 />
               </div>
-            </div>
+            </RadioGroup>
           </SettingsSection>
         )}
 
