@@ -62,6 +62,16 @@ interface DataTableProps<T> {
   headCellClassName?: string;
   loading?: boolean;
   loadingRows?: number;
+  spacers?: { before: number; after: number };
+}
+
+function Spacer({ height, span }: { height: number; span: number }) {
+  if (height <= 0) return null;
+  return (
+    <tr aria-hidden style={{ height }}>
+      <td colSpan={span} className="p-0" />
+    </tr>
+  );
 }
 
 function ActionButton({ action }: { action: DataTableAction }) {
@@ -103,8 +113,10 @@ export function DataTable<T>({
   headCellClassName,
   loading = false,
   loadingRows = DEFAULT_LOADING_ROWS,
+  spacers,
 }: DataTableProps<T>) {
   const hasActions = Boolean(actions);
+  const span = columns.length + (hasActions ? 1 : 0);
   const actionsWidth =
     CELL_SIDE_PADDING +
     edgePadding +
@@ -245,6 +257,7 @@ export function DataTable<T>({
               )}
             </TableRow>
           ))}
+        {!loading && spacers && <Spacer height={spacers.before} span={span} />}
         {!loading &&
           rows.map((row, index) => {
             const key = rowKey(row);
@@ -297,6 +310,7 @@ export function DataTable<T>({
               </TableRow>
             );
           })}
+        {!loading && spacers && <Spacer height={spacers.after} span={span} />}
       </TableBody>
     </table>
   );

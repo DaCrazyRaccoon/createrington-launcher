@@ -1,7 +1,14 @@
-import { useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   Badge,
   Button,
+  cn,
   Input,
   Tabs,
   TabsList,
@@ -34,6 +41,9 @@ const TABS: { id: Kind; label: string }[] = [
 
 const EDGE_PADDING = 24;
 const LOADING_ROWS = 8;
+const ROW_HEIGHT = 53;
+const HEADER_HEIGHT = 40;
+const OVERSCAN_ROWS = 6;
 
 const HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
@@ -80,10 +90,39 @@ function OriginCell({ item }: { item: ContentItem }) {
   }
 }
 
+function useViewport(scroller: RefObject<HTMLDivElement | null>) {
+  const [view, setView] = useState({ top: 0, height: 0 });
+
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      setView({ top: element.scrollTop, height: element.clientHeight });
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    element.addEventListener("scroll", onScroll, { passive: true });
+    const resize = new ResizeObserver(onScroll);
+    resize.observe(element);
+    return () => {
+      element.removeEventListener("scroll", onScroll);
+      resize.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [scroller]);
+
+  return view;
+}
+
 export function ContentsPage({ contents, notice }: ContentsPageProps) {
   const [tab, setTab] = useState<Kind>("all");
   const [search, setSearch] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
+  const view = useViewport(scroller);
 
   const counts = TABS.map(({ id }) =>
     id === "all"
@@ -93,6 +132,16 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
   const shown = contents.items.filter(
     (item) => (tab === "all" || item.folder === tab) && matches(item, search),
   );
+  const bodyTop = Math.max(0, view.top - HEADER_HEIGHT);
+  const start = Math.max(0, Math.floor(bodyTop / ROW_HEIGHT) - OVERSCAN_ROWS);
+  const end = Math.min(
+    shown.length,
+    Math.ceil((bodyTop + view.height) / ROW_HEIGHT) + OVERSCAN_ROWS,
+  );
+  const spacers = {
+    before: start * ROW_HEIGHT,
+    after: (shown.length - end) * ROW_HEIGHT,
+  };
 
   const columns: DataTableColumn<ContentItem>[] = [
     {
@@ -106,7 +155,10 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
             <div className="flex min-w-0 items-center gap-1.5">
               <span className="min-w-0 truncate font-medium">{item.title}</span>
               {!item.enabled && (
-                <Badge variant="outline" className="text-muted-foreground">
+                <Badge
+                  variant="outline"
+                  className="text-muted-foreground h-4.5 py-0"
+                >
                   Disabled
                 </Badge>
               )}
@@ -192,7 +244,10 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
                 placeholder="Search"
                 aria-label="Search the contents"
                 className="h-8 w-55 pl-8"
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  scroller.current?.scrollTo({ top: 0 });
+                }}
               />
             </div>
           </>
@@ -225,11 +280,12 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
               ) : (
                 <DataTable
                   columns={columns}
-                  rows={shown}
+                  rows={shown.slice(start, end)}
                   rowKey={(item) => item.path}
                   rowClassName={(item) =>
-                    item.enabled ? undefined : "opacity-60"
+                    cn("h-[53px]", !item.enabled && "opacity-60")
                   }
+                  spacers={spacers}
                   actions={rowActions}
                   actionSlots={1}
                   edgePadding={EDGE_PADDING}
