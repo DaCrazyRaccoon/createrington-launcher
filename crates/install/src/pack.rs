@@ -10,6 +10,7 @@ use tokio::fs;
 
 use crate::{
     archive,
+    cache::ProjectCache,
     content::{ADDED_FILE, FOLDERS},
     download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader},
     error::{with_causes, InstallError},
@@ -162,11 +163,12 @@ impl PackRecord {
     }
 }
 
-/// Asks the app about the files of the installed release again and writes the project and the source of each into the record. Only the record changes, no file is downloaded. An app that does not answer, or a file it cannot place, leaves the record as it was.
+/// Asks the app about the files of the installed release again and writes the project and the source of each into the record. Only the record changes, no file is downloaded. An app that does not answer, or a file it cannot place, leaves the record as it was. What the app says about the projects goes into the cache.
 pub(crate) async fn complete_details(
     instance: &Path,
     record: &PackRecord,
     source: &impl PackSource,
+    cache: &ProjectCache,
 ) -> Result<(), InstallError> {
     let ids: Vec<u64> = record
         .files
@@ -175,6 +177,7 @@ pub(crate) async fn complete_details(
         .map(|file| file.file_id)
         .collect();
     let resolved = source.resolve_pack_files(&ids).await?.files;
+    cache.remember_files(&resolved).await;
     let resolved: HashMap<u64, PackFile> = resolved
         .into_iter()
         .map(|file| (file.file_id, file))
@@ -493,7 +496,7 @@ fn target_path(file: &PackFile, required: bool) -> Result<String, InstallError> 
     Ok(format!("{}/{}{suffix}", file.folder.name(), file.file_name))
 }
 
-/// Compares the release with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `kept` goes into the record of the release. `repair` is set for a full check: every file is hashed and counted into it, and every override goes back to what the pack ships.
+/// Compares the release with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `kept` goes into the record of the release. `repair` is set for a full check: every file is hashed and counted into it, and every override goes back to what the pack ships. What the app says about the projects of the files goes into `cache`.
 pub(crate) async fn plan(
     instance: &Path,
     downloader: &Downloader,
@@ -501,6 +504,7 @@ pub(crate) async fn plan(
     pack: &Pack,
     kept: bool,
     repair: Option<&Progress>,
+    cache: &ProjectCache,
 ) -> Result<PackPlan, InstallError> {
     let zip = instance.join(ZIP_FILE);
     let published = Download {
@@ -546,6 +550,7 @@ pub(crate) async fn plan(
     } else {
         source.resolve_pack_files(&ids).await?.files
     };
+    cache.remember_files(&resolved).await;
     let resolved: HashMap<u64, PackFile> = resolved
         .into_iter()
         .map(|file| (file.file_id, file))
@@ -840,7 +845,9 @@ pub(crate) mod tests {
         Mutex,
     };
 
-    use launcher_api::{ApiError, ErrorCode, PackFiles, PackFolder, PackLoader, PackZip};
+    use launcher_api::{
+        ApiError, ErrorCode, PackFiles, PackFolder, PackLoader, PackZip, Project, ProjectSource,
+    };
     use serde_json::json;
 
     use super::*;
@@ -1028,6 +1035,26 @@ pub(crate) mod tests {
                     }),
                     url: file.served.then(|| site.url(&page)),
                     page_url: None,
+                    project: Some(Project {
+                        source: ProjectSource::Curseforge,
+                        id: (file.id + 1000).to_string(),
+                        slug: file
+                            .name
+                            .trim_end_matches(".jar")
+                            .trim_end_matches(".zip")
+                            .to_owned(),
+                        kind: match file.folder {
+                            PackFolder::Mods => "mod",
+                            PackFolder::Resourcepacks => "resourcepack",
+                            PackFolder::Shaderpacks => "shader",
+                        }
+                        .to_owned(),
+                        name: format!("Project {}", file.name),
+                        summary: None,
+                        author: Some("author".into()),
+                        icon_url: Some(format!("https://media.example/{}.png", file.id)),
+                        url: format!("https://www.curseforge.com/minecraft/mc-mods/{}", file.id),
+                    }),
                 }
             })
             .collect();
@@ -1086,13 +1113,26 @@ pub(crate) mod tests {
 
     const LOADER: &str = "neoforge-21.1.249";
 
+    pub(crate) fn cache() -> ProjectCache {
+        ProjectCache::in_memory().unwrap()
+    }
+
     async fn install(
         instance: &Path,
         source: &FakeSource,
         progress: &Progress,
     ) -> Result<(), InstallError> {
         let downloader = Downloader::for_tests();
-        let plan = plan(instance, &downloader, source, &source.pack(), false, None).await?;
+        let plan = plan(
+            instance,
+            &downloader,
+            source,
+            &source.pack(),
+            false,
+            None,
+            &cache(),
+        )
+        .await?;
         progress.expect(plan.size());
         plan.install(&downloader, progress, || Ok(())).await
     }
@@ -1107,6 +1147,7 @@ pub(crate) mod tests {
             &source.pack(),
             false,
             Some(&progress),
+            &cache(),
         )
         .await?;
         progress.expect(plan.size());
@@ -1268,13 +1309,21 @@ pub(crate) mod tests {
         source.files.retain(|file| file.file_id != 13);
         let requests = site.requests().len();
 
+        let cache = cache();
         source.unreachable.store(true, Ordering::SeqCst);
-        let result = complete_details(&instance, &before, &source).await;
+        let result = complete_details(&instance, &before, &source, &cache).await;
         assert!(matches!(result, Err(InstallError::AppUnavailable)));
         assert_eq!(record(&instance).await.unwrap().unwrap(), before);
 
         source.unreachable.store(false, Ordering::SeqCst);
-        complete_details(&instance, &before, &source).await.unwrap();
+        complete_details(&instance, &before, &source, &cache)
+            .await
+            .unwrap();
+        let cached = cache
+            .lookup(vec![(ProjectSource::Curseforge, "1011".into())])
+            .await
+            .unwrap();
+        assert_eq!(cached[0].project.name, "Project create.jar");
 
         let after = record(&instance).await.unwrap().unwrap();
         assert!(after.kept);
@@ -1297,7 +1346,9 @@ pub(crate) mod tests {
         assert!(after.intact(&instance).await);
 
         source.files.clear();
-        complete_details(&instance, &after, &source).await.unwrap();
+        complete_details(&instance, &after, &source, &cache)
+            .await
+            .unwrap();
         assert_eq!(record(&instance).await.unwrap().unwrap(), after);
         let _ = std::fs::remove_dir_all(&instance);
     }
@@ -1648,9 +1699,17 @@ pub(crate) mod tests {
         ];
         let source = next(&site, &files, OVERRIDES);
         let downloader = Downloader::for_tests();
-        let update = plan(&instance, &downloader, &source, &source.pack(), false, None)
-            .await
-            .unwrap();
+        let update = plan(
+            &instance,
+            &downloader,
+            &source,
+            &source.pack(),
+            false,
+            None,
+            &cache(),
+        )
+        .await
+        .unwrap();
         let stopped = update
             .install(&downloader, &Progress::new(), || {
                 Err(InstallError::Cancelled)

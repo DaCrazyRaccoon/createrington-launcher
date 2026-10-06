@@ -1,11 +1,13 @@
 mod abandon;
 mod archive;
+mod cache;
 mod content;
 mod disk;
 mod download;
 mod error;
 mod files;
 mod hash;
+mod inspect;
 mod installer;
 mod instance;
 mod java;
@@ -26,11 +28,17 @@ mod progress;
 mod retry;
 mod rules;
 
-pub use content::{AddedFile, ContentEntry, ContentOrigin, ContentSource, EntryKind};
+pub use cache::{CacheError, CachedProject, ProjectCache};
+pub use content::{
+    logo, AddedFile, ContentEntry, ContentItem, ContentOrigin, ContentSource, EntryKind,
+};
 pub use download::{Download, DownloadError, Downloader};
 pub use error::{InstallError, InstallFailure};
 pub use hash::{InvalidSha1, Sha1};
-pub use installer::{InstallStatus, Installer, Installers, PackAction, PackState, Step};
+pub use inspect::{FileInfo, MAX_LOGO_BYTES};
+pub use installer::{
+    InstallStatus, Installer, Installers, PackAction, PackState, SetupError, Step,
+};
 pub use instance::{Instance, InstanceId, Instances, Origin};
 pub use java::JavaRuntime;
 pub use layout::Layout;

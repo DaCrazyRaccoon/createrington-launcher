@@ -4,12 +4,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_api::{PackFileSource, PackFolder};
+use launcher_api::{PackFileSource, PackFolder, Project, ProjectSource};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     error::InstallError,
     hash::Sha1,
+    inspect::{self, FileInfo},
+    layout::safe_relative,
     marker::{self, Versioned},
     pack::{key, toggled, PackRecord, DISABLED_SUFFIX},
 };
@@ -110,6 +112,166 @@ pub struct ContentEntry {
     pub size: u64,
     pub enabled: bool,
     pub origin: ContentOrigin,
+}
+
+/// One entry of the instance as the window shows it: the entry itself, and what the app, the cache and the file say about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentItem {
+    #[serde(flatten)]
+    pub entry: ContentEntry,
+    /// The project's name, else what the file calls itself, else the file's name without its ending.
+    pub title: String,
+    pub version: Option<String>,
+    pub author: Option<String>,
+    pub summary: Option<String>,
+    /// The project's picture, as the app gave its address.
+    pub icon_url: Option<String>,
+    /// The entry inside the file, or the file inside the folder, that holds the file's own logo.
+    pub logo: Option<String>,
+    pub page_url: Option<String>,
+}
+
+impl ContentEntry {
+    /// The project the entry belongs to, when a record names one.
+    pub fn project_key(&self) -> Option<(ProjectSource, String)> {
+        match &self.origin {
+            ContentOrigin::Pack {
+                project_id: Some(id),
+                ..
+            } => Some((ProjectSource::Curseforge, id.to_string())),
+            ContentOrigin::Pack { .. } | ContentOrigin::ByHand => None,
+            ContentOrigin::Added { source, .. } => Some(match source {
+                ContentSource::Curseforge { project_id, .. } => {
+                    (ProjectSource::Curseforge, project_id.to_string())
+                }
+                ContentSource::Modrinth { project_id, .. } => {
+                    (ProjectSource::Modrinth, project_id.clone())
+                }
+            }),
+        }
+    }
+
+    /// The CurseForge file ID of a pack file.
+    pub fn pack_file_id(&self) -> Option<u64> {
+        match self.origin {
+            ContentOrigin::Pack { file_id, .. } => Some(file_id),
+            _ => None,
+        }
+    }
+}
+
+/// Reads what every entry says about itself, in parallel, and puts it together with what the app said about its project. Blocking work runs off the runtime.
+pub(crate) async fn describe(
+    instance: &Path,
+    entries: Vec<ContentEntry>,
+    projects: HashMap<(ProjectSource, String), Project>,
+    by_file_id: HashMap<u64, Project>,
+) -> Vec<ContentItem> {
+    let instance = instance.to_owned();
+    let inspected = tokio::task::spawn_blocking(move || inspect_all(&instance, &entries))
+        .await
+        .unwrap_or_default();
+    inspected
+        .into_iter()
+        .map(|(entry, info)| {
+            let project = entry
+                .project_key()
+                .and_then(|key| projects.get(&key))
+                .or_else(|| entry.pack_file_id().and_then(|id| by_file_id.get(&id)));
+            let title = project
+                .map(|project| project.name.clone())
+                .or_else(|| info.name.clone())
+                .unwrap_or_else(|| without_ending(&entry.name));
+            ContentItem {
+                title,
+                version: info.version,
+                author: project
+                    .and_then(|project| project.author.clone())
+                    .or(info.author),
+                summary: project
+                    .and_then(|project| project.summary.clone())
+                    .or(info.summary),
+                icon_url: project.and_then(|project| project.icon_url.clone()),
+                logo: info.logo,
+                page_url: project
+                    .map(|project| project.url.clone())
+                    .or(info.homepage)
+                    .filter(|url| launcher_core::link::is_web_link(url)),
+                entry,
+            }
+        })
+        .collect()
+}
+
+fn inspect_all(instance: &Path, entries: &[ContentEntry]) -> Vec<(ContentEntry, FileInfo)> {
+    let threads = std::thread::available_parallelism().map_or(4, |count| count.get().min(8));
+    let chunk = entries.len().div_ceil(threads).max(1);
+    let mut inspected = Vec::with_capacity(entries.len());
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = entries
+            .chunks(chunk)
+            .map(|chunk| {
+                scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .map(|entry| {
+                            let info = inspect::inspect(
+                                &instance.join(&entry.path),
+                                entry.folder,
+                                entry.kind,
+                            );
+                            (entry.clone(), info)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        for worker in workers {
+            inspected.extend(worker.join().unwrap_or_default());
+        }
+    });
+    inspected
+}
+
+fn without_ending(name: &str) -> String {
+    let lower = name.to_lowercase();
+    for ending in [".jar", ".zip"] {
+        if lower.ends_with(ending) {
+            return name[..name.len() - ending.len()].to_owned();
+        }
+    }
+    name.to_owned()
+}
+
+/// The logo of the entry at `path` in the instance, for the window. `path` is a content folder and a name, `entry` the logo the file names. Anything else is refused before the disk is touched.
+pub async fn logo(
+    instance: &Path,
+    path: &str,
+    entry: &str,
+) -> io::Result<Option<(Vec<u8>, &'static str)>> {
+    let (folder, name) = path
+        .split_once('/')
+        .ok_or_else(|| io::Error::other("no folder"))?;
+    let known_folder = FOLDERS.iter().any(|known| known.name() == folder);
+    let plain_name = !name.is_empty()
+        && !name.contains(['/', '\\'])
+        && safe_relative(name).is_some_and(|safe| safe.components().count() == 1);
+    if !known_folder || !plain_name || safe_relative(entry).is_none() {
+        return Err(io::Error::other("not a logo of this instance"));
+    }
+    let on_disk = instance.join(folder).join(name);
+    let entry = entry.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let kind = match std::fs::symlink_metadata(&on_disk) {
+            Ok(found) if found.is_dir() => EntryKind::Folder,
+            Ok(_) => EntryKind::File,
+            Err(error) => return Err(error),
+        };
+        inspect::logo(&on_disk, kind, &entry)
+    })
+    .await
+    .map_err(io::Error::other)?
 }
 
 struct Known {
@@ -377,9 +539,17 @@ mod tests {
         let source = publish_pack(site, "1.21.1", LOADER, &MODS, OVERRIDES);
         let downloader = Downloader::for_tests();
         let progress = Progress::new();
-        let plan = pack::plan(instance, &downloader, &source, &source.pack(), false, None)
-            .await
-            .unwrap();
+        let plan = pack::plan(
+            instance,
+            &downloader,
+            &source,
+            &source.pack(),
+            false,
+            None,
+            &pack::tests::cache(),
+        )
+        .await
+        .unwrap();
         progress.expect(plan.size());
         plan.install(&downloader, &progress, || Ok(()))
             .await
@@ -536,6 +706,60 @@ mod tests {
             .map(|(path, enabled, origin)| (path.to_string(), *enabled, *origin))
             .collect();
         assert_eq!(summaries, expected);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn logo_is_served_only_from_a_content_folder_of_the_instance() {
+        let instance = scratch_dir("content-logo");
+        let png = b"\x89PNG\r\n\x1a\nfake";
+        write(
+            &instance,
+            "mods/handmade.jar",
+            &crate::testing::archive_of(&[("logo.png", png), ("readme.txt", b"text")]),
+        );
+        write(&instance, "resourcepacks/unpacked/pack.png", png);
+        write(
+            &instance,
+            "config/secret.jar",
+            &crate::testing::archive_of(&[("logo.png", png)]),
+        );
+
+        let served = logo(&instance, "mods/handmade.jar", "logo.png")
+            .await
+            .unwrap();
+        assert_eq!(served, Some((png.to_vec(), "image/png")));
+        let served = logo(&instance, "resourcepacks/unpacked", "pack.png")
+            .await
+            .unwrap();
+        assert_eq!(served, Some((png.to_vec(), "image/png")));
+        assert_eq!(
+            logo(&instance, "mods/handmade.jar", "readme.txt")
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            logo(&instance, "mods/handmade.jar", "missing.png")
+                .await
+                .unwrap(),
+            None
+        );
+        for (path, entry) in [
+            ("config/secret.jar", "logo.png"),
+            ("mods/../config/secret.jar", "logo.png"),
+            ("mods/handmade.jar", "../pack.json"),
+            ("mods", "logo.png"),
+            ("mods/", "logo.png"),
+            ("handmade.jar", "logo.png"),
+            ("mods/sub/handmade.jar", "logo.png"),
+        ] {
+            assert!(
+                logo(&instance, path, entry).await.is_err(),
+                "{path} {entry}"
+            );
+        }
+        assert!(logo(&instance, "mods/gone.jar", "logo.png").await.is_err());
         let _ = std::fs::remove_dir_all(&instance);
     }
 

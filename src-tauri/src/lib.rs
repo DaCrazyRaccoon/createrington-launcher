@@ -15,11 +15,14 @@ use launcher_core::{
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
 use launcher_install::{
-    InstallError, InstallFailure, InstallStatus, Installers, Instance, InstanceId, Instances,
-    Layout, PackState,
+    ContentItem, InstallError, InstallFailure, InstallStatus, Installers, Instance, InstanceId,
+    Instances, Layout, PackState,
 };
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{
+    http::{header, Request, Response, StatusCode, Uri},
+    AppHandle, Manager, State, UriSchemeResponder, Url,
+};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -29,6 +32,83 @@ const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const LOG_FILE_MAX_BYTES: u128 = 1_000_000;
 const LOG_FILES_KEPT: usize = 2;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
+const LOGO_SCHEME: &str = "logo";
+const LOGO_BASE_URL: &str = if cfg!(windows) {
+    "http://logo.localhost/"
+} else {
+    "logo://localhost/"
+};
+const LOGO_CACHE_CONTROL: &str = "private, max-age=3600";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentRow {
+    #[serde(flatten)]
+    item: ContentItem,
+    logo_url: Option<String>,
+}
+
+fn logo_url(instance: &InstanceId, item: &ContentItem) -> Option<String> {
+    let entry = item.logo.as_deref()?;
+    let params = [
+        ("instance", instance.to_string()),
+        ("path", item.entry.path.clone()),
+        ("entry", entry.to_owned()),
+    ];
+    Url::parse_with_params(LOGO_BASE_URL, &params)
+        .ok()
+        .map(String::from)
+}
+
+fn serve_logo(app: AppHandle, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+    tauri::async_runtime::spawn(async move {
+        let response = match logo_bytes(&app, request.uri()).await {
+            Ok((bytes, media_type)) => Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, media_type)
+                .header(header::CACHE_CONTROL, LOGO_CACHE_CONTROL)
+                .body(bytes),
+            Err(status) => Response::builder().status(status).body(Vec::new()),
+        };
+        match response {
+            Ok(response) => responder.respond(response),
+            Err(error) => log::warn!("could not answer a logo request: {error}"),
+        }
+    });
+}
+
+async fn logo_bytes(app: &AppHandle, uri: &Uri) -> Result<(Vec<u8>, &'static str), StatusCode> {
+    let url = Url::parse(&uri.to_string()).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let mut instance = None;
+    let mut path = None;
+    let mut entry = None;
+    for (key, value) in url.query_pairs() {
+        match &*key {
+            "instance" => instance = Some(value.into_owned()),
+            "path" => path = Some(value.into_owned()),
+            "entry" => entry = Some(value.into_owned()),
+            _ => {}
+        }
+    }
+    let (Some(instance), Some(path), Some(entry)) = (instance, path, entry) else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    let id: InstanceId = instance.parse().map_err(|_| StatusCode::BAD_REQUEST)?;
+    let found = app
+        .state::<Instances>()
+        .find(&id)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    found.usable().map_err(|_| StatusCode::NOT_FOUND)?;
+    match launcher_install::logo(found.folder(), &path, &entry).await {
+        Ok(Some(logo)) => Ok(logo),
+        Ok(None) => Err(StatusCode::NOT_FOUND),
+        Err(error) => {
+            log::debug!("no logo for {path}: {error}");
+            Err(StatusCode::NOT_FOUND)
+        }
+    }
+}
 
 #[derive(Default)]
 struct PendingUpdate(Mutex<Option<Update>>);
@@ -150,6 +230,24 @@ fn logs_open(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 async fn instances_list(instances: State<'_, Instances>) -> Result<Vec<Instance>, InstallFailure> {
     Ok(instances.list().await?)
+}
+
+#[tauri::command]
+async fn instance_contents(
+    instance: InstanceId,
+    auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+) -> Result<Vec<ContentRow>, InstallFailure> {
+    let found = instances.find(&instance).await?;
+    let items = installers.of(&found).contents(auth.inner()).await?;
+    Ok(items
+        .into_iter()
+        .map(|item| ContentRow {
+            logo_url: logo_url(&instance, &item),
+            item,
+        })
+        .collect())
 }
 
 async fn instance_at_rest(
@@ -548,7 +646,10 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(log_plugin())
         .plugin(single_instance_plugin())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .register_asynchronous_uri_scheme_protocol(LOGO_SCHEME, |context, request, responder| {
+            serve_logo(context.app_handle().clone(), request, responder)
+        });
     if let Some(source) = config::update_source() {
         builder = builder.plugin(
             tauri_plugin_updater::Builder::new()
@@ -566,7 +667,7 @@ pub fn run() {
             let settings = Layout::new(&root).settings();
             app.manage(Game::new(settings, app.path().app_log_dir()?));
             app.manage(Instances::new(&root, config::channel()));
-            app.manage(Installers::new(root)?);
+            app.manage(Installers::new(root, config::channel().cache_file_name())?);
             app.manage(LogShare::new()?);
             let info = config::launcher_info();
             log::info!(
@@ -592,6 +693,7 @@ pub fn run() {
             update_install,
             update_progress,
             instances_list,
+            instance_contents,
             install_start,
             install_release,
             install_newest,

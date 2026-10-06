@@ -52,6 +52,15 @@ impl Channel {
             Self::Production => "",
         }
     }
+
+    /// Name of this channel's project cache in the data folder. Channels share the folder, not the cache.
+    pub fn cache_file_name(self) -> &'static str {
+        match self {
+            Self::Dev => "cache-dev.sqlite",
+            Self::Staging => "cache-staging.sqlite",
+            Self::Production => "cache.sqlite",
+        }
+    }
 }
 
 pub fn channel() -> Channel {

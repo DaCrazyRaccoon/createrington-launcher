@@ -29,6 +29,11 @@ impl Layout {
     pub fn settings(&self) -> PathBuf {
         self.root.join(SETTINGS_FILE)
     }
+
+    /// The cache of what the app and the content sites said about projects. One per channel, and it can be thrown away at any time.
+    pub fn cache(&self, file_name: &str) -> PathBuf {
+        self.root.join(file_name)
+    }
 }
 
 pub(crate) fn safe_relative(path: &str) -> Option<PathBuf> {

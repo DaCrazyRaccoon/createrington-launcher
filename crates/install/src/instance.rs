@@ -38,6 +38,14 @@ impl fmt::Display for InstanceId {
     }
 }
 
+impl std::str::FromStr for InstanceId {
+    type Err = std::convert::Infallible;
+
+    fn from_str(id: &str) -> Result<Self, Self::Err> {
+        Ok(Self(id.to_owned()))
+    }
+}
+
 /// Where the pack of an instance comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "lowercase")]

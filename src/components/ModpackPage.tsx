@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Contents } from "../hooks/use-contents";
 import type { LogShare } from "../hooks/use-log-share";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Memory } from "../hooks/use-memory";
@@ -6,6 +7,7 @@ import type { ModpackSection } from "../hooks/use-navigation";
 import type { Releases } from "../hooks/use-releases";
 import type { Modpack } from "../lib/modpack";
 import { ActionBar } from "./ActionBar";
+import { ContentsPage } from "./ContentsPage";
 import { OptionsPage } from "./OptionsPage";
 import { TitledPage } from "./page-frame";
 import { VersionsTab } from "./VersionsTab";
@@ -15,13 +17,17 @@ interface ModpackPageProps {
   page: ModpackSection;
   action: MainAction;
   releases: Releases;
+  contents: Contents;
   memory: Memory;
   share: LogShare;
   notice: ReactNode;
   onOpenSettings: () => void;
 }
 
-const TITLES: Record<Exclude<ModpackSection, "overview">, string> = {
+const TITLES: Record<
+  Exclude<ModpackSection, "overview" | "contents">,
+  string
+> = {
   versions: "Versions",
   options: "Options",
 };
@@ -31,11 +37,15 @@ export function ModpackPage({
   page,
   action,
   releases,
+  contents,
   memory,
   share,
   notice,
   onOpenSettings,
 }: ModpackPageProps) {
+  if (page === "contents") {
+    return <ContentsPage contents={contents} notice={notice} />;
+  }
   if (page === "overview") {
     return (
       <>

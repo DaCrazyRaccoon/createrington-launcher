@@ -76,6 +76,43 @@ pub enum PackFileSource {
     Other(String),
 }
 
+/// Where a project lives. A name this launcher does not know yet is kept as it came.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectSource {
+    Curseforge,
+    Modrinth,
+    #[serde(untagged)]
+    Other(String),
+}
+
+impl ProjectSource {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Curseforge => "curseforge",
+            Self::Modrinth => "modrinth",
+            Self::Other(name) => name,
+        }
+    }
+}
+
+/// What the app knows about the project a file belongs to, for showing the file. The same shape for every source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub source: ProjectSource,
+    pub id: String,
+    pub slug: String,
+    /// `mod`, `resourcepack` or `shader`.
+    pub kind: String,
+    pub name: String,
+    pub summary: Option<String>,
+    pub author: Option<String>,
+    pub icon_url: Option<String>,
+    /// The project's page.
+    pub url: String,
+}
+
 /// One file of a pack, with where to get it. Size and SHA-1 are always the ones CurseForge publishes.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,6 +131,9 @@ pub struct PackFile {
     /// The file's page on CurseForge.
     #[serde(default)]
     pub page_url: Option<String>,
+    /// `None` when the app has no row for the project.
+    #[serde(default)]
+    pub project: Option<Project>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -268,7 +308,7 @@ mod tests {
 
     const LATEST: &str = r#"{"success":true,"data":{"version":"1.3.3","releasedAt":"2026-09-29T15:57:50.123Z","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"cr-rails-n-sails-1.3.3.zip","url":"https://edge.forgecdn.net/files/9010/443/cr-rails-n-sails-1.3.3.zip","size":4521337,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"}}}"#;
     const FILES: &str = r#"{"success":true,"data":{"files":[
-        {"projectId":328085,"fileId":6641610,"fileName":"create-1.21.1-6.0.6.jar","size":17654321,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","folder":"mods","source":"curseforge","url":"https://edge.forgecdn.net/files/6641/610/create-1.21.1-6.0.6.jar","pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create/files/6641610"},
+        {"projectId":328085,"fileId":6641610,"fileName":"create-1.21.1-6.0.6.jar","size":17654321,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","folder":"mods","source":"curseforge","url":"https://edge.forgecdn.net/files/6641/610/create-1.21.1-6.0.6.jar","pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create/files/6641610","project":{"source":"curseforge","id":"328085","slug":"create","kind":"mod","name":"Create","summary":"Building Tools and Aesthetic Technology","author":"simibubi","iconUrl":"https://media.forgecdn.net/avatars/thumbnails/201/311/64/64/636960535399509114.png","url":"https://www.curseforge.com/minecraft/mc-mods/create"},"file":{"source":"curseforge","projectId":"328085","id":"6641610","fileName":"create-1.21.1-6.0.6.jar","size":17654321,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create/files/6641610","download":{"servedBy":"curseforge","url":"https://edge.forgecdn.net/files/6641/610/create-1.21.1-6.0.6.jar"}}},
         {"projectId":1641004,"fileId":8584761,"fileName":"create-collision-fix-1.0.1.jar","size":4443,"sha1":"e96df283231368b7d7e5ab17d742bfba1647042e","folder":"resourcepacks","source":"manual","url":null,"pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create-collision-fix/files/8584761"},
         {"projectId":1,"fileId":2,"fileName":"shader.zip","size":1,"sha1":"e96df283231368b7d7e5ab17d742bfba1647042e","folder":"shaderpacks","source":"a-new-source","url":"https://example.com/shader.zip"}
     ],"unresolvedFileIds":[77]}}"#;
@@ -449,7 +489,17 @@ mod tests {
         assert_eq!(create.folder.name(), "mods");
         assert!(create.url.as_deref().unwrap().ends_with("6.0.6.jar"));
         assert_eq!(create.source, Some(PackFileSource::Curseforge));
+        let project = create.project.as_ref().unwrap();
+        assert_eq!(project.source, ProjectSource::Curseforge);
+        assert_eq!(project.id, "328085");
+        assert_eq!(project.slug, "create");
+        assert_eq!(project.kind, "mod");
+        assert_eq!(project.name, "Create");
+        assert_eq!(project.author.as_deref(), Some("simibubi"));
+        assert!(project.icon_url.as_deref().unwrap().ends_with(".png"));
+        assert!(project.url.ends_with("/create"));
         let manual = &resolved.files[1];
+        assert_eq!(manual.project, None);
         assert_eq!(manual.url, None);
         assert_eq!(manual.folder, PackFolder::Resourcepacks);
         assert_eq!(manual.source, Some(PackFileSource::Manual));
@@ -467,6 +517,19 @@ mod tests {
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
         assert!(request.ends_with(r#"{"fileIds":[6641610,8584761,2,77]}"#));
+    }
+
+    #[test]
+    fn project_sources_are_written_back_as_the_app_named_them() {
+        for (source, json) in [
+            (ProjectSource::Curseforge, "\"curseforge\""),
+            (ProjectSource::Modrinth, "\"modrinth\""),
+            (ProjectSource::Other("gitea".into()), "\"gitea\""),
+        ] {
+            assert_eq!(serde_json::to_string(&source).unwrap(), json);
+            assert_eq!(serde_json::from_str::<ProjectSource>(json).unwrap(), source);
+            assert_eq!(format!("\"{}\"", source.name()), json);
+        }
     }
 
     #[test]
