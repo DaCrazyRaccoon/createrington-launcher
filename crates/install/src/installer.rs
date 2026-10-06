@@ -4,6 +4,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
+    time::Duration,
 };
 
 use launcher_api::{ApiError, ErrorCode, Pack, PackSource};
@@ -12,6 +13,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::{
+    content::{self, ContentEntry},
     disk,
     download::Downloader,
     error::{with_causes, InstallError},
@@ -156,6 +158,8 @@ impl Plans {
 
 const LOADER_WORK_BYTES: u64 = 200_000_000;
 const SPARE_BYTES: u64 = 100_000_000;
+/// How long the check before the game waits for the app to place the installed files. Nothing the game needs depends on the answer.
+const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Hands out the installer of each instance. Every instance has one of its own, so an install into one instance runs next to an install into another.
 pub struct Installers {
@@ -242,6 +246,7 @@ impl Installers {
             running: Busy::new(),
             state: Mutex::default(),
             stop: watch::Sender::new(Stop::Possible),
+            details_asked: Mutex::default(),
         }
     }
 
@@ -267,9 +272,27 @@ pub struct Installer {
     running: Busy,
     state: Mutex<State>,
     stop: watch::Sender<Stop>,
+    /// The release the app was asked about for the project and the source of its files, so a file the app cannot place is asked about once per run of the launcher, not on every start.
+    details_asked: Mutex<Option<String>>,
 }
 
 impl Installer {
+    fn asked_about(&self, version: &str) -> bool {
+        let asked = self
+            .details_asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        asked.as_deref() == Some(version)
+    }
+
+    fn remember_asked(&self, version: &str) {
+        let mut asked = self
+            .details_asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *asked = Some(version.to_owned());
+    }
+
     pub fn status(&self) -> InstallStatus {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let running = self.running.is_claimed();
@@ -371,6 +394,16 @@ impl Installer {
             Err(error) => log::error!("removal failed: {}", with_causes(error)),
         }
         result
+    }
+
+    /// Every mod, resource pack and shader the instance holds and where each came from, as its folders are right now. Asks the app nothing: a pack file whose project is not recorded yet gets it with the next `install`.
+    pub async fn contents(&self) -> Result<Vec<ContentEntry>, InstallError> {
+        let record = self.record().await?;
+        let instance = self.instance.folder();
+        let added = content::added(instance).await?;
+        content::list(instance, record.as_ref(), &added)
+            .await
+            .map_err(InstallError::Disk)
     }
 
     /// How to start the installed release of the modpack. Call `install` first, which also checks that no file went missing.
@@ -593,16 +626,36 @@ impl Installer {
                 && !pack::under_way(instance).await
                 && is_complete(&shared, instance, record).await?
             {
+                let mut record = record.clone();
                 if record.kept && kept.is_none() {
                     log::info!(
                         "release {} is the newest again and no longer kept",
                         record.version
                     );
-                    pack::unkeep(instance, record)
+                    pack::unkeep(instance, &record)
                         .await
                         .map_err(InstallError::Disk)?;
+                    record.kept = false;
                 }
-                pack::restore_manifest(instance, record).await;
+                pack::restore_manifest(instance, &record).await;
+                if record.lacks_details() && !self.asked_about(&record.version) {
+                    let completed = tokio::time::timeout(
+                        DETAILS_TIMEOUT,
+                        pack::complete_details(instance, &record, source),
+                    )
+                    .await;
+                    match completed {
+                        Ok(Ok(())) => self.remember_asked(&record.version),
+                        Ok(Err(error)) => log::warn!(
+                            "the project and the source of the installed files stay unknown: {}",
+                            with_causes(&error)
+                        ),
+                        Err(_) => log::warn!(
+                            "the app did not place the installed files within {} s, their project and source stay unknown until the next start",
+                            DETAILS_TIMEOUT.as_secs()
+                        ),
+                    }
+                }
                 return Ok(());
             }
             if !there {
@@ -843,16 +896,19 @@ async fn is_ready(
 mod tests {
     use std::{sync::Arc, time::Duration};
 
+    use launcher_api::PackFileSource;
     use launcher_core::config::Channel;
     use serde_json::json;
 
     use super::*;
     use crate::{
+        content::ContentOrigin,
         instance::{
             tests::{another_instance, first_instance},
             Instances,
         },
         java::tests::{publish_runtime, COMPONENT},
+        marker,
         minecraft::tests::{publish_versions, version, ASSETS},
         neoforge::tests::{publish, VERSION},
         pack::tests::{
@@ -1868,6 +1924,146 @@ mod tests {
         );
         installer.install(&source).await.unwrap();
         assert!(root.join("instances/dev/mods/added.jar").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    async fn forget_details(instance: &Path) {
+        let mut record = pack::record(instance).await.unwrap().unwrap();
+        for file in &mut record.files {
+            file.project_id = None;
+            file.source = None;
+        }
+        marker::write(&instance.join("pack.json"), &record)
+            .await
+            .unwrap();
+        assert!(pack::record(instance)
+            .await
+            .unwrap()
+            .unwrap()
+            .lacks_details());
+    }
+
+    fn game_files(instance: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut files = files_in(instance);
+        files.retain(|(name, _)| name != Path::new("pack.json"));
+        files
+    }
+
+    #[tokio::test]
+    async fn check_before_the_game_records_the_projects_of_an_install_from_before_and_downloads_nothing(
+    ) {
+        let (installer, site, root, _) = installer("installer-pack-details").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        forget_details(&instance).await;
+        let kept = game_files(&instance);
+        let requests = site.requests().len();
+
+        unreachable(&source, true);
+        installer.install(&source).await.unwrap();
+        assert!(pack::record(&instance)
+            .await
+            .unwrap()
+            .unwrap()
+            .lacks_details());
+
+        unreachable(&source, false);
+        let asked_before = asked(&source);
+        installer.install(&source).await.unwrap();
+
+        let after = pack::record(&instance).await.unwrap().unwrap();
+        assert!(!after.lacks_details());
+        let projects: Vec<_> = after.files.iter().map(|file| file.project_id).collect();
+        assert_eq!(projects, [Some(1011), Some(1012), Some(1013), Some(1014)]);
+        assert_eq!(asked(&source) - asked_before, 2);
+        assert_eq!(site.requests().len(), requests);
+        assert_eq!(game_files(&instance), kept);
+
+        installer.install(&source).await.unwrap();
+        assert_eq!(asked(&source) - asked_before, 3);
+
+        let contents = installer.contents().await.unwrap();
+        let listed: Vec<_> = contents
+            .iter()
+            .map(|entry| (entry.path.as_str(), entry.enabled, entry.origin.clone()))
+            .collect();
+        let shipped = |file_id, project_id| ContentOrigin::Pack {
+            file_id,
+            project_id: Some(project_id),
+            source: Some(PackFileSource::Curseforge),
+        };
+        assert_eq!(
+            listed,
+            [
+                ("mods/create.jar", true, shipped(11, 1011)),
+                ("mods/optional.jar.disabled", false, shipped(12, 1012)),
+                ("resourcepacks/faithful.zip", true, shipped(13, 1013)),
+                ("shaderpacks/shader.zip", true, shipped(14, 1014)),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn file_the_app_cannot_place_is_asked_about_once_per_run_of_the_launcher() {
+        let (installer, site, root, _) = installer("installer-pack-details-unplaced").await;
+        let mut source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        forget_details(&instance).await;
+        source.files.retain(|file| file.file_id != 13);
+        let before = asked(&source);
+
+        installer.install(&source).await.unwrap();
+
+        assert_eq!(asked(&source) - before, 2);
+        let record = pack::record(&instance).await.unwrap().unwrap();
+        assert!(record.lacks_details());
+        let placed = record
+            .files
+            .iter()
+            .filter(|file| file.project_id.is_some())
+            .count();
+        assert_eq!(placed, 3);
+
+        installer.install(&source).await.unwrap();
+        assert_eq!(asked(&source) - before, 3);
+        assert_eq!(pack::record(&instance).await.unwrap().unwrap(), record);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn kept_release_that_became_the_newest_again_loses_its_mark_and_gets_its_projects() {
+        let (installer, site, root, _) = installer("installer-pack-kept-details").await;
+        let source = two_releases(&site);
+        installer.install_release(&source, "1.3.3").await.unwrap();
+        let instance = root.join("instances/dev");
+        forget_details(&instance).await;
+        assert!(pack::record(&instance).await.unwrap().unwrap().kept);
+        let older = source.older.lock().unwrap()[0].clone();
+        *source.pack.lock().unwrap() = older;
+
+        installer.install(&source).await.unwrap();
+
+        let record = pack::record(&instance).await.unwrap().unwrap();
+        assert!(!record.kept);
+        assert!(!record.lacks_details());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn contents_of_an_empty_instance_are_what_the_player_put_there() {
+        let (installer, _site, root, _) = installer("installer-contents-empty").await;
+        let mods = root.join("instances/dev/mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join("own.jar"), b"own").unwrap();
+
+        let contents = installer.contents().await.unwrap();
+
+        assert_eq!(contents.len(), 1);
+        assert_eq!(contents[0].path, "mods/own.jar");
+        assert_eq!(contents[0].origin, ContentOrigin::ByHand);
         let _ = std::fs::remove_dir_all(&root);
     }
 

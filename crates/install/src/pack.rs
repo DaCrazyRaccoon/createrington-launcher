@@ -4,12 +4,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_api::{Pack, PackFile, PackSource};
+use launcher_api::{Pack, PackFile, PackFileSource, PackSource};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
     archive,
+    content::{ADDED_FILE, FOLDERS},
     download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader},
     error::{with_causes, InstallError},
     hash::Sha1,
@@ -24,20 +25,20 @@ const ZIP_FILE: &str = "pack.zip";
 const MANIFEST_ENTRY: &str = "manifest.json";
 const MANIFEST_FILE: &str = "manifest.json";
 const DEFAULT_OVERRIDES: &str = "overrides";
-const DISABLED_SUFFIX: &str = ".disabled";
+pub(crate) const DISABLED_SUFFIX: &str = ".disabled";
 const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
 const SWAP_FILE: &str = "pack.installing.json";
 const STAGING_DIR: &str = "pack.new";
-const LAUNCHER_FILES: [&str; 7] = [
+const LAUNCHER_FILES: [&str; 8] = [
     RECORD_FILE,
     SWAP_FILE,
     ZIP_FILE,
     STAGING_DIR,
     MANIFEST_FILE,
     INSTANCE_FILE,
+    ADDED_FILE,
     "launcher.json",
 ];
-const PACK_FOLDERS: [&str; 3] = ["mods", "resourcepacks", "shaderpacks"];
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -88,16 +89,28 @@ pub(crate) struct PackRecord {
     #[serde(default)]
     pub kept: bool,
     /// Mods, resource packs and shaders, with paths relative to the instance.
-    files: Vec<PackFileRecord>,
+    pub(crate) files: Vec<PackFileRecord>,
     /// The pack's overrides as it shipped them, whatever the player made of them since.
     overrides: Vec<InstalledFile>,
 }
 
+/// One mod, resource pack or shader the pack release shipped. The project and the source are the app's answer at the time they were recorded: for a file this install downloaded, the source that served the bytes; for a record completed later, or a file an update found in place, the source the app would pick now. A record from before the launcher kept them lacks both until the app is asked again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct PackFileRecord {
-    file_id: u64,
+pub(crate) struct PackFileRecord {
+    pub file_id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<PackFileSource>,
     #[serde(flatten)]
-    file: InstalledFile,
+    pub file: InstalledFile,
+}
+
+impl PackFileRecord {
+    fn details_from(&mut self, file: &PackFile) {
+        self.project_id = Some(file.project_id);
+        self.source = file.source.clone();
+    }
 }
 
 impl Versioned for PackRecord {
@@ -140,6 +153,57 @@ impl PackRecord {
         let file = self.overrides.iter().find(|file| file.path == path)?;
         Some(file.sha1)
     }
+
+    /// Whether a file of the record is without its project or its source: the record was written before the launcher kept them, or the app could not place the file when it was asked last.
+    pub(crate) fn lacks_details(&self) -> bool {
+        self.files
+            .iter()
+            .any(|file| file.project_id.is_none() || file.source.is_none())
+    }
+}
+
+/// Asks the app about the files of the installed release again and writes the project and the source of each into the record. Only the record changes, no file is downloaded. An app that does not answer, or a file it cannot place, leaves the record as it was.
+pub(crate) async fn complete_details(
+    instance: &Path,
+    record: &PackRecord,
+    source: &impl PackSource,
+) -> Result<(), InstallError> {
+    let ids: Vec<u64> = record
+        .files
+        .iter()
+        .filter(|file| file.project_id.is_none() || file.source.is_none())
+        .map(|file| file.file_id)
+        .collect();
+    let resolved = source.resolve_pack_files(&ids).await?.files;
+    let resolved: HashMap<u64, PackFile> = resolved
+        .into_iter()
+        .map(|file| (file.file_id, file))
+        .collect();
+    let mut completed = record.clone();
+    let mut filled = 0;
+    for file in &mut completed.files {
+        if let Some(answer) = resolved.get(&file.file_id) {
+            file.details_from(answer);
+            filled += 1;
+        }
+    }
+    if filled == 0 {
+        log::warn!(
+            "the app placed none of the {} files of release {} that lack their project",
+            ids.len(),
+            record.version
+        );
+        return Ok(());
+    }
+    marker::write(&instance.join(RECORD_FILE), &completed)
+        .await
+        .map_err(InstallError::Disk)?;
+    log::info!(
+        "recorded the project and the source of {filled} of {} files of release {}",
+        ids.len(),
+        record.version
+    );
+    Ok(())
 }
 
 /// The release the instance holds. An instance that a newer launcher installed, or began to install, is an error: this launcher neither starts it nor changes it.
@@ -302,7 +366,7 @@ pub(crate) struct PackPlan {
     swap: Swap,
 }
 
-fn key(path: &str) -> String {
+pub(crate) fn key(path: &str) -> String {
     if cfg!(windows) {
         path.to_lowercase()
     } else {
@@ -312,9 +376,9 @@ fn key(path: &str) -> String {
 
 fn is_pack_file(path: &str) -> bool {
     safe_relative(path).is_some()
-        && PACK_FOLDERS
+        && FOLDERS
             .iter()
-            .any(|folder| path.split('/').next() == Some(folder))
+            .any(|folder| path.split('/').next() == Some(folder.name()))
 }
 
 fn is_launcher_file(path: &str) -> bool {
@@ -328,7 +392,7 @@ fn is_pack_override(path: &str) -> bool {
     safe_relative(path).is_some() && !is_launcher_file(path) && !PLAYER_FILES.contains(&path)
 }
 
-fn toggled(path: &str) -> String {
+pub(crate) fn toggled(path: &str) -> String {
     match path.strip_suffix(DISABLED_SUFFIX) {
         Some(enabled) => enabled.to_owned(),
         None => format!("{path}{DISABLED_SUFFIX}"),
@@ -580,6 +644,8 @@ pub(crate) async fn plan(
         }
         files.push(PackFileRecord {
             file_id: file.file_id,
+            project_id: Some(file.project_id),
+            source: file.source.clone(),
             file: target,
         });
     }
@@ -956,6 +1022,10 @@ pub(crate) mod tests {
                     size: file.contents.len() as u64,
                     sha1: Sha1::of(file.contents).to_string(),
                     folder: file.folder,
+                    source: Some(match file.served {
+                        true => PackFileSource::Curseforge,
+                        false => PackFileSource::Manual,
+                    }),
                     url: file.served.then(|| site.url(&page)),
                     page_url: None,
                 }
@@ -1086,6 +1156,9 @@ pub(crate) mod tests {
             "mods/sophisticatedbackpacks-1.21.1-3.25.77.2086.jar"
         ));
         assert!(kept.shipped("servers.dat").is_some());
+        assert!(kept.lacks_details());
+        assert_eq!(kept.files[0].project_id, None);
+        assert_eq!(kept.files[0].source, None);
 
         let before_kept = include_str!("fixtures/format-1/pack-before-kept.json");
         write(RECORD_FILE, before_kept).unwrap();
@@ -1116,6 +1189,7 @@ pub(crate) mod tests {
             ("config/create.toml", b"pack settings"),
             ("launcher.json", b"not the pack's to write"),
             ("instance.json", b"not the pack's to write"),
+            ("added.json", b"not the pack's to write"),
             ("PACK.JSON", b"not the pack's to write"),
             ("pack.new/mods/sneaked.jar", b"not the pack's to write"),
             ("manifest.json", b"not the pack's to write"),
@@ -1138,6 +1212,7 @@ pub(crate) mod tests {
         assert_eq!(read("stale.toml"), b"left alone");
         assert_eq!(read(INSTANCE_FILE), b"the instance");
         assert!(!instance.join("launcher.json").exists());
+        assert!(!instance.join(ADDED_FILE).exists());
         assert_eq!(read(MANIFEST_FILE), shipped_manifest(&MODS));
         assert_eq!(names(&instance.join("mods")).len(), 2);
         assert!(nothing_under_way(&instance));
@@ -1156,6 +1231,11 @@ pub(crate) mod tests {
         let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
         assert_eq!(ids, [11, 12, 13, 14]);
         assert_eq!(record.files[1].file.path, "mods/optional.jar.disabled");
+        assert!(!record.lacks_details());
+        for file in &record.files {
+            assert_eq!(file.project_id, Some(file.file_id + 1000));
+            assert_eq!(file.source, Some(PackFileSource::Curseforge));
+        }
         for file in record.files.iter().map(|file| &file.file) {
             let on_disk = read(&file.path);
             assert_eq!(on_disk.len() as u64, file.size, "{}", file.path);
@@ -1164,6 +1244,61 @@ pub(crate) mod tests {
         assert_eq!(record.overrides.len(), 1);
         assert_eq!(record.overrides[0].path, "config/create.toml");
         assert_eq!(record.overrides[0].sha1, Sha1::of(b"pack settings"));
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn record_from_before_gets_its_projects_and_sources_from_the_app_without_a_download() {
+        let instance = scratch_dir("pack-details");
+        let site = Site::open().await;
+        let mut source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        let mut before = record(&instance).await.unwrap().unwrap();
+        for file in &mut before.files {
+            file.project_id = None;
+            file.source = None;
+        }
+        before.kept = true;
+        marker::write(&instance.join(RECORD_FILE), &before)
+            .await
+            .unwrap();
+        let written = std::fs::read_to_string(instance.join(RECORD_FILE)).unwrap();
+        assert!(!written.contains("project_id"));
+        assert!(record(&instance).await.unwrap().unwrap().lacks_details());
+        source.files.retain(|file| file.file_id != 13);
+        let requests = site.requests().len();
+
+        source.unreachable.store(true, Ordering::SeqCst);
+        let result = complete_details(&instance, &before, &source).await;
+        assert!(matches!(result, Err(InstallError::AppUnavailable)));
+        assert_eq!(record(&instance).await.unwrap().unwrap(), before);
+
+        source.unreachable.store(false, Ordering::SeqCst);
+        complete_details(&instance, &before, &source).await.unwrap();
+
+        let after = record(&instance).await.unwrap().unwrap();
+        assert!(after.kept);
+        assert!(after.lacks_details());
+        let details: Vec<_> = after
+            .files
+            .iter()
+            .map(|file| (file.file_id, file.project_id, file.source.clone()))
+            .collect();
+        assert_eq!(
+            details,
+            [
+                (11, Some(1011), Some(PackFileSource::Curseforge)),
+                (12, Some(1012), Some(PackFileSource::Curseforge)),
+                (13, None, None),
+                (14, Some(1014), Some(PackFileSource::Curseforge)),
+            ]
+        );
+        assert_eq!(site.requests().len(), requests);
+        assert!(after.intact(&instance).await);
+
+        source.files.clear();
+        complete_details(&instance, &after, &source).await.unwrap();
+        assert_eq!(record(&instance).await.unwrap().unwrap(), after);
         let _ = std::fs::remove_dir_all(&instance);
     }
 
