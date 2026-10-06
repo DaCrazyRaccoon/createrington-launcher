@@ -6,6 +6,7 @@ export interface Contents {
   items: ContentItem[];
   loading: boolean;
   failed: boolean;
+  stale: boolean;
   retry: () => void;
 }
 
@@ -52,26 +53,32 @@ export function useContents(
     if (loaded?.round === round || failedRound === round) return;
 
     let stale = false;
-    getContents(instance)
-      .then((items) => {
+    getContents(instance, false)
+      .then((answer) => {
         if (stale) return;
-        setLoaded({ items, round });
+        setLoaded({ items: answer.items, round });
+        if (!answer.stale) return;
+        return getContents(instance, true).then((refreshed) => {
+          if (stale) return;
+          setLoaded({ items: refreshed.items, round });
+        });
       })
       .catch(() => {
         if (stale) return;
-        setFailedRound(round);
+        setFailedRound((failed) => (failed === null ? round : failed));
       });
     return () => {
       stale = true;
     };
   }, [instance, active, round, attempt, loaded, failedRound]);
 
-  const failed = loaded === null && failedRound === round;
+  const failedNow = failedRound === round;
 
   return {
     items: loaded?.items ?? [],
-    loading: loaded === null && !failed,
-    failed,
+    loading: loaded === null && !failedNow,
+    failed: loaded === null && failedNow,
+    stale: loaded !== null && loaded.round !== round && failedNow,
     retry() {
       setFailedRound(null);
       setAttempt(attempt + 1);

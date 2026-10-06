@@ -9,7 +9,6 @@ import {
 import {
   Badge,
   Button,
-  cn,
   Input,
   Tabs,
   TabsList,
@@ -152,8 +151,8 @@ function rowActions(item: ContentItem): DataTableAction[] {
   ];
 }
 
-function rowClass(item: ContentItem): string {
-  return cn("h-[53px]", !item.enabled && "opacity-60");
+function rowClass(item: ContentItem): string | undefined {
+  return item.enabled ? undefined : "opacity-60";
 }
 
 function rowKeyOf(item: ContentItem): string {
@@ -277,6 +276,16 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
       >
         <section aria-label="Contents" className="relative flex min-h-0 flex-1">
           <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
+            {contents.stale && (
+              <div className="border-border text-muted-foreground flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2 text-[13px]">
+                <span>
+                  The list could not be refreshed and shows what it held before.
+                </span>
+                <Button variant="outline" size="sm" onClick={contents.retry}>
+                  Try again
+                </Button>
+              </div>
+            )}
             <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
               {contents.failed ? (
                 <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
@@ -306,6 +315,7 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
                   rowClassName={rowClass}
                   spacers={spacers}
                   firstIndex={start}
+                  rowHeight={ROW_HEIGHT}
                   actions={rowActions}
                   actionSlots={1}
                   edgePadding={EDGE_PADDING}

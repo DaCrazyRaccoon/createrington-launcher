@@ -4,10 +4,13 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use launcher_api::{PackFile, Project, ProjectSource};
+use launcher_api::{PackFiles, Project, ProjectSource};
 use rusqlite::{params, Connection, OptionalExtension};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+/// The shape of the tables. A file with another number is emptied and made again: everything in it can be asked for again.
+const SCHEMA_VERSION: i64 = 1;
+const RESET: &str = "DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS pack_files;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS projects (
     source TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -20,12 +23,23 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS projects (
     url TEXT NOT NULL,
     seen_at INTEGER NOT NULL,
     PRIMARY KEY (source, id)
-)";
+);
+CREATE TABLE IF NOT EXISTS pack_files (
+    file_id INTEGER PRIMARY KEY,
+    source TEXT,
+    project_id TEXT,
+    seen_at INTEGER NOT NULL
+);";
 const REMEMBER: &str = "INSERT OR REPLACE INTO projects
     (source, id, slug, kind, name, summary, author, icon_url, url, seen_at)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
+const REMEMBER_FILE: &str =
+    "INSERT OR REPLACE INTO pack_files (file_id, source, project_id, seen_at)
+    VALUES (?1, ?2, ?3, ?4)";
 const LOOKUP: &str = "SELECT source, id, slug, kind, name, summary, author, icon_url, url, seen_at
     FROM projects WHERE source = ?1 AND id = ?2";
+const LOOKUP_FILE: &str = "SELECT source, project_id, seen_at FROM pack_files WHERE file_id = ?1";
+const SIDE_FILES: [&str; 3] = ["-journal", "-wal", "-shm"];
 
 /// Why the cache could not answer. Nothing depends on the cache, so callers log and carry on.
 #[derive(Debug, thiserror::Error)]
@@ -40,6 +54,14 @@ pub enum CacheError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CachedProject {
     pub project: Project,
+    pub seen_at: u64,
+}
+
+/// What the app last said about one pack file: the project it belongs to, or `None` when the app knows no project for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedFile {
+    pub file_id: u64,
+    pub project: Option<(ProjectSource, String)>,
     pub seen_at: u64,
 }
 
@@ -63,6 +85,11 @@ impl ProjectCache {
         if let Err(error) = std::fs::remove_file(path) {
             log::warn!("the project cache could not be deleted: {error}");
         }
+        for ending in SIDE_FILES {
+            let mut side = path.as_os_str().to_owned();
+            side.push(ending);
+            let _ = std::fs::remove_file(side);
+        }
         match Self::open_file(path) {
             Ok(cache) => Ok(cache),
             Err(error) => {
@@ -83,6 +110,14 @@ impl ProjectCache {
 
     fn prepared(connection: Connection) -> Result<Self, CacheError> {
         connection.busy_timeout(BUSY_TIMEOUT)?;
+        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if version != SCHEMA_VERSION {
+            if version != 0 {
+                log::info!("the project cache is version {version}, it is emptied for version {SCHEMA_VERSION}");
+            }
+            connection.execute_batch(RESET)?;
+            connection.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
+        }
         connection.execute_batch(SCHEMA)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
@@ -119,15 +154,97 @@ impl ProjectCache {
         .await
     }
 
-    /// Keeps the projects the app named in an answer about pack files. A cache that fails is logged, nothing else depends on it.
-    pub async fn remember_files(&self, files: &[PackFile]) {
-        let projects: Vec<Project> = files
+    /// Keeps an answer of the app about pack files: the projects it named, and for every file asked about which project it belongs to, or that the app knows none, so the file is not asked about again for a while. A cache that fails is logged, nothing else depends on it.
+    pub async fn remember_files(&self, answer: &PackFiles) {
+        let projects: Vec<Project> = answer
+            .files
             .iter()
             .filter_map(|file| file.project.clone())
             .collect();
-        if let Err(error) = self.remember(projects).await {
+        let mut files: Vec<(u64, Option<(ProjectSource, String)>)> = answer
+            .files
+            .iter()
+            .map(|file| {
+                let project = file
+                    .project
+                    .as_ref()
+                    .map(|project| (project.source.clone(), project.id.clone()));
+                (file.file_id, project)
+            })
+            .collect();
+        files.extend(answer.unresolved_file_ids.iter().map(|id| (*id, None)));
+        let seen_at = now();
+        let kept = self
+            .blocking(move |connection| {
+                let transaction = connection.transaction()?;
+                {
+                    let mut remember = transaction.prepare(REMEMBER)?;
+                    for project in &projects {
+                        remember.execute(params![
+                            project.source.name(),
+                            project.id,
+                            project.slug,
+                            project.kind,
+                            project.name,
+                            project.summary,
+                            project.author,
+                            project.icon_url,
+                            project.url,
+                            seen_at,
+                        ])?;
+                    }
+                    let mut remember_file = transaction.prepare(REMEMBER_FILE)?;
+                    for (file_id, project) in &files {
+                        let (source, id) = match project {
+                            Some((source, id)) => {
+                                (Some(source.name().to_owned()), Some(id.clone()))
+                            }
+                            None => (None, None),
+                        };
+                        remember_file.execute(params![
+                            i64::try_from(*file_id).unwrap_or(i64::MAX),
+                            source,
+                            id,
+                            seen_at
+                        ])?;
+                    }
+                }
+                transaction.commit()
+            })
+            .await;
+        if let Err(error) = kept {
             log::warn!("the project cache did not keep the app's answer: {error}");
         }
+    }
+
+    /// What the app last said about these pack files. A file it was never asked about is left out.
+    pub async fn lookup_files(&self, file_ids: Vec<u64>) -> Result<Vec<CachedFile>, CacheError> {
+        if file_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.blocking(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_FILE)?;
+            let mut found = Vec::new();
+            for file_id in file_ids {
+                let row = lookup
+                    .query_row(params![i64::try_from(file_id).unwrap_or(i64::MAX)], |row| {
+                        let source: Option<String> = row.get(0)?;
+                        let id: Option<String> = row.get(1)?;
+                        let seen_at: i64 = row.get(2)?;
+                        Ok(CachedFile {
+                            file_id,
+                            project: source
+                                .zip(id)
+                                .map(|(source, id)| (source_named(source), id)),
+                            seen_at: u64::try_from(seen_at).unwrap_or_default(),
+                        })
+                    })
+                    .optional()?;
+                found.extend(row);
+            }
+            Ok(found)
+        })
+        .await
     }
 
     /// What the cache holds about these projects. A project it does not hold is left out.
@@ -175,6 +292,10 @@ impl ProjectCache {
         self.blocking(move |connection| {
             connection.execute(
                 "UPDATE projects SET seen_at = seen_at - ?1",
+                params![seconds],
+            )?;
+            connection.execute(
+                "UPDATE pack_files SET seen_at = seen_at - ?1",
                 params![seconds],
             )?;
             Ok(())
@@ -322,5 +443,93 @@ mod tests {
             sodium()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cache_of_another_version_is_emptied_and_kept_working() {
+        let dir = scratch_dir("cache-version");
+        let path = dir.join("cache-dev.sqlite");
+        {
+            let cache = ProjectCache::open(&path).unwrap();
+            cache.remember(vec![create()]).await.unwrap();
+        }
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection
+                .execute_batch(
+                    "ALTER TABLE projects ADD COLUMN extra TEXT; PRAGMA user_version = 99",
+                )
+                .unwrap();
+        }
+
+        let reopened = ProjectCache::open(&path).unwrap();
+
+        assert!(reopened
+            .lookup(vec![key(&create())])
+            .await
+            .unwrap()
+            .is_empty());
+        reopened.remember(vec![create()]).await.unwrap();
+        assert_eq!(
+            reopened.lookup(vec![key(&create())]).await.unwrap()[0].project,
+            create()
+        );
+        let connection = Connection::open(&path).unwrap();
+        let version: i64 = connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn what_the_app_said_about_each_pack_file_is_kept_with_or_without_a_project() {
+        let cache = ProjectCache::in_memory().unwrap();
+        let file = |file_id, project: Option<Project>| launcher_api::PackFile {
+            project_id: 1,
+            file_id,
+            file_name: "x.jar".into(),
+            size: 1,
+            sha1: String::new(),
+            folder: launcher_api::PackFolder::Mods,
+            source: None,
+            url: None,
+            page_url: None,
+            project,
+        };
+        let answer = PackFiles {
+            files: vec![
+                file(11, Some(create())),
+                file(12, None),
+                file(13, Some(sodium())),
+            ],
+            unresolved_file_ids: vec![14],
+        };
+
+        cache.remember_files(&answer).await;
+
+        let mut files = cache.lookup_files(vec![11, 12, 13, 14, 15]).await.unwrap();
+        files.sort_by_key(|file| file.file_id);
+        let summary: Vec<_> = files
+            .iter()
+            .map(|file| (file.file_id, file.project.clone()))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (11, Some(key(&create()))),
+                (12, None),
+                (13, Some(key(&sodium()))),
+                (14, None),
+            ]
+        );
+        assert!(files.iter().all(|file| file.seen_at > 1_700_000_000));
+        assert_eq!(
+            cache.lookup(vec![key(&sodium())]).await.unwrap()[0].project,
+            sodium()
+        );
+        cache.backdate(100).await;
+        let aged = cache.lookup_files(vec![11]).await.unwrap();
+        assert!(aged[0].seen_at <= files[0].seen_at - 100);
     }
 }

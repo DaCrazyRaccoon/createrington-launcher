@@ -37,8 +37,16 @@ export interface ContentItem {
   pageUrl: string | null;
 }
 
-export function getContents(instance: string): Promise<ContentItem[]> {
-  return invokeFor<ContentItem[]>("instance_contents", instance);
+export interface ContentsAnswer {
+  items: ContentItem[];
+  stale: boolean;
+}
+
+export function getContents(
+  instance: string,
+  refresh: boolean,
+): Promise<ContentsAnswer> {
+  return invokeFor<ContentsAnswer>("instance_contents", instance, { refresh });
 }
 
 export function matches(item: ContentItem, search: string): boolean {

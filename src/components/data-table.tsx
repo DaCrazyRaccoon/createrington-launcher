@@ -66,6 +66,7 @@ interface DataTableProps<T> {
   loadingRows?: number;
   spacers?: { before: number; after: number };
   firstIndex?: number;
+  rowHeight?: number;
 }
 
 function Spacer({ height, span }: { height: number; span: number }) {
@@ -135,6 +136,7 @@ interface DataTableRowProps<T> {
   edgePadding: number;
   actions?: (row: T) => DataTableAction[];
   rowClassName?: (row: T) => string | undefined;
+  rowHeight?: number;
   onRowClick?: (row: T) => void;
 }
 
@@ -146,6 +148,7 @@ function DataTableRowInner<T>({
   edgePadding,
   actions,
   rowClassName,
+  rowHeight,
   onRowClick,
 }: DataTableRowProps<T>) {
   const hasActions = Boolean(actions);
@@ -181,6 +184,7 @@ function DataTableRowInner<T>({
   return (
     <TableRow
       data-row-key={rowKey}
+      style={rowHeight ? { height: rowHeight } : undefined}
       tabIndex={onRowClick ? 0 : undefined}
       className={cn(
         "focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2",
@@ -238,6 +242,7 @@ export function DataTable<T>({
   loadingRows = DEFAULT_LOADING_ROWS,
   spacers,
   firstIndex = 0,
+  rowHeight,
 }: DataTableProps<T>) {
   const hasActions = Boolean(actions);
   const span = columns.length + (hasActions ? 1 : 0);
@@ -355,6 +360,7 @@ export function DataTable<T>({
                 edgePadding={edgePadding}
                 actions={actions}
                 rowClassName={rowClassName}
+                rowHeight={rowHeight}
                 onRowClick={onRowClick}
               />
             );

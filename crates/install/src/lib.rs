@@ -28,7 +28,7 @@ mod progress;
 mod retry;
 mod rules;
 
-pub use cache::{CacheError, CachedProject, ProjectCache};
+pub use cache::{CacheError, CachedFile, CachedProject, ProjectCache};
 pub use content::{
     logo, AddedFile, ContentEntry, ContentItem, ContentOrigin, ContentSource, EntryKind,
 };
@@ -37,7 +37,7 @@ pub use error::{InstallError, InstallFailure};
 pub use hash::{InvalidSha1, Sha1};
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{
-    InstallStatus, Installer, Installers, PackAction, PackState, SetupError, Step,
+    Contents, InstallStatus, Installer, Installers, PackAction, PackState, SetupError, Step,
 };
 pub use instance::{Instance, InstanceId, Instances, Origin};
 pub use java::JavaRuntime;

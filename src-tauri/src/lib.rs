@@ -48,6 +48,13 @@ struct ContentRow {
     logo_url: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentRows {
+    items: Vec<ContentRow>,
+    stale: bool,
+}
+
 fn logo_url(instance: &InstanceId, item: &ContentItem) -> Option<String> {
     let entry = item.logo.as_deref()?;
     let params = [
@@ -235,19 +242,27 @@ async fn instances_list(instances: State<'_, Instances>) -> Result<Vec<Instance>
 #[tauri::command]
 async fn instance_contents(
     instance: InstanceId,
+    refresh: bool,
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
-) -> Result<Vec<ContentRow>, InstallFailure> {
+) -> Result<ContentRows, InstallFailure> {
     let found = instances.find(&instance).await?;
-    let items = installers.of(&found).contents(auth.inner()).await?;
-    Ok(items
-        .into_iter()
-        .map(|item| ContentRow {
-            logo_url: logo_url(&instance, &item),
-            item,
-        })
-        .collect())
+    let contents = installers
+        .of(&found)
+        .contents(auth.inner(), refresh)
+        .await?;
+    Ok(ContentRows {
+        stale: contents.stale,
+        items: contents
+            .items
+            .into_iter()
+            .map(|item| ContentRow {
+                logo_url: logo_url(&instance, &item),
+                item,
+            })
+            .collect(),
+    })
 }
 
 async fn instance_at_rest(

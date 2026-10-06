@@ -176,9 +176,9 @@ pub(crate) async fn describe(
         .into_iter()
         .map(|(entry, info)| {
             let project = entry
-                .project_key()
-                .and_then(|key| projects.get(&key))
-                .or_else(|| entry.pack_file_id().and_then(|id| by_file_id.get(&id)));
+                .pack_file_id()
+                .and_then(|id| by_file_id.get(&id))
+                .or_else(|| entry.project_key().and_then(|key| projects.get(&key)));
             let title = project
                 .map(|project| project.name.clone())
                 .or_else(|| info.name.clone())
@@ -212,26 +212,44 @@ fn inspect_all(instance: &Path, entries: &[ContentEntry]) -> Vec<(ContentEntry, 
         let workers: Vec<_> = entries
             .chunks(chunk)
             .map(|chunk| {
-                scope.spawn(move || {
+                let worker = scope.spawn(move || {
                     chunk
                         .iter()
-                        .map(|entry| {
-                            let info = inspect::inspect(
-                                &instance.join(&entry.path),
-                                entry.folder,
-                                entry.kind,
-                            );
-                            (entry.clone(), info)
-                        })
+                        .map(|entry| (entry.clone(), inspect_one(instance, entry)))
                         .collect::<Vec<_>>()
-                })
+                });
+                (chunk, worker)
             })
             .collect();
-        for worker in workers {
-            inspected.extend(worker.join().unwrap_or_default());
+        for (chunk, worker) in workers {
+            match worker.join() {
+                Ok(done) => inspected.extend(done),
+                Err(_) => {
+                    log::warn!(
+                        "reading {} files of the instance failed, they are listed by their names",
+                        chunk.len()
+                    );
+                    inspected.extend(
+                        chunk
+                            .iter()
+                            .map(|entry| (entry.clone(), FileInfo::default())),
+                    );
+                }
+            }
         }
     });
     inspected
+}
+
+fn inspect_one(instance: &Path, entry: &ContentEntry) -> FileInfo {
+    let path = instance.join(&entry.path);
+    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        inspect::inspect(&path, entry.folder, entry.kind)
+    }));
+    read.unwrap_or_else(|_| {
+        log::warn!("reading {} failed, it is listed by its name", entry.path);
+        FileInfo::default()
+    })
 }
 
 fn without_ending(name: &str) -> String {

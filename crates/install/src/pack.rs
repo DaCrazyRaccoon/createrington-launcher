@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_api::{Pack, PackFile, PackFileSource, PackSource};
+use launcher_api::{Pack, PackFile, PackFileSource, PackFiles, PackSource};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
@@ -176,9 +176,10 @@ pub(crate) async fn complete_details(
         .filter(|file| file.project_id.is_none() || file.source.is_none())
         .map(|file| file.file_id)
         .collect();
-    let resolved = source.resolve_pack_files(&ids).await?.files;
-    cache.remember_files(&resolved).await;
-    let resolved: HashMap<u64, PackFile> = resolved
+    let answer = source.resolve_pack_files(&ids).await?;
+    cache.remember_files(&answer).await;
+    let resolved: HashMap<u64, PackFile> = answer
+        .files
         .into_iter()
         .map(|file| (file.file_id, file))
         .collect();
@@ -545,13 +546,14 @@ pub(crate) async fn plan(
     let mut listed = HashSet::new();
     manifest.files.retain(|file| listed.insert(file.file_id));
     let ids: Vec<u64> = manifest.files.iter().map(|file| file.file_id).collect();
-    let resolved = if ids.is_empty() {
-        Vec::new()
+    let answer = if ids.is_empty() {
+        PackFiles::default()
     } else {
-        source.resolve_pack_files(&ids).await?.files
+        source.resolve_pack_files(&ids).await?
     };
-    cache.remember_files(&resolved).await;
-    let resolved: HashMap<u64, PackFile> = resolved
+    cache.remember_files(&answer).await;
+    let resolved: HashMap<u64, PackFile> = answer
+        .files
         .into_iter()
         .map(|file| (file.file_id, file))
         .collect();
@@ -846,7 +848,7 @@ pub(crate) mod tests {
     };
 
     use launcher_api::{
-        ApiError, ErrorCode, PackFiles, PackFolder, PackLoader, PackZip, Project, ProjectSource,
+        ApiError, ErrorCode, PackFolder, PackLoader, PackZip, Project, ProjectSource,
     };
     use serde_json::json;
 

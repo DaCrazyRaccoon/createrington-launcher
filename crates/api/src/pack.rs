@@ -131,9 +131,27 @@ pub struct PackFile {
     /// The file's page on CurseForge.
     #[serde(default)]
     pub page_url: Option<String>,
-    /// `None` when the app has no row for the project.
-    #[serde(default)]
+    /// `None` when the app has no row for the project, or answered one in a form this launcher does not read: the project only names and pictures the file, so it never fails an install.
+    #[serde(default, deserialize_with = "lenient_project")]
     pub project: Option<Project>,
+}
+
+fn lenient_project<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Project>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.is_null() {
+        return Ok(None);
+    }
+    match serde_json::from_value(value) {
+        Ok(project) => Ok(Some(project)),
+        Err(error) => {
+            log::warn!(
+                "a project in the app's answer is in a form this launcher does not read: {error}"
+            );
+            Ok(None)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -549,6 +567,22 @@ mod tests {
                 source
             );
         }
+    }
+
+    #[tokio::test]
+    async fn file_with_a_project_this_launcher_does_not_read_is_still_placed() {
+        let body = r#"{"success":true,"data":{"files":[
+            {"projectId":1,"fileId":2,"fileName":"x.jar","size":1,"sha1":"e96df283231368b7d7e5ab17d742bfba1647042e","folder":"mods","source":"curseforge","url":"https://example.com/x.jar","project":{"source":"curseforge","id":1,"name":"X"}},
+            {"projectId":3,"fileId":4,"fileName":"y.jar","size":1,"sha1":"e96df283231368b7d7e5ab17d742bfba1647042e","folder":"mods","source":"curseforge","url":"https://example.com/y.jar","project":null}
+        ]}}"#;
+        let (api, _request) = serve(200, body).await;
+
+        let resolved = api.resolve_pack_files("app-token", &[2, 4]).await.unwrap();
+
+        assert_eq!(resolved.files.len(), 2);
+        assert_eq!(resolved.files[0].project, None);
+        assert_eq!(resolved.files[0].file_id, 2);
+        assert_eq!(resolved.files[1].project, None);
     }
 
     #[tokio::test]
