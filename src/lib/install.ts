@@ -40,7 +40,8 @@ export type InstallFailureKind =
   | "remove"
   | "manual-files"
   | "newer-launcher"
-  | "unknown-instance";
+  | "unknown-instance"
+  | "update-required";
 
 export interface InstallFailure {
   kind: InstallFailureKind;

@@ -10,6 +10,8 @@ pub enum AppAnswer {
     Member(SessionData),
     NotAMember,
     Banned,
+    /// The app no longer serves this build of the launcher.
+    UpdateRequired,
     Unavailable,
 }
 
@@ -27,6 +29,7 @@ impl From<ApiError> for AppAnswer {
         match error.code() {
             Some(ErrorCode::NotAMember) => Self::NotAMember,
             Some(ErrorCode::Banned) => Self::Banned,
+            Some(ErrorCode::UpdateRequired) => Self::UpdateRequired,
             _ => {
                 if let ApiError::Network(source) | ApiError::Response(source) = &error {
                     log::warn!("{error}: {source}");
@@ -92,6 +95,7 @@ pub fn admit(answer: AppAnswer, known: bool) -> Result<Option<AppAccess>, AuthEr
         AppAnswer::Member(session) => Ok(Some(session.into())),
         AppAnswer::NotAMember => Err(AuthError::NotAMember),
         AppAnswer::Banned => Err(AuthError::Banned),
+        AppAnswer::UpdateRequired => Err(AuthError::UpdateRequired),
         AppAnswer::Unavailable if known => Ok(None),
         AppAnswer::Unavailable => Err(AuthError::AppUnavailable),
     }
@@ -148,6 +152,21 @@ mod tests {
                 Err(AuthError::Banned)
             ));
         }
+    }
+
+    #[test]
+    fn outdated_launcher_is_kept_out_even_when_the_player_is_known() {
+        for known in [false, true] {
+            assert!(matches!(
+                admit(AppAnswer::UpdateRequired, known),
+                Err(AuthError::UpdateRequired)
+            ));
+        }
+        assert!(matches!(
+            AppAnswer::from(Err(ApiError::UpdateRequired)),
+            AppAnswer::UpdateRequired
+        ));
+        assert!(!AuthError::UpdateRequired.invalidates_stored_token());
     }
 
     #[test]

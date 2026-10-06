@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { MainScreen } from "./components/MainScreen";
+import { RequiredUpdateScreen } from "./components/RequiredUpdateScreen";
 import { SignInScreen } from "./components/SignInScreen";
 import { useInstances } from "./hooks/use-instances";
 import { useLauncherInfo } from "./hooks/use-launcher-info";
@@ -15,6 +16,9 @@ function App() {
     session.view.status === "signed-in" ? session.view.profile : null;
   const instances = useInstances(profile !== null);
 
+  if (update.required) {
+    return <RequiredUpdateScreen info={info} update={update} />;
+  }
   if (instances.failed) throw new Error("the instances could not be listed");
 
   return (

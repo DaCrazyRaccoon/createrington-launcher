@@ -89,6 +89,10 @@ pub enum InstallError {
     NewerLauncher,
     #[error("This modpack is no longer on this computer.")]
     UnknownInstance,
+    #[error(
+        "This version of the launcher is no longer supported. Update the launcher to continue."
+    )]
+    UpdateRequired,
 }
 
 const BYTES_PER_MB: u64 = 1_000_000;
@@ -147,6 +151,7 @@ impl InstallError {
             Self::ManualFiles(_) => "manual-files",
             Self::NewerLauncher => "newer-launcher",
             Self::UnknownInstance => "unknown-instance",
+            Self::UpdateRequired => "update-required",
         }
     }
 }
@@ -157,6 +162,7 @@ impl From<ApiError> for InstallError {
             Some(ErrorCode::PackUnavailable) => Self::NoPack,
             Some(ErrorCode::NotAMember) => Self::NotAMember,
             Some(ErrorCode::Banned) => Self::Banned,
+            Some(ErrorCode::UpdateRequired) => Self::UpdateRequired,
             Some(
                 ErrorCode::AuthRequired
                 | ErrorCode::TokenExpired
@@ -312,6 +318,9 @@ mod tests {
             InstallError::from(ApiError::NoSession),
             InstallError::AppUnavailable
         ));
+        let outdated = InstallError::from(ApiError::UpdateRequired);
+        assert!(matches!(outdated, InstallError::UpdateRequired));
+        assert_eq!(outdated.kind(), "update-required");
 
         let manual = InstallError::ManualFiles(vec!["a.jar".into(), "b.jar".into()]);
         assert!(manual.to_string().ends_with("yet: a.jar, b.jar."));

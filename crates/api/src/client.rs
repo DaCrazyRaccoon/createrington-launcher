@@ -1,16 +1,31 @@
 use std::time::Duration;
 
-use reqwest::{Client, RequestBuilder, Response};
+use reqwest::{
+    header::{HeaderMap, HeaderValue},
+    Client, Method, RequestBuilder, Response,
+};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-use crate::error::{ApiError, ErrorBody};
+use crate::error::{ApiError, ErrorBody, ErrorCode};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const VERSION_HEADER: &str = "X-Launcher-Version";
+const PLATFORM_HEADER: &str = "X-Launcher-Platform";
+
+/// Which build of the launcher is calling. The app refuses a build it no longer serves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Build {
+    /// Plain semver, the version of the package.
+    pub version: String,
+    /// `{target}-{arch}` as in the update check path, for example `windows-x86_64`.
+    pub platform: String,
+}
 
 /// Talks to the launcher endpoints of the main app.
 pub struct ApiClient {
     http: Client,
     base_url: String,
+    headers: HeaderMap,
 }
 
 #[derive(Deserialize)]
@@ -19,11 +34,32 @@ struct Envelope<T> {
 }
 
 impl ApiClient {
-    pub fn new(http: Client, base_url: &str) -> Self {
+    /// Every request tells the app which `build` is calling, so the app can turn an outdated one away.
+    pub fn new(http: Client, base_url: &str, build: &Build) -> Self {
+        let mut headers = HeaderMap::new();
+        for (name, value) in [
+            (VERSION_HEADER, &build.version),
+            (PLATFORM_HEADER, &build.platform),
+        ] {
+            match HeaderValue::from_str(value) {
+                Ok(value) => {
+                    headers.insert(name, value);
+                }
+                Err(_) => log::warn!("{name} cannot carry {value:?}, the app is not told"),
+            }
+        }
         Self {
             http,
             base_url: base_url.trim_end_matches('/').to_owned(),
+            headers,
         }
+    }
+
+    fn request(&self, method: Method, path: &str, timeout: Duration) -> RequestBuilder {
+        self.http
+            .request(method, format!("{}{path}", self.base_url))
+            .headers(self.headers.clone())
+            .timeout(timeout)
     }
 
     pub(crate) async fn post<B, T>(&self, path: &str, body: &B) -> Result<T, ApiError>
@@ -40,9 +76,7 @@ impl ApiClient {
         T: DeserializeOwned,
     {
         let request = self
-            .http
-            .get(format!("{}{path}", self.base_url))
-            .timeout(REQUEST_TIMEOUT)
+            .request(Method::GET, path, REQUEST_TIMEOUT)
             .bearer_auth(access_token);
         let response = self.answer(path, request).await?;
         Ok(response.json::<Envelope<T>>().await?.data)
@@ -60,9 +94,7 @@ impl ApiClient {
         T: DeserializeOwned,
     {
         let request = self
-            .http
-            .post(format!("{}{path}", self.base_url))
-            .timeout(timeout)
+            .request(Method::POST, path, timeout)
             .bearer_auth(access_token)
             .json(body);
         let response = self.answer(path, request).await?;
@@ -73,11 +105,7 @@ impl ApiClient {
     where
         B: Serialize + ?Sized,
     {
-        let request = self
-            .http
-            .post(format!("{}{path}", self.base_url))
-            .timeout(REQUEST_TIMEOUT)
-            .json(body);
+        let request = self.request(Method::POST, path, REQUEST_TIMEOUT).json(body);
         self.answer(path, request).await
     }
 
@@ -94,6 +122,9 @@ impl ApiClient {
             Err(_) => (None, String::new()),
         };
         log::warn!("the app answered {path} with {status} ({code:?}): {message}");
+        if code == Some(ErrorCode::UpdateRequired) {
+            return Err(ApiError::UpdateRequired);
+        }
         Err(ApiError::Refused {
             status: status.as_u16(),
             code,
@@ -112,6 +143,13 @@ pub(crate) mod tests {
 
     use super::*;
 
+    pub(crate) fn build() -> Build {
+        Build {
+            version: "0.2.0".into(),
+            platform: "windows-x86_64".into(),
+        }
+    }
+
     pub(crate) async fn serve(status: u16, body: &'static str) -> (ApiClient, JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -125,7 +163,7 @@ pub(crate) mod tests {
             stream.write_all(response.as_bytes()).await.unwrap();
             request
         });
-        let api = ApiClient::new(Client::new(), &format!("http://{address}/"));
+        let api = ApiClient::new(Client::new(), &format!("http://{address}/"), &build());
         (api, request)
     }
 
@@ -148,7 +186,7 @@ pub(crate) mod tests {
             }
             requests
         });
-        let api = ApiClient::new(Client::new(), &format!("http://{address}/"));
+        let api = ApiClient::new(Client::new(), &format!("http://{address}/"), &build());
         (api, requests)
     }
 
@@ -209,9 +247,38 @@ pub(crate) mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         drop(listener);
-        let api = ApiClient::new(Client::new(), &format!("http://{address}"));
+        let api = ApiClient::new(Client::new(), &format!("http://{address}"), &build());
 
         let result = api.send("/api/launcher/auth/challenge", &[(); 0]).await;
         assert!(matches!(result, Err(ApiError::Network(_))));
+    }
+
+    #[tokio::test]
+    async fn every_request_tells_the_app_which_build_is_calling() {
+        let body = r#"{"success":true,"data":{"serverId":"abc123","expiresIn":60}}"#;
+        let (api, request) = serve(200, body).await;
+
+        api.challenge().await.ok().unwrap();
+
+        let request = request.await.unwrap().to_ascii_lowercase();
+        assert!(
+            request.contains("\r\nx-launcher-version: 0.2.0\r\n"),
+            "{request}"
+        );
+        assert!(
+            request.contains("\r\nx-launcher-platform: windows-x86_64\r\n"),
+            "{request}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_build_the_app_no_longer_serves_is_told_to_update() {
+        let body = r#"{"success":false,"message":"This version of the launcher is no longer supported. Update the launcher to continue.","error":{"message":"x","statusCode":426,"code":"UPDATE_REQUIRED"}}"#;
+        let (api, _request) = serve(426, body).await;
+
+        let error = api.challenge().await.err().unwrap();
+
+        assert!(matches!(error, ApiError::UpdateRequired));
+        assert_eq!(error.code(), Some(ErrorCode::UpdateRequired));
     }
 }

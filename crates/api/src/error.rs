@@ -15,6 +15,7 @@ pub enum ErrorCode {
     MojangUnavailable,
     PackUnavailable,
     FileSourcesUnavailable,
+    UpdateRequired,
     /// A code this launcher version does not know.
     #[serde(other)]
     Unknown,
@@ -40,12 +41,16 @@ pub enum ApiError {
         code: Option<ErrorCode>,
         message: String,
     },
+    /// The app no longer serves this version of the launcher. Only an update helps.
+    #[error("the app no longer serves this version of the launcher")]
+    UpdateRequired,
 }
 
 impl ApiError {
     pub fn code(&self) -> Option<ErrorCode> {
         match self {
             Self::Refused { code, .. } | Self::SignedOut { code } => *code,
+            Self::UpdateRequired => Some(ErrorCode::UpdateRequired),
             Self::Network(_) | Self::NoSession | Self::Response(_) => None,
         }
     }
@@ -106,6 +111,7 @@ mod tests {
                 "FILE_SOURCES_UNAVAILABLE",
                 ErrorCode::FileSourcesUnavailable,
             ),
+            ("UPDATE_REQUIRED", ErrorCode::UpdateRequired),
         ];
         for (text, code) in codes {
             let parsed: ErrorCode = serde_json::from_str(&format!("\"{text}\"")).unwrap();
