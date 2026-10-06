@@ -212,16 +212,6 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
         ),
       },
       {
-        key: "version",
-        header: "Version",
-        width: 130,
-        cellClassName: "text-muted-foreground tabular-nums",
-        render: (item) =>
-          item.version && (
-            <span className="block truncate">{item.version}</span>
-          ),
-      },
-      {
         key: "author",
         header: "Author",
         width: 150,
