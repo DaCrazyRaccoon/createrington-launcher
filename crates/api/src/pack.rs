@@ -41,7 +41,7 @@ pub struct PackZip {
 }
 
 /// The folder of the game a pack file belongs in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PackFolder {
     Mods,
@@ -59,6 +59,23 @@ impl PackFolder {
     }
 }
 
+/// Which source serves a pack file, as the app picks it. A source this launcher does not know yet is kept by its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PackFileSource {
+    Curseforge,
+    /// Modrinth's CDN, for a byte-identical file that CurseForge blocks.
+    Modrinth,
+    /// CurseForge's CDN, reached without its API.
+    CurseforgeCdn,
+    /// The app's own storage.
+    Storage,
+    /// No source: the player downloads the file in the browser.
+    Manual,
+    #[serde(untagged)]
+    Other(String),
+}
+
 /// One file of a pack, with where to get it. Size and SHA-1 are always the ones CurseForge publishes.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,6 +86,7 @@ pub struct PackFile {
     pub size: u64,
     pub sha1: String,
     pub folder: PackFolder,
+    pub source: PackFileSource,
     /// `None` for a file no source serves: the player has to download it in the browser.
     pub url: Option<String>,
     /// The file's page on CurseForge.
@@ -428,12 +446,18 @@ mod tests {
         assert_eq!(create.folder, PackFolder::Mods);
         assert_eq!(create.folder.name(), "mods");
         assert!(create.url.as_deref().unwrap().ends_with("6.0.6.jar"));
+        assert_eq!(create.source, PackFileSource::Curseforge);
         let manual = &resolved.files[1];
         assert_eq!(manual.url, None);
         assert_eq!(manual.folder, PackFolder::Resourcepacks);
+        assert_eq!(manual.source, PackFileSource::Manual);
         assert!(manual.page_url.as_deref().unwrap().ends_with("/8584761"));
         assert_eq!(resolved.files[2].folder, PackFolder::Shaderpacks);
         assert_eq!(resolved.files[2].page_url, None);
+        assert_eq!(
+            resolved.files[2].source,
+            PackFileSource::Other("a-new-source".into())
+        );
 
         let request = request.await.unwrap();
         assert!(request.starts_with("POST /api/launcher/pack/files/resolve "));
@@ -441,6 +465,25 @@ mod tests {
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
         assert!(request.ends_with(r#"{"fileIds":[6641610,8584761,2,77]}"#));
+    }
+
+    #[test]
+    fn every_source_is_written_back_as_the_app_named_it() {
+        let sources = [
+            (PackFileSource::Curseforge, "\"curseforge\""),
+            (PackFileSource::Modrinth, "\"modrinth\""),
+            (PackFileSource::CurseforgeCdn, "\"curseforge-cdn\""),
+            (PackFileSource::Storage, "\"storage\""),
+            (PackFileSource::Manual, "\"manual\""),
+            (PackFileSource::Other("mirror".into()), "\"mirror\""),
+        ];
+        for (source, json) in sources {
+            assert_eq!(serde_json::to_string(&source).unwrap(), json);
+            assert_eq!(
+                serde_json::from_str::<PackFileSource>(json).unwrap(),
+                source
+            );
+        }
     }
 
     #[tokio::test]

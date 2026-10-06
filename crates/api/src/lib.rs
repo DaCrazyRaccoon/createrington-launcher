@@ -7,6 +7,6 @@ pub use auth::{Challenge, Player, SessionData};
 pub use client::{ApiClient, Build};
 pub use error::{ApiError, ErrorCode};
 pub use pack::{
-    Pack, PackChange, PackChangelog, PackFile, PackFiles, PackFolder, PackLoader, PackRelease,
-    PackReleases, PackSource, PackZip, Pagination, ReleaseLoader,
+    Pack, PackChange, PackChangelog, PackFile, PackFileSource, PackFiles, PackFolder, PackLoader,
+    PackRelease, PackReleases, PackSource, PackZip, Pagination, ReleaseLoader,
 };
