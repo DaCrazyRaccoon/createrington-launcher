@@ -23,6 +23,7 @@ import {
   packLine,
   summary,
   type Activity,
+  type Finished,
   type InstallProgress,
   type Outcome,
   type PackLine,
@@ -70,6 +71,7 @@ export function useMainAction(
   appReachable: boolean,
   onRefused: (error: AuthFailure) => void,
   onGone: () => Promise<string | null>,
+  onFinished: (finished: Finished) => void,
 ): MainAction {
   const [pack, setPack] = useState<PackState | null>(null);
   const [ready, setReady] = useState(false);
@@ -80,6 +82,7 @@ export function useMainAction(
   const [shown, setShown] = useState(instance);
   const refused = useRef(onRefused);
   const gone = useRef(onGone);
+  const finished = useRef(onFinished);
 
   if (instance !== shown) {
     setShown(instance);
@@ -90,6 +93,7 @@ export function useMainAction(
   useEffect(() => {
     refused.current = onRefused;
     gone.current = onGone;
+    finished.current = onFinished;
   });
 
   const fail = useCallback((error: unknown, retry: Retry) => {
@@ -141,8 +145,14 @@ export function useMainAction(
   const checkOf = useCallback(
     (of: string) =>
       getPackState(of, appReachable)
-        .then(setPack)
-        .catch((error: unknown) => fail(error, "check"))
+        .then((state) => {
+          setPack(state);
+          return state;
+        })
+        .catch((error: unknown) => {
+          fail(error, "check");
+          return null;
+        })
         .finally(() => setReady(true)),
     [appReachable, fail],
   );
@@ -218,6 +228,7 @@ export function useMainAction(
 
   function run() {
     const action = actionOf(pack);
+    const report = finished.current;
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -228,7 +239,12 @@ export function useMainAction(
     });
     startInstall(instance)
       .then(() => {
-        if (action !== "play") return check().then(() => setActivity(IDLE));
+        if (action !== "play") {
+          return check().then((state) => {
+            setActivity(IDLE);
+            if (state) report({ purpose: action, version: state.installed });
+          });
+        }
         void check();
         setActivity({ status: "playing", joined: false });
         return startGame(instance).then((exit) => {
@@ -242,11 +258,13 @@ export function useMainAction(
   }
 
   function pick(version: string | null) {
+    const purpose = version === null && pack?.installed ? "update" : "install";
+    const report = finished.current;
     setPicked(version);
     setOutcome(null);
     setActivity({
       status: "installing",
-      purpose: version === null && pack?.installed ? "update" : "install",
+      purpose,
       current: null,
       joined: false,
       watchedMs: 0,
@@ -256,11 +274,15 @@ export function useMainAction(
       : installRelease(instance, version)
     )
       .then(() => check())
-      .then(() => setActivity(IDLE))
+      .then((state) => {
+        setActivity(IDLE);
+        if (state) report({ purpose, version: state.installed });
+      })
       .catch((error: unknown) => check().then(() => fail(error, "release")));
   }
 
   function repair() {
+    const report = finished.current;
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -271,11 +293,15 @@ export function useMainAction(
     });
     repairInstall(instance)
       .then(() => check())
-      .then(() => setActivity(IDLE))
+      .then((state) => {
+        setActivity(IDLE);
+        if (state) report({ purpose: "repair", version: state.installed });
+      })
       .catch((error: unknown) => fail(error, "repair"));
   }
 
   function remove() {
+    const report = finished.current;
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -286,8 +312,11 @@ export function useMainAction(
     });
     removePack(instance)
       .then(() => gone.current())
-      .then((next) => (next === null ? undefined : checkOf(next)))
-      .then(() => setActivity(IDLE))
+      .then((next) => (next === null ? null : checkOf(next)))
+      .then((state) => {
+        setActivity(IDLE);
+        if (state) report({ purpose: "remove", version: null });
+      })
       .catch((error: unknown) => check().then(() => fail(error, "remove")))
       .finally(() => setRemovals((count) => count + 1));
   }

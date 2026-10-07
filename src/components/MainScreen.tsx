@@ -1,8 +1,8 @@
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useContents } from "../hooks/use-contents";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import { useLogShare } from "../hooks/use-log-share";
-import { useMainAction } from "../hooks/use-main-action";
+import { useMainAction, type MainAction } from "../hooks/use-main-action";
 import { useMemory } from "../hooks/use-memory";
 import { useNavigation } from "../hooks/use-navigation";
 import { useReleaseNotes } from "../hooks/use-release-notes";
@@ -13,6 +13,7 @@ import type { Profile } from "../lib/auth";
 import type { Instance } from "../lib/instances";
 import type { LauncherInfo } from "../lib/launcher";
 import { modpackOf } from "../lib/modpack";
+import { showFinished } from "../lib/toasts";
 import { Downloads } from "./Downloads";
 import { MainNotice } from "./MainNotice";
 import { ModpackPage } from "./ModpackPage";
@@ -21,6 +22,7 @@ import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
 import { SettingsPage } from "./SettingsPage";
 import { Sidebar } from "./Sidebar";
 import { TitleBar } from "./TitleBar";
+import { Toasts } from "./toasts";
 
 interface MainScreenProps {
   instance: Instance;
@@ -42,11 +44,17 @@ export function MainScreen({
   onReady,
 }: MainScreenProps) {
   const modpack = modpackOf(instance);
+  const latest = useRef<MainAction | null>(null);
   const action = useMainAction(
     instance.id,
     profile.appReachable,
     session.refuse,
     () => onInstanceGone().then((next) => next?.id ?? null),
+    (finished) =>
+      showFinished(finished, modpack.name, () => {
+        const now = latest.current;
+        if (now && !now.busy) now.run();
+      }),
   );
   const memory = useMemory(instance.id, action.removals);
   const sidebar = useSidebar();
@@ -64,6 +72,10 @@ export function MainScreen({
   );
   const releaseNotes = useReleaseNotes(action.ready);
   const logShare = useLogShare(instance.id, action.playing);
+
+  useEffect(() => {
+    latest.current = action;
+  });
 
   useLayoutEffect(() => {
     if (!action.ready) return;
@@ -129,6 +141,7 @@ export function MainScreen({
         </PageFrame>
       </div>
       <ReleaseNotesDialog view={releaseNotes} />
+      <Toasts />
     </div>
   );
 }
