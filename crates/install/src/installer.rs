@@ -168,7 +168,7 @@ const PROJECTS_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// How long the cache's word on a project is taken without asking the app again. A logo's address changes when its author uploads a new one.
 pub(crate) const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;
 
-fn seconds_now() -> u64 {
+pub(crate) fn seconds_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())

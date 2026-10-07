@@ -171,6 +171,7 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
             }
             newest.push(NewestFile {
                 project_id: file.project_id.clone(),
+                installed_id: file.file_id.clone(),
                 file_id: latest.file_id.clone(),
                 file_name: latest.file_name.clone(),
                 version: None,
@@ -356,12 +357,14 @@ mod tests {
             [
                 NewestFile {
                     project_id: "328085".into(),
+                    installed_id: "80".into(),
                     file_id: "88".into(),
                     file_name: "file-88.jar".into(),
                     version: None,
                 },
                 NewestFile {
                     project_id: "1".into(),
+                    installed_id: "30".into(),
                     file_id: "40".into(),
                     file_name: "file-40.jar".into(),
                     version: None,

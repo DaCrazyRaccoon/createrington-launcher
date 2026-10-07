@@ -789,6 +789,7 @@ impl ContentSource for Modrinth {
                 };
                 newest.push(NewestFile {
                     project_id: version.project_id.clone(),
+                    installed_id: file.file_id.clone(),
                     file_id: version.id.clone(),
                     file_name: primary.filename.clone(),
                     version: non_empty(version.version_number.clone()),
@@ -1303,12 +1304,14 @@ mod tests {
             [
                 NewestFile {
                     project_id: "AANobbMI".into(),
+                    installed_id: "oldVersi".into(),
                     file_id: "uMOpc5uV".into(),
                     file_name: "sodium-neoforge-0.8.13+mc1.21.1.jar".into(),
                     version: Some("mc1.21.1-0.8.13-neoforge".into()),
                 },
                 NewestFile {
                     project_id: "AANobbMI".into(),
+                    installed_id: "packVers".into(),
                     file_id: "uMOpc5uV".into(),
                     file_name: "sodium-neoforge-0.8.13+mc1.21.1.jar".into(),
                     version: Some("mc1.21.1-0.8.13-neoforge".into()),

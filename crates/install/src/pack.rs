@@ -13,10 +13,13 @@ use tokio::fs;
 use crate::{
     archive,
     cache::ProjectCache,
-    content::{self, Added, AddedFile, AddedSource, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS},
+    content::{
+        self, Added, AddedFile, AddedSource, EntryKind, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS,
+    },
     download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader},
     error::{with_causes, InstallError},
     hash::Sha1,
+    inspect,
     instance::INSTANCE_FILE,
     layout::safe_relative,
     marker::{self, InstalledFile, Versioned},
@@ -406,9 +409,19 @@ pub(crate) struct PackPlan {
     manifest: Vec<u8>,
     manual: Vec<String>,
     swap: Swap,
-    /// The player's record as it is after this install, when the install changes it.
-    added_after: Option<Added>,
+    /// The player's record as it is after this install, and whether the install changes it.
+    added: Added,
+    added_changed: bool,
     replaced: Vec<Replaced>,
+    /// The player's files whose project may be one the release ships, judged by slug alone. Taken only when the jars agree on their mod.
+    suspected: Vec<Suspected>,
+}
+
+struct Suspected {
+    custom: AddedFile,
+    pack_path: String,
+    pack_incoming: bool,
+    name: String,
 }
 
 pub(crate) fn key(path: &str) -> String {
@@ -667,10 +680,11 @@ pub(crate) async fn plan(
                 size: chosen.size,
                 sha1: chosen.sha1,
             };
-            let pack_wins = replacement
-                .file_id
-                .parse::<u64>()
-                .is_ok_and(|chosen_id| chosen_id <= file.file_id);
+            let pack_wins = replacement.pack_file_id != file.file_id
+                && replacement
+                    .file_id
+                    .parse::<u64>()
+                    .is_ok_and(|chosen_id| chosen_id <= file.file_id);
             let in_place = is_in_place(&at(&chosen.path)).await
                 || is_in_place(&at(&toggled(&chosen.path))).await;
             if pack_wins {
@@ -716,6 +730,7 @@ pub(crate) async fn plan(
     }
 
     let mut custom_gone = Vec::new();
+    let mut suspected = Vec::new();
     if !added.files.is_empty() {
         let modrinth_keys: Vec<_> = added
             .files
@@ -737,6 +752,10 @@ pub(crate) async fn plan(
             let file = wanted.file;
             let same_project = |custom: &AddedFile| match &custom.source {
                 AddedSource::Curseforge { project_id, .. } => *project_id == file.project_id,
+                AddedSource::Modrinth { .. } => false,
+            };
+            let same_slug = |custom: &AddedFile| match &custom.source {
+                AddedSource::Curseforge { .. } => false,
                 AddedSource::Modrinth { project_id, .. } => file
                     .project
                     .as_ref()
@@ -746,7 +765,7 @@ pub(crate) async fn plan(
             let taken: Vec<AddedFile> = added
                 .files
                 .iter()
-                .filter(|custom| same_project(custom))
+                .filter(|custom| same_project(custom) || custom.is_at(&wanted.target.path))
                 .cloned()
                 .collect();
             for custom in taken {
@@ -766,6 +785,14 @@ pub(crate) async fn plan(
                 });
                 added.forget_at(&custom.path);
                 added_changed = true;
+            }
+            for custom in added.files.iter().filter(|custom| same_slug(custom)) {
+                suspected.push(Suspected {
+                    custom: custom.clone(),
+                    pack_path: wanted.target.path.clone(),
+                    pack_incoming: false,
+                    name: named(file),
+                });
             }
         }
     }
@@ -833,6 +860,11 @@ pub(crate) async fn plan(
             source: file.source.clone(),
             file: target,
         });
+    }
+    for suspect in &mut suspected {
+        suspect.pack_incoming = incoming
+            .iter()
+            .any(|path| key(path) == key(&suspect.pack_path));
     }
 
     let folder = manifest.overrides.as_deref().unwrap_or(DEFAULT_OVERRIDES);
@@ -917,9 +949,21 @@ pub(crate) async fn plan(
             },
             replaces: before.bases,
         },
-        added_after: added_changed.then_some(added),
+        added,
+        added_changed,
         replaced,
+        suspected,
     })
+}
+
+/// The mod ID inside the jar at `path`, read off the runtime. `None` for anything that is not a jar with one.
+pub(crate) async fn mod_id_of(path: PathBuf) -> Option<String> {
+    tokio::task::spawn_blocking(move || {
+        inspect::inspect(&path, PackFolder::Mods, EntryKind::File).mod_id
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 impl PackPlan {
@@ -956,6 +1000,50 @@ impl PackPlan {
             return Err(InstallError::ManualFiles(self.manual));
         }
 
+        let mut added = self.added;
+        let mut added_changed = self.added_changed;
+        let mut replaced = self.replaced;
+        let mut removals = self.removals;
+        for suspect in self.suspected {
+            let custom = &suspect.custom;
+            if !custom.path.starts_with("mods/") || custom.is_at(&suspect.pack_path) {
+                continue;
+            }
+            let pack_jar = match suspect.pack_incoming {
+                true => staging.join(&suspect.pack_path),
+                false => instance.join(&suspect.pack_path),
+            };
+            let mut custom_jar = instance.join(&custom.path);
+            if !fs::try_exists(&custom_jar).await.unwrap_or(false) {
+                custom_jar = instance.join(toggled(&custom.path));
+            }
+            let (pack_mod, custom_mod) = (mod_id_of(pack_jar).await, mod_id_of(custom_jar).await);
+            match (pack_mod, custom_mod) {
+                (Some(pack_mod), Some(custom_mod)) if pack_mod == custom_mod => {
+                    log::info!(
+                        "release {} ships the mod {pack_mod} as {}, the pack's copy takes the place of the player's {}",
+                        record.version,
+                        suspect.pack_path,
+                        custom.path
+                    );
+                    removals.push(custom.path.clone());
+                    removals.push(toggled(&custom.path));
+                    replaced.push(Replaced {
+                        name: suspect.name.clone(),
+                        path: custom.path.clone(),
+                    });
+                    added.forget_at(&custom.path);
+                    added_changed = true;
+                }
+                _ => log::info!(
+                    "the player's {} shares its slug with {} of release {} but is not the same mod, it stays",
+                    custom.path,
+                    suspect.pack_path,
+                    record.version
+                ),
+            }
+        }
+
         before_swap()?;
         marker::remove(&instance.join(RECORD_FILE))
             .await
@@ -966,7 +1054,7 @@ impl PackPlan {
                 .map_err(InstallError::Disk)?;
         }
         let mut removed = 0;
-        for path in &self.removals {
+        for path in &removals {
             match fs::remove_file(instance.join(path)).await {
                 Ok(()) => removed += 1,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -1002,8 +1090,8 @@ impl PackPlan {
         marker::write(&instance.join(RECORD_FILE), record)
             .await
             .map_err(InstallError::Disk)?;
-        if let Some(added) = &self.added_after {
-            content::write_added(instance, added)
+        if added_changed {
+            content::write_added(instance, &added)
                 .await
                 .map_err(InstallError::Disk)?;
         }
@@ -1021,9 +1109,7 @@ impl PackPlan {
             record.version,
             record.files.len()
         );
-        Ok(InstallOutcome {
-            replaced: self.replaced,
-        })
+        Ok(InstallOutcome { replaced })
     }
 }
 

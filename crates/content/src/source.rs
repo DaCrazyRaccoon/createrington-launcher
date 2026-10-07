@@ -23,6 +23,8 @@ pub struct InstalledContent {
 #[serde(rename_all = "camelCase")]
 pub struct NewestFile {
     pub project_id: String,
+    /// The installed file this answers for, as `InstalledContent` named it.
+    pub installed_id: String,
     pub file_id: String,
     pub file_name: String,
     /// The version as the author named it, when the site says it apart from the file name.
@@ -109,7 +111,7 @@ pub trait ContentSource: Sync {
     /// One file with its address, hash and dependencies. `NotFound` when the site does not know it. A file alone does not say what its project is, so a site cannot refuse a modpack's file here: take IDs from `files` or from the instance's records.
     fn file(&self, id: &str) -> impl Future<Output = Result<ContentFile, ContentError>> + Send;
 
-    /// For each installed file whose project has a newer file that fits the target, that file. A project the site does not know, or without a fitting file, is left out. As few requests as the site allows, never one per file.
+    /// For each installed file whose project has a newer file that fits the target, that file, naming the installed file it answers for. A project the site does not know, or without a fitting file, is left out. As few requests as the site allows, never one per file.
     fn newest(
         &self,
         installed: &[InstalledContent],

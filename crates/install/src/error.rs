@@ -2,7 +2,7 @@ use std::{error::Error, io};
 
 use serde::Serialize;
 
-use launcher_api::{ApiError, ErrorCode, ProjectSource};
+use launcher_api::{ApiError, ContentFile, ErrorCode, ProjectSource};
 use launcher_content::ContentError;
 
 use crate::{
@@ -102,6 +102,9 @@ pub enum InstallError {
     ContentConflict,
     #[error("{0} is already part of the modpack.")]
     ContentInPack(String),
+    /// The player added the same project from the other site.
+    #[error("{name} is already added from {}.", site_name(.site))]
+    ContentAddedFrom { name: String, site: ProjectSource },
     #[error("No file of {0} fits this modpack's Minecraft version and loader.")]
     ContentUnfit(String),
     /// `page_url` is where the player downloads the file by hand.
@@ -182,6 +185,7 @@ impl InstallError {
             Self::ContentOfPack => "content-of-pack",
             Self::ContentConflict => "content-conflict",
             Self::ContentInPack(_) => "content-in-pack",
+            Self::ContentAddedFrom { .. } => "content-added-from",
             Self::ContentUnfit(_) => "content-unfit",
             Self::ContentManual { .. } => "content-manual",
             Self::ContentNotFound(_) => "content-not-found",
@@ -201,12 +205,13 @@ impl From<ContentError> for InstallError {
     }
 }
 
-impl From<ContentDownloadError> for InstallError {
-    fn from(error: ContentDownloadError) -> Self {
+impl InstallError {
+    /// Why a content file cannot be brought in, told with the file it is about.
+    pub(crate) fn content_download(file: &ContentFile, error: ContentDownloadError) -> Self {
         match error {
             ContentDownloadError::Manual => Self::ContentManual {
-                name: String::new(),
-                page_url: String::new(),
+                name: file.file_name.clone(),
+                page_url: file.page_url.clone(),
             },
             ContentDownloadError::Hash(_) => Self::Mismatch,
             ContentDownloadError::Name => Self::UnsafePath,

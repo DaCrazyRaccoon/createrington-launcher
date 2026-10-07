@@ -44,13 +44,14 @@ CREATE TABLE IF NOT EXISTS dependencies (
 );
 CREATE TABLE IF NOT EXISTS updates (
     source TEXT NOT NULL,
+    target TEXT NOT NULL,
     project_id TEXT NOT NULL,
     installed_id TEXT NOT NULL,
     newest_id TEXT,
     newest_name TEXT,
     newest_version TEXT,
     seen_at INTEGER NOT NULL,
-    PRIMARY KEY (source, project_id, installed_id)
+    PRIMARY KEY (source, target, project_id, installed_id)
 );";
 const FORGET_DEPENDENCIES: &str = "DELETE FROM dependencies WHERE source = ?1 AND file_id = ?2";
 const REMEMBER_DEPENDENCY: &str = "INSERT OR REPLACE INTO dependencies
@@ -59,10 +60,10 @@ const REMEMBER_DEPENDENCY: &str = "INSERT OR REPLACE INTO dependencies
 const LOOKUP_DEPENDENCIES: &str =
     "SELECT dep_source, dep_project_id, required FROM dependencies WHERE source = ?1 AND file_id = ?2";
 const REMEMBER_UPDATE: &str = "INSERT OR REPLACE INTO updates
-    (source, project_id, installed_id, newest_id, newest_name, newest_version, seen_at)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+    (source, target, project_id, installed_id, newest_id, newest_name, newest_version, seen_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)";
 const LOOKUP_UPDATE: &str = "SELECT newest_id, newest_name, newest_version, seen_at
-    FROM updates WHERE source = ?1 AND project_id = ?2 AND installed_id = ?3";
+    FROM updates WHERE source = ?1 AND target = ?2 AND project_id = ?3 AND installed_id = ?4";
 const REMEMBER: &str = "INSERT OR REPLACE INTO projects
     (source, id, slug, kind, name, summary, author, icon_url, url, seen_at)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
@@ -396,16 +397,18 @@ impl ProjectCache {
         .await
     }
 
-    /// Keeps what a site said about the newest file of each installed file, nothing newer included. A cache that fails is logged.
+    /// Keeps what a site said about the newest file of each installed file for one target (Minecraft version and loader), nothing newer included. A cache that fails is logged.
     pub async fn remember_updates(
         &self,
         source: ProjectSource,
+        target: &str,
         answers: Vec<(InstalledContent, Option<NewestFile>)>,
     ) {
         if answers.is_empty() {
             return;
         }
         let seen_at = now();
+        let target = target.to_owned();
         let kept = self
             .blocking(move |connection| {
                 let transaction = connection.transaction()?;
@@ -414,6 +417,7 @@ impl ProjectCache {
                     for (installed, newest) in &answers {
                         remember.execute(params![
                             source.name(),
+                            target,
                             installed.project_id,
                             installed.file_id,
                             newest.as_ref().map(|newest| &newest.file_id),
@@ -431,22 +435,24 @@ impl ProjectCache {
         }
     }
 
-    /// What a site last said about the newest file of these installed files. One never asked about is left out.
+    /// What a site last said about the newest file of these installed files for one target. One never asked about is left out.
     pub async fn lookup_updates(
         &self,
         source: ProjectSource,
+        target: &str,
         installed: Vec<InstalledContent>,
     ) -> Result<Vec<CachedUpdate>, CacheError> {
         if installed.is_empty() {
             return Ok(Vec::new());
         }
+        let target = target.to_owned();
         self.blocking(move |connection| {
             let mut lookup = connection.prepare(LOOKUP_UPDATE)?;
             let mut found = Vec::new();
             for file in installed {
                 let row = lookup
                     .query_row(
-                        params![source.name(), file.project_id, file.file_id],
+                        params![source.name(), target, file.project_id, file.file_id],
                         |row| {
                             let newest_id: Option<String> = row.get(0)?;
                             let newest_name: Option<String> = row.get(1)?;
@@ -457,6 +463,7 @@ impl ProjectCache {
                                     .zip(newest_name)
                                     .map(|(file_id, file_name)| NewestFile {
                                         project_id: file.project_id.clone(),
+                                        installed_id: file.file_id.clone(),
                                         file_id,
                                         file_name,
                                         version: newest_version,
@@ -808,13 +815,16 @@ mod tests {
         };
         let newest = NewestFile {
             project_id: "1".into(),
+            installed_id: "10".into(),
             file_id: "20".into(),
             file_name: "one-2.0.jar".into(),
             version: Some("2.0".into()),
         };
+        let target = "1.21.1/neoforge";
         cache
             .remember_updates(
                 ProjectSource::Curseforge,
+                target,
                 vec![
                     (installed("1", "10"), Some(newest.clone())),
                     (installed("2", "30"), None),
@@ -825,6 +835,7 @@ mod tests {
         let mut found = cache
             .lookup_updates(
                 ProjectSource::Curseforge,
+                target,
                 vec![
                     installed("1", "10"),
                     installed("2", "30"),
@@ -842,7 +853,16 @@ mod tests {
         assert_eq!(found[1].newest, None);
         assert!(found.iter().all(|update| update.seen_at > 1_700_000_000));
         assert!(cache
-            .lookup_updates(ProjectSource::Modrinth, vec![installed("1", "10")])
+            .lookup_updates(ProjectSource::Modrinth, target, vec![installed("1", "10")])
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(cache
+            .lookup_updates(
+                ProjectSource::Curseforge,
+                "1.21.4/neoforge",
+                vec![installed("1", "10")]
+            )
             .await
             .unwrap()
             .is_empty());

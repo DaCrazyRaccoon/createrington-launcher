@@ -105,6 +105,8 @@ pub enum ChoiceOf {
 pub struct Replacement {
     /// CurseForge's file ID, or Modrinth's version ID.
     pub file_id: String,
+    /// The pack's file it took the place of. A release that ships that same file leaves the choice alone, whichever is newer.
+    pub pack_file_id: u64,
     pub file_name: String,
     pub size: u64,
     pub sha1: Sha1,
@@ -1014,6 +1016,7 @@ mod tests {
         added.choose(Some(create.clone()), 11, |choice| {
             choice.replaced_by = Some(Replacement {
                 file_id: "7000".into(),
+                pack_file_id: 11,
                 file_name: "create-7.jar".into(),
                 size: 3,
                 sha1: Sha1::of(b"new"),
@@ -1028,7 +1031,7 @@ mod tests {
         assert_eq!(
             written["choices"],
             json!([
-                {"source": "curseforge", "projectId": "1011", "enabled": false, "replacedBy": {"fileId": "7000", "fileName": "create-7.jar", "size": 3, "sha1": Sha1::of(b"new").to_string(), "replacedAt": 5}},
+                {"source": "curseforge", "projectId": "1011", "enabled": false, "replacedBy": {"fileId": "7000", "packFileId": 11, "fileName": "create-7.jar", "size": 3, "sha1": Sha1::of(b"new").to_string(), "replacedAt": 5}},
                 {"fileId": 99, "enabled": true}
             ])
         );
