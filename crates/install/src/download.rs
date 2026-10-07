@@ -18,7 +18,6 @@ use tokio::{
 use crate::{
     error::with_causes,
     hash::{InvalidSha1, Sha1},
-    layout::safe_relative,
     progress::Progress,
     retry::{self, Failed, Waits, RETRIES},
 };
@@ -62,6 +61,16 @@ pub enum ContentDownloadError {
     Name,
 }
 
+/// A name that is one plain file on every OS: no separators, no drive or stream colon, no control characters.
+fn is_plain_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name
+            .chars()
+            .any(|character| matches!(character, '/' | '\\' | ':') || character.is_control())
+}
+
 impl Download {
     /// The download of a content file into `folder`, under the name its site gives it and checked against the SHA-1 its site publishes, whichever site that is.
     pub fn of_content(file: &ContentFile, folder: &Path) -> Result<Self, ContentDownloadError> {
@@ -70,12 +79,12 @@ impl Download {
             .url
             .clone()
             .ok_or(ContentDownloadError::Manual)?;
-        let name = safe_relative(&file.file_name)
-            .filter(|name| name.components().count() == 1)
-            .ok_or(ContentDownloadError::Name)?;
+        if !is_plain_file_name(&file.file_name) {
+            return Err(ContentDownloadError::Name);
+        }
         Ok(Self {
             url,
-            path: folder.join(name),
+            path: folder.join(&file.file_name),
             size: file.size,
             sha1: file.sha1.parse()?,
         })
@@ -1134,7 +1143,17 @@ mod tests {
             Download::of_content(&unhashed, folder).unwrap_err(),
             ContentDownloadError::Hash(InvalidSha1)
         );
-        for name in ["../x.jar", "a/b.jar", "", "C:\\x.jar"] {
+        let with_control = format!("a{}b.jar", char::from(7));
+        for name in [
+            "../x.jar",
+            "a/b.jar",
+            "",
+            ".",
+            "..",
+            "C:\\x.jar",
+            "mod.jar:stream",
+            with_control.as_str(),
+        ] {
             let misnamed = content_file(url.clone(), name, &right, PackFileSource::Curseforge);
             assert_eq!(
                 Download::of_content(&misnamed, folder).unwrap_err(),

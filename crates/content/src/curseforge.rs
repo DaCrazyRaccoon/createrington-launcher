@@ -48,7 +48,8 @@ fn app_error(error: ApiError) -> ContentError {
                 message,
             },
         },
-        source @ (ApiError::NoSession | ApiError::SignedOut { .. } | ApiError::UpdateRequired) => {
+        ApiError::UpdateRequired => ContentError::UpdateRequired { site },
+        source @ (ApiError::NoSession | ApiError::SignedOut { .. }) => {
             ContentError::Session { site, source }
         }
     }
@@ -60,7 +61,11 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
     }
 
     async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
-        self.app.search_content(query).await.map_err(app_error)
+        let query = ContentQuery {
+            page: query.page.clamped(),
+            ..query.clone()
+        };
+        self.app.search_content(&query).await.map_err(app_error)
     }
 
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
@@ -85,7 +90,7 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
             .collect())
     }
 
-    /// Only the project itself until the app answers a project's description, as the detail view (launcher #150) needs it.
+    /// The app answers no more than the project itself.
     async fn project_details(&self, id: &str) -> Result<ProjectDetails, ContentError> {
         let project =
             self.projects(&[id])
@@ -108,7 +113,7 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
             site: ProjectSource::Curseforge,
         })?;
         self.app
-            .content_files(id, target, page)
+            .content_files(id, target, page.clamped())
             .await
             .map_err(app_error)
     }
@@ -156,7 +161,7 @@ mod tests {
             self.asked
                 .lock()
                 .unwrap()
-                .push(format!("search {}", query.text));
+                .push(format!("search {} limit {}", query.text, query.page.limit));
             Ok(ContentSearch {
                 projects: Vec::new(),
                 pagination: Pagination {
@@ -196,10 +201,10 @@ mod tests {
             page: ContentPage,
         ) -> Result<ContentFiles, ApiError> {
             self.refuse()?;
-            self.asked
-                .lock()
-                .unwrap()
-                .push(format!("files {project_id} page {}", page.page));
+            self.asked.lock().unwrap().push(format!(
+                "files {project_id} page {} limit {}",
+                page.page, page.limit
+            ));
             Ok(ContentFiles {
                 files: Vec::new(),
                 pagination: Pagination {
@@ -332,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn session_errors_of_the_app_are_kept_apart() {
+    fn session_errors_of_the_app_are_kept_apart_from_a_needed_update() {
         let error = app_error(ApiError::NoSession);
         assert!(matches!(
             error,
@@ -341,7 +346,40 @@ mod tests {
                 ..
             }
         ));
-        let error = app_error(ApiError::UpdateRequired);
+        let error = app_error(ApiError::SignedOut { code: None });
         assert!(matches!(error, ContentError::Session { .. }));
+        let error = app_error(ApiError::UpdateRequired);
+        assert!(matches!(error, ContentError::UpdateRequired { .. }));
+        assert_eq!(*error.site(), ProjectSource::Curseforge);
+    }
+
+    #[tokio::test]
+    async fn pages_are_asked_for_within_what_the_app_accepts() {
+        let app = FakeApp::default();
+        let curseforge = Curseforge::new(&app);
+        let query = ContentQuery {
+            text: "x".into(),
+            kind: ContentKind::Mod,
+            target: ContentTarget::default(),
+            page: ContentPage {
+                page: 0,
+                limit: 500,
+            },
+        };
+
+        curseforge.search(&query).await.unwrap();
+        curseforge
+            .files(
+                "1",
+                &ContentTarget::default(),
+                ContentPage { page: 2, limit: 0 },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            *app.asked.lock().unwrap(),
+            ["search x limit 50", "files 1 page 2 limit 1"]
+        );
     }
 }

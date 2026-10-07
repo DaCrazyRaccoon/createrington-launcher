@@ -147,6 +147,7 @@ pub struct ContentFile {
     pub published_at: Option<String>,
     pub game_versions: Vec<String>,
     pub loaders: Vec<ContentLoader>,
+    /// Every project the site names as needed or useful. One the site names only by a file that is gone is left out.
     pub dependencies: Vec<ContentDependency>,
     /// `None` when the site did not say.
     #[serde(default)]
@@ -208,6 +209,21 @@ impl Default for ContentPage {
             page: 0,
             limit: CONTENT_PAGE_SIZE,
         }
+    }
+}
+
+impl ContentPage {
+    /// The same page with a limit a site accepts: at least one, at most `CONTENT_MAX_PAGE_SIZE`.
+    pub fn clamped(self) -> Self {
+        Self {
+            page: self.page,
+            limit: self.limit.clamp(1, CONTENT_MAX_PAGE_SIZE),
+        }
+    }
+
+    /// How many results come before this page.
+    pub fn offset(self) -> u64 {
+        u64::from(self.page) * u64::from(self.limit)
     }
 }
 
@@ -582,6 +598,26 @@ mod tests {
                 release_type
             );
         }
+    }
+
+    #[test]
+    fn page_is_clamped_to_what_a_site_accepts_and_knows_its_offset() {
+        let page = ContentPage {
+            page: 3,
+            limit: 500,
+        }
+        .clamped();
+        assert_eq!(page, ContentPage { page: 3, limit: 50 });
+        assert_eq!(page.offset(), 150);
+        assert_eq!(ContentPage { page: 0, limit: 0 }.clamped().limit, 1);
+        assert_eq!(
+            ContentPage {
+                page: u32::MAX,
+                limit: 50
+            }
+            .offset(),
+            u64::from(u32::MAX) * 50
+        );
     }
 
     #[test]

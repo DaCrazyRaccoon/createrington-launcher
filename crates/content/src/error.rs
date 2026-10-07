@@ -26,13 +26,16 @@ pub enum ContentError {
         #[source]
         source: reqwest::Error,
     },
-    /// The player is not signed in at the app, so CurseForge cannot be asked through it.
+    /// The app could not be asked as this player: nobody is signed in, or the player was signed out.
     #[error("the player is not signed in at the app")]
     Session {
         site: ProjectSource,
         #[source]
         source: ApiError,
     },
+    /// The app no longer serves this version of the launcher. Only an update helps.
+    #[error("the app no longer serves this version of the launcher")]
+    UpdateRequired { site: ProjectSource },
 }
 
 impl ContentError {
@@ -43,7 +46,8 @@ impl ContentError {
             | Self::NotFound { site }
             | Self::Refused { site, .. }
             | Self::Response { site, .. }
-            | Self::Session { site, .. } => site,
+            | Self::Session { site, .. }
+            | Self::UpdateRequired { site } => site,
         }
     }
 }

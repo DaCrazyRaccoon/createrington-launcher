@@ -7,7 +7,7 @@ use std::{
 use launcher_api::{
     ContentDependency, ContentDownload, ContentFile, ContentFiles, ContentKind, ContentLoader,
     ContentPage, ContentQuery, ContentSearch, ContentTarget, PackFileSource, Pagination, Project,
-    ProjectHit, ProjectSource, ReleaseType, CONTENT_MAX_PAGE_SIZE,
+    ProjectHit, ProjectSource, ReleaseType,
 };
 use reqwest::{Client, Response, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize};
@@ -36,12 +36,31 @@ const WAIT_WHEN_NOT_TOLD: Duration = Duration::from_secs(1);
 const LIMIT_REMAINING: &str = "x-ratelimit-remaining";
 const LIMIT_RESET: &str = "x-ratelimit-reset";
 const RETRY_AFTER: &str = "retry-after";
+/// Modrinth lists a project's versions all at once, so the last listing is kept this long for the pages after the first.
+const LISTING_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
+/// The longest ID or slug Modrinth gives out.
+const LONGEST_ID: usize = 64;
 
 /// Modrinth, asked directly: it needs no key. The rate limit headers of every answer are respected, so a burst of requests waits for the window instead of being refused.
 pub struct Modrinth {
     http: Client,
     base_url: String,
     not_before: Mutex<Option<Instant>>,
+    listing: Mutex<Option<Listing>>,
+}
+
+/// The files of one project for one target, as last listed.
+struct Listing {
+    project_id: String,
+    target: ContentTarget,
+    files: Vec<ContentFile>,
+    listed_at: Instant,
+}
+
+/// A file as a version lists it, with the dependencies the version names only by another version.
+struct Listed {
+    file: ContentFile,
+    by_version: Vec<(String, bool)>,
 }
 
 #[derive(Deserialize)]
@@ -137,11 +156,29 @@ struct Hashes {
 #[derive(Deserialize)]
 struct Dependency {
     project_id: Option<String>,
+    version_id: Option<String>,
     dependency_type: String,
 }
 
 fn non_empty(text: Option<String>) -> Option<String> {
     text.filter(|text| !text.trim().is_empty())
+}
+
+/// Modrinth's IDs and slugs are plain: letters, digits, `_`, `-` and `.`. Anything else goes nowhere there, and would change the path if it were sent.
+fn well_formed(id: &str) -> bool {
+    !id.is_empty()
+        && id != "."
+        && id != ".."
+        && id.len() <= LONGEST_ID
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+}
+
+fn not_found() -> ContentError {
+    ContentError::NotFound {
+        site: ProjectSource::Modrinth,
+    }
 }
 
 fn site_path(kind: &ContentKind) -> Option<&'static str> {
@@ -207,30 +244,32 @@ fn answered_project(answer: ProjectAnswer, author: Option<String>) -> Option<Pro
 }
 
 /// `None` for a version without a usable file.
-fn file_of(version: Version) -> Option<ContentFile> {
+fn file_of(version: Version) -> Option<Listed> {
     let file = version
         .files
         .iter()
         .find(|file| file.primary)
         .or_else(|| version.files.first())?;
     let sha1 = file.hashes.sha1.clone()?;
-    let dependencies = version
-        .dependencies
-        .into_iter()
-        .filter_map(|dependency| {
-            let required = match dependency.dependency_type.as_str() {
-                "required" => true,
-                "optional" => false,
-                _ => return None,
-            };
-            Some(ContentDependency {
+    let mut dependencies = Vec::new();
+    let mut by_version = Vec::new();
+    for dependency in version.dependencies {
+        let required = match dependency.dependency_type.as_str() {
+            "required" => true,
+            "optional" => false,
+            _ => continue,
+        };
+        match (dependency.project_id, dependency.version_id) {
+            (Some(project_id), _) => dependencies.push(ContentDependency {
                 source: ProjectSource::Modrinth,
-                project_id: dependency.project_id?,
+                project_id,
                 required,
-            })
-        })
-        .collect();
-    Some(ContentFile {
+            }),
+            (None, Some(version_id)) => by_version.push((version_id, required)),
+            (None, None) => {}
+        }
+    }
+    let file = ContentFile {
         source: ProjectSource::Modrinth,
         page_url: format!(
             "{SITE}/project/{}/version/{}",
@@ -257,7 +296,22 @@ fn file_of(version: Version) -> Option<ContentFile> {
         dependencies,
         downloads: version.downloads,
         changelog: non_empty(version.changelog),
-    })
+    };
+    Some(Listed { file, by_version })
+}
+
+fn page_of(files: &[ContentFile], page: ContentPage) -> ContentFiles {
+    let page = page.clamped();
+    let offset = usize::try_from(page.offset()).unwrap_or(usize::MAX);
+    ContentFiles {
+        files: files
+            .iter()
+            .skip(offset)
+            .take(page.limit as usize)
+            .cloned()
+            .collect(),
+        pagination: pagination(page.page, page.limit, files.len() as u64),
+    }
 }
 
 fn pagination(page: u32, limit: u32, total: u64) -> Pagination {
@@ -302,6 +356,7 @@ impl Modrinth {
             http,
             base_url: base_url.trim_end_matches('/').to_owned(),
             not_before: Mutex::new(None),
+            listing: Mutex::new(None),
         })
     }
 
@@ -404,6 +459,85 @@ impl Modrinth {
         Ok(())
     }
 
+    /// Fills in the dependencies a version named only by another version, by asking for that version's project. One whose version is gone is left out and logged.
+    async fn with_dependencies(
+        &self,
+        listed: Vec<Listed>,
+    ) -> Result<Vec<ContentFile>, ContentError> {
+        let mut projects: HashMap<String, Option<String>> = HashMap::new();
+        for (version_id, _) in listed.iter().flat_map(|entry| &entry.by_version) {
+            if projects.contains_key(version_id) {
+                continue;
+            }
+            let project_id = if well_formed(version_id) {
+                match self
+                    .get::<Version>(&format!("/version/{version_id}"), &[])
+                    .await
+                {
+                    Ok(version) => Some(version.project_id),
+                    Err(ContentError::NotFound { .. }) => None,
+                    Err(error) => return Err(error),
+                }
+            } else {
+                None
+            };
+            if project_id.is_none() {
+                log::warn!("a dependency named by the version {version_id} is gone from Modrinth and is left out");
+            }
+            projects.insert(version_id.clone(), project_id);
+        }
+        Ok(listed
+            .into_iter()
+            .map(|mut entry| {
+                for (version_id, required) in entry.by_version {
+                    let Some(Some(project_id)) = projects.get(&version_id) else {
+                        continue;
+                    };
+                    if entry
+                        .file
+                        .dependencies
+                        .iter()
+                        .any(|dependency| dependency.project_id == *project_id)
+                    {
+                        continue;
+                    }
+                    entry.file.dependencies.push(ContentDependency {
+                        source: ProjectSource::Modrinth,
+                        project_id: project_id.clone(),
+                        required,
+                    });
+                }
+                entry.file
+            })
+            .collect())
+    }
+
+    fn remembered_listing(
+        &self,
+        project_id: &str,
+        target: &ContentTarget,
+    ) -> Option<Vec<ContentFile>> {
+        let listing = self.listing.lock().unwrap_or_else(PoisonError::into_inner);
+        listing
+            .as_ref()
+            .filter(|listing| {
+                listing.project_id == project_id
+                    && listing.target == *target
+                    && listing.listed_at.elapsed() < LISTING_FRESH_FOR
+            })
+            .map(|listing| listing.files.clone())
+    }
+
+    fn remember_listing(&self, project_id: &str, target: &ContentTarget, files: &[ContentFile]) {
+        let listing = Listing {
+            project_id: project_id.to_owned(),
+            target: target.clone(),
+            files: files.to_vec(),
+            listed_at: Instant::now(),
+        };
+        *self.listing.lock().unwrap_or_else(PoisonError::into_inner) = Some(listing);
+    }
+
     /// The projects a search finds by ID, those Modrinth lists. An unlisted project is not among them.
     async fn listed(&self, ids: &[&str]) -> Result<HashMap<String, Project>, ContentError> {
         let facet: Vec<String> = ids.iter().map(|id| format!("project_id:{id}")).collect();
@@ -427,7 +561,7 @@ impl ContentSource for Modrinth {
     }
 
     async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
-        let limit = query.page.limit.clamp(1, SEARCH_MAX_LIMIT);
+        let page = query.page.clamped();
         let mut facets = vec![vec![format!("project_type:{}", query.kind.name())]];
         if let Some(version) = &query.target.minecraft_version {
             facets.push(vec![format!("versions:{version}")]);
@@ -446,20 +580,20 @@ impl ContentSource for Modrinth {
             ("query", query.text.clone()),
             ("facets", serde_json::to_string(&facets).unwrap_or_default()),
             ("index", index.to_owned()),
-            ("offset", (query.page.page * limit).to_string()),
-            ("limit", limit.to_string()),
+            ("offset", page.offset().to_string()),
+            ("limit", page.limit.to_string()),
         ];
         let answer: SearchAnswer = self.get("/search", &parameters).await?;
         Ok(ContentSearch {
             projects: answer.hits.into_iter().filter_map(hit_project).collect(),
-            pagination: pagination(query.page.page, limit, answer.total_hits),
+            pagination: pagination(page.page, page.limit, answer.total_hits),
         })
     }
 
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
         let mut asked: Vec<&str> = Vec::new();
         for id in ids {
-            if !id.trim().is_empty() && !asked.contains(id) {
+            if well_formed(id) && !asked.contains(id) {
                 asked.push(id);
             }
         }
@@ -487,6 +621,9 @@ impl ContentSource for Modrinth {
     }
 
     async fn project_details(&self, id: &str) -> Result<ProjectDetails, ContentError> {
+        if !well_formed(id) {
+            return Err(not_found());
+        }
         let answer: ProjectAnswer = self.get(&format!("/project/{id}"), &[]).await?;
         let author = self
             .listed(&[&answer.id])
@@ -512,9 +649,7 @@ impl ContentSource for Modrinth {
             .iter()
             .map(|picture| picture.url.clone())
             .collect();
-        let project = answered_project(answer, author).ok_or(ContentError::NotFound {
-            site: ProjectSource::Modrinth,
-        })?;
+        let project = answered_project(answer, author).ok_or_else(not_found)?;
         Ok(ProjectDetails {
             project,
             description,
@@ -535,8 +670,17 @@ impl ContentSource for Modrinth {
         target: &ContentTarget,
         page: ContentPage,
     ) -> Result<ContentFiles, ContentError> {
+        if !well_formed(project_id) {
+            return Err(not_found());
+        }
+        if let Some(files) = self.remembered_listing(project_id, target) {
+            return Ok(page_of(&files, page));
+        }
         let project: ProjectAnswer = self.get(&format!("/project/{project_id}"), &[]).await?;
         let kind = ContentKind::named(&project.project_type);
+        if site_path(&kind).is_none() {
+            return Err(not_found());
+        }
         let mut query = Vec::new();
         if let Some(version) = &target.minecraft_version {
             query.push(("game_versions", json_list(std::slice::from_ref(version))));
@@ -549,25 +693,22 @@ impl ContentSource for Modrinth {
         let versions: Vec<Version> = self
             .get(&format!("/project/{}/version", project.id), &query)
             .await?;
-        let files: Vec<ContentFile> = versions.into_iter().filter_map(file_of).collect();
-        let limit = page.limit.clamp(1, CONTENT_MAX_PAGE_SIZE);
-        let total = files.len() as u64;
-        let files = files
-            .into_iter()
-            .skip((page.page * limit) as usize)
-            .take(limit as usize)
-            .collect();
-        Ok(ContentFiles {
-            files,
-            pagination: pagination(page.page, limit, total),
-        })
+        let listed = versions.into_iter().filter_map(file_of).collect();
+        let files = self.with_dependencies(listed).await?;
+        self.remember_listing(project_id, target, &files);
+        Ok(page_of(&files, page))
     }
 
     async fn file(&self, id: &str) -> Result<ContentFile, ContentError> {
+        if !well_formed(id) {
+            return Err(not_found());
+        }
         let version: Version = self.get(&format!("/version/{id}"), &[]).await?;
-        file_of(version).ok_or(ContentError::NotFound {
-            site: ProjectSource::Modrinth,
-        })
+        let listed = file_of(version).ok_or_else(not_found)?;
+        self.with_dependencies(vec![listed])
+            .await?
+            .pop()
+            .ok_or_else(not_found)
     }
 }
 
@@ -582,6 +723,8 @@ mod tests {
     ],"offset":40,"limit":20,"total_hits":21169}"#;
     const PROJECT: &str = r#"{"id":"AANobbMI","slug":"sodium","project_type":"mod","team":"4reLOAKe","title":"Sodium","description":"A high-performance rendering engine.","body":"**Latest News**","published":"2021-01-03T00:53:34.185936Z","updated":"2026-09-20T21:27:09.277251Z","license":{"id":"LicenseRef-Polyform-Shield-1.0.0","name":"","url":"https://example.com/LICENSE.md"},"downloads":238575528,"followers":41513,"categories":["optimization"],"additional_categories":["utility"],"icon_url":"https://cdn.modrinth.com/data/AANobbMI/icon_96.webp","issues_url":"https://github.com/CaffeineMC/sodium/issues","source_url":"https://github.com/CaffeineMC/sodium","wiki_url":null,"discord_url":"https://caffeinemc.net/discord","gallery":[{"url":"https://cdn.modrinth.com/data/AANobbMI/images/one.webp","featured":true},{"url":"https://cdn.modrinth.com/data/AANobbMI/images/two.webp","featured":false}]}"#;
     const PACK_PROJECT: &str = r#"{"id":"HVnmMxH1","slug":"faithful","project_type":"resourcepack","title":"Faithful 32x","description":"Double resolution","icon_url":null,"categories":[],"gallery":[]}"#;
+    const MODPACK_PROJECT: &str = r#"{"id":"1KVo5zza","slug":"fabulously-optimized","project_type":"modpack","title":"Fabulously Optimized","description":"","icon_url":null,"categories":[],"gallery":[]}"#;
+    const DEPENDENCY_VERSION: &str = r#"{"game_versions":["1.21.1"],"loaders":["neoforge"],"id":"someVers","project_id":"ByVersio","name":"Needed 1.0","version_number":"1.0","changelog":null,"date_published":null,"downloads":1,"version_type":"release","files":[],"dependencies":[]}"#;
     const VERSIONS: &str = r#"[
         {"game_versions":["1.21.1"],"loaders":["neoforge"],"id":"uMOpc5uV","project_id":"AANobbMI","name":"Sodium 0.8.13 for NeoForge 1.21.1","version_number":"mc1.21.1-0.8.13-neoforge","changelog":"Fixes.","date_published":"2026-08-28T20:55:02.593669Z","downloads":984336,"version_type":"release","files":[
             {"hashes":{"sha512":"4f53","sha1":"1757289be21ed18db5b0d90703fa3db1b2de5693"},"url":"https://cdn.modrinth.com/data/AANobbMI/versions/uMOpc5uV/sodium-neoforge-0.8.13%2Bmc1.21.1.jar","filename":"sodium-neoforge-0.8.13+mc1.21.1.jar","primary":true,"size":1292934},
@@ -781,12 +924,14 @@ mod tests {
         let site = Site::open().await;
         site.page("/project/AANobbMI", PROJECT);
         site.page("/project/AANobbMI/version", VERSIONS);
+        site.page("/version/someVers", DEPENDENCY_VERSION);
         let target = ContentTarget {
             minecraft_version: Some("1.21.1".into()),
             loader: Some(ContentLoader::Neoforge),
         };
+        let modrinth = modrinth(&site);
 
-        let listed = modrinth(&site)
+        let listed = modrinth
             .files("AANobbMI", &target, ContentPage { page: 0, limit: 1 })
             .await
             .unwrap();
@@ -829,20 +974,26 @@ mod tests {
         assert_eq!(file.loaders, [ContentLoader::Neoforge]);
         assert_eq!(file.downloads, Some(984336));
         assert_eq!(file.changelog.as_deref(), Some("Fixes."));
-        assert_eq!(file.dependencies.len(), 2);
+        assert_eq!(file.dependencies.len(), 3);
         assert_eq!(file.dependencies[0].project_id, "P7dR8mSH");
         assert!(file.dependencies[0].required);
         assert_eq!(file.dependencies[1].project_id, "EE4vxUHj");
         assert!(!file.dependencies[1].required);
         assert_eq!(
+            file.dependencies[2].project_id, "ByVersio",
+            "a dependency named by a version is looked up"
+        );
+        assert!(file.dependencies[2].required);
+        assert_eq!(
             site.targets(),
             [
                 "GET /project/AANobbMI",
-                r#"GET /project/AANobbMI/version?game_versions=["1.21.1"]&loaders=["neoforge"]"#
+                r#"GET /project/AANobbMI/version?game_versions=["1.21.1"]&loaders=["neoforge"]"#,
+                "GET /version/someVers"
             ]
         );
 
-        let second = modrinth(&site)
+        let second = modrinth
             .files("AANobbMI", &target, ContentPage { page: 1, limit: 1 })
             .await
             .unwrap();
@@ -852,6 +1003,124 @@ mod tests {
         assert_eq!(beta.release_type, ReleaseType::Beta);
         assert_eq!(beta.file_name, "sodium-beta.jar", "the only file is taken");
         assert_eq!(beta.changelog, None);
+        assert_eq!(
+            site.requests().len(),
+            3,
+            "the next page comes from the last listing"
+        );
+
+        let other_target = ContentTarget::default();
+        modrinth
+            .files("AANobbMI", &other_target, ContentPage::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            site.targets()[3..],
+            [
+                "GET /project/AANobbMI".to_owned(),
+                "GET /project/AANobbMI/version".to_owned(),
+                "GET /version/someVers".to_owned(),
+            ],
+            "another target is listed anew"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_dependency_whose_version_is_gone_is_left_out() {
+        let site = Site::open().await;
+        let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+        site.page("/version/uMOpc5uV", &versions[0].to_string());
+
+        let file = modrinth(&site).file("uMOpc5uV").await.unwrap();
+
+        assert_eq!(file.dependencies.len(), 2);
+        assert_eq!(
+            site.targets(),
+            ["GET /version/uMOpc5uV", "GET /version/someVers"]
+        );
+    }
+
+    #[tokio::test]
+    async fn files_of_a_project_that_is_not_content_are_not_listed() {
+        let site = Site::open().await;
+        site.page("/project/1KVo5zza", MODPACK_PROJECT);
+
+        let error = modrinth(&site)
+            .files(
+                "1KVo5zza",
+                &ContentTarget::default(),
+                ContentPage::default(),
+            )
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, ContentError::NotFound { .. }));
+        assert_eq!(site.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_id_that_is_not_modrinths_names_nothing_without_a_request() {
+        let site = Site::open().await;
+        site.page("/search", SEARCH);
+        let modrinth = modrinth(&site);
+
+        for id in ["x/version", "a?b=c", "", ".", "..", "a#b", "%2F", "a b"] {
+            let details = modrinth.project_details(id).await.unwrap_err();
+            assert!(matches!(details, ContentError::NotFound { .. }), "{id:?}");
+            let files = modrinth
+                .files(id, &ContentTarget::default(), ContentPage::default())
+                .await
+                .unwrap_err();
+            assert!(matches!(files, ContentError::NotFound { .. }), "{id:?}");
+            let file = modrinth.file(id).await.unwrap_err();
+            assert!(matches!(file, ContentError::NotFound { .. }), "{id:?}");
+        }
+        assert!(site.requests().is_empty());
+
+        let found = modrinth.projects(&["a/b", "AANobbMI"]).await.unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            site.targets(),
+            [r#"GET /search?facets=[["project_id:AANobbMI"]]&limit=1"#]
+        );
+    }
+
+    #[tokio::test]
+    async fn pages_are_asked_for_within_what_a_site_accepts() {
+        let site = Site::open().await;
+        site.page("/search", SEARCH);
+        let mut query = query("sodium", ContentKind::Mod);
+        query.page = ContentPage {
+            page: 1,
+            limit: 500,
+        };
+
+        let found = modrinth(&site).search(&query).await.unwrap();
+
+        assert_eq!(found.pagination.limit, 50);
+        assert!(site.targets()[0].ends_with("&offset=50&limit=50"));
+    }
+
+    #[tokio::test]
+    async fn a_page_far_beyond_the_end_is_empty_instead_of_a_panic() {
+        let site = Site::open().await;
+        site.page("/project/AANobbMI", PROJECT);
+        site.page("/project/AANobbMI/version", "[]");
+
+        let listed = modrinth(&site)
+            .files(
+                "AANobbMI",
+                &ContentTarget::default(),
+                ContentPage {
+                    page: u32::MAX,
+                    limit: 50,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(listed.files.is_empty());
+        assert_eq!(listed.pagination.page, u32::MAX);
     }
 
     #[tokio::test]
@@ -934,17 +1203,17 @@ mod tests {
         let site = Site::open().await;
         let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
         site.answer(
-            "/version/uMOpc5uV",
+            "/version/jfHZ5pyN",
             200,
             "X-Ratelimit-Limit: 300\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 1\r\n",
-            &versions[0].to_string(),
+            &versions[1].to_string(),
         );
         let modrinth = modrinth(&site);
 
         let started = Instant::now();
-        modrinth.file("uMOpc5uV").await.unwrap();
+        modrinth.file("jfHZ5pyN").await.unwrap();
         assert!(started.elapsed() < Duration::from_millis(900));
-        modrinth.file("uMOpc5uV").await.unwrap();
+        modrinth.file("jfHZ5pyN").await.unwrap();
 
         assert!(started.elapsed() >= Duration::from_secs(1));
         assert_eq!(site.requests().len(), 2);
@@ -954,20 +1223,20 @@ mod tests {
     async fn a_refusal_for_the_rate_limit_is_asked_again_once() {
         let site = Site::open().await;
         let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
-        site.once("/version/uMOpc5uV", 429, "X-Ratelimit-Reset: 1\r\n", "");
-        site.page("/version/uMOpc5uV", &versions[0].to_string());
+        site.once("/version/jfHZ5pyN", 429, "X-Ratelimit-Reset: 1\r\n", "");
+        site.page("/version/jfHZ5pyN", &versions[1].to_string());
         let modrinth = modrinth(&site);
 
         let started = Instant::now();
-        let file = modrinth.file("uMOpc5uV").await.unwrap();
+        let file = modrinth.file("jfHZ5pyN").await.unwrap();
 
-        assert_eq!(file.id, "uMOpc5uV");
+        assert_eq!(file.id, "jfHZ5pyN");
         assert!(started.elapsed() >= Duration::from_secs(1));
         assert_eq!(site.requests().len(), 2);
 
-        site.once("/version/uMOpc5uV", 429, "", "");
-        site.once("/version/uMOpc5uV", 429, "", "");
-        let error = modrinth.file("uMOpc5uV").await.unwrap_err();
+        site.once("/version/jfHZ5pyN", 429, "", "");
+        site.once("/version/jfHZ5pyN", 429, "", "");
+        let error = modrinth.file("jfHZ5pyN").await.unwrap_err();
         assert!(matches!(
             error,
             ContentError::Unavailable { status: 429, .. }
@@ -980,15 +1249,15 @@ mod tests {
         let site = Site::open().await;
         let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
         site.answer(
-            "/version/uMOpc5uV",
+            "/version/jfHZ5pyN",
             200,
             "X-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 3600\r\n",
-            &versions[0].to_string(),
+            &versions[1].to_string(),
         );
         let modrinth = modrinth(&site);
 
-        modrinth.file("uMOpc5uV").await.unwrap();
-        let error = modrinth.file("uMOpc5uV").await.unwrap_err();
+        modrinth.file("jfHZ5pyN").await.unwrap();
+        let error = modrinth.file("jfHZ5pyN").await.unwrap_err();
 
         assert!(matches!(
             error,

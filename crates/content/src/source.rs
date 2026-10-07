@@ -85,6 +85,6 @@ pub trait ContentSource: Sync {
         page: ContentPage,
     ) -> impl Future<Output = Result<ContentFiles, ContentError>> + Send;
 
-    /// One file with its address, hash and dependencies. `NotFound` when the site does not know it.
+    /// One file with its address, hash and dependencies. `NotFound` when the site does not know it. A file alone does not say what its project is, so a site cannot refuse a modpack's file here: take IDs from `files` or from the instance's records.
     fn file(&self, id: &str) -> impl Future<Output = Result<ContentFile, ContentError>> + Send;
 }
