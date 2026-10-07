@@ -16,6 +16,9 @@ pub enum ErrorCode {
     PackUnavailable,
     FileSourcesUnavailable,
     UpdateRequired,
+    ContentUnavailable,
+    ProjectNotFound,
+    FileNotFound,
     /// A code this launcher version does not know.
     #[serde(other)]
     Unknown,

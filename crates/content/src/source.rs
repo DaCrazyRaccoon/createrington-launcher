@@ -1,0 +1,90 @@
+use std::future::Future;
+
+use launcher_api::{
+    ContentFile, ContentFiles, ContentPage, ContentQuery, ContentSearch, ContentTarget, Project,
+    ProjectSource,
+};
+use serde::Serialize;
+
+use crate::error::ContentError;
+
+/// Where a project links to beside its own page.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectLinks {
+    pub source: Option<String>,
+    pub issues: Option<String>,
+    pub wiki: Option<String>,
+    pub discord: Option<String>,
+}
+
+/// Everything a site tells about one project, for its detail. What the site does not answer is `None` or empty.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDetails {
+    #[serde(flatten)]
+    pub project: Project,
+    /// The long description as the site holds it: Markdown from Modrinth, HTML from CurseForge.
+    pub description: Option<String>,
+    pub downloads: Option<u64>,
+    pub followers: Option<u64>,
+    pub categories: Vec<String>,
+    pub license: Option<String>,
+    pub links: ProjectLinks,
+    /// As ISO 8601 times.
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+    /// Addresses of the project's pictures.
+    pub gallery: Vec<String>,
+}
+
+impl ProjectDetails {
+    /// The details of a project whose site told nothing beyond the project itself.
+    pub fn only(project: Project) -> Self {
+        Self {
+            project,
+            description: None,
+            downloads: None,
+            followers: None,
+            categories: Vec::new(),
+            license: None,
+            links: ProjectLinks::default(),
+            created_at: None,
+            updated_at: None,
+            gallery: Vec::new(),
+        }
+    }
+}
+
+/// A site that lists mods, resource packs and shaders: Modrinth asked directly, or CurseForge asked through the main app. Every answer has the same shape whichever site gave it.
+pub trait ContentSource: Sync {
+    fn site(&self) -> ProjectSource;
+
+    fn search(
+        &self,
+        query: &ContentQuery,
+    ) -> impl Future<Output = Result<ContentSearch, ContentError>> + Send;
+
+    /// The projects with these IDs, in the order asked. One the site does not know, or that is not a mod, a resource pack or a shader, is left out.
+    fn projects(
+        &self,
+        ids: &[&str],
+    ) -> impl Future<Output = Result<Vec<Project>, ContentError>> + Send;
+
+    /// Everything the site tells about one project. `NotFound` when the site does not know it.
+    fn project_details(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<ProjectDetails, ContentError>> + Send;
+
+    /// One page of a project's files that fit the target, newest first. `NotFound` when the site does not know the project.
+    fn files(
+        &self,
+        project_id: &str,
+        target: &ContentTarget,
+        page: ContentPage,
+    ) -> impl Future<Output = Result<ContentFiles, ContentError>> + Send;
+
+    /// One file with its address, hash and dependencies. `NotFound` when the site does not know it. A file alone does not say what its project is, so a site cannot refuse a modpack's file here: take IDs from `files` or from the instance's records.
+    fn file(&self, id: &str) -> impl Future<Output = Result<ContentFile, ContentError>> + Send;
+}

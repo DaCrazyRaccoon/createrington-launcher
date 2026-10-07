@@ -1045,12 +1045,11 @@ pub(crate) mod tests {
                             .trim_end_matches(".jar")
                             .trim_end_matches(".zip")
                             .to_owned(),
-                        kind: match file.folder {
+                        kind: launcher_api::ContentKind::named(match file.folder {
                             PackFolder::Mods => "mod",
                             PackFolder::Resourcepacks => "resourcepack",
                             PackFolder::Shaderpacks => "shader",
-                        }
-                        .to_owned(),
+                        }),
                         name: format!("Project {}", file.name),
                         summary: None,
                         author: Some("author".into()),

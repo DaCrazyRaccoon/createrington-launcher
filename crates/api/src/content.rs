@@ -1,0 +1,629 @@
+use std::{future::Future, time::Duration};
+
+use reqwest::Url;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    client::ApiClient,
+    error::ApiError,
+    pack::{PackFileSource, Pagination, Project, ProjectSource},
+};
+
+const SEARCH_PATH: &str = "/api/launcher/content/search";
+const PROJECTS_PATH: &str = "/api/launcher/content/projects";
+const FILES_PATH: &str = "/api/launcher/content/files";
+/// A lookup on CurseForge behind the app can take a while when CurseForge is slow.
+const CONTENT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How many results a page of content holds when the caller does not say.
+pub const CONTENT_PAGE_SIZE: u32 = 20;
+/// The most results a page of content can hold.
+pub const CONTENT_MAX_PAGE_SIZE: u32 = 50;
+/// The most projects one lookup by ID may ask for.
+pub const CONTENT_PROJECTS_MAX: usize = 100;
+
+/// What a project is. A kind this launcher does not know is kept by its name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentKind {
+    Mod,
+    Resourcepack,
+    Shader,
+    #[serde(untagged)]
+    Other(String),
+}
+
+impl ContentKind {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Mod => "mod",
+            Self::Resourcepack => "resourcepack",
+            Self::Shader => "shader",
+            Self::Other(name) => name,
+        }
+    }
+
+    pub fn named(name: &str) -> Self {
+        match name {
+            "mod" => Self::Mod,
+            "resourcepack" => Self::Resourcepack,
+            "shader" => Self::Shader,
+            other => Self::Other(other.to_owned()),
+        }
+    }
+}
+
+/// A mod loader as a content site names it. A loader this launcher does not know is kept by its name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentLoader {
+    Neoforge,
+    Forge,
+    Fabric,
+    Quilt,
+    #[serde(untagged)]
+    Other(String),
+}
+
+impl ContentLoader {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Neoforge => "neoforge",
+            Self::Forge => "forge",
+            Self::Fabric => "fabric",
+            Self::Quilt => "quilt",
+            Self::Other(name) => name,
+        }
+    }
+
+    pub fn named(name: &str) -> Self {
+        match name {
+            "neoforge" => Self::Neoforge,
+            "forge" => Self::Forge,
+            "fabric" => Self::Fabric,
+            "quilt" => Self::Quilt,
+            other => Self::Other(other.to_owned()),
+        }
+    }
+}
+
+/// How finished a file is, as its author marked it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReleaseType {
+    Release,
+    Beta,
+    Alpha,
+    #[serde(untagged)]
+    Other(String),
+}
+
+impl ReleaseType {
+    pub fn named(name: &str) -> Self {
+        match name {
+            "release" => Self::Release,
+            "beta" => Self::Beta,
+            "alpha" => Self::Alpha,
+            other => Self::Other(other.to_owned()),
+        }
+    }
+}
+
+/// Where a content file is downloaded from. `url` is `None` when no source serves it and the player has to download it in the browser.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentDownload {
+    pub served_by: PackFileSource,
+    pub url: Option<String>,
+}
+
+/// Another project a file needs, or works with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentDependency {
+    pub source: ProjectSource,
+    pub project_id: String,
+    pub required: bool,
+}
+
+/// One file of a project, with where to get it and what its site says about it. The same shape for every source; `sha1` is always the one the site publishes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentFile {
+    pub source: ProjectSource,
+    pub project_id: String,
+    /// CurseForge's file ID, or Modrinth's version ID.
+    pub id: String,
+    pub file_name: String,
+    pub size: u64,
+    pub sha1: String,
+    /// The file's page on its site.
+    pub page_url: String,
+    pub download: ContentDownload,
+    /// What the author called the file.
+    pub display_name: String,
+    pub release_type: ReleaseType,
+    /// As an ISO 8601 time.
+    pub published_at: Option<String>,
+    pub game_versions: Vec<String>,
+    pub loaders: Vec<ContentLoader>,
+    /// Every project the site names as needed or useful. One the site names only by a file that is gone is left out.
+    pub dependencies: Vec<ContentDependency>,
+    /// `None` when the site did not say.
+    #[serde(default)]
+    pub downloads: Option<u64>,
+    /// What changed in this file, as the site holds it: Markdown from Modrinth, HTML from CurseForge. `None` when the site has none, or the app does not answer it yet.
+    #[serde(default)]
+    pub changelog: Option<String>,
+}
+
+/// A project as a search lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectHit {
+    #[serde(flatten)]
+    pub project: Project,
+    pub downloads: u64,
+}
+
+/// One page of a search, most relevant first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentSearch {
+    pub projects: Vec<ProjectHit>,
+    pub pagination: Pagination,
+}
+
+/// The projects the app found by ID. An ID it does not know, or that is not a mod, a resource pack or a shader, comes back in `unknown_project_ids`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentProjects {
+    pub projects: Vec<Project>,
+    #[serde(default)]
+    pub unknown_project_ids: Vec<String>,
+}
+
+/// One page of a project's files, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentFiles {
+    pub files: Vec<ContentFile>,
+    pub pagination: Pagination,
+}
+
+/// Which files of a project fit: those for a Minecraft version, those for a loader, or all of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContentTarget {
+    pub minecraft_version: Option<String>,
+    /// Only mods have a loader. For a resource pack or a shader it is ignored.
+    pub loader: Option<ContentLoader>,
+}
+
+/// Which page of a list. `page` counts from 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContentPage {
+    pub page: u32,
+    pub limit: u32,
+}
+
+impl Default for ContentPage {
+    fn default() -> Self {
+        Self {
+            page: 0,
+            limit: CONTENT_PAGE_SIZE,
+        }
+    }
+}
+
+impl ContentPage {
+    /// The same page with a limit a site accepts: at least one, at most `CONTENT_MAX_PAGE_SIZE`.
+    pub fn clamped(self) -> Self {
+        Self {
+            page: self.page,
+            limit: self.limit.clamp(1, CONTENT_MAX_PAGE_SIZE),
+        }
+    }
+
+    /// How many results come before this page.
+    pub fn offset(self) -> u64 {
+        u64::from(self.page) * u64::from(self.limit)
+    }
+}
+
+/// What to search for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentQuery {
+    /// Empty lists the most popular projects of the kind.
+    pub text: String,
+    pub kind: ContentKind,
+    pub target: ContentTarget,
+    pub page: ContentPage,
+}
+
+#[derive(Deserialize)]
+struct FileAnswer {
+    file: ContentFile,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectsBody<'a> {
+    project_ids: &'a [u64],
+}
+
+/// Answers what the launcher asks the main app about content on CurseForge, as the signed-in player.
+pub trait AppContent: Sync {
+    fn search_content(
+        &self,
+        query: &ContentQuery,
+    ) -> impl Future<Output = Result<ContentSearch, ApiError>> + Send;
+
+    fn content_projects(
+        &self,
+        project_ids: &[u64],
+    ) -> impl Future<Output = Result<ContentProjects, ApiError>> + Send;
+
+    /// One page of a project's files that fit the target. `ProjectNotFound` when CurseForge has no such project.
+    fn content_files(
+        &self,
+        project_id: u64,
+        target: &ContentTarget,
+        page: ContentPage,
+    ) -> impl Future<Output = Result<ContentFiles, ApiError>> + Send;
+
+    /// One file with its address, hash and dependencies. `FileNotFound` when CurseForge has no such file.
+    fn content_file(
+        &self,
+        file_id: u64,
+    ) -> impl Future<Output = Result<ContentFile, ApiError>> + Send;
+}
+
+impl<A: AppContent + ?Sized> AppContent for &A {
+    async fn search_content(&self, query: &ContentQuery) -> Result<ContentSearch, ApiError> {
+        (**self).search_content(query).await
+    }
+
+    async fn content_projects(&self, project_ids: &[u64]) -> Result<ContentProjects, ApiError> {
+        (**self).content_projects(project_ids).await
+    }
+
+    async fn content_files(
+        &self,
+        project_id: u64,
+        target: &ContentTarget,
+        page: ContentPage,
+    ) -> Result<ContentFiles, ApiError> {
+        (**self).content_files(project_id, target, page).await
+    }
+
+    async fn content_file(&self, file_id: u64) -> Result<ContentFile, ApiError> {
+        (**self).content_file(file_id).await
+    }
+}
+
+fn with_query(path: &str, pairs: &[(&str, &str)]) -> String {
+    let mut url = Url::parse("http://app.invalid/").unwrap_or_else(|_| unreachable!());
+    url.query_pairs_mut().extend_pairs(pairs);
+    match url.query() {
+        Some(query) if !query.is_empty() => format!("{path}?{query}"),
+        _ => path.to_owned(),
+    }
+}
+
+fn target_pairs(target: &ContentTarget, page: &ContentPage) -> Vec<(&'static str, String)> {
+    let mut pairs = Vec::new();
+    if let Some(version) = &target.minecraft_version {
+        pairs.push(("minecraftVersion", version.clone()));
+    }
+    if let Some(loader) = &target.loader {
+        pairs.push(("loader", loader.name().to_owned()));
+    }
+    pairs.push(("page", page.page.to_string()));
+    pairs.push(("limit", page.limit.to_string()));
+    pairs
+}
+
+fn borrowed<'a>(pairs: &'a [(&'static str, String)]) -> Vec<(&'a str, &'a str)> {
+    pairs
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect()
+}
+
+impl ApiClient {
+    pub async fn search_content(
+        &self,
+        access_token: &str,
+        query: &ContentQuery,
+    ) -> Result<ContentSearch, ApiError> {
+        let mut pairs = vec![
+            ("query", query.text.clone()),
+            ("kind", query.kind.name().to_owned()),
+        ];
+        pairs.extend(target_pairs(&query.target, &query.page));
+        let path = with_query(SEARCH_PATH, &borrowed(&pairs));
+        self.get_as_within(&path, access_token, CONTENT_TIMEOUT)
+            .await
+    }
+
+    /// The projects with these IDs, asked for in groups the app accepts.
+    pub async fn content_projects(
+        &self,
+        access_token: &str,
+        project_ids: &[u64],
+    ) -> Result<ContentProjects, ApiError> {
+        let mut found = ContentProjects::default();
+        for project_ids in project_ids.chunks(CONTENT_PROJECTS_MAX) {
+            let body = ProjectsBody { project_ids };
+            let part: ContentProjects = self
+                .post_as(PROJECTS_PATH, access_token, &body, CONTENT_TIMEOUT)
+                .await?;
+            found.projects.extend(part.projects);
+            found.unknown_project_ids.extend(part.unknown_project_ids);
+        }
+        Ok(found)
+    }
+
+    pub async fn content_files(
+        &self,
+        access_token: &str,
+        project_id: u64,
+        target: &ContentTarget,
+        page: ContentPage,
+    ) -> Result<ContentFiles, ApiError> {
+        let pairs = target_pairs(target, &page);
+        let path = with_query(
+            &format!("{PROJECTS_PATH}/{project_id}/files"),
+            &borrowed(&pairs),
+        );
+        self.get_as_within(&path, access_token, CONTENT_TIMEOUT)
+            .await
+    }
+
+    pub async fn content_file(
+        &self,
+        access_token: &str,
+        file_id: u64,
+    ) -> Result<ContentFile, ApiError> {
+        let path = format!("{FILES_PATH}/{file_id}");
+        let answer: FileAnswer = self
+            .get_as_within(&path, access_token, CONTENT_TIMEOUT)
+            .await?;
+        Ok(answer.file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        client::tests::{serve, serve_all},
+        error::ErrorCode,
+    };
+
+    pub(crate) const SEARCH: &str = r#"{"success":true,"data":{"projects":[
+        {"source":"curseforge","id":"328085","slug":"create","kind":"mod","name":"Create","summary":"Building Tools and Aesthetic Technology","author":"simibubi","iconUrl":"https://media.forgecdn.net/avatars/thumbnails/201/311/64/64/create.png","url":"https://www.curseforge.com/minecraft/mc-mods/create","downloads":123456789},
+        {"source":"curseforge","id":"1","slug":"new-kind","kind":"datapack","name":"New","summary":null,"author":null,"iconUrl":null,"url":"https://www.curseforge.com/minecraft/x/new-kind","downloads":0}
+    ],"pagination":{"page":1,"limit":2,"total":40,"totalPages":20}}}"#;
+    pub(crate) const FILE: &str = r#"{"source":"curseforge","projectId":"328085","id":"6641610","fileName":"create-1.21.1-6.0.6.jar","size":17654321,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create/files/6641610","download":{"servedBy":"curseforge","url":"https://edge.forgecdn.net/files/6641/610/create-1.21.1-6.0.6.jar"},"displayName":"Create 6.0.6 for NeoForge 1.21.1","releaseType":"release","publishedAt":"2026-09-01T10:00:00.000Z","gameVersions":["1.21.1"],"loaders":["neoforge"],"dependencies":[{"source":"curseforge","projectId":"238222","required":true},{"source":"curseforge","projectId":"1","required":false}]}"#;
+
+    fn query() -> ContentQuery {
+        ContentQuery {
+            text: "create & co".into(),
+            kind: ContentKind::Mod,
+            target: ContentTarget {
+                minecraft_version: Some("1.21.1".into()),
+                loader: Some(ContentLoader::Neoforge),
+            },
+            page: ContentPage { page: 1, limit: 2 },
+        }
+    }
+
+    #[tokio::test]
+    async fn search_is_sent_as_the_player_with_every_filter_and_read() {
+        let (api, request) = serve(200, SEARCH).await;
+
+        let found = api.search_content("app-token", &query()).await.unwrap();
+
+        assert_eq!(found.projects.len(), 2);
+        let create = &found.projects[0];
+        assert_eq!(create.project.id, "328085");
+        assert_eq!(create.project.kind, ContentKind::Mod);
+        assert_eq!(create.project.author.as_deref(), Some("simibubi"));
+        assert_eq!(create.downloads, 123456789);
+        assert_eq!(
+            found.projects[1].project.kind,
+            ContentKind::Other("datapack".into())
+        );
+        assert_eq!(found.pagination.total, 40);
+        assert_eq!(found.pagination.total_pages, 20);
+        let request = request.await.unwrap();
+        assert!(
+            request.starts_with("GET /api/launcher/content/search?query=create+%26+co&kind=mod&minecraftVersion=1.21.1&loader=neoforge&page=1&limit=2 "),
+            "{request}"
+        );
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("authorization: bearer app-token"));
+    }
+
+    #[tokio::test]
+    async fn search_without_a_target_sends_no_filter_for_it() {
+        let (api, request) = serve(200, SEARCH).await;
+        let query = ContentQuery {
+            text: String::new(),
+            kind: ContentKind::Shader,
+            target: ContentTarget::default(),
+            page: ContentPage::default(),
+        };
+
+        api.search_content("app-token", &query).await.unwrap();
+
+        let request = request.await.unwrap();
+        assert!(
+            request.starts_with(
+                "GET /api/launcher/content/search?query=&kind=shader&page=0&limit=20 "
+            ),
+            "{request}"
+        );
+    }
+
+    #[tokio::test]
+    async fn projects_are_asked_for_in_groups_of_a_hundred() {
+        let first = r#"{"success":true,"data":{"projects":[{"source":"curseforge","id":"1","slug":"one","kind":"mod","name":"One","summary":null,"author":null,"iconUrl":null,"url":"https://www.curseforge.com/minecraft/mc-mods/one"}],"unknownProjectIds":["2"]}}"#;
+        let second = r#"{"success":true,"data":{"projects":[],"unknownProjectIds":["101"]}}"#;
+        let (api, requests) = serve_all(vec![first, second]).await;
+        let ids: Vec<u64> = (1..=101).collect();
+
+        let found = api.content_projects("app-token", &ids).await.unwrap();
+
+        assert_eq!(found.projects.len(), 1);
+        assert_eq!(found.projects[0].name, "One");
+        assert_eq!(found.unknown_project_ids, ["2", "101"]);
+        let requests = requests.await.unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].starts_with("POST /api/launcher/content/projects "));
+        assert!(requests[0].ends_with("100]}"));
+        assert!(requests[1].ends_with(r#"{"projectIds":[101]}"#));
+    }
+
+    #[tokio::test]
+    async fn files_of_a_project_are_asked_for_with_the_target_and_read() {
+        let body = format!(
+            r#"{{"success":true,"data":{{"files":[{FILE}],"pagination":{{"page":0,"limit":20,"total":1,"totalPages":1}}}}}}"#
+        );
+        let body: &'static str = Box::leak(body.into_boxed_str());
+        let (api, request) = serve(200, body).await;
+        let target = ContentTarget {
+            minecraft_version: Some("1.21.1".into()),
+            loader: Some(ContentLoader::Neoforge),
+        };
+
+        let listed = api
+            .content_files("app-token", 328085, &target, ContentPage::default())
+            .await
+            .unwrap();
+
+        assert_eq!(listed.files.len(), 1);
+        let file = &listed.files[0];
+        assert_eq!(file.id, "6641610");
+        assert_eq!(file.project_id, "328085");
+        assert_eq!(file.download.served_by, PackFileSource::Curseforge);
+        assert!(file.download.url.as_deref().unwrap().ends_with("6.0.6.jar"));
+        assert_eq!(file.release_type, ReleaseType::Release);
+        assert_eq!(file.loaders, [ContentLoader::Neoforge]);
+        assert_eq!(file.game_versions, ["1.21.1"]);
+        assert_eq!(file.dependencies.len(), 2);
+        assert!(file.dependencies[0].required);
+        assert_eq!(file.dependencies[0].project_id, "238222");
+        assert_eq!(file.downloads, None);
+        assert_eq!(file.changelog, None);
+        assert_eq!(listed.pagination.total, 1);
+        let request = request.await.unwrap();
+        assert!(
+            request.starts_with("GET /api/launcher/content/projects/328085/files?minecraftVersion=1.21.1&loader=neoforge&page=0&limit=20 "),
+            "{request}"
+        );
+    }
+
+    #[tokio::test]
+    async fn one_file_is_read_with_what_a_newer_app_adds() {
+        let body = format!(
+            r#"{{"success":true,"data":{{"file":{}}}}}"#,
+            FILE.replace(r#""releaseType":"release""#, r#""releaseType":"preview""#)
+                .replace(
+                    r#""dependencies":[{"source":"curseforge","projectId":"238222","required":true},{"source":"curseforge","projectId":"1","required":false}]"#,
+                    r#""dependencies":[],"downloads":5,"changelog":"<p>Fixed</p>""#
+                )
+        );
+        let body: &'static str = Box::leak(body.into_boxed_str());
+        let (api, request) = serve(200, body).await;
+
+        let file = api.content_file("app-token", 6641610).await.unwrap();
+
+        assert_eq!(file.file_name, "create-1.21.1-6.0.6.jar");
+        assert_eq!(file.downloads, Some(5));
+        assert_eq!(file.changelog.as_deref(), Some("<p>Fixed</p>"));
+        assert_eq!(file.release_type, ReleaseType::Other("preview".into()));
+        let request = request.await.unwrap();
+        assert!(request.starts_with("GET /api/launcher/content/files/6641610 "));
+    }
+
+    #[tokio::test]
+    async fn missing_file_keeps_the_code_of_the_app() {
+        let body = r#"{"success":false,"message":"CurseForge has no such file of a mod, resource pack or shader","error":{"message":"x","statusCode":404,"code":"FILE_NOT_FOUND"}}"#;
+        let (api, _request) = serve(404, body).await;
+
+        let error = api.content_file("app-token", 1).await.unwrap_err();
+
+        assert_eq!(error.code(), Some(ErrorCode::FileNotFound));
+    }
+
+    #[test]
+    fn kinds_loaders_and_release_types_round_trip_by_name() {
+        for (kind, name) in [
+            (ContentKind::Mod, "mod"),
+            (ContentKind::Resourcepack, "resourcepack"),
+            (ContentKind::Shader, "shader"),
+            (ContentKind::Other("datapack".into()), "datapack"),
+        ] {
+            assert_eq!(ContentKind::named(name), kind);
+            assert_eq!(kind.name(), name);
+            assert_eq!(serde_json::to_string(&kind).unwrap(), format!("\"{name}\""));
+            assert_eq!(
+                serde_json::from_str::<ContentKind>(&format!("\"{name}\"")).unwrap(),
+                kind
+            );
+        }
+        for (loader, name) in [
+            (ContentLoader::Neoforge, "neoforge"),
+            (ContentLoader::Forge, "forge"),
+            (ContentLoader::Fabric, "fabric"),
+            (ContentLoader::Quilt, "quilt"),
+            (ContentLoader::Other("liteloader".into()), "liteloader"),
+        ] {
+            assert_eq!(ContentLoader::named(name), loader);
+            assert_eq!(loader.name(), name);
+            assert_eq!(
+                serde_json::from_str::<ContentLoader>(&format!("\"{name}\"")).unwrap(),
+                loader
+            );
+        }
+        for (release_type, name) in [
+            (ReleaseType::Release, "release"),
+            (ReleaseType::Beta, "beta"),
+            (ReleaseType::Alpha, "alpha"),
+            (ReleaseType::Other("preview".into()), "preview"),
+        ] {
+            assert_eq!(ReleaseType::named(name), release_type);
+            assert_eq!(
+                serde_json::from_str::<ReleaseType>(&format!("\"{name}\"")).unwrap(),
+                release_type
+            );
+        }
+    }
+
+    #[test]
+    fn page_is_clamped_to_what_a_site_accepts_and_knows_its_offset() {
+        let page = ContentPage {
+            page: 3,
+            limit: 500,
+        }
+        .clamped();
+        assert_eq!(page, ContentPage { page: 3, limit: 50 });
+        assert_eq!(page.offset(), 150);
+        assert_eq!(ContentPage { page: 0, limit: 0 }.clamped().limit, 1);
+        assert_eq!(
+            ContentPage {
+                page: u32::MAX,
+                limit: 50
+            }
+            .offset(),
+            u64::from(u32::MAX) * 50
+        );
+    }
+
+    #[test]
+    fn query_values_are_encoded_for_the_address() {
+        let path = with_query("/p", &[("query", "a b&c=d"), ("kind", "mod")]);
+        assert_eq!(path, "/p?query=a+b%26c%3Dd&kind=mod");
+        assert_eq!(with_query("/p", &[]), "/p");
+    }
+}

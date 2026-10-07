@@ -1,10 +1,16 @@
 mod auth;
 mod client;
+mod content;
 mod error;
 mod pack;
 
 pub use auth::{Challenge, Player, SessionData};
 pub use client::{ApiClient, Build};
+pub use content::{
+    AppContent, ContentDependency, ContentDownload, ContentFile, ContentFiles, ContentKind,
+    ContentLoader, ContentPage, ContentProjects, ContentQuery, ContentSearch, ContentTarget,
+    ProjectHit, ReleaseType, CONTENT_MAX_PAGE_SIZE, CONTENT_PAGE_SIZE, CONTENT_PROJECTS_MAX,
+};
 pub use error::{ApiError, ErrorCode};
 pub use pack::{
     Pack, PackChange, PackChangelog, PackFile, PackFileSource, PackFiles, PackFolder, PackLoader,

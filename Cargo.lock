@@ -2080,6 +2080,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher-content"
+version = "0.1.9"
+dependencies = [
+ "launcher-api",
+ "log",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "launcher-core"
 version = "0.1.9"
 dependencies = [
