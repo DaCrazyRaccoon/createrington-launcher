@@ -29,10 +29,10 @@ export function FinishedToast({
       <button
         type="button"
         aria-label="Close"
-        className="text-muted-foreground hover:text-foreground grid size-7 shrink-0 place-items-center rounded-md hover:bg-white/8 [&_svg]:size-4"
+        className="group ring-offset-background focus:ring-ring mr-1.5 shrink-0 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden"
         onClick={onClose}
       >
-        <X />
+        <X className="size-4 transition-transform duration-300 group-hover:rotate-90" />
       </button>
     </div>
   );
