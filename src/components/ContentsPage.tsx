@@ -16,6 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
+  Skeleton,
   Switch,
   Tabs,
   TabsList,
@@ -322,6 +323,15 @@ export function ContentsPage({
         header: "Name",
         minWidth: 240,
         render: (item) => <NameCell item={item} />,
+        skeleton: () => (
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-7 shrink-0 rounded-md" />
+            <div className="flex flex-col gap-1.5">
+              <Skeleton className="h-3.5 w-36" />
+              <Skeleton className="h-3 w-24" />
+            </div>
+          </div>
+        ),
       },
       {
         key: "version",

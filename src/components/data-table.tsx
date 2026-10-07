@@ -319,7 +319,10 @@ export function DataTable<T>({
       <TableBody>
         {loading &&
           Array.from({ length: loadingRows }, (_, index) => (
-            <TableRow key={index}>
+            <TableRow
+              key={index}
+              style={rowHeight ? { height: rowHeight } : undefined}
+            >
               {columns.map((column, position) => (
                 <TableCell
                   key={column.key}
