@@ -22,9 +22,9 @@ use launcher_core::{
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
 use launcher_install::{
-    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, DependencyState,
-    InstallError, InstallFailure, InstallOutcome, InstallStatus, Installer, Installers, Instance,
-    InstanceId, Instances, Layout, PackState, RemovePlan,
+    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, InstallError,
+    InstallFailure, InstallOutcome, InstallStatus, Installers, Instance, InstanceId, Instances,
+    Layout, PackState, RemovePlan,
 };
 use serde::Serialize;
 use tauri::{
@@ -533,23 +533,6 @@ async fn content_install(
     Ok(installer.content_install(&site, &file_id, &chosen).await?)
 }
 
-async fn install_newest_file(
-    installer: &Installer,
-    source: &impl ContentSource,
-    file_id: &str,
-) -> Result<ContentInstalled, InstallError> {
-    let plan = installer.content_plan(source, file_id).await?;
-    let required: Vec<String> = plan
-        .dependencies
-        .into_iter()
-        .filter(|dependency| {
-            dependency.required && matches!(dependency.state, DependencyState::Install { .. })
-        })
-        .map(|dependency| dependency.project_id)
-        .collect();
-    installer.content_install(source, file_id, &required).await
-}
-
 #[tauri::command]
 async fn content_update(
     instance: InstanceId,
@@ -561,7 +544,7 @@ async fn content_update(
         instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = Site::of(&app, source)?;
-    Ok(install_newest_file(&installer, &site, &file_id).await?)
+    Ok(installer.content_update(&site, &file_id).await?)
 }
 
 #[tauri::command]

@@ -298,6 +298,23 @@ function withoutExtension(fileName: string): string {
   return dot > 0 ? fileName.slice(0, dot) : fileName;
 }
 
+const WORD_SEPARATORS = /[^a-z0-9]+/i;
+const EDGE_SEPARATORS = /^[-_+ .()[\]]+|[-_+ .()[\]]+$/g;
+
+export function versionOf(item: ContentItem): string | null {
+  if (item.version) return item.version;
+  if (!siteOf(item)) return null;
+  let rest = withoutExtension(item.name);
+  for (const word of item.title.split(WORD_SEPARATORS)) {
+    if (word.length < 2) continue;
+    const at = rest.toLowerCase().indexOf(word.toLowerCase());
+    if (at === -1) continue;
+    rest = rest.slice(0, at) + rest.slice(at + word.length);
+  }
+  const version = rest.replace(EDGE_SEPARATORS, "");
+  return /\d/.test(version) ? version : null;
+}
+
 export function updateLabel(update: ContentUpdate, installed: string): string {
   if (update.version) return update.version;
   const newer = withoutExtension(update.fileName);

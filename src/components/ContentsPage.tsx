@@ -43,6 +43,7 @@ import {
   SITE_LABELS,
   siteOf,
   updateLabel,
+  versionOf,
   type ContentFolder,
   type ContentItem,
   type ContentUpdate,
@@ -120,15 +121,16 @@ function VersionCell({
   item: ContentItem;
   update: ContentUpdate | undefined;
 }) {
-  if (!item.version && !update) return null;
+  const version = versionOf(item);
+  if (!version && !update) return null;
   return (
     <div className="flex min-w-0 items-center gap-2">
       <span
         className={
-          item.version ? "min-w-0 truncate" : "text-muted-foreground shrink-0"
+          version ? "min-w-0 truncate" : "text-muted-foreground shrink-0"
         }
       >
-        {item.version ?? "-"}
+        {version ?? "-"}
       </span>
       {update && (
         <span className="text-primary flex min-w-0 items-center gap-0.5">

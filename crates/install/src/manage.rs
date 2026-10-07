@@ -25,6 +25,7 @@ use crate::{
     loader::Loader,
     marker::InstalledFile,
     pack::{self, content_path, key, toggled, PackRecord},
+    progress::Progress,
 };
 
 /// How many projects a plan follows into their own dependencies before it stops.
@@ -542,10 +543,48 @@ impl Installer {
         chosen: &[String],
     ) -> Result<ContentInstalled, InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
-        self.update_step(Some(Step::Content));
-        let progress = &progress;
         let run = async {
             let plan = self.content_plan(source, file_id).await?;
+            self.install_planned(source, plan, chosen, &progress).await
+        };
+        let result = self.unless_cancelled(run).await;
+        self.finish(result)
+    }
+
+    /// Updates an installed file to the one with this ID from `source`: plans it and installs it with the required dependencies that need installing, as one run of this instance from the first request on.
+    pub async fn content_update(
+        &self,
+        source: &impl ContentSource,
+        file_id: &str,
+    ) -> Result<ContentInstalled, InstallError> {
+        let (_running, progress) = self.begin(Stop::Possible)?;
+        let run = async {
+            let plan = self.content_plan(source, file_id).await?;
+            let required: Vec<String> = plan
+                .dependencies
+                .iter()
+                .filter(|dependency| {
+                    dependency.required
+                        && matches!(dependency.state, DependencyState::Install { .. })
+                })
+                .map(|dependency| dependency.project_id.clone())
+                .collect();
+            self.install_planned(source, plan, &required, &progress)
+                .await
+        };
+        let result = self.unless_cancelled(run).await;
+        self.finish(result)
+    }
+
+    async fn install_planned(
+        &self,
+        source: &impl ContentSource,
+        plan: ContentPlan,
+        chosen: &[String],
+        progress: &Progress,
+    ) -> Result<ContentInstalled, InstallError> {
+        self.update_step(Some(Step::Content));
+        {
             let (record, mut added) = self.record_and_added().await?;
             let record = record.ok_or(InstallError::NotInstalled)?;
             let entries = self.entries(Some(&record), &added).await?;
@@ -671,9 +710,7 @@ impl Installer {
             ));
             self.cache.remember_dependencies(&fetched).await;
             Ok(ContentInstalled { installed, skipped })
-        };
-        let result = self.unless_cancelled(run).await;
-        self.finish(result)
+        }
     }
 
     /// Moves one downloaded file into place and puts it into the record: as a replacement of the pack's file, or as the player's own. The record is the caller's to write.

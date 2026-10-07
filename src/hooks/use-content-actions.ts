@@ -43,6 +43,7 @@ const NONE: ReadonlyMap<string, boolean> = new Map();
 export function useContentActions(
   instance: string,
   contents: Contents,
+  onDownloadStart: () => void,
 ): ContentActions {
   const [inFlight, setInFlight] = useState(0);
   const [awaiting, setAwaiting] = useState<ContentItem[] | null>(null);
@@ -50,7 +51,7 @@ export function useContentActions(
   const [failure, setFailure] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<Deletion | null>(null);
   const [shown, setShown] = useState(instance);
-  const latest = useRef({ instance, contents });
+  const latest = useRef({ instance, contents, onDownloadStart });
   const plans = useRef(0);
 
   if (instance !== shown) {
@@ -63,7 +64,7 @@ export function useContentActions(
   }
 
   useEffect(() => {
-    latest.current = { instance, contents };
+    latest.current = { instance, contents, onDownloadStart };
   });
 
   const fail = useCallback((error: unknown) => {
@@ -121,6 +122,7 @@ export function useContentActions(
 
   const update = useCallback(
     (_item: ContentItem, update: ContentUpdate) => {
+      latest.current.onDownloadStart();
       run(updateContent(instance, update.source, update.fileId));
     },
     [instance, run],
