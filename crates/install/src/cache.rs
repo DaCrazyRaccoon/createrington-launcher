@@ -11,12 +11,15 @@ use launcher_api::{
 use launcher_content::{InstalledContent, NewestFile};
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::inspect::{FileInfo, INSPECTOR_VERSION};
+use crate::{
+    content::Identified,
+    inspect::{FileInfo, INSPECTOR_VERSION},
+};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// The shape of the tables. A file with another number is emptied and made again: everything in it can be asked for again.
-const SCHEMA_VERSION: i64 = 3;
-const RESET: &str = "DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS pack_files; DROP TABLE IF EXISTS dependencies; DROP TABLE IF EXISTS updates; DROP TABLE IF EXISTS inspections;";
+const SCHEMA_VERSION: i64 = 4;
+const RESET: &str = "DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS pack_files; DROP TABLE IF EXISTS dependencies; DROP TABLE IF EXISTS updates; DROP TABLE IF EXISTS inspections; DROP TABLE IF EXISTS hashes; DROP TABLE IF EXISTS identities;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS projects (
     source TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -71,7 +74,40 @@ CREATE TABLE IF NOT EXISTS inspections (
     homepage TEXT,
     seen_at INTEGER NOT NULL,
     PRIMARY KEY (instance, path)
+);
+CREATE TABLE IF NOT EXISTS hashes (
+    instance TEXT NOT NULL,
+    path TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    modified INTEGER NOT NULL,
+    sha1 TEXT NOT NULL,
+    fingerprint INTEGER NOT NULL,
+    seen_at INTEGER NOT NULL,
+    PRIMARY KEY (instance, path)
+);
+CREATE TABLE IF NOT EXISTS identities (
+    sha1 TEXT PRIMARY KEY,
+    source TEXT,
+    project_id TEXT,
+    file_id TEXT,
+    file_name TEXT,
+    version TEXT,
+    seen_at INTEGER NOT NULL
 );";
+const REMEMBER_HASHES: &str = "INSERT OR REPLACE INTO hashes
+    (instance, path, size, modified, sha1, fingerprint, seen_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+const LOOKUP_HASHES: &str =
+    "SELECT path, size, modified, sha1, fingerprint FROM hashes WHERE instance = ?1";
+const LIST_HASHED: &str = "SELECT path FROM hashes WHERE instance = ?1";
+const TOUCH_HASHES: &str = "UPDATE hashes SET seen_at = ?3 WHERE instance = ?1 AND path = ?2";
+const FORGET_HASHES: &str = "DELETE FROM hashes WHERE instance = ?1 AND path = ?2";
+const SWEEP_HASHES: &str = "DELETE FROM hashes WHERE seen_at < ?1";
+const REMEMBER_IDENTITY: &str = "INSERT OR REPLACE INTO identities
+    (sha1, source, project_id, file_id, file_name, version, seen_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+const LOOKUP_IDENTITY: &str =
+    "SELECT source, project_id, file_id, file_name, version, seen_at FROM identities WHERE sha1 = ?1";
 const REMEMBER_INSPECTION: &str = "INSERT OR REPLACE INTO inspections
     (instance, path, inspector, size, modified, name, mod_id, version, author, summary, logo, homepage, seen_at)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)";
@@ -151,6 +187,28 @@ pub struct CachedInspection {
     pub info: FileInfo,
 }
 
+/// The hashes of one file of an instance, with the size and modification time it had when they were read: the same file is not hashed again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedHashes {
+    /// Relative to the instance, with forward slashes.
+    pub path: String,
+    pub size: u64,
+    /// The modification time in nanoseconds since 1970.
+    pub modified: u64,
+    /// As 40 hex characters.
+    pub sha1: String,
+    /// CurseForge's fingerprint.
+    pub fingerprint: u32,
+}
+
+/// What the sites last said a hash is: `None` when no site knew it then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedIdentity {
+    pub sha1: String,
+    pub identified: Option<Identified>,
+    pub seen_at: u64,
+}
+
 /// What the app said about projects, kept across starts so the Contents page can name a file without waiting for an answer. Everything in it can be asked for again, so a damaged cache is thrown away and made anew.
 #[derive(Clone)]
 pub struct ProjectCache {
@@ -208,6 +266,7 @@ impl ProjectCache {
         let kept_since =
             now().saturating_sub(i64::try_from(INSPECTIONS_KEPT_FOR.as_secs()).unwrap_or(i64::MAX));
         connection.execute(SWEEP_INSPECTIONS, params![kept_since])?;
+        connection.execute(SWEEP_HASHES, params![kept_since])?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
         })
@@ -534,7 +593,13 @@ impl ProjectCache {
     pub(crate) async fn backdate(&self, seconds: u64) {
         let seconds = i64::try_from(seconds).unwrap_or(i64::MAX);
         self.blocking(move |connection| {
-            for table in ["projects", "pack_files", "dependencies", "updates"] {
+            for table in [
+                "projects",
+                "pack_files",
+                "dependencies",
+                "updates",
+                "identities",
+            ] {
                 connection.execute(
                     &format!("UPDATE {table} SET seen_at = seen_at - ?1"),
                     params![seconds],
@@ -628,6 +693,152 @@ impl ProjectCache {
             .await;
         if let Err(error) = kept {
             log::warn!("the project cache did not keep what the files said: {error}");
+        }
+    }
+
+    /// The hashes of every file of the instance at `instance` as they were last read.
+    pub async fn lookup_hashes(&self, instance: &str) -> Result<Vec<CachedHashes>, CacheError> {
+        let instance = instance.to_owned();
+        self.blocking(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_HASHES)?;
+            let rows = lookup.query_map(params![instance], |row| {
+                let size: i64 = row.get(1)?;
+                let modified: i64 = row.get(2)?;
+                let fingerprint: i64 = row.get(4)?;
+                Ok(CachedHashes {
+                    path: row.get(0)?,
+                    size: u64::try_from(size).unwrap_or_default(),
+                    modified: u64::try_from(modified).unwrap_or_default(),
+                    sha1: row.get(3)?,
+                    fingerprint: u32::try_from(fingerprint).unwrap_or_default(),
+                })
+            })?;
+            rows.collect()
+        })
+        .await
+    }
+
+    /// Keeps the hashes of these files of the instance at `instance`, notes that every file among `listed` still needs them, and forgets every other file of the instance. A cache that fails is logged.
+    pub async fn remember_hashes(
+        &self,
+        instance: &str,
+        hashes: Vec<CachedHashes>,
+        listed: HashSet<String>,
+    ) {
+        let instance = instance.to_owned();
+        let seen_at = now();
+        let kept = self
+            .blocking(move |connection| {
+                let transaction = connection.transaction()?;
+                {
+                    let mut remember = transaction.prepare(REMEMBER_HASHES)?;
+                    for hashed in &hashes {
+                        remember.execute(params![
+                            instance,
+                            hashed.path,
+                            i64::try_from(hashed.size).unwrap_or(i64::MAX),
+                            i64::try_from(hashed.modified).unwrap_or(i64::MAX),
+                            hashed.sha1,
+                            i64::from(hashed.fingerprint),
+                            seen_at
+                        ])?;
+                    }
+                    let known: Vec<String> = transaction
+                        .prepare(LIST_HASHED)?
+                        .query_map(params![instance], |row| row.get(0))?
+                        .collect::<rusqlite::Result<_>>()?;
+                    let mut touch = transaction.prepare(TOUCH_HASHES)?;
+                    let mut forget = transaction.prepare(FORGET_HASHES)?;
+                    for path in known {
+                        if listed.contains(&path) {
+                            touch.execute(params![instance, path, seen_at])?;
+                        } else {
+                            forget.execute(params![instance, path])?;
+                        }
+                    }
+                }
+                transaction.commit()
+            })
+            .await;
+        if let Err(error) = kept {
+            log::warn!("the project cache did not keep the hashes of the files: {error}");
+        }
+    }
+
+    /// What the sites last said these hashes are. A hash never asked about is left out.
+    pub async fn lookup_identities(
+        &self,
+        sha1s: Vec<String>,
+    ) -> Result<Vec<CachedIdentity>, CacheError> {
+        if sha1s.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.blocking(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_IDENTITY)?;
+            let mut found = Vec::new();
+            for sha1 in sha1s {
+                let row = lookup
+                    .query_row(params![sha1], |row| {
+                        let source: Option<String> = row.get(0)?;
+                        let project_id: Option<String> = row.get(1)?;
+                        let file_id: Option<String> = row.get(2)?;
+                        let file_name: Option<String> = row.get(3)?;
+                        let version: Option<String> = row.get(4)?;
+                        let seen_at: i64 = row.get(5)?;
+                        let identified = match (source, project_id, file_id, file_name) {
+                            (Some(source), Some(project_id), Some(file_id), Some(file_name)) => {
+                                Some(Identified {
+                                    source: source_named(source),
+                                    project_id,
+                                    file_id,
+                                    file_name,
+                                    version,
+                                })
+                            }
+                            _ => None,
+                        };
+                        Ok(CachedIdentity {
+                            sha1: sha1.clone(),
+                            identified,
+                            seen_at: u64::try_from(seen_at).unwrap_or_default(),
+                        })
+                    })
+                    .optional()?;
+                found.extend(row);
+            }
+            Ok(found)
+        })
+        .await
+    }
+
+    /// Keeps what the sites said each hash is, `None` for one no site knew. A cache that fails is logged.
+    pub async fn remember_identities(&self, identities: Vec<(String, Option<Identified>)>) {
+        if identities.is_empty() {
+            return;
+        }
+        let seen_at = now();
+        let kept = self
+            .blocking(move |connection| {
+                let transaction = connection.transaction()?;
+                {
+                    let mut remember = transaction.prepare(REMEMBER_IDENTITY)?;
+                    for (sha1, identified) in &identities {
+                        remember.execute(params![
+                            sha1,
+                            identified.as_ref().map(|found| found.source.name()),
+                            identified.as_ref().map(|found| &found.project_id),
+                            identified.as_ref().map(|found| &found.file_id),
+                            identified.as_ref().map(|found| &found.file_name),
+                            identified.as_ref().and_then(|found| found.version.as_ref()),
+                            seen_at
+                        ])?;
+                    }
+                }
+                transaction.commit()
+            })
+            .await;
+        if let Err(error) = kept {
+            log::warn!("the project cache did not keep what the files are: {error}");
         }
     }
 
@@ -809,6 +1020,79 @@ mod tests {
             [],
             "a reading nobody listed for a month is swept on open"
         );
+    }
+
+    #[tokio::test]
+    async fn hashes_are_kept_per_instance_and_path_and_identities_per_hash() {
+        let cache = ProjectCache::in_memory().unwrap();
+        let hashed = |path: &str, size: u64| CachedHashes {
+            path: path.into(),
+            size,
+            modified: 1_790_000_000,
+            sha1: format!("{size:040}"),
+            fingerprint: u32::MAX,
+        };
+        let listed = |paths: &[&str]| paths.iter().map(|path| (*path).to_owned()).collect();
+        cache
+            .remember_hashes(
+                "one",
+                vec![hashed("mods/a.jar", 1), hashed("mods/b.jar", 2)],
+                listed(&["mods/a.jar", "mods/b.jar"]),
+            )
+            .await;
+        cache
+            .remember_hashes(
+                "two",
+                vec![hashed("mods/a.jar", 3)],
+                listed(&["mods/a.jar"]),
+            )
+            .await;
+
+        let mut found = cache.lookup_hashes("one").await.unwrap();
+        found.sort_by(|a, b| a.path.cmp(&b.path));
+        assert_eq!(found, [hashed("mods/a.jar", 1), hashed("mods/b.jar", 2)]);
+        assert_eq!(
+            cache.lookup_hashes("two").await.unwrap(),
+            [hashed("mods/a.jar", 3)],
+            "instances are kept apart and a fingerprint survives the trip whole"
+        );
+        cache
+            .remember_hashes("one", Vec::new(), listed(&["mods/b.jar"]))
+            .await;
+        assert_eq!(
+            cache.lookup_hashes("one").await.unwrap(),
+            [hashed("mods/b.jar", 2)],
+            "a file no longer listed is forgotten"
+        );
+
+        let sodium = Identified {
+            source: ProjectSource::Modrinth,
+            project_id: "AANobbMI".into(),
+            file_id: "uMOpc5uV".into(),
+            file_name: "sodium.jar".into(),
+            version: Some("0.6".into()),
+        };
+        cache
+            .remember_identities(vec![
+                ("aaaa".into(), Some(sodium.clone())),
+                ("bbbb".into(), None),
+            ])
+            .await;
+        let found = cache
+            .lookup_identities(vec!["aaaa".into(), "bbbb".into(), "cccc".into()])
+            .await
+            .unwrap();
+        assert_eq!(found.len(), 2, "a hash never asked about is left out");
+        assert_eq!(found[0].sha1, "aaaa");
+        assert_eq!(found[0].identified, Some(sodium));
+        assert!(found[0].seen_at > 0);
+        assert_eq!(found[1].sha1, "bbbb");
+        assert_eq!(found[1].identified, None);
+        assert!(cache
+            .lookup_identities(Vec::new())
+            .await
+            .unwrap()
+            .is_empty());
     }
 
     #[tokio::test]

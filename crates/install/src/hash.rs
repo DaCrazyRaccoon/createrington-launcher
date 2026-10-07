@@ -33,6 +33,47 @@ impl Sha1 {
     }
 }
 
+/// The SHA-1 and the CurseForge fingerprint of a file, read once. For code that already runs off the async runtime.
+pub(crate) fn hashes_of(path: &Path) -> io::Result<(Sha1, u32)> {
+    let bytes = std::fs::read(path)?;
+    let sha1 = Sha1::of(&bytes);
+    Ok((sha1, curseforge_fingerprint(bytes)))
+}
+
+const FINGERPRINT_SEED: u32 = 1;
+
+/// CurseForge's fingerprint of a file: MurmurHash2 (32 bit, seed 1) of its bytes with every whitespace byte (tab, newline, carriage return, space) left out.
+pub fn curseforge_fingerprint(mut bytes: Vec<u8>) -> u32 {
+    bytes.retain(|byte| !matches!(byte, 9 | 10 | 13 | 32));
+    murmur2(&bytes, FINGERPRINT_SEED)
+}
+
+fn murmur2(data: &[u8], seed: u32) -> u32 {
+    const M: u32 = 0x5bd1_e995;
+    const R: u32 = 24;
+    let length = u32::try_from(data.len()).unwrap_or(u32::MAX);
+    let mut hash = seed ^ length;
+    let (words, rest) = data.as_chunks::<4>();
+    for word in words {
+        let mut k = u32::from_le_bytes(*word);
+        k = k.wrapping_mul(M);
+        k ^= k >> R;
+        k = k.wrapping_mul(M);
+        hash = hash.wrapping_mul(M);
+        hash ^= k;
+    }
+    if !rest.is_empty() {
+        for (index, byte) in rest.iter().enumerate() {
+            hash ^= u32::from(*byte) << (8 * index);
+        }
+        hash = hash.wrapping_mul(M);
+    }
+    hash ^= hash >> 13;
+    hash = hash.wrapping_mul(M);
+    hash ^= hash >> 15;
+    hash
+}
+
 impl From<sha1::Sha1> for Sha1 {
     fn from(hasher: sha1::Sha1) -> Self {
         Self(hasher.finalize().into())
@@ -130,6 +171,48 @@ mod tests {
 
         assert_eq!(Sha1::of_file(&path).await.unwrap(), Sha1::of(b"abc"));
         assert!(Sha1::of_file(&dir.join("missing")).await.is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fingerprint_is_murmur2_with_seed_one_over_the_bytes_without_whitespace() {
+        assert_eq!(murmur2(b"", 0), 0, "MurmurHash2 of nothing with seed 0");
+        assert_eq!(curseforge_fingerprint(Vec::new()), 0x5bd1_5e36);
+        assert_eq!(
+            curseforge_fingerprint(b" \t\r\n".to_vec()),
+            curseforge_fingerprint(Vec::new()),
+            "whitespace alone is nothing"
+        );
+        assert_eq!(
+            curseforge_fingerprint(b"a b\nc\td\re".to_vec()),
+            curseforge_fingerprint(b"abcde".to_vec())
+        );
+        let distinct: std::collections::HashSet<u32> = [
+            b"a".to_vec(),
+            b"ab".to_vec(),
+            b"abc".to_vec(),
+            b"abcd".to_vec(),
+            b"abcde".to_vec(),
+            b"abcdefgh".to_vec(),
+            b"abcdefghi".to_vec(),
+        ]
+        .into_iter()
+        .map(curseforge_fingerprint)
+        .collect();
+        assert_eq!(distinct.len(), 7, "every tail length hashes apart");
+    }
+
+    #[test]
+    fn hashes_of_a_file_are_read_in_one_go() {
+        let dir = scratch_dir("hash-both");
+        let path = dir.join("a b.jar");
+        std::fs::write(&path, b"a b").unwrap();
+
+        let (sha1, fingerprint) = hashes_of(&path).unwrap();
+
+        assert_eq!(sha1, Sha1::of(b"a b"));
+        assert_eq!(fingerprint, curseforge_fingerprint(b"ab".to_vec()));
+        assert!(hashes_of(&dir.join("missing")).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

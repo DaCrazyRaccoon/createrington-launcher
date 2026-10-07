@@ -30,14 +30,16 @@ mod retry;
 mod rules;
 
 pub use cache::{
-    CacheError, CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache,
+    CacheError, CachedFile, CachedHashes, CachedIdentity, CachedInspection, CachedProject,
+    CachedUpdate, ProjectCache,
 };
 pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
-    EntryKind, Replacement,
+    EntryKind, Identified, Replacement,
 };
 pub use download::{ContentDownloadError, Download, DownloadError, Downloader};
 pub use error::{InstallError, InstallFailure};
+pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{

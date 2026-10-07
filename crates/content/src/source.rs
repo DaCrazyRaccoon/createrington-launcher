@@ -31,6 +31,26 @@ pub struct NewestFile {
     pub version: Option<String>,
 }
 
+/// A file by its hashes, for asking a site which project and file it is. Nothing of the file itself travels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HashedFile {
+    /// As 40 hex characters, the hash Modrinth looks files up by.
+    pub sha1: String,
+    /// CurseForge's fingerprint of the file.
+    pub fingerprint: u32,
+}
+
+/// What a site says a hashed file is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentifiedFile {
+    /// The `HashedFile` this answers for, by its SHA-1.
+    pub sha1: String,
+    pub project: Project,
+    pub file: ContentFile,
+    /// The version as the author named it, when the site says it apart from the file name.
+    pub version: Option<String>,
+}
+
 /// Where a project links to beside its own page.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -117,4 +137,10 @@ pub trait ContentSource: Sync {
         installed: &[InstalledContent],
         target: &ContentTarget,
     ) -> impl Future<Output = Result<Vec<NewestFile>, ContentError>> + Send;
+
+    /// Which project and file each of these files is, by its hashes. A file the site does not know, or that is not a mod, a resource pack or a shader, is left out. As few requests as the site allows, never one per file.
+    fn identify(
+        &self,
+        files: &[HashedFile],
+    ) -> impl Future<Output = Result<Vec<IdentifiedFile>, ContentError>> + Send;
 }

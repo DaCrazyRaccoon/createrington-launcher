@@ -12,7 +12,8 @@ use launcher_api::{
 };
 use launcher_auth::{Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep};
 use launcher_content::{
-    ContentError, ContentSource, Curseforge, InstalledContent, Modrinth, NewestFile, ProjectDetails,
+    ContentError, ContentSource, Curseforge, HashedFile, IdentifiedFile, InstalledContent,
+    Modrinth, NewestFile, ProjectDetails,
 };
 use launcher_core::{
     config::{self, LauncherInfo},
@@ -269,11 +270,13 @@ async fn instance_contents(
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
 ) -> Result<ContentRows, InstallFailure> {
     let found = instances.find(&instance).await?;
+    let curseforge = Curseforge::new(auth.inner());
     let contents = installers
         .of(&found)
-        .contents(auth.inner(), refresh)
+        .contents(auth.inner(), modrinth.inner(), &curseforge, refresh)
         .await?;
     Ok(ContentRows {
         stale: contents.stale,
@@ -482,6 +485,13 @@ impl ContentSource for Site<'_> {
         match self {
             Self::Curseforge(site) => site.newest(installed, target).await,
             Self::Modrinth(site) => site.newest(installed, target).await,
+        }
+    }
+
+    async fn identify(&self, files: &[HashedFile]) -> Result<Vec<IdentifiedFile>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.identify(files).await,
+            Self::Modrinth(site) => site.identify(files).await,
         }
     }
 }

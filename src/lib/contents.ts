@@ -18,7 +18,15 @@ export type ContentOrigin =
       versionId?: string;
       addedAt: number;
     }
-  | { origin: "by-hand" };
+  | { origin: "by-hand"; identified: IdentifiedFile | null };
+
+export interface IdentifiedFile {
+  source: ContentSite;
+  projectId: string;
+  fileId: string;
+  fileName: string;
+  version: string | null;
+}
 
 export interface ContentItem {
   folder: ContentFolder;
@@ -279,7 +287,7 @@ export function siteOf(item: ContentItem): ContentSite | null {
     case "added":
       return item.origin.source;
     case "by-hand":
-      return null;
+      return item.origin.identified?.source ?? null;
   }
 }
 

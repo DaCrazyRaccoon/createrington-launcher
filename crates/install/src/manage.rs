@@ -233,14 +233,18 @@ impl Installer {
         Ok((record, added))
     }
 
+    /// The entries of the instance, with every file put there by hand named by what the cache already knows about its hash.
     async fn entries(
         &self,
         record: Option<&PackRecord>,
         added: &Added,
     ) -> Result<Vec<ContentEntry>, InstallError> {
-        content::list(self.instance.folder(), record, added)
+        let instance = self.instance.folder();
+        let mut entries = content::list(instance, record, added)
             .await
-            .map_err(InstallError::Disk)
+            .map_err(InstallError::Disk)?;
+        content::identify_known(instance, &mut entries, &self.cache).await;
+        Ok(entries)
     }
 
     fn entry_at<'a>(entries: &'a [ContentEntry], path: &str) -> Option<&'a ContentEntry> {
@@ -957,7 +961,7 @@ impl Installer {
                     };
                     (file.file_id(), file.sha1.to_string())
                 }
-                ContentOrigin::ByHand => continue,
+                ContentOrigin::ByHand { .. } => continue,
             };
             installed.push((
                 entry.path.clone(),
@@ -1059,39 +1063,48 @@ impl Installer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Mutex;
 
     use launcher_api::{
         ContentDependency, ContentDownload, ContentFiles, ContentQuery, ContentSearch,
         PackFileSource, Pagination, ReleaseType,
     };
-    use launcher_content::{ContentError, ProjectDetails};
+    use launcher_content::{ContentError, HashedFile, IdentifiedFile, ProjectDetails};
 
     use super::*;
     use crate::{
+        content::{Identified, UNKNOWN_FOR_SECS},
         hash::Sha1,
         installer::tests::{installer, pack, pack_of},
         pack::tests::{Listed, MODS},
         testing::{archive_of, Site},
     };
 
-    /// Stands in for a content site: answers the projects and files it was given, newest file first per project, and notes what it was asked.
-    struct FakeContent {
+    /// Stands in for a content site: answers the projects and files it was given, newest file first per project, matches a hashed file by the SHA-1 of a file it was given, and notes what it was asked.
+    pub(crate) struct FakeContent {
         site: ProjectSource,
         projects: Vec<Project>,
         files: Vec<ContentFile>,
+        down: bool,
         asked: Mutex<Vec<String>>,
     }
 
     impl FakeContent {
-        fn new(site: ProjectSource) -> Self {
+        pub(crate) fn new(site: ProjectSource) -> Self {
             Self {
                 site,
                 projects: Vec::new(),
                 files: Vec::new(),
+                down: false,
                 asked: Mutex::default(),
             }
+        }
+
+        /// A site that answers nothing but a server error.
+        fn down(mut self) -> Self {
+            self.down = true;
+            self
         }
 
         fn project(mut self, id: &str, slug: &str, kind: ContentKind) -> Self {
@@ -1284,6 +1297,35 @@ mod tests {
                 })
                 .collect())
         }
+
+        async fn identify(
+            &self,
+            files: &[HashedFile],
+        ) -> Result<Vec<IdentifiedFile>, ContentError> {
+            self.note(format!("identify {}", files.len()));
+            if self.down {
+                return Err(ContentError::Unavailable {
+                    site: self.site.clone(),
+                    status: 503,
+                });
+            }
+            Ok(files
+                .iter()
+                .filter_map(|hashed| {
+                    let file = self.files.iter().find(|file| file.sha1 == hashed.sha1)?;
+                    let project = self
+                        .projects
+                        .iter()
+                        .find(|project| project.id == file.project_id)?;
+                    Some(IdentifiedFile {
+                        sha1: hashed.sha1.clone(),
+                        project: project.clone(),
+                        file: file.clone(),
+                        version: Some(format!("v-{}", file.id)),
+                    })
+                })
+                .collect())
+        }
     }
 
     fn jar(mod_id: &str) -> Vec<u8> {
@@ -1318,7 +1360,10 @@ mod tests {
                         None => "pack".to_owned(),
                     },
                     ContentOrigin::Added { .. } => "added".to_owned(),
-                    ContentOrigin::ByHand => "by hand".to_owned(),
+                    ContentOrigin::ByHand { identified } => match identified {
+                        Some(identified) => format!("by hand, {}", identified.file_id),
+                        None => "by hand".to_owned(),
+                    },
                 };
                 (entry.path.clone(), entry.enabled, origin)
             })
@@ -2080,6 +2125,177 @@ mod tests {
             .choice_for(Some(&(ProjectSource::Curseforge, "1011".into())), 8000)
             .unwrap();
         assert_eq!(choice.replaced_by, None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curseforge_for_the_rest(
+    ) {
+        let (installer, site, root, _) = installer("manage-identify").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        let alpha = jar("alpha");
+        let beta = jar("beta");
+        let shader = b"a shader somebody downloaded".to_vec();
+        std::fs::write(instance.join("mods/alpha.jar"), &alpha).unwrap();
+        std::fs::write(instance.join("mods/beta.jar"), &beta).unwrap();
+        std::fs::write(instance.join("mods/gamma.jar"), jar("gamma")).unwrap();
+        std::fs::write(instance.join("shaderpacks/Dropped.zip"), &shader).unwrap();
+        let modrinth = FakeContent::new(ProjectSource::Modrinth)
+            .project("AANobbMI", "alpha", ContentKind::Mod)
+            .project("both-m", "beta", ContentKind::Mod)
+            .file(
+                &site,
+                "AANobbMI",
+                "alpha-v1",
+                "alpha.jar",
+                Some(&alpha),
+                &[],
+            );
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("2000", "beta", ContentKind::Mod)
+            .project("3000", "shader", ContentKind::Shader)
+            .file(&site, "2000", "8000", "beta-cf.jar", Some(&beta), &[])
+            .file(&site, "3000", "9000", "Shader.zip", Some(&shader), &[]);
+
+        let listed = installer
+            .contents(&source, &modrinth, &curseforge, false)
+            .await
+            .unwrap()
+            .items;
+
+        let item = |path: &str| {
+            listed
+                .iter()
+                .find(|item| item.entry.path == path)
+                .unwrap_or_else(|| panic!("{path} is listed"))
+        };
+        let identified = |path: &str| item(path).entry.identified().cloned();
+        assert_eq!(
+            identified("mods/alpha.jar"),
+            Some(Identified {
+                source: ProjectSource::Modrinth,
+                project_id: "AANobbMI".into(),
+                file_id: "alpha-v1".into(),
+                file_name: "alpha.jar".into(),
+                version: Some("v-alpha-v1".into()),
+            })
+        );
+        assert_eq!(item("mods/alpha.jar").title, "Project alpha");
+        assert_eq!(item("mods/alpha.jar").author.as_deref(), Some("author"));
+        assert_eq!(
+            item("mods/alpha.jar").version.as_deref(),
+            Some("1.0"),
+            "what the jar says about its version comes first"
+        );
+        assert_eq!(
+            identified("mods/beta.jar").map(|found| (found.source, found.file_id)),
+            Some((ProjectSource::Curseforge, "8000".into())),
+            "CurseForge answers for what Modrinth does not know"
+        );
+        assert_eq!(identified("mods/gamma.jar"), None);
+        assert_eq!(item("mods/gamma.jar").title, "gamma");
+        assert_eq!(
+            item("shaderpacks/Dropped.zip").version.as_deref(),
+            Some("v-9000"),
+            "a file that says nothing about itself takes the version its site names"
+        );
+        assert_eq!(item("shaderpacks/Dropped.zip").title, "Project shader");
+        assert!(listed.iter().all(|item| matches!(
+            item.entry.origin,
+            ContentOrigin::ByHand { .. }
+        ) == [
+            "mods/alpha.jar",
+            "mods/beta.jar",
+            "mods/gamma.jar",
+            "shaderpacks/Dropped.zip"
+        ]
+        .contains(&item.entry.path.as_str())));
+        assert_eq!(modrinth.asked(), ["identify 4"]);
+        assert_eq!(curseforge.asked(), ["identify 3"]);
+
+        let again = installer
+            .contents(&source, &modrinth, &curseforge, false)
+            .await
+            .unwrap()
+            .items;
+        assert_eq!(again, listed, "the second listing says the same");
+        assert_eq!(modrinth.asked().len(), 1, "every hash is remembered");
+        assert_eq!(curseforge.asked().len(), 1);
+        let found = installer
+            .present(&installer.entries(None, &Added::default()).await.unwrap())
+            .await;
+        assert!(
+            found
+                .by_project
+                .contains_key(&(ProjectSource::Modrinth, "AANobbMI".into())),
+            "a matched file counts as present for a search and a plan"
+        );
+
+        installer.cache.backdate(UNKNOWN_FOR_SECS + 1).await;
+        installer
+            .contents(&source, &modrinth, &curseforge, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            modrinth.asked(),
+            ["identify 4", "identify 1"],
+            "a hash no site knew is asked about again after a day, the matched ones never"
+        );
+        assert_eq!(curseforge.asked(), ["identify 3", "identify 1"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_site_that_does_not_answer_leaves_the_files_unmatched_until_it_does() {
+        let (installer, site, root, _) = installer("manage-identify-failing").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        let alpha = jar("alpha");
+        std::fs::write(instance.join("mods/alpha.jar"), &alpha).unwrap();
+        std::fs::write(instance.join("mods/gamma.jar"), jar("gamma")).unwrap();
+        let silent = FakeContent::new(ProjectSource::Modrinth).down();
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("2000", "alpha", ContentKind::Mod)
+            .file(&site, "2000", "8000", "alpha-cf.jar", Some(&alpha), &[]);
+
+        let listed = installer
+            .contents(&source, &silent, &curseforge, false)
+            .await
+            .unwrap()
+            .items;
+
+        let alpha_item = listed
+            .iter()
+            .find(|item| item.entry.path == "mods/alpha.jar")
+            .unwrap();
+        assert_eq!(
+            alpha_item
+                .entry
+                .identified()
+                .map(|found| found.file_id.clone()),
+            Some("8000".into()),
+            "the other site still answers when one fails"
+        );
+        assert_eq!(silent.asked(), ["identify 2"]);
+        assert_eq!(curseforge.asked(), ["identify 2"]);
+
+        installer
+            .contents(&source, &silent, &curseforge, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            silent.asked(),
+            ["identify 2", "identify 1"],
+            "a hash is not believed unknown while a site did not answer, so it is asked again"
+        );
+        assert_eq!(
+            curseforge.asked(),
+            ["identify 2", "identify 1"],
+            "the matched file is remembered, the unmatched one is asked about again"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

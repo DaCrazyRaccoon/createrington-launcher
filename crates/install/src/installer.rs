@@ -8,6 +8,7 @@ use std::{
 };
 
 use launcher_api::{ApiError, ErrorCode, Pack, PackSource, Project, ProjectSource};
+use launcher_content::ContentSource;
 use launcher_core::busy::{Busy, Claimed};
 use serde::Serialize;
 use tokio::sync::watch;
@@ -457,18 +458,32 @@ impl Installer {
         result
     }
 
-    /// Every mod, resource pack and shader the instance holds, where each came from and what is known about it: the app's word on its project from the cache, else what the file says about itself. The app is asked, once and for `DETAILS_TIMEOUT` at most, about the pack files the cache has never heard of; a file the app knows no project for is remembered as such and not asked about again for a day. Pack files whose answer is older than a day are shown from the cache and reported as stale; with `refresh` the app is asked about them too. When the app does not answer, the files are shown by what they say themselves and it is left alone for a minute.
+    /// Every mod, resource pack and shader the instance holds, where each came from and what is known about it: the app's word on its project from the cache, else what the file says about itself. The app is asked, once and for `DETAILS_TIMEOUT` at most, about the pack files the cache has never heard of; a file the app knows no project for is remembered as such and not asked about again for a day. Pack files whose answer is older than a day are shown from the cache and reported as stale; with `refresh` the app is asked about them too. When the app does not answer, the files are shown by what they say themselves and it is left alone for a minute. A file put there by hand is matched to its project by its hash, on `modrinth` first and on `curseforge` for the rest, as `content::identify_entries` says.
     pub async fn contents(
         &self,
         source: &impl PackSource,
+        modrinth: &impl ContentSource,
+        curseforge: &impl ContentSource,
         refresh: bool,
     ) -> Result<Contents, InstallError> {
         let record = self.record().await?;
         let instance = self.instance.folder();
         let added = content::added(instance).await?;
-        let entries = content::list(instance, record.as_ref(), &added)
+        let mut entries = content::list(instance, record.as_ref(), &added)
             .await
             .map_err(InstallError::Disk)?;
+        let identification = content::identify_entries(
+            instance,
+            &mut entries,
+            &self.cache,
+            modrinth,
+            curseforge,
+            self.may_ask_about_projects(),
+        )
+        .await;
+        if identification.app_failed {
+            self.projects_failed();
+        }
 
         let pack_ids: Vec<u64> = entries
             .iter()
@@ -525,6 +540,10 @@ impl Installer {
                 Some((file.file_id, project.clone()))
             })
             .collect();
+        for project in identification.projects {
+            let key = (project.source.clone(), project.id.clone());
+            projects.insert(key, project);
+        }
 
         if !wanted.is_empty() && self.may_ask_about_projects() {
             let asked = tokio::time::timeout(DETAILS_TIMEOUT, source.resolve_pack_files(&wanted));
@@ -1086,6 +1105,7 @@ pub(crate) mod tests {
             Instances,
         },
         java::tests::{publish_runtime, COMPONENT},
+        manage::tests::FakeContent,
         marker,
         minecraft::tests::{publish_versions, version, ASSETS},
         neoforge::tests::{publish, VERSION},
@@ -1354,6 +1374,11 @@ pub(crate) mod tests {
 
     fn asked(source: &FakeSource) -> usize {
         source.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// A content site that knows nothing, for listings that are not about matching files.
+    fn no_site() -> FakeContent {
+        FakeContent::new(ProjectSource::Modrinth)
     }
 
     fn unreachable(source: &FakeSource, unreachable: bool) {
@@ -2174,7 +2199,11 @@ pub(crate) mod tests {
         installer.install(&source).await.unwrap();
         assert_eq!(asked(&source) - asked_before, 3);
 
-        let contents = installer.contents(&source, false).await.unwrap().items;
+        let contents = installer
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap()
+            .items;
         assert_eq!(asked(&source) - asked_before, 3);
         let listed: Vec<_> = contents
             .iter()
@@ -2260,13 +2289,16 @@ pub(crate) mod tests {
         std::fs::write(mods.join("own.jar"), b"own").unwrap();
         let before = asked(&source);
 
-        let contents = installer.contents(&source, false).await.unwrap();
+        let contents = installer
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
 
         assert!(!contents.stale);
         let contents = contents.items;
         assert_eq!(contents.len(), 1);
         assert_eq!(contents[0].entry.path, "mods/own.jar");
-        assert_eq!(contents[0].entry.origin, ContentOrigin::ByHand);
+        assert_eq!(contents[0].entry.origin, ContentOrigin::UNKNOWN);
         assert_eq!(contents[0].title, "own");
         assert_eq!(contents[0].version, None);
         assert_eq!(asked(&source), before);
@@ -2341,7 +2373,7 @@ displayURL = "https://example.com/handmade"
 
         let contents = installers
             .of(&instance)
-            .contents(&source, false)
+            .contents(&source, &no_site(), &no_site(), false)
             .await
             .unwrap()
             .items;
@@ -2382,7 +2414,7 @@ displayURL = "https://example.com/handmade"
             handmade.page_url.as_deref(),
             Some("https://example.com/handmade")
         );
-        assert_eq!(handmade.entry.origin, ContentOrigin::ByHand);
+        assert_eq!(handmade.entry.origin, ContentOrigin::UNKNOWN);
         let sodium_item = &contents[3];
         assert_eq!(sodium_item.author.as_deref(), Some("jellysquid3"));
         assert_eq!(sodium_item.summary.as_deref(), Some("Fast"));
@@ -2399,18 +2431,26 @@ displayURL = "https://example.com/handmade"
             LoaderSources::default(),
             ProjectCache::in_memory().unwrap(),
         );
-        let contents = fresh.of(&instance).contents(&source, false).await.unwrap();
+        let contents = fresh
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
         assert_eq!(asked(&source), before + 1);
         assert!(!contents.stale);
         assert_eq!(contents.items[0].title, "Project create.jar");
         assert_eq!(contents.items[3].title, "sodium");
-        fresh.of(&instance).contents(&source, false).await.unwrap();
+        fresh
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
         assert_eq!(asked(&source), before + 1);
 
         installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
         let contents = installers
             .of(&instance)
-            .contents(&source, false)
+            .contents(&source, &no_site(), &no_site(), false)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 1);
@@ -2418,14 +2458,14 @@ displayURL = "https://example.com/handmade"
         assert_eq!(contents.items[0].title, "Project create.jar");
         let contents = installers
             .of(&instance)
-            .contents(&source, true)
+            .contents(&source, &no_site(), &no_site(), true)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 2);
         assert!(!contents.stale);
         let contents = installers
             .of(&instance)
-            .contents(&source, false)
+            .contents(&source, &no_site(), &no_site(), false)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 2);
@@ -2435,7 +2475,7 @@ displayURL = "https://example.com/handmade"
         installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
         let contents = installers
             .of(&instance)
-            .contents(&source, true)
+            .contents(&source, &no_site(), &no_site(), true)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 3);
@@ -2443,7 +2483,7 @@ displayURL = "https://example.com/handmade"
         assert_eq!(contents.items[0].title, "Project create.jar");
         installers
             .of(&instance)
-            .contents(&source, true)
+            .contents(&source, &no_site(), &no_site(), true)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 3);
@@ -2473,7 +2513,7 @@ displayURL = "https://example.com/handmade"
 
         let contents = installers
             .of(&instance)
-            .contents(&source, false)
+            .contents(&source, &no_site(), &no_site(), false)
             .await
             .unwrap();
 
@@ -2495,7 +2535,7 @@ displayURL = "https://example.com/handmade"
         );
         installers
             .of(&instance)
-            .contents(&source, false)
+            .contents(&source, &no_site(), &no_site(), false)
             .await
             .unwrap();
         assert_eq!(asked(&source), before);
@@ -2503,7 +2543,7 @@ displayURL = "https://example.com/handmade"
         installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
         let contents = installers
             .of(&instance)
-            .contents(&source, true)
+            .contents(&source, &no_site(), &no_site(), true)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 1);

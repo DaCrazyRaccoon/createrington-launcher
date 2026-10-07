@@ -14,7 +14,10 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::{
     error::ContentError,
-    source::{ContentSource, InstalledContent, NewestFile, ProjectDetails, ProjectLinks},
+    source::{
+        ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, ProjectDetails,
+        ProjectLinks,
+    },
 };
 
 /// Modrinth's public API.
@@ -128,6 +131,12 @@ struct UpdateQuestion<'a> {
     loaders: Vec<&'a str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     game_versions: Vec<&'a str>,
+}
+
+#[derive(Serialize)]
+struct HashesQuestion<'a> {
+    hashes: Vec<&'a str>,
+    algorithm: &'static str,
 }
 
 #[derive(Deserialize)]
@@ -798,6 +807,58 @@ impl ContentSource for Modrinth {
         }
         Ok(newest)
     }
+
+    /// One request with every hash, then one for the projects of the versions it named.
+    async fn identify(&self, files: &[HashedFile]) -> Result<Vec<IdentifiedFile>, ContentError> {
+        let mut hashes: Vec<&str> = Vec::new();
+        for file in files {
+            if !file.sha1.is_empty() && !hashes.contains(&file.sha1.as_str()) {
+                hashes.push(&file.sha1);
+            }
+        }
+        if hashes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let question = HashesQuestion {
+            hashes,
+            algorithm: "sha1",
+        };
+        let answer: HashMap<String, Version> = self.post("/version_files", &question).await?;
+        let mut versions: Vec<(String, String, ContentFile)> = Vec::new();
+        for (sha1, version) in answer {
+            let version_number = non_empty(version.version_number.clone());
+            if let Some(listed) = file_of(version) {
+                versions.push((sha1, version_number.unwrap_or_default(), listed.file));
+            }
+        }
+        let ids: Vec<&str> = versions
+            .iter()
+            .map(|(_, _, file)| file.project_id.as_str())
+            .collect();
+        let projects = self.projects(&ids).await?;
+        let by_id: HashMap<&str, &Project> = projects
+            .iter()
+            .map(|project| (project.id.as_str(), project))
+            .collect();
+        let mut identified = Vec::new();
+        for file in files {
+            let Some((sha1, version, found)) =
+                versions.iter().find(|(sha1, _, _)| *sha1 == file.sha1)
+            else {
+                continue;
+            };
+            let Some(project) = by_id.get(found.project_id.as_str()) else {
+                continue;
+            };
+            identified.push(IdentifiedFile {
+                sha1: sha1.clone(),
+                project: (*project).clone(),
+                file: found.clone(),
+                version: non_empty(Some(version.clone())),
+            });
+        }
+        Ok(identified)
+    }
 }
 
 #[cfg(test)]
@@ -1328,6 +1389,61 @@ mod tests {
             .unwrap()
             .is_empty());
         assert_eq!(site.targets().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn files_are_identified_by_hash_at_once_and_named_by_their_projects() {
+        let site = Site::open().await;
+        let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+        let answer = serde_json::json!({
+            "aaaa": versions[0],
+            "bbbb": versions[1],
+            "cccc": versions[2],
+        });
+        site.page("/version_files", &answer.to_string());
+        site.page("/search", SEARCH);
+        let hashed = |sha1: &str| HashedFile {
+            sha1: sha1.into(),
+            fingerprint: 1,
+        };
+
+        let identified = modrinth(&site)
+            .identify(&[
+                hashed("aaaa"),
+                hashed("dddd"),
+                hashed("bbbb"),
+                hashed("cccc"),
+                hashed(""),
+            ])
+            .await
+            .unwrap();
+
+        assert_eq!(identified.len(), 2);
+        assert_eq!(identified[0].sha1, "aaaa");
+        assert_eq!(identified[0].project.name, "Sodium");
+        assert_eq!(identified[0].file.id, "uMOpc5uV");
+        assert_eq!(
+            identified[0].version.as_deref(),
+            Some("mc1.21.1-0.8.13-neoforge")
+        );
+        assert_eq!(identified[1].sha1, "bbbb");
+        assert_eq!(identified[1].file.id, "jfHZ5pyN");
+        assert_eq!(identified[1].version.as_deref(), Some("beta"));
+        let requests = site.requests();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].starts_with("POST /version_files "));
+        assert!(
+            requests[0].ends_with(r#"{"hashes":["aaaa","dddd","bbbb","cccc"],"algorithm":"sha1"}"#),
+            "{}",
+            requests[0]
+        );
+        assert!(requests[1].starts_with("GET /search?"));
+        assert!(modrinth(&site)
+            .identify(&[hashed("")])
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(site.requests().len(), 2, "nothing is asked for no hashes");
     }
 
     #[tokio::test]
