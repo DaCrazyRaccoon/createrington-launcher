@@ -35,8 +35,8 @@ export interface ContentActions {
 }
 
 interface Updating {
-  items: ContentItem[];
   path: string;
+  settled: ContentItem[] | null;
 }
 
 interface Switched {
@@ -46,6 +46,17 @@ interface Switched {
 
 const UNKNOWN_FAILURE = "The change could not be made.";
 const NONE: ReadonlyMap<string, boolean> = new Map();
+
+function shownUpdate(
+  updating: Updating | null,
+  contents: Contents,
+): string | null {
+  if (!updating) return null;
+  if (updating.settled === null) return updating.path;
+  const awaitingReload =
+    updating.settled === contents.items && !contents.failed && !contents.stale;
+  return awaitingReload ? updating.path : null;
+}
 
 export function useContentActions(
   instance: string,
@@ -132,14 +143,26 @@ export function useContentActions(
 
   const update = useCallback(
     (item: ContentItem, update: ContentUpdate) => {
-      const items = latest.current.contents.items;
-      setUpdating({ items, path: item.path });
+      const of = instance;
+      setUpdating({ path: item.path, settled: null });
+      setFailure(null);
       latest.current.onDownloadStart();
-      run(updateContent(instance, update.source, update.fileId), () =>
-        setUpdating(null),
-      );
+      track(updateContent(instance, update.source, update.fileId))
+        .then(() => {
+          if (latest.current.instance !== of) return;
+          const settled = latest.current.contents.items;
+          setUpdating((now) =>
+            now?.path === item.path ? { path: now.path, settled } : now,
+          );
+        })
+        .catch((error: unknown) => {
+          if (latest.current.instance !== of) return;
+          setUpdating(null);
+          if (isFailure(error) && error.kind === "cancelled") return;
+          fail(error);
+        });
     },
-    [instance, run],
+    [instance, track, fail],
   );
 
   const askDelete = useCallback(
@@ -200,7 +223,7 @@ export function useContentActions(
   return {
     working: inFlight > 0 || reloading,
     switched: switched?.items === contents.items ? switched.byPath : NONE,
-    updating: updating?.items === contents.items ? updating.path : null,
+    updating: shownUpdate(updating, contents),
     failure,
     deletion,
     track,
