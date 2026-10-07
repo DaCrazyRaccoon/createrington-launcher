@@ -558,8 +558,9 @@ impl Installer {
                 }
             }
         }
+        let inspected = content::inspect_entries(instance, entries, &self.cache).await;
         Ok(Contents {
-            items: content::describe(instance, entries, projects, by_file_id).await,
+            items: content::describe(inspected, projects, by_file_id),
             stale,
         })
     }

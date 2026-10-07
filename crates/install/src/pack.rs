@@ -959,7 +959,7 @@ pub(crate) async fn plan(
 /// The mod ID inside the jar at `path`, read off the runtime. `None` for anything that is not a jar with one.
 pub(crate) async fn mod_id_of(path: PathBuf) -> Option<String> {
     tokio::task::spawn_blocking(move || {
-        inspect::inspect(&path, PackFolder::Mods, EntryKind::File).mod_id
+        inspect::inspect(&path, PackFolder::Mods, EntryKind::File)?.mod_id
     })
     .await
     .ok()

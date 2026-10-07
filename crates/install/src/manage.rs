@@ -829,7 +829,8 @@ impl Installer {
         tokio::task::spawn_blocking(move || {
             jars.iter()
                 .filter_map(|path| {
-                    inspect::inspect(&instance.join(path), PackFolder::Mods, EntryKind::File).mod_id
+                    inspect::inspect(&instance.join(path), PackFolder::Mods, EntryKind::File)?
+                        .mod_id
                 })
                 .collect()
         })

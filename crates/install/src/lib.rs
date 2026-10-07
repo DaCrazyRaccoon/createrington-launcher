@@ -29,7 +29,9 @@ mod progress;
 mod retry;
 mod rules;
 
-pub use cache::{CacheError, CachedFile, CachedProject, CachedUpdate, ProjectCache};
+pub use cache::{
+    CacheError, CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache,
+};
 pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
     EntryKind, Replacement,

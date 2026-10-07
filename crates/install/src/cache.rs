@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     path::Path,
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -10,10 +11,12 @@ use launcher_api::{
 use launcher_content::{InstalledContent, NewestFile};
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::inspect::{FileInfo, INSPECTOR_VERSION};
+
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// The shape of the tables. A file with another number is emptied and made again: everything in it can be asked for again.
 const SCHEMA_VERSION: i64 = 3;
-const RESET: &str = "DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS pack_files; DROP TABLE IF EXISTS dependencies; DROP TABLE IF EXISTS updates;";
+const RESET: &str = "DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS pack_files; DROP TABLE IF EXISTS dependencies; DROP TABLE IF EXISTS updates; DROP TABLE IF EXISTS inspections;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS projects (
     source TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -52,7 +55,36 @@ CREATE TABLE IF NOT EXISTS updates (
     newest_version TEXT,
     seen_at INTEGER NOT NULL,
     PRIMARY KEY (source, target, project_id, installed_id)
+);
+CREATE TABLE IF NOT EXISTS inspections (
+    instance TEXT NOT NULL,
+    path TEXT NOT NULL,
+    inspector INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    modified INTEGER NOT NULL,
+    name TEXT,
+    mod_id TEXT,
+    version TEXT,
+    author TEXT,
+    summary TEXT,
+    logo TEXT,
+    homepage TEXT,
+    seen_at INTEGER NOT NULL,
+    PRIMARY KEY (instance, path)
 );";
+const REMEMBER_INSPECTION: &str = "INSERT OR REPLACE INTO inspections
+    (instance, path, inspector, size, modified, name, mod_id, version, author, summary, logo, homepage, seen_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)";
+const LOOKUP_INSPECTIONS: &str =
+    "SELECT path, size, modified, name, mod_id, version, author, summary, logo, homepage
+    FROM inspections WHERE instance = ?1 AND inspector = ?2";
+const LIST_INSPECTED: &str = "SELECT path FROM inspections WHERE instance = ?1";
+const TOUCH_INSPECTION: &str =
+    "UPDATE inspections SET seen_at = ?3 WHERE instance = ?1 AND path = ?2";
+const FORGET_INSPECTION: &str = "DELETE FROM inspections WHERE instance = ?1 AND path = ?2";
+const SWEEP_INSPECTIONS: &str = "DELETE FROM inspections WHERE seen_at < ?1";
+/// How long a file's reading is kept after the last listing that held it: an instance that is gone leaves nothing behind for longer.
+const INSPECTIONS_KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const FORGET_DEPENDENCIES: &str = "DELETE FROM dependencies WHERE source = ?1 AND file_id = ?2";
 const REMEMBER_DEPENDENCY: &str = "INSERT OR REPLACE INTO dependencies
     (source, file_id, dep_source, dep_project_id, required, seen_at)
@@ -106,6 +138,17 @@ pub struct CachedUpdate {
     pub installed_id: String,
     pub newest: Option<NewestFile>,
     pub seen_at: u64,
+}
+
+/// What one file of an instance said about itself when it was last read, with the size and modification time it had then: the same file is not read again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedInspection {
+    /// Relative to the instance, with forward slashes.
+    pub path: String,
+    pub size: u64,
+    /// The modification time in nanoseconds since 1970.
+    pub modified: u64,
+    pub info: FileInfo,
 }
 
 /// What the app said about projects, kept across starts so the Contents page can name a file without waiting for an answer. Everything in it can be asked for again, so a damaged cache is thrown away and made anew.
@@ -162,6 +205,9 @@ impl ProjectCache {
             connection.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
         }
         connection.execute_batch(SCHEMA)?;
+        let kept_since =
+            now().saturating_sub(i64::try_from(INSPECTIONS_KEPT_FOR.as_secs()).unwrap_or(i64::MAX));
+        connection.execute(SWEEP_INSPECTIONS, params![kept_since])?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
         })
@@ -500,6 +546,91 @@ impl ProjectCache {
         .unwrap();
     }
 
+    /// What every file of the instance at `instance` said about itself when this inspector last read it. What an older inspector read is left out.
+    pub async fn lookup_inspections(
+        &self,
+        instance: &str,
+    ) -> Result<Vec<CachedInspection>, CacheError> {
+        let instance = instance.to_owned();
+        self.blocking(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_INSPECTIONS)?;
+            let rows = lookup.query_map(params![instance, INSPECTOR_VERSION], |row| {
+                let size: i64 = row.get(1)?;
+                let modified: i64 = row.get(2)?;
+                Ok(CachedInspection {
+                    path: row.get(0)?,
+                    size: u64::try_from(size).unwrap_or_default(),
+                    modified: u64::try_from(modified).unwrap_or_default(),
+                    info: FileInfo {
+                        name: row.get(3)?,
+                        mod_id: row.get(4)?,
+                        version: row.get(5)?,
+                        author: row.get(6)?,
+                        summary: row.get(7)?,
+                        logo: row.get(8)?,
+                        homepage: row.get(9)?,
+                    },
+                })
+            })?;
+            rows.collect()
+        })
+        .await
+    }
+
+    /// Keeps what these files of the instance at `instance` said about themselves, notes that every file among `listed` is still there, and forgets every other file of the instance. A cache that fails is logged.
+    pub async fn remember_inspections(
+        &self,
+        instance: &str,
+        inspections: Vec<CachedInspection>,
+        listed: HashSet<String>,
+    ) {
+        let instance = instance.to_owned();
+        let seen_at = now();
+        let kept = self
+            .blocking(move |connection| {
+                let transaction = connection.transaction()?;
+                {
+                    let mut remember = transaction.prepare(REMEMBER_INSPECTION)?;
+                    for inspection in &inspections {
+                        let info = &inspection.info;
+                        remember.execute(params![
+                            instance,
+                            inspection.path,
+                            INSPECTOR_VERSION,
+                            i64::try_from(inspection.size).unwrap_or(i64::MAX),
+                            i64::try_from(inspection.modified).unwrap_or(i64::MAX),
+                            info.name,
+                            info.mod_id,
+                            info.version,
+                            info.author,
+                            info.summary,
+                            info.logo,
+                            info.homepage,
+                            seen_at
+                        ])?;
+                    }
+                    let known: Vec<String> = transaction
+                        .prepare(LIST_INSPECTED)?
+                        .query_map(params![instance], |row| row.get(0))?
+                        .collect::<rusqlite::Result<_>>()?;
+                    let mut touch = transaction.prepare(TOUCH_INSPECTION)?;
+                    let mut forget = transaction.prepare(FORGET_INSPECTION)?;
+                    for path in known {
+                        if listed.contains(&path) {
+                            touch.execute(params![instance, path, seen_at])?;
+                        } else {
+                            forget.execute(params![instance, path])?;
+                        }
+                    }
+                }
+                transaction.commit()
+            })
+            .await;
+        if let Err(error) = kept {
+            log::warn!("the project cache did not keep what the files said: {error}");
+        }
+    }
+
     async fn blocking<T: Send + 'static>(
         &self,
         work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
@@ -568,6 +699,116 @@ mod tests {
 
     fn key(project: &Project) -> (ProjectSource, String) {
         (project.source.clone(), project.id.clone())
+    }
+
+    #[tokio::test]
+    async fn what_a_file_said_is_kept_per_instance_and_path_and_forgotten_with_the_file() {
+        let cache = ProjectCache::in_memory().unwrap();
+        let read = |path: &str, size: u64, version: &str| CachedInspection {
+            path: path.into(),
+            size,
+            modified: 1_790_000_000,
+            info: FileInfo {
+                name: Some("Create".into()),
+                version: Some(version.into()),
+                ..FileInfo::default()
+            },
+        };
+        let listed = |paths: &[&str]| paths.iter().map(|path| (*path).to_owned()).collect();
+        let both = ["mods/create.jar", "mods/sodium.jar"];
+        cache
+            .remember_inspections(
+                "one",
+                vec![
+                    read("mods/create.jar", 10, "6.0.6"),
+                    read("mods/sodium.jar", 5, "0.6"),
+                ],
+                listed(&both),
+            )
+            .await;
+        cache
+            .remember_inspections(
+                "two",
+                vec![read("mods/create.jar", 11, "6.0.7")],
+                listed(&["mods/create.jar"]),
+            )
+            .await;
+
+        let mut found = cache.lookup_inspections("one").await.unwrap();
+        found.sort_by(|a, b| a.path.cmp(&b.path));
+        assert_eq!(
+            found,
+            [
+                read("mods/create.jar", 10, "6.0.6"),
+                read("mods/sodium.jar", 5, "0.6")
+            ]
+        );
+        let other = cache.lookup_inspections("two").await.unwrap();
+        assert_eq!(
+            other,
+            [read("mods/create.jar", 11, "6.0.7")],
+            "instances are kept apart"
+        );
+
+        cache
+            .remember_inspections(
+                "one",
+                vec![read("mods/create.jar", 12, "6.0.8")],
+                listed(&["mods/create.jar"]),
+            )
+            .await;
+        let after = cache.lookup_inspections("one").await.unwrap();
+        assert_eq!(
+            after,
+            [read("mods/create.jar", 12, "6.0.8")],
+            "a file read again replaces its row, a file no longer listed is forgotten"
+        );
+        cache
+            .remember_inspections("one", Vec::new(), listed(&["mods/sodium.jar"]))
+            .await;
+        assert_eq!(
+            cache.lookup_inspections("one").await.unwrap(),
+            [],
+            "a listing that read nothing still forgets what is gone"
+        );
+
+        cache
+            .connection
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE inspections SET inspector = ?1",
+                params![INSPECTOR_VERSION - 1],
+            )
+            .unwrap();
+        assert_eq!(
+            cache.lookup_inspections("two").await.unwrap(),
+            [],
+            "what an older inspector read is not believed"
+        );
+        let old = now() - i64::try_from(INSPECTIONS_KEPT_FOR.as_secs()).unwrap() - 1;
+        cache
+            .connection
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE inspections SET inspector = ?1, seen_at = ?2",
+                params![INSPECTOR_VERSION, old],
+            )
+            .unwrap();
+        let later = ProjectCache::prepared(
+            Arc::try_unwrap(cache.connection)
+                .ok()
+                .unwrap()
+                .into_inner()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            later.lookup_inspections("two").await.unwrap(),
+            [],
+            "a reading nobody listed for a month is swept on open"
+        );
     }
 
     #[tokio::test]
