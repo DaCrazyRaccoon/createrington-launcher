@@ -36,7 +36,7 @@ import type { ContentUpdatesByPath } from "../hooks/use-content-updates";
 import type { Contents } from "../hooks/use-contents";
 import type { MainAction } from "../hooks/use-main-action";
 import {
-  blockedReason,
+  isBlocked,
   displayName,
   isCustom,
   matches,
@@ -52,7 +52,6 @@ import { AddContentDialog } from "./AddContentDialog";
 import { ContentIcon, PackageTile, SitePill } from "./content-tiles";
 import { DataTable, type DataTableColumn } from "./data-table";
 import { DeleteContentDialog } from "./DeleteContentDialog";
-import { Hint } from "./Hint";
 import { Notice } from "./Notice";
 import { TitledPage } from "./page-frame";
 
@@ -159,7 +158,7 @@ interface RowControlsProps {
   item: ContentItem;
   enabled: boolean;
   update: ContentUpdate | undefined;
-  blocked: string | null;
+  blocked: boolean;
   onSwitch: ContentActions["switchOn"];
   onUpdate: ContentActions["update"];
   onDelete: ContentActions["askDelete"];
@@ -180,11 +179,11 @@ function RowControls({
   const hasMenu = Boolean(update || link || custom);
   const label = displayName(item);
 
-  const controls = (
+  return (
     <span className="inline-flex items-center gap-1">
       <Switch
         checked={enabled}
-        disabled={blocked !== null}
+        disabled={blocked}
         aria-label={`${label} enabled`}
         onCheckedChange={(on) => onSwitch(item, on)}
       />
@@ -194,7 +193,7 @@ function RowControls({
             variant="ghost"
             size="icon-sm"
             aria-label={`Actions for ${label}`}
-            disabled={blocked !== null || !hasMenu}
+            disabled={blocked || !hasMenu}
           >
             <Ellipsis />
           </Button>
@@ -231,13 +230,6 @@ function RowControls({
         </DropdownMenuContent>
       </DropdownMenu>
     </span>
-  );
-
-  if (!blocked) return controls;
-  return (
-    <Hint text={blocked} side="top">
-      <span className="inline-flex">{controls}</span>
-    </Hint>
   );
 }
 
@@ -298,7 +290,7 @@ export function ContentsPage({
   const [adding, setAdding] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const blocked = blockedReason(action, actions.working);
+  const blocked = isBlocked(action, actions.working);
   const { switched, switchOn, update, askDelete } = actions;
 
   const counts = TABS.map(({ id }) =>
@@ -517,7 +509,7 @@ export function ContentsPage({
       <AddContentDialog
         instance={instance}
         open={adding}
-        blocked={blocked !== null}
+        blocked={blocked}
         track={actions.track}
         onInstallStart={action.joinContent}
         onClose={() => setAdding(false)}

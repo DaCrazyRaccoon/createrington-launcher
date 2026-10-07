@@ -218,18 +218,11 @@ export function formatSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1000))} KB`;
 }
 
-export const BLOCKED_PLAYING = "Not while the game is running";
-export const BLOCKED_BUSY = "Wait until the modpack is ready";
-export const BLOCKED_WORKING = "Wait until the change is done";
-
-export function blockedReason(
+export function isBlocked(
   action: { busy: boolean; playing: boolean },
   working: boolean,
-): string | null {
-  if (action.playing) return BLOCKED_PLAYING;
-  if (action.busy) return BLOCKED_BUSY;
-  if (working) return BLOCKED_WORKING;
-  return null;
+): boolean {
+  return action.playing || action.busy || working;
 }
 
 export function getContents(
