@@ -15,7 +15,6 @@ export function Toasts() {
       position="top-right"
       offset={{ top: TITLE_BAR_PX + 8, right: 12 }}
       visibleToasts={3}
-      closeButton
       style={{ zIndex: 40, fontFamily: "inherit" }}
     />
   );

@@ -1,4 +1,6 @@
+import { createElement } from "react";
 import { toast } from "@createrington/ui";
+import { FinishedToast } from "../components/finished-toast";
 import type { Finished } from "./mainAction";
 
 const TOAST_MS = 6000;
@@ -27,20 +29,28 @@ export function showFinished(
     : modpack;
   const playable =
     finished.purpose === "install" || finished.purpose === "update";
-  const options = {
-    description,
-    action: playable ? { label: "Play", onClick: onPlay } : undefined,
-  };
+  const card = (id: string | number) =>
+    createElement(FinishedToast, {
+      title,
+      description,
+      onPlay: playable
+        ? () => {
+            toast.dismiss(id);
+            onPlay();
+          }
+        : undefined,
+      onClose: () => {
+        held.delete(id);
+        toast.dismiss(id);
+      },
+    });
   const inFront = windowInFront();
-  const id = toast.success(title, {
-    ...options,
+  const id = toast.custom(card, {
     duration: inFront ? TOAST_MS : Infinity,
     onDismiss: () => held.delete(id),
   });
   if (!inFront) {
-    held.set(id, () =>
-      toast.success(title, { ...options, id, duration: TOAST_MS }),
-    );
+    held.set(id, () => toast.custom(card, { id, duration: TOAST_MS }));
   }
 }
 
