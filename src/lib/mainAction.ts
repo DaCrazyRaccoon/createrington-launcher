@@ -21,6 +21,11 @@ export type Activity =
 
 export type Retry = "action" | "release" | "repair" | "remove" | "check";
 
+export interface Finished {
+  purpose: Exclude<Purpose, "play">;
+  version: string | null;
+}
+
 export type Outcome =
   | ({ kind: "crashed" } & Crash)
   | { kind: "failed"; message: string; retry: Retry };
