@@ -20,6 +20,7 @@ export interface Deletion {
 export interface ContentActions {
   working: boolean;
   switched: ReadonlyMap<string, boolean>;
+  updating: string | null;
   failure: string | null;
   deletion: Deletion | null;
   track: <T>(operation: Promise<T>) => Promise<T>;
@@ -31,6 +32,11 @@ export interface ContentActions {
   cancelDelete: () => void;
   confirmDelete: () => void;
   dismissFailure: () => void;
+}
+
+interface Updating {
+  items: ContentItem[];
+  path: string;
 }
 
 interface Switched {
@@ -49,6 +55,7 @@ export function useContentActions(
   const [inFlight, setInFlight] = useState(0);
   const [awaiting, setAwaiting] = useState<ContentItem[] | null>(null);
   const [switched, setSwitched] = useState<Switched | null>(null);
+  const [updating, setUpdating] = useState<Updating | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<Deletion | null>(null);
   const [shown, setShown] = useState(instance);
@@ -60,6 +67,7 @@ export function useContentActions(
     setInFlight(0);
     setAwaiting(null);
     setSwitched(null);
+    setUpdating(null);
     setFailure(null);
     setDeletion(null);
   }
@@ -123,9 +131,13 @@ export function useContentActions(
   );
 
   const update = useCallback(
-    (_item: ContentItem, update: ContentUpdate) => {
+    (item: ContentItem, update: ContentUpdate) => {
+      const items = latest.current.contents.items;
+      setUpdating({ items, path: item.path });
       latest.current.onDownloadStart();
-      run(updateContent(instance, update.source, update.fileId));
+      run(updateContent(instance, update.source, update.fileId), () =>
+        setUpdating(null),
+      );
     },
     [instance, run],
   );
@@ -188,6 +200,7 @@ export function useContentActions(
   return {
     working: inFlight > 0 || reloading,
     switched: switched?.items === contents.items ? switched.byPath : NONE,
+    updating: updating?.items === contents.items ? updating.path : null,
     failure,
     deletion,
     track,
