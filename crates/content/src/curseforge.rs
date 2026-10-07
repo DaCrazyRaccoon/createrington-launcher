@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 
 use launcher_api::{
-    ApiError, AppContent, ContentFile, ContentFiles, ContentPage, ContentQuery, ContentSearch,
-    ContentTarget, ErrorCode, Project, ProjectSource,
+    ApiError, AppContent, ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery,
+    ContentSearch, ContentTarget, ErrorCode, LatestFile, Project, ProjectSource,
 };
 
 use crate::{
     error::ContentError,
-    source::{ContentSource, ProjectDetails},
+    source::{ContentSource, InstalledContent, NewestFile, ProjectDetails},
 };
 
 /// CurseForge, asked through the main app as the signed-in player, because no CurseForge key ships in the launcher.
@@ -124,13 +124,70 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
         })?;
         self.app.content_file(id).await.map_err(app_error)
     }
+
+    /// From the newest files the app lists next to each project: no request per file.
+    async fn newest(
+        &self,
+        installed: &[InstalledContent],
+        target: &ContentTarget,
+    ) -> Result<Vec<NewestFile>, ContentError> {
+        let ids: Vec<&str> = installed
+            .iter()
+            .map(|file| file.project_id.as_str())
+            .collect();
+        let projects = self.projects(&ids).await?;
+        let by_id: HashMap<&str, &Project> = projects
+            .iter()
+            .map(|project| (project.id.as_str(), project))
+            .collect();
+        let mut newest = Vec::new();
+        for file in installed {
+            let Some(project) = by_id.get(file.project_id.as_str()) else {
+                continue;
+            };
+            let fits = |latest: &&LatestFile| {
+                let version_fits = target
+                    .minecraft_version
+                    .as_ref()
+                    .is_none_or(|version| latest.game_version == *version);
+                let loader_fits = file.kind != ContentKind::Mod
+                    || target
+                        .loader
+                        .as_ref()
+                        .is_none_or(|loader| latest.loader.as_ref() == Some(loader));
+                version_fits && loader_fits
+            };
+            let found = project
+                .latest_files
+                .iter()
+                .filter(fits)
+                .filter_map(|latest| Some((id_of(&latest.file_id)?, latest)))
+                .max_by_key(|(id, _)| *id);
+            let Some((id, latest)) = found else {
+                continue;
+            };
+            if id_of(&file.file_id).is_some_and(|installed| installed >= id) {
+                continue;
+            }
+            newest.push(NewestFile {
+                project_id: file.project_id.clone(),
+                installed_id: file.file_id.clone(),
+                file_id: latest.file_id.clone(),
+                file_name: latest.file_name.clone(),
+                version: None,
+            });
+        }
+        Ok(newest)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
 
-    use launcher_api::{ContentKind, ContentProjects, Pagination};
+    use launcher_api::{
+        ContentKind, ContentLoader, ContentProjects, LatestFile, Pagination, ReleaseType,
+    };
 
     use super::*;
 
@@ -238,7 +295,83 @@ mod tests {
             author: None,
             icon_url: None,
             url: format!("https://www.curseforge.com/minecraft/mc-mods/p{id}"),
+            latest_files: Vec::new(),
         }
+    }
+
+    fn latest(file_id: &str, game_version: &str, loader: Option<ContentLoader>) -> LatestFile {
+        LatestFile {
+            file_id: file_id.into(),
+            file_name: format!("file-{file_id}.jar"),
+            game_version: game_version.into(),
+            loader,
+            release_type: ReleaseType::Release,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_newest_file_comes_from_what_the_app_lists_next_to_the_project() {
+        let mut create = project("328085");
+        create.latest_files = vec![
+            latest("90", "1.21.1", Some(ContentLoader::Forge)),
+            latest("88", "1.21.1", Some(ContentLoader::Neoforge)),
+            latest("95", "1.20.1", Some(ContentLoader::Neoforge)),
+            latest("100", "1.21.1", None),
+        ];
+        let mut faithful = project("1");
+        faithful.kind = ContentKind::Resourcepack;
+        faithful.latest_files = vec![latest("40", "1.21.1", None), latest("41", "1.20.1", None)];
+        let same = project("2");
+        let app = FakeApp {
+            projects: vec![create, faithful, same],
+            ..FakeApp::default()
+        };
+        let curseforge = Curseforge::new(&app);
+        let target = ContentTarget {
+            minecraft_version: Some("1.21.1".into()),
+            loader: Some(ContentLoader::Neoforge),
+        };
+        let installed = |project_id: &str, file_id: &str, kind: ContentKind| InstalledContent {
+            project_id: project_id.into(),
+            file_id: file_id.into(),
+            sha1: String::new(),
+            kind,
+        };
+
+        let newest = curseforge
+            .newest(
+                &[
+                    installed("328085", "80", ContentKind::Mod),
+                    installed("1", "30", ContentKind::Resourcepack),
+                    installed("2", "5", ContentKind::Mod),
+                    installed("328085", "88", ContentKind::Mod),
+                    installed("9", "1", ContentKind::Mod),
+                ],
+                &target,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            newest,
+            [
+                NewestFile {
+                    project_id: "328085".into(),
+                    installed_id: "80".into(),
+                    file_id: "88".into(),
+                    file_name: "file-88.jar".into(),
+                    version: None,
+                },
+                NewestFile {
+                    project_id: "1".into(),
+                    installed_id: "30".into(),
+                    file_id: "40".into(),
+                    file_name: "file-40.jar".into(),
+                    version: None,
+                },
+            ]
+        );
+        assert_eq!(*app.asked.lock().unwrap(), ["projects [328085, 1, 2, 9]"]);
     }
 
     #[tokio::test]

@@ -9,12 +9,12 @@ use launcher_api::{
     ContentPage, ContentQuery, ContentSearch, ContentTarget, PackFileSource, Pagination, Project,
     ProjectHit, ProjectSource, ReleaseType,
 };
-use reqwest::{Client, Response, StatusCode};
-use serde::{de::DeserializeOwned, Deserialize};
+use reqwest::{Client, RequestBuilder, Response, StatusCode};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::{
     error::ContentError,
-    source::{ContentSource, ProjectDetails, ProjectLinks},
+    source::{ContentSource, InstalledContent, NewestFile, ProjectDetails, ProjectLinks},
 };
 
 /// Modrinth's public API.
@@ -119,11 +119,24 @@ struct Picture {
     url: String,
 }
 
+/// What Modrinth is asked when it looks up the newest version of installed files by their hashes.
+#[derive(Serialize)]
+struct UpdateQuestion<'a> {
+    hashes: Vec<&'a str>,
+    algorithm: &'static str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    loaders: Vec<&'a str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    game_versions: Vec<&'a str>,
+}
+
 #[derive(Deserialize)]
 struct Version {
     id: String,
     project_id: String,
     name: String,
+    #[serde(default)]
+    version_number: Option<String>,
     version_type: String,
     date_published: Option<String>,
     downloads: Option<u64>,
@@ -138,7 +151,7 @@ struct Version {
     dependencies: Vec<Dependency>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct VersionFile {
     hashes: Hashes,
     url: String,
@@ -148,7 +161,7 @@ struct VersionFile {
     size: u64,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Hashes {
     sha1: Option<String>,
 }
@@ -212,6 +225,7 @@ fn project_of(
         summary: non_empty(description),
         author: non_empty(author),
         icon_url: non_empty(icon_url),
+        latest_files: Vec::new(),
     })
 }
 
@@ -243,13 +257,18 @@ fn answered_project(answer: ProjectAnswer, author: Option<String>) -> Option<Pro
     )
 }
 
-/// `None` for a version without a usable file.
-fn file_of(version: Version) -> Option<Listed> {
-    let file = version
+/// The file a version stands for: the one marked primary, else the first.
+fn primary_file(version: &Version) -> Option<&VersionFile> {
+    version
         .files
         .iter()
         .find(|file| file.primary)
-        .or_else(|| version.files.first())?;
+        .or_else(|| version.files.first())
+}
+
+/// `None` for a version without a usable file.
+fn file_of(version: Version) -> Option<Listed> {
+    let file = primary_file(&version)?.clone();
     let sha1 = file.hashes.sha1.clone()?;
     let mut dependencies = Vec::new();
     let mut by_version = Vec::new();
@@ -365,21 +384,35 @@ impl Modrinth {
         path: &str,
         query: &[(&str, String)],
     ) -> Result<T, ContentError> {
+        self.ask(path, |http, url| http.get(url).query(query)).await
+    }
+
+    async fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &impl Serialize,
+    ) -> Result<T, ContentError> {
+        self.ask(path, |http, url| http.post(url).json(body)).await
+    }
+
+    async fn ask<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        request: impl Fn(&Client, &str) -> RequestBuilder,
+    ) -> Result<T, ContentError> {
         let site = ProjectSource::Modrinth;
         let url = format!("{}{path}", self.base_url);
         let mut retried = false;
         loop {
             self.wait_for_window().await?;
-            let response = self
-                .http
-                .get(&url)
-                .query(query)
-                .send()
-                .await
-                .map_err(|source| ContentError::Network {
-                    site: site.clone(),
-                    source,
-                })?;
+            let response =
+                request(&self.http, &url)
+                    .send()
+                    .await
+                    .map_err(|source| ContentError::Network {
+                        site: site.clone(),
+                        source,
+                    })?;
             self.note_window(&response);
             let status = response.status();
             if status == StatusCode::TOO_MANY_REQUESTS && !retried {
@@ -709,6 +742,61 @@ impl ContentSource for Modrinth {
             .await?
             .pop()
             .ok_or_else(not_found)
+    }
+
+    /// One request by hash for the mods, one for the rest: Modrinth answers the newest version for every hash at once.
+    async fn newest(
+        &self,
+        installed: &[InstalledContent],
+        target: &ContentTarget,
+    ) -> Result<Vec<NewestFile>, ContentError> {
+        let mut newest = Vec::new();
+        for mods in [true, false] {
+            let group: Vec<&InstalledContent> = installed
+                .iter()
+                .filter(|file| (file.kind == ContentKind::Mod) == mods)
+                .filter(|file| !file.sha1.is_empty())
+                .collect();
+            if group.is_empty() {
+                continue;
+            }
+            let question = UpdateQuestion {
+                hashes: group.iter().map(|file| file.sha1.as_str()).collect(),
+                algorithm: "sha1",
+                loaders: target
+                    .loader
+                    .as_ref()
+                    .filter(|_| mods)
+                    .map(|loader| vec![loader.name()])
+                    .unwrap_or_default(),
+                game_versions: target
+                    .minecraft_version
+                    .as_deref()
+                    .map(|version| vec![version])
+                    .unwrap_or_default(),
+            };
+            let answer: HashMap<String, Version> =
+                self.post("/version_files/update", &question).await?;
+            for file in group {
+                let Some(version) = answer.get(&file.sha1) else {
+                    continue;
+                };
+                if version.id == file.file_id {
+                    continue;
+                }
+                let Some(primary) = primary_file(version) else {
+                    continue;
+                };
+                newest.push(NewestFile {
+                    project_id: version.project_id.clone(),
+                    installed_id: file.file_id.clone(),
+                    file_id: version.id.clone(),
+                    file_name: primary.filename.clone(),
+                    version: non_empty(version.version_number.clone()),
+                });
+            }
+        }
+        Ok(newest)
     }
 }
 
@@ -1174,6 +1262,72 @@ mod tests {
         assert!(matches!(without_files, ContentError::NotFound { .. }));
         let missing = modrinth(&site).file("zzzzzzzz").await.unwrap_err();
         assert!(matches!(missing, ContentError::NotFound { .. }));
+    }
+
+    #[tokio::test]
+    async fn newest_versions_are_asked_by_hash_at_once_and_only_a_newer_one_is_named() {
+        let site = Site::open().await;
+        let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+        let answer = serde_json::json!({
+            "aaaa": versions[0],
+            "bbbb": versions[1],
+            "cccc": versions[2],
+        });
+        site.page("/version_files/update", &answer.to_string());
+        let installed = |file_id: &str, sha1: &str, kind: ContentKind| InstalledContent {
+            project_id: "AANobbMI".into(),
+            file_id: file_id.into(),
+            sha1: sha1.into(),
+            kind,
+        };
+        let target = ContentTarget {
+            minecraft_version: Some("1.21.1".into()),
+            loader: Some(ContentLoader::Neoforge),
+        };
+
+        let newest = modrinth(&site)
+            .newest(
+                &[
+                    installed("oldVersi", "aaaa", ContentKind::Mod),
+                    installed("jfHZ5pyN", "bbbb", ContentKind::Mod),
+                    installed("older000", "cccc", ContentKind::Mod),
+                    installed("unknown0", "dddd", ContentKind::Mod),
+                    installed("packVers", "aaaa", ContentKind::Resourcepack),
+                ],
+                &target,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            newest,
+            [
+                NewestFile {
+                    project_id: "AANobbMI".into(),
+                    installed_id: "oldVersi".into(),
+                    file_id: "uMOpc5uV".into(),
+                    file_name: "sodium-neoforge-0.8.13+mc1.21.1.jar".into(),
+                    version: Some("mc1.21.1-0.8.13-neoforge".into()),
+                },
+                NewestFile {
+                    project_id: "AANobbMI".into(),
+                    installed_id: "packVers".into(),
+                    file_id: "uMOpc5uV".into(),
+                    file_name: "sodium-neoforge-0.8.13+mc1.21.1.jar".into(),
+                    version: Some("mc1.21.1-0.8.13-neoforge".into()),
+                },
+            ]
+        );
+        assert_eq!(
+            site.targets(),
+            ["POST /version_files/update", "POST /version_files/update"]
+        );
+        assert!(modrinth(&site)
+            .newest(&[], &target)
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(site.targets().len(), 2);
     }
 
     #[tokio::test]

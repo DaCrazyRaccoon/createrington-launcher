@@ -26,7 +26,7 @@ use crate::{
     marker::Recorded,
     minecraft::{self, ClientPlan},
     mojang::Mojang,
-    pack::{self, PackRecord},
+    pack::{self, InstallOutcome, PackRecord},
     profile::{self, LaunchProfile},
     progress::{Progress, ProgressSnapshot},
 };
@@ -43,6 +43,8 @@ pub enum Step {
     Pack,
     /// The game folder of the modpack is being deleted.
     Remove,
+    /// Content the player picked is being downloaded.
+    Content,
 }
 
 /// What an install is doing right now, for the UI to show.
@@ -128,7 +130,7 @@ enum Wanted<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stop {
+pub(crate) enum Stop {
     Possible,
     Asked,
     TooLate,
@@ -164,9 +166,9 @@ const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the listing of the contents leaves the app alone after it did not answer about the projects.
 const PROJECTS_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// How long the cache's word on a project is taken without asking the app again. A logo's address changes when its author uploads a new one.
-const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;
+pub(crate) const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;
 
-fn seconds_now() -> u64 {
+pub(crate) fn seconds_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
@@ -301,12 +303,12 @@ impl Installers {
 /// Installs what the game of one instance needs, one step after the other.
 pub struct Installer {
     layout: Layout,
-    instance: Instance,
-    downloader: Arc<Downloader>,
+    pub(crate) instance: Instance,
+    pub(crate) downloader: Arc<Downloader>,
     mojang: Arc<Mojang>,
     loaders: Arc<LoaderSources>,
     ask_free_space: fn(&Path) -> io::Result<u64>,
-    cache: ProjectCache,
+    pub(crate) cache: ProjectCache,
     running: Busy,
     state: Mutex<State>,
     stop: watch::Sender<Stop>,
@@ -399,7 +401,7 @@ impl Installer {
     }
 
     /// Installs the newest release of the modpack and whatever it runs on: Java, Minecraft and the loader. A release that is already installed is updated to the newest one, unless the player picked it with `install_release`: then it stays. Once all of it is installed, the only question left is which release is the newest. When the app cannot be asked, a release that is completely installed counts as ready.
-    pub async fn install(&self, source: &impl PackSource) -> Result<(), InstallError> {
+    pub async fn install(&self, source: &impl PackSource) -> Result<InstallOutcome, InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
         let result = self
             .unless_cancelled(self.run(source, &progress, false, Wanted::Followed))
@@ -412,7 +414,7 @@ impl Installer {
         &self,
         source: &impl PackSource,
         version: &str,
-    ) -> Result<(), InstallError> {
+    ) -> Result<InstallOutcome, InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
         let wanted = Wanted::Release(version);
         let result = self
@@ -422,7 +424,10 @@ impl Installer {
     }
 
     /// Installs the newest release in place of the installed one, also when that one is kept.
-    pub async fn install_newest(&self, source: &impl PackSource) -> Result<(), InstallError> {
+    pub async fn install_newest(
+        &self,
+        source: &impl PackSource,
+    ) -> Result<InstallOutcome, InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
         let result = self
             .unless_cancelled(self.run(source, &progress, false, Wanted::Newest))
@@ -431,7 +436,7 @@ impl Installer {
     }
 
     /// Checks every installed file against its hash and installs again whatever is damaged. The files the pack ships next to its mods go back to the pack's version, except the ones that belong to the player.
-    pub async fn repair(&self, source: &impl PackSource) -> Result<(), InstallError> {
+    pub async fn repair(&self, source: &impl PackSource) -> Result<InstallOutcome, InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
         let result = self
             .unless_cancelled(self.run(source, &progress, true, Wanted::Followed))
@@ -591,12 +596,22 @@ impl Installer {
         self.finish(result)
     }
 
-    async fn record(&self) -> Result<Option<PackRecord>, InstallError> {
+    pub(crate) async fn record(&self) -> Result<Option<PackRecord>, InstallError> {
         self.instance.usable()?;
         pack::record(self.instance.folder()).await
     }
 
-    fn begin(&self, stop: Stop) -> Result<(Claimed<'_>, Progress), InstallError> {
+    /// Claims the instance for a quick change that shows no progress. Refused while a run is on.
+    pub(crate) fn claim(&self) -> Result<Claimed<'_>, InstallError> {
+        self.instance.usable()?;
+        self.running.claim().ok_or(InstallError::InProgress)
+    }
+
+    pub(crate) fn update_step(&self, step: Option<Step>) {
+        self.update(|state| state.step = step);
+    }
+
+    pub(crate) fn begin(&self, stop: Stop) -> Result<(Claimed<'_>, Progress), InstallError> {
         let running = self.running.claim().ok_or(InstallError::InProgress)?;
         self.stop.send_replace(stop);
         let progress = Progress::new();
@@ -609,23 +624,23 @@ impl Installer {
         Ok((running, progress))
     }
 
-    fn finish(&self, result: Result<(), InstallError>) -> Result<(), InstallError> {
+    pub(crate) fn finish<T>(&self, result: Result<T, InstallError>) -> Result<T, InstallError> {
         self.update(|state| {
             state.step = None;
             state.waiting = false;
         });
         match &result {
-            Ok(()) => {}
+            Ok(_) => {}
             Err(InstallError::Cancelled) => log::info!("install cancelled"),
             Err(error) => log::error!("install failed: {}", with_causes(error)),
         }
         result
     }
 
-    async fn unless_cancelled(
+    pub(crate) async fn unless_cancelled<T>(
         &self,
-        run: impl Future<Output = Result<(), InstallError>>,
-    ) -> Result<(), InstallError> {
+        run: impl Future<Output = Result<T, InstallError>>,
+    ) -> Result<T, InstallError> {
         let mut stop = self.stop.subscribe();
         tokio::select! {
             biased;
@@ -634,7 +649,7 @@ impl Installer {
         }
     }
 
-    fn pass_the_last_stop(&self) -> Result<(), InstallError> {
+    pub(crate) fn pass_the_last_stop(&self) -> Result<(), InstallError> {
         let passed = self.stop.send_if_modified(|stop| {
             let possible = *stop == Stop::Possible;
             if possible {
@@ -699,11 +714,11 @@ impl Installer {
         }
     }
 
-    async fn told_when_full(
+    async fn told_when_full<T>(
         &self,
-        result: Result<(), InstallError>,
+        result: Result<T, InstallError>,
         progress: &Progress,
-    ) -> Result<(), InstallError> {
+    ) -> Result<T, InstallError> {
         let error = match result {
             Err(InstallError::Disk(error)) if disk::is_full(&error) => error,
             result => return result,
@@ -729,7 +744,7 @@ impl Installer {
         progress: &Progress,
         repair: bool,
         wanted: Wanted<'_>,
-    ) -> Result<(), InstallError> {
+    ) -> Result<InstallOutcome, InstallError> {
         let shared = self.layout.shared();
         let instance = self.instance.folder();
         let installed = self.record().await?;
@@ -755,7 +770,7 @@ impl Installer {
                             record.version
                         );
                         pack::restore_manifest(instance, &record).await;
-                        return Ok(());
+                        return Ok(InstallOutcome::default());
                     }
                 }
                 return Err(error.into());
@@ -809,7 +824,7 @@ impl Installer {
                         ),
                     }
                 }
-                return Ok(());
+                return Ok(InstallOutcome::default());
             }
             if !there {
                 log::info!(
@@ -828,7 +843,7 @@ impl Installer {
                     if let Some(record) = installed.filter(|_| follows && !repair) {
                         if is_complete(&shared, instance, &record).await? {
                             pack::restore_manifest(instance, &record).await;
-                            return Ok(());
+                            return Ok(InstallOutcome::default());
                         }
                     }
                     return Err(InstallError::ReleaseUnavailable(version.clone()));
@@ -1055,7 +1070,7 @@ async fn is_ready(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{sync::Arc, time::Duration};
 
     use launcher_api::{ContentKind, PackFileSource, Project, ProjectSource};
@@ -1102,7 +1117,7 @@ mod tests {
         (installers, site, root, maven.size)
     }
 
-    async fn installer(test: &str) -> (Installer, Site, PathBuf, u64) {
+    pub(crate) async fn installer(test: &str) -> (Installer, Site, PathBuf, u64) {
         let (installers, site, root, loader_bytes) = installers(test).await;
         let instance = first_instance(&root).await;
         (installers.new_for(&instance), site, root, loader_bytes)
@@ -1324,9 +1339,16 @@ mod tests {
 
     const PACK_BYTES: u64 = MODS_BYTES + OVERRIDES_BYTES;
 
-    fn pack(site: &Site) -> FakeSource {
+    pub(crate) fn pack(site: &Site) -> FakeSource {
         let loader = format!("neoforge-{VERSION}");
         publish_pack(site, "1.21.1", &loader, &MODS, OVERRIDES)
+    }
+
+    /// The pack with these files instead, announced as the release `version`.
+    pub(crate) fn pack_of(site: &Site, files: &[Listed], version: &str) -> FakeSource {
+        let loader = format!("neoforge-{VERSION}");
+        let source = publish_pack(site, "1.21.1", &loader, files, OVERRIDES);
+        released_as(source, version, 9_010_443 + version.len() as u64)
     }
 
     fn asked(source: &FakeSource) -> usize {
@@ -1459,7 +1481,7 @@ mod tests {
         let progress = Progress::new();
         progress.expect(500_000_000);
         progress.advance(200_000_000);
-        let failed = |kind: io::ErrorKind| Err(InstallError::Disk(kind.into()));
+        let failed = |kind: io::ErrorKind| Err::<(), _>(InstallError::Disk(kind.into()));
         let full = || failed(io::ErrorKind::StorageFull);
 
         installer.ask_free_space = |_| Ok(4_096);
@@ -1494,7 +1516,7 @@ mod tests {
     async fn full_drive_is_told_without_an_amount_while_nothing_is_left_to_download() {
         let (mut installer, _site, root, _) = installer("installer-disk-full-unplanned").await;
         installer.ask_free_space = |_| Ok(0);
-        let full = || Err(InstallError::Disk(io::ErrorKind::StorageFull.into()));
+        let full = || Err::<(), _>(InstallError::Disk(io::ErrorKind::StorageFull.into()));
 
         let unplanned = Progress::new();
         assert!(matches!(
@@ -1582,10 +1604,10 @@ mod tests {
             installer.pack_state(&source).await.map(|_| ()),
             installer.installed_state().await.map(|_| ()),
             installer.profile().await.map(|_| ()),
-            installer.install(&source).await,
-            installer.install_newest(&source).await,
-            installer.install_release(&source, "1.3.4").await,
-            installer.repair(&source).await,
+            installer.install(&source).await.map(drop),
+            installer.install_newest(&source).await.map(drop),
+            installer.install_release(&source, "1.3.4").await.map(drop),
+            installer.repair(&source).await.map(drop),
         ];
 
         for refusal in refused {
@@ -1620,8 +1642,8 @@ mod tests {
             installer.pack_state(&source).await.map(|_| ()),
             installer.installed_state().await.map(|_| ()),
             installer.profile().await.map(|_| ()),
-            installer.install(&source).await,
-            installer.repair(&source).await,
+            installer.install(&source).await.map(drop),
+            installer.repair(&source).await.map(drop),
         ];
 
         for refusal in refused {
@@ -1994,7 +2016,7 @@ mod tests {
             installer.pack_state(&source).await.unwrap(),
             kept("1.3.3", Some("1.3.4"))
         );
-        let unavailable = |result: Result<(), InstallError>, release: &str| matches!(result, Err(InstallError::ReleaseUnavailable(version)) if version == release);
+        let unavailable = |result: Result<InstallOutcome, InstallError>, release: &str| matches!(result, Err(InstallError::ReleaseUnavailable(version)) if version == release);
 
         source.older.lock().unwrap().clear();
         let requests = site.requests().len();
@@ -2167,6 +2189,7 @@ mod tests {
             file_id,
             project_id: Some(project_id),
             source: Some(PackFileSource::Curseforge),
+            replaced_by: None,
         };
         assert_eq!(
             listed,
@@ -2287,19 +2310,24 @@ displayURL = "https://example.com/handmade"
             author: Some("jellysquid3".into()),
             icon_url: Some("https://cdn.modrinth.com/sodium.png".into()),
             url: "https://modrinth.com/mod/sodium".into(),
+            latest_files: Vec::new(),
         };
         content::write_added(
             folder,
-            vec![AddedFile {
-                source: AddedSource::Modrinth {
-                    project_id: "AANobbMI".into(),
-                    version_id: "v1".into(),
-                },
-                path: "mods/sodium.jar".into(),
-                size: 6,
-                sha1: crate::hash::Sha1::of(b"sodium"),
-                added_at: 1,
-            }],
+            &content::Added {
+                files: vec![AddedFile {
+                    source: AddedSource::Modrinth {
+                        project_id: "AANobbMI".into(),
+                        version_id: "v1".into(),
+                    },
+                    path: "mods/sodium.jar".into(),
+                    size: 6,
+                    sha1: crate::hash::Sha1::of(b"sodium"),
+                    added_at: 1,
+                    dependencies: Vec::new(),
+                }],
+                choices: Vec::new(),
+            },
         )
         .await
         .unwrap();
@@ -2436,6 +2464,7 @@ displayURL = "https://example.com/handmade"
             author: None,
             icon_url: None,
             url: "https://modrinth.com/shader/shader".into(),
+            latest_files: Vec::new(),
         });
         let instance = first_instance(&root).await;
         installers.of(&instance).install(&source).await.unwrap();

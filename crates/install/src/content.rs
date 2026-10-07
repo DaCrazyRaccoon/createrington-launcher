@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_api::{PackFileSource, PackFolder, Project, ProjectSource};
+use launcher_api::{ContentDependency, PackFileSource, PackFolder, Project, ProjectSource};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -17,6 +17,8 @@ use crate::{
 };
 
 pub(crate) const ADDED_FILE: &str = "added.json";
+/// Where content is downloaded to before it is moved into its folder.
+pub(crate) const CONTENT_STAGING_DIR: &str = "content.new";
 /// The folders of the instance that hold content.
 pub(crate) const FOLDERS: [PackFolder; 3] = [
     PackFolder::Mods,
@@ -42,7 +44,7 @@ pub enum AddedSource {
     },
 }
 
-/// One mod, resource pack or shader the player added through the launcher, as the instance records it. Nothing writes these records yet: the screen for added content will.
+/// One mod, resource pack or shader the player added through the launcher, as the instance records it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddedFile {
@@ -54,15 +56,156 @@ pub struct AddedFile {
     pub sha1: Sha1,
     /// In seconds since 1970.
     pub added_at: u64,
+    /// What the file's site said the file needs or works with, when it was installed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<ContentDependency>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
-struct Added {
-    files: Vec<AddedFile>,
+impl AddedFile {
+    pub(crate) fn project_key(&self) -> (ProjectSource, String) {
+        match &self.source {
+            AddedSource::Curseforge { project_id, .. } => {
+                (ProjectSource::Curseforge, project_id.to_string())
+            }
+            AddedSource::Modrinth { project_id, .. } => {
+                (ProjectSource::Modrinth, project_id.clone())
+            }
+        }
+    }
+
+    pub(crate) fn file_id(&self) -> String {
+        match &self.source {
+            AddedSource::Curseforge { file_id, .. } => file_id.to_string(),
+            AddedSource::Modrinth { version_id, .. } => version_id.clone(),
+        }
+    }
+
+    pub(crate) fn is_at(&self, path: &str) -> bool {
+        let key_of = key(path);
+        key(&self.path) == key_of || key(&toggled(&self.path)) == key_of
+    }
+}
+
+/// Which of the pack's files a choice is about: its project, so a release that replaces the file keeps the choice, or the file itself when the app knows no project for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+pub enum ChoiceOf {
+    Project {
+        source: ProjectSource,
+        project_id: String,
+    },
+    File {
+        file_id: u64,
+    },
+}
+
+/// Another file of the same project that the player put in the place of the pack's file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Replacement {
+    /// CurseForge's file ID, or Modrinth's version ID.
+    pub file_id: String,
+    /// The pack's file it took the place of. A release that ships that same file leaves the choice alone, whichever is newer.
+    pub pack_file_id: u64,
+    pub file_name: String,
+    pub size: u64,
+    pub sha1: Sha1,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<ContentDependency>,
+    /// In seconds since 1970.
+    pub replaced_at: u64,
+}
+
+/// What the player chose for one of the pack's own files. The check before the game keeps to it, a pack update keeps it, Repair forgets it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    #[serde(flatten)]
+    pub of: ChoiceOf,
+    /// Switched on or off, whatever the pack ships.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<Replacement>,
+}
+
+impl Choice {
+    fn is_about(&self, project: Option<&(ProjectSource, String)>, file_id: u64) -> bool {
+        match &self.of {
+            ChoiceOf::Project { source, project_id } => {
+                project.is_some_and(|(of_source, of_id)| of_source == source && of_id == project_id)
+            }
+            ChoiceOf::File { file_id: of } => *of == file_id,
+        }
+    }
+
+    fn says_nothing(&self) -> bool {
+        self.enabled.is_none() && self.replaced_by.is_none()
+    }
+}
+
+/// The instance's record of what the player did to its content: the files added through the launcher, and the choices about the pack's own files.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Added {
+    pub files: Vec<AddedFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Choice>,
 }
 
 impl Versioned for Added {
     const FORMAT: u32 = 1;
+}
+
+impl Added {
+    /// The choice about a pack file: by its project when one is known, else by the file itself.
+    pub(crate) fn choice_for(
+        &self,
+        project: Option<&(ProjectSource, String)>,
+        file_id: u64,
+    ) -> Option<&Choice> {
+        self.choices
+            .iter()
+            .find(|choice| choice.is_about(project, file_id))
+    }
+
+    /// Changes the choice about a pack file, making it when there is none. A choice that then says nothing is dropped.
+    pub(crate) fn choose(
+        &mut self,
+        project: Option<(ProjectSource, String)>,
+        file_id: u64,
+        change: impl FnOnce(&mut Choice),
+    ) {
+        let found = self
+            .choices
+            .iter()
+            .position(|choice| choice.is_about(project.as_ref(), file_id));
+        let index = match found {
+            Some(index) => index,
+            None => {
+                let of = match project {
+                    Some((source, project_id)) => ChoiceOf::Project { source, project_id },
+                    None => ChoiceOf::File { file_id },
+                };
+                self.choices.push(Choice {
+                    of,
+                    enabled: None,
+                    replaced_by: None,
+                });
+                self.choices.len() - 1
+            }
+        };
+        change(&mut self.choices[index]);
+        if self.choices[index].says_nothing() {
+            self.choices.remove(index);
+        }
+    }
+
+    /// Forgets every added file that is at `path`, switched on or off.
+    pub(crate) fn forget_at(&mut self, path: &str) -> bool {
+        let before = self.files.len();
+        self.files.retain(|file| !file.is_at(path));
+        self.files.len() != before
+    }
 }
 
 /// Where a file of an instance came from.
@@ -73,11 +216,13 @@ impl Versioned for Added {
     rename_all_fields = "camelCase"
 )]
 pub enum ContentOrigin {
-    /// The installed pack release shipped it. The project and the source are known once the app has been asked about the file.
+    /// The installed pack release shipped it. The project and the source are known once the app has been asked about the file. `replaced_by` names the file the player put in the pack's place, by its ID on the project's site.
     Pack {
         file_id: u64,
         project_id: Option<u64>,
         source: Option<PackFileSource>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replaced_by: Option<String>,
     },
     /// The player added it through the launcher.
     Added {
@@ -353,25 +498,29 @@ fn recorded_one(claims: &[Claim], known: &Known) -> usize {
         .entry
 }
 
-/// The content the player added through the launcher, as the instance records it. An instance without the record holds none. A record a newer launcher wrote is an error.
-pub(crate) async fn added(instance: &Path) -> Result<Vec<AddedFile>, InstallError> {
+/// The player's record of the instance's content: what was added through the launcher and what was chosen about the pack's files. An instance without the record has neither. A record a newer launcher wrote is an error.
+pub(crate) async fn added(instance: &Path) -> Result<Added, InstallError> {
     let record: Option<Added> = marker::read(&instance.join(ADDED_FILE)).await?;
-    Ok(record.map(|added| added.files).unwrap_or_default())
+    Ok(record.unwrap_or_default())
 }
 
-#[cfg(test)]
-pub(crate) async fn write_added(instance: &Path, files: Vec<AddedFile>) -> io::Result<()> {
-    marker::write(&instance.join(ADDED_FILE), &Added { files }).await
+/// Writes the record, or removes it when it says nothing.
+pub(crate) async fn write_added(instance: &Path, added: &Added) -> io::Result<()> {
+    let path = instance.join(ADDED_FILE);
+    if added.files.is_empty() && added.choices.is_empty() {
+        return marker::remove(&path).await;
+    }
+    marker::write(&path, added).await
 }
 
 /// The content in the mods, resource packs and shaders folders of the instance, told apart by where it came from: a `.jar` in `mods`, a `.zip` or a folder in the other two, each with or without the ending that switches it off, and every file a record names whatever it is called. Hidden entries and what the game keeps next to the content (a loader's working folder, a shader's settings file) are left out. A file of the pack or of the added content is recognised whether the player switched it on or off since; when a file and its switched twin both answer to one recorded path, the one that matches the record by size, then by hash, is the recorded one and the other was put there by hand. An entry that vanishes while the folders are read is left out.
 pub(crate) async fn list(
     instance: &Path,
     record: Option<&PackRecord>,
-    added: &[AddedFile],
+    added: &Added,
 ) -> io::Result<Vec<ContentEntry>> {
     let mut known = HashMap::new();
-    for file in added {
+    for file in &added.files {
         let origin = ContentOrigin::Added {
             source: file.source.clone(),
             added_at: file.added_at,
@@ -387,10 +536,18 @@ pub(crate) async fn list(
         .map(|record| record.files.as_slice())
         .unwrap_or_default()
     {
+        let project = file
+            .project_id
+            .map(|id| (ProjectSource::Curseforge, id.to_string()));
+        let replaced_by = added
+            .choice_for(project.as_ref(), file.file_id)
+            .and_then(|choice| choice.replaced_by.as_ref())
+            .map(|replacement| replacement.file_id.clone());
         let origin = ContentOrigin::Pack {
             file_id: file.file_id,
             project_id: file.project_id,
             source: file.source.clone(),
+            replaced_by,
         };
         let known_file = Known {
             origin,
@@ -531,6 +688,14 @@ mod tests {
             size: contents.len() as u64,
             sha1: Sha1::of(contents),
             added_at: 1_790_000_000,
+            dependencies: Vec::new(),
+        }
+    }
+
+    fn only_files(files: Vec<AddedFile>) -> Added {
+        Added {
+            files,
+            choices: Vec::new(),
         }
     }
 
@@ -544,6 +709,7 @@ mod tests {
             size: contents.len() as u64,
             sha1: Sha1::of(contents),
             added_at: 1_790_000_001,
+            dependencies: Vec::new(),
         }
     }
 
@@ -606,7 +772,9 @@ mod tests {
             modrinth("mods/sodium.jar", b"sodium"),
             curseforge("resourcepacks/stay-true.zip", b"stay true"),
         ];
-        write_added(&instance, recorded.clone()).await.unwrap();
+        write_added(&instance, &only_files(recorded.clone()))
+            .await
+            .unwrap();
         write(&instance, "mods/Handmade.jar", b"by hand");
         write(&instance, "mods/old.jar.disabled", b"old");
         write(&instance, "mods/create.jar", b"create mod");
@@ -623,7 +791,7 @@ mod tests {
         write(&instance, "shaderpacks/.hidden.zip", b"hidden");
 
         let added = added(&instance).await.unwrap();
-        assert_eq!(added, recorded);
+        assert_eq!(added.files, recorded);
         let listed = list(&instance, Some(&record), &added).await.unwrap();
 
         let summaries: Vec<_> = listed.iter().map(summary).collect();
@@ -657,6 +825,7 @@ mod tests {
                 file_id: 11,
                 project_id: Some(1011),
                 source: Some(PackFileSource::Curseforge),
+                replaced_by: None,
             }
         );
         assert_eq!(listed[1].name, "create.jar");
@@ -668,7 +837,7 @@ mod tests {
         assert_eq!(
             listed[5].origin,
             ContentOrigin::Added {
-                source: added[0].source.clone(),
+                source: added.files[0].source.clone(),
                 added_at: 1_790_000_000,
             }
         );
@@ -677,7 +846,7 @@ mod tests {
         assert_eq!(
             listed[8].origin,
             ContentOrigin::Added {
-                source: added[1].source.clone(),
+                source: added.files[1].source.clone(),
                 added_at: 1_790_000_001,
             }
         );
@@ -707,7 +876,9 @@ mod tests {
             b"textures",
         );
 
-        let listed = list(&instance, Some(&record), &[]).await.unwrap();
+        let listed = list(&instance, Some(&record), &Added::default())
+            .await
+            .unwrap();
 
         let summaries: Vec<_> = listed.iter().map(summary).collect();
         let expected = [
@@ -789,11 +960,11 @@ mod tests {
         let added = added(&instance).await.unwrap();
         let listed = list(&instance, None, &added).await.unwrap();
 
-        assert!(added.is_empty());
+        assert_eq!(added, Added::default());
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].path, "mods/handmade.jar");
         assert_eq!(listed[0].origin, ContentOrigin::ByHand);
-        assert!(list(&instance.join("missing"), None, &[])
+        assert!(list(&instance.join("missing"), None, &Added::default())
             .await
             .unwrap()
             .is_empty());
@@ -808,7 +979,9 @@ mod tests {
             curseforge("shaderpacks/bsl.zip", b"bsl"),
         ];
 
-        write_added(&instance, files.clone()).await.unwrap();
+        write_added(&instance, &only_files(files.clone()))
+            .await
+            .unwrap();
 
         let written: serde_json::Value =
             serde_json::from_slice(&std::fs::read(instance.join(ADDED_FILE)).unwrap()).unwrap();
@@ -822,7 +995,61 @@ mod tests {
                 ]
             })
         );
-        assert_eq!(added(&instance).await.unwrap(), files);
+        assert_eq!(added(&instance).await.unwrap().files, files);
+
+        write_added(&instance, &Added::default()).await.unwrap();
+        assert!(!instance.join(ADDED_FILE).exists());
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn choices_are_kept_per_project_or_per_file_and_an_empty_one_is_dropped() {
+        let instance = scratch_dir("content-choices");
+        let create = (ProjectSource::Curseforge, "1011".to_owned());
+        let mut added = Added::default();
+        added.choose(Some(create.clone()), 11, |choice| {
+            choice.enabled = Some(false);
+        });
+        added.choose(None, 99, |choice| {
+            choice.enabled = Some(true);
+        });
+        added.choose(Some(create.clone()), 11, |choice| {
+            choice.replaced_by = Some(Replacement {
+                file_id: "7000".into(),
+                pack_file_id: 11,
+                file_name: "create-7.jar".into(),
+                size: 3,
+                sha1: Sha1::of(b"new"),
+                dependencies: Vec::new(),
+                replaced_at: 5,
+            });
+        });
+        write_added(&instance, &added).await.unwrap();
+
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(instance.join(ADDED_FILE)).unwrap()).unwrap();
+        assert_eq!(
+            written["choices"],
+            json!([
+                {"source": "curseforge", "projectId": "1011", "enabled": false, "replacedBy": {"fileId": "7000", "packFileId": 11, "fileName": "create-7.jar", "size": 3, "sha1": Sha1::of(b"new").to_string(), "replacedAt": 5}},
+                {"fileId": 99, "enabled": true}
+            ])
+        );
+        let read = super::added(&instance).await.unwrap();
+        assert_eq!(read, added);
+        assert_eq!(
+            read.choice_for(Some(&create), 5).unwrap().enabled,
+            Some(false)
+        );
+        assert!(read.choice_for(None, 11).is_none());
+        assert_eq!(read.choice_for(None, 99).unwrap().enabled, Some(true));
+
+        added.choose(None, 99, |choice| choice.enabled = None);
+        added.choose(Some(create), 11, |choice| {
+            choice.enabled = None;
+            choice.replaced_by = None;
+        });
+        assert!(added.choices.is_empty());
         let _ = std::fs::remove_dir_all(&instance);
     }
 
@@ -875,6 +1102,7 @@ mod tests {
             file_id: 11,
             project_id: None,
             source: None,
+            replaced_by: None,
         };
         assert_eq!(
             serde_json::to_value(&pack).unwrap(),

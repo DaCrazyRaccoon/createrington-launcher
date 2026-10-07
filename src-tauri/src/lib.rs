@@ -15,8 +15,8 @@ use launcher_core::{
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
 use launcher_install::{
-    ContentItem, InstallError, InstallFailure, InstallStatus, Installers, Instance, InstanceId,
-    Instances, Layout, PackState,
+    ContentItem, InstallError, InstallFailure, InstallOutcome, InstallStatus, Installers, Instance,
+    InstanceId, Instances, Layout, PackState,
 };
 use serde::Serialize;
 use tauri::{
@@ -283,7 +283,7 @@ async fn install_start(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
-) -> Result<(), InstallFailure> {
+) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
     Ok(installers.of(&instance).install(auth.inner()).await?)
 }
@@ -296,7 +296,7 @@ async fn install_release(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
-) -> Result<(), InstallFailure> {
+) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
     let installer = installers.of(&instance);
     Ok(installer.install_release(auth.inner(), &version).await?)
@@ -309,7 +309,7 @@ async fn install_newest(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
-) -> Result<(), InstallFailure> {
+) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
     Ok(installers
         .of(&instance)
@@ -324,7 +324,7 @@ async fn install_repair(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
-) -> Result<(), InstallFailure> {
+) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
     Ok(installers.of(&instance).repair(auth.inner()).await?)
 }

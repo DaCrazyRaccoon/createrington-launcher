@@ -2,10 +2,11 @@ use std::{error::Error, io};
 
 use serde::Serialize;
 
-use launcher_api::{ApiError, ErrorCode};
+use launcher_api::{ApiError, ContentFile, ErrorCode, ProjectSource};
+use launcher_content::ContentError;
 
 use crate::{
-    download::{file_names, DownloadError},
+    download::{file_names, ContentDownloadError, DownloadError},
     marker::Newer,
 };
 
@@ -93,6 +94,34 @@ pub enum InstallError {
         "This version of the launcher is no longer supported. Update the launcher to continue."
     )]
     UpdateRequired,
+    #[error("There is no such file in this modpack.")]
+    ContentMissing,
+    #[error("This file belongs to the modpack. Switch it off instead of removing it.")]
+    ContentOfPack,
+    #[error("A file with this name is already in the folder.")]
+    ContentConflict,
+    #[error("{0} is already part of the modpack.")]
+    ContentInPack(String),
+    /// The player added the same project from the other site.
+    #[error("{name} is already added from {}.", site_name(.site))]
+    ContentAddedFrom { name: String, site: ProjectSource },
+    #[error("No file of {0} fits this modpack's Minecraft version and loader.")]
+    ContentUnfit(String),
+    /// `page_url` is where the player downloads the file by hand.
+    #[error("{name} cannot be downloaded by the launcher. Download it from its page and drop it into the folder.")]
+    ContentManual { name: String, page_url: String },
+    #[error("{} has no such project or file.", site_name(.0))]
+    ContentNotFound(ProjectSource),
+    #[error("{} cannot be reached right now. Try again in a moment.", site_name(.0.site()))]
+    ContentSite(#[source] ContentError),
+}
+
+fn site_name(site: &ProjectSource) -> &'static str {
+    match site {
+        ProjectSource::Curseforge => "CurseForge",
+        ProjectSource::Modrinth => "Modrinth",
+        ProjectSource::Other(_) => "The content site",
+    }
 }
 
 const BYTES_PER_MB: u64 = 1_000_000;
@@ -152,6 +181,40 @@ impl InstallError {
             Self::NewerLauncher => "newer-launcher",
             Self::UnknownInstance => "unknown-instance",
             Self::UpdateRequired => "update-required",
+            Self::ContentMissing => "content-missing",
+            Self::ContentOfPack => "content-of-pack",
+            Self::ContentConflict => "content-conflict",
+            Self::ContentInPack(_) => "content-in-pack",
+            Self::ContentAddedFrom { .. } => "content-added-from",
+            Self::ContentUnfit(_) => "content-unfit",
+            Self::ContentManual { .. } => "content-manual",
+            Self::ContentNotFound(_) => "content-not-found",
+            Self::ContentSite(_) => "content-site",
+        }
+    }
+}
+
+impl From<ContentError> for InstallError {
+    fn from(error: ContentError) -> Self {
+        match error {
+            ContentError::NotFound { site } => Self::ContentNotFound(site),
+            ContentError::UpdateRequired { .. } => Self::UpdateRequired,
+            ContentError::Session { source, .. } => Self::from(source),
+            other => Self::ContentSite(other),
+        }
+    }
+}
+
+impl InstallError {
+    /// Why a content file cannot be brought in, told with the file it is about.
+    pub(crate) fn content_download(file: &ContentFile, error: ContentDownloadError) -> Self {
+        match error {
+            ContentDownloadError::Manual => Self::ContentManual {
+                name: file.file_name.clone(),
+                page_url: file.page_url.clone(),
+            },
+            ContentDownloadError::Hash(_) => Self::Mismatch,
+            ContentDownloadError::Name => Self::UnsafePath,
         }
     }
 }
@@ -325,6 +388,39 @@ mod tests {
         let manual = InstallError::ManualFiles(vec!["a.jar".into(), "b.jar".into()]);
         assert!(manual.to_string().ends_with("yet: a.jar, b.jar."));
         assert_eq!(manual.kind(), "manual-files");
+    }
+
+    #[test]
+    fn answer_of_a_content_site_becomes_what_the_player_can_act_on() {
+        let modrinth = ProjectSource::Modrinth;
+        let missing = InstallError::from(ContentError::NotFound {
+            site: modrinth.clone(),
+        });
+        assert_eq!(missing.kind(), "content-not-found");
+        assert_eq!(missing.to_string(), "Modrinth has no such project or file.");
+        let down = InstallError::from(ContentError::Unavailable {
+            site: ProjectSource::Curseforge,
+            status: 503,
+        });
+        assert_eq!(down.kind(), "content-site");
+        assert!(down.to_string().starts_with("CurseForge cannot be reached"));
+        assert!(matches!(
+            InstallError::from(ContentError::UpdateRequired {
+                site: modrinth.clone()
+            }),
+            InstallError::UpdateRequired
+        ));
+        let signed_out = InstallError::from(ContentError::Session {
+            site: modrinth,
+            source: ApiError::NoSession,
+        });
+        assert!(matches!(signed_out, InstallError::AppUnavailable));
+        let manual = InstallError::ContentManual {
+            name: "x.jar".into(),
+            page_url: "https://example.com/x".into(),
+        };
+        assert_eq!(manual.kind(), "content-manual");
+        assert!(manual.to_string().starts_with("x.jar cannot be downloaded"));
     }
 
     #[test]

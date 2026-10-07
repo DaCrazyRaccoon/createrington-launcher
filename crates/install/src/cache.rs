@@ -4,13 +4,16 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use launcher_api::{ContentKind, PackFiles, Project, ProjectSource};
+use launcher_api::{
+    ContentDependency, ContentFile, ContentKind, PackFiles, Project, ProjectSource,
+};
+use launcher_content::{InstalledContent, NewestFile};
 use rusqlite::{params, Connection, OptionalExtension};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// The shape of the tables. A file with another number is emptied and made again: everything in it can be asked for again.
-const SCHEMA_VERSION: i64 = 1;
-const RESET: &str = "DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS pack_files;";
+const SCHEMA_VERSION: i64 = 2;
+const RESET: &str = "DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS pack_files; DROP TABLE IF EXISTS dependencies; DROP TABLE IF EXISTS updates;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS projects (
     source TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -29,7 +32,38 @@ CREATE TABLE IF NOT EXISTS pack_files (
     source TEXT,
     project_id TEXT,
     seen_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dependencies (
+    source TEXT NOT NULL,
+    file_id TEXT NOT NULL,
+    dep_source TEXT NOT NULL,
+    dep_project_id TEXT NOT NULL,
+    required INTEGER NOT NULL,
+    seen_at INTEGER NOT NULL,
+    PRIMARY KEY (source, file_id, dep_source, dep_project_id)
+);
+CREATE TABLE IF NOT EXISTS updates (
+    source TEXT NOT NULL,
+    target TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    installed_id TEXT NOT NULL,
+    newest_id TEXT,
+    newest_name TEXT,
+    newest_version TEXT,
+    seen_at INTEGER NOT NULL,
+    PRIMARY KEY (source, target, project_id, installed_id)
 );";
+const FORGET_DEPENDENCIES: &str = "DELETE FROM dependencies WHERE source = ?1 AND file_id = ?2";
+const REMEMBER_DEPENDENCY: &str = "INSERT OR REPLACE INTO dependencies
+    (source, file_id, dep_source, dep_project_id, required, seen_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+const LOOKUP_DEPENDENCIES: &str =
+    "SELECT dep_source, dep_project_id, required FROM dependencies WHERE source = ?1 AND file_id = ?2";
+const REMEMBER_UPDATE: &str = "INSERT OR REPLACE INTO updates
+    (source, target, project_id, installed_id, newest_id, newest_name, newest_version, seen_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)";
+const LOOKUP_UPDATE: &str = "SELECT newest_id, newest_name, newest_version, seen_at
+    FROM updates WHERE source = ?1 AND target = ?2 AND project_id = ?3 AND installed_id = ?4";
 const REMEMBER: &str = "INSERT OR REPLACE INTO projects
     (source, id, slug, kind, name, summary, author, icon_url, url, seen_at)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
@@ -62,6 +96,15 @@ pub struct CachedProject {
 pub struct CachedFile {
     pub file_id: u64,
     pub project: Option<(ProjectSource, String)>,
+    pub seen_at: u64,
+}
+
+/// What a site last answered about the newest file of a project, for one installed file: `None` when nothing newer fits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedUpdate {
+    pub project_id: String,
+    pub installed_id: String,
+    pub newest: Option<NewestFile>,
     pub seen_at: u64,
 }
 
@@ -275,6 +318,7 @@ impl ProjectCache {
                                 author: row.get(6)?,
                                 icon_url: row.get(7)?,
                                 url: row.get(8)?,
+                                latest_files: Vec::new(),
                             },
                             seen_at: u64::try_from(seen_at).unwrap_or_default(),
                         })
@@ -287,18 +331,169 @@ impl ProjectCache {
         .await
     }
 
+    /// Keeps what a site said each of these files needs or works with, in place of what it said before. A cache that fails is logged.
+    pub async fn remember_dependencies(&self, files: &[ContentFile]) {
+        if files.is_empty() {
+            return;
+        }
+        let files: Vec<(String, String, Vec<ContentDependency>)> = files
+            .iter()
+            .map(|file| {
+                (
+                    file.source.name().to_owned(),
+                    file.id.clone(),
+                    file.dependencies.clone(),
+                )
+            })
+            .collect();
+        let seen_at = now();
+        let kept = self
+            .blocking(move |connection| {
+                let transaction = connection.transaction()?;
+                {
+                    let mut forget = transaction.prepare(FORGET_DEPENDENCIES)?;
+                    let mut remember = transaction.prepare(REMEMBER_DEPENDENCY)?;
+                    for (source, file_id, dependencies) in &files {
+                        forget.execute(params![source, file_id])?;
+                        for dependency in dependencies {
+                            remember.execute(params![
+                                source,
+                                file_id,
+                                dependency.source.name(),
+                                dependency.project_id,
+                                dependency.required,
+                                seen_at
+                            ])?;
+                        }
+                    }
+                }
+                transaction.commit()
+            })
+            .await;
+        if let Err(error) = kept {
+            log::warn!("the project cache did not keep the dependencies: {error}");
+        }
+    }
+
+    /// What a site last said one file needs or works with. Empty for a file never asked about, or without dependencies.
+    pub async fn lookup_dependencies(
+        &self,
+        source: ProjectSource,
+        file_id: &str,
+    ) -> Result<Vec<ContentDependency>, CacheError> {
+        let file_id = file_id.to_owned();
+        self.blocking(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_DEPENDENCIES)?;
+            let rows = lookup.query_map(params![source.name(), file_id], |row| {
+                let dep_source: String = row.get(0)?;
+                Ok(ContentDependency {
+                    source: source_named(dep_source),
+                    project_id: row.get(1)?,
+                    required: row.get(2)?,
+                })
+            })?;
+            rows.collect()
+        })
+        .await
+    }
+
+    /// Keeps what a site said about the newest file of each installed file for one target (Minecraft version and loader), nothing newer included. A cache that fails is logged.
+    pub async fn remember_updates(
+        &self,
+        source: ProjectSource,
+        target: &str,
+        answers: Vec<(InstalledContent, Option<NewestFile>)>,
+    ) {
+        if answers.is_empty() {
+            return;
+        }
+        let seen_at = now();
+        let target = target.to_owned();
+        let kept = self
+            .blocking(move |connection| {
+                let transaction = connection.transaction()?;
+                {
+                    let mut remember = transaction.prepare(REMEMBER_UPDATE)?;
+                    for (installed, newest) in &answers {
+                        remember.execute(params![
+                            source.name(),
+                            target,
+                            installed.project_id,
+                            installed.file_id,
+                            newest.as_ref().map(|newest| &newest.file_id),
+                            newest.as_ref().map(|newest| &newest.file_name),
+                            newest.as_ref().and_then(|newest| newest.version.as_ref()),
+                            seen_at
+                        ])?;
+                    }
+                }
+                transaction.commit()
+            })
+            .await;
+        if let Err(error) = kept {
+            log::warn!("the project cache did not keep the newest files: {error}");
+        }
+    }
+
+    /// What a site last said about the newest file of these installed files for one target. One never asked about is left out.
+    pub async fn lookup_updates(
+        &self,
+        source: ProjectSource,
+        target: &str,
+        installed: Vec<InstalledContent>,
+    ) -> Result<Vec<CachedUpdate>, CacheError> {
+        if installed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let target = target.to_owned();
+        self.blocking(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_UPDATE)?;
+            let mut found = Vec::new();
+            for file in installed {
+                let row = lookup
+                    .query_row(
+                        params![source.name(), target, file.project_id, file.file_id],
+                        |row| {
+                            let newest_id: Option<String> = row.get(0)?;
+                            let newest_name: Option<String> = row.get(1)?;
+                            let newest_version: Option<String> = row.get(2)?;
+                            let seen_at: i64 = row.get(3)?;
+                            let newest =
+                                newest_id
+                                    .zip(newest_name)
+                                    .map(|(file_id, file_name)| NewestFile {
+                                        project_id: file.project_id.clone(),
+                                        installed_id: file.file_id.clone(),
+                                        file_id,
+                                        file_name,
+                                        version: newest_version,
+                                    });
+                            Ok(CachedUpdate {
+                                project_id: file.project_id.clone(),
+                                installed_id: file.file_id.clone(),
+                                newest,
+                                seen_at: u64::try_from(seen_at).unwrap_or_default(),
+                            })
+                        },
+                    )
+                    .optional()?;
+                found.extend(row);
+            }
+            Ok(found)
+        })
+        .await
+    }
+
     #[cfg(test)]
     pub(crate) async fn backdate(&self, seconds: u64) {
         let seconds = i64::try_from(seconds).unwrap_or(i64::MAX);
         self.blocking(move |connection| {
-            connection.execute(
-                "UPDATE projects SET seen_at = seen_at - ?1",
-                params![seconds],
-            )?;
-            connection.execute(
-                "UPDATE pack_files SET seen_at = seen_at - ?1",
-                params![seconds],
-            )?;
+            for table in ["projects", "pack_files", "dependencies", "updates"] {
+                connection.execute(
+                    &format!("UPDATE {table} SET seen_at = seen_at - ?1"),
+                    params![seconds],
+                )?;
+            }
             Ok(())
         })
         .await
@@ -352,6 +547,7 @@ mod tests {
             author: Some("simibubi".into()),
             icon_url: Some("https://media.forgecdn.net/avatars/create.png".into()),
             url: "https://www.curseforge.com/minecraft/mc-mods/create".into(),
+            latest_files: Vec::new(),
         }
     }
 
@@ -366,6 +562,7 @@ mod tests {
             author: None,
             icon_url: None,
             url: "https://modrinth.com/mod/sodium".into(),
+            latest_files: Vec::new(),
         }
     }
 
@@ -532,5 +729,142 @@ mod tests {
         cache.backdate(100).await;
         let aged = cache.lookup_files(vec![11]).await.unwrap();
         assert!(aged[0].seen_at <= files[0].seen_at - 100);
+    }
+
+    fn content_file(id: &str, dependencies: Vec<(&str, bool)>) -> ContentFile {
+        ContentFile {
+            source: ProjectSource::Modrinth,
+            project_id: "AANobbMI".into(),
+            id: id.into(),
+            file_name: format!("{id}.jar"),
+            size: 1,
+            sha1: String::new(),
+            page_url: String::new(),
+            download: launcher_api::ContentDownload {
+                served_by: launcher_api::PackFileSource::Modrinth,
+                url: None,
+            },
+            display_name: id.into(),
+            release_type: launcher_api::ReleaseType::Release,
+            published_at: None,
+            game_versions: Vec::new(),
+            loaders: Vec::new(),
+            dependencies: dependencies
+                .into_iter()
+                .map(|(project_id, required)| ContentDependency {
+                    source: ProjectSource::Modrinth,
+                    project_id: project_id.into(),
+                    required,
+                })
+                .collect(),
+            downloads: None,
+            changelog: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn dependencies_of_a_file_replace_what_the_site_said_before() {
+        let cache = ProjectCache::in_memory().unwrap();
+        cache
+            .remember_dependencies(&[
+                content_file("v1", vec![("P7dR8mSH", true), ("EE4vxUHj", false)]),
+                content_file("v2", vec![]),
+            ])
+            .await;
+
+        let first = cache
+            .lookup_dependencies(ProjectSource::Modrinth, "v1")
+            .await
+            .unwrap();
+        assert_eq!(first.len(), 2);
+        assert!(first
+            .iter()
+            .any(|dependency| dependency.project_id == "P7dR8mSH" && dependency.required));
+        assert!(first
+            .iter()
+            .any(|dependency| dependency.project_id == "EE4vxUHj" && !dependency.required));
+        assert!(cache
+            .lookup_dependencies(ProjectSource::Modrinth, "v2")
+            .await
+            .unwrap()
+            .is_empty());
+
+        cache
+            .remember_dependencies(&[content_file("v1", vec![("P7dR8mSH", true)])])
+            .await;
+        let again = cache
+            .lookup_dependencies(ProjectSource::Modrinth, "v1")
+            .await
+            .unwrap();
+        assert_eq!(again.len(), 1);
+        assert!(cache
+            .lookup_dependencies(ProjectSource::Curseforge, "v1")
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn newest_files_are_kept_per_installed_file_with_nothing_newer_as_an_answer_too() {
+        let cache = ProjectCache::in_memory().unwrap();
+        let installed = |project_id: &str, file_id: &str| InstalledContent {
+            project_id: project_id.into(),
+            file_id: file_id.into(),
+            sha1: String::new(),
+            kind: ContentKind::Mod,
+        };
+        let newest = NewestFile {
+            project_id: "1".into(),
+            installed_id: "10".into(),
+            file_id: "20".into(),
+            file_name: "one-2.0.jar".into(),
+            version: Some("2.0".into()),
+        };
+        let target = "1.21.1/neoforge";
+        cache
+            .remember_updates(
+                ProjectSource::Curseforge,
+                target,
+                vec![
+                    (installed("1", "10"), Some(newest.clone())),
+                    (installed("2", "30"), None),
+                ],
+            )
+            .await;
+
+        let mut found = cache
+            .lookup_updates(
+                ProjectSource::Curseforge,
+                target,
+                vec![
+                    installed("1", "10"),
+                    installed("2", "30"),
+                    installed("3", "1"),
+                    installed("1", "20"),
+                ],
+            )
+            .await
+            .unwrap();
+        found.sort_by(|one, other| one.project_id.cmp(&other.project_id));
+
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].newest, Some(newest));
+        assert_eq!(found[0].installed_id, "10");
+        assert_eq!(found[1].newest, None);
+        assert!(found.iter().all(|update| update.seen_at > 1_700_000_000));
+        assert!(cache
+            .lookup_updates(ProjectSource::Modrinth, target, vec![installed("1", "10")])
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(cache
+            .lookup_updates(
+                ProjectSource::Curseforge,
+                "1.21.4/neoforge",
+                vec![installed("1", "10")]
+            )
+            .await
+            .unwrap()
+            .is_empty());
     }
 }

@@ -15,6 +15,7 @@ mod job;
 mod layout;
 mod loader;
 mod lock;
+mod manage;
 pub mod marker;
 mod maven;
 mod metadata;
@@ -28,9 +29,10 @@ mod progress;
 mod retry;
 mod rules;
 
-pub use cache::{CacheError, CachedFile, CachedProject, ProjectCache};
+pub use cache::{CacheError, CachedFile, CachedProject, CachedUpdate, ProjectCache};
 pub use content::{
-    logo, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin, EntryKind,
+    logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
+    EntryKind, Replacement,
 };
 pub use download::{ContentDownloadError, Download, DownloadError, Downloader};
 pub use error::{InstallError, InstallFailure};
@@ -44,7 +46,12 @@ pub use java::JavaRuntime;
 pub use layout::Layout;
 pub use loader::Loader;
 pub use lock::SharedLock;
+pub use manage::{
+    ContentInstalled, ContentPlan, ContentUpdate, ContentUpdates, DependencyState,
+    PlannedDependency, RemovePlan,
+};
 pub use marker::InstalledFile;
+pub use pack::{InstallOutcome, Replaced};
 pub use profile::LaunchProfile;
 pub use progress::{Progress, ProgressSnapshot};
 

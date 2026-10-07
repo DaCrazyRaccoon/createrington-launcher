@@ -13,7 +13,7 @@ pub use content::{
 };
 pub use error::{ApiError, ErrorCode};
 pub use pack::{
-    Pack, PackChange, PackChangelog, PackFile, PackFileSource, PackFiles, PackFolder, PackLoader,
-    PackRelease, PackReleases, PackSource, PackZip, Pagination, Project, ProjectSource,
+    LatestFile, Pack, PackChange, PackChangelog, PackFile, PackFileSource, PackFiles, PackFolder,
+    PackLoader, PackRelease, PackReleases, PackSource, PackZip, Pagination, Project, ProjectSource,
     ReleaseLoader,
 };
