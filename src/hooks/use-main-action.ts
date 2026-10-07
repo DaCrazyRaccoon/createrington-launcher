@@ -257,6 +257,10 @@ export function useMainAction(
           });
         }
         void check();
+        const replaced = replacedNames(outcome);
+        if (replaced.length > 0) {
+          report({ purpose: "check", version: null, replaced });
+        }
         setActivity({ status: "playing", joined: false });
         return startGame(instance).then((exit) => {
           setActivity(IDLE);

@@ -12,7 +12,7 @@ import {
 } from "@createrington/ui";
 import { TriangleAlert } from "lucide-react";
 import type { Deletion } from "../hooks/use-content-actions";
-import type { ContentItem } from "../lib/contents";
+import { displayName, type ContentItem } from "../lib/contents";
 
 interface DeleteContentDialogProps {
   deletion: Deletion | null;
@@ -44,7 +44,11 @@ export function DeleteContentDialog({
   if (!shown) return null;
 
   const { item, plan, chosen } = shown;
-  const titleOf = (path: string) => itemAt(path)?.title ?? fileNameOf(path);
+  const name = displayName(item);
+  const titleOf = (path: string) => {
+    const found = itemAt(path);
+    return found ? displayName(found) : fileNameOf(path);
+  };
   const neededBy = plan.neededBy.map(titleOf);
   const several = plan.onlyNeeded.length > 1;
 
@@ -55,7 +59,7 @@ export function DeleteContentDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete {item.title}?</AlertDialogTitle>
+          <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
           <AlertDialogDescription>
             This deletes {item.name} from the modpack.
             {item.folder === "mods" && " Its settings in the game folder stay."}
@@ -74,7 +78,7 @@ export function DeleteContentDialog({
         {plan.onlyNeeded.length > 0 && (
           <div className="flex flex-col gap-0.5">
             <p className="text-muted-foreground mb-1.5 text-[13px]">
-              Only {item.title} needed {several ? "these" : "this"}. Delete{" "}
+              Only {name} needed {several ? "these" : "this"}. Delete{" "}
               {several ? "them" : "it"} too?
             </p>
             {plan.onlyNeeded.map((path) => (

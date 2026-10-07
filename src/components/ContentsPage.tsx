@@ -36,6 +36,7 @@ import type { ContentUpdatesByPath } from "../hooks/use-content-updates";
 import type { Contents } from "../hooks/use-contents";
 import type { MainAction } from "../hooks/use-main-action";
 import {
+  displayName,
   isCustom,
   matches,
   siteOf,
@@ -228,10 +229,10 @@ function RowControls({
   onDelete,
 }: RowControlsProps) {
   const site = siteOf(item);
-  const page = item.pageUrl;
+  const link = item.pageUrl && site ? { page: item.pageUrl, site } : null;
   const custom = isCustom(item);
-  const hasMenu = Boolean(update || page || custom);
-  const label = site ? item.title : item.name;
+  const hasMenu = Boolean(update || link || custom);
+  const label = displayName(item);
 
   const controls = (
     <span className="inline-flex items-center gap-1">
@@ -259,19 +260,19 @@ function RowControls({
               Update to {updateLabel(update, item.name)}
             </DropdownMenuItem>
           )}
-          {page && site && (
+          {link && (
             <DropdownMenuItem
               onSelect={() => {
-                openLink(page).catch(() => undefined);
+                openLink(link.page).catch(() => undefined);
               }}
             >
               <ExternalLink />
-              Open on {SITES[site].label}
+              Open on {SITES[link.site].label}
             </DropdownMenuItem>
           )}
           {custom && (
             <>
-              {(update || page) && <DropdownMenuSeparator />}
+              {(update || link) && <DropdownMenuSeparator />}
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={() => onDelete(item)}

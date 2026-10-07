@@ -131,6 +131,10 @@ export function isCustom(item: ContentItem): boolean {
   return item.origin.origin !== "pack";
 }
 
+export function displayName(item: ContentItem): string {
+  return siteOf(item) ? item.title : item.name;
+}
+
 const NAME_SEPARATORS = /[-_+ ]/;
 
 function withoutExtension(fileName: string): string {

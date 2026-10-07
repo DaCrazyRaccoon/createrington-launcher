@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useContentActions } from "../hooks/use-content-actions";
 import { useContentUpdates } from "../hooks/use-content-updates";
 import { useContents } from "../hooks/use-contents";
@@ -78,11 +78,15 @@ export function MainScreen({
     contents,
   );
   const contentActions = useContentActions(instance.id, contents);
+  const shownAction = useMemo(
+    () => ({ ...action, busy: action.busy || contentActions.working }),
+    [action, contentActions.working],
+  );
   const releaseNotes = useReleaseNotes(action.ready);
   const logShare = useLogShare(instance.id, action.playing);
 
   useEffect(() => {
-    latest.current = action;
+    latest.current = shownAction;
   });
 
   useLayoutEffect(() => {
@@ -95,7 +99,7 @@ export function MainScreen({
 
   const notice = (
     <MainNotice
-      action={action}
+      action={shownAction}
       share={logShare}
       session={session}
       appReachable={profile.appReachable}
@@ -105,13 +109,13 @@ export function MainScreen({
   return (
     <div className="bg-background text-foreground flex h-full flex-col">
       <TitleBar navigation={navigation}>
-        <Downloads modpack={modpack} action={action} />
+        <Downloads modpack={modpack} action={shownAction} />
       </TitleBar>
       <div className="flex min-h-0 flex-1">
         <Sidebar
           collapsed={sidebar.collapsed}
           modpack={modpack}
-          action={action}
+          action={shownAction}
           navigation={navigation}
           update={update}
           profile={profile}
@@ -137,7 +141,7 @@ export function MainScreen({
             <ModpackPage
               modpack={modpack}
               page={navigation.page}
-              action={action}
+              action={shownAction}
               releases={releases}
               contents={contents}
               updates={updates}

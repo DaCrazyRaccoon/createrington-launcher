@@ -43,31 +43,59 @@ export function useContentActions(
   instance: string,
   contents: Contents,
 ): ContentActions {
-  const [working, setWorking] = useState(false);
+  const [inFlight, setInFlight] = useState(0);
+  const [awaiting, setAwaiting] = useState<ContentItem[] | null>(null);
   const [switched, setSwitched] = useState<Switched | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<Deletion | null>(null);
   const [shown, setShown] = useState(instance);
-  const latest = useRef(contents);
+  const latest = useRef({ instance, contents });
+  const plans = useRef(0);
 
   if (instance !== shown) {
     setShown(instance);
+    setInFlight(0);
+    setAwaiting(null);
     setSwitched(null);
     setFailure(null);
     setDeletion(null);
   }
 
   useEffect(() => {
-    latest.current = contents;
+    latest.current = { instance, contents };
   });
 
   const fail = useCallback((error: unknown) => {
     setFailure(isFailure(error) ? error.message : UNKNOWN_FAILURE);
   }, []);
 
+  const run = useCallback(
+    (operation: Promise<unknown>, onFailure?: () => void) => {
+      const of = instance;
+      setFailure(null);
+      setInFlight((count) => count + 1);
+      operation
+        .then(() => {
+          if (latest.current.instance !== of) return;
+          setAwaiting(latest.current.contents.items);
+          latest.current.contents.reload();
+        })
+        .catch((error: unknown) => {
+          if (latest.current.instance !== of) return;
+          onFailure?.();
+          fail(error);
+        })
+        .finally(() => {
+          if (latest.current.instance !== of) return;
+          setInFlight((count) => Math.max(0, count - 1));
+        });
+    },
+    [instance, fail],
+  );
+
   const switchOn = useCallback(
     (item: ContentItem, enabled: boolean) => {
-      const items = latest.current.items;
+      const items = latest.current.contents.items;
       const mark = (value: boolean | null) =>
         setSwitched((now) => {
           const byPath = new Map(now?.items === items ? now.byPath : []);
@@ -76,37 +104,36 @@ export function useContentActions(
           return { items, byPath };
         });
       mark(enabled);
-      setFailure(null);
-      switchContent(instance, item.path, enabled)
-        .then(() => latest.current.reload())
-        .catch((error: unknown) => {
-          mark(null);
-          fail(error);
-        });
+      run(switchContent(instance, item.path, enabled), () => mark(null));
     },
-    [instance, fail],
+    [instance, run],
   );
 
   const update = useCallback(
     (_item: ContentItem, update: ContentUpdate) => {
-      setFailure(null);
-      setWorking(true);
-      updateContent(instance, update.source, update.fileId)
-        .then(() => latest.current.reload())
-        .catch(fail)
-        .finally(() => setWorking(false));
+      run(updateContent(instance, update.source, update.fileId));
     },
-    [instance, fail],
+    [instance, run],
   );
 
   const askDelete = useCallback(
     (item: ContentItem) => {
+      const of = instance;
+      const request = ++plans.current;
       setFailure(null);
       getRemovePlan(instance, item.path)
-        .then((plan) =>
-          setDeletion({ item, plan, chosen: new Set(plan.onlyNeeded) }),
-        )
-        .catch(fail);
+        .then((plan) => {
+          if (plans.current !== request || latest.current.instance !== of) {
+            return;
+          }
+          setDeletion({ item, plan, chosen: new Set(plan.onlyNeeded) });
+        })
+        .catch((error: unknown) => {
+          if (plans.current !== request || latest.current.instance !== of) {
+            return;
+          }
+          fail(error);
+        });
     },
     [instance, fail],
   );
@@ -121,22 +148,27 @@ export function useContentActions(
     });
   }, []);
 
-  const cancelDelete = useCallback(() => setDeletion(null), []);
+  const cancelDelete = useCallback(() => {
+    plans.current += 1;
+    setDeletion(null);
+  }, []);
 
   const confirmDelete = useCallback(() => {
     if (!deletion) return;
     setDeletion(null);
-    setWorking(true);
-    removeContent(instance, [deletion.item.path, ...deletion.chosen])
-      .then(() => latest.current.reload())
-      .catch(fail)
-      .finally(() => setWorking(false));
-  }, [instance, deletion, fail]);
+    run(removeContent(instance, [deletion.item.path, ...deletion.chosen]));
+  }, [instance, deletion, run]);
 
   const dismissFailure = useCallback(() => setFailure(null), []);
 
+  const reloading =
+    awaiting !== null &&
+    awaiting === contents.items &&
+    !contents.failed &&
+    !contents.stale;
+
   return {
-    working,
+    working: inFlight > 0 || reloading,
     switched: switched?.items === contents.items ? switched.byPath : NONE,
     failure,
     deletion,

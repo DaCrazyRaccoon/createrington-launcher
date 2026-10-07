@@ -10,6 +10,7 @@ const TITLES: Record<Finished["purpose"], string> = {
   update: "Modpack updated",
   repair: "Game files repaired",
   remove: "Modpack removed",
+  check: "Modpack checked",
 };
 
 type Card = () => ReturnType<typeof createElement>;

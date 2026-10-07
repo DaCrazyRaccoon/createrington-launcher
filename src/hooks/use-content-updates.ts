@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getContentUpdates, type ContentUpdate } from "../lib/contents";
 import type { Contents } from "./use-contents";
 
@@ -25,6 +25,10 @@ export function useContentUpdates(
 
   const items = contents.items;
   const ready = active && !contents.loading && !contents.failed;
+  const paths = useMemo(
+    () => items.map((item) => item.path).join("\n"),
+    [items],
+  );
 
   useEffect(() => {
     if (!ready) return;
@@ -43,7 +47,7 @@ export function useContentUpdates(
     return () => {
       stale = true;
     };
-  }, [instance, ready, items]);
+  }, [instance, ready, paths]);
 
   return answered;
 }
