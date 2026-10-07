@@ -233,18 +233,14 @@ impl Installer {
         Ok((record, added))
     }
 
-    /// The entries of the instance, with every file put there by hand named by what the cache already knows about its hash.
     async fn entries(
         &self,
         record: Option<&PackRecord>,
         added: &Added,
     ) -> Result<Vec<ContentEntry>, InstallError> {
-        let instance = self.instance.folder();
-        let mut entries = content::list(instance, record, added)
+        content::list(self.instance.folder(), record, added)
             .await
-            .map_err(InstallError::Disk)?;
-        content::identify_known(instance, &mut entries, &self.cache).await;
-        Ok(entries)
+            .map_err(InstallError::Disk)
     }
 
     fn entry_at<'a>(entries: &'a [ContentEntry], path: &str) -> Option<&'a ContentEntry> {
@@ -961,7 +957,7 @@ impl Installer {
                     };
                     (file.file_id(), file.sha1.to_string())
                 }
-                ContentOrigin::ByHand { .. } => continue,
+                ContentOrigin::ByHand => continue,
             };
             installed.push((
                 entry.path.clone(),
@@ -1074,7 +1070,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::{
-        content::{Identified, UNKNOWN_FOR_SECS},
+        content::UNKNOWN_FOR_SECS,
         hash::Sha1,
         installer::tests::{installer, pack, pack_of},
         pack::tests::{Listed, MODS},
@@ -1360,10 +1356,7 @@ pub(crate) mod tests {
                         None => "pack".to_owned(),
                     },
                     ContentOrigin::Added { .. } => "added".to_owned(),
-                    ContentOrigin::ByHand { identified } => match identified {
-                        Some(identified) => format!("by hand, {}", identified.file_id),
-                        None => "by hand".to_owned(),
-                    },
+                    ContentOrigin::ByHand => "by hand".to_owned(),
                 };
                 (entry.path.clone(), entry.enabled, origin)
             })
@@ -2151,13 +2144,38 @@ pub(crate) mod tests {
                 "alpha-v1",
                 "alpha.jar",
                 Some(&alpha),
-                &[],
+                &[("libm", true)],
             );
         let curseforge = FakeContent::new(ProjectSource::Curseforge)
             .project("2000", "beta", ContentKind::Mod)
             .project("3000", "shader", ContentKind::Shader)
+            .file(&site, "2000", "8001", "beta-newer.jar", Some(b"newer"), &[])
             .file(&site, "2000", "8000", "beta-cf.jar", Some(&beta), &[])
             .file(&site, "3000", "9000", "Shader.zip", Some(&shader), &[]);
+        let by_hand = [
+            "mods/alpha.jar",
+            "mods/beta.jar",
+            "mods/gamma.jar",
+            "shaderpacks/Dropped.zip",
+        ];
+
+        let held = {
+            let _running = installer.claim().unwrap();
+            installer
+                .contents(&source, &modrinth, &curseforge, false)
+                .await
+                .unwrap()
+                .items
+        };
+        assert!(
+            held.iter()
+                .filter(|item| by_hand.contains(&item.entry.path.as_str()))
+                .all(|item| item.entry.origin == ContentOrigin::ByHand),
+            "while the instance is busy nothing is recorded"
+        );
+        assert_eq!(modrinth.asked(), ["identify 4"]);
+        assert_eq!(curseforge.asked(), ["identify 3"]);
+        assert!(added_record(&instance).await.files.is_empty());
 
         let listed = installer
             .contents(&source, &modrinth, &curseforge, false)
@@ -2165,72 +2183,105 @@ pub(crate) mod tests {
             .unwrap()
             .items;
 
+        assert_eq!(modrinth.asked().len(), 1, "every answer was remembered");
+        assert_eq!(curseforge.asked().len(), 1);
         let item = |path: &str| {
             listed
                 .iter()
                 .find(|item| item.entry.path == path)
                 .unwrap_or_else(|| panic!("{path} is listed"))
         };
-        let identified = |path: &str| item(path).entry.identified().cloned();
+        let source_of = |path: &str| match &item(path).entry.origin {
+            ContentOrigin::Added { source, .. } => Some(source.clone()),
+            _ => None,
+        };
         assert_eq!(
-            identified("mods/alpha.jar"),
-            Some(Identified {
-                source: ProjectSource::Modrinth,
+            source_of("mods/alpha.jar"),
+            Some(AddedSource::Modrinth {
                 project_id: "AANobbMI".into(),
-                file_id: "alpha-v1".into(),
-                file_name: "alpha.jar".into(),
-                version: Some("v-alpha-v1".into()),
-            })
+                version_id: "alpha-v1".into(),
+            }),
+            "a matched file is recorded as added from the site that matched it"
         );
         assert_eq!(item("mods/alpha.jar").title, "Project alpha");
         assert_eq!(item("mods/alpha.jar").author.as_deref(), Some("author"));
+        assert_eq!(item("mods/alpha.jar").version.as_deref(), Some("1.0"));
         assert_eq!(
-            item("mods/alpha.jar").version.as_deref(),
-            Some("1.0"),
-            "what the jar says about its version comes first"
-        );
-        assert_eq!(
-            identified("mods/beta.jar").map(|found| (found.source, found.file_id)),
-            Some((ProjectSource::Curseforge, "8000".into())),
+            source_of("mods/beta.jar"),
+            Some(AddedSource::Curseforge {
+                project_id: 2000,
+                file_id: 8000,
+            }),
             "CurseForge answers for what Modrinth does not know"
         );
-        assert_eq!(identified("mods/gamma.jar"), None);
-        assert_eq!(item("mods/gamma.jar").title, "gamma");
         assert_eq!(
-            item("shaderpacks/Dropped.zip").version.as_deref(),
-            Some("v-9000"),
-            "a file that says nothing about itself takes the version its site names"
+            source_of("shaderpacks/Dropped.zip"),
+            Some(AddedSource::Curseforge {
+                project_id: 3000,
+                file_id: 9000,
+            })
         );
         assert_eq!(item("shaderpacks/Dropped.zip").title, "Project shader");
-        assert!(listed.iter().all(|item| matches!(
-            item.entry.origin,
-            ContentOrigin::ByHand { .. }
-        ) == [
-            "mods/alpha.jar",
-            "mods/beta.jar",
-            "mods/gamma.jar",
-            "shaderpacks/Dropped.zip"
-        ]
-        .contains(&item.entry.path.as_str())));
-        assert_eq!(modrinth.asked(), ["identify 4"]);
-        assert_eq!(curseforge.asked(), ["identify 3"]);
+        assert_eq!(item("mods/gamma.jar").entry.origin, ContentOrigin::ByHand);
+        assert_eq!(item("mods/gamma.jar").title, "gamma");
+        let record = added_record(&instance).await;
+        type Recorded = (String, u64, Sha1, Vec<(String, bool)>);
+        let recorded: Vec<Recorded> = record
+            .files
+            .iter()
+            .map(|file| {
+                (
+                    file.path.clone(),
+                    file.size,
+                    file.sha1,
+                    file.dependencies
+                        .iter()
+                        .map(|dependency| (dependency.project_id.clone(), dependency.required))
+                        .collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            recorded,
+            [
+                (
+                    "mods/alpha.jar".to_owned(),
+                    alpha.len() as u64,
+                    Sha1::of(&alpha),
+                    vec![("libm".to_owned(), true)]
+                ),
+                (
+                    "mods/beta.jar".to_owned(),
+                    beta.len() as u64,
+                    Sha1::of(&beta),
+                    Vec::new()
+                ),
+                (
+                    "shaderpacks/Dropped.zip".to_owned(),
+                    shader.len() as u64,
+                    Sha1::of(&shader),
+                    Vec::new()
+                ),
+            ],
+            "the record holds the file as the site described it"
+        );
 
-        let again = installer
-            .contents(&source, &modrinth, &curseforge, false)
-            .await
-            .unwrap()
-            .items;
-        assert_eq!(again, listed, "the second listing says the same");
-        assert_eq!(modrinth.asked().len(), 1, "every hash is remembered");
-        assert_eq!(curseforge.asked().len(), 1);
-        let found = installer
-            .present(&installer.entries(None, &Added::default()).await.unwrap())
-            .await;
-        assert!(
-            found
-                .by_project
-                .contains_key(&(ProjectSource::Modrinth, "AANobbMI".into())),
-            "a matched file counts as present for a search and a plan"
+        let plan = installer.content_plan(&modrinth, "alpha-v1").await.unwrap();
+        assert_eq!(
+            plan.replaces.as_deref(),
+            Some("mods/alpha.jar"),
+            "the recorded file is replaced by an install of its project like any added file"
+        );
+        let updates = installer.content_updates(&curseforge, false).await.unwrap();
+        let newer: Vec<(String, String)> = updates
+            .updates
+            .iter()
+            .map(|update| (update.path.clone(), update.newest.file_id.clone()))
+            .collect();
+        assert_eq!(
+            newer,
+            [("mods/beta.jar".to_owned(), "8001".to_owned())],
+            "the recorded file is offered the newer file of its project"
         );
 
         installer.cache.backdate(UNKNOWN_FOR_SECS + 1).await;
@@ -2238,12 +2289,21 @@ pub(crate) mod tests {
             .contents(&source, &modrinth, &curseforge, false)
             .await
             .unwrap();
+        let identifications = |asked: Vec<String>| -> Vec<String> {
+            asked
+                .into_iter()
+                .filter(|asked| asked.starts_with("identify"))
+                .collect()
+        };
         assert_eq!(
-            modrinth.asked(),
+            identifications(modrinth.asked()),
             ["identify 4", "identify 1"],
-            "a hash no site knew is asked about again after a day, the matched ones never"
+            "a hash no site knew is asked about again after a day, the recorded ones never"
         );
-        assert_eq!(curseforge.asked(), ["identify 3", "identify 1"]);
+        assert_eq!(
+            identifications(curseforge.asked()),
+            ["identify 3", "identify 1"]
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2271,12 +2331,14 @@ pub(crate) mod tests {
             .iter()
             .find(|item| item.entry.path == "mods/alpha.jar")
             .unwrap();
-        assert_eq!(
-            alpha_item
-                .entry
-                .identified()
-                .map(|found| found.file_id.clone()),
-            Some("8000".into()),
+        assert!(
+            matches!(
+                alpha_item.entry.origin,
+                ContentOrigin::Added {
+                    source: AddedSource::Curseforge { file_id: 8000, .. },
+                    ..
+                }
+            ),
             "the other site still answers when one fails"
         );
         assert_eq!(silent.asked(), ["identify 2"]);
@@ -2288,13 +2350,13 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(
             silent.asked(),
-            ["identify 2", "identify 1"],
-            "a hash is not believed unknown while a site did not answer, so it is asked again"
+            ["identify 2"],
+            "a site that failed is left alone for a while"
         );
         assert_eq!(
             curseforge.asked(),
-            ["identify 2", "identify 1"],
-            "the matched file is remembered, the unmatched one is asked about again"
+            ["identify 2"],
+            "the site that said it does not know the hash is not asked again within the day"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -35,7 +35,7 @@ pub use cache::{
 };
 pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
-    EntryKind, Identified, Replacement,
+    EntryKind, Replacement,
 };
 pub use download::{ContentDownloadError, Download, DownloadError, Downloader};
 pub use error::{InstallError, InstallFailure};

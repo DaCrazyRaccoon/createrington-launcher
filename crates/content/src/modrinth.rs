@@ -278,6 +278,11 @@ fn primary_file(version: &Version) -> Option<&VersionFile> {
 /// `None` for a version without a usable file.
 fn file_of(version: Version) -> Option<Listed> {
     let file = primary_file(&version)?.clone();
+    listed_of(version, file)
+}
+
+/// The version as one of its files, `None` when that file has no SHA-1.
+fn listed_of(version: Version, file: VersionFile) -> Option<Listed> {
     let sha1 = file.hashes.sha1.clone()?;
     let mut dependencies = Vec::new();
     let mut by_version = Vec::new();
@@ -808,7 +813,7 @@ impl ContentSource for Modrinth {
         Ok(newest)
     }
 
-    /// One request with every hash, then one for the projects of the versions it named.
+    /// One request with every hash, then one for the projects of the versions it named. A version is taken as the file of it that carries the asked hash, never as another file of the same version.
     async fn identify(&self, files: &[HashedFile]) -> Result<Vec<IdentifiedFile>, ContentError> {
         let mut hashes: Vec<&str> = Vec::new();
         for file in files {
@@ -824,17 +829,25 @@ impl ContentSource for Modrinth {
             algorithm: "sha1",
         };
         let answer: HashMap<String, Version> = self.post("/version_files", &question).await?;
-        let mut versions: Vec<(String, String, ContentFile)> = Vec::new();
+        let mut versions: Vec<(String, Option<String>)> = Vec::new();
+        let mut listed = Vec::new();
         for (sha1, version) in answer {
+            let Some(file) = version
+                .files
+                .iter()
+                .find(|file| file.hashes.sha1.as_deref() == Some(sha1.as_str()))
+                .cloned()
+            else {
+                continue;
+            };
             let version_number = non_empty(version.version_number.clone());
-            if let Some(listed) = file_of(version) {
-                versions.push((sha1, version_number.unwrap_or_default(), listed.file));
+            if let Some(entry) = listed_of(version, file) {
+                versions.push((sha1, version_number));
+                listed.push(entry);
             }
         }
-        let ids: Vec<&str> = versions
-            .iter()
-            .map(|(_, _, file)| file.project_id.as_str())
-            .collect();
+        let found = self.with_dependencies(listed).await?;
+        let ids: Vec<&str> = found.iter().map(|file| file.project_id.as_str()).collect();
         let projects = self.projects(&ids).await?;
         let by_id: HashMap<&str, &Project> = projects
             .iter()
@@ -842,19 +855,17 @@ impl ContentSource for Modrinth {
             .collect();
         let mut identified = Vec::new();
         for file in files {
-            let Some((sha1, version, found)) =
-                versions.iter().find(|(sha1, _, _)| *sha1 == file.sha1)
-            else {
+            let Some(index) = versions.iter().position(|(sha1, _)| *sha1 == file.sha1) else {
                 continue;
             };
-            let Some(project) = by_id.get(found.project_id.as_str()) else {
+            let Some(project) = by_id.get(found[index].project_id.as_str()) else {
                 continue;
             };
             identified.push(IdentifiedFile {
-                sha1: sha1.clone(),
+                sha1: file.sha1.clone(),
                 project: (*project).clone(),
-                file: found.clone(),
-                version: non_empty(Some(version.clone())),
+                file: found[index].clone(),
+                version: versions[index].1.clone(),
             });
         }
         Ok(identified)
@@ -1392,15 +1403,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn files_are_identified_by_hash_at_once_and_named_by_their_projects() {
+    async fn files_are_identified_by_hash_at_once_as_the_file_that_carries_the_hash() {
         let site = Site::open().await;
         let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+        const PRIMARY: &str = "1757289be21ed18db5b0d90703fa3db1b2de5693";
+        const SOURCES: &str = "0000000000000000000000000000000000000000";
+        const BETA: &str = "af462fb82fb1f565397aa2709076413382578bc7";
+        const STRAY: &str = "aaaa";
         let answer = serde_json::json!({
-            "aaaa": versions[0],
-            "bbbb": versions[1],
-            "cccc": versions[2],
+            PRIMARY: versions[0],
+            SOURCES: versions[0],
+            BETA: versions[1],
+            STRAY: versions[2],
         });
         site.page("/version_files", &answer.to_string());
+        site.page("/version/someVers", DEPENDENCY_VERSION);
         site.page("/search", SEARCH);
         let hashed = |sha1: &str| HashedFile {
             sha1: sha1.into(),
@@ -1409,41 +1426,63 @@ mod tests {
 
         let identified = modrinth(&site)
             .identify(&[
-                hashed("aaaa"),
+                hashed(PRIMARY),
                 hashed("dddd"),
-                hashed("bbbb"),
-                hashed("cccc"),
+                hashed(SOURCES),
+                hashed(BETA),
+                hashed(STRAY),
                 hashed(""),
             ])
             .await
             .unwrap();
 
-        assert_eq!(identified.len(), 2);
-        assert_eq!(identified[0].sha1, "aaaa");
+        assert_eq!(identified.len(), 3);
+        assert_eq!(identified[0].sha1, PRIMARY);
         assert_eq!(identified[0].project.name, "Sodium");
         assert_eq!(identified[0].file.id, "uMOpc5uV");
+        assert_eq!(identified[0].file.sha1, PRIMARY);
         assert_eq!(
             identified[0].version.as_deref(),
             Some("mc1.21.1-0.8.13-neoforge")
         );
-        assert_eq!(identified[1].sha1, "bbbb");
-        assert_eq!(identified[1].file.id, "jfHZ5pyN");
-        assert_eq!(identified[1].version.as_deref(), Some("beta"));
+        assert_eq!(
+            identified[0].file.dependencies.len(),
+            3,
+            "the dependency named by a version is resolved like for a listed file"
+        );
+        assert_eq!(identified[1].sha1, SOURCES);
+        assert_eq!(identified[1].file.id, "uMOpc5uV");
+        assert_eq!(
+            identified[1].file.file_name, "sodium-sources.jar",
+            "the file that carries the hash, not the primary one"
+        );
+        assert_eq!(identified[1].file.sha1, SOURCES);
+        assert_eq!(identified[2].sha1, BETA);
+        assert_eq!(identified[2].file.id, "jfHZ5pyN");
+        assert_eq!(identified[2].version.as_deref(), Some("beta"));
         let requests = site.requests();
-        assert_eq!(requests.len(), 2);
         assert!(requests[0].starts_with("POST /version_files "));
         assert!(
-            requests[0].ends_with(r#"{"hashes":["aaaa","dddd","bbbb","cccc"],"algorithm":"sha1"}"#),
+            requests[0].ends_with(&format!(
+                r#"{{"hashes":["{PRIMARY}","dddd","{SOURCES}","{BETA}","{STRAY}"],"algorithm":"sha1"}}"#
+            )),
             "{}",
             requests[0]
         );
-        assert!(requests[1].starts_with("GET /search?"));
+        assert!(requests
+            .iter()
+            .any(|request| request.starts_with("GET /search?")));
+        let before = site.requests().len();
         assert!(modrinth(&site)
             .identify(&[hashed("")])
             .await
             .unwrap()
             .is_empty());
-        assert_eq!(site.requests().len(), 2, "nothing is asked for no hashes");
+        assert_eq!(
+            site.requests().len(),
+            before,
+            "nothing is asked for no hashes"
+        );
     }
 
     #[tokio::test]

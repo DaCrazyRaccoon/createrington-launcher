@@ -10,7 +10,7 @@ use launcher_content::{ContentSource, HashedFile};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    cache::{CachedHashes, CachedIdentity, CachedInspection, ProjectCache},
+    cache::{CachedHashes, CachedIdentity, CachedInspection, IdentityAnswer, ProjectCache},
     error::{with_causes, InstallError},
     hash::{self, Sha1},
     inspect::{self, FileInfo},
@@ -233,32 +233,17 @@ pub enum ContentOrigin {
         source: AddedSource,
         added_at: u64,
     },
-    /// The player, or the game, put it into the folder. `identified` names the project and the file a site matched to its hash, once one did.
-    ByHand { identified: Option<Identified> },
-}
-
-impl ContentOrigin {
-    /// Put there by hand, and not matched to anything yet.
-    pub const UNKNOWN: Self = Self::ByHand { identified: None };
+    /// The player, or the game, put it into the folder, and no site has matched it to a project yet: once one does, the file is recorded as added.
+    ByHand,
 }
 
 /// Which project and file a site matched a file to by its hash.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identified {
     pub source: ProjectSource,
     pub project_id: String,
     /// CurseForge's file ID, or Modrinth's version ID.
     pub file_id: String,
-    pub file_name: String,
-    /// The version as the author named it, when the site says it apart from the file name.
-    pub version: Option<String>,
-}
-
-impl Identified {
-    pub fn project_key(&self) -> (ProjectSource, String) {
-        (self.source.clone(), self.project_id.clone())
-    }
 }
 
 /// What an entry of a content folder is on disk.
@@ -305,17 +290,14 @@ pub struct ContentItem {
 }
 
 impl ContentEntry {
-    /// The project the entry belongs to, when a record names one or a site matched the file to one.
+    /// The project the entry belongs to, when a record names one.
     pub fn project_key(&self) -> Option<(ProjectSource, String)> {
         match &self.origin {
             ContentOrigin::Pack {
                 project_id: Some(id),
                 ..
             } => Some((ProjectSource::Curseforge, id.to_string())),
-            ContentOrigin::Pack { .. } => None,
-            ContentOrigin::ByHand { identified } => {
-                identified.as_ref().map(Identified::project_key)
-            }
+            ContentOrigin::Pack { .. } | ContentOrigin::ByHand => None,
             ContentOrigin::Added { source, .. } => Some(match source {
                 AddedSource::Curseforge { project_id, .. } => {
                     (ProjectSource::Curseforge, project_id.to_string())
@@ -334,62 +316,74 @@ impl ContentEntry {
             _ => None,
         }
     }
-
-    /// What a site matched the file to, for a file put there by hand.
-    pub fn identified(&self) -> Option<&Identified> {
-        match &self.origin {
-            ContentOrigin::ByHand { identified } => identified.as_ref(),
-            _ => None,
-        }
-    }
 }
 
 /// How long the listing waits for a site to say what the files are. Nothing the game needs depends on the answer.
 const IDENTIFY_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a hash no site knew is believed unknown before it is asked about again: a file published later is found then.
+/// How long a site's word that it does not know a hash is believed before the site is asked again: a file published later is found then.
 pub(crate) const UNKNOWN_FOR_SECS: u64 = 24 * 60 * 60;
 
-/// The projects learned by matching files, and whether a site failed to answer.
+/// One file put there by hand that a site matched, with what to record about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Matched {
+    /// Of the entry among the entries that were given.
+    pub index: usize,
+    pub sha1: Sha1,
+    pub identified: Identified,
+    pub dependencies: Vec<ContentDependency>,
+}
+
+/// What matching the files put there by hand gave: the matches, the projects learned, and which site failed to answer.
 #[derive(Debug, Default)]
 pub(crate) struct Identification {
+    pub matched: Vec<Matched>,
     pub projects: Vec<Project>,
+    pub modrinth_failed: bool,
     pub app_failed: bool,
 }
 
-/// What the cache says about the files put there by hand: their hashes by entry index, and what the sites last said about each hash.
-pub(crate) struct Cached {
-    hashed: HashMap<usize, CachedHashes>,
-    identities: HashMap<String, CachedIdentity>,
+/// A hash to ask the sites about, with what is still believed about it.
+struct Asking {
+    file: HashedFile,
+    /// The sites that said within the day that they do not know it.
+    unknown_on: Vec<ProjectSource>,
 }
 
-/// Names the project and file of every file put there by hand that the cache already knows by its hash, and tells what is known. The hashes themselves are kept per file, so a file is read once until it changes. No site is asked.
-pub(crate) async fn identify_known(
+impl Asking {
+    fn needs(&self, site: &ProjectSource) -> bool {
+        !self.unknown_on.contains(site)
+    }
+}
+
+/// Which project and file each file put there by hand is, by its hashes: from the cache for a hash matched before, else from Modrinth first, since it answers for everyone, and CurseForge through the app for the rest, each only when `ask_modrinth` or `ask_app` allows. A match is kept by hash for good; a site's answer that it does not know a hash is kept for a day, and only that site is spared the question meanwhile. A site that fails or takes too long is logged and nothing is believed about the hashes it was asked about. The hashes themselves are kept per file, so a file is read once until it changes. The entries are left as they are: the caller records the matches.
+pub(crate) async fn identify_entries(
     instance: &Path,
-    entries: &mut [ContentEntry],
+    entries: &[ContentEntry],
     cache: &ProjectCache,
-) -> Cached {
+    modrinth: &impl ContentSource,
+    curseforge: &impl ContentSource,
+    ask_modrinth: bool,
+    ask_app: bool,
+) -> Identification {
+    let mut identification = Identification::default();
     let candidates: Vec<usize> = entries
         .iter()
         .enumerate()
-        .filter(|(_, entry)| {
-            entry.kind == EntryKind::File && matches!(entry.origin, ContentOrigin::ByHand { .. })
-        })
+        .filter(|(_, entry)| entry.kind == EntryKind::File && entry.origin == ContentOrigin::ByHand)
         .map(|(index, _)| index)
         .collect();
-    let mut known = Cached {
-        hashed: HashMap::new(),
-        identities: HashMap::new(),
-    };
     if candidates.is_empty() {
-        return known;
+        return identification;
     }
-    known.hashed = hash_entries(instance, entries, &candidates, cache).await;
-    let sha1s: Vec<String> = known
-        .hashed
-        .values()
-        .map(|hashes| hashes.sha1.clone())
-        .collect();
-    known.identities = match cache.lookup_identities(sha1s).await {
+    let hashed = hash_entries(instance, entries, &candidates, cache).await;
+    let mut sha1s: Vec<String> = Vec::new();
+    for hashes in hashed.values() {
+        if !sha1s.contains(&hashes.sha1) {
+            sha1s.push(hashes.sha1.clone());
+        }
+    }
+    let known: HashMap<String, CachedIdentity> = match cache.lookup_identities(sha1s.clone()).await
+    {
         Ok(found) => found
             .into_iter()
             .map(|found| (found.sha1.clone(), found))
@@ -399,86 +393,140 @@ pub(crate) async fn identify_known(
             HashMap::new()
         }
     };
-    for (index, hashes) in &known.hashed {
-        let identified = known
-            .identities
-            .get(&hashes.sha1)
-            .and_then(|known| known.identified.clone());
-        if identified.is_some() {
-            entries[*index].origin = ContentOrigin::ByHand { identified };
-        }
-    }
-    known
-}
-
-/// Which project and file each file put there by hand is, by its hashes: from the cache for a hash asked about before, else from Modrinth first, since it answers for everyone, and CurseForge through the app for the rest when `ask_app` allows. Every answer is kept by hash, a hash no site knew for a day. A site that fails or takes too long is logged and its files stay as they were, to be asked about again next time.
-pub(crate) async fn identify_entries(
-    instance: &Path,
-    entries: &mut [ContentEntry],
-    cache: &ProjectCache,
-    modrinth: &impl ContentSource,
-    curseforge: &impl ContentSource,
-    ask_app: bool,
-) -> Identification {
-    let mut identification = Identification::default();
-    let known = identify_known(instance, entries, cache).await;
     let now = crate::installer::seconds_now();
-    let mut to_ask: Vec<HashedFile> = Vec::new();
-    for hashes in known.hashed.values() {
-        let fresh = known.identities.get(&hashes.sha1).is_some_and(|found| {
-            found.identified.is_some() || now.saturating_sub(found.seen_at) < UNKNOWN_FOR_SECS
-        });
-        if !fresh && !to_ask.iter().any(|asked| asked.sha1 == hashes.sha1) {
-            to_ask.push(HashedFile {
-                sha1: hashes.sha1.clone(),
-                fingerprint: hashes.fingerprint,
-            });
-        }
-    }
-    if to_ask.is_empty() {
-        return identification;
-    }
-
-    let mut found: HashMap<String, Identified> = HashMap::new();
-    let mut asked_all = true;
-    match ask_site(modrinth, &to_ask).await {
-        Some(answers) => learned(&mut found, &mut identification.projects, answers),
-        None => asked_all = false,
-    }
-    let rest: Vec<HashedFile> = to_ask
-        .iter()
-        .filter(|file| !found.contains_key(&file.sha1))
-        .cloned()
-        .collect();
-    if !rest.is_empty() {
-        if ask_app {
-            match ask_site(curseforge, &rest).await {
-                Some(answers) => learned(&mut found, &mut identification.projects, answers),
-                None => {
-                    asked_all = false;
-                    identification.app_failed = true;
+    let mut found: HashMap<String, (Identified, Vec<ContentDependency>)> = HashMap::new();
+    let mut to_ask: Vec<Asking> = Vec::new();
+    for sha1 in &sha1s {
+        match known.get(sha1) {
+            Some(CachedIdentity {
+                identified: Some(identified),
+                ..
+            }) => {
+                let dependencies = cache
+                    .lookup_dependencies(identified.source.clone(), &identified.file_id)
+                    .await
+                    .unwrap_or_else(|error| {
+                        log::warn!("the project cache did not answer: {error}");
+                        Vec::new()
+                    });
+                found.insert(sha1.clone(), (identified.clone(), dependencies));
+            }
+            other => {
+                let unknown_on = other
+                    .filter(|known| now.saturating_sub(known.seen_at) < UNKNOWN_FOR_SECS)
+                    .map(|known| known.unknown_on.clone())
+                    .unwrap_or_default();
+                let fingerprint = hashed
+                    .values()
+                    .find(|hashes| hashes.sha1 == *sha1)
+                    .map_or(0, |hashes| hashes.fingerprint);
+                let asking = Asking {
+                    file: HashedFile {
+                        sha1: sha1.clone(),
+                        fingerprint,
+                    },
+                    unknown_on,
+                };
+                if asking.needs(&ProjectSource::Modrinth)
+                    || asking.needs(&ProjectSource::Curseforge)
+                {
+                    to_ask.push(asking);
                 }
             }
-        } else {
-            asked_all = false;
         }
-    }
-    let remembered: Vec<(String, Option<Identified>)> = to_ask
-        .iter()
-        .filter(|file| asked_all || found.contains_key(&file.sha1))
-        .map(|file| (file.sha1.clone(), found.get(&file.sha1).cloned()))
-        .collect();
-    cache.remember_identities(remembered).await;
-    if let Err(error) = cache.remember(identification.projects.clone()).await {
-        log::warn!("the project cache did not keep the matched projects: {error}");
     }
 
-    for (index, hashes) in &known.hashed {
-        if let Some(identified) = found.get(&hashes.sha1) {
-            entries[*index].origin = ContentOrigin::ByHand {
-                identified: Some(identified.clone()),
-            };
+    if !to_ask.is_empty() {
+        let mut answered: Vec<ProjectSource> = Vec::new();
+        let mut files: Vec<launcher_api::ContentFile> = Vec::new();
+        let on_modrinth: Vec<HashedFile> = to_ask
+            .iter()
+            .filter(|asking| asking.needs(&ProjectSource::Modrinth))
+            .map(|asking| asking.file.clone())
+            .collect();
+        if ask_modrinth && !on_modrinth.is_empty() {
+            match ask_site(modrinth, &on_modrinth).await {
+                Some(answers) => {
+                    answered.push(ProjectSource::Modrinth);
+                    learned(
+                        &mut found,
+                        &mut identification.projects,
+                        &mut files,
+                        answers,
+                    );
+                }
+                None => identification.modrinth_failed = true,
+            }
         }
+        let on_curseforge: Vec<HashedFile> = to_ask
+            .iter()
+            .filter(|asking| {
+                asking.needs(&ProjectSource::Curseforge) && !found.contains_key(&asking.file.sha1)
+            })
+            .map(|asking| asking.file.clone())
+            .collect();
+        if ask_app && !on_curseforge.is_empty() {
+            match ask_site(curseforge, &on_curseforge).await {
+                Some(answers) => {
+                    answered.push(ProjectSource::Curseforge);
+                    learned(
+                        &mut found,
+                        &mut identification.projects,
+                        &mut files,
+                        answers,
+                    );
+                }
+                None => identification.app_failed = true,
+            }
+        }
+        let mut remembered = Vec::new();
+        for asking in &to_ask {
+            let sha1 = asking.file.sha1.clone();
+            if let Some((identified, _)) = found.get(&sha1) {
+                remembered.push(IdentityAnswer {
+                    sha1,
+                    identified: Some(identified.clone()),
+                    unknown_on: Vec::new(),
+                });
+                continue;
+            }
+            let mut unknown_on = asking.unknown_on.clone();
+            for site in &answered {
+                if asking.needs(site) {
+                    unknown_on.push(site.clone());
+                }
+            }
+            if unknown_on.len() != asking.unknown_on.len() {
+                remembered.push(IdentityAnswer {
+                    sha1,
+                    identified: None,
+                    unknown_on,
+                });
+            }
+        }
+        cache.remember_identities(remembered).await;
+        cache.remember_dependencies(&files).await;
+        if let Err(error) = cache.remember(identification.projects.clone()).await {
+            log::warn!("the project cache did not keep the matched projects: {error}");
+        }
+    }
+
+    for index in candidates {
+        let Some(hashes) = hashed.get(&index) else {
+            continue;
+        };
+        let Some((identified, dependencies)) = found.get(&hashes.sha1) else {
+            continue;
+        };
+        let Ok(sha1) = hashes.sha1.parse::<Sha1>() else {
+            continue;
+        };
+        identification.matched.push(Matched {
+            index,
+            sha1,
+            identified: identified.clone(),
+            dependencies: dependencies.clone(),
+        });
     }
     identification
 }
@@ -519,24 +567,22 @@ async fn ask_site(
 }
 
 fn learned(
-    found: &mut HashMap<String, Identified>,
+    found: &mut HashMap<String, (Identified, Vec<ContentDependency>)>,
     projects: &mut Vec<Project>,
+    files: &mut Vec<launcher_api::ContentFile>,
     answers: Vec<launcher_content::IdentifiedFile>,
 ) {
     for answer in answers {
         if found.contains_key(&answer.sha1) {
             continue;
         }
-        found.insert(
-            answer.sha1,
-            Identified {
-                source: answer.project.source.clone(),
-                project_id: answer.project.id.clone(),
-                file_id: answer.file.id,
-                file_name: answer.file.file_name,
-                version: answer.version,
-            },
-        );
+        let identified = Identified {
+            source: answer.project.source.clone(),
+            project_id: answer.project.id.clone(),
+            file_id: answer.file.id.clone(),
+        };
+        found.insert(answer.sha1, (identified, answer.file.dependencies.clone()));
+        files.push(answer.file);
         if !projects
             .iter()
             .any(|known| known.source == answer.project.source && known.id == answer.project.id)
@@ -735,14 +781,9 @@ pub(crate) fn describe(
                 .map(|project| project.name.clone())
                 .or_else(|| info.name.clone())
                 .unwrap_or_else(|| without_ending(&entry.name));
-            let version = info.version.or_else(|| {
-                entry
-                    .identified()
-                    .and_then(|identified| identified.version.clone())
-            });
             ContentItem {
                 title,
-                version,
+                version: info.version,
                 author: project
                     .and_then(|project| project.author.clone())
                     .or(info.author),
@@ -1013,7 +1054,7 @@ pub(crate) async fn list(
                         claims.entry(record_key.clone()).or_default().push(claim);
                         known[record_key].origin.clone()
                     }
-                    None => ContentOrigin::UNKNOWN,
+                    None => ContentOrigin::ByHand,
                 };
                 entries.push(ContentEntry {
                     folder,
@@ -1029,7 +1070,7 @@ pub(crate) async fn list(
         for (record_key, claims) in claims.iter().filter(|(_, claims)| claims.len() > 1) {
             let recorded = recorded_one(claims, &known[record_key]);
             for claim in claims.iter().filter(|claim| claim.entry != recorded) {
-                entries[claim.entry].origin = ContentOrigin::UNKNOWN;
+                entries[claim.entry].origin = ContentOrigin::ByHand;
             }
         }
         entries.sort_by_cached_key(|entry| {
@@ -1160,7 +1201,7 @@ mod tests {
         let origin = match entry.origin {
             ContentOrigin::Pack { .. } => "pack",
             ContentOrigin::Added { .. } => "added",
-            ContentOrigin::ByHand { .. } => "by hand",
+            ContentOrigin::ByHand => "by hand",
         };
         (entry.path.clone(), entry.enabled, origin)
     }
@@ -1474,7 +1515,7 @@ mod tests {
         assert_eq!(added, Added::default());
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].path, "mods/handmade.jar");
-        assert_eq!(listed[0].origin, ContentOrigin::UNKNOWN);
+        assert_eq!(listed[0].origin, ContentOrigin::ByHand);
         assert!(list(&instance.join("missing"), None, &Added::default())
             .await
             .unwrap()
@@ -1620,21 +1661,8 @@ mod tests {
             json!({"origin": "pack", "fileId": 11, "projectId": null, "source": null})
         );
         assert_eq!(
-            serde_json::to_value(ContentOrigin::UNKNOWN).unwrap(),
-            json!({"origin": "by-hand", "identified": null})
-        );
-        let identified = ContentOrigin::ByHand {
-            identified: Some(Identified {
-                source: ProjectSource::Modrinth,
-                project_id: "AANobbMI".into(),
-                file_id: "uMOpc5uV".into(),
-                file_name: "sodium.jar".into(),
-                version: None,
-            }),
-        };
-        assert_eq!(
-            serde_json::to_value(identified).unwrap(),
-            json!({"origin": "by-hand", "identified": {"source": "modrinth", "projectId": "AANobbMI", "fileId": "uMOpc5uV", "fileName": "sodium.jar", "version": null}})
+            serde_json::to_value(ContentOrigin::ByHand).unwrap(),
+            json!({"origin": "by-hand"})
         );
     }
 }

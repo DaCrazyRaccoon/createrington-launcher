@@ -15,7 +15,7 @@ use tokio::sync::watch;
 
 use crate::{
     cache::{CacheError, CachedFile, ProjectCache},
-    content::{self, ContentEntry, ContentItem},
+    content::{self, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin},
     disk,
     download::Downloader,
     error::{with_causes, InstallError},
@@ -164,7 +164,7 @@ const LOADER_WORK_BYTES: u64 = 200_000_000;
 const SPARE_BYTES: u64 = 100_000_000;
 /// How long the check before the game, and the listing of the contents, wait for the app to place the installed files. Nothing the game needs depends on the answer.
 const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long the listing of the contents leaves the app alone after it did not answer about the projects.
+/// How long the listing of the contents leaves the app, or Modrinth, alone after it did not answer.
 const PROJECTS_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// How long the cache's word on a project is taken without asking the app again. A logo's address changes when its author uploads a new one.
 pub(crate) const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;
@@ -287,6 +287,7 @@ impl Installers {
             stop: watch::Sender::new(Stop::Possible),
             details_asked: Mutex::default(),
             projects_failed_at: Mutex::default(),
+            modrinth_failed_at: Mutex::default(),
         }
     }
 
@@ -317,22 +318,34 @@ pub struct Installer {
     details_asked: Mutex<Option<String>>,
     /// When the app last failed to answer about the projects of the contents, so the listing does not wait for it again right away.
     projects_failed_at: Mutex<Option<Instant>>,
+    /// When Modrinth last failed to say what the files put there by hand are, for the same reason.
+    modrinth_failed_at: Mutex<Option<Instant>>,
 }
 
 impl Installer {
     fn may_ask_about_projects(&self) -> bool {
-        let failed_at = self
-            .projects_failed_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        failed_at.is_none_or(|at| at.elapsed() >= PROJECTS_RETRY_AFTER)
+        Self::may_ask(&self.projects_failed_at)
     }
 
     fn projects_failed(&self) {
-        let mut failed_at = self
-            .projects_failed_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        Self::failed(&self.projects_failed_at);
+    }
+
+    fn may_ask_modrinth(&self) -> bool {
+        Self::may_ask(&self.modrinth_failed_at)
+    }
+
+    fn modrinth_failed(&self) {
+        Self::failed(&self.modrinth_failed_at);
+    }
+
+    fn may_ask(failed_at: &Mutex<Option<Instant>>) -> bool {
+        let failed_at = failed_at.lock().unwrap_or_else(PoisonError::into_inner);
+        failed_at.is_none_or(|at| at.elapsed() >= PROJECTS_RETRY_AFTER)
+    }
+
+    fn failed(failed_at: &Mutex<Option<Instant>>) {
+        let mut failed_at = failed_at.lock().unwrap_or_else(PoisonError::into_inner);
         *failed_at = Some(Instant::now());
     }
 
@@ -458,7 +471,7 @@ impl Installer {
         result
     }
 
-    /// Every mod, resource pack and shader the instance holds, where each came from and what is known about it: the app's word on its project from the cache, else what the file says about itself. The app is asked, once and for `DETAILS_TIMEOUT` at most, about the pack files the cache has never heard of; a file the app knows no project for is remembered as such and not asked about again for a day. Pack files whose answer is older than a day are shown from the cache and reported as stale; with `refresh` the app is asked about them too. When the app does not answer, the files are shown by what they say themselves and it is left alone for a minute. A file put there by hand is matched to its project by its hash, on `modrinth` first and on `curseforge` for the rest, as `content::identify_entries` says.
+    /// Every mod, resource pack and shader the instance holds, where each came from and what is known about it: the app's word on its project from the cache, else what the file says about itself. The app is asked, once and for `DETAILS_TIMEOUT` at most, about the pack files the cache has never heard of; a file the app knows no project for is remembered as such and not asked about again for a day. Pack files whose answer is older than a day are shown from the cache and reported as stale; with `refresh` the app is asked about them too. When the app does not answer, the files are shown by what they say themselves and it is left alone for a minute. At the same time every file put there by hand is matched to its project by its hash, on `modrinth` first and on `curseforge` for the rest, as `content::identify_entries` says, and a matched file is recorded as if it had been added through the launcher.
     pub async fn contents(
         &self,
         source: &impl PackSource,
@@ -472,18 +485,6 @@ impl Installer {
         let mut entries = content::list(instance, record.as_ref(), &added)
             .await
             .map_err(InstallError::Disk)?;
-        let identification = content::identify_entries(
-            instance,
-            &mut entries,
-            &self.cache,
-            modrinth,
-            curseforge,
-            self.may_ask_about_projects(),
-        )
-        .await;
-        if identification.app_failed {
-            self.projects_failed();
-        }
 
         let pack_ids: Vec<u64> = entries
             .iter()
@@ -513,6 +514,32 @@ impl Installer {
                 Some(_) => {}
             }
         }
+
+        let ask_app = self.may_ask_about_projects();
+        let identifying = content::identify_entries(
+            instance,
+            &entries,
+            &self.cache,
+            modrinth,
+            curseforge,
+            self.may_ask_modrinth(),
+            ask_app,
+        );
+        let asking = async {
+            if wanted.is_empty() || !ask_app {
+                return None;
+            }
+            Some(tokio::time::timeout(DETAILS_TIMEOUT, source.resolve_pack_files(&wanted)).await)
+        };
+        let (identification, asked) = tokio::join!(identifying, asking);
+        if identification.modrinth_failed {
+            self.modrinth_failed();
+        }
+        if identification.app_failed {
+            self.projects_failed();
+        }
+        self.record_matched(&mut entries, identification.matched)
+            .await;
 
         let mut keys: Vec<_> = entries
             .iter()
@@ -545,36 +572,34 @@ impl Installer {
             projects.insert(key, project);
         }
 
-        if !wanted.is_empty() && self.may_ask_about_projects() {
-            let asked = tokio::time::timeout(DETAILS_TIMEOUT, source.resolve_pack_files(&wanted));
-            match asked.await {
-                Ok(Ok(answer)) => {
-                    self.cache.remember_files(&answer).await;
-                    for file in answer.files {
-                        if let Some(project) = file.project {
-                            let key = (project.source.clone(), project.id.clone());
-                            projects.insert(key, project.clone());
-                            by_file_id.insert(file.file_id, project);
-                        }
-                    }
-                    if refresh {
-                        stale = false;
+        match asked {
+            None => {}
+            Some(Ok(Ok(answer))) => {
+                self.cache.remember_files(&answer).await;
+                for file in answer.files {
+                    if let Some(project) = file.project {
+                        let key = (project.source.clone(), project.id.clone());
+                        projects.insert(key, project.clone());
+                        by_file_id.insert(file.file_id, project);
                     }
                 }
-                Ok(Err(error)) => {
-                    log::warn!(
-                        "the app did not say what the installed files are: {}",
-                        with_causes(&error)
-                    );
-                    self.projects_failed();
+                if refresh {
+                    stale = false;
                 }
-                Err(_) => {
-                    log::warn!(
-                        "the app did not say what the installed files are within {} s",
-                        DETAILS_TIMEOUT.as_secs()
-                    );
-                    self.projects_failed();
-                }
+            }
+            Some(Ok(Err(error))) => {
+                log::warn!(
+                    "the app did not say what the installed files are: {}",
+                    with_causes(&error)
+                );
+                self.projects_failed();
+            }
+            Some(Err(_)) => {
+                log::warn!(
+                    "the app did not say what the installed files are within {} s",
+                    DETAILS_TIMEOUT.as_secs()
+                );
+                self.projects_failed();
             }
         }
         let inspected = content::inspect_entries(instance, entries, &self.cache).await;
@@ -582,6 +607,74 @@ impl Installer {
             items: content::describe(inspected, projects, by_file_id),
             stale,
         })
+    }
+
+    /// Records every file put there by hand that a site matched as if it had been added through the launcher, with the file's dependencies as the site named them, so it is updated, replaced and removed like one from now on. Skipped while the instance is busy: the next listing records it from the cache. The entries of recorded files are told as added.
+    async fn record_matched(&self, entries: &mut [ContentEntry], matched: Vec<content::Matched>) {
+        if matched.is_empty() {
+            return;
+        }
+        let Ok(_running) = self.claim() else {
+            log::debug!("the instance is busy, the matched files are recorded next time");
+            return;
+        };
+        let instance = self.instance.folder();
+        let mut added = match content::added(instance).await {
+            Ok(added) => added,
+            Err(error) => {
+                log::warn!("the matched files could not be recorded: {error}");
+                return;
+            }
+        };
+        let added_at = seconds_now();
+        let mut recorded: Vec<(usize, AddedSource)> = Vec::new();
+        for found in matched {
+            let entry = &entries[found.index];
+            if added.files.iter().any(|file| file.is_at(&entry.path)) {
+                continue;
+            }
+            let identified = found.identified;
+            let source = match identified.source {
+                ProjectSource::Curseforge => {
+                    match (identified.project_id.parse(), identified.file_id.parse()) {
+                        (Ok(project_id), Ok(file_id)) => AddedSource::Curseforge {
+                            project_id,
+                            file_id,
+                        },
+                        _ => continue,
+                    }
+                }
+                ProjectSource::Modrinth => AddedSource::Modrinth {
+                    project_id: identified.project_id,
+                    version_id: identified.file_id,
+                },
+                ProjectSource::Other(_) => continue,
+            };
+            log::info!(
+                "{} was put there by hand and is a file of {:?}, recorded as added",
+                entry.path,
+                source
+            );
+            added.files.push(AddedFile {
+                source: source.clone(),
+                path: entry.path.clone(),
+                size: entry.size,
+                sha1: found.sha1,
+                added_at,
+                dependencies: found.dependencies,
+            });
+            recorded.push((found.index, source));
+        }
+        if recorded.is_empty() {
+            return;
+        }
+        if let Err(error) = content::write_added(instance, &added).await {
+            log::warn!("the matched files could not be recorded: {error}");
+            return;
+        }
+        for (index, source) in recorded {
+            entries[index].origin = ContentOrigin::Added { source, added_at };
+        }
     }
 
     /// How to start the installed release of the modpack. Call `install` first, which also checks that no file went missing.
@@ -1099,7 +1192,6 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::{
-        content::{AddedFile, AddedSource, ContentOrigin},
         instance::{
             tests::{another_instance, first_instance},
             Instances,
@@ -2298,7 +2390,7 @@ pub(crate) mod tests {
         let contents = contents.items;
         assert_eq!(contents.len(), 1);
         assert_eq!(contents[0].entry.path, "mods/own.jar");
-        assert_eq!(contents[0].entry.origin, ContentOrigin::UNKNOWN);
+        assert_eq!(contents[0].entry.origin, ContentOrigin::ByHand);
         assert_eq!(contents[0].title, "own");
         assert_eq!(contents[0].version, None);
         assert_eq!(asked(&source), before);
@@ -2414,7 +2506,7 @@ displayURL = "https://example.com/handmade"
             handmade.page_url.as_deref(),
             Some("https://example.com/handmade")
         );
-        assert_eq!(handmade.entry.origin, ContentOrigin::UNKNOWN);
+        assert_eq!(handmade.entry.origin, ContentOrigin::ByHand);
         let sodium_item = &contents[3];
         assert_eq!(sodium_item.author.as_deref(), Some("jellysquid3"));
         assert_eq!(sodium_item.summary.as_deref(), Some("Fast"));

@@ -90,8 +90,7 @@ CREATE TABLE IF NOT EXISTS identities (
     source TEXT,
     project_id TEXT,
     file_id TEXT,
-    file_name TEXT,
-    version TEXT,
+    unknown_on TEXT NOT NULL DEFAULT '',
     seen_at INTEGER NOT NULL
 );";
 const REMEMBER_HASHES: &str = "INSERT OR REPLACE INTO hashes
@@ -104,10 +103,13 @@ const TOUCH_HASHES: &str = "UPDATE hashes SET seen_at = ?3 WHERE instance = ?1 A
 const FORGET_HASHES: &str = "DELETE FROM hashes WHERE instance = ?1 AND path = ?2";
 const SWEEP_HASHES: &str = "DELETE FROM hashes WHERE seen_at < ?1";
 const REMEMBER_IDENTITY: &str = "INSERT OR REPLACE INTO identities
-    (sha1, source, project_id, file_id, file_name, version, seen_at)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+    (sha1, source, project_id, file_id, unknown_on, seen_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
 const LOOKUP_IDENTITY: &str =
-    "SELECT source, project_id, file_id, file_name, version, seen_at FROM identities WHERE sha1 = ?1";
+    "SELECT source, project_id, file_id, unknown_on, seen_at FROM identities WHERE sha1 = ?1";
+/// An identity nobody listed for as long as a reading is kept, and no file of any instance has the hash of, goes.
+const SWEEP_IDENTITIES: &str =
+    "DELETE FROM identities WHERE seen_at < ?1 AND sha1 NOT IN (SELECT sha1 FROM hashes)";
 const REMEMBER_INSPECTION: &str = "INSERT OR REPLACE INTO inspections
     (instance, path, inspector, size, modified, name, mod_id, version, author, summary, logo, homepage, seen_at)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)";
@@ -201,12 +203,22 @@ pub struct CachedHashes {
     pub fingerprint: u32,
 }
 
-/// What the sites last said a hash is: `None` when no site knew it then.
+/// What the sites last said a hash is: the match, or the sites that did not know it then.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CachedIdentity {
     pub sha1: String,
     pub identified: Option<Identified>,
+    /// The sites that answered that they do not know the hash, when nothing matched it.
+    pub unknown_on: Vec<ProjectSource>,
     pub seen_at: u64,
+}
+
+/// What to keep about one hash: the match, or the sites that said they do not know it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentityAnswer {
+    pub sha1: String,
+    pub identified: Option<Identified>,
+    pub unknown_on: Vec<ProjectSource>,
 }
 
 /// What the app said about projects, kept across starts so the Contents page can name a file without waiting for an answer. Everything in it can be asked for again, so a damaged cache is thrown away and made anew.
@@ -267,6 +279,7 @@ impl ProjectCache {
             now().saturating_sub(i64::try_from(INSPECTIONS_KEPT_FOR.as_secs()).unwrap_or(i64::MAX));
         connection.execute(SWEEP_INSPECTIONS, params![kept_since])?;
         connection.execute(SWEEP_HASHES, params![kept_since])?;
+        connection.execute(SWEEP_IDENTITIES, params![kept_since])?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
         })
@@ -782,24 +795,24 @@ impl ProjectCache {
                         let source: Option<String> = row.get(0)?;
                         let project_id: Option<String> = row.get(1)?;
                         let file_id: Option<String> = row.get(2)?;
-                        let file_name: Option<String> = row.get(3)?;
-                        let version: Option<String> = row.get(4)?;
-                        let seen_at: i64 = row.get(5)?;
-                        let identified = match (source, project_id, file_id, file_name) {
-                            (Some(source), Some(project_id), Some(file_id), Some(file_name)) => {
-                                Some(Identified {
-                                    source: source_named(source),
-                                    project_id,
-                                    file_id,
-                                    file_name,
-                                    version,
-                                })
-                            }
+                        let unknown_on: String = row.get(3)?;
+                        let seen_at: i64 = row.get(4)?;
+                        let identified = match (source, project_id, file_id) {
+                            (Some(source), Some(project_id), Some(file_id)) => Some(Identified {
+                                source: source_named(source),
+                                project_id,
+                                file_id,
+                            }),
                             _ => None,
                         };
                         Ok(CachedIdentity {
                             sha1: sha1.clone(),
                             identified,
+                            unknown_on: unknown_on
+                                .split(',')
+                                .filter(|name| !name.is_empty())
+                                .map(|name| source_named(name.to_owned()))
+                                .collect(),
                             seen_at: u64::try_from(seen_at).unwrap_or_default(),
                         })
                     })
@@ -811,8 +824,8 @@ impl ProjectCache {
         .await
     }
 
-    /// Keeps what the sites said each hash is, `None` for one no site knew. A cache that fails is logged.
-    pub async fn remember_identities(&self, identities: Vec<(String, Option<Identified>)>) {
+    /// Keeps what the sites said each hash is: the match, or the sites that do not know it. A cache that fails is logged.
+    pub async fn remember_identities(&self, identities: Vec<IdentityAnswer>) {
         if identities.is_empty() {
             return;
         }
@@ -822,14 +835,16 @@ impl ProjectCache {
                 let transaction = connection.transaction()?;
                 {
                     let mut remember = transaction.prepare(REMEMBER_IDENTITY)?;
-                    for (sha1, identified) in &identities {
+                    for answer in &identities {
+                        let identified = answer.identified.as_ref();
+                        let unknown_on: Vec<&str> =
+                            answer.unknown_on.iter().map(ProjectSource::name).collect();
                         remember.execute(params![
-                            sha1,
-                            identified.as_ref().map(|found| found.source.name()),
-                            identified.as_ref().map(|found| &found.project_id),
-                            identified.as_ref().map(|found| &found.file_id),
-                            identified.as_ref().map(|found| &found.file_name),
-                            identified.as_ref().and_then(|found| found.version.as_ref()),
+                            answer.sha1,
+                            identified.map(|found| found.source.name()),
+                            identified.map(|found| &found.project_id),
+                            identified.map(|found| &found.file_id),
+                            unknown_on.join(","),
                             seen_at
                         ])?;
                     }
@@ -1069,30 +1084,92 @@ mod tests {
             source: ProjectSource::Modrinth,
             project_id: "AANobbMI".into(),
             file_id: "uMOpc5uV".into(),
-            file_name: "sodium.jar".into(),
-            version: Some("0.6".into()),
+        };
+        let answer = |sha1: &str, identified: Option<Identified>, unknown_on: &[ProjectSource]| {
+            IdentityAnswer {
+                sha1: sha1.into(),
+                identified,
+                unknown_on: unknown_on.to_vec(),
+            }
         };
         cache
             .remember_identities(vec![
-                ("aaaa".into(), Some(sodium.clone())),
-                ("bbbb".into(), None),
+                answer("aaaa", Some(sodium.clone()), &[]),
+                answer(
+                    "bbbb",
+                    None,
+                    &[ProjectSource::Modrinth, ProjectSource::Curseforge],
+                ),
+                answer("dddd", None, &[]),
             ])
             .await;
         let found = cache
-            .lookup_identities(vec!["aaaa".into(), "bbbb".into(), "cccc".into()])
+            .lookup_identities(vec![
+                "aaaa".into(),
+                "bbbb".into(),
+                "cccc".into(),
+                "dddd".into(),
+            ])
             .await
             .unwrap();
-        assert_eq!(found.len(), 2, "a hash never asked about is left out");
+        assert_eq!(found.len(), 3, "a hash never asked about is left out");
         assert_eq!(found[0].sha1, "aaaa");
         assert_eq!(found[0].identified, Some(sodium));
+        assert!(found[0].unknown_on.is_empty());
         assert!(found[0].seen_at > 0);
         assert_eq!(found[1].sha1, "bbbb");
         assert_eq!(found[1].identified, None);
+        assert_eq!(
+            found[1].unknown_on,
+            [ProjectSource::Modrinth, ProjectSource::Curseforge]
+        );
+        assert!(found[2].unknown_on.is_empty());
         assert!(cache
             .lookup_identities(Vec::new())
             .await
             .unwrap()
             .is_empty());
+
+        cache
+            .remember_hashes(
+                "one",
+                vec![CachedHashes {
+                    path: "mods/held.jar".into(),
+                    size: 1,
+                    modified: 1,
+                    sha1: "aaaa".into(),
+                    fingerprint: 1,
+                }],
+                listed(&["mods/held.jar"]),
+            )
+            .await;
+        let old = now() - i64::try_from(INSPECTIONS_KEPT_FOR.as_secs()).unwrap() - 1;
+        cache
+            .connection
+            .lock()
+            .unwrap()
+            .execute("UPDATE identities SET seen_at = ?1", params![old])
+            .unwrap();
+        let later = ProjectCache::prepared(
+            Arc::try_unwrap(cache.connection)
+                .ok()
+                .unwrap()
+                .into_inner()
+                .unwrap(),
+        )
+        .unwrap();
+        let kept: Vec<String> = later
+            .lookup_identities(vec!["aaaa".into(), "bbbb".into(), "dddd".into()])
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|found| found.sha1)
+            .collect();
+        assert_eq!(
+            kept,
+            ["aaaa"],
+            "an old identity goes on open unless a file still has its hash"
+        );
     }
 
     #[tokio::test]
