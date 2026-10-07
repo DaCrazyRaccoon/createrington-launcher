@@ -22,6 +22,7 @@ export interface ContentActions {
   switched: ReadonlyMap<string, boolean>;
   failure: string | null;
   deletion: Deletion | null;
+  track: <T>(operation: Promise<T>) => Promise<T>;
   switchOn: (item: ContentItem, enabled: boolean) => void;
   update: (item: ContentItem, update: ContentUpdate) => void;
   askDelete: (item: ContentItem) => void;
@@ -69,28 +70,37 @@ export function useContentActions(
     setFailure(isFailure(error) ? error.message : UNKNOWN_FAILURE);
   }, []);
 
-  const run = useCallback(
-    (operation: Promise<unknown>, onFailure?: () => void) => {
+  const track = useCallback(
+    <T>(operation: Promise<T>): Promise<T> => {
       const of = instance;
-      setFailure(null);
       setInFlight((count) => count + 1);
-      operation
-        .then(() => {
-          if (latest.current.instance !== of) return;
-          setAwaiting(latest.current.contents.items);
-          latest.current.contents.reload();
-        })
-        .catch((error: unknown) => {
-          if (latest.current.instance !== of) return;
-          onFailure?.();
-          fail(error);
+      return operation
+        .then((result) => {
+          if (latest.current.instance === of) {
+            setAwaiting(latest.current.contents.items);
+            latest.current.contents.reload();
+          }
+          return result;
         })
         .finally(() => {
           if (latest.current.instance !== of) return;
           setInFlight((count) => Math.max(0, count - 1));
         });
     },
-    [instance, fail],
+    [instance],
+  );
+
+  const run = useCallback(
+    (operation: Promise<unknown>, onFailure?: () => void) => {
+      const of = instance;
+      setFailure(null);
+      track(operation).catch((error: unknown) => {
+        if (latest.current.instance !== of) return;
+        onFailure?.();
+        fail(error);
+      });
+    },
+    [instance, track, fail],
   );
 
   const switchOn = useCallback(
@@ -172,6 +182,7 @@ export function useContentActions(
     switched: switched?.items === contents.items ? switched.byPath : NONE,
     failure,
     deletion,
+    track,
     switchOn,
     update,
     askDelete,

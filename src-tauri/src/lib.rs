@@ -6,9 +6,14 @@ use std::{
     time::Duration,
 };
 
-use launcher_api::ProjectSource;
+use launcher_api::{
+    ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery, ContentSearch,
+    ContentTarget, Project, ProjectSource, CONTENT_PAGE_SIZE,
+};
 use launcher_auth::{Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep};
-use launcher_content::{ContentSource, Curseforge, Modrinth};
+use launcher_content::{
+    ContentError, ContentSource, Curseforge, InstalledContent, Modrinth, NewestFile, ProjectDetails,
+};
 use launcher_core::{
     config::{self, LauncherInfo},
     instance::{self, Claim},
@@ -17,9 +22,9 @@ use launcher_core::{
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
 use launcher_install::{
-    ContentInstalled, ContentItem, ContentUpdate, DependencyState, InstallError, InstallFailure,
-    InstallOutcome, InstallStatus, Installer, Installers, Instance, InstanceId, Instances, Layout,
-    PackState, RemovePlan,
+    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, DependencyState,
+    InstallError, InstallFailure, InstallOutcome, InstallStatus, Installer, Installers, Instance,
+    InstanceId, Instances, Layout, PackState, RemovePlan,
 };
 use serde::Serialize;
 use tauri::{
@@ -404,6 +409,130 @@ async fn content_updates(
     Ok(rows)
 }
 
+enum Site<'a> {
+    Curseforge(Curseforge<&'a Auth>),
+    Modrinth(&'a Modrinth),
+}
+
+impl<'a> Site<'a> {
+    fn of(app: &'a AppHandle, source: ProjectSource) -> Result<Self, InstallError> {
+        match source {
+            ProjectSource::Curseforge => Ok(Self::Curseforge(Curseforge::new(
+                app.state::<Auth>().inner(),
+            ))),
+            ProjectSource::Modrinth => Ok(Self::Modrinth(app.state::<Modrinth>().inner())),
+            other @ ProjectSource::Other(_) => Err(InstallError::ContentNotFound(other)),
+        }
+    }
+}
+
+impl ContentSource for Site<'_> {
+    fn site(&self) -> ProjectSource {
+        match self {
+            Self::Curseforge(site) => site.site(),
+            Self::Modrinth(site) => site.site(),
+        }
+    }
+
+    async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.search(query).await,
+            Self::Modrinth(site) => site.search(query).await,
+        }
+    }
+
+    async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.projects(ids).await,
+            Self::Modrinth(site) => site.projects(ids).await,
+        }
+    }
+
+    async fn project_details(&self, id: &str) -> Result<ProjectDetails, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.project_details(id).await,
+            Self::Modrinth(site) => site.project_details(id).await,
+        }
+    }
+
+    async fn files(
+        &self,
+        project_id: &str,
+        target: &ContentTarget,
+        page: ContentPage,
+    ) -> Result<ContentFiles, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.files(project_id, target, page).await,
+            Self::Modrinth(site) => site.files(project_id, target, page).await,
+        }
+    }
+
+    async fn file(&self, id: &str) -> Result<ContentFile, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.file(id).await,
+            Self::Modrinth(site) => site.file(id).await,
+        }
+    }
+
+    async fn newest(
+        &self,
+        installed: &[InstalledContent],
+        target: &ContentTarget,
+    ) -> Result<Vec<NewestFile>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.newest(installed, target).await,
+            Self::Modrinth(site) => site.newest(installed, target).await,
+        }
+    }
+}
+
+#[tauri::command]
+async fn content_search(
+    instance: InstanceId,
+    source: ProjectSource,
+    kind: ContentKind,
+    text: String,
+    page: u32,
+    app: AppHandle,
+) -> Result<ContentHits, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    let page = ContentPage {
+        page,
+        limit: CONTENT_PAGE_SIZE,
+    };
+    Ok(installer.content_search(&site, kind, &text, page).await?)
+}
+
+#[tauri::command]
+async fn content_plan(
+    instance: InstanceId,
+    source: ProjectSource,
+    project_id: String,
+    app: AppHandle,
+) -> Result<ContentPlan, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_plan_newest(&site, &project_id).await?)
+}
+
+#[tauri::command]
+async fn content_install(
+    instance: InstanceId,
+    source: ProjectSource,
+    file_id: String,
+    chosen: Vec<String>,
+    app: AppHandle,
+) -> Result<ContentInstalled, InstallFailure> {
+    let instance =
+        instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_install(&site, &file_id, &chosen).await?)
+}
+
 async fn install_newest_file(
     installer: &Installer,
     source: &impl ContentSource,
@@ -431,17 +560,8 @@ async fn content_update(
     let instance =
         instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
     let installer = app.state::<Installers>().of(&instance);
-    let installed = match source {
-        ProjectSource::Curseforge => {
-            let curseforge = Curseforge::new(app.state::<Auth>().inner());
-            install_newest_file(&installer, &curseforge, &file_id).await?
-        }
-        ProjectSource::Modrinth => {
-            install_newest_file(&installer, app.state::<Modrinth>().inner(), &file_id).await?
-        }
-        other @ ProjectSource::Other(_) => return Err(InstallError::ContentNotFound(other).into()),
-    };
-    Ok(installed)
+    let site = Site::of(&app, source)?;
+    Ok(install_newest_file(&installer, &site, &file_id).await?)
 }
 
 #[tauri::command]
@@ -847,6 +967,9 @@ pub fn run() {
             content_switch,
             content_updates,
             content_update,
+            content_search,
+            content_plan,
+            content_install,
             content_remove_plan,
             content_remove,
             pack_remove,

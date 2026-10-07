@@ -1,4 +1,5 @@
 import { invokeFor } from "./instances";
+import type { Pagination } from "./releases";
 
 export type ContentFolder = "mods" | "resourcepacks" | "shaderpacks";
 
@@ -67,6 +68,168 @@ export interface RemovePlan {
 export interface ContentInstalled {
   installed: string[];
   skipped: string[];
+}
+
+export type ContentKind = "mod" | "resourcepack" | "shader";
+
+export interface ContentProject {
+  source: ContentSite;
+  id: string;
+  slug: string;
+  kind: ContentKind;
+  name: string;
+  summary: string | null;
+  author: string | null;
+  iconUrl: string | null;
+  url: string;
+}
+
+export interface InstalledProject {
+  path: string;
+  custom: boolean;
+}
+
+export interface ContentHit extends ContentProject {
+  downloads: number;
+  installed: InstalledProject | null;
+}
+
+export interface ContentTarget {
+  minecraftVersion: string | null;
+  loader: string | null;
+}
+
+export interface ContentHits {
+  projects: ContentHit[];
+  pagination: Pagination;
+  target: ContentTarget;
+}
+
+export interface ContentFile {
+  source: ContentSite;
+  projectId: string;
+  id: string;
+  fileName: string;
+  size: number;
+  pageUrl: string;
+  download: { url: string | null };
+  displayName: string;
+}
+
+export type DependencyState =
+  | { state: "install"; file: ContentFile }
+  | { state: "present"; path: string }
+  | { state: "manual"; fileName: string; pageUrl: string }
+  | { state: "unfit" };
+
+export type PlannedDependency = {
+  projectId: string;
+  project: ContentProject | null;
+  required: boolean;
+} & DependencyState;
+
+export interface ContentPlan {
+  file: ContentFile;
+  project: ContentProject;
+  folder: ContentFolder;
+  replaces: string | null;
+  dependencies: PlannedDependency[];
+}
+
+export function searchContent(
+  instance: string,
+  source: ContentSite,
+  kind: ContentKind,
+  text: string,
+  page: number,
+): Promise<ContentHits> {
+  return invokeFor<ContentHits>("content_search", instance, {
+    source,
+    kind,
+    text,
+    page,
+  });
+}
+
+export function planContent(
+  instance: string,
+  source: ContentSite,
+  projectId: string,
+): Promise<ContentPlan> {
+  return invokeFor<ContentPlan>("content_plan", instance, {
+    source,
+    projectId,
+  });
+}
+
+export function installContent(
+  instance: string,
+  source: ContentSite,
+  fileId: string,
+  chosen: string[],
+): Promise<ContentInstalled> {
+  return invokeFor<ContentInstalled>("content_install", instance, {
+    source,
+    fileId,
+    chosen,
+  });
+}
+
+export const SITE_LABELS: Record<ContentSite, string> = {
+  curseforge: "CurseForge",
+  modrinth: "Modrinth",
+};
+
+const LOADER_LABELS: Record<string, string> = {
+  neoforge: "NeoForge",
+  forge: "Forge",
+  fabric: "Fabric",
+  quilt: "Quilt",
+};
+
+export function targetLabel(target: ContentTarget): string {
+  const parts: string[] = [];
+  if (target.minecraftVersion) {
+    parts.push(`Minecraft ${target.minecraftVersion}`);
+  }
+  if (target.loader) {
+    parts.push(LOADER_LABELS[target.loader] ?? target.loader);
+  }
+  return parts.join(" and ");
+}
+
+export function projectKey(project: Pick<ContentProject, "source" | "id">) {
+  return `${project.source}:${project.id}`;
+}
+
+const compact = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+export function formatCount(count: number): string {
+  return compact.format(count);
+}
+
+export function formatSize(bytes: number): string {
+  const mb = bytes / 1_000_000;
+  if (mb >= 100) return `${Math.round(mb)} MB`;
+  if (mb >= 1) return `${mb.toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1000))} KB`;
+}
+
+export const BLOCKED_PLAYING = "Not while the game is running";
+export const BLOCKED_BUSY = "Wait until the modpack is ready";
+export const BLOCKED_WORKING = "Wait until the change is done";
+
+export function blockedReason(
+  action: { busy: boolean; playing: boolean },
+  working: boolean,
+): string | null {
+  if (action.playing) return BLOCKED_PLAYING;
+  if (action.busy) return BLOCKED_BUSY;
+  if (working) return BLOCKED_WORKING;
+  return null;
 }
 
 export function getContents(

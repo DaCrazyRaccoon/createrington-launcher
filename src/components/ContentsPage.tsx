@@ -26,7 +26,7 @@ import {
   Download,
   Ellipsis,
   ExternalLink,
-  Package,
+  Plus,
   Search,
   Trash2,
   X,
@@ -36,17 +36,20 @@ import type { ContentUpdatesByPath } from "../hooks/use-content-updates";
 import type { Contents } from "../hooks/use-contents";
 import type { MainAction } from "../hooks/use-main-action";
 import {
+  blockedReason,
   displayName,
   isCustom,
   matches,
+  SITE_LABELS,
   siteOf,
   updateLabel,
   type ContentFolder,
   type ContentItem,
-  type ContentSite,
   type ContentUpdate,
 } from "../lib/contents";
 import { openLink } from "../lib/links";
+import { AddContentDialog } from "./AddContentDialog";
+import { ContentIcon, PackageTile, SitePill } from "./content-tiles";
 import { DataTable, type DataTableColumn } from "./data-table";
 import { DeleteContentDialog } from "./DeleteContentDialog";
 import { Hint } from "./Hint";
@@ -54,6 +57,7 @@ import { Notice } from "./Notice";
 import { TitledPage } from "./page-frame";
 
 interface ContentsPageProps {
+  instance: string;
   contents: Contents;
   updates: ContentUpdatesByPath;
   actions: ContentActions;
@@ -70,21 +74,6 @@ const TABS: { id: Kind; label: string }[] = [
   { id: "shaderpacks", label: "Shaders" },
 ];
 
-const SITES: Record<ContentSite, { label: string; className: string }> = {
-  curseforge: {
-    label: "CurseForge",
-    className: "border-[#f16436]/40 bg-[#f16436]/15 text-[#f16436]",
-  },
-  modrinth: {
-    label: "Modrinth",
-    className: "border-[#1bd96a]/35 bg-[#1bd96a]/12 text-[#1bd96a]",
-  },
-};
-
-const BLOCKED_PLAYING = "Not while the game is running";
-const BLOCKED_BUSY = "Wait until the modpack is ready";
-const BLOCKED_WORKING = "Wait until the change is done";
-
 const EDGE_PADDING = 24;
 const LOADING_ROWS = 8;
 const ROW_HEIGHT = 53;
@@ -94,52 +83,6 @@ const CONTROLS_WIDTH = 112;
 
 const HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
-
-function blockedReason(
-  action: Pick<MainAction, "busy" | "playing">,
-  working: boolean,
-): string | null {
-  if (action.playing) return BLOCKED_PLAYING;
-  if (action.busy) return BLOCKED_BUSY;
-  if (working) return BLOCKED_WORKING;
-  return null;
-}
-
-function PackageTile() {
-  return (
-    <span className="bg-muted text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-md">
-      <Package className="size-4" />
-    </span>
-  );
-}
-
-function ContentIcon({ item }: { item: ContentItem }) {
-  const sources = [item.iconUrl, item.logoUrl].filter(
-    (source): source is string => source !== null,
-  );
-  const [failed, setFailed] = useState(0);
-  const src = sources[failed];
-  if (!src) return <PackageTile />;
-  return (
-    <img
-      src={src}
-      alt=""
-      draggable={false}
-      className="size-7 shrink-0 rounded-md object-cover"
-      onError={() => setFailed(failed + 1)}
-    />
-  );
-}
-
-function SitePill({ site }: { site: ContentSite }) {
-  return (
-    <span
-      className={`shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium ${SITES[site].className}`}
-    >
-      {SITES[site].label}
-    </span>
-  );
-}
 
 function NameCell({ item }: { item: ContentItem }) {
   const site = siteOf(item);
@@ -156,7 +99,10 @@ function NameCell({ item }: { item: ContentItem }) {
   }
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <ContentIcon key={item.iconUrl ?? item.logoUrl ?? ""} item={item} />
+      <ContentIcon
+        key={item.iconUrl ?? item.logoUrl ?? ""}
+        sources={[item.iconUrl, item.logoUrl]}
+      />
       <div className="flex min-w-0 flex-col">
         <span className="truncate font-medium">{item.title}</span>
         <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
@@ -267,7 +213,7 @@ function RowControls({
               }}
             >
               <ExternalLink />
-              Open on {SITES[link.site].label}
+              Open on {SITE_LABELS[link.site]}
             </DropdownMenuItem>
           )}
           {custom && (
@@ -340,6 +286,7 @@ function rowKeyOf(item: ContentItem): string {
 }
 
 export function ContentsPage({
+  instance,
   contents,
   updates,
   actions,
@@ -348,6 +295,7 @@ export function ContentsPage({
 }: ContentsPageProps) {
   const [tab, setTab] = useState<Kind>("all");
   const [search, setSearch] = useState("");
+  const [adding, setAdding] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const blocked = blockedReason(action, actions.working);
@@ -492,6 +440,16 @@ export function ContentsPage({
                 </Button>
               )}
             </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="ml-3"
+              disabled={contents.loading || contents.failed}
+              onClick={() => setAdding(true)}
+            >
+              <Plus />
+              Add
+            </Button>
           </>
         }
         notice={shownNotice}
@@ -555,6 +513,13 @@ export function ContentsPage({
         onToggle={actions.toggleChosen}
         onCancel={actions.cancelDelete}
         onConfirm={actions.confirmDelete}
+      />
+      <AddContentDialog
+        instance={instance}
+        open={adding}
+        blocked={blocked}
+        track={actions.track}
+        onClose={() => setAdding(false)}
       />
     </Tabs>
   );

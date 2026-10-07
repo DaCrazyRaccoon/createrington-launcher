@@ -139,6 +139,7 @@ export function MainScreen({
             />
           ) : (
             <ModpackPage
+              instance={instance.id}
               modpack={modpack}
               page={navigation.page}
               action={shownAction}

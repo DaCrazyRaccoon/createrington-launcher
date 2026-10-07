@@ -5,8 +5,8 @@ use std::{
 };
 
 use launcher_api::{
-    ContentFile, ContentKind, ContentLoader, ContentPage, ContentTarget, PackFolder, Project,
-    ProjectSource,
+    ContentFile, ContentKind, ContentLoader, ContentPage, ContentQuery, ContentTarget, PackFolder,
+    Pagination, Project, ProjectHit, ProjectSource,
 };
 use launcher_content::{ContentSource, InstalledContent, NewestFile};
 use serde::Serialize;
@@ -29,6 +29,35 @@ use crate::{
 
 /// How many projects a plan follows into their own dependencies before it stops.
 const DEPENDENCY_LIMIT: usize = 64;
+
+/// One page of a site's search, each result marked with the instance's file of the same project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentHits {
+    pub projects: Vec<ContentHit>,
+    pub pagination: Pagination,
+    /// The Minecraft version and loader every result fits.
+    pub target: ContentTarget,
+}
+
+/// A search result and what the instance holds of its project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentHit {
+    #[serde(flatten)]
+    pub hit: ProjectHit,
+    /// The instance's file of the project: the same project on the same site, or the same slug on the other one.
+    pub installed: Option<InstalledProject>,
+}
+
+/// The instance's file that holds a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledProject {
+    pub path: String,
+    /// The player added it; otherwise the pack ships it.
+    pub custom: bool,
+}
 
 /// What installing one file brings along: the file, and every dependency its site names, down the required ones. For the player to confirm; `content_install` plans again from the IDs, so nothing of this comes back from the window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -132,6 +161,15 @@ fn target_of(record: &PackRecord) -> Result<ContentTarget, InstallError> {
         minecraft_version: Some(record.minecraft_version.clone()),
         loader: Some(content_loader(&loader)),
     })
+}
+
+/// The target for content of a kind: a mod must fit the loader too, a resource pack or a shader only the Minecraft version.
+fn target_for(record: &PackRecord, kind: &ContentKind) -> Result<ContentTarget, InstallError> {
+    let mut target = target_of(record)?;
+    if *kind != ContentKind::Mod {
+        target.loader = None;
+    }
+    Ok(target)
 }
 
 /// The target as the cache keys answers by it, so an answer given for one release is not served for another.
@@ -284,15 +322,78 @@ impl Installer {
         Ok(())
     }
 
+    /// One page of what `source` lists of a kind for this modpack's Minecraft version and loader (no loader for a resource pack or a shader), the most downloaded first when `text` is empty. Each result is marked with the instance's file of the same project.
+    pub async fn content_search(
+        &self,
+        source: &impl ContentSource,
+        kind: ContentKind,
+        text: &str,
+        page: ContentPage,
+    ) -> Result<ContentHits, InstallError> {
+        let (record, added) = self.record_and_added().await?;
+        let record = record.ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&record, &kind)?;
+        let query = ContentQuery {
+            text: text.to_owned(),
+            kind,
+            target: target.clone(),
+            page,
+        };
+        let found = source.search(&query).await?;
+        let entries = self.entries(Some(&record), &added).await?;
+        let present = self.present(&entries).await;
+        let projects = found
+            .projects
+            .into_iter()
+            .map(|hit| {
+                let installed = present
+                    .path_of(&hit.project)
+                    .and_then(|path| Self::entry_at(&entries, path))
+                    .map(|entry| InstalledProject {
+                        path: entry.path.clone(),
+                        custom: !matches!(entry.origin, ContentOrigin::Pack { .. }),
+                    });
+                ContentHit { hit, installed }
+            })
+            .collect();
+        Ok(ContentHits {
+            projects,
+            pagination: found.pagination,
+            target,
+        })
+    }
+
+    /// The plan for the newest file of the project with this ID that fits this modpack, as `content_plan` makes it. `ContentUnfit` when the site lists none.
+    pub async fn content_plan_newest(
+        &self,
+        source: &impl ContentSource,
+        project_id: &str,
+    ) -> Result<ContentPlan, InstallError> {
+        let project = source
+            .projects(&[project_id])
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| InstallError::ContentNotFound(source.site()))?;
+        let record = self.record().await?.ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&record, &project.kind)?;
+        let page = ContentPage { page: 0, limit: 1 };
+        let file = source
+            .files(project_id, &target, page)
+            .await?
+            .files
+            .into_iter()
+            .next()
+            .ok_or_else(|| InstallError::ContentUnfit(project.name.clone()))?;
+        self.plan_of(source, file, project).await
+    }
+
     /// What installing the file with this ID from `source` brings along, for the player to confirm. A file of a project the pack ships, or the player added, from the other site is refused; the same project on the same site is replaced instead and named in `replaces`.
     pub async fn content_plan(
         &self,
         source: &impl ContentSource,
         file_id: &str,
     ) -> Result<ContentPlan, InstallError> {
-        let (record, added) = self.record_and_added().await?;
-        let record = record.ok_or(InstallError::NotInstalled)?;
-        let target = target_of(&record)?;
         let file = source.file(file_id).await?;
         let project = source
             .projects(&[&file.project_id])
@@ -300,6 +401,18 @@ impl Installer {
             .into_iter()
             .next()
             .ok_or_else(|| InstallError::ContentNotFound(source.site()))?;
+        self.plan_of(source, file, project).await
+    }
+
+    async fn plan_of(
+        &self,
+        source: &impl ContentSource,
+        file: ContentFile,
+        project: Project,
+    ) -> Result<ContentPlan, InstallError> {
+        let (record, added) = self.record_and_added().await?;
+        let record = record.ok_or(InstallError::NotInstalled)?;
+        let target = target_of(&record)?;
         let folder = project
             .kind
             .folder()
@@ -1026,14 +1139,32 @@ mod tests {
             self.site.clone()
         }
 
-        async fn search(&self, _query: &ContentQuery) -> Result<ContentSearch, ContentError> {
+        async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
+            self.note(format!(
+                "search {:?} {} for {:?} {:?} page {}",
+                query.text,
+                query.kind.name(),
+                query.target.minecraft_version,
+                query.target.loader,
+                query.page.page
+            ));
+            let projects: Vec<ProjectHit> = self
+                .projects
+                .iter()
+                .filter(|project| project.kind == query.kind)
+                .map(|project| ProjectHit {
+                    project: project.clone(),
+                    downloads: 1000,
+                })
+                .collect();
+            let total = projects.len() as u32;
             Ok(ContentSearch {
-                projects: Vec::new(),
+                projects,
                 pagination: Pagination {
-                    page: 0,
-                    limit: 20,
-                    total: 0,
-                    total_pages: 0,
+                    page: query.page.page,
+                    limit: query.page.limit,
+                    total,
+                    total_pages: 1,
                 },
             })
         }
@@ -1228,6 +1359,109 @@ mod tests {
         assert_eq!(added_record(&instance).await, Added::default());
         assert!(!instance.join("added.json").exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_fitting_file() {
+        let (installer, site, _root, _) = installer("manage-search").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let modrinth = FakeContent::new(ProjectSource::Modrinth)
+            .project("sodium", "sodium", ContentKind::Mod)
+            .project("create-m", "create", ContentKind::Mod)
+            .project("lithium", "lithium", ContentKind::Mod)
+            .project("nofile", "nofile", ContentKind::Mod)
+            .project("textures", "textures", ContentKind::Resourcepack)
+            .file(
+                &site,
+                "sodium",
+                "sodium-v2",
+                "sodium-2.jar",
+                Some(&jar("sodium")),
+                &[],
+            )
+            .file(
+                &site,
+                "sodium",
+                "sodium-v1",
+                "sodium-1.jar",
+                Some(&jar("sodium")),
+                &[],
+            )
+            .file(
+                &site,
+                "lithium",
+                "lithium-v1",
+                "lithium.jar",
+                Some(&jar("lithium")),
+                &[],
+            );
+        installer
+            .content_install(&modrinth, "lithium-v1", &[])
+            .await
+            .unwrap();
+
+        let page = ContentPage { page: 0, limit: 20 };
+        let mods = installer
+            .content_search(&modrinth, ContentKind::Mod, "", page)
+            .await
+            .unwrap();
+
+        let marks: Vec<(String, Option<(String, bool)>)> = mods
+            .projects
+            .iter()
+            .map(|hit| {
+                (
+                    hit.hit.project.id.clone(),
+                    hit.installed
+                        .as_ref()
+                        .map(|installed| (installed.path.clone(), installed.custom)),
+                )
+            })
+            .collect();
+        assert_eq!(
+            marks,
+            [
+                ("sodium".to_owned(), None),
+                (
+                    "create-m".to_owned(),
+                    Some(("mods/create.jar".to_owned(), false))
+                ),
+                (
+                    "lithium".to_owned(),
+                    Some(("mods/lithium.jar".to_owned(), true))
+                ),
+                ("nofile".to_owned(), None),
+            ]
+        );
+        assert_eq!(mods.pagination.total, 4);
+        assert_eq!(mods.target.minecraft_version.as_deref(), Some("1.21.1"));
+        assert_eq!(mods.target.loader, Some(ContentLoader::Neoforge));
+
+        let packs = installer
+            .content_search(&modrinth, ContentKind::Resourcepack, "faith", page)
+            .await
+            .unwrap();
+        assert_eq!(packs.projects.len(), 1);
+        assert_eq!(packs.target.loader, None, "only a mod needs the loader");
+        assert_eq!(
+            modrinth.asked().last().unwrap(),
+            "search \"faith\" resourcepack for Some(\"1.21.1\") None page 0"
+        );
+
+        let plan = installer
+            .content_plan_newest(&modrinth, "sodium")
+            .await
+            .unwrap();
+        assert_eq!(plan.file.id, "sodium-v2", "the newest file is planned");
+        assert_eq!(plan.project.id, "sodium");
+        let unfit = installer.content_plan_newest(&modrinth, "nofile").await;
+        assert!(matches!(unfit, Err(InstallError::ContentUnfit(name)) if name == "Project nofile"));
+        let missing = installer.content_plan_newest(&modrinth, "none").await;
+        assert!(matches!(
+            missing,
+            Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
+        ));
     }
 
     #[tokio::test]

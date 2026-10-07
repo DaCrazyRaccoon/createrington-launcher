@@ -49,6 +49,7 @@ const STEP_LABELS: Record<InstallStep, string> = {
   loader: "Installing...",
   pack: "Downloading...",
   remove: "Removing...",
+  content: "Downloading...",
 };
 
 const ACTION_LABELS: Record<PackAction, string> = {
