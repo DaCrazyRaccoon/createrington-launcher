@@ -27,6 +27,7 @@ import {
   Download,
   Ellipsis,
   ExternalLink,
+  LoaderCircle,
   Plus,
   Search,
   Trash2,
@@ -118,10 +119,20 @@ function NameCell({ item }: { item: ContentItem }) {
 function VersionCell({
   item,
   update,
+  updating,
 }: {
   item: ContentItem;
   update: ContentUpdate | undefined;
+  updating: boolean;
 }) {
+  if (updating) {
+    return (
+      <span className="text-muted-foreground flex items-center gap-1.5">
+        <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
+        Updating
+      </span>
+    );
+  }
   const version = versionOf(item);
   if (!version && !update) return null;
   return (
@@ -294,7 +305,7 @@ export function ContentsPage({
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const blocked = isBlocked(action, actions.working);
-  const { switched, switchOn, update, askDelete } = actions;
+  const { switched, updating, switchOn, update, askDelete } = actions;
 
   const counts = TABS.map(({ id }) =>
     id === "all"
@@ -338,7 +349,11 @@ export function ContentsPage({
         header: "Version",
         width: 180,
         render: (item) => (
-          <VersionCell item={item} update={updates.get(item.path)} />
+          <VersionCell
+            item={item}
+            update={updates.get(item.path)}
+            updating={updating === item.path}
+          />
         ),
       },
       {
@@ -366,7 +381,7 @@ export function ContentsPage({
         ),
       },
     ],
-    [updates, switched, blocked, switchOn, update, askDelete],
+    [updates, switched, updating, blocked, switchOn, update, askDelete],
   );
 
   const rowClass = useCallback(

@@ -20,6 +20,7 @@ export interface Deletion {
 export interface ContentActions {
   working: boolean;
   switched: ReadonlyMap<string, boolean>;
+  updating: string | null;
   failure: string | null;
   deletion: Deletion | null;
   track: <T>(operation: Promise<T>) => Promise<T>;
@@ -33,6 +34,11 @@ export interface ContentActions {
   dismissFailure: () => void;
 }
 
+interface Updating {
+  path: string;
+  settled: ContentItem[] | null;
+}
+
 interface Switched {
   items: ContentItem[];
   byPath: Map<string, boolean>;
@@ -40,6 +46,17 @@ interface Switched {
 
 const UNKNOWN_FAILURE = "The change could not be made.";
 const NONE: ReadonlyMap<string, boolean> = new Map();
+
+function shownUpdate(
+  updating: Updating | null,
+  contents: Contents,
+): string | null {
+  if (!updating) return null;
+  if (updating.settled === null) return updating.path;
+  const awaitingReload =
+    updating.settled === contents.items && !contents.failed && !contents.stale;
+  return awaitingReload ? updating.path : null;
+}
 
 export function useContentActions(
   instance: string,
@@ -49,6 +66,7 @@ export function useContentActions(
   const [inFlight, setInFlight] = useState(0);
   const [awaiting, setAwaiting] = useState<ContentItem[] | null>(null);
   const [switched, setSwitched] = useState<Switched | null>(null);
+  const [updating, setUpdating] = useState<Updating | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<Deletion | null>(null);
   const [shown, setShown] = useState(instance);
@@ -60,6 +78,7 @@ export function useContentActions(
     setInFlight(0);
     setAwaiting(null);
     setSwitched(null);
+    setUpdating(null);
     setFailure(null);
     setDeletion(null);
   }
@@ -123,11 +142,27 @@ export function useContentActions(
   );
 
   const update = useCallback(
-    (_item: ContentItem, update: ContentUpdate) => {
+    (item: ContentItem, update: ContentUpdate) => {
+      const of = instance;
+      setUpdating({ path: item.path, settled: null });
+      setFailure(null);
       latest.current.onDownloadStart();
-      run(updateContent(instance, update.source, update.fileId));
+      track(updateContent(instance, update.source, update.fileId))
+        .then(() => {
+          if (latest.current.instance !== of) return;
+          const settled = latest.current.contents.items;
+          setUpdating((now) =>
+            now?.path === item.path ? { path: now.path, settled } : now,
+          );
+        })
+        .catch((error: unknown) => {
+          if (latest.current.instance !== of) return;
+          setUpdating(null);
+          if (isFailure(error) && error.kind === "cancelled") return;
+          fail(error);
+        });
     },
-    [instance, run],
+    [instance, track, fail],
   );
 
   const askDelete = useCallback(
@@ -188,6 +223,7 @@ export function useContentActions(
   return {
     working: inFlight > 0 || reloading,
     switched: switched?.items === contents.items ? switched.byPath : NONE,
+    updating: shownUpdate(updating, contents),
     failure,
     deletion,
     track,
