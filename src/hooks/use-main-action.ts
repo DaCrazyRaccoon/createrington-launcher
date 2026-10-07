@@ -228,6 +228,7 @@ export function useMainAction(
 
   function run() {
     const action = actionOf(pack);
+    const report = finished.current;
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -241,10 +242,7 @@ export function useMainAction(
         if (action !== "play") {
           return check().then((state) => {
             setActivity(IDLE);
-            finished.current({
-              purpose: action,
-              version: state?.installed ?? null,
-            });
+            if (state) report({ purpose: action, version: state.installed });
           });
         }
         void check();
@@ -261,6 +259,7 @@ export function useMainAction(
 
   function pick(version: string | null) {
     const purpose = version === null && pack?.installed ? "update" : "install";
+    const report = finished.current;
     setPicked(version);
     setOutcome(null);
     setActivity({
@@ -277,12 +276,13 @@ export function useMainAction(
       .then(() => check())
       .then((state) => {
         setActivity(IDLE);
-        finished.current({ purpose, version: state?.installed ?? null });
+        if (state) report({ purpose, version: state.installed });
       })
       .catch((error: unknown) => check().then(() => fail(error, "release")));
   }
 
   function repair() {
+    const report = finished.current;
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -295,15 +295,13 @@ export function useMainAction(
       .then(() => check())
       .then((state) => {
         setActivity(IDLE);
-        finished.current({
-          purpose: "repair",
-          version: state?.installed ?? null,
-        });
+        if (state) report({ purpose: "repair", version: state.installed });
       })
       .catch((error: unknown) => fail(error, "repair"));
   }
 
   function remove() {
+    const report = finished.current;
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -314,10 +312,10 @@ export function useMainAction(
     });
     removePack(instance)
       .then(() => gone.current())
-      .then((next) => (next === null ? undefined : checkOf(next)))
-      .then(() => {
+      .then((next) => (next === null ? null : checkOf(next)))
+      .then((state) => {
         setActivity(IDLE);
-        finished.current({ purpose: "remove", version: null });
+        if (state) report({ purpose: "remove", version: null });
       })
       .catch((error: unknown) => check().then(() => fail(error, "remove")))
       .finally(() => setRemovals((count) => count + 1));

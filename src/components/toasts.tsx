@@ -1,13 +1,17 @@
 import { useEffect } from "react";
 import { Toaster } from "@createrington/ui";
-import { releaseHeldToasts } from "../lib/toasts";
+import { holdToasts, releaseToasts } from "../lib/toasts";
 
 const TITLE_BAR_PX = 36;
 
 export function Toasts() {
   useEffect(() => {
-    window.addEventListener("focus", releaseHeldToasts);
-    return () => window.removeEventListener("focus", releaseHeldToasts);
+    window.addEventListener("blur", holdToasts);
+    window.addEventListener("focus", releaseToasts);
+    return () => {
+      window.removeEventListener("blur", holdToasts);
+      window.removeEventListener("focus", releaseToasts);
+    };
   }, []);
 
   return (

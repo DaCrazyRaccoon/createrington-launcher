@@ -12,10 +12,14 @@ const TITLES: Record<Finished["purpose"], string> = {
   remove: "Modpack removed",
 };
 
-const held = new Map<string | number, () => void>();
+type Card = () => ReturnType<typeof createElement>;
 
-export function windowInFront(): boolean {
-  return document.hasFocus();
+const live = new Map<string, Card>();
+let count = 0;
+
+function forget(id: string) {
+  live.delete(id);
+  toast.dismiss(id);
 }
 
 export function showFinished(
@@ -23,39 +27,38 @@ export function showFinished(
   modpack: string,
   onPlay: () => void,
 ): void {
+  const id = `finished-${++count}`;
   const title = TITLES[finished.purpose];
   const description = finished.version
     ? `${modpack} ${finished.version}`
     : modpack;
   const playable =
     finished.purpose === "install" || finished.purpose === "update";
-  const card = (id: string | number) =>
+  const card: Card = () =>
     createElement(FinishedToast, {
       title,
       description,
       onPlay: playable
         ? () => {
-            toast.dismiss(id);
+            forget(id);
             onPlay();
           }
         : undefined,
-      onClose: () => {
-        held.delete(id);
-        toast.dismiss(id);
-      },
+      onClose: () => forget(id),
     });
-  const inFront = windowInFront();
-  const id = toast.custom(card, {
-    duration: inFront ? TOAST_MS : Infinity,
-    onDismiss: () => held.delete(id),
+  live.set(id, card);
+  toast.custom(card, {
+    id,
+    duration: document.hasFocus() ? TOAST_MS : Infinity,
+    onDismiss: () => live.delete(id),
+    onAutoClose: () => live.delete(id),
   });
-  if (!inFront) {
-    held.set(id, () => toast.custom(card, { id, duration: TOAST_MS }));
-  }
 }
 
-export function releaseHeldToasts(): void {
-  const release = [...held.values()];
-  held.clear();
-  release.forEach((start) => start());
+export function holdToasts(): void {
+  live.forEach((card, id) => toast.custom(card, { id, duration: Infinity }));
+}
+
+export function releaseToasts(): void {
+  live.forEach((card, id) => toast.custom(card, { id, duration: TOAST_MS }));
 }
