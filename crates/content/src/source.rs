@@ -1,12 +1,33 @@
 use std::future::Future;
 
 use launcher_api::{
-    ContentFile, ContentFiles, ContentPage, ContentQuery, ContentSearch, ContentTarget, Project,
-    ProjectSource,
+    ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery, ContentSearch,
+    ContentTarget, Project, ProjectSource,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::ContentError;
+
+/// A file an instance holds, for asking its site whether the project has a newer one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledContent {
+    pub project_id: String,
+    /// CurseForge's file ID, or Modrinth's version ID.
+    pub file_id: String,
+    pub sha1: String,
+    pub kind: ContentKind,
+}
+
+/// The newest file of a project that fits a target, when it is not the installed one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewestFile {
+    pub project_id: String,
+    pub file_id: String,
+    pub file_name: String,
+    /// The version as the author named it, when the site says it apart from the file name.
+    pub version: Option<String>,
+}
 
 /// Where a project links to beside its own page.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -87,4 +108,11 @@ pub trait ContentSource: Sync {
 
     /// One file with its address, hash and dependencies. `NotFound` when the site does not know it. A file alone does not say what its project is, so a site cannot refuse a modpack's file here: take IDs from `files` or from the instance's records.
     fn file(&self, id: &str) -> impl Future<Output = Result<ContentFile, ContentError>> + Send;
+
+    /// For each installed file whose project has a newer file that fits the target, that file. A project the site does not know, or without a fitting file, is left out. As few requests as the site allows, never one per file.
+    fn newest(
+        &self,
+        installed: &[InstalledContent],
+        target: &ContentTarget,
+    ) -> impl Future<Output = Result<Vec<NewestFile>, ContentError>> + Send;
 }

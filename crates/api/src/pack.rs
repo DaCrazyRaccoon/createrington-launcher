@@ -2,7 +2,11 @@ use std::{future::Future, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{client::ApiClient, content::ContentKind, error::ApiError};
+use crate::{
+    client::ApiClient,
+    content::{ContentKind, ContentLoader, ReleaseType},
+    error::ApiError,
+};
 
 const LATEST_PATH: &str = "/api/launcher/pack/latest";
 const RELEASES_PATH: &str = "/api/launcher/pack/releases";
@@ -110,6 +114,23 @@ pub struct Project {
     pub icon_url: Option<String>,
     /// The project's page.
     pub url: String,
+    /// The newest file of the project per Minecraft version and loader, as CurseForge lists them through the app. Empty when the source does not answer them: Modrinth, the search, and the pack files answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub latest_files: Vec<LatestFile>,
+}
+
+/// The newest file of a project for one Minecraft version and loader, as its site lists it next to the project. Enough to tell that a newer file exists; the file itself is asked for by its ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LatestFile {
+    pub file_id: String,
+    pub file_name: String,
+    pub game_version: String,
+    /// `None` for a resource pack or a shader, and for a loader the site does not name.
+    #[serde(default)]
+    pub loader: Option<ContentLoader>,
+    #[serde(default = "ReleaseType::release")]
+    pub release_type: ReleaseType,
 }
 
 /// One file of a pack, with where to get it. Size and SHA-1 are always the ones CurseForge publishes.

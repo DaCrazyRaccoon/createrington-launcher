@@ -8,7 +8,7 @@ mod testing;
 pub use curseforge::Curseforge;
 pub use error::ContentError;
 pub use modrinth::{Modrinth, MODRINTH_API};
-pub use source::{ContentSource, ProjectDetails, ProjectLinks};
+pub use source::{ContentSource, InstalledContent, NewestFile, ProjectDetails, ProjectLinks};
 
 #[cfg(test)]
 mod tests {

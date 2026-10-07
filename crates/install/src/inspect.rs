@@ -28,6 +28,8 @@ const FORMATTING_CODE: char = '§';
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileInfo {
     pub name: Option<String>,
+    /// The ID a mod registers itself under, the same whichever site serves it.
+    pub mod_id: Option<String>,
     pub version: Option<String>,
     pub author: Option<String>,
     pub summary: Option<String>,
@@ -46,6 +48,8 @@ struct ModsToml {
 
 #[derive(Deserialize)]
 struct ModEntry {
+    #[serde(rename = "modId")]
+    mod_id: Option<String>,
     #[serde(rename = "displayName")]
     display_name: Option<String>,
     version: Option<String>,
@@ -73,6 +77,7 @@ enum Author {
 
 #[derive(Deserialize)]
 struct FabricJson {
+    id: Option<String>,
     name: Option<String>,
     version: Option<String>,
     #[serde(default)]
@@ -219,6 +224,7 @@ fn mod_info(toml: &[u8], manifest: impl FnOnce() -> Option<Vec<u8>>) -> Option<F
     };
     Some(FileInfo {
         name: present(first.display_name),
+        mod_id: present(first.mod_id),
         version: present(version),
         author: first.authors.and_then(|authors| {
             let names = match authors {
@@ -244,6 +250,7 @@ fn fabric_info(json: &[u8]) -> Option<FileInfo> {
     });
     Some(FileInfo {
         name: present(parsed.name),
+        mod_id: present(parsed.id),
         version: present(parsed.version),
         author: joined(parsed.authors.into_iter().map(Author::name).collect()),
         summary: present(parsed.description),
@@ -390,6 +397,7 @@ versionRange = "[21.1,)"
             info,
             FileInfo {
                 name: Some("Create".into()),
+                mod_id: Some("create".into()),
                 version: Some("6.0.6".into()),
                 author: Some("simibubi, and the Create team".into()),
                 summary: Some("Building Tools\nand Aesthetic Technology".into()),
@@ -444,6 +452,7 @@ versionRange = "[21.1,)"
         let info = inspect(&jar, PackFolder::Mods, EntryKind::File);
 
         assert_eq!(info.name.as_deref(), Some("iris extension"));
+        assert_eq!(info.mod_id.as_deref(), Some("iris-extension"));
         assert_eq!(info.version.as_deref(), Some("1.0.2"));
         assert_eq!(info.author.as_deref(), Some("Merlin1809, Someone Else"));
         assert_eq!(info.summary.as_deref(), Some("An extension for Iris."));

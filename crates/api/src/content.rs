@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     client::ApiClient,
     error::ApiError,
-    pack::{PackFileSource, Pagination, Project, ProjectSource},
+    pack::{PackFileSource, PackFolder, Pagination, Project, ProjectSource},
 };
 
 const SEARCH_PATH: &str = "/api/launcher/content/search";
@@ -49,6 +49,16 @@ impl ContentKind {
             "resourcepack" => Self::Resourcepack,
             "shader" => Self::Shader,
             other => Self::Other(other.to_owned()),
+        }
+    }
+
+    /// The folder of the game that holds content of this kind. `None` for a kind this launcher does not place.
+    pub fn folder(&self) -> Option<PackFolder> {
+        match self {
+            Self::Mod => Some(PackFolder::Mods),
+            Self::Resourcepack => Some(PackFolder::Resourcepacks),
+            Self::Shader => Some(PackFolder::Shaderpacks),
+            Self::Other(_) => None,
         }
     }
 }
@@ -99,6 +109,10 @@ pub enum ReleaseType {
 }
 
 impl ReleaseType {
+    pub(crate) fn release() -> Self {
+        Self::Release
+    }
+
     pub fn named(name: &str) -> Self {
         match name {
             "release" => Self::Release,
@@ -396,6 +410,7 @@ mod tests {
     use crate::{
         client::tests::{serve, serve_all},
         error::ErrorCode,
+        pack::LatestFile,
     };
 
     pub(crate) const SEARCH: &str = r#"{"success":true,"data":{"projects":[
@@ -467,7 +482,7 @@ mod tests {
 
     #[tokio::test]
     async fn projects_are_asked_for_in_groups_of_a_hundred() {
-        let first = r#"{"success":true,"data":{"projects":[{"source":"curseforge","id":"1","slug":"one","kind":"mod","name":"One","summary":null,"author":null,"iconUrl":null,"url":"https://www.curseforge.com/minecraft/mc-mods/one"}],"unknownProjectIds":["2"]}}"#;
+        let first = r#"{"success":true,"data":{"projects":[{"source":"curseforge","id":"1","slug":"one","kind":"mod","name":"One","summary":null,"author":null,"iconUrl":null,"url":"https://www.curseforge.com/minecraft/mc-mods/one","latestFiles":[{"fileId":"77","fileName":"one-1.21.1-2.0.jar","gameVersion":"1.21.1","loader":"neoforge","releaseType":"beta"},{"fileId":"70","fileName":"one-1.20.1-1.9.jar","gameVersion":"1.20.1","loader":null}]}],"unknownProjectIds":["2"]}}"#;
         let second = r#"{"success":true,"data":{"projects":[],"unknownProjectIds":["101"]}}"#;
         let (api, requests) = serve_all(vec![first, second]).await;
         let ids: Vec<u64> = (1..=101).collect();
@@ -476,6 +491,25 @@ mod tests {
 
         assert_eq!(found.projects.len(), 1);
         assert_eq!(found.projects[0].name, "One");
+        assert_eq!(
+            found.projects[0].latest_files,
+            [
+                LatestFile {
+                    file_id: "77".into(),
+                    file_name: "one-1.21.1-2.0.jar".into(),
+                    game_version: "1.21.1".into(),
+                    loader: Some(ContentLoader::Neoforge),
+                    release_type: ReleaseType::Beta,
+                },
+                LatestFile {
+                    file_id: "70".into(),
+                    file_name: "one-1.20.1-1.9.jar".into(),
+                    game_version: "1.20.1".into(),
+                    loader: None,
+                    release_type: ReleaseType::Release,
+                },
+            ]
+        );
         assert_eq!(found.unknown_project_ids, ["2", "101"]);
         let requests = requests.await.unwrap();
         assert_eq!(requests.len(), 2);

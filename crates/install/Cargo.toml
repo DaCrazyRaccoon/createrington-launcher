@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 launcher-api = { path = "../api" }
+launcher-content = { path = "../content" }
 launcher-core = { path = "../core" }
 log = "0.4"
 reqwest.workspace = true

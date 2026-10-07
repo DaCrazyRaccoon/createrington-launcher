@@ -4,14 +4,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_api::{Pack, PackFile, PackFileSource, PackFiles, PackSource};
+use launcher_api::{
+    Pack, PackFile, PackFileSource, PackFiles, PackFolder, PackSource, ProjectSource,
+};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
     archive,
     cache::ProjectCache,
-    content::{ADDED_FILE, FOLDERS},
+    content::{self, Added, AddedFile, AddedSource, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS},
     download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader},
     error::{with_causes, InstallError},
     hash::Sha1,
@@ -30,16 +32,34 @@ pub(crate) const DISABLED_SUFFIX: &str = ".disabled";
 const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
 const SWAP_FILE: &str = "pack.installing.json";
 const STAGING_DIR: &str = "pack.new";
-const LAUNCHER_FILES: [&str; 8] = [
+const LAUNCHER_FILES: [&str; 9] = [
     RECORD_FILE,
     SWAP_FILE,
     ZIP_FILE,
     STAGING_DIR,
+    CONTENT_STAGING_DIR,
     MANIFEST_FILE,
     INSTANCE_FILE,
     ADDED_FILE,
     "launcher.json",
 ];
+
+/// Content of the player's that a pack install replaced with the pack's own copy, for the player to be told.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Replaced {
+    /// The project's name, else the file's.
+    pub name: String,
+    /// The path that is gone, relative to the instance.
+    pub path: String,
+}
+
+/// What a pack install did beyond putting the release in place.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallOutcome {
+    pub replaced: Vec<Replaced>,
+}
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -210,6 +230,24 @@ pub(crate) async fn complete_details(
     Ok(())
 }
 
+/// Puts the file the player chose into the record of the installed release, in the place of the pack's file with this ID. Only the record changes.
+pub(crate) async fn replace_file(
+    instance: &Path,
+    file_id: u64,
+    file: InstalledFile,
+) -> Result<(), InstallError> {
+    let mut record = record(instance).await?.ok_or(InstallError::NotInstalled)?;
+    let entry = record
+        .files
+        .iter_mut()
+        .find(|entry| entry.file_id == file_id)
+        .ok_or(InstallError::ContentMissing)?;
+    entry.file = file;
+    marker::write(&instance.join(RECORD_FILE), &record)
+        .await
+        .map_err(InstallError::Disk)
+}
+
 /// The release the instance holds. An instance that a newer launcher installed, or began to install, is an error: this launcher neither starts it nor changes it.
 pub(crate) async fn record(instance: &Path) -> Result<Option<PackRecord>, InstallError> {
     marker::refuse_newer::<Swap>(&instance.join(SWAP_FILE)).await?;
@@ -368,6 +406,9 @@ pub(crate) struct PackPlan {
     manifest: Vec<u8>,
     manual: Vec<String>,
     swap: Swap,
+    /// The player's record as it is after this install, when the install changes it.
+    added_after: Option<Added>,
+    replaced: Vec<Replaced>,
 }
 
 pub(crate) fn key(path: &str) -> String {
@@ -489,12 +530,28 @@ fn sha1(text: &str) -> Result<Sha1, InstallError> {
     })
 }
 
-fn target_path(file: &PackFile, required: bool) -> Result<String, InstallError> {
-    safe_relative(&file.file_name)
+fn target_path(file: &PackFile, enabled: bool) -> Result<String, InstallError> {
+    content_path(file.folder, &file.file_name, enabled)
+}
+
+/// The path of a content file in the instance: its folder, its name, and the ending that switches it off when it is not enabled.
+pub(crate) fn content_path(
+    folder: PackFolder,
+    file_name: &str,
+    enabled: bool,
+) -> Result<String, InstallError> {
+    safe_relative(file_name)
         .filter(|name| name.components().count() == 1)
         .ok_or(InstallError::UnsafePath)?;
-    let suffix = if required { "" } else { DISABLED_SUFFIX };
-    Ok(format!("{}/{}{suffix}", file.folder.name(), file.file_name))
+    let suffix = if enabled { "" } else { DISABLED_SUFFIX };
+    Ok(format!("{}/{file_name}{suffix}", folder.name()))
+}
+
+fn named(file: &PackFile) -> String {
+    file.project
+        .as_ref()
+        .map(|project| project.name.clone())
+        .unwrap_or_else(|| file.file_name.clone())
 }
 
 /// Compares the release with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `kept` goes into the record of the release. `repair` is set for a full check: every file is hashed and counted into it, and every override goes back to what the pack ships. What the app says about the projects of the files goes into `cache`.
@@ -558,6 +615,17 @@ pub(crate) async fn plan(
         .map(|file| (file.file_id, file))
         .collect();
 
+    let mut added = content::added(instance).await?;
+    let mut added_changed = false;
+    let mut replaced = Vec::new();
+    if repair.is_some() && !added.choices.is_empty() {
+        log::info!(
+            "the repair forgets the {} choices about the pack's own files",
+            added.choices.len()
+        );
+        added.choices.clear();
+        added_changed = true;
+    }
     let mut paths = HashSet::new();
     let mut wanted = Vec::new();
     for listed in &manifest.files {
@@ -576,20 +644,130 @@ pub(crate) async fn plan(
             );
             continue;
         };
-        let path = target_path(file, listed.required)?;
-        if !paths.insert(key(&path)) {
-            log::warn!("{path} is listed more than once, the first one is used");
+        let project = (ProjectSource::Curseforge, file.project_id.to_string());
+        let choice = added.choice_for(Some(&project), file.file_id).cloned();
+        let enabled = choice
+            .as_ref()
+            .and_then(|choice| choice.enabled)
+            .unwrap_or(listed.required);
+        let mut target = InstalledFile {
+            path: target_path(file, enabled)?,
+            size: file.size,
+            sha1: sha1(&file.sha1)?,
+        };
+        if let Some(replacement) = choice.and_then(|choice| choice.replaced_by) {
+            let chosen = InstalledFile {
+                path: content_path(file.folder, &replacement.file_name, enabled)?,
+                size: replacement.size,
+                sha1: replacement.sha1,
+            };
+            let at = |path: &str| Download {
+                url: String::new(),
+                path: instance.join(path),
+                size: chosen.size,
+                sha1: chosen.sha1,
+            };
+            let pack_wins = replacement
+                .file_id
+                .parse::<u64>()
+                .is_ok_and(|chosen_id| chosen_id <= file.file_id);
+            let in_place = is_in_place(&at(&chosen.path)).await
+                || is_in_place(&at(&toggled(&chosen.path))).await;
+            if pack_wins {
+                log::info!(
+                    "release {} ships {} as file {}, which takes the place of the chosen file {}",
+                    pack.version,
+                    file.file_name,
+                    file.file_id,
+                    replacement.file_id
+                );
+                replaced.push(Replaced {
+                    name: named(file),
+                    path: chosen.path.clone(),
+                });
+            } else if !in_place {
+                log::warn!(
+                    "the chosen file {} is gone, the pack's file {} takes its place",
+                    chosen.path,
+                    file.file_name
+                );
+            } else {
+                target = chosen;
+            }
+            if pack_wins || !in_place {
+                added.choose(Some(project), file.file_id, |choice| {
+                    choice.replaced_by = None;
+                });
+                added_changed = true;
+            }
+        }
+        if !paths.insert(key(&target.path)) {
+            log::warn!(
+                "{} is listed more than once, the first one is used",
+                target.path
+            );
             continue;
         }
         wanted.push(Wanted {
             file,
-            required: listed.required,
-            target: InstalledFile {
-                path,
-                size: file.size,
-                sha1: sha1(&file.sha1)?,
-            },
+            required: enabled,
+            target,
         });
+    }
+
+    let mut custom_gone = Vec::new();
+    if !added.files.is_empty() {
+        let modrinth_keys: Vec<_> = added
+            .files
+            .iter()
+            .map(AddedFile::project_key)
+            .filter(|(source, _)| *source == ProjectSource::Modrinth)
+            .collect();
+        let slugs: HashMap<String, String> = match cache.lookup(modrinth_keys).await {
+            Ok(cached) => cached
+                .into_iter()
+                .map(|cached| (cached.project.slug, cached.project.id))
+                .collect(),
+            Err(error) => {
+                log::warn!("the project cache did not answer: {error}");
+                HashMap::new()
+            }
+        };
+        for wanted in &wanted {
+            let file = wanted.file;
+            let same_project = |custom: &AddedFile| match &custom.source {
+                AddedSource::Curseforge { project_id, .. } => *project_id == file.project_id,
+                AddedSource::Modrinth { project_id, .. } => file
+                    .project
+                    .as_ref()
+                    .and_then(|project| slugs.get(&project.slug))
+                    .is_some_and(|id| id == project_id),
+            };
+            let taken: Vec<AddedFile> = added
+                .files
+                .iter()
+                .filter(|custom| same_project(custom))
+                .cloned()
+                .collect();
+            for custom in taken {
+                log::info!(
+                    "release {} ships {}, the pack's copy takes the place of the player's {}",
+                    pack.version,
+                    file.file_name,
+                    custom.path
+                );
+                if !custom.is_at(&wanted.target.path) {
+                    custom_gone.push(custom.path.clone());
+                    custom_gone.push(toggled(&custom.path));
+                }
+                replaced.push(Replaced {
+                    name: named(file),
+                    path: custom.path.clone(),
+                });
+                added.forget_at(&custom.path);
+                added_changed = true;
+            }
+        }
     }
 
     let before = before(instance, pack).await?;
@@ -712,7 +890,7 @@ pub(crate) async fn plan(
         .flat_map(|base| base.overrides.iter().map(|file| &file.path))
         .filter(|path| is_pack_override(path));
     let mut removals = Vec::new();
-    for path in files_before.chain(overrides_before) {
+    for path in files_before.chain(overrides_before).chain(&custom_gone) {
         if paths.insert(key(path)) {
             removals.push(path.clone());
         }
@@ -739,6 +917,8 @@ pub(crate) async fn plan(
             },
             replaces: before.bases,
         },
+        added_after: added_changed.then_some(added),
+        replaced,
     })
 }
 
@@ -752,13 +932,13 @@ impl PackPlan {
         self.batch.size() + overrides
     }
 
-    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped, is the pack's manifest put into the game folder and is the new record written, last. A swap that is interrupted leaves no record, and the next plan finishes it. `before_swap` is asked right before the record is taken away, and its error leaves the installed release as it is.
+    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped, is the pack's manifest put into the game folder and is the new record written, last, with the player's record when the install changed it. A swap that is interrupted leaves no record, and the next plan finishes it. `before_swap` is asked right before the record is taken away, and its error leaves the installed release as it is.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,
         progress: &Progress,
         before_swap: impl FnOnce() -> Result<(), InstallError>,
-    ) -> Result<(), InstallError> {
+    ) -> Result<InstallOutcome, InstallError> {
         let instance = &self.instance;
         let staging = instance.join(STAGING_DIR);
         let record = &self.swap.record;
@@ -822,6 +1002,11 @@ impl PackPlan {
         marker::write(&instance.join(RECORD_FILE), record)
             .await
             .map_err(InstallError::Disk)?;
+        if let Some(added) = &self.added_after {
+            content::write_added(instance, added)
+                .await
+                .map_err(InstallError::Disk)?;
+        }
         marker::remove(&instance.join(SWAP_FILE))
             .await
             .map_err(InstallError::Disk)?;
@@ -836,7 +1021,9 @@ impl PackPlan {
             record.version,
             record.files.len()
         );
-        Ok(())
+        Ok(InstallOutcome {
+            replaced: self.replaced,
+        })
     }
 }
 
@@ -920,6 +1107,7 @@ pub(crate) mod tests {
         }
     }
 
+    #[derive(Clone, Copy)]
     pub(crate) struct Listed {
         pub id: u64,
         pub name: &'static str,
@@ -1055,6 +1243,7 @@ pub(crate) mod tests {
                         author: Some("author".into()),
                         icon_url: Some(format!("https://media.example/{}.png", file.id)),
                         url: format!("https://www.curseforge.com/minecraft/mc-mods/{}", file.id),
+                        latest_files: Vec::new(),
                     }),
                 }
             })
@@ -1135,7 +1324,9 @@ pub(crate) mod tests {
         )
         .await?;
         progress.expect(plan.size());
-        plan.install(&downloader, progress, || Ok(())).await
+        plan.install(&downloader, progress, || Ok(()))
+            .await
+            .map(drop)
     }
 
     async fn repair(instance: &Path, source: &FakeSource) -> Result<(), InstallError> {
@@ -1152,7 +1343,9 @@ pub(crate) mod tests {
         )
         .await?;
         progress.expect(plan.size());
-        plan.install(&downloader, &progress, || Ok(())).await
+        plan.install(&downloader, &progress, || Ok(()))
+            .await
+            .map(drop)
     }
 
     fn next(site: &Site, files: &[Listed], overrides: Overrides) -> FakeSource {
