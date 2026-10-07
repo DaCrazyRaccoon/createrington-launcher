@@ -128,13 +128,17 @@ impl Text {
     }
 }
 
-/// Reads what the file at `path` says about itself. A file that cannot be read, or says nothing, gives an empty answer. Blocking.
-pub(crate) fn inspect(path: &Path, folder: PackFolder, kind: EntryKind) -> FileInfo {
-    let info = match kind {
-        EntryKind::Folder => inspect_folder(path),
-        EntryKind::File => inspect_archive(path, folder),
-    };
-    info.unwrap_or_default()
+/// Which reading of a file this inspector makes. Bump it when `inspect` reads something new or differently: what the cache holds from an older inspector is read again.
+pub(crate) const INSPECTOR_VERSION: i64 = 1;
+
+/// Reads what the file at `path` says about itself: an empty answer for a file that says nothing, `None` for a file that could not be opened or read as an archive, so nothing is known yet and the next reading tries again. A folder always answers. Blocking.
+pub(crate) fn inspect(path: &Path, folder: PackFolder, kind: EntryKind) -> Option<FileInfo> {
+    match kind {
+        EntryKind::Folder => Some(inspect_folder(path).unwrap_or_default()),
+        EntryKind::File => inspect_archive(path, folder)
+            .map(|info| info.unwrap_or_default())
+            .ok(),
+    }
 }
 
 /// The logo a file names, for the window: its bytes and media type when it is a PNG, JPEG or GIF of at most `MAX_LOGO_BYTES`. `None` when there is no such entry or it is not one of those pictures. Blocking.
@@ -186,20 +190,24 @@ fn inspect_folder(path: &Path) -> Option<FileInfo> {
     Some(info)
 }
 
-fn inspect_archive(path: &Path, folder: PackFolder) -> Option<FileInfo> {
-    let file = File::open(path).ok()?;
-    let mut archive = ZipArchive::new(file).ok()?;
+fn inspect_archive(path: &Path, folder: PackFolder) -> io::Result<Option<FileInfo>> {
+    let file = File::open(path)?;
+    let mut archive = ZipArchive::new(file).map_err(io::Error::other)?;
+    Ok(archive_info(&mut archive, folder))
+}
+
+fn archive_info(archive: &mut ZipArchive<File>, folder: PackFolder) -> Option<FileInfo> {
     let mut info = match folder {
         PackFolder::Mods => {
-            let toml = read_entry(&mut archive, NEOFORGE_TOML)
-                .or_else(|| read_entry(&mut archive, FORGE_TOML));
+            let toml =
+                read_entry(archive, NEOFORGE_TOML).or_else(|| read_entry(archive, FORGE_TOML));
             match toml {
-                Some(toml) => mod_info(&toml, || read_entry(&mut archive, MANIFEST))?,
-                None => fabric_info(&read_entry(&mut archive, FABRIC_JSON)?)?,
+                Some(toml) => mod_info(&toml, || read_entry(archive, MANIFEST))?,
+                None => fabric_info(&read_entry(archive, FABRIC_JSON)?)?,
             }
         }
         PackFolder::Resourcepacks | PackFolder::Shaderpacks => {
-            let mut info = pack_info(&read_entry(&mut archive, PACK_META)?)?;
+            let mut info = pack_info(&read_entry(archive, PACK_META)?)?;
             if archive.by_name(PACK_ICON).is_ok() {
                 info.logo = Some(PACK_ICON.to_owned());
             }
@@ -391,7 +399,7 @@ versionRange = "[21.1,)"
             ],
         );
 
-        let info = inspect(&jar, PackFolder::Mods, EntryKind::File);
+        let info = inspect(&jar, PackFolder::Mods, EntryKind::File).unwrap();
 
         assert_eq!(
             info,
@@ -425,7 +433,7 @@ versionRange = "[21.1,)"
             ],
         );
 
-        let info = inspect(&jar, PackFolder::Mods, EntryKind::File);
+        let info = inspect(&jar, PackFolder::Mods, EntryKind::File).unwrap();
 
         assert_eq!(info.name.as_deref(), Some("Create"));
         assert_eq!(info.version, None);
@@ -449,7 +457,7 @@ versionRange = "[21.1,)"
             ],
         );
 
-        let info = inspect(&jar, PackFolder::Mods, EntryKind::File);
+        let info = inspect(&jar, PackFolder::Mods, EntryKind::File).unwrap();
 
         assert_eq!(info.name.as_deref(), Some("iris extension"));
         assert_eq!(info.mod_id.as_deref(), Some("iris-extension"));
@@ -484,8 +492,8 @@ versionRange = "[21.1,)"
         )
         .unwrap();
 
-        let zipped = inspect(&zip, PackFolder::Resourcepacks, EntryKind::File);
-        let unpacked = inspect(&folder, PackFolder::Resourcepacks, EntryKind::Folder);
+        let zipped = inspect(&zip, PackFolder::Resourcepacks, EntryKind::File).unwrap();
+        let unpacked = inspect(&folder, PackFolder::Resourcepacks, EntryKind::Folder).unwrap();
 
         assert_eq!(
             zipped,
@@ -506,7 +514,7 @@ versionRange = "[21.1,)"
     }
 
     #[test]
-    fn file_that_says_nothing_or_is_not_an_archive_gives_an_empty_answer() {
+    fn file_that_says_nothing_gives_an_empty_answer_and_one_that_cannot_be_read_none() {
         let dir = scratch_dir("inspect-nothing");
         let shader = written(
             &dir,
@@ -515,18 +523,26 @@ versionRange = "[21.1,)"
         );
         let broken = dir.join("broken.jar");
         std::fs::write(&broken, b"not a zip").unwrap();
+        let folder = dir.join("plain");
+        std::fs::create_dir_all(&folder).unwrap();
 
         assert_eq!(
             inspect(&shader, PackFolder::Shaderpacks, EntryKind::File),
-            FileInfo::default()
+            Some(FileInfo::default())
+        );
+        assert_eq!(
+            inspect(&folder, PackFolder::Resourcepacks, EntryKind::Folder),
+            Some(FileInfo::default()),
+            "a folder without a pack.mcmeta says nothing"
         );
         assert_eq!(
             inspect(&broken, PackFolder::Mods, EntryKind::File),
-            FileInfo::default()
+            None,
+            "not an archive: nothing is known"
         );
         assert_eq!(
             inspect(&dir.join("missing.jar"), PackFolder::Mods, EntryKind::File),
-            FileInfo::default()
+            None
         );
         assert!(logo(&broken, EntryKind::File, "x.png").is_err());
         let _ = std::fs::remove_dir_all(&dir);
