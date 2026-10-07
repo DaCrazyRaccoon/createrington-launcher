@@ -590,7 +590,9 @@ dependencies = [
 name = "createrington-launcher"
 version = "0.1.9"
 dependencies = [
+ "launcher-api",
  "launcher-auth",
+ "launcher-content",
  "launcher-core",
  "launcher-game",
  "launcher-install",
@@ -602,6 +604,7 @@ dependencies = [
  "tauri-plugin-log",
  "tauri-plugin-opener",
  "tauri-plugin-updater",
+ "tokio",
 ]
 
 [[package]]

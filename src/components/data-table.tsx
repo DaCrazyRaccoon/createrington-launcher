@@ -120,12 +120,26 @@ function edgeStyleOf(
   };
 }
 
+const CELL_CLASSES = new WeakMap<object, string>();
+
 function cellClassesOf<T>(column: DataTableColumn<T>) {
-  return cn(
+  const known = CELL_CLASSES.get(column);
+  if (known !== undefined) return known;
+  const classes = cn(
     "overflow-hidden px-4",
     ALIGN_CLASSES[column.align ?? "left"],
     column.cellClassName,
   );
+  CELL_CLASSES.set(column, classes);
+  return classes;
+}
+
+const ROW_CLASSES =
+  "focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2";
+
+function rowClassesOf(clickable: boolean, extra: string | undefined) {
+  if (!clickable && !extra) return ROW_CLASSES;
+  return cn(ROW_CLASSES, clickable && "cursor-pointer", extra);
 }
 
 interface DataTableRowProps<T> {
@@ -186,11 +200,7 @@ function DataTableRowInner<T>({
       data-row-key={rowKey}
       style={rowHeight ? { height: rowHeight } : undefined}
       tabIndex={onRowClick ? 0 : undefined}
-      className={cn(
-        "focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2",
-        onRowClick && "cursor-pointer",
-        rowClassName?.(row),
-      )}
+      className={rowClassesOf(Boolean(onRowClick), rowClassName?.(row))}
       onClick={onRowClick ? handleRowClick : undefined}
       onKeyDown={onRowClick ? handleRowKeyDown : undefined}
     >

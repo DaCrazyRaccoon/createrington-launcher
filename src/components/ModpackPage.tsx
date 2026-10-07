@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import type { ContentActions } from "../hooks/use-content-actions";
+import type { ContentUpdatesByPath } from "../hooks/use-content-updates";
 import type { Contents } from "../hooks/use-contents";
 import type { LogShare } from "../hooks/use-log-share";
 import type { MainAction } from "../hooks/use-main-action";
@@ -18,6 +20,8 @@ interface ModpackPageProps {
   action: MainAction;
   releases: Releases;
   contents: Contents;
+  updates: ContentUpdatesByPath;
+  contentActions: ContentActions;
   memory: Memory;
   share: LogShare;
   notice: ReactNode;
@@ -38,13 +42,23 @@ export function ModpackPage({
   action,
   releases,
   contents,
+  updates,
+  contentActions,
   memory,
   share,
   notice,
   onOpenSettings,
 }: ModpackPageProps) {
   if (page === "contents") {
-    return <ContentsPage contents={contents} notice={notice} />;
+    return (
+      <ContentsPage
+        contents={contents}
+        updates={updates}
+        actions={contentActions}
+        action={action}
+        notice={notice}
+      />
+    );
   }
   if (page === "overview") {
     return (

@@ -12,7 +12,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// The shape of the tables. A file with another number is emptied and made again: everything in it can be asked for again.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const RESET: &str = "DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS pack_files; DROP TABLE IF EXISTS dependencies; DROP TABLE IF EXISTS updates;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS projects (
     source TEXT NOT NULL,

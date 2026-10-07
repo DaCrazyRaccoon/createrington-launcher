@@ -8,6 +8,7 @@ export interface Contents {
   failed: boolean;
   stale: boolean;
   retry: () => void;
+  reload: () => void;
 }
 
 interface Loaded {
@@ -82,6 +83,10 @@ export function useContents(
     retry() {
       setFailedRound(null);
       setAttempt(attempt + 1);
+    },
+    reload() {
+      setFailedRound(null);
+      setRound((current) => current + 1);
     },
   };
 }

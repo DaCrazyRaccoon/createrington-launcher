@@ -22,8 +22,9 @@ export type Activity =
 export type Retry = "action" | "release" | "repair" | "remove" | "check";
 
 export interface Finished {
-  purpose: Exclude<Purpose, "play">;
+  purpose: Exclude<Purpose, "play"> | "check";
   version: string | null;
+  replaced: string[];
 }
 
 export type Outcome =

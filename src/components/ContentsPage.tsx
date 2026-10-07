@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -9,24 +10,54 @@ import {
 import {
   Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Input,
+  Switch,
   Tabs,
   TabsList,
   TabsTrigger,
 } from "@createrington/ui";
-import { ExternalLink, Package, Search } from "lucide-react";
-import type { Contents } from "../hooks/use-contents";
-import { matches, type ContentFolder, type ContentItem } from "../lib/contents";
-import { openLink } from "../lib/links";
 import {
-  DataTable,
-  type DataTableAction,
-  type DataTableColumn,
-} from "./data-table";
+  ArrowUp,
+  Download,
+  Ellipsis,
+  ExternalLink,
+  Package,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { ContentActions } from "../hooks/use-content-actions";
+import type { ContentUpdatesByPath } from "../hooks/use-content-updates";
+import type { Contents } from "../hooks/use-contents";
+import type { MainAction } from "../hooks/use-main-action";
+import {
+  displayName,
+  isCustom,
+  matches,
+  siteOf,
+  updateLabel,
+  type ContentFolder,
+  type ContentItem,
+  type ContentSite,
+  type ContentUpdate,
+} from "../lib/contents";
+import { openLink } from "../lib/links";
+import { DataTable, type DataTableColumn } from "./data-table";
+import { DeleteContentDialog } from "./DeleteContentDialog";
+import { Hint } from "./Hint";
+import { Notice } from "./Notice";
 import { TitledPage } from "./page-frame";
 
 interface ContentsPageProps {
   contents: Contents;
+  updates: ContentUpdatesByPath;
+  actions: ContentActions;
+  action: Pick<MainAction, "busy" | "playing">;
   notice: ReactNode;
 }
 
@@ -39,15 +70,48 @@ const TABS: { id: Kind; label: string }[] = [
   { id: "shaderpacks", label: "Shaders" },
 ];
 
+const SITES: Record<ContentSite, { label: string; className: string }> = {
+  curseforge: {
+    label: "CurseForge",
+    className: "border-[#f16436]/40 bg-[#f16436]/15 text-[#f16436]",
+  },
+  modrinth: {
+    label: "Modrinth",
+    className: "border-[#1bd96a]/35 bg-[#1bd96a]/12 text-[#1bd96a]",
+  },
+};
+
+const BLOCKED_PLAYING = "Not while the game is running";
+const BLOCKED_BUSY = "Wait until the modpack is ready";
+const BLOCKED_WORKING = "Wait until the change is done";
+
 const EDGE_PADDING = 24;
 const LOADING_ROWS = 8;
 const ROW_HEIGHT = 53;
 const HEADER_HEIGHT = 40;
-const OVERSCAN_ROWS = 12;
-const KEEP_ROWS = 4;
+const OVERSCAN_ROWS = 8;
+const CONTROLS_WIDTH = 112;
 
 const HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
+
+function blockedReason(
+  action: Pick<MainAction, "busy" | "playing">,
+  working: boolean,
+): string | null {
+  if (action.playing) return BLOCKED_PLAYING;
+  if (action.busy) return BLOCKED_BUSY;
+  if (working) return BLOCKED_WORKING;
+  return null;
+}
+
+function PackageTile() {
+  return (
+    <span className="bg-muted text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-md">
+      <Package className="size-4" />
+    </span>
+  );
+}
 
 function ContentIcon({ item }: { item: ContentItem }) {
   const sources = [item.iconUrl, item.logoUrl].filter(
@@ -55,13 +119,7 @@ function ContentIcon({ item }: { item: ContentItem }) {
   );
   const [failed, setFailed] = useState(0);
   const src = sources[failed];
-  if (!src) {
-    return (
-      <span className="bg-muted text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-md">
-        <Package className="size-4" />
-      </span>
-    );
-  }
+  if (!src) return <PackageTile />;
   return (
     <img
       src={src}
@@ -73,22 +131,168 @@ function ContentIcon({ item }: { item: ContentItem }) {
   );
 }
 
-function OriginCell({ item }: { item: ContentItem }) {
-  switch (item.origin.origin) {
-    case "pack":
-      return <span className="text-muted-foreground">Modpack</span>;
-    case "added":
-      return (
-        <Badge
-          variant="outline"
-          className="border-primary/30 bg-primary/15 text-primary"
-        >
-          Added
-        </Badge>
-      );
-    case "by-hand":
-      return <Badge variant="outline">Added manually</Badge>;
+function SitePill({ site }: { site: ContentSite }) {
+  return (
+    <span
+      className={`shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium ${SITES[site].className}`}
+    >
+      {SITES[site].label}
+    </span>
+  );
+}
+
+function NameCell({ item }: { item: ContentItem }) {
+  const site = siteOf(item);
+  if (!site) {
+    return (
+      <div className="flex min-w-0 items-center gap-3">
+        <PackageTile />
+        <div className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">{item.name}</span>
+          <span className="h-4" />
+        </div>
+      </div>
+    );
   }
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <ContentIcon key={item.iconUrl ?? item.logoUrl ?? ""} item={item} />
+      <div className="flex min-w-0 flex-col">
+        <span className="truncate font-medium">{item.title}</span>
+        <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
+          <SitePill site={site} />
+          {item.author && <span className="truncate">{item.author}</span>}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function VersionCell({
+  item,
+  update,
+}: {
+  item: ContentItem;
+  update: ContentUpdate | undefined;
+}) {
+  if (!item.version && !update) return null;
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <span
+        className={
+          item.version ? "min-w-0 truncate" : "text-muted-foreground shrink-0"
+        }
+      >
+        {item.version ?? "-"}
+      </span>
+      {update && (
+        <span className="text-primary flex min-w-0 items-center gap-0.5">
+          <ArrowUp className="size-3.5 shrink-0" />
+          <span className="truncate">{updateLabel(update, item.name)}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function OriginCell({ item }: { item: ContentItem }) {
+  if (!isCustom(item)) {
+    return <span className="text-muted-foreground">Modpack</span>;
+  }
+  return (
+    <Badge
+      variant="outline"
+      className="border-primary/30 bg-primary/15 text-primary"
+    >
+      Custom
+    </Badge>
+  );
+}
+
+interface RowControlsProps {
+  item: ContentItem;
+  enabled: boolean;
+  update: ContentUpdate | undefined;
+  blocked: string | null;
+  onSwitch: ContentActions["switchOn"];
+  onUpdate: ContentActions["update"];
+  onDelete: ContentActions["askDelete"];
+}
+
+function RowControls({
+  item,
+  enabled,
+  update,
+  blocked,
+  onSwitch,
+  onUpdate,
+  onDelete,
+}: RowControlsProps) {
+  const site = siteOf(item);
+  const link = item.pageUrl && site ? { page: item.pageUrl, site } : null;
+  const custom = isCustom(item);
+  const hasMenu = Boolean(update || link || custom);
+  const label = displayName(item);
+
+  const controls = (
+    <span className="inline-flex items-center gap-1">
+      <Switch
+        checked={enabled}
+        disabled={blocked !== null}
+        aria-label={`${label} enabled`}
+        onCheckedChange={(on) => onSwitch(item, on)}
+      />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Actions for ${label}`}
+            disabled={blocked !== null || !hasMenu}
+          >
+            <Ellipsis />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-44">
+          {update && (
+            <DropdownMenuItem onSelect={() => onUpdate(item, update)}>
+              <Download />
+              Update to {updateLabel(update, item.name)}
+            </DropdownMenuItem>
+          )}
+          {link && (
+            <DropdownMenuItem
+              onSelect={() => {
+                openLink(link.page).catch(() => undefined);
+              }}
+            >
+              <ExternalLink />
+              Open on {SITES[link.site].label}
+            </DropdownMenuItem>
+          )}
+          {custom && (
+            <>
+              {(update || link) && <DropdownMenuSeparator />}
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => onDelete(item)}
+              >
+                <Trash2 />
+                Delete
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
+  );
+
+  if (!blocked) return controls;
+  return (
+    <Hint text={blocked} side="top">
+      <span className="inline-flex">{controls}</span>
+    </Hint>
+  );
 }
 
 function useRowWindow(
@@ -106,18 +310,13 @@ function useRowWindow(
       const top = Math.max(0, element.scrollTop - HEADER_HEIGHT);
       const first = Math.floor(top / ROW_HEIGHT);
       const last = Math.ceil((top + element.clientHeight) / ROW_HEIGHT);
-      setRange((previous) => {
-        const { start, end } = previous;
-        const keptAbove = start > 0 ? KEEP_ROWS : 0;
-        const keptBelow = end < count ? KEEP_ROWS : 0;
-        const inside =
-          first >= start + keptAbove && last <= end - keptBelow && end <= count;
-        if (inside) return previous;
-        return {
-          start: Math.max(0, first - OVERSCAN_ROWS),
-          end: Math.min(count, last + OVERSCAN_ROWS),
-        };
-      });
+      const start = Math.max(0, first - OVERSCAN_ROWS);
+      const end = Math.min(count, last + OVERSCAN_ROWS);
+      setRange((previous) =>
+        previous.start === start && previous.end === end
+          ? previous
+          : { start, end },
+      );
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
@@ -136,33 +335,23 @@ function useRowWindow(
   return range;
 }
 
-function rowActions(item: ContentItem): DataTableAction[] {
-  const page = item.pageUrl;
-  if (!page) return [];
-  return [
-    {
-      label: "Open page",
-      icon: ExternalLink,
-      hint: false,
-      onClick: () => {
-        openLink(page).catch(() => undefined);
-      },
-    },
-  ];
-}
-
-function rowClass(item: ContentItem): string | undefined {
-  return item.enabled ? undefined : "opacity-60";
-}
-
 function rowKeyOf(item: ContentItem): string {
   return item.path;
 }
 
-export function ContentsPage({ contents, notice }: ContentsPageProps) {
+export function ContentsPage({
+  contents,
+  updates,
+  actions,
+  action,
+  notice,
+}: ContentsPageProps) {
   const [tab, setTab] = useState<Kind>("all");
   const [search, setSearch] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const blocked = blockedReason(action, actions.working);
+  const { switched, switchOn, update, askDelete } = actions;
 
   const counts = TABS.map(({ id }) =>
     id === "all"
@@ -179,6 +368,10 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
     before: start * ROW_HEIGHT,
     after: (shown.length - end) * ROW_HEIGHT,
   };
+  const byPath = useMemo(
+    () => new Map(contents.items.map((item) => [item.path, item])),
+    [contents.items],
+  );
 
   const columns = useMemo<DataTableColumn<ContentItem>[]>(
     () => [
@@ -186,52 +379,69 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
         key: "name",
         header: "Name",
         minWidth: 240,
-        render: (item) => (
-          <div className="flex min-w-0 items-center gap-3">
-            <ContentIcon key={item.iconUrl ?? item.logoUrl ?? ""} item={item} />
-            <div className="flex min-w-0 flex-col">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <span className="min-w-0 truncate font-medium">
-                  {item.title}
-                </span>
-                {!item.enabled && (
-                  <Badge
-                    variant="outline"
-                    className="text-muted-foreground h-4.5 py-0"
-                  >
-                    Disabled
-                  </Badge>
-                )}
-              </div>
-              <span className="text-muted-foreground truncate text-xs">
-                {item.name}
-              </span>
-            </div>
-          </div>
-        ),
+        render: (item) => <NameCell item={item} />,
       },
       {
-        key: "author",
-        header: "Author",
-        width: 150,
-        cellClassName: "text-muted-foreground",
-        render: (item) =>
-          item.author && <span className="block truncate">{item.author}</span>,
+        key: "version",
+        header: "Version",
+        width: 180,
+        render: (item) => (
+          <VersionCell item={item} update={updates.get(item.path)} />
+        ),
       },
       {
         key: "origin",
         header: "Origin",
-        width: 150,
+        width: 120,
         render: (item) => <OriginCell item={item} />,
       },
+      {
+        key: "controls",
+        header: <span className="sr-only">Actions</span>,
+        width: CONTROLS_WIDTH,
+        align: "right",
+        cellClassName: "overflow-visible",
+        render: (item) => (
+          <RowControls
+            item={item}
+            enabled={switched.get(item.path) ?? item.enabled}
+            update={updates.get(item.path)}
+            blocked={blocked}
+            onSwitch={switchOn}
+            onUpdate={update}
+            onDelete={askDelete}
+          />
+        ),
+      },
     ],
-    [],
+    [updates, switched, blocked, switchOn, update, askDelete],
+  );
+
+  const rowClass = useCallback(
+    (item: ContentItem) =>
+      (switched.get(item.path) ?? item.enabled) ? undefined : "opacity-60",
+    [switched],
   );
 
   function changeTab(next: string) {
     setTab(next as Kind);
     scroller.current?.scrollTo({ top: 0 });
   }
+
+  function changeSearch(next: string) {
+    setSearch(next);
+    scroller.current?.scrollTo({ top: 0 });
+  }
+
+  const shownNotice = actions.failure ? (
+    <Notice title={actions.failure}>
+      <Button variant="outline" size="sm" onClick={actions.dismissFailure}>
+        Dismiss
+      </Button>
+    </Notice>
+  ) : (
+    notice
+  );
 
   return (
     <Tabs value={tab} className="contents" onValueChange={changeTab}>
@@ -259,20 +469,32 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
             <div className="relative">
               <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
               <Input
-                type="search"
+                ref={searchInput}
                 value={search}
                 placeholder="Search"
                 aria-label="Search the contents"
-                className="h-8 w-55 pl-8"
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  scroller.current?.scrollTo({ top: 0 });
-                }}
+                className="h-8 w-55 pr-8 pl-8"
+                onChange={(event) => changeSearch(event.target.value)}
               />
+              {search && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Clear search"
+                  className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
+                  onClick={() => {
+                    changeSearch("");
+                    searchInput.current?.focus();
+                  }}
+                >
+                  <X />
+                </Button>
+              )}
             </div>
           </>
         }
-        notice={notice}
+        notice={shownNotice}
       >
         <section aria-label="Contents" className="relative flex min-h-0 flex-1">
           <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
@@ -316,8 +538,6 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
                   spacers={spacers}
                   firstIndex={start}
                   rowHeight={ROW_HEIGHT}
-                  actions={rowActions}
-                  actionSlots={1}
                   edgePadding={EDGE_PADDING}
                   headerClassName="[&_tr]:border-b-0"
                   headCellClassName={HEAD_CELL}
@@ -329,6 +549,13 @@ export function ContentsPage({ contents, notice }: ContentsPageProps) {
           </div>
         </section>
       </TitledPage>
+      <DeleteContentDialog
+        deletion={actions.deletion}
+        itemAt={(path) => byPath.get(path)}
+        onToggle={actions.toggleChosen}
+        onCancel={actions.cancelDelete}
+        onConfirm={actions.confirmDelete}
+      />
     </Tabs>
   );
 }

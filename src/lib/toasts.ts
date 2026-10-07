@@ -10,6 +10,7 @@ const TITLES: Record<Finished["purpose"], string> = {
   update: "Modpack updated",
   repair: "Game files repaired",
   remove: "Modpack removed",
+  check: "Modpack checked",
 };
 
 type Card = () => ReturnType<typeof createElement>;
@@ -32,12 +33,17 @@ export function showFinished(
   const description = finished.version
     ? `${modpack} ${finished.version}`
     : modpack;
+  const detail =
+    finished.replaced.length > 0
+      ? `Replaced custom content: ${finished.replaced.join(", ")}`
+      : undefined;
   const playable =
     finished.purpose === "install" || finished.purpose === "update";
   const card: Card = () =>
     createElement(FinishedToast, {
       title,
       description,
+      detail,
       onPlay: playable
         ? () => {
             forget(id);
