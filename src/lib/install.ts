@@ -1,7 +1,7 @@
 import { invokeFor } from "./instances";
 
 export type InstallStep =
-  "verify" | "java" | "minecraft" | "loader" | "pack" | "remove";
+  "verify" | "java" | "minecraft" | "loader" | "pack" | "remove" | "content";
 
 export interface InstallStatus {
   running: boolean;

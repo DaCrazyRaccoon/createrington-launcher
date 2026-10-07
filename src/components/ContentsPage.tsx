@@ -16,6 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
+  Skeleton,
   Switch,
   Tabs,
   TabsList,
@@ -26,7 +27,7 @@ import {
   Download,
   Ellipsis,
   ExternalLink,
-  Package,
+  Plus,
   Search,
   Trash2,
   X,
@@ -36,28 +37,32 @@ import type { ContentUpdatesByPath } from "../hooks/use-content-updates";
 import type { Contents } from "../hooks/use-contents";
 import type { MainAction } from "../hooks/use-main-action";
 import {
+  isBlocked,
   displayName,
   isCustom,
   matches,
+  SITE_LABELS,
   siteOf,
   updateLabel,
+  versionOf,
   type ContentFolder,
   type ContentItem,
-  type ContentSite,
   type ContentUpdate,
 } from "../lib/contents";
 import { openLink } from "../lib/links";
+import { AddContentDialog } from "./AddContentDialog";
+import { ContentIcon, PackageTile, SitePill } from "./content-tiles";
 import { DataTable, type DataTableColumn } from "./data-table";
 import { DeleteContentDialog } from "./DeleteContentDialog";
-import { Hint } from "./Hint";
 import { Notice } from "./Notice";
 import { TitledPage } from "./page-frame";
 
 interface ContentsPageProps {
+  instance: string;
   contents: Contents;
   updates: ContentUpdatesByPath;
   actions: ContentActions;
-  action: Pick<MainAction, "busy" | "playing">;
+  action: Pick<MainAction, "busy" | "playing" | "joinContent">;
   notice: ReactNode;
 }
 
@@ -70,21 +75,6 @@ const TABS: { id: Kind; label: string }[] = [
   { id: "shaderpacks", label: "Shaders" },
 ];
 
-const SITES: Record<ContentSite, { label: string; className: string }> = {
-  curseforge: {
-    label: "CurseForge",
-    className: "border-[#f16436]/40 bg-[#f16436]/15 text-[#f16436]",
-  },
-  modrinth: {
-    label: "Modrinth",
-    className: "border-[#1bd96a]/35 bg-[#1bd96a]/12 text-[#1bd96a]",
-  },
-};
-
-const BLOCKED_PLAYING = "Not while the game is running";
-const BLOCKED_BUSY = "Wait until the modpack is ready";
-const BLOCKED_WORKING = "Wait until the change is done";
-
 const EDGE_PADDING = 24;
 const LOADING_ROWS = 8;
 const ROW_HEIGHT = 53;
@@ -94,52 +84,6 @@ const CONTROLS_WIDTH = 112;
 
 const HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
-
-function blockedReason(
-  action: Pick<MainAction, "busy" | "playing">,
-  working: boolean,
-): string | null {
-  if (action.playing) return BLOCKED_PLAYING;
-  if (action.busy) return BLOCKED_BUSY;
-  if (working) return BLOCKED_WORKING;
-  return null;
-}
-
-function PackageTile() {
-  return (
-    <span className="bg-muted text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-md">
-      <Package className="size-4" />
-    </span>
-  );
-}
-
-function ContentIcon({ item }: { item: ContentItem }) {
-  const sources = [item.iconUrl, item.logoUrl].filter(
-    (source): source is string => source !== null,
-  );
-  const [failed, setFailed] = useState(0);
-  const src = sources[failed];
-  if (!src) return <PackageTile />;
-  return (
-    <img
-      src={src}
-      alt=""
-      draggable={false}
-      className="size-7 shrink-0 rounded-md object-cover"
-      onError={() => setFailed(failed + 1)}
-    />
-  );
-}
-
-function SitePill({ site }: { site: ContentSite }) {
-  return (
-    <span
-      className={`shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium ${SITES[site].className}`}
-    >
-      {SITES[site].label}
-    </span>
-  );
-}
 
 function NameCell({ item }: { item: ContentItem }) {
   const site = siteOf(item);
@@ -156,7 +100,10 @@ function NameCell({ item }: { item: ContentItem }) {
   }
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <ContentIcon key={item.iconUrl ?? item.logoUrl ?? ""} item={item} />
+      <ContentIcon
+        key={item.iconUrl ?? item.logoUrl ?? ""}
+        sources={[item.iconUrl, item.logoUrl]}
+      />
       <div className="flex min-w-0 flex-col">
         <span className="truncate font-medium">{item.title}</span>
         <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
@@ -175,15 +122,16 @@ function VersionCell({
   item: ContentItem;
   update: ContentUpdate | undefined;
 }) {
-  if (!item.version && !update) return null;
+  const version = versionOf(item);
+  if (!version && !update) return null;
   return (
     <div className="flex min-w-0 items-center gap-2">
       <span
         className={
-          item.version ? "min-w-0 truncate" : "text-muted-foreground shrink-0"
+          version ? "min-w-0 truncate" : "text-muted-foreground shrink-0"
         }
       >
-        {item.version ?? "-"}
+        {version ?? "-"}
       </span>
       {update && (
         <span className="text-primary flex min-w-0 items-center gap-0.5">
@@ -213,7 +161,7 @@ interface RowControlsProps {
   item: ContentItem;
   enabled: boolean;
   update: ContentUpdate | undefined;
-  blocked: string | null;
+  blocked: boolean;
   onSwitch: ContentActions["switchOn"];
   onUpdate: ContentActions["update"];
   onDelete: ContentActions["askDelete"];
@@ -234,11 +182,11 @@ function RowControls({
   const hasMenu = Boolean(update || link || custom);
   const label = displayName(item);
 
-  const controls = (
+  return (
     <span className="inline-flex items-center gap-1">
       <Switch
         checked={enabled}
-        disabled={blocked !== null}
+        disabled={blocked}
         aria-label={`${label} enabled`}
         onCheckedChange={(on) => onSwitch(item, on)}
       />
@@ -248,7 +196,7 @@ function RowControls({
             variant="ghost"
             size="icon-sm"
             aria-label={`Actions for ${label}`}
-            disabled={blocked !== null || !hasMenu}
+            disabled={blocked || !hasMenu}
           >
             <Ellipsis />
           </Button>
@@ -267,7 +215,7 @@ function RowControls({
               }}
             >
               <ExternalLink />
-              Open on {SITES[link.site].label}
+              Open on {SITE_LABELS[link.site]}
             </DropdownMenuItem>
           )}
           {custom && (
@@ -285,13 +233,6 @@ function RowControls({
         </DropdownMenuContent>
       </DropdownMenu>
     </span>
-  );
-
-  if (!blocked) return controls;
-  return (
-    <Hint text={blocked} side="top">
-      <span className="inline-flex">{controls}</span>
-    </Hint>
   );
 }
 
@@ -340,6 +281,7 @@ function rowKeyOf(item: ContentItem): string {
 }
 
 export function ContentsPage({
+  instance,
   contents,
   updates,
   actions,
@@ -348,9 +290,10 @@ export function ContentsPage({
 }: ContentsPageProps) {
   const [tab, setTab] = useState<Kind>("all");
   const [search, setSearch] = useState("");
+  const [adding, setAdding] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const blocked = blockedReason(action, actions.working);
+  const blocked = isBlocked(action, actions.working);
   const { switched, switchOn, update, askDelete } = actions;
 
   const counts = TABS.map(({ id }) =>
@@ -380,6 +323,15 @@ export function ContentsPage({
         header: "Name",
         minWidth: 240,
         render: (item) => <NameCell item={item} />,
+        skeleton: () => (
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-7 shrink-0 rounded-md" />
+            <div className="flex flex-col gap-1.5">
+              <Skeleton className="h-3.5 w-36" />
+              <Skeleton className="h-3 w-24" />
+            </div>
+          </div>
+        ),
       },
       {
         key: "version",
@@ -492,6 +444,16 @@ export function ContentsPage({
                 </Button>
               )}
             </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="ml-3"
+              disabled={contents.loading || contents.failed}
+              onClick={() => setAdding(true)}
+            >
+              <Plus />
+              Add
+            </Button>
           </>
         }
         notice={shownNotice}
@@ -555,6 +517,15 @@ export function ContentsPage({
         onToggle={actions.toggleChosen}
         onCancel={actions.cancelDelete}
         onConfirm={actions.confirmDelete}
+      />
+      <AddContentDialog
+        instance={instance}
+        open={adding}
+        blocked={blocked}
+        track={actions.track}
+        onInstallStart={action.joinContent}
+        onLostFailure={actions.reportFailure}
+        onClose={() => setAdding(false)}
       />
     </Tabs>
   );

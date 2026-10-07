@@ -77,7 +77,11 @@ export function MainScreen({
     navigation.page === "contents",
     contents,
   );
-  const contentActions = useContentActions(instance.id, contents);
+  const contentActions = useContentActions(
+    instance.id,
+    contents,
+    action.joinContent,
+  );
   const shownAction = useMemo(
     () => ({ ...action, busy: action.busy || contentActions.working }),
     [action, contentActions.working],
@@ -139,6 +143,7 @@ export function MainScreen({
             />
           ) : (
             <ModpackPage
+              instance={instance.id}
               modpack={modpack}
               page={navigation.page}
               action={shownAction}

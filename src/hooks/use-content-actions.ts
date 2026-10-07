@@ -22,6 +22,8 @@ export interface ContentActions {
   switched: ReadonlyMap<string, boolean>;
   failure: string | null;
   deletion: Deletion | null;
+  track: <T>(operation: Promise<T>) => Promise<T>;
+  reportFailure: (message: string) => void;
   switchOn: (item: ContentItem, enabled: boolean) => void;
   update: (item: ContentItem, update: ContentUpdate) => void;
   askDelete: (item: ContentItem) => void;
@@ -42,6 +44,7 @@ const NONE: ReadonlyMap<string, boolean> = new Map();
 export function useContentActions(
   instance: string,
   contents: Contents,
+  onDownloadStart: () => void,
 ): ContentActions {
   const [inFlight, setInFlight] = useState(0);
   const [awaiting, setAwaiting] = useState<ContentItem[] | null>(null);
@@ -49,7 +52,7 @@ export function useContentActions(
   const [failure, setFailure] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<Deletion | null>(null);
   const [shown, setShown] = useState(instance);
-  const latest = useRef({ instance, contents });
+  const latest = useRef({ instance, contents, onDownloadStart });
   const plans = useRef(0);
 
   if (instance !== shown) {
@@ -62,35 +65,45 @@ export function useContentActions(
   }
 
   useEffect(() => {
-    latest.current = { instance, contents };
+    latest.current = { instance, contents, onDownloadStart };
   });
 
   const fail = useCallback((error: unknown) => {
     setFailure(isFailure(error) ? error.message : UNKNOWN_FAILURE);
   }, []);
 
-  const run = useCallback(
-    (operation: Promise<unknown>, onFailure?: () => void) => {
+  const track = useCallback(
+    <T>(operation: Promise<T>): Promise<T> => {
       const of = instance;
-      setFailure(null);
       setInFlight((count) => count + 1);
-      operation
-        .then(() => {
-          if (latest.current.instance !== of) return;
-          setAwaiting(latest.current.contents.items);
-          latest.current.contents.reload();
-        })
-        .catch((error: unknown) => {
-          if (latest.current.instance !== of) return;
-          onFailure?.();
-          fail(error);
+      return operation
+        .then((result) => {
+          if (latest.current.instance === of) {
+            setAwaiting(latest.current.contents.items);
+            latest.current.contents.reload();
+          }
+          return result;
         })
         .finally(() => {
           if (latest.current.instance !== of) return;
           setInFlight((count) => Math.max(0, count - 1));
         });
     },
-    [instance, fail],
+    [instance],
+  );
+
+  const run = useCallback(
+    (operation: Promise<unknown>, onFailure?: () => void) => {
+      const of = instance;
+      setFailure(null);
+      track(operation).catch((error: unknown) => {
+        if (latest.current.instance !== of) return;
+        onFailure?.();
+        if (isFailure(error) && error.kind === "cancelled") return;
+        fail(error);
+      });
+    },
+    [instance, track, fail],
   );
 
   const switchOn = useCallback(
@@ -111,6 +124,7 @@ export function useContentActions(
 
   const update = useCallback(
     (_item: ContentItem, update: ContentUpdate) => {
+      latest.current.onDownloadStart();
       run(updateContent(instance, update.source, update.fileId));
     },
     [instance, run],
@@ -160,6 +174,10 @@ export function useContentActions(
   }, [instance, deletion, run]);
 
   const dismissFailure = useCallback(() => setFailure(null), []);
+  const reportFailure = useCallback(
+    (message: string) => setFailure(message),
+    [],
+  );
 
   const reloading =
     awaiting !== null &&
@@ -172,6 +190,8 @@ export function useContentActions(
     switched: switched?.items === contents.items ? switched.byPath : NONE,
     failure,
     deletion,
+    track,
+    reportFailure,
     switchOn,
     update,
     askDelete,

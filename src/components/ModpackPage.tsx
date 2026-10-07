@@ -15,6 +15,7 @@ import { TitledPage } from "./page-frame";
 import { VersionsTab } from "./VersionsTab";
 
 interface ModpackPageProps {
+  instance: string;
   modpack: Modpack;
   page: ModpackSection;
   action: MainAction;
@@ -37,6 +38,7 @@ const TITLES: Record<
 };
 
 export function ModpackPage({
+  instance,
   modpack,
   page,
   action,
@@ -52,6 +54,7 @@ export function ModpackPage({
   if (page === "contents") {
     return (
       <ContentsPage
+        instance={instance}
         contents={contents}
         updates={updates}
         actions={contentActions}

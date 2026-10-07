@@ -203,7 +203,8 @@ pub struct ContentFiles {
 }
 
 /// Which files of a project fit: those for a Minecraft version, those for a loader, or all of them.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ContentTarget {
     pub minecraft_version: Option<String>,
     /// Only mods have a loader. For a resource pack or a shader it is ignored.

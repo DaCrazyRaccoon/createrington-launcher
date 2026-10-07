@@ -1,4 +1,5 @@
 import { invokeFor } from "./instances";
+import type { Pagination } from "./releases";
 
 export type ContentFolder = "mods" | "resourcepacks" | "shaderpacks";
 
@@ -67,6 +68,161 @@ export interface RemovePlan {
 export interface ContentInstalled {
   installed: string[];
   skipped: string[];
+}
+
+export type ContentKind = "mod" | "resourcepack" | "shader";
+
+export interface ContentProject {
+  source: ContentSite;
+  id: string;
+  slug: string;
+  kind: ContentKind;
+  name: string;
+  summary: string | null;
+  author: string | null;
+  iconUrl: string | null;
+  url: string;
+}
+
+export interface InstalledProject {
+  path: string;
+  custom: boolean;
+}
+
+export interface ContentHit extends ContentProject {
+  downloads: number;
+  installed: InstalledProject | null;
+}
+
+export interface ContentTarget {
+  minecraftVersion: string | null;
+  loader: string | null;
+}
+
+export interface ContentHits {
+  projects: ContentHit[];
+  pagination: Pagination;
+  target: ContentTarget;
+}
+
+export interface ContentFile {
+  source: ContentSite;
+  projectId: string;
+  id: string;
+  fileName: string;
+  size: number;
+  pageUrl: string;
+  download: { url: string | null };
+  displayName: string;
+}
+
+export type DependencyState =
+  | { state: "install"; file: ContentFile }
+  | { state: "present"; path: string }
+  | { state: "manual"; fileName: string; pageUrl: string }
+  | { state: "unfit" };
+
+export type PlannedDependency = {
+  projectId: string;
+  project: ContentProject | null;
+  required: boolean;
+} & DependencyState;
+
+export interface ContentPlan {
+  file: ContentFile;
+  project: ContentProject;
+  folder: ContentFolder;
+  replaces: string | null;
+  dependencies: PlannedDependency[];
+}
+
+export function searchContent(
+  instance: string,
+  source: ContentSite,
+  kind: ContentKind,
+  text: string,
+  page: number,
+): Promise<ContentHits> {
+  return invokeFor<ContentHits>("content_search", instance, {
+    source,
+    kind,
+    text,
+    page,
+  });
+}
+
+export function planContent(
+  instance: string,
+  source: ContentSite,
+  projectId: string,
+): Promise<ContentPlan> {
+  return invokeFor<ContentPlan>("content_plan_newest", instance, {
+    source,
+    projectId,
+  });
+}
+
+export function installContent(
+  instance: string,
+  source: ContentSite,
+  fileId: string,
+  chosen: string[],
+): Promise<ContentInstalled> {
+  return invokeFor<ContentInstalled>("content_install", instance, {
+    source,
+    fileId,
+    chosen,
+  });
+}
+
+export const SITE_LABELS: Record<ContentSite, string> = {
+  curseforge: "CurseForge",
+  modrinth: "Modrinth",
+};
+
+const LOADER_LABELS: Record<string, string> = {
+  neoforge: "NeoForge",
+  forge: "Forge",
+  fabric: "Fabric",
+  quilt: "Quilt",
+};
+
+export function targetLabel(target: ContentTarget): string {
+  const parts: string[] = [];
+  if (target.minecraftVersion) {
+    parts.push(`Minecraft ${target.minecraftVersion}`);
+  }
+  if (target.loader) {
+    parts.push(LOADER_LABELS[target.loader] ?? target.loader);
+  }
+  return parts.join(" and ");
+}
+
+export function projectKey(project: Pick<ContentProject, "source" | "id">) {
+  return `${project.source}:${project.id}`;
+}
+
+const compact = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+export function formatCount(count: number): string {
+  return compact.format(count);
+}
+
+export function formatSize(bytes: number): string {
+  const mb = bytes / 1_000_000;
+  if (mb >= 100) return `${Math.round(mb)} MB`;
+  if (mb >= 1) return `${mb.toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1000))} KB`;
+}
+
+export function isBlocked(
+  action: { busy: boolean; playing: boolean },
+  working: boolean,
+): boolean {
+  return action.playing || action.busy || working;
 }
 
 export function getContents(
@@ -140,6 +296,59 @@ const NAME_SEPARATORS = /[-_+ ]/;
 function withoutExtension(fileName: string): string {
   const dot = fileName.lastIndexOf(".");
   return dot > 0 ? fileName.slice(0, dot) : fileName;
+}
+
+const WORD_SEPARATORS = /[^a-z0-9]+/i;
+const EDGE_SEPARATORS = /^[-_+ .()[\]]+|[-_+ .()[\]]+$/g;
+const VERSION_SHAPE = /^[a-z]?\d[\w.+-]*$/i;
+
+function isWordChar(char: string | undefined): boolean {
+  return char !== undefined && /[a-z0-9]/i.test(char);
+}
+
+function isLower(char: string | undefined): boolean {
+  return char !== undefined && char !== char.toUpperCase();
+}
+
+function isUpper(char: string | undefined): boolean {
+  return char !== undefined && char !== char.toLowerCase();
+}
+
+function atWordBoundary(text: string, start: number, end: number): boolean {
+  const before = text[start - 1];
+  const after = text[end];
+  const startsClean =
+    !isWordChar(before) || (isLower(before) && isUpper(text[start]));
+  const endsClean =
+    !isWordChar(after) || (isLower(text[end - 1]) && isUpper(after));
+  return startsClean && endsClean;
+}
+
+function withoutWord(text: string, word: string): string {
+  const lower = text.toLowerCase();
+  const needle = word.toLowerCase();
+  let from = 0;
+  while (from < text.length) {
+    const at = lower.indexOf(needle, from);
+    if (at === -1) break;
+    const end = at + word.length;
+    if (atWordBoundary(text, at, end)) {
+      return `${text.slice(0, at)} ${text.slice(end)}`;
+    }
+    from = at + 1;
+  }
+  return text;
+}
+
+export function versionOf(item: ContentItem): string | null {
+  if (item.version) return item.version;
+  if (!siteOf(item)) return null;
+  let rest = withoutExtension(item.name);
+  for (const word of item.title.split(WORD_SEPARATORS)) {
+    if (word.length >= 2) rest = withoutWord(rest, word);
+  }
+  const version = rest.trim().replace(EDGE_SEPARATORS, "");
+  return VERSION_SHAPE.test(version) ? version : null;
 }
 
 export function updateLabel(update: ContentUpdate, installed: string): string {
