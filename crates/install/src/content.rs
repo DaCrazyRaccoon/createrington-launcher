@@ -8,6 +8,7 @@ use launcher_api::{ContentDependency, PackFileSource, PackFolder, Project, Proje
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    cache::{CachedInspection, ProjectCache},
     error::InstallError,
     hash::Sha1,
     inspect::{self, FileInfo},
@@ -306,17 +307,107 @@ impl ContentEntry {
     }
 }
 
-/// Reads what every entry says about itself, in parallel, and puts it together with what the app said about its project. Blocking work runs off the runtime.
-pub(crate) async fn describe(
+/// What every entry says about itself: from the cache for a file it holds at the same size and modification time, read off the disk for the rest, in parallel, and kept for next time. A folder is read every time. Blocking work runs off the runtime.
+pub(crate) async fn inspect_entries(
     instance: &Path,
     entries: Vec<ContentEntry>,
+    cache: &ProjectCache,
+) -> Vec<(ContentEntry, FileInfo)> {
+    let key = instance.to_string_lossy().into_owned();
+    let root = instance.to_owned();
+    let stats = {
+        let entries = entries.clone();
+        tokio::task::spawn_blocking(move || {
+            entries
+                .iter()
+                .map(|entry| {
+                    (entry.kind == EntryKind::File)
+                        .then(|| stat(&root, entry))
+                        .flatten()
+                })
+                .collect::<Vec<Option<(u64, u64)>>>()
+        })
+        .await
+        .unwrap_or_default()
+    };
+    let paths: Vec<String> = entries.iter().map(|entry| entry.path.clone()).collect();
+    let known: HashMap<String, CachedInspection> =
+        match cache.lookup_inspections(&key, paths.clone()).await {
+            Ok(found) => found
+                .into_iter()
+                .map(|found| (found.path.clone(), found))
+                .collect(),
+            Err(error) => {
+                log::warn!("the project cache did not answer: {error}");
+                HashMap::new()
+            }
+        };
+    let mut infos: Vec<Option<FileInfo>> = vec![None; entries.len()];
+    let mut unread = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let cached = stats
+            .get(index)
+            .copied()
+            .flatten()
+            .and_then(|(size, modified)| {
+                let found = known.get(&entry.path)?;
+                (found.size == size && found.modified == modified).then(|| found.info.clone())
+            });
+        match cached {
+            Some(info) => infos[index] = Some(info),
+            None => unread.push(index),
+        }
+    }
+    if !unread.is_empty() {
+        let root = instance.to_owned();
+        let to_read: Vec<ContentEntry> =
+            unread.iter().map(|&index| entries[index].clone()).collect();
+        let read = tokio::task::spawn_blocking(move || inspect_all(&root, &to_read))
+            .await
+            .unwrap_or_default();
+        let mut remembered = Vec::new();
+        for (&index, (_, info)) in unread.iter().zip(read) {
+            if let Some((size, modified)) = stats.get(index).copied().flatten() {
+                remembered.push(CachedInspection {
+                    path: entries[index].path.clone(),
+                    size,
+                    modified,
+                    info: info.clone(),
+                });
+            }
+            infos[index] = Some(info);
+        }
+        log::debug!(
+            "read {} of {} files of the instance, the rest from the cache",
+            unread.len(),
+            entries.len()
+        );
+        cache.remember_inspections(&key, remembered, paths).await;
+    }
+    entries
+        .into_iter()
+        .zip(infos)
+        .map(|(entry, info)| (entry, info.unwrap_or_default()))
+        .collect()
+}
+
+fn stat(instance: &Path, entry: &ContentEntry) -> Option<(u64, u64)> {
+    let metadata = std::fs::metadata(instance.join(&entry.path)).ok()?;
+    let modified = metadata
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some((metadata.len(), modified))
+}
+
+/// Puts what every entry says about itself together with what the app said about its project.
+pub(crate) fn describe(
+    inspected: Vec<(ContentEntry, FileInfo)>,
     projects: HashMap<(ProjectSource, String), Project>,
     by_file_id: HashMap<u64, Project>,
 ) -> Vec<ContentItem> {
-    let instance = instance.to_owned();
-    let inspected = tokio::task::spawn_blocking(move || inspect_all(&instance, &entries))
-        .await
-        .unwrap_or_default();
     inspected
         .into_iter()
         .map(|(entry, info)| {
@@ -673,7 +764,7 @@ mod tests {
             tests::{publish_pack, MODS, OVERRIDES},
         },
         progress::Progress,
-        testing::{scratch_dir, Site},
+        testing::{archive_of, scratch_dir, Site},
     };
 
     const LOADER: &str = "neoforge-21.1.249";
@@ -748,6 +839,66 @@ mod tests {
             ContentOrigin::ByHand => "by hand",
         };
         (entry.path.clone(), entry.enabled, origin)
+    }
+
+    #[tokio::test]
+    async fn a_file_is_read_once_and_then_believed_from_the_cache_until_it_changes() {
+        let instance = scratch_dir("content-inspection-cache");
+        let toml = |version: &str| {
+            format!(
+                "modLoader = \"javafml\"\nloaderVersion = \"[4,)\"\n[[mods]]\nmodId = \"create\"\ndisplayName = \"Create\"\nversion = \"{version}\"\n"
+            )
+        };
+        let jar = archive_of(&[("META-INF/neoforge.mods.toml", toml("6.0.6").as_bytes())]);
+        write(&instance, "mods/create.jar", &jar);
+        let cache = ProjectCache::in_memory().unwrap();
+        let entries = || async { list(&instance, None, &Added::default()).await.unwrap() };
+
+        let read = inspect_entries(&instance, entries().await, &cache).await;
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].1.version.as_deref(), Some("6.0.6"));
+
+        let key = instance.to_string_lossy().into_owned();
+        let on_disk = cache
+            .lookup_inspections(&key, vec!["mods/create.jar".into()])
+            .await
+            .unwrap();
+        assert_eq!(on_disk.len(), 1, "what the file said is kept");
+        let believed = CachedInspection {
+            info: FileInfo {
+                version: Some("from the cache".into()),
+                ..on_disk[0].info.clone()
+            },
+            ..on_disk[0].clone()
+        };
+        cache
+            .remember_inspections(&key, vec![believed.clone()], vec!["mods/create.jar".into()])
+            .await;
+        let again = inspect_entries(&instance, entries().await, &cache).await;
+        assert_eq!(
+            again[0].1.version.as_deref(),
+            Some("from the cache"),
+            "a file of the same size and time is not read again"
+        );
+
+        let changed = CachedInspection {
+            size: believed.size + 1,
+            ..believed
+        };
+        cache
+            .remember_inspections(&key, vec![changed], vec!["mods/create.jar".into()])
+            .await;
+        let reread = inspect_entries(&instance, entries().await, &cache).await;
+        assert_eq!(
+            reread[0].1.version.as_deref(),
+            Some("6.0.6"),
+            "a file of another size is read again and replaces the row"
+        );
+        let kept = cache
+            .lookup_inspections(&key, vec!["mods/create.jar".into()])
+            .await
+            .unwrap();
+        assert_eq!(kept[0].info.version.as_deref(), Some("6.0.6"));
     }
 
     #[tokio::test]
