@@ -53,6 +53,7 @@ export interface MainAction {
   remove: () => void;
   cancel: () => void;
   retry: () => void;
+  joinContent: () => void;
 }
 
 const IDLE: Activity = { status: "idle" };
@@ -354,6 +355,17 @@ export function useMainAction(
     cancelInstall(instance).catch(() => undefined);
   }
 
+  function joinContent() {
+    if (activity.status !== "idle") return;
+    setActivity({
+      status: "installing",
+      purpose: "content",
+      current: null,
+      joined: true,
+      watchedMs: 0,
+    });
+  }
+
   function retry() {
     if (outcome?.kind !== "failed") return;
     if (outcome.retry === "action") run();
@@ -388,5 +400,6 @@ export function useMainAction(
     remove,
     cancel,
     retry,
+    joinContent,
   };
 }

@@ -42,11 +42,6 @@ export interface AddContent {
   confirmInstall: () => void;
 }
 
-interface Answered {
-  key: string;
-  hits: ContentHits;
-}
-
 interface Failed {
   key: string;
   message: string;
@@ -57,6 +52,7 @@ const UNKNOWN_FAILURE = "The site could not be asked.";
 const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
 const NONE_MANUAL: ReadonlyMap<string, string> = new Map();
+const NONE_ANSWERED: ReadonlyMap<string, ContentHits> = new Map();
 
 function messageOf(error: unknown, fallback: string): string {
   return isFailure(error) ? error.message : fallback;
@@ -77,13 +73,16 @@ function hasChoices(plan: ContentPlan): boolean {
 export function useAddContent(
   instance: string,
   track: <T>(operation: Promise<T>) => Promise<T>,
+  onStart: () => void,
 ): AddContent {
   const [kind, setKindState] = useState<ContentKind>("mod");
   const [site, setSiteState] = useState<ContentSite>("curseforge");
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
-  const [answered, setAnswered] = useState<Answered | null>(null);
+  const [answered, setAnswered] =
+    useState<ReadonlyMap<string, ContentHits>>(NONE_ANSWERED);
+  const [shown, setShown] = useState<ContentHits | null>(null);
   const [searchFailure, setSearchFailure] = useState<Failed | null>(null);
   const [actionFailure, setActionFailure] = useState<string | null>(null);
   const [planning, setPlanning] = useState<string | null>(null);
@@ -100,15 +99,17 @@ export function useAddContent(
   }, [text]);
 
   useEffect(() => {
-    if (answered?.key === key || searchFailure?.key === key) return;
+    if (answered.has(key) || searchFailure?.key === key) return;
     let stale = false;
     searchContent(instance, site, kind, query, page)
       .then((hits) => {
-        if (!stale) setAnswered({ key, hits });
+        if (stale) return;
+        setAnswered((now) => new Map(now).set(key, hits));
+        setShown(hits);
       })
       .catch((error: unknown) => {
         if (stale) return;
-        setAnswered(null);
+        setShown(null);
         setSearchFailure({ key, message: messageOf(error, UNKNOWN_FAILURE) });
       });
     return () => {
@@ -119,13 +120,13 @@ export function useAddContent(
   const setKind = useCallback((next: ContentKind) => {
     setKindState(next);
     setPage(0);
-    setAnswered(null);
+    setShown(null);
   }, []);
 
   const setSite = useCallback((next: ContentSite) => {
     setSiteState(next);
     setPage(0);
-    setAnswered(null);
+    setShown(null);
   }, []);
 
   const changeText = useCallback((next: string) => {
@@ -153,6 +154,7 @@ export function useAddContent(
       ];
       setConfirmation(null);
       setInstalling(keys[0]);
+      onStart();
       track(installContent(instance, plan.file.source, plan.file.id, chosen))
         .then(() => {
           setInstalledNow((now) => new Set([...now, ...keys]));
@@ -162,7 +164,7 @@ export function useAddContent(
         })
         .finally(() => setInstalling(null));
     },
-    [instance, track],
+    [instance, track, onStart],
   );
 
   const install = useCallback(
@@ -215,8 +217,8 @@ export function useAddContent(
     site,
     text,
     page,
-    results: answered?.hits ?? null,
-    loading: answered?.key !== key && searchFailure?.key !== key,
+    results: answered.get(key) ?? shown,
+    loading: !answered.has(key) && searchFailure?.key !== key,
     failure:
       actionFailure ??
       (searchFailure?.key === key ? searchFailure.message : null),

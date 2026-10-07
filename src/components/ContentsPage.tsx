@@ -61,7 +61,7 @@ interface ContentsPageProps {
   contents: Contents;
   updates: ContentUpdatesByPath;
   actions: ContentActions;
-  action: Pick<MainAction, "busy" | "playing">;
+  action: Pick<MainAction, "busy" | "playing" | "joinContent">;
   notice: ReactNode;
 }
 
@@ -517,8 +517,9 @@ export function ContentsPage({
       <AddContentDialog
         instance={instance}
         open={adding}
-        blocked={blocked}
+        blocked={blocked !== null}
         track={actions.track}
+        onInstallStart={action.joinContent}
         onClose={() => setAdding(false)}
       />
     </Tabs>

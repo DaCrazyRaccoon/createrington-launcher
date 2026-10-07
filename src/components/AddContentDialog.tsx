@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import {
   Button,
   Checkbox,
@@ -26,7 +26,6 @@ import {
 } from "lucide-react";
 import { useAddContent, type Confirmation } from "../hooks/use-add-content";
 import {
-  BLOCKED_WORKING,
   formatCount,
   formatSize,
   projectKey,
@@ -41,14 +40,14 @@ import {
 import { openLink } from "../lib/links";
 import { keepOpenOnTitleBar } from "../lib/titleBar";
 import { ContentIcon, SitePill } from "./content-tiles";
-import { Hint } from "./Hint";
 import { Notice } from "./Notice";
 
 interface AddContentDialogProps {
   instance: string;
   open: boolean;
-  blocked: string | null;
+  blocked: boolean;
   track: <T>(operation: Promise<T>) => Promise<T>;
+  onInstallStart: () => void;
   onClose: () => void;
 }
 
@@ -108,7 +107,7 @@ function RowAction({
 }: {
   hit: ContentHit;
   state: RowState;
-  blocked: string | null;
+  blocked: boolean;
   onInstall: (hit: ContentHit) => void;
 }) {
   switch (state.kind) {
@@ -140,13 +139,13 @@ function RowAction({
         </Button>
       );
     case "planning":
-    case "install": {
-      const button = (
+    case "install":
+      return (
         <Button
           variant="outline"
           size="sm"
           aria-label={`Install ${hit.name}`}
-          disabled={blocked !== null || state.kind === "planning"}
+          disabled={blocked || state.kind === "planning"}
           onClick={() => onInstall(hit)}
         >
           {state.kind === "planning" && (
@@ -155,13 +154,6 @@ function RowAction({
           Install
         </Button>
       );
-      if (!blocked) return button;
-      return (
-        <Hint text={blocked} side="top">
-          <span className="inline-flex">{button}</span>
-        </Hint>
-      );
-    }
   }
 }
 
@@ -173,7 +165,7 @@ function HitRow({
 }: {
   hit: ContentHit;
   state: RowState;
-  blocked: string | null;
+  blocked: boolean;
   onInstall: (hit: ContentHit) => void;
 }) {
   return (
@@ -361,7 +353,7 @@ function ConfirmationStep({
   onInstall,
 }: {
   confirmation: Confirmation;
-  blocked: string | null;
+  blocked: boolean;
   onToggle: (projectId: string) => void;
   onBack: () => void;
   onInstall: () => void;
@@ -374,12 +366,6 @@ function ConfirmationStep({
     }
   }
   const bytes = files.reduce((sum, file) => sum + file.size, 0);
-  const install = (
-    <Button size="sm" disabled={blocked !== null} onClick={onInstall}>
-      Install
-    </Button>
-  );
-
   return (
     <>
       <Header>
@@ -447,13 +433,9 @@ function ConfirmationStep({
         <Button variant="outline" size="sm" onClick={onBack}>
           Cancel
         </Button>
-        {blocked ? (
-          <Hint text={blocked} side="top">
-            <span className="inline-flex">{install}</span>
-          </Hint>
-        ) : (
-          install
-        )}
+        <Button size="sm" disabled={blocked} onClick={onInstall}>
+          Install
+        </Button>
       </Footer>
     </>
   );
@@ -463,9 +445,17 @@ function AddContentBody({
   instance,
   blocked,
   track,
+  onInstallStart,
 }: Omit<AddContentDialogProps, "open" | "onClose">) {
-  const add = useAddContent(instance, track);
+  const add = useAddContent(instance, track, onInstallStart);
   const searchInput = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const results = add.results;
+
+  useEffect(() => {
+    list.current?.scrollTo({ top: 0 });
+  }, [results]);
+
   const noun = KINDS.find((kind) => kind.id === add.kind)?.noun ?? "";
   const pagination = add.results?.pagination ?? null;
   const isFirst = add.page === 0;
@@ -496,7 +486,7 @@ function AddContentBody({
     return { kind: "install" };
   };
   const rowBlocked =
-    blocked ?? (add.installing || add.planning ? BLOCKED_WORKING : null);
+    blocked || add.installing !== null || add.planning !== null;
   const filters = add.results ? targetLabel(add.results.target) : "";
   const footerText = add.results
     ? `For ${filters}${add.results.pagination.total === 0 ? "" : add.text.trim() ? "" : ", most downloaded first"}`
@@ -575,7 +565,10 @@ function AddContentBody({
           )}
         </div>
       </div>
-      <div className="border-border min-h-0 flex-1 overflow-y-auto border-t">
+      <div
+        ref={list}
+        className="border-border min-h-0 flex-1 overflow-y-auto border-t"
+      >
         {add.failure ? (
           <div className="flex h-full items-center justify-center p-6">
             <Notice title={add.failure}>
@@ -632,6 +625,7 @@ export function AddContentDialog({
   open,
   blocked,
   track,
+  onInstallStart,
   onClose,
 }: AddContentDialogProps) {
   return (
@@ -642,7 +636,7 @@ export function AddContentDialog({
       }}
     >
       <DialogContent
-        className="flex h-150 max-h-[calc(100%-3rem)] flex-col gap-0 p-0 text-sm outline-none sm:max-w-190"
+        className="flex h-[clamp(37.5rem,80vh,52rem)] max-h-[calc(100%-3rem)] w-[min(70vw,68rem)] flex-col gap-0 p-0 text-sm outline-none sm:max-w-[calc(100%-2rem)]"
         onInteractOutside={keepOpenOnTitleBar}
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
@@ -652,6 +646,7 @@ export function AddContentDialog({
             instance={instance}
             blocked={blocked}
             track={track}
+            onInstallStart={onInstallStart}
           />
         )}
       </DialogContent>

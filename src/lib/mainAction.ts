@@ -6,7 +6,7 @@ import type {
   PackState,
 } from "./install";
 
-export type Purpose = PackAction | "repair" | "remove";
+export type Purpose = PackAction | "repair" | "remove" | "content";
 
 export type Activity =
   | { status: "idle" }
@@ -22,7 +22,7 @@ export type Activity =
 export type Retry = "action" | "release" | "repair" | "remove" | "check";
 
 export interface Finished {
-  purpose: Exclude<Purpose, "play"> | "check";
+  purpose: Exclude<Purpose, "play" | "content"> | "check";
   version: string | null;
   replaced: string[];
 }
@@ -64,6 +64,7 @@ const BUSY_LABELS: Record<Purpose, string> = {
   play: "Starting",
   repair: "Repairing",
   remove: "Removing",
+  content: "Installing",
 };
 
 const BYTES_PER_MB = 1_000_000;
