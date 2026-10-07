@@ -48,23 +48,32 @@ export interface InstallFailure {
   message: string;
 }
 
-export function startInstall(instance: string): Promise<void> {
-  return invokeFor<void>("install_start", instance);
+export interface Replaced {
+  name: string;
+  path: string;
+}
+
+export interface InstallOutcome {
+  replaced: Replaced[];
+}
+
+export function startInstall(instance: string): Promise<InstallOutcome> {
+  return invokeFor<InstallOutcome>("install_start", instance);
 }
 
 export function installRelease(
   instance: string,
   version: string,
-): Promise<void> {
-  return invokeFor<void>("install_release", instance, { version });
+): Promise<InstallOutcome> {
+  return invokeFor<InstallOutcome>("install_release", instance, { version });
 }
 
-export function installNewest(instance: string): Promise<void> {
-  return invokeFor<void>("install_newest", instance);
+export function installNewest(instance: string): Promise<InstallOutcome> {
+  return invokeFor<InstallOutcome>("install_newest", instance);
 }
 
-export function repairInstall(instance: string): Promise<void> {
-  return invokeFor<void>("install_repair", instance);
+export function repairInstall(instance: string): Promise<InstallOutcome> {
+  return invokeFor<InstallOutcome>("install_repair", instance);
 }
 
 export function cancelInstall(instance: string): Promise<boolean> {

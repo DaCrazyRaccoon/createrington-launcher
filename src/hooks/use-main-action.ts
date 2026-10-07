@@ -11,6 +11,7 @@ import {
   removePack,
   repairInstall,
   startInstall,
+  type InstallOutcome,
   type PackAction,
   type PackState,
 } from "../lib/install";
@@ -57,6 +58,10 @@ export interface MainAction {
 const IDLE: Activity = { status: "idle" };
 const INSTALL_STATUS_INTERVAL_MS = 250;
 const GAME_STATUS_INTERVAL_MS = 2000;
+
+function replacedNames(outcome: InstallOutcome): string[] {
+  return outcome.replaced.map((replaced) => replaced.name);
+}
 
 const UNKNOWN_FAILURES: Record<Retry, string> = {
   action: "The game could not be started.",
@@ -238,11 +243,17 @@ export function useMainAction(
       watchedMs: 0,
     });
     startInstall(instance)
-      .then(() => {
+      .then((outcome) => {
         if (action !== "play") {
           return check().then((state) => {
             setActivity(IDLE);
-            if (state) report({ purpose: action, version: state.installed });
+            if (state) {
+              report({
+                purpose: action,
+                version: state.installed,
+                replaced: replacedNames(outcome),
+              });
+            }
           });
         }
         void check();
@@ -273,11 +284,18 @@ export function useMainAction(
       ? installNewest(instance)
       : installRelease(instance, version)
     )
-      .then(() => check())
-      .then((state) => {
-        setActivity(IDLE);
-        if (state) report({ purpose, version: state.installed });
-      })
+      .then((outcome) =>
+        check().then((state) => {
+          setActivity(IDLE);
+          if (state) {
+            report({
+              purpose,
+              version: state.installed,
+              replaced: replacedNames(outcome),
+            });
+          }
+        }),
+      )
       .catch((error: unknown) => check().then(() => fail(error, "release")));
   }
 
@@ -292,11 +310,18 @@ export function useMainAction(
       watchedMs: 0,
     });
     repairInstall(instance)
-      .then(() => check())
-      .then((state) => {
-        setActivity(IDLE);
-        if (state) report({ purpose: "repair", version: state.installed });
-      })
+      .then((outcome) =>
+        check().then((state) => {
+          setActivity(IDLE);
+          if (state) {
+            report({
+              purpose: "repair",
+              version: state.installed,
+              replaced: replacedNames(outcome),
+            });
+          }
+        }),
+      )
       .catch((error: unknown) => fail(error, "repair"));
   }
 
@@ -315,7 +340,7 @@ export function useMainAction(
       .then((next) => (next === null ? null : checkOf(next)))
       .then((state) => {
         setActivity(IDLE);
-        if (state) report({ purpose: "remove", version: null });
+        if (state) report({ purpose: "remove", version: null, replaced: [] });
       })
       .catch((error: unknown) => check().then(() => fail(error, "remove")))
       .finally(() => setRemovals((count) => count + 1));

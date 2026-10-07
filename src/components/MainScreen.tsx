@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { useContentActions } from "../hooks/use-content-actions";
+import { useContentUpdates } from "../hooks/use-content-updates";
 import { useContents } from "../hooks/use-contents";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import { useLogShare } from "../hooks/use-log-share";
@@ -70,6 +72,12 @@ export function MainScreen({
     navigation.page === "contents",
     action,
   );
+  const updates = useContentUpdates(
+    instance.id,
+    navigation.page === "contents",
+    contents,
+  );
+  const contentActions = useContentActions(instance.id, contents);
   const releaseNotes = useReleaseNotes(action.ready);
   const logShare = useLogShare(instance.id, action.playing);
 
@@ -132,6 +140,8 @@ export function MainScreen({
               action={action}
               releases={releases}
               contents={contents}
+              updates={updates}
+              contentActions={contentActions}
               memory={memory}
               share={logShare}
               notice={notice}

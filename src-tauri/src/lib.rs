@@ -6,7 +6,9 @@ use std::{
     time::Duration,
 };
 
+use launcher_api::ProjectSource;
 use launcher_auth::{Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep};
+use launcher_content::{ContentSource, Curseforge, Modrinth};
 use launcher_core::{
     config::{self, LauncherInfo},
     instance::{self, Claim},
@@ -15,8 +17,9 @@ use launcher_core::{
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
 use launcher_install::{
-    ContentItem, InstallError, InstallFailure, InstallOutcome, InstallStatus, Installers, Instance,
-    InstanceId, Instances, Layout, PackState,
+    ContentInstalled, ContentItem, ContentUpdate, DependencyState, InstallError, InstallFailure,
+    InstallOutcome, InstallStatus, Installer, Installers, Instance, InstanceId, Instances, Layout,
+    PackState, RemovePlan,
 };
 use serde::Serialize;
 use tauri::{
@@ -46,6 +49,21 @@ struct ContentRow {
     #[serde(flatten)]
     item: ContentItem,
     logo_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentUpdateRow {
+    source: ProjectSource,
+    #[serde(flatten)]
+    update: ContentUpdate,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentUpdateRows {
+    updates: Vec<ContentUpdateRow>,
+    stale: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -337,6 +355,116 @@ fn install_cancel(instance: InstanceId, installers: State<'_, Installers>) -> bo
 #[tauri::command]
 fn install_status(instance: InstanceId, installers: State<'_, Installers>) -> InstallStatus {
     installers.status(&instance)
+}
+
+#[tauri::command]
+async fn content_switch(
+    instance: InstanceId,
+    path: String,
+    enabled: bool,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+) -> Result<(), InstallFailure> {
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    Ok(installers
+        .of(&instance)
+        .content_switch(&path, enabled)
+        .await?)
+}
+
+#[tauri::command]
+async fn content_updates(
+    instance: InstanceId,
+    refresh: bool,
+    auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<ContentUpdateRows, InstallFailure> {
+    let installer = installers.of(&instances.find(&instance).await?);
+    let curseforge = Curseforge::new(auth.inner());
+    let (from_curseforge, from_modrinth) = tokio::join!(
+        installer.content_updates(&curseforge, refresh),
+        installer.content_updates(modrinth.inner(), refresh),
+    );
+    let mut rows = ContentUpdateRows::default();
+    let answers = [
+        (ProjectSource::Curseforge, from_curseforge?),
+        (ProjectSource::Modrinth, from_modrinth?),
+    ];
+    for (source, answer) in answers {
+        rows.stale |= answer.stale;
+        rows.updates
+            .extend(answer.updates.into_iter().map(|update| ContentUpdateRow {
+                source: source.clone(),
+                update,
+            }));
+    }
+    Ok(rows)
+}
+
+async fn install_newest_file(
+    installer: &Installer,
+    source: &impl ContentSource,
+    file_id: &str,
+) -> Result<ContentInstalled, InstallError> {
+    let plan = installer.content_plan(source, file_id).await?;
+    let required: Vec<String> = plan
+        .dependencies
+        .into_iter()
+        .filter(|dependency| {
+            dependency.required && matches!(dependency.state, DependencyState::Install { .. })
+        })
+        .map(|dependency| dependency.project_id)
+        .collect();
+    installer.content_install(source, file_id, &required).await
+}
+
+#[tauri::command]
+async fn content_update(
+    instance: InstanceId,
+    source: ProjectSource,
+    file_id: String,
+    app: AppHandle,
+) -> Result<ContentInstalled, InstallFailure> {
+    let instance =
+        instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let installed = match source {
+        ProjectSource::Curseforge => {
+            let curseforge = Curseforge::new(app.state::<Auth>().inner());
+            install_newest_file(&installer, &curseforge, &file_id).await?
+        }
+        ProjectSource::Modrinth => {
+            install_newest_file(&installer, app.state::<Modrinth>().inner(), &file_id).await?
+        }
+        other @ ProjectSource::Other(_) => return Err(InstallError::ContentNotFound(other).into()),
+    };
+    Ok(installed)
+}
+
+#[tauri::command]
+async fn content_remove_plan(
+    instance: InstanceId,
+    path: String,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+) -> Result<RemovePlan, InstallFailure> {
+    let instance = instances.find(&instance).await?;
+    Ok(installers.of(&instance).content_remove_plan(&path).await?)
+}
+
+#[tauri::command]
+async fn content_remove(
+    instance: InstanceId,
+    paths: Vec<String>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+) -> Result<(), InstallFailure> {
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    Ok(installers.of(&instance).content_remove(&paths).await?)
 }
 
 #[tauri::command]
@@ -683,6 +811,7 @@ pub fn run() {
             app.manage(Game::new(settings, app.path().app_log_dir()?));
             app.manage(Instances::new(&root, config::channel()));
             app.manage(Installers::new(root, config::channel().cache_file_name())?);
+            app.manage(Modrinth::new()?);
             app.manage(LogShare::new()?);
             let info = config::launcher_info();
             log::info!(
@@ -715,6 +844,11 @@ pub fn run() {
             install_repair,
             install_cancel,
             install_status,
+            content_switch,
+            content_updates,
+            content_update,
+            content_remove_plan,
+            content_remove,
             pack_remove,
             pack_state,
             pack_releases,

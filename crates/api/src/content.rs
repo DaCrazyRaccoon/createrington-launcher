@@ -256,10 +256,11 @@ struct FileAnswer {
     file: ContentFile,
 }
 
+/// The app validates CurseForge IDs as strings of digits, so they go as strings.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ProjectsBody<'a> {
-    project_ids: &'a [u64],
+struct ProjectsBody {
+    project_ids: Vec<String>,
 }
 
 /// Answers what the launcher asks the main app about content on CurseForge, as the signed-in player.
@@ -365,7 +366,9 @@ impl ApiClient {
     ) -> Result<ContentProjects, ApiError> {
         let mut found = ContentProjects::default();
         for project_ids in project_ids.chunks(CONTENT_PROJECTS_MAX) {
-            let body = ProjectsBody { project_ids };
+            let body = ProjectsBody {
+                project_ids: project_ids.iter().map(u64::to_string).collect(),
+            };
             let part: ContentProjects = self
                 .post_as(PROJECTS_PATH, access_token, &body, CONTENT_TIMEOUT)
                 .await?;
@@ -514,8 +517,8 @@ mod tests {
         let requests = requests.await.unwrap();
         assert_eq!(requests.len(), 2);
         assert!(requests[0].starts_with("POST /api/launcher/content/projects "));
-        assert!(requests[0].ends_with("100]}"));
-        assert!(requests[1].ends_with(r#"{"projectIds":[101]}"#));
+        assert!(requests[0].ends_with(r#""100"]}"#));
+        assert!(requests[1].ends_with(r#"{"projectIds":["101"]}"#));
     }
 
     #[tokio::test]

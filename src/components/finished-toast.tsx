@@ -4,6 +4,7 @@ import { CircleCheck, X } from "lucide-react";
 interface FinishedToastProps {
   title: string;
   description: string;
+  detail?: string;
   onPlay?: () => void;
   onClose: () => void;
 }
@@ -11,6 +12,7 @@ interface FinishedToastProps {
 export function FinishedToast({
   title,
   description,
+  detail,
   onPlay,
   onClose,
 }: FinishedToastProps) {
@@ -20,6 +22,7 @@ export function FinishedToast({
       <div className="min-w-0 flex-1 leading-tight">
         <p className="truncate font-semibold">{title}</p>
         <p className="text-muted-foreground truncate text-xs">{description}</p>
+        {detail && <p className="text-primary truncate text-xs">{detail}</p>}
       </div>
       {onPlay && (
         <Button variant="outline" size="sm" className="mb-1" onClick={onPlay}>

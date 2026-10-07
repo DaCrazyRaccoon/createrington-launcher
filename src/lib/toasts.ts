@@ -32,12 +32,17 @@ export function showFinished(
   const description = finished.version
     ? `${modpack} ${finished.version}`
     : modpack;
+  const detail =
+    finished.replaced.length > 0
+      ? `Replaced custom content: ${finished.replaced.join(", ")}`
+      : undefined;
   const playable =
     finished.purpose === "install" || finished.purpose === "update";
   const card: Card = () =>
     createElement(FinishedToast, {
       title,
       description,
+      detail,
       onPlay: playable
         ? () => {
             forget(id);

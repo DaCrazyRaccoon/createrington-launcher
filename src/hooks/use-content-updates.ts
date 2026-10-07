@@ -1,0 +1,49 @@
+import { useEffect, useState } from "react";
+import { getContentUpdates, type ContentUpdate } from "../lib/contents";
+import type { Contents } from "./use-contents";
+
+export type ContentUpdatesByPath = ReadonlyMap<string, ContentUpdate>;
+
+const NONE: ContentUpdatesByPath = new Map();
+
+function byPathOf(updates: ContentUpdate[]): Map<string, ContentUpdate> {
+  return new Map(updates.map((update) => [update.path, update]));
+}
+
+export function useContentUpdates(
+  instance: string,
+  active: boolean,
+  contents: Contents,
+): ContentUpdatesByPath {
+  const [answered, setAnswered] = useState<ContentUpdatesByPath>(NONE);
+  const [listed, setListed] = useState(instance);
+
+  if (instance !== listed) {
+    setListed(instance);
+    setAnswered(NONE);
+  }
+
+  const items = contents.items;
+  const ready = active && !contents.loading && !contents.failed;
+
+  useEffect(() => {
+    if (!ready) return;
+    let stale = false;
+    getContentUpdates(instance, false)
+      .then((answer) => {
+        if (stale) return;
+        setAnswered(byPathOf(answer.updates));
+        if (!answer.stale) return;
+        return getContentUpdates(instance, true).then((refreshed) => {
+          if (stale) return;
+          setAnswered(byPathOf(refreshed.updates));
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [instance, ready, items]);
+
+  return answered;
+}
