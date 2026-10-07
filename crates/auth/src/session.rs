@@ -5,7 +5,9 @@ use std::{
 };
 
 use launcher_api::{
-    ApiClient, ApiError, Build, ErrorCode, Pack, PackFiles, PackReleases, PackSource,
+    ApiClient, ApiError, AppContent, Build, ContentFile, ContentFiles, ContentPage,
+    ContentProjects, ContentQuery, ContentSearch, ContentTarget, ErrorCode, Pack, PackFiles,
+    PackReleases, PackSource,
 };
 use reqwest::Client;
 use serde::Serialize;
@@ -561,6 +563,37 @@ impl PackSource for Auth {
 
     async fn resolve_pack_files(&self, file_ids: &[u64]) -> Result<PackFiles, ApiError> {
         self.ask_app(|token| async move { self.api.resolve_pack_files(&token, file_ids).await })
+            .await
+    }
+}
+
+impl AppContent for Auth {
+    async fn search_content(&self, query: &ContentQuery) -> Result<ContentSearch, ApiError> {
+        self.ask_app(|token| async move { self.api.search_content(&token, query).await })
+            .await
+    }
+
+    async fn content_projects(&self, project_ids: &[u64]) -> Result<ContentProjects, ApiError> {
+        self.ask_app(|token| async move { self.api.content_projects(&token, project_ids).await })
+            .await
+    }
+
+    async fn content_files(
+        &self,
+        project_id: u64,
+        target: &ContentTarget,
+        page: ContentPage,
+    ) -> Result<ContentFiles, ApiError> {
+        self.ask_app(|token| async move {
+            self.api
+                .content_files(&token, project_id, target, page)
+                .await
+        })
+        .await
+    }
+
+    async fn content_file(&self, file_id: u64) -> Result<ContentFile, ApiError> {
+        self.ask_app(|token| async move { self.api.content_file(&token, file_id).await })
             .await
     }
 }

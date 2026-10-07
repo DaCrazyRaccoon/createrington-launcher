@@ -31,7 +31,7 @@ pub(crate) const FOLDERS: [PackFolder; 3] = [
     rename_all = "lowercase",
     rename_all_fields = "camelCase"
 )]
-pub enum ContentSource {
+pub enum AddedSource {
     Curseforge {
         project_id: u64,
         file_id: u64,
@@ -47,7 +47,7 @@ pub enum ContentSource {
 #[serde(rename_all = "camelCase")]
 pub struct AddedFile {
     #[serde(flatten)]
-    pub source: ContentSource,
+    pub source: AddedSource,
     /// Relative to the instance, with forward slashes, as the launcher put the file there.
     pub path: String,
     pub size: u64,
@@ -82,7 +82,7 @@ pub enum ContentOrigin {
     /// The player added it through the launcher.
     Added {
         #[serde(flatten)]
-        source: ContentSource,
+        source: AddedSource,
         added_at: u64,
     },
     /// The player, or the game, put it into the folder.
@@ -142,10 +142,10 @@ impl ContentEntry {
             } => Some((ProjectSource::Curseforge, id.to_string())),
             ContentOrigin::Pack { .. } | ContentOrigin::ByHand => None,
             ContentOrigin::Added { source, .. } => Some(match source {
-                ContentSource::Curseforge { project_id, .. } => {
+                AddedSource::Curseforge { project_id, .. } => {
                     (ProjectSource::Curseforge, project_id.to_string())
                 }
-                ContentSource::Modrinth { project_id, .. } => {
+                AddedSource::Modrinth { project_id, .. } => {
                     (ProjectSource::Modrinth, project_id.clone())
                 }
             }),
@@ -523,7 +523,7 @@ mod tests {
 
     fn modrinth(path: &str, contents: &[u8]) -> AddedFile {
         AddedFile {
-            source: ContentSource::Modrinth {
+            source: AddedSource::Modrinth {
                 project_id: "AANobbMI".into(),
                 version_id: "mc1.21.1-0.6.0".into(),
             },
@@ -536,7 +536,7 @@ mod tests {
 
     fn curseforge(path: &str, contents: &[u8]) -> AddedFile {
         AddedFile {
-            source: ContentSource::Curseforge {
+            source: AddedSource::Curseforge {
                 project_id: 238222,
                 file_id: 5_900_000,
             },
@@ -851,7 +851,7 @@ mod tests {
             size: 6,
             enabled: false,
             origin: ContentOrigin::Added {
-                source: ContentSource::Modrinth {
+                source: AddedSource::Modrinth {
                     project_id: "AANobbMI".into(),
                     version_id: "mc1.21.1-0.6.0".into(),
                 },

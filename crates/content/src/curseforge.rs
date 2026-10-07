@@ -1,0 +1,347 @@
+use std::collections::HashMap;
+
+use launcher_api::{
+    ApiError, AppContent, ContentFile, ContentFiles, ContentPage, ContentQuery, ContentSearch,
+    ContentTarget, ErrorCode, Project, ProjectSource,
+};
+
+use crate::{
+    error::ContentError,
+    source::{ContentSource, ProjectDetails},
+};
+
+/// CurseForge, asked through the main app as the signed-in player, because no CurseForge key ships in the launcher.
+pub struct Curseforge<A> {
+    app: A,
+}
+
+impl<A: AppContent> Curseforge<A> {
+    pub fn new(app: A) -> Self {
+        Self { app }
+    }
+}
+
+/// A CurseForge ID is a positive number. Anything else names nothing there.
+fn id_of(id: &str) -> Option<u64> {
+    id.parse().ok().filter(|id| *id > 0)
+}
+
+fn app_error(error: ApiError) -> ContentError {
+    let site = ProjectSource::Curseforge;
+    match error {
+        ApiError::Network(source) => ContentError::Network { site, source },
+        ApiError::Response(source) => ContentError::Response { site, source },
+        ApiError::Refused {
+            status,
+            code,
+            message,
+        } => match code {
+            Some(ErrorCode::ProjectNotFound | ErrorCode::FileNotFound) => {
+                ContentError::NotFound { site }
+            }
+            Some(ErrorCode::ContentUnavailable) => ContentError::Unavailable { site, status },
+            _ if status == 404 => ContentError::NotFound { site },
+            _ if status == 429 || status >= 500 => ContentError::Unavailable { site, status },
+            _ => ContentError::Refused {
+                site,
+                status,
+                message,
+            },
+        },
+        source @ (ApiError::NoSession | ApiError::SignedOut { .. } | ApiError::UpdateRequired) => {
+            ContentError::Session { site, source }
+        }
+    }
+}
+
+impl<A: AppContent> ContentSource for Curseforge<A> {
+    fn site(&self) -> ProjectSource {
+        ProjectSource::Curseforge
+    }
+
+    async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
+        self.app.search_content(query).await.map_err(app_error)
+    }
+
+    async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
+        let mut asked: Vec<u64> = Vec::new();
+        for id in ids.iter().filter_map(|id| id_of(id)) {
+            if !asked.contains(&id) {
+                asked.push(id);
+            }
+        }
+        if asked.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = self.app.content_projects(&asked).await.map_err(app_error)?;
+        let mut by_id: HashMap<String, Project> = found
+            .projects
+            .into_iter()
+            .map(|project| (project.id.clone(), project))
+            .collect();
+        Ok(asked
+            .iter()
+            .filter_map(|id| by_id.remove(&id.to_string()))
+            .collect())
+    }
+
+    /// Only the project itself until the app answers a project's description, as the detail view (launcher #150) needs it.
+    async fn project_details(&self, id: &str) -> Result<ProjectDetails, ContentError> {
+        let project =
+            self.projects(&[id])
+                .await?
+                .into_iter()
+                .next()
+                .ok_or(ContentError::NotFound {
+                    site: ProjectSource::Curseforge,
+                })?;
+        Ok(ProjectDetails::only(project))
+    }
+
+    async fn files(
+        &self,
+        project_id: &str,
+        target: &ContentTarget,
+        page: ContentPage,
+    ) -> Result<ContentFiles, ContentError> {
+        let id = id_of(project_id).ok_or(ContentError::NotFound {
+            site: ProjectSource::Curseforge,
+        })?;
+        self.app
+            .content_files(id, target, page)
+            .await
+            .map_err(app_error)
+    }
+
+    async fn file(&self, id: &str) -> Result<ContentFile, ContentError> {
+        let id = id_of(id).ok_or(ContentError::NotFound {
+            site: ProjectSource::Curseforge,
+        })?;
+        self.app.content_file(id).await.map_err(app_error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use launcher_api::{ContentKind, ContentProjects, Pagination};
+
+    use super::*;
+
+    /// Stands in for the app: answers what it was given, refuses with what it was given, and notes what it was asked.
+    #[derive(Default)]
+    struct FakeApp {
+        projects: Vec<Project>,
+        refusal: Option<(u16, Option<ErrorCode>)>,
+        asked: Mutex<Vec<String>>,
+    }
+
+    impl FakeApp {
+        fn refuse(&self) -> Result<(), ApiError> {
+            match self.refusal {
+                Some((status, code)) => Err(ApiError::Refused {
+                    status,
+                    code,
+                    message: "no".into(),
+                }),
+                None => Ok(()),
+            }
+        }
+    }
+
+    impl AppContent for FakeApp {
+        async fn search_content(&self, query: &ContentQuery) -> Result<ContentSearch, ApiError> {
+            self.refuse()?;
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("search {}", query.text));
+            Ok(ContentSearch {
+                projects: Vec::new(),
+                pagination: Pagination {
+                    page: 0,
+                    limit: 20,
+                    total: 0,
+                    total_pages: 0,
+                },
+            })
+        }
+
+        async fn content_projects(&self, project_ids: &[u64]) -> Result<ContentProjects, ApiError> {
+            self.refuse()?;
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("projects {project_ids:?}"));
+            let projects = project_ids
+                .iter()
+                .filter_map(|id| {
+                    self.projects
+                        .iter()
+                        .find(|project| project.id == id.to_string())
+                        .cloned()
+                })
+                .collect();
+            Ok(ContentProjects {
+                projects,
+                unknown_project_ids: Vec::new(),
+            })
+        }
+
+        async fn content_files(
+            &self,
+            project_id: u64,
+            _target: &ContentTarget,
+            page: ContentPage,
+        ) -> Result<ContentFiles, ApiError> {
+            self.refuse()?;
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("files {project_id} page {}", page.page));
+            Ok(ContentFiles {
+                files: Vec::new(),
+                pagination: Pagination {
+                    page: page.page,
+                    limit: page.limit,
+                    total: 0,
+                    total_pages: 0,
+                },
+            })
+        }
+
+        async fn content_file(&self, file_id: u64) -> Result<ContentFile, ApiError> {
+            self.refuse()?;
+            self.asked.lock().unwrap().push(format!("file {file_id}"));
+            Err(ApiError::Refused {
+                status: 404,
+                code: Some(ErrorCode::FileNotFound),
+                message: "no such file".into(),
+            })
+        }
+    }
+
+    fn project(id: &str) -> Project {
+        Project {
+            source: ProjectSource::Curseforge,
+            id: id.into(),
+            slug: format!("p{id}"),
+            kind: ContentKind::Mod,
+            name: format!("Project {id}"),
+            summary: None,
+            author: None,
+            icon_url: None,
+            url: format!("https://www.curseforge.com/minecraft/mc-mods/p{id}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn projects_are_asked_for_by_their_numbers_and_answered_in_the_order_asked() {
+        let app = FakeApp {
+            projects: vec![project("2"), project("1")],
+            ..FakeApp::default()
+        };
+        let curseforge = Curseforge::new(&app);
+
+        let found = curseforge
+            .projects(&["1", "not-a-number", "2", "1", "0"])
+            .await
+            .unwrap();
+
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].id, "1");
+        assert_eq!(found[1].id, "2");
+        assert_eq!(*app.asked.lock().unwrap(), ["projects [1, 2]"]);
+    }
+
+    #[tokio::test]
+    async fn an_id_that_is_not_a_number_is_not_found_without_asking() {
+        let app = FakeApp::default();
+        let curseforge = Curseforge::new(&app);
+
+        assert!(curseforge.projects(&["AANobbMI"]).await.unwrap().is_empty());
+        let details = curseforge.project_details("AANobbMI").await;
+        assert!(matches!(details, Err(ContentError::NotFound { .. })));
+        let files = curseforge
+            .files(
+                "AANobbMI",
+                &ContentTarget::default(),
+                ContentPage::default(),
+            )
+            .await;
+        assert!(matches!(files, Err(ContentError::NotFound { .. })));
+        let file = curseforge.file("uMOpc5uV").await;
+        assert!(matches!(file, Err(ContentError::NotFound { .. })));
+        assert!(app.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn details_hold_the_project_alone_until_the_app_answers_more() {
+        let app = FakeApp {
+            projects: vec![project("7")],
+            ..FakeApp::default()
+        };
+        let curseforge = Curseforge::new(&app);
+
+        let details = curseforge.project_details("7").await.unwrap();
+
+        assert_eq!(details.project.name, "Project 7");
+        assert_eq!(details.description, None);
+        assert!(details.categories.is_empty());
+        assert!(details.gallery.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_codes_of_the_app_become_the_errors_of_a_site() {
+        let app = FakeApp::default();
+        let error = Curseforge::new(&app).file("5").await.unwrap_err();
+        assert!(matches!(error, ContentError::NotFound { .. }));
+        assert_eq!(*error.site(), ProjectSource::Curseforge);
+
+        for (status, code, expected) in [
+            (503, Some(ErrorCode::ContentUnavailable), "unavailable"),
+            (502, None, "unavailable"),
+            (429, None, "unavailable"),
+            (404, Some(ErrorCode::ProjectNotFound), "not found"),
+            (404, None, "not found"),
+            (403, Some(ErrorCode::Unknown), "refused"),
+        ] {
+            let app = FakeApp {
+                refusal: Some((status, code)),
+                ..FakeApp::default()
+            };
+            let error = Curseforge::new(&app)
+                .files("1", &ContentTarget::default(), ContentPage::default())
+                .await
+                .unwrap_err();
+            let got = match error {
+                ContentError::Unavailable { status: got, .. } => {
+                    assert_eq!(got, status);
+                    "unavailable"
+                }
+                ContentError::NotFound { .. } => "not found",
+                ContentError::Refused { message, .. } => {
+                    assert_eq!(message, "no");
+                    "refused"
+                }
+                other => panic!("unexpected {other:?}"),
+            };
+            assert_eq!(got, expected, "{status} {code:?}");
+        }
+    }
+
+    #[test]
+    fn session_errors_of_the_app_are_kept_apart() {
+        let error = app_error(ApiError::NoSession);
+        assert!(matches!(
+            error,
+            ContentError::Session {
+                source: ApiError::NoSession,
+                ..
+            }
+        ));
+        let error = app_error(ApiError::UpdateRequired);
+        assert!(matches!(error, ContentError::Session { .. }));
+    }
+}

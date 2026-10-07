@@ -2,7 +2,7 @@ use std::{future::Future, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{client::ApiClient, error::ApiError};
+use crate::{client::ApiClient, content::ContentKind, error::ApiError};
 
 const LATEST_PATH: &str = "/api/launcher/pack/latest";
 const RELEASES_PATH: &str = "/api/launcher/pack/releases";
@@ -64,7 +64,7 @@ impl PackFolder {
 #[serde(rename_all = "kebab-case")]
 pub enum PackFileSource {
     Curseforge,
-    /// Modrinth's CDN, for a byte-identical file that CurseForge blocks.
+    /// Modrinth's CDN: for a pack file, a byte-identical copy of one that CurseForge blocks.
     Modrinth,
     /// CurseForge's CDN, reached without its API.
     CurseforgeCdn,
@@ -103,8 +103,7 @@ pub struct Project {
     pub source: ProjectSource,
     pub id: String,
     pub slug: String,
-    /// `mod`, `resourcepack` or `shader`.
-    pub kind: String,
+    pub kind: ContentKind,
     pub name: String,
     pub summary: Option<String>,
     pub author: Option<String>,
@@ -511,7 +510,7 @@ mod tests {
         assert_eq!(project.source, ProjectSource::Curseforge);
         assert_eq!(project.id, "328085");
         assert_eq!(project.slug, "create");
-        assert_eq!(project.kind, "mod");
+        assert_eq!(project.kind, ContentKind::Mod);
         assert_eq!(project.name, "Create");
         assert_eq!(project.author.as_deref(), Some("simibubi"));
         assert!(project.icon_url.as_deref().unwrap().ends_with(".png"));

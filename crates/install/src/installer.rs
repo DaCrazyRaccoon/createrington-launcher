@@ -1058,13 +1058,13 @@ async fn is_ready(
 mod tests {
     use std::{sync::Arc, time::Duration};
 
-    use launcher_api::{PackFileSource, Project, ProjectSource};
+    use launcher_api::{ContentKind, PackFileSource, Project, ProjectSource};
     use launcher_core::config::Channel;
     use serde_json::json;
 
     use super::*;
     use crate::{
-        content::{AddedFile, ContentOrigin, ContentSource},
+        content::{AddedFile, AddedSource, ContentOrigin},
         instance::{
             tests::{another_instance, first_instance},
             Instances,
@@ -2281,7 +2281,7 @@ displayURL = "https://example.com/handmade"
             source: ProjectSource::Modrinth,
             id: "AANobbMI".into(),
             slug: "sodium".into(),
-            kind: "mod".into(),
+            kind: ContentKind::Mod,
             name: "Sodium".into(),
             summary: Some("Fast".into()),
             author: Some("jellysquid3".into()),
@@ -2291,7 +2291,7 @@ displayURL = "https://example.com/handmade"
         content::write_added(
             folder,
             vec![AddedFile {
-                source: ContentSource::Modrinth {
+                source: AddedSource::Modrinth {
                     project_id: "AANobbMI".into(),
                     version_id: "v1".into(),
                 },
@@ -2430,7 +2430,7 @@ displayURL = "https://example.com/handmade"
             source: ProjectSource::Modrinth,
             id: "shader-on-modrinth".into(),
             slug: "shader".into(),
-            kind: "shader".into(),
+            kind: ContentKind::Shader,
             name: "Shader from Modrinth".into(),
             summary: None,
             author: None,

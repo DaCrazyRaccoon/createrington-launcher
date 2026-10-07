@@ -30,9 +30,9 @@ mod rules;
 
 pub use cache::{CacheError, CachedFile, CachedProject, ProjectCache};
 pub use content::{
-    logo, AddedFile, ContentEntry, ContentItem, ContentOrigin, ContentSource, EntryKind,
+    logo, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin, EntryKind,
 };
-pub use download::{Download, DownloadError, Downloader};
+pub use download::{ContentDownloadError, Download, DownloadError, Downloader};
 pub use error::{InstallError, InstallFailure};
 pub use hash::{InvalidSha1, Sha1};
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};

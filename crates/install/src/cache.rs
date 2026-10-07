@@ -4,7 +4,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use launcher_api::{PackFiles, Project, ProjectSource};
+use launcher_api::{ContentKind, PackFiles, Project, ProjectSource};
 use rusqlite::{params, Connection, OptionalExtension};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -139,7 +139,7 @@ impl ProjectCache {
                         project.source.name(),
                         project.id,
                         project.slug,
-                        project.kind,
+                        project.kind.name(),
                         project.name,
                         project.summary,
                         project.author,
@@ -184,7 +184,7 @@ impl ProjectCache {
                             project.source.name(),
                             project.id,
                             project.slug,
-                            project.kind,
+                            project.kind.name(),
                             project.name,
                             project.summary,
                             project.author,
@@ -262,13 +262,14 @@ impl ProjectCache {
                 let cached = lookup
                     .query_row(params![source.name(), id], |row| {
                         let source: String = row.get(0)?;
+                        let kind: String = row.get(3)?;
                         let seen_at: i64 = row.get(9)?;
                         Ok(CachedProject {
                             project: Project {
                                 source: source_named(source),
                                 id: row.get(1)?,
                                 slug: row.get(2)?,
-                                kind: row.get(3)?,
+                                kind: ContentKind::named(&kind),
                                 name: row.get(4)?,
                                 summary: row.get(5)?,
                                 author: row.get(6)?,
@@ -345,7 +346,7 @@ mod tests {
             source: ProjectSource::Curseforge,
             id: "328085".into(),
             slug: "create".into(),
-            kind: "mod".into(),
+            kind: ContentKind::Mod,
             name: "Create".into(),
             summary: Some("Building Tools and Aesthetic Technology".into()),
             author: Some("simibubi".into()),
@@ -359,7 +360,7 @@ mod tests {
             source: ProjectSource::Modrinth,
             id: "AANobbMI".into(),
             slug: "sodium".into(),
-            kind: "mod".into(),
+            kind: ContentKind::Mod,
             name: "Sodium".into(),
             summary: None,
             author: None,

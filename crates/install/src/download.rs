@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use launcher_api::ContentFile;
 use reqwest::Client;
 use sha1::Digest;
 use tokio::{
@@ -16,7 +17,8 @@ use tokio::{
 
 use crate::{
     error::with_causes,
-    hash::Sha1,
+    hash::{InvalidSha1, Sha1},
+    layout::safe_relative,
     progress::Progress,
     retry::{self, Failed, Waits, RETRIES},
 };
@@ -46,6 +48,37 @@ impl fmt::Debug for Download {
             .field("size", &self.size)
             .field("sha1", &self.sha1)
             .finish_non_exhaustive()
+    }
+}
+
+/// Why a content file cannot be brought into place.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ContentDownloadError {
+    #[error("no source serves the file, the player downloads it in the browser")]
+    Manual,
+    #[error("the site published no usable SHA-1 for the file")]
+    Hash(#[from] InvalidSha1),
+    #[error("the file's name is not a plain file name")]
+    Name,
+}
+
+impl Download {
+    /// The download of a content file into `folder`, under the name its site gives it and checked against the SHA-1 its site publishes, whichever site that is.
+    pub fn of_content(file: &ContentFile, folder: &Path) -> Result<Self, ContentDownloadError> {
+        let url = file
+            .download
+            .url
+            .clone()
+            .ok_or(ContentDownloadError::Manual)?;
+        let name = safe_relative(&file.file_name)
+            .filter(|name| name.components().count() == 1)
+            .ok_or(ContentDownloadError::Name)?;
+        Ok(Self {
+            url,
+            path: folder.join(name),
+            size: file.size,
+            sha1: file.sha1.parse()?,
+        })
     }
 }
 
@@ -423,6 +456,8 @@ mod tests {
         io::{AsyncReadExt, AsyncWriteExt},
         net::{TcpListener, TcpStream},
     };
+
+    use launcher_api::{ContentDownload, PackFileSource, ProjectSource, ReleaseType};
 
     use super::*;
     use crate::{
@@ -994,5 +1029,118 @@ mod tests {
         let progress = Progress::new();
         downloader().fetch(Vec::new(), &progress).await.unwrap();
         assert_eq!(progress.snapshot(), snapshot(0, 0));
+    }
+
+    fn content_file(
+        url: Option<String>,
+        name: &str,
+        sha1: &str,
+        served_by: PackFileSource,
+    ) -> ContentFile {
+        let source = match served_by {
+            PackFileSource::Modrinth => ProjectSource::Modrinth,
+            _ => ProjectSource::Curseforge,
+        };
+        ContentFile {
+            source,
+            project_id: "p".into(),
+            id: "f".into(),
+            file_name: name.into(),
+            size: name.len() as u64,
+            sha1: sha1.into(),
+            page_url: "https://example.com/p/files/f".into(),
+            download: ContentDownload { served_by, url },
+            display_name: name.into(),
+            release_type: ReleaseType::Release,
+            published_at: None,
+            game_versions: Vec::new(),
+            loaders: Vec::new(),
+            dependencies: Vec::new(),
+            downloads: None,
+            changelog: None,
+        }
+    }
+
+    fn served(site: &Site, name: &str, sha1: &str, served_by: PackFileSource) -> ContentFile {
+        site.page(&format!("/{name}"), name.as_bytes());
+        content_file(Some(site.url(&format!("/{name}"))), name, sha1, served_by)
+    }
+
+    #[tokio::test]
+    async fn content_file_from_either_site_is_refused_when_its_hash_does_not_match() {
+        let dir = scratch_dir("download-content-mismatch");
+        let site = Site::open().await;
+        let wrong = Sha1::of(b"something else").to_string();
+        let mods = dir.join("mods");
+        let sodium = served(&site, "sodium.jar", &wrong, PackFileSource::Modrinth);
+        let create = served(&site, "create.jar", &wrong, PackFileSource::Curseforge);
+        let downloads = [
+            Download::of_content(&sodium, &mods).unwrap(),
+            Download::of_content(&create, &mods).unwrap(),
+        ];
+
+        let result = downloader()
+            .fetch(downloads.to_vec(), &Progress::new())
+            .await;
+
+        let failed = failed_files(result);
+        assert_eq!(failed.len(), 2);
+        assert!(failed
+            .iter()
+            .all(|error| matches!(error, DownloadError::Mismatch { .. })));
+        for download in &downloads {
+            assert!(!download.path.exists());
+            assert!(!part_path(&download.path).exists());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn content_file_with_the_published_hash_lands_in_its_folder() {
+        let dir = scratch_dir("download-content-ok");
+        let site = Site::open().await;
+        let right = Sha1::of(b"sodium.jar").to_string();
+        let sodium = served(&site, "sodium.jar", &right, PackFileSource::Modrinth);
+        let download = Download::of_content(&sodium, &dir.join("mods")).unwrap();
+
+        downloader()
+            .fetch(vec![download.clone()], &Progress::new())
+            .await
+            .unwrap();
+
+        assert_eq!(download.path, dir.join("mods").join("sodium.jar"));
+        assert_eq!(std::fs::read(&download.path).unwrap(), b"sodium.jar");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn content_file_without_a_source_a_hash_or_a_plain_name_has_no_download() {
+        let folder = Path::new("mods");
+        let right = Sha1::of(b"x").to_string();
+        let url = Some("https://example.com/x.jar".to_owned());
+
+        let manual = content_file(None, "x.jar", &right, PackFileSource::Manual);
+        assert_eq!(
+            Download::of_content(&manual, folder).unwrap_err(),
+            ContentDownloadError::Manual
+        );
+        let unhashed = content_file(
+            url.clone(),
+            "x.jar",
+            "not-a-hash",
+            PackFileSource::Curseforge,
+        );
+        assert_eq!(
+            Download::of_content(&unhashed, folder).unwrap_err(),
+            ContentDownloadError::Hash(InvalidSha1)
+        );
+        for name in ["../x.jar", "a/b.jar", "", "C:\\x.jar"] {
+            let misnamed = content_file(url.clone(), name, &right, PackFileSource::Curseforge);
+            assert_eq!(
+                Download::of_content(&misnamed, folder).unwrap_err(),
+                ContentDownloadError::Name,
+                "{name:?}"
+            );
+        }
     }
 }

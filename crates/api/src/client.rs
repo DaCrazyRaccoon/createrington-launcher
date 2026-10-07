@@ -75,8 +75,21 @@ impl ApiClient {
     where
         T: DeserializeOwned,
     {
+        self.get_as_within(path, access_token, REQUEST_TIMEOUT)
+            .await
+    }
+
+    pub(crate) async fn get_as_within<T>(
+        &self,
+        path: &str,
+        access_token: &str,
+        timeout: Duration,
+    ) -> Result<T, ApiError>
+    where
+        T: DeserializeOwned,
+    {
         let request = self
-            .request(Method::GET, path, REQUEST_TIMEOUT)
+            .request(Method::GET, path, timeout)
             .bearer_auth(access_token);
         let response = self.answer(path, request).await?;
         Ok(response.json::<Envelope<T>>().await?.data)
