@@ -506,7 +506,7 @@ async fn content_search(
 }
 
 #[tauri::command]
-async fn content_plan(
+async fn content_plan_newest(
     instance: InstanceId,
     source: ProjectSource,
     project_id: String,
@@ -951,7 +951,7 @@ pub fn run() {
             content_updates,
             content_update,
             content_search,
-            content_plan,
+            content_plan_newest,
             content_install,
             content_remove_plan,
             content_remove,

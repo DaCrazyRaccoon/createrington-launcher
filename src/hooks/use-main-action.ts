@@ -58,6 +58,7 @@ export interface MainAction {
 
 const IDLE: Activity = { status: "idle" };
 const INSTALL_STATUS_INTERVAL_MS = 250;
+const CONTENT_CLAIM_GRACE_MS = 10_000;
 const GAME_STATUS_INTERVAL_MS = 2000;
 
 function replacedNames(outcome: InstallOutcome): string[] {
@@ -191,6 +192,10 @@ export function useMainAction(
 
   const installing = activity.status === "installing";
   const joinedInstall = installing && activity.joined;
+  const latestActivity = useRef(activity);
+  useEffect(() => {
+    latestActivity.current = activity;
+  });
   useEffect(() => {
     if (!installing) return;
     let finished = false;
@@ -198,6 +203,23 @@ export function useMainAction(
       getInstallStatus(instance)
         .then((current) => {
           if (finished) return;
+          const now = latestActivity.current;
+          const awaitingClaim =
+            now.status === "installing" &&
+            now.purpose === "content" &&
+            now.current?.running !== true &&
+            now.watchedMs < CONTENT_CLAIM_GRACE_MS;
+          if (joinedInstall && !current.running && awaitingClaim) {
+            setActivity((state) =>
+              state.status === "installing"
+                ? {
+                    ...state,
+                    watchedMs: state.watchedMs + INSTALL_STATUS_INTERVAL_MS,
+                  }
+                : state,
+            );
+            return;
+          }
           if (joinedInstall && !current.running) {
             finished = true;
             clearInterval(timer);

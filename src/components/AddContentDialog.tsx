@@ -48,6 +48,7 @@ interface AddContentDialogProps {
   blocked: boolean;
   track: <T>(operation: Promise<T>) => Promise<T>;
   onInstallStart: () => void;
+  onLostFailure: (message: string) => void;
   onClose: () => void;
 }
 
@@ -446,8 +447,9 @@ function AddContentBody({
   blocked,
   track,
   onInstallStart,
+  onLostFailure,
 }: Omit<AddContentDialogProps, "open" | "onClose">) {
-  const add = useAddContent(instance, track, onInstallStart);
+  const add = useAddContent(instance, track, onInstallStart, onLostFailure);
   const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const results = add.results;
@@ -577,22 +579,24 @@ function AddContentBody({
               </Button>
             </Notice>
           </div>
-        ) : add.results === null || (add.loading && !add.results) ? (
+        ) : add.results === null ? (
           <LoadingRows />
         ) : add.results.projects.length === 0 ? (
           <p className="text-muted-foreground px-4 py-8 text-center">
             Nothing matches.
           </p>
         ) : (
-          add.results.projects.map((hit) => (
-            <HitRow
-              key={projectKey(hit)}
-              hit={hit}
-              state={stateOf(hit)}
-              blocked={rowBlocked}
-              onInstall={add.install}
-            />
-          ))
+          <div className={cn(add.loading && "opacity-60")}>
+            {add.results.projects.map((hit) => (
+              <HitRow
+                key={projectKey(hit)}
+                hit={hit}
+                state={stateOf(hit)}
+                blocked={rowBlocked || add.loading}
+                onInstall={add.install}
+              />
+            ))}
+          </div>
         )}
       </div>
       <Footer>
@@ -600,7 +604,7 @@ function AddContentBody({
         <Button
           variant="ghost"
           size="sm"
-          disabled={isFirst}
+          disabled={isFirst || add.loading}
           onClick={() => add.goTo(add.page - 1)}
         >
           <ChevronLeft />
@@ -609,7 +613,7 @@ function AddContentBody({
         <Button
           variant="ghost"
           size="sm"
-          disabled={isLast}
+          disabled={isLast || add.loading}
           onClick={() => add.goTo(add.page + 1)}
         >
           Next
@@ -626,6 +630,7 @@ export function AddContentDialog({
   blocked,
   track,
   onInstallStart,
+  onLostFailure,
   onClose,
 }: AddContentDialogProps) {
   return (
@@ -636,7 +641,7 @@ export function AddContentDialog({
       }}
     >
       <DialogContent
-        className="flex h-[clamp(37.5rem,80vh,52rem)] max-h-[calc(100%-3rem)] w-[min(70vw,68rem)] flex-col gap-0 p-0 text-sm outline-none sm:max-w-[calc(100%-2rem)]"
+        className="flex h-[clamp(37.5rem,80vh,52rem)] max-h-[calc(100%-3rem)] w-[clamp(47.5rem,70vw,68rem)] flex-col gap-0 p-0 text-sm outline-none sm:max-w-[calc(100%-2rem)]"
         onInteractOutside={keepOpenOnTitleBar}
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
@@ -647,6 +652,7 @@ export function AddContentDialog({
             blocked={blocked}
             track={track}
             onInstallStart={onInstallStart}
+            onLostFailure={onLostFailure}
           />
         )}
       </DialogContent>

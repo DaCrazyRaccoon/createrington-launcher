@@ -584,133 +584,133 @@ impl Installer {
         progress: &Progress,
     ) -> Result<ContentInstalled, InstallError> {
         self.update_step(Some(Step::Content));
-        {
-            let (record, mut added) = self.record_and_added().await?;
-            let record = record.ok_or(InstallError::NotInstalled)?;
-            let entries = self.entries(Some(&record), &added).await?;
-            let instance = self.instance.folder();
+        let (record, mut added) = self.record_and_added().await?;
+        let record = record.ok_or(InstallError::NotInstalled)?;
+        let entries = self.entries(Some(&record), &added).await?;
+        let instance = self.instance.folder();
 
-            let mut files: Vec<(ContentFile, PackFolder, Option<String>)> =
-                vec![(plan.file.clone(), plan.folder, plan.replaces.clone())];
-            for dependency in &plan.dependencies {
-                let DependencyState::Install { file } = &dependency.state else {
-                    continue;
-                };
-                if !chosen.contains(&dependency.project_id) {
-                    continue;
-                }
-                let Some(folder) = dependency
-                    .project
-                    .as_ref()
-                    .and_then(|project| project.kind.folder())
-                else {
-                    continue;
-                };
-                files.push((file.as_ref().clone(), folder, None));
+        let mut files: Vec<(ContentFile, PackFolder, Option<String>)> =
+            vec![(plan.file.clone(), plan.folder, plan.replaces.clone())];
+        for dependency in &plan.dependencies {
+            let DependencyState::Install { file } = &dependency.state else {
+                continue;
+            };
+            if !chosen.contains(&dependency.project_id) {
+                continue;
             }
+            let Some(folder) = dependency
+                .project
+                .as_ref()
+                .and_then(|project| project.kind.folder())
+            else {
+                continue;
+            };
+            files.push((file.as_ref().clone(), folder, None));
+        }
 
-            let staging = instance.join(CONTENT_STAGING_DIR);
-            let mut downloads = Vec::new();
-            for (file, _, _) in &files {
-                let download = Download::of_content(file, &staging)
-                    .map_err(|error| InstallError::content_download(file, error))?;
-                downloads.push(download);
-            }
-            self.clear_content_staging(&staging).await?;
-            let fetched = self.downloader.fetch(downloads, progress).await;
-            if let Err(error) = fetched {
-                let _ = fs::remove_dir_all(&staging).await;
-                return Err(error.into());
-            }
-            self.pass_the_last_stop()?;
-
-            let mod_ids = self.installed_mod_ids(&entries, &files).await;
-            let mut placements = Vec::new();
-            let mut skipped = Vec::new();
-            let mut taken: HashSet<String> = HashSet::new();
-            for (file, folder, replaces) in files {
-                if folder == PackFolder::Mods && replaces.is_none() {
-                    let found = pack::mod_id_of(staging.join(&file.file_name)).await;
-                    if found.is_some_and(|mod_id| mod_ids.contains(&mod_id)) {
-                        log::info!(
-                            "{} is left out, a jar of the instance already carries its mod",
-                            file.file_name
-                        );
-                        skipped.push(file.file_name.clone());
-                        continue;
-                    }
-                }
-                let replaced = replaces
-                    .as_deref()
-                    .and_then(|path| Self::entry_at(&entries, path))
-                    .cloned();
-                let enabled = replaced.as_ref().is_none_or(|entry| entry.enabled);
-                let path = content_path(folder, &file.file_name, enabled)?;
-                let same_place = replaced
-                    .as_ref()
-                    .is_some_and(|entry| key(&entry.path) == key(&path));
-                let on_disk = fs::try_exists(instance.join(&path)).await.unwrap_or(false)
-                    || fs::try_exists(instance.join(toggled(&path)))
-                        .await
-                        .unwrap_or(false);
-                if (!same_place && on_disk) || !taken.insert(key(&path)) {
-                    let _ = fs::remove_dir_all(&staging).await;
-                    return Err(InstallError::ContentConflict);
-                }
-                let sha1 = file.sha1.parse().map_err(|_| InstallError::Mismatch)?;
-                placements.push(Placement {
-                    file,
-                    folder,
-                    replaced,
-                    path,
-                    sha1,
-                });
-            }
-
-            let now = seconds_now();
-            let mut installed = Vec::new();
-            let mut fetched = Vec::new();
-            let mut failed = None;
-            for placement in placements {
-                match self.place(&staging, placement, now, &mut added).await {
-                    Ok((path, file)) => {
-                        log::info!("installed {path} from {}", source.site().name());
-                        installed.push(path);
-                        fetched.push(file);
-                    }
-                    Err(error) => {
-                        failed = Some(error);
-                        break;
-                    }
-                }
-            }
-            let written = content::write_added(instance, &added)
-                .await
-                .map_err(InstallError::Disk);
+        let staging = instance.join(CONTENT_STAGING_DIR);
+        let mut downloads = Vec::new();
+        for (file, _, _) in &files {
+            let download = Download::of_content(file, &staging)
+                .map_err(|error| InstallError::content_download(file, error))?;
+            downloads.push(download);
+        }
+        self.clear_content_staging(&staging).await?;
+        let fetched = self.downloader.fetch(downloads, progress).await;
+        if let Err(error) = fetched {
             let _ = fs::remove_dir_all(&staging).await;
-            if let Some(error) = failed {
-                return Err(error);
-            }
-            written?;
+            return Err(error.into());
+        }
+        self.pass_the_last_stop()?;
 
-            let mut projects = vec![plan.project.clone()];
-            projects.extend(
-                plan.dependencies
-                    .iter()
-                    .filter_map(|dependency| dependency.project.clone()),
-            );
-            if let Err(error) = self.cache.remember(projects).await {
-                log::warn!("the project cache did not keep the projects: {error}");
+        let mod_ids = self.installed_mod_ids(&entries, &files).await;
+        let mut placements = Vec::new();
+        let mut skipped = Vec::new();
+        let mut taken: HashSet<String> = HashSet::new();
+        for (file, folder, replaces) in files {
+            if folder == PackFolder::Mods && replaces.is_none() {
+                let found = pack::mod_id_of(staging.join(&file.file_name)).await;
+                if found.is_some_and(|mod_id| mod_ids.contains(&mod_id)) {
+                    log::info!(
+                        "{} is left out, a jar of the instance already carries its mod",
+                        file.file_name
+                    );
+                    skipped.push(file.file_name.clone());
+                    continue;
+                }
             }
-            fetched.extend(plan.dependencies.iter().filter_map(
-                |dependency| match &dependency.state {
+            let replaced = replaces
+                .as_deref()
+                .and_then(|path| Self::entry_at(&entries, path))
+                .cloned();
+            let enabled = replaced.as_ref().is_none_or(|entry| entry.enabled);
+            let path = content_path(folder, &file.file_name, enabled)?;
+            let same_place = replaced
+                .as_ref()
+                .is_some_and(|entry| key(&entry.path) == key(&path));
+            let on_disk = fs::try_exists(instance.join(&path)).await.unwrap_or(false)
+                || fs::try_exists(instance.join(toggled(&path)))
+                    .await
+                    .unwrap_or(false);
+            if (!same_place && on_disk) || !taken.insert(key(&path)) {
+                let _ = fs::remove_dir_all(&staging).await;
+                return Err(InstallError::ContentConflict);
+            }
+            let sha1 = file.sha1.parse().map_err(|_| InstallError::Mismatch)?;
+            placements.push(Placement {
+                file,
+                folder,
+                replaced,
+                path,
+                sha1,
+            });
+        }
+
+        let now = seconds_now();
+        let mut installed = Vec::new();
+        let mut fetched = Vec::new();
+        let mut failed = None;
+        for placement in placements {
+            match self.place(&staging, placement, now, &mut added).await {
+                Ok((path, file)) => {
+                    log::info!("installed {path} from {}", source.site().name());
+                    installed.push(path);
+                    fetched.push(file);
+                }
+                Err(error) => {
+                    failed = Some(error);
+                    break;
+                }
+            }
+        }
+        let written = content::write_added(instance, &added)
+            .await
+            .map_err(InstallError::Disk);
+        let _ = fs::remove_dir_all(&staging).await;
+        if let Some(error) = failed {
+            return Err(error);
+        }
+        written?;
+
+        let mut projects = vec![plan.project.clone()];
+        projects.extend(
+            plan.dependencies
+                .iter()
+                .filter_map(|dependency| dependency.project.clone()),
+        );
+        if let Err(error) = self.cache.remember(projects).await {
+            log::warn!("the project cache did not keep the projects: {error}");
+        }
+        fetched.extend(
+            plan.dependencies
+                .iter()
+                .filter_map(|dependency| match &dependency.state {
                     DependencyState::Install { file } => Some(file.as_ref().clone()),
                     _ => None,
-                },
-            ));
-            self.cache.remember_dependencies(&fetched).await;
-            Ok(ContentInstalled { installed, skipped })
-        }
+                }),
+        );
+        self.cache.remember_dependencies(&fetched).await;
+        Ok(ContentInstalled { installed, skipped })
     }
 
     /// Moves one downloaded file into place and puts it into the record: as a replacement of the pack's file, or as the player's own. The record is the caller's to write.
@@ -1409,12 +1409,30 @@ mod tests {
             .project("lithium", "lithium", ContentKind::Mod)
             .project("nofile", "nofile", ContentKind::Mod)
             .project("textures", "textures", ContentKind::Resourcepack)
+            .project("prickle", "prickle", ContentKind::Mod)
+            .project("iris", "iris", ContentKind::Mod)
             .file(
                 &site,
                 "sodium",
                 "sodium-v2",
                 "sodium-2.jar",
                 Some(&jar("sodium")),
+                &[("lithium", true), ("prickle", true), ("iris", false)],
+            )
+            .file(
+                &site,
+                "prickle",
+                "prickle-v1",
+                "prickle.jar",
+                Some(&jar("prickle")),
+                &[],
+            )
+            .file(
+                &site,
+                "iris",
+                "iris-v1",
+                "iris.jar",
+                Some(&jar("iris")),
                 &[],
             )
             .file(
@@ -1469,9 +1487,11 @@ mod tests {
                     Some(("mods/lithium.jar".to_owned(), true))
                 ),
                 ("nofile".to_owned(), None),
+                ("prickle".to_owned(), None),
+                ("iris".to_owned(), None),
             ]
         );
-        assert_eq!(mods.pagination.total, 4);
+        assert_eq!(mods.pagination.total, 6);
         assert_eq!(mods.target.minecraft_version.as_deref(), Some("1.21.1"));
         assert_eq!(mods.target.loader, Some(ContentLoader::Neoforge));
 
@@ -1499,6 +1519,17 @@ mod tests {
             missing,
             Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
         ));
+
+        let updated = installer
+            .content_update(&modrinth, "sodium-v2")
+            .await
+            .unwrap();
+        assert_eq!(
+            updated.installed,
+            ["mods/sodium-2.jar", "mods/prickle.jar"],
+            "the required dependency that is missing comes along; the present one and the optional one do not"
+        );
+        assert!(updated.skipped.is_empty());
     }
 
     #[tokio::test]

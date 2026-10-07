@@ -23,6 +23,7 @@ export interface ContentActions {
   failure: string | null;
   deletion: Deletion | null;
   track: <T>(operation: Promise<T>) => Promise<T>;
+  reportFailure: (message: string) => void;
   switchOn: (item: ContentItem, enabled: boolean) => void;
   update: (item: ContentItem, update: ContentUpdate) => void;
   askDelete: (item: ContentItem) => void;
@@ -98,6 +99,7 @@ export function useContentActions(
       track(operation).catch((error: unknown) => {
         if (latest.current.instance !== of) return;
         onFailure?.();
+        if (isFailure(error) && error.kind === "cancelled") return;
         fail(error);
       });
     },
@@ -172,6 +174,10 @@ export function useContentActions(
   }, [instance, deletion, run]);
 
   const dismissFailure = useCallback(() => setFailure(null), []);
+  const reportFailure = useCallback(
+    (message: string) => setFailure(message),
+    [],
+  );
 
   const reloading =
     awaiting !== null &&
@@ -185,6 +191,7 @@ export function useContentActions(
     failure,
     deletion,
     track,
+    reportFailure,
     switchOn,
     update,
     askDelete,

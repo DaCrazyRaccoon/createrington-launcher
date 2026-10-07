@@ -74,7 +74,9 @@ export function useAddContent(
   instance: string,
   track: <T>(operation: Promise<T>) => Promise<T>,
   onStart: () => void,
+  onLostFailure: (message: string) => void,
 ): AddContent {
+  const mounted = useRef(true);
   const [kind, setKindState] = useState<ContentKind>("mod");
   const [site, setSiteState] = useState<ContentSite>("curseforge");
   const [text, setText] = useState("");
@@ -92,6 +94,13 @@ export function useAddContent(
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const plans = useRef(0);
   const key = [site, kind, query, page].join("\n");
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(text.trim()), TYPING_PAUSE_MS);
@@ -160,11 +169,14 @@ export function useAddContent(
           setInstalledNow((now) => new Set([...now, ...keys]));
         })
         .catch((error: unknown) => {
-          setActionFailure(messageOf(error, INSTALL_FAILURE));
+          if (isFailure(error) && error.kind === "cancelled") return;
+          const message = messageOf(error, INSTALL_FAILURE);
+          if (mounted.current) setActionFailure(message);
+          else onLostFailure(message);
         })
         .finally(() => setInstalling(null));
     },
-    [instance, track, onStart],
+    [instance, track, onStart, onLostFailure],
   );
 
   const install = useCallback(

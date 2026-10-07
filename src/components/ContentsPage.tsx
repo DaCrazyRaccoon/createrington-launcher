@@ -524,6 +524,7 @@ export function ContentsPage({
         blocked={blocked}
         track={actions.track}
         onInstallStart={action.joinContent}
+        onLostFailure={actions.reportFailure}
         onClose={() => setAdding(false)}
       />
     </Tabs>

@@ -156,7 +156,7 @@ export function planContent(
   source: ContentSite,
   projectId: string,
 ): Promise<ContentPlan> {
-  return invokeFor<ContentPlan>("content_plan", instance, {
+  return invokeFor<ContentPlan>("content_plan_newest", instance, {
     source,
     projectId,
   });
@@ -300,19 +300,55 @@ function withoutExtension(fileName: string): string {
 
 const WORD_SEPARATORS = /[^a-z0-9]+/i;
 const EDGE_SEPARATORS = /^[-_+ .()[\]]+|[-_+ .()[\]]+$/g;
+const VERSION_SHAPE = /^[a-z]?\d[\w.+-]*$/i;
+
+function isWordChar(char: string | undefined): boolean {
+  return char !== undefined && /[a-z0-9]/i.test(char);
+}
+
+function isLower(char: string | undefined): boolean {
+  return char !== undefined && char !== char.toUpperCase();
+}
+
+function isUpper(char: string | undefined): boolean {
+  return char !== undefined && char !== char.toLowerCase();
+}
+
+function atWordBoundary(text: string, start: number, end: number): boolean {
+  const before = text[start - 1];
+  const after = text[end];
+  const startsClean =
+    !isWordChar(before) || (isLower(before) && isUpper(text[start]));
+  const endsClean =
+    !isWordChar(after) || (isLower(text[end - 1]) && isUpper(after));
+  return startsClean && endsClean;
+}
+
+function withoutWord(text: string, word: string): string {
+  const lower = text.toLowerCase();
+  const needle = word.toLowerCase();
+  let from = 0;
+  while (from < text.length) {
+    const at = lower.indexOf(needle, from);
+    if (at === -1) break;
+    const end = at + word.length;
+    if (atWordBoundary(text, at, end)) {
+      return `${text.slice(0, at)} ${text.slice(end)}`;
+    }
+    from = at + 1;
+  }
+  return text;
+}
 
 export function versionOf(item: ContentItem): string | null {
   if (item.version) return item.version;
   if (!siteOf(item)) return null;
   let rest = withoutExtension(item.name);
   for (const word of item.title.split(WORD_SEPARATORS)) {
-    if (word.length < 2) continue;
-    const at = rest.toLowerCase().indexOf(word.toLowerCase());
-    if (at === -1) continue;
-    rest = rest.slice(0, at) + rest.slice(at + word.length);
+    if (word.length >= 2) rest = withoutWord(rest, word);
   }
-  const version = rest.replace(EDGE_SEPARATORS, "");
-  return /\d/.test(version) ? version : null;
+  const version = rest.trim().replace(EDGE_SEPARATORS, "");
+  return VERSION_SHAPE.test(version) ? version : null;
 }
 
 export function updateLabel(update: ContentUpdate, installed: string): string {
