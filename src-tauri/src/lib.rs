@@ -1,7 +1,7 @@
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -10,10 +10,13 @@ use launcher_api::{
     ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery, ContentSearch,
     ContentTarget, Project, ProjectSource, CONTENT_PAGE_SIZE,
 };
-use launcher_auth::{Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep};
+use launcher_auth::{
+    Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep, TokenStore,
+};
 use launcher_content::{
-    ContentError, ContentSource, Curseforge, HashedFile, IdentifiedFile, InstalledContent,
-    Modrinth, NewestFile, ProjectDetails,
+    ContentError, ContentSource, Curseforge, CurseforgeKey, HashedFile, IdentifiedFile,
+    InstalledContent, KeyFailure, KeyStatus, KeyStore, KeyStoreError, Modrinth, NewestFile,
+    ProjectDetails,
 };
 use launcher_core::{
     config::{self, LauncherInfo},
@@ -271,9 +274,10 @@ async fn instance_contents(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     modrinth: State<'_, Modrinth>,
+    key: State<'_, Arc<CurseforgeKey>>,
 ) -> Result<ContentRows, InstallFailure> {
     let found = instances.find(&instance).await?;
-    let curseforge = Curseforge::new(auth.inner());
+    let curseforge = Curseforge::with_key(auth.inner(), key.inner().clone());
     let contents = installers
         .of(&found)
         .contents(auth.inner(), modrinth.inner(), &curseforge, refresh)
@@ -389,9 +393,10 @@ async fn content_updates(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     modrinth: State<'_, Modrinth>,
+    key: State<'_, Arc<CurseforgeKey>>,
 ) -> Result<ContentUpdateRows, InstallFailure> {
     let installer = installers.of(&instances.find(&instance).await?);
-    let curseforge = Curseforge::new(auth.inner());
+    let curseforge = Curseforge::with_key(auth.inner(), key.inner().clone());
     let (from_curseforge, from_modrinth) = tokio::join!(
         installer.content_updates(&curseforge, refresh),
         installer.content_updates(modrinth.inner(), refresh),
@@ -420,8 +425,9 @@ enum Site<'a> {
 impl<'a> Site<'a> {
     fn of(app: &'a AppHandle, source: ProjectSource) -> Result<Self, InstallError> {
         match source {
-            ProjectSource::Curseforge => Ok(Self::Curseforge(Curseforge::new(
+            ProjectSource::Curseforge => Ok(Self::Curseforge(Curseforge::with_key(
                 app.state::<Auth>().inner(),
+                app.state::<Arc<CurseforgeKey>>().inner().clone(),
             ))),
             ProjectSource::Modrinth => Ok(Self::Modrinth(app.state::<Modrinth>().inner())),
             other @ ProjectSource::Other(_) => Err(InstallError::ContentNotFound(other)),
@@ -755,6 +761,48 @@ fn game_status(instance: InstanceId, game: State<'_, Game>) -> bool {
     game.is_running(&instance)
 }
 
+struct Keyring(KeyringStore);
+
+impl KeyStore for Keyring {
+    fn load(&self) -> Result<Option<String>, KeyStoreError> {
+        self.0
+            .load()
+            .map_err(|error| KeyStoreError(Box::new(error)))
+    }
+
+    fn save(&self, key: &str) -> Result<(), KeyStoreError> {
+        self.0
+            .save(key)
+            .map_err(|error| KeyStoreError(Box::new(error)))
+    }
+
+    fn clear(&self) -> Result<(), KeyStoreError> {
+        self.0
+            .clear()
+            .map_err(|error| KeyStoreError(Box::new(error)))
+    }
+}
+
+#[tauri::command]
+async fn curseforge_key_status(key: State<'_, Arc<CurseforgeKey>>) -> Result<KeyStatus, ()> {
+    Ok(key.status().await)
+}
+
+#[tauri::command]
+async fn curseforge_key_set(
+    key: String,
+    holder: State<'_, Arc<CurseforgeKey>>,
+) -> Result<KeyStatus, KeyFailure> {
+    Ok(holder.set(&key).await?)
+}
+
+#[tauri::command]
+async fn curseforge_key_clear(
+    holder: State<'_, Arc<CurseforgeKey>>,
+) -> Result<KeyStatus, KeyFailure> {
+    Ok(holder.clear().await?)
+}
+
 #[tauri::command]
 async fn log_share(
     instance: InstanceId,
@@ -995,6 +1043,9 @@ pub fn run() {
             app.manage(Instances::new(&root, config::channel()));
             app.manage(Installers::new(root, config::channel().cache_file_name())?);
             app.manage(Modrinth::new()?);
+            app.manage(Arc::new(CurseforgeKey::new(Arc::new(Keyring(
+                KeyringStore::curseforge_key(),
+            )))));
             app.manage(LogShare::new()?);
             let info = config::launcher_info();
             log::info!(
@@ -1019,6 +1070,9 @@ pub fn run() {
             update_check,
             update_install,
             update_progress,
+            curseforge_key_status,
+            curseforge_key_set,
+            curseforge_key_clear,
             instances_list,
             instance_contents,
             install_start,

@@ -36,6 +36,9 @@ pub enum ContentError {
     /// The app no longer serves this version of the launcher. Only an update helps.
     #[error("the app no longer serves this version of the launcher")]
     UpdateRequired { site: ProjectSource },
+    /// The site did not accept the player's own API key.
+    #[error("{} refused the API key", .site.name())]
+    KeyRefused { site: ProjectSource },
 }
 
 impl ContentError {
@@ -47,7 +50,8 @@ impl ContentError {
             | Self::Refused { site, .. }
             | Self::Response { site, .. }
             | Self::Session { site, .. }
-            | Self::UpdateRequired { site } => site,
+            | Self::UpdateRequired { site }
+            | Self::KeyRefused { site } => site,
         }
     }
 }

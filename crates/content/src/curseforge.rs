@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, future::Future, sync::Arc};
 
 use launcher_api::{
     ApiError, AppContent, ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery,
@@ -6,27 +6,289 @@ use launcher_api::{
 };
 
 use crate::{
+    api::CurseforgeApi,
     error::ContentError,
+    key::CurseforgeKey,
     source::{
         ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, ProjectDetails,
         ProjectLinks,
     },
 };
 
-/// CurseForge, asked through the main app as the signed-in player, because no CurseForge key ships in the launcher.
+/// CurseForge, asked through the main app as the signed-in player, because no CurseForge key ships in the launcher. With the player's own key set, CurseForge is asked directly first, and through the app again once it refuses that key.
 pub struct Curseforge<A> {
     app: A,
+    key: Option<Arc<CurseforgeKey>>,
 }
 
 impl<A: AppContent> Curseforge<A> {
     pub fn new(app: A) -> Self {
-        Self { app }
+        Self { app, key: None }
+    }
+
+    /// Asks CurseForge directly with the key while one is set and accepted, else through the app.
+    pub fn with_key(app: A, key: Arc<CurseforgeKey>) -> Self {
+        Self {
+            app,
+            key: Some(key),
+        }
+    }
+
+    /// The direct answer when a key is set and CurseForge takes it; the app's answer otherwise. A refused key is noted, so the next question goes through the app at once.
+    async fn first<T, Fut>(
+        &self,
+        direct: impl FnOnce(Arc<CurseforgeApi>) -> Fut,
+        through_app: impl Future<Output = Result<T, ContentError>>,
+    ) -> Result<T, ContentError>
+    where
+        Fut: Future<Output = Result<T, ContentError>>,
+    {
+        if let Some(key) = &self.key {
+            if let Some(site) = key.site().await {
+                match direct(site).await {
+                    Err(ContentError::KeyRefused { .. }) => {
+                        log::warn!(
+                            "CurseForge refused the player's key, asking through the app instead"
+                        );
+                        key.note_refused();
+                    }
+                    answer => return answer,
+                }
+            }
+        }
+        through_app.await
+    }
+
+    async fn app_search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
+        let query = ContentQuery {
+            page: query.page.clamped(),
+            ..query.clone()
+        };
+        self.app.search_content(&query).await.map_err(app_error)
+    }
+
+    async fn app_projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
+        let mut asked: Vec<u64> = Vec::new();
+        for id in ids.iter().filter_map(|id| id_of(id)) {
+            if !asked.contains(&id) {
+                asked.push(id);
+            }
+        }
+        if asked.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = self.app.content_projects(&asked).await.map_err(app_error)?;
+        let mut by_id: HashMap<String, Project> = found
+            .projects
+            .into_iter()
+            .map(|project| (project.id.clone(), project))
+            .collect();
+        Ok(asked
+            .iter()
+            .filter_map(|id| by_id.remove(&id.to_string()))
+            .collect())
+    }
+
+    /// CurseForge names no followers, no license and no Discord: those stay empty.
+    async fn app_project_details(&self, id: &str) -> Result<ProjectDetails, ContentError> {
+        let id = id_of(id).ok_or_else(not_found)?;
+        let found = self.app.content_project(id).await.map_err(app_error)?;
+        Ok(ProjectDetails {
+            project: found.project,
+            description: found.description.filter(|text| !text.trim().is_empty()),
+            downloads: found.downloads,
+            followers: None,
+            categories: found.categories,
+            license: None,
+            links: ProjectLinks {
+                source: found.links.source,
+                issues: found.links.issues,
+                wiki: found.links.wiki,
+                discord: None,
+            },
+            created_at: found.created_at,
+            updated_at: found.updated_at,
+            gallery: found.gallery,
+        })
+    }
+
+    async fn app_files(
+        &self,
+        project_id: &str,
+        target: &ContentTarget,
+        page: ContentPage,
+    ) -> Result<ContentFiles, ContentError> {
+        let id = id_of(project_id).ok_or_else(not_found)?;
+        self.app
+            .content_files(id, target, page.clamped())
+            .await
+            .map_err(app_error)
+    }
+
+    async fn app_file(&self, id: &str) -> Result<ContentFile, ContentError> {
+        let id = id_of(id).ok_or_else(not_found)?;
+        self.app.content_file(id).await.map_err(app_error)
+    }
+
+    async fn app_changelog(
+        &self,
+        project_id: &str,
+        file_id: &str,
+    ) -> Result<Option<String>, ContentError> {
+        let project_id = id_of(project_id).ok_or_else(not_found)?;
+        let file_id = id_of(file_id).ok_or_else(not_found)?;
+        let changelog = self
+            .app
+            .content_changelog(project_id, file_id)
+            .await
+            .map_err(app_error)?;
+        Ok(changelog.filter(|text| !text.trim().is_empty()))
+    }
+
+    /// From the newest files the app lists next to each project: no request per file.
+    async fn app_newest(
+        &self,
+        installed: &[InstalledContent],
+        target: &ContentTarget,
+    ) -> Result<Vec<NewestFile>, ContentError> {
+        let ids: Vec<&str> = installed
+            .iter()
+            .map(|file| file.project_id.as_str())
+            .collect();
+        let projects = self.app_projects(&ids).await?;
+        Ok(newest_of(&projects, installed, target))
+    }
+
+    /// The app answers every fingerprint at once, with the project and the file behind each.
+    async fn app_identify(
+        &self,
+        files: &[HashedFile],
+    ) -> Result<Vec<IdentifiedFile>, ContentError> {
+        let mut fingerprints: Vec<u32> = Vec::new();
+        for file in files {
+            if !fingerprints.contains(&file.fingerprint) {
+                fingerprints.push(file.fingerprint);
+            }
+        }
+        if fingerprints.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = self
+            .app
+            .identify_fingerprints(&fingerprints)
+            .await
+            .map_err(app_error)?;
+        let matches: Vec<Matched> = found
+            .matches
+            .into_iter()
+            .map(|found| Matched {
+                fingerprint: found.fingerprint,
+                project: found.project,
+                file: found.file,
+            })
+            .collect();
+        Ok(identified_of(files, &matches))
     }
 }
 
 /// A CurseForge ID is a positive number. Anything else names nothing there.
-fn id_of(id: &str) -> Option<u64> {
+pub(crate) fn id_of(id: &str) -> Option<u64> {
     id.parse().ok().filter(|id| *id > 0)
+}
+
+fn not_found() -> ContentError {
+    ContentError::NotFound {
+        site: ProjectSource::Curseforge,
+    }
+}
+
+/// The file CurseForge matched to a fingerprint, with its project.
+pub(crate) struct Matched {
+    pub(crate) fingerprint: u32,
+    pub(crate) project: Project,
+    pub(crate) file: ContentFile,
+}
+
+/// For each installed file whose project lists a newer file that fits the target, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one.
+pub(crate) fn newest_of(
+    projects: &[Project],
+    installed: &[InstalledContent],
+    target: &ContentTarget,
+) -> Vec<NewestFile> {
+    let by_id: HashMap<&str, &Project> = projects
+        .iter()
+        .map(|project| (project.id.as_str(), project))
+        .collect();
+    let mut newest = Vec::new();
+    for file in installed {
+        let Some(project) = by_id.get(file.project_id.as_str()) else {
+            continue;
+        };
+        let fits = |latest: &&LatestFile| {
+            let version_fits = target
+                .minecraft_version
+                .as_ref()
+                .is_none_or(|version| latest.game_version == *version);
+            let loader_fits = file.kind != ContentKind::Mod
+                || target
+                    .loader
+                    .as_ref()
+                    .is_none_or(|loader| latest.loader.as_ref() == Some(loader));
+            version_fits && loader_fits
+        };
+        let found = project
+            .latest_files
+            .iter()
+            .filter(fits)
+            .filter_map(|latest| Some((id_of(&latest.file_id)?, latest)))
+            .max_by_key(|(id, _)| *id);
+        let Some((id, latest)) = found else {
+            continue;
+        };
+        if id_of(&file.file_id).is_some_and(|installed| installed >= id) {
+            continue;
+        }
+        newest.push(NewestFile {
+            project_id: file.project_id.clone(),
+            installed_id: file.file_id.clone(),
+            file_id: latest.file_id.clone(),
+            file_name: latest.file_name.clone(),
+            version: None,
+        });
+    }
+    newest
+}
+
+/// A fingerprint is 32 bits, so a match is taken only when the file's SHA-1 is the one CurseForge publishes for the matched file.
+pub(crate) fn identified_of(files: &[HashedFile], matches: &[Matched]) -> Vec<IdentifiedFile> {
+    files
+        .iter()
+        .filter_map(|file| {
+            let mut same_fingerprint = matches
+                .iter()
+                .filter(|found| found.fingerprint == file.fingerprint)
+                .peekable();
+            let other = same_fingerprint
+                .peek()
+                .map(|found| found.file.file_name.clone());
+            let Some(found) =
+                same_fingerprint.find(|found| found.file.sha1.eq_ignore_ascii_case(&file.sha1))
+            else {
+                if let Some(other) = other {
+                    log::info!(
+                        "a file with the fingerprint of {other} is not that file by its hash, left alone"
+                    );
+                }
+                return None;
+            };
+            Some(IdentifiedFile {
+                sha1: file.sha1.clone(),
+                project: found.project.clone(),
+                file: found.file.clone(),
+                version: None,
+            })
+        })
+        .collect()
 }
 
 fn app_error(error: ApiError) -> ContentError {
@@ -64,58 +326,27 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
     }
 
     async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
-        let query = ContentQuery {
-            page: query.page.clamped(),
-            ..query.clone()
-        };
-        self.app.search_content(&query).await.map_err(app_error)
+        self.first(
+            |site| async move { site.search(query).await },
+            self.app_search(query),
+        )
+        .await
     }
 
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
-        let mut asked: Vec<u64> = Vec::new();
-        for id in ids.iter().filter_map(|id| id_of(id)) {
-            if !asked.contains(&id) {
-                asked.push(id);
-            }
-        }
-        if asked.is_empty() {
-            return Ok(Vec::new());
-        }
-        let found = self.app.content_projects(&asked).await.map_err(app_error)?;
-        let mut by_id: HashMap<String, Project> = found
-            .projects
-            .into_iter()
-            .map(|project| (project.id.clone(), project))
-            .collect();
-        Ok(asked
-            .iter()
-            .filter_map(|id| by_id.remove(&id.to_string()))
-            .collect())
+        self.first(
+            |site| async move { site.projects(ids).await },
+            self.app_projects(ids),
+        )
+        .await
     }
 
-    /// CurseForge names no followers, no license and no Discord: those stay empty.
     async fn project_details(&self, id: &str) -> Result<ProjectDetails, ContentError> {
-        let id = id_of(id).ok_or(ContentError::NotFound {
-            site: ProjectSource::Curseforge,
-        })?;
-        let found = self.app.content_project(id).await.map_err(app_error)?;
-        Ok(ProjectDetails {
-            project: found.project,
-            description: found.description.filter(|text| !text.trim().is_empty()),
-            downloads: found.downloads,
-            followers: None,
-            categories: found.categories,
-            license: None,
-            links: ProjectLinks {
-                source: found.links.source,
-                issues: found.links.issues,
-                wiki: found.links.wiki,
-                discord: None,
-            },
-            created_at: found.created_at,
-            updated_at: found.updated_at,
-            gallery: found.gallery,
-        })
+        self.first(
+            |site| async move { site.project_details(id).await },
+            self.app_project_details(id),
+        )
+        .await
     }
 
     async fn files(
@@ -124,20 +355,16 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
         target: &ContentTarget,
         page: ContentPage,
     ) -> Result<ContentFiles, ContentError> {
-        let id = id_of(project_id).ok_or(ContentError::NotFound {
-            site: ProjectSource::Curseforge,
-        })?;
-        self.app
-            .content_files(id, target, page.clamped())
-            .await
-            .map_err(app_error)
+        self.first(
+            |site| async move { site.files(project_id, target, page).await },
+            self.app_files(project_id, target, page),
+        )
+        .await
     }
 
     async fn file(&self, id: &str) -> Result<ContentFile, ContentError> {
-        let id = id_of(id).ok_or(ContentError::NotFound {
-            site: ProjectSource::Curseforge,
-        })?;
-        self.app.content_file(id).await.map_err(app_error)
+        self.first(|site| async move { site.file(id).await }, self.app_file(id))
+            .await
     }
 
     async fn changelog(
@@ -145,117 +372,31 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
         project_id: &str,
         file_id: &str,
     ) -> Result<Option<String>, ContentError> {
-        let not_found = || ContentError::NotFound {
-            site: ProjectSource::Curseforge,
-        };
-        let project_id = id_of(project_id).ok_or_else(not_found)?;
-        let file_id = id_of(file_id).ok_or_else(not_found)?;
-        let changelog = self
-            .app
-            .content_changelog(project_id, file_id)
-            .await
-            .map_err(app_error)?;
-        Ok(changelog.filter(|text| !text.trim().is_empty()))
+        self.first(
+            |site| async move { site.changelog(project_id, file_id).await },
+            self.app_changelog(project_id, file_id),
+        )
+        .await
     }
 
-    /// From the newest files the app lists next to each project: no request per file.
     async fn newest(
         &self,
         installed: &[InstalledContent],
         target: &ContentTarget,
     ) -> Result<Vec<NewestFile>, ContentError> {
-        let ids: Vec<&str> = installed
-            .iter()
-            .map(|file| file.project_id.as_str())
-            .collect();
-        let projects = self.projects(&ids).await?;
-        let by_id: HashMap<&str, &Project> = projects
-            .iter()
-            .map(|project| (project.id.as_str(), project))
-            .collect();
-        let mut newest = Vec::new();
-        for file in installed {
-            let Some(project) = by_id.get(file.project_id.as_str()) else {
-                continue;
-            };
-            let fits = |latest: &&LatestFile| {
-                let version_fits = target
-                    .minecraft_version
-                    .as_ref()
-                    .is_none_or(|version| latest.game_version == *version);
-                let loader_fits = file.kind != ContentKind::Mod
-                    || target
-                        .loader
-                        .as_ref()
-                        .is_none_or(|loader| latest.loader.as_ref() == Some(loader));
-                version_fits && loader_fits
-            };
-            let found = project
-                .latest_files
-                .iter()
-                .filter(fits)
-                .filter_map(|latest| Some((id_of(&latest.file_id)?, latest)))
-                .max_by_key(|(id, _)| *id);
-            let Some((id, latest)) = found else {
-                continue;
-            };
-            if id_of(&file.file_id).is_some_and(|installed| installed >= id) {
-                continue;
-            }
-            newest.push(NewestFile {
-                project_id: file.project_id.clone(),
-                installed_id: file.file_id.clone(),
-                file_id: latest.file_id.clone(),
-                file_name: latest.file_name.clone(),
-                version: None,
-            });
-        }
-        Ok(newest)
+        self.first(
+            |site| async move { site.newest(installed, target).await },
+            self.app_newest(installed, target),
+        )
+        .await
     }
 
-    /// The app answers every fingerprint at once, with the project and the file behind each. A fingerprint is 32 bits, so a match is taken only when the file's SHA-1 is the one CurseForge publishes for the matched file.
     async fn identify(&self, files: &[HashedFile]) -> Result<Vec<IdentifiedFile>, ContentError> {
-        let mut fingerprints: Vec<u32> = Vec::new();
-        for file in files {
-            if !fingerprints.contains(&file.fingerprint) {
-                fingerprints.push(file.fingerprint);
-            }
-        }
-        if fingerprints.is_empty() {
-            return Ok(Vec::new());
-        }
-        let found = self
-            .app
-            .identify_fingerprints(&fingerprints)
-            .await
-            .map_err(app_error)?;
-        Ok(files
-            .iter()
-            .filter_map(|file| {
-                let mut same_fingerprint = found
-                    .matches
-                    .iter()
-                    .filter(|found| found.fingerprint == file.fingerprint)
-                    .peekable();
-                let other = same_fingerprint.peek().map(|found| found.file.file_name.clone());
-                let Some(found) = same_fingerprint
-                    .find(|found| found.file.sha1.eq_ignore_ascii_case(&file.sha1))
-                else {
-                    if let Some(other) = other {
-                        log::info!(
-                            "a file with the fingerprint of {other} is not that file by its hash, left alone"
-                        );
-                    }
-                    return None;
-                };
-                Some(IdentifiedFile {
-                    sha1: file.sha1.clone(),
-                    project: found.project.clone(),
-                    file: found.file.clone(),
-                    version: None,
-                })
-            })
-            .collect())
+        self.first(
+            |site| async move { site.identify(files).await },
+            self.app_identify(files),
+        )
+        .await
     }
 }
 
@@ -768,5 +909,52 @@ mod tests {
             *app.asked.lock().unwrap(),
             ["search x limit 50", "files 1 page 2 limit 1"]
         );
+    }
+
+    #[tokio::test]
+    async fn with_a_key_curseforge_is_asked_first_and_the_app_once_the_key_is_refused() {
+        use crate::{key::tests::MemoryStore, key::KeyStatus, testing::Site};
+
+        let site = Site::open().await;
+        site.page(
+            "/mods",
+            r#"{"data":[{"id":7,"classId":6,"slug":"seven","name":"Seven","links":{"websiteUrl":"https://www.curseforge.com/minecraft/mc-mods/seven"}}]}"#,
+        );
+        let store = Arc::new(MemoryStore::holding("$2a$10$stored"));
+        let key = Arc::new(CurseforgeKey::at(store, &site.url()));
+        let app = FakeApp {
+            projects: vec![project("7")],
+            ..FakeApp::default()
+        };
+        let curseforge = Curseforge::with_key(&app, key.clone());
+
+        let found = curseforge.projects(&["7"]).await.unwrap();
+        assert_eq!(found[0].name, "Seven", "CurseForge itself answered");
+        let missing = curseforge.file("9").await.unwrap_err();
+        assert!(
+            matches!(missing, ContentError::NotFound { .. }),
+            "what CurseForge does not know, the app is not asked about"
+        );
+        assert!(app.asked.lock().unwrap().is_empty());
+        assert_eq!(key.status().await, KeyStatus::Set);
+
+        site.answer("/mods/7/files", 403, "", "");
+        let listed = curseforge
+            .files("7", &ContentTarget::default(), ContentPage::default())
+            .await
+            .unwrap();
+        assert!(listed.files.is_empty());
+        assert_eq!(
+            *app.asked.lock().unwrap(),
+            ["files 7 page 0 limit 20"],
+            "the app answered the question CurseForge refused the key on"
+        );
+        assert_eq!(key.status().await, KeyStatus::Refused);
+
+        let again = curseforge.projects(&["7"]).await.unwrap();
+        assert_eq!(again[0].name, "Project 7", "the app's answer from now on");
+        assert_eq!(site.requests().len(), 3, "CurseForge is not asked again");
+        assert!(Curseforge::new(&app).projects(&["7"]).await.is_ok());
+        assert_eq!(site.requests().len(), 3);
     }
 }

@@ -10,6 +10,7 @@ import { FolderOpen } from "lucide-react";
 import type { Memory } from "../hooks/use-memory";
 import type { LauncherInfo } from "../lib/launcher";
 import { openLogFolder } from "../lib/logs";
+import { CurseforgeKeyRow } from "./CurseforgeKeyRow";
 import { MemorySlider } from "./memory-slider";
 import { TitledPage } from "./page-frame";
 import { SettingRow } from "./setting-rows";
@@ -91,6 +92,7 @@ export function SettingsPage({
           )}
         </TabPanel>
         <TabPanel id="launcher">
+          <CurseforgeKeyRow />
           <SettingRow name="Launcher log">
             <Button
               variant="outline"

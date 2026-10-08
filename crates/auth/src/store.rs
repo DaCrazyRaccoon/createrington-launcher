@@ -5,6 +5,7 @@ use crate::error::StoreError;
 const SERVICE: &str = "com.createrington.launcher";
 const MICROSOFT_ACCOUNT: &str = "microsoft-refresh-token";
 const APP_ACCOUNT: &str = "app-refresh-token";
+const CURSEFORGE_KEY_ACCOUNT: &str = "curseforge-api-key";
 
 /// Where one refresh token lives between runs.
 pub trait TokenStore: Send + Sync + 'static {
@@ -33,6 +34,14 @@ impl KeyringStore {
         Self {
             service: service_name(channel),
             account: APP_ACCOUNT,
+        }
+    }
+
+    /// The entry for the player's own CurseForge API key. The key belongs to the player, not to a build, so every channel reads the same entry.
+    pub fn curseforge_key() -> Self {
+        Self {
+            service: SERVICE.to_string(),
+            account: CURSEFORGE_KEY_ACCOUNT,
         }
     }
 
