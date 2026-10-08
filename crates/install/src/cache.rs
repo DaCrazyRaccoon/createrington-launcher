@@ -102,9 +102,11 @@ const LIST_HASHED: &str = "SELECT path FROM hashes WHERE instance = ?1";
 const TOUCH_HASHES: &str = "UPDATE hashes SET seen_at = ?3 WHERE instance = ?1 AND path = ?2";
 const FORGET_HASHES: &str = "DELETE FROM hashes WHERE instance = ?1 AND path = ?2";
 const SWEEP_HASHES: &str = "DELETE FROM hashes WHERE seen_at < ?1";
-const REMEMBER_IDENTITY: &str = "INSERT OR REPLACE INTO identities
+const REMEMBER_IDENTITY: &str = "INSERT INTO identities
     (sha1, source, project_id, file_id, unknown_on, seen_at)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+    ON CONFLICT (sha1) DO UPDATE SET source = excluded.source, project_id = excluded.project_id,
+    file_id = excluded.file_id, unknown_on = excluded.unknown_on, seen_at = excluded.seen_at";
 const LOOKUP_IDENTITY: &str =
     "SELECT source, project_id, file_id, unknown_on, seen_at FROM identities WHERE sha1 = ?1";
 /// An identity nobody listed for as long as a reading is kept, and no file of any instance has the hash of, goes.
@@ -191,7 +193,7 @@ pub struct CachedInspection {
 
 /// The hashes of one file of an instance, with the size and modification time it had when they were read: the same file is not hashed again.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CachedHashes {
+pub(crate) struct CachedHashes {
     /// Relative to the instance, with forward slashes.
     pub path: String,
     pub size: u64,
@@ -205,7 +207,7 @@ pub struct CachedHashes {
 
 /// What the sites last said a hash is: the match, or the sites that did not know it then.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CachedIdentity {
+pub(crate) struct CachedIdentity {
     pub sha1: String,
     pub identified: Option<Identified>,
     /// The sites that answered that they do not know the hash, when nothing matched it.
@@ -215,10 +217,12 @@ pub struct CachedIdentity {
 
 /// What to keep about one hash: the match, or the sites that said they do not know it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IdentityAnswer {
+pub(crate) struct IdentityAnswer {
     pub sha1: String,
     pub identified: Option<Identified>,
     pub unknown_on: Vec<ProjectSource>,
+    /// When the first of these sites said so, when it was said before: the day they are believed counts from then, not from now.
+    pub since: Option<u64>,
 }
 
 /// What the app said about projects, kept across starts so the Contents page can name a file without waiting for an answer. Everything in it can be asked for again, so a damaged cache is thrown away and made anew.
@@ -710,7 +714,10 @@ impl ProjectCache {
     }
 
     /// The hashes of every file of the instance at `instance` as they were last read.
-    pub async fn lookup_hashes(&self, instance: &str) -> Result<Vec<CachedHashes>, CacheError> {
+    pub(crate) async fn lookup_hashes(
+        &self,
+        instance: &str,
+    ) -> Result<Vec<CachedHashes>, CacheError> {
         let instance = instance.to_owned();
         self.blocking(move |connection| {
             let mut lookup = connection.prepare(LOOKUP_HASHES)?;
@@ -732,7 +739,7 @@ impl ProjectCache {
     }
 
     /// Keeps the hashes of these files of the instance at `instance`, notes that every file among `listed` still needs them, and forgets every other file of the instance. A cache that fails is logged.
-    pub async fn remember_hashes(
+    pub(crate) async fn remember_hashes(
         &self,
         instance: &str,
         hashes: Vec<CachedHashes>,
@@ -779,7 +786,7 @@ impl ProjectCache {
     }
 
     /// What the sites last said these hashes are. A hash never asked about is left out.
-    pub async fn lookup_identities(
+    pub(crate) async fn lookup_identities(
         &self,
         sha1s: Vec<String>,
     ) -> Result<Vec<CachedIdentity>, CacheError> {
@@ -824,8 +831,8 @@ impl ProjectCache {
         .await
     }
 
-    /// Keeps what the sites said each hash is: the match, or the sites that do not know it. A cache that fails is logged.
-    pub async fn remember_identities(&self, identities: Vec<IdentityAnswer>) {
+    /// Keeps what the sites said each hash is: the match, or the sites that do not know it, dated from `since` when that was first said. A cache that fails is logged.
+    pub(crate) async fn remember_identities(&self, identities: Vec<IdentityAnswer>) {
         if identities.is_empty() {
             return;
         }
@@ -839,13 +846,18 @@ impl ProjectCache {
                         let identified = answer.identified.as_ref();
                         let unknown_on: Vec<&str> =
                             answer.unknown_on.iter().map(ProjectSource::name).collect();
+                        let since = answer
+                            .since
+                            .and_then(|since| i64::try_from(since).ok())
+                            .filter(|_| identified.is_none())
+                            .unwrap_or(seen_at);
                         remember.execute(params![
                             answer.sha1,
                             identified.map(|found| found.source.name()),
                             identified.map(|found| &found.project_id),
                             identified.map(|found| &found.file_id),
                             unknown_on.join(","),
-                            seen_at
+                            since
                         ])?;
                     }
                 }
@@ -1090,18 +1102,24 @@ mod tests {
                 sha1: sha1.into(),
                 identified,
                 unknown_on: unknown_on.to_vec(),
+                since: None,
             }
         };
         cache
             .remember_identities(vec![
                 answer("aaaa", Some(sodium.clone()), &[]),
-                answer(
-                    "bbbb",
-                    None,
-                    &[ProjectSource::Modrinth, ProjectSource::Curseforge],
-                ),
+                answer("bbbb", None, &[ProjectSource::Modrinth]),
                 answer("dddd", None, &[]),
             ])
+            .await;
+        let first = cache.lookup_identities(vec!["bbbb".into()]).await.unwrap()[0].seen_at;
+        cache
+            .remember_identities(vec![IdentityAnswer {
+                sha1: "bbbb".into(),
+                identified: None,
+                unknown_on: vec![ProjectSource::Modrinth, ProjectSource::Curseforge],
+                since: Some(first - 100),
+            }])
             .await;
         let found = cache
             .lookup_identities(vec![
@@ -1122,6 +1140,11 @@ mod tests {
         assert_eq!(
             found[1].unknown_on,
             [ProjectSource::Modrinth, ProjectSource::Curseforge]
+        );
+        assert_eq!(
+            found[1].seen_at,
+            first - 100,
+            "a site joining the unknown ones keeps the date the first one said so"
         );
         assert!(found[2].unknown_on.is_empty());
         assert!(cache

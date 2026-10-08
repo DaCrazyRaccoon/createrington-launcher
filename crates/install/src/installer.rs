@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     future::Future,
     io,
     path::{Path, PathBuf},
@@ -288,6 +288,7 @@ impl Installers {
             details_asked: Mutex::default(),
             projects_failed_at: Mutex::default(),
             modrinth_failed_at: Mutex::default(),
+            fingerprints_failed_at: Mutex::default(),
         }
     }
 
@@ -319,7 +320,9 @@ pub struct Installer {
     /// When the app last failed to answer about the projects of the contents, so the listing does not wait for it again right away.
     projects_failed_at: Mutex<Option<Instant>>,
     /// When Modrinth last failed to say what the files put there by hand are, for the same reason.
-    modrinth_failed_at: Mutex<Option<Instant>>,
+    pub(crate) modrinth_failed_at: Mutex<Option<Instant>>,
+    /// When the app's fingerprint lookup last failed: its own backoff, since that route depends on CurseForge answering and the pack files lookup does not.
+    fingerprints_failed_at: Mutex<Option<Instant>>,
 }
 
 impl Installer {
@@ -337,6 +340,14 @@ impl Installer {
 
     fn modrinth_failed(&self) {
         Self::failed(&self.modrinth_failed_at);
+    }
+
+    fn may_ask_fingerprints(&self) -> bool {
+        Self::may_ask(&self.fingerprints_failed_at)
+    }
+
+    fn fingerprints_failed(&self) {
+        Self::failed(&self.fingerprints_failed_at);
     }
 
     fn may_ask(failed_at: &Mutex<Option<Instant>>) -> bool {
@@ -523,7 +534,7 @@ impl Installer {
             modrinth,
             curseforge,
             self.may_ask_modrinth(),
-            ask_app,
+            self.may_ask_fingerprints(),
         );
         let asking = async {
             if wanted.is_empty() || !ask_app {
@@ -536,9 +547,20 @@ impl Installer {
             self.modrinth_failed();
         }
         if identification.app_failed {
-            self.projects_failed();
+            self.fingerprints_failed();
         }
-        self.record_matched(&mut entries, identification.matched)
+        let mut pack_projects: HashSet<(ProjectSource, String)> = files
+            .iter()
+            .filter_map(|file| file.project.clone())
+            .collect();
+        if let Some(Ok(Ok(answer))) = &asked {
+            for file in &answer.files {
+                if let Some(project) = &file.project {
+                    pack_projects.insert((project.source.clone(), project.id.clone()));
+                }
+            }
+        }
+        self.record_matched(&mut entries, identification.matched, &pack_projects)
             .await;
 
         let mut keys: Vec<_> = entries
@@ -609,8 +631,13 @@ impl Installer {
         })
     }
 
-    /// Records every file put there by hand that a site matched as if it had been added through the launcher, with the file's dependencies as the site named them, so it is updated, replaced and removed like one from now on. Skipped while the instance is busy: the next listing records it from the cache. The entries of recorded files are told as added.
-    async fn record_matched(&self, entries: &mut [ContentEntry], matched: Vec<content::Matched>) {
+    /// Records every file put there by hand that a site matched as if it had been added through the launcher, with the file's dependencies as the site named them, so it is updated, replaced and removed like one from now on. A match whose project another entry already holds (a file of the pack, a file added before, or an earlier match of this listing) is left alone: the rest of the crate keeps one entry per project, and the pack's copy would take the place of the player's on the next install. Skipped while the instance is busy: the next listing records it from the cache. A file that changed or went while the sites were asked is left for the next listing too. The entries of recorded files are told as added.
+    async fn record_matched(
+        &self,
+        entries: &mut [ContentEntry],
+        matched: Vec<content::Matched>,
+        pack_projects: &HashSet<(ProjectSource, String)>,
+    ) {
         if matched.is_empty() {
             return;
         }
@@ -626,11 +653,39 @@ impl Installer {
                 return;
             }
         };
+        let mut held: HashSet<(ProjectSource, String)> = entries
+            .iter()
+            .filter_map(ContentEntry::project_key)
+            .collect();
+        held.extend(added.files.iter().map(AddedFile::project_key));
+        held.extend(pack_projects.iter().cloned());
         let added_at = seconds_now();
         let mut recorded: Vec<(usize, AddedSource)> = Vec::new();
         for found in matched {
             let entry = &entries[found.index];
             if added.files.iter().any(|file| file.is_at(&entry.path)) {
+                continue;
+            }
+            let key = (
+                found.identified.source.clone(),
+                found.identified.project_id.clone(),
+            );
+            if held.contains(&key) {
+                log::info!(
+                    "{} was put there by hand and is a file of {} on {}, which the modpack holds already: left as it is",
+                    entry.path,
+                    key.1,
+                    key.0.name()
+                );
+                continue;
+            }
+            let unchanged = content::stat(instance, entry)
+                .is_some_and(|(size, modified)| size == found.size && modified == found.modified);
+            if !unchanged {
+                log::debug!(
+                    "{} changed while the sites were asked, it is looked at again next time",
+                    entry.path
+                );
                 continue;
             }
             let identified = found.identified;
@@ -663,6 +718,7 @@ impl Installer {
                 added_at,
                 dependencies: found.dependencies,
             });
+            held.insert(key);
             recorded.push((found.index, source));
         }
         if recorded.is_empty() {

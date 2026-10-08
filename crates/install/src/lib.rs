@@ -30,8 +30,7 @@ mod retry;
 mod rules;
 
 pub use cache::{
-    CacheError, CachedFile, CachedHashes, CachedIdentity, CachedInspection, CachedProject,
-    CachedUpdate, ProjectCache,
+    CacheError, CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache,
 };
 pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,

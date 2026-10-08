@@ -2320,6 +2320,15 @@ pub(crate) mod tests {
         let curseforge = FakeContent::new(ProjectSource::Curseforge)
             .project("2000", "alpha", ContentKind::Mod)
             .file(&site, "2000", "8000", "alpha-cf.jar", Some(&alpha), &[]);
+        let origin_of = |items: &[crate::content::ContentItem], path: &str| {
+            items
+                .iter()
+                .find(|item| item.entry.path == path)
+                .unwrap()
+                .entry
+                .origin
+                .clone()
+        };
 
         let listed = installer
             .contents(&source, &silent, &curseforge, false)
@@ -2327,22 +2336,13 @@ pub(crate) mod tests {
             .unwrap()
             .items;
 
-        let alpha_item = listed
-            .iter()
-            .find(|item| item.entry.path == "mods/alpha.jar")
-            .unwrap();
-        assert!(
-            matches!(
-                alpha_item.entry.origin,
-                ContentOrigin::Added {
-                    source: AddedSource::Curseforge { file_id: 8000, .. },
-                    ..
-                }
-            ),
-            "the other site still answers when one fails"
+        assert_eq!(
+            origin_of(&listed, "mods/alpha.jar"),
+            ContentOrigin::ByHand,
+            "while Modrinth does not answer, CurseForge is not asked, so nothing is decided"
         );
         assert_eq!(silent.asked(), ["identify 2"]);
-        assert_eq!(curseforge.asked(), ["identify 2"]);
+        assert!(curseforge.asked().is_empty());
 
         installer
             .contents(&source, &silent, &curseforge, false)
@@ -2353,11 +2353,108 @@ pub(crate) mod tests {
             ["identify 2"],
             "a site that failed is left alone for a while"
         );
-        assert_eq!(
-            curseforge.asked(),
-            ["identify 2"],
-            "the site that said it does not know the hash is not asked again within the day"
+        assert!(curseforge.asked().is_empty());
+
+        *installer.modrinth_failed_at.lock().unwrap() = None;
+        let blank = FakeContent::new(ProjectSource::Modrinth);
+        let listed = installer
+            .contents(&source, &blank, &curseforge, false)
+            .await
+            .unwrap()
+            .items;
+        assert!(
+            matches!(
+                origin_of(&listed, "mods/alpha.jar"),
+                ContentOrigin::Added {
+                    source: AddedSource::Curseforge { file_id: 8000, .. },
+                    ..
+                }
+            ),
+            "once Modrinth has answered, CurseForge answers for what Modrinth does not know"
         );
+        assert_eq!(blank.asked(), ["identify 2"]);
+        assert_eq!(curseforge.asked(), ["identify 2"]);
+        installer
+            .contents(&source, &blank, &curseforge, false)
+            .await
+            .unwrap();
+        assert_eq!(blank.asked(), ["identify 2"], "the unknown one waits a day");
+        assert_eq!(curseforge.asked(), ["identify 2"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_match_of_a_project_the_modpack_holds_already_is_left_as_it_is() {
+        let (installer, site, root, _) = installer("manage-identify-held").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        let twin_a = jar("twin-a");
+        let twin_b = jar("twin-b");
+        std::fs::write(instance.join("mods/twin-a.jar"), &twin_a).unwrap();
+        std::fs::write(instance.join("mods/twin-b.jar"), &twin_b).unwrap();
+        std::fs::write(instance.join("mods/create-copy.jar"), b"create mod").unwrap();
+        let modrinth = FakeContent::new(ProjectSource::Modrinth);
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("2000", "twin", ContentKind::Mod)
+            .project("1011", "create", ContentKind::Mod)
+            .file(&site, "2000", "8000", "twin-a.jar", Some(&twin_a), &[])
+            .file(&site, "2000", "8001", "twin-b.jar", Some(&twin_b), &[])
+            .file(
+                &site,
+                "1011",
+                "6000",
+                "create.jar",
+                Some(b"create mod"),
+                &[],
+            );
+
+        let listed = installer
+            .contents(&source, &modrinth, &curseforge, false)
+            .await
+            .unwrap()
+            .items;
+
+        let origin_of = |path: &str| {
+            listed
+                .iter()
+                .find(|item| item.entry.path == path)
+                .unwrap()
+                .entry
+                .origin
+                .clone()
+        };
+        assert!(
+            matches!(
+                origin_of("mods/twin-a.jar"),
+                ContentOrigin::Added {
+                    source: AddedSource::Curseforge { file_id: 8000, .. },
+                    ..
+                }
+            ),
+            "the first file of a project is recorded"
+        );
+        assert_eq!(
+            origin_of("mods/twin-b.jar"),
+            ContentOrigin::ByHand,
+            "a second file of the same project is not: one entry per project"
+        );
+        assert_eq!(
+            origin_of("mods/create-copy.jar"),
+            ContentOrigin::ByHand,
+            "a copy of a file the pack ships is not recorded: the pack's copy would take its place"
+        );
+        assert!(matches!(
+            origin_of("mods/create.jar"),
+            ContentOrigin::Pack { .. }
+        ));
+        let paths: Vec<String> = added_record(&instance)
+            .await
+            .files
+            .iter()
+            .map(|file| file.path.clone())
+            .collect();
+        assert_eq!(paths, ["mods/twin-a.jar"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

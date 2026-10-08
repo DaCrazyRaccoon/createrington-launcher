@@ -2,7 +2,7 @@ use std::{
     collections::{HashMap, HashSet},
     io,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use launcher_api::{ContentDependency, PackFileSource, PackFolder, Project, ProjectSource};
@@ -239,7 +239,7 @@ pub enum ContentOrigin {
 
 /// Which project and file a site matched a file to by its hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Identified {
+pub(crate) struct Identified {
     pub source: ProjectSource,
     pub project_id: String,
     /// CurseForge's file ID, or Modrinth's version ID.
@@ -328,6 +328,9 @@ pub(crate) const UNKNOWN_FOR_SECS: u64 = 24 * 60 * 60;
 pub(crate) struct Matched {
     /// Of the entry among the entries that were given.
     pub index: usize,
+    /// The size and modification time (nanoseconds since 1970) the file had when its hashes were read: it is recorded only while it still has them.
+    pub size: u64,
+    pub modified: u64,
     pub sha1: Sha1,
     pub identified: Identified,
     pub dependencies: Vec<ContentDependency>,
@@ -347,6 +350,8 @@ struct Asking {
     file: HashedFile,
     /// The sites that said within the day that they do not know it.
     unknown_on: Vec<ProjectSource>,
+    /// When the first of them said so, kept so their day does not start over.
+    since: Option<u64>,
 }
 
 impl Asking {
@@ -355,7 +360,7 @@ impl Asking {
     }
 }
 
-/// Which project and file each file put there by hand is, by its hashes: from the cache for a hash matched before, else from Modrinth first, since it answers for everyone, and CurseForge through the app for the rest, each only when `ask_modrinth` or `ask_app` allows. A match is kept by hash for good; a site's answer that it does not know a hash is kept for a day, and only that site is spared the question meanwhile. A site that fails or takes too long is logged and nothing is believed about the hashes it was asked about. The hashes themselves are kept per file, so a file is read once until it changes. The entries are left as they are: the caller records the matches.
+/// Which project and file each file put there by hand is, by its hashes: from the cache for a hash matched before, else from Modrinth first, since it answers for everyone, and CurseForge through the app only for what Modrinth said it does not know, now or within the day, each site only when `ask_modrinth` or `ask_app` allows and both within `IDENTIFY_TIMEOUT` together. A match is kept by hash for good; a site's answer that it does not know a hash is kept for a day, and only that site is spared the question meanwhile. A site that fails or takes too long is logged and nothing is believed about the hashes it was asked about: while Modrinth is not answering, CurseForge is not asked either, so a file Modrinth publishes is never recorded as CurseForge's because of one outage. The hashes themselves are kept per file, so a file is read once until it changes. The entries are left as they are: the caller records the matches.
 pub(crate) async fn identify_entries(
     instance: &Path,
     entries: &[ContentEntry],
@@ -412,8 +417,9 @@ pub(crate) async fn identify_entries(
                 found.insert(sha1.clone(), (identified.clone(), dependencies));
             }
             other => {
-                let unknown_on = other
-                    .filter(|known| now.saturating_sub(known.seen_at) < UNKNOWN_FOR_SECS)
+                let fresh =
+                    other.filter(|known| now.saturating_sub(known.seen_at) < UNKNOWN_FOR_SECS);
+                let unknown_on = fresh
                     .map(|known| known.unknown_on.clone())
                     .unwrap_or_default();
                 let fingerprint = hashed
@@ -426,6 +432,7 @@ pub(crate) async fn identify_entries(
                         fingerprint,
                     },
                     unknown_on,
+                    since: fresh.map(|known| known.seen_at),
                 };
                 if asking.needs(&ProjectSource::Modrinth)
                     || asking.needs(&ProjectSource::Curseforge)
@@ -437,6 +444,7 @@ pub(crate) async fn identify_entries(
     }
 
     if !to_ask.is_empty() {
+        let deadline = Instant::now() + IDENTIFY_TIMEOUT;
         let mut answered: Vec<ProjectSource> = Vec::new();
         let mut files: Vec<launcher_api::ContentFile> = Vec::new();
         let on_modrinth: Vec<HashedFile> = to_ask
@@ -445,7 +453,7 @@ pub(crate) async fn identify_entries(
             .map(|asking| asking.file.clone())
             .collect();
         if ask_modrinth && !on_modrinth.is_empty() {
-            match ask_site(modrinth, &on_modrinth).await {
+            match ask_site(modrinth, &on_modrinth, deadline).await {
                 Some(answers) => {
                     answered.push(ProjectSource::Modrinth);
                     learned(
@@ -458,15 +466,20 @@ pub(crate) async fn identify_entries(
                 None => identification.modrinth_failed = true,
             }
         }
+        let modrinth_answered = answered.contains(&ProjectSource::Modrinth);
+        let modrinth_said =
+            |asking: &Asking| !asking.needs(&ProjectSource::Modrinth) || modrinth_answered;
         let on_curseforge: Vec<HashedFile> = to_ask
             .iter()
             .filter(|asking| {
-                asking.needs(&ProjectSource::Curseforge) && !found.contains_key(&asking.file.sha1)
+                asking.needs(&ProjectSource::Curseforge)
+                    && !found.contains_key(&asking.file.sha1)
+                    && modrinth_said(asking)
             })
             .map(|asking| asking.file.clone())
             .collect();
         if ask_app && !on_curseforge.is_empty() {
-            match ask_site(curseforge, &on_curseforge).await {
+            match ask_site(curseforge, &on_curseforge, deadline).await {
                 Some(answers) => {
                     answered.push(ProjectSource::Curseforge);
                     learned(
@@ -487,12 +500,14 @@ pub(crate) async fn identify_entries(
                     sha1,
                     identified: Some(identified.clone()),
                     unknown_on: Vec::new(),
+                    since: None,
                 });
                 continue;
             }
             let mut unknown_on = asking.unknown_on.clone();
             for site in &answered {
-                if asking.needs(site) {
+                let asked = *site != ProjectSource::Curseforge || modrinth_said(asking);
+                if asked && asking.needs(site) {
                     unknown_on.push(site.clone());
                 }
             }
@@ -501,6 +516,7 @@ pub(crate) async fn identify_entries(
                     sha1,
                     identified: None,
                     unknown_on,
+                    since: asking.since,
                 });
             }
         }
@@ -523,6 +539,8 @@ pub(crate) async fn identify_entries(
         };
         identification.matched.push(Matched {
             index,
+            size: hashes.size,
+            modified: hashes.modified,
             sha1,
             identified: identified.clone(),
             dependencies: dependencies.clone(),
@@ -531,13 +549,15 @@ pub(crate) async fn identify_entries(
     identification
 }
 
-/// One site asked within the time allowed. `None` when it failed or took too long, which is logged.
+/// One site asked until the deadline. `None` when it failed or took too long, which is logged.
 async fn ask_site(
     site: &impl ContentSource,
     files: &[HashedFile],
+    deadline: Instant,
 ) -> Option<Vec<launcher_content::IdentifiedFile>> {
     let name = site.site();
-    match tokio::time::timeout(IDENTIFY_TIMEOUT, site.identify(files)).await {
+    let left = deadline.saturating_duration_since(Instant::now());
+    match tokio::time::timeout(left, site.identify(files)).await {
         Ok(Ok(answers)) => {
             log::debug!(
                 "{} matched {} of {} files put there by hand",
@@ -753,7 +773,7 @@ pub(crate) async fn inspect_entries(
 }
 
 /// A file's size and modification time in nanoseconds since 1970, as the cache keys what it said.
-fn stat(instance: &Path, entry: &ContentEntry) -> Option<(u64, u64)> {
+pub(crate) fn stat(instance: &Path, entry: &ContentEntry) -> Option<(u64, u64)> {
     let metadata = std::fs::metadata(instance.join(&entry.path)).ok()?;
     let modified = metadata
         .modified()

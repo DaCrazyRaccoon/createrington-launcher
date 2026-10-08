@@ -201,17 +201,22 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
         Ok(files
             .iter()
             .filter_map(|file| {
-                let found = found
+                let mut same_fingerprint = found
                     .matches
                     .iter()
-                    .find(|found| found.fingerprint == file.fingerprint)?;
-                if !found.file.sha1.eq_ignore_ascii_case(&file.sha1) {
-                    log::info!(
-                        "a file with the fingerprint of {} is not that file by its hash, left alone",
-                        found.file.file_name
-                    );
+                    .filter(|found| found.fingerprint == file.fingerprint)
+                    .peekable();
+                let other = same_fingerprint.peek().map(|found| found.file.file_name.clone());
+                let Some(found) = same_fingerprint
+                    .find(|found| found.file.sha1.eq_ignore_ascii_case(&file.sha1))
+                else {
+                    if let Some(other) = other {
+                        log::info!(
+                            "a file with the fingerprint of {other} is not that file by its hash, left alone"
+                        );
+                    }
                     return None;
-                }
+                };
                 Some(IdentifiedFile {
                     sha1: file.sha1.clone(),
                     project: found.project.clone(),
@@ -338,16 +343,23 @@ mod tests {
             let matches = fingerprints
                 .iter()
                 .filter(|fingerprint| matches!(**fingerprint, 77 | 78))
-                .map(|fingerprint| FingerprintMatch {
-                    fingerprint: *fingerprint,
+                .flat_map(|fingerprint| {
+                    [
+                        ("other", "0000"),
+                        ("6641610", "A9993E364706816ABA3E25717850C26C9CD0D89D"),
+                    ]
+                    .map(|(id, sha1)| (*fingerprint, id, sha1))
+                })
+                .map(|(fingerprint, id, sha1)| FingerprintMatch {
+                    fingerprint,
                     project: project("328085"),
                     file: ContentFile {
                         source: ProjectSource::Curseforge,
                         project_id: "328085".into(),
-                        id: "6641610".into(),
-                        file_name: "create-1.21.1-6.0.6.jar".into(),
+                        id: id.into(),
+                        file_name: format!("create-{id}.jar"),
                         size: 1,
-                        sha1: "A9993E364706816ABA3E25717850C26C9CD0D89D".into(),
+                        sha1: sha1.into(),
                         page_url:
                             "https://www.curseforge.com/minecraft/mc-mods/create/files/6641610"
                                 .into(),
@@ -425,7 +437,10 @@ mod tests {
         );
         assert_eq!(identified[0].sha1, CREATE);
         assert_eq!(identified[0].project.id, "328085");
-        assert_eq!(identified[0].file.id, "6641610");
+        assert_eq!(
+            identified[0].file.id, "6641610",
+            "of the files with the fingerprint, the one with the hash is taken, not the first"
+        );
         assert_eq!(identified[0].version, None);
         assert_eq!(identified[1].sha1, CREATE);
         assert_eq!(*app.asked.lock().unwrap(), ["fingerprints [77, 5, 78]"]);
