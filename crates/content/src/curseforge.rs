@@ -34,7 +34,7 @@ impl<A: AppContent> Curseforge<A> {
         }
     }
 
-    /// The direct answer when a key is set and CurseForge takes it; the app's answer otherwise. A refused key is noted, so the next question goes through the app at once.
+    /// The direct answer when a key is set and CurseForge takes it; the app's answer otherwise. A refusal on one question is a verdict on the key only when the check question is refused too (a 403 can come from the edge in front of CurseForge, or concern one endpoint): then the key is noted as refused and every later question goes through the app at once. Otherwise only this question goes through the app.
     async fn first<T, Fut>(
         &self,
         direct: impl FnOnce(Arc<CurseforgeApi>) -> Fut,
@@ -45,12 +45,18 @@ impl<A: AppContent> Curseforge<A> {
     {
         if let Some(key) = &self.key {
             if let Some(site) = key.site().await {
-                match direct(site).await {
+                match direct(Arc::clone(&site)).await {
                     Err(ContentError::KeyRefused { .. }) => {
-                        log::warn!(
-                            "CurseForge refused the player's key, asking through the app instead"
-                        );
-                        key.note_refused();
+                        if matches!(site.check().await, Err(ContentError::KeyRefused { .. })) {
+                            log::warn!(
+                                "CurseForge refused the player's key, asking through the app from now on"
+                            );
+                            key.note_refused(&site);
+                        } else {
+                            log::warn!(
+                                "CurseForge refused one question but accepts the player's key, asking the app this once"
+                            );
+                        }
                     }
                     answer => return answer,
                 }
@@ -939,6 +945,7 @@ mod tests {
         assert_eq!(key.status().await, KeyStatus::Set);
 
         site.answer("/mods/7/files", 403, "", "");
+        site.page("/games/432", r#"{"data":{"id":432}}"#);
         let listed = curseforge
             .files("7", &ContentTarget::default(), ContentPage::default())
             .await
@@ -947,14 +954,39 @@ mod tests {
         assert_eq!(
             *app.asked.lock().unwrap(),
             ["files 7 page 0 limit 20"],
-            "the app answered the question CurseForge refused the key on"
+            "the app answered the one question CurseForge refused"
         );
+        assert_eq!(
+            key.status().await,
+            KeyStatus::Set,
+            "a refusal of one question is no verdict while the check passes"
+        );
+        assert_eq!(
+            site.targets()[2..],
+            ["GET /mods/7/files?index=0&pageSize=20", "GET /games/432"]
+        );
+        curseforge
+            .files("7", &ContentTarget::default(), ContentPage::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            site.requests().len(),
+            6,
+            "the next question is asked directly again"
+        );
+
+        site.answer("/games/432", 403, "", "");
+        curseforge
+            .files("7", &ContentTarget::default(), ContentPage::default())
+            .await
+            .unwrap();
         assert_eq!(key.status().await, KeyStatus::Refused);
+        assert_eq!(app.asked.lock().unwrap().len(), 3);
 
         let again = curseforge.projects(&["7"]).await.unwrap();
         assert_eq!(again[0].name, "Project 7", "the app's answer from now on");
-        assert_eq!(site.requests().len(), 3, "CurseForge is not asked again");
+        assert_eq!(site.requests().len(), 8, "CurseForge is not asked again");
         assert!(Curseforge::new(&app).projects(&["7"]).await.is_ok());
-        assert_eq!(site.requests().len(), 3);
+        assert_eq!(site.requests().len(), 8);
     }
 }

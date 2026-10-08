@@ -412,6 +412,12 @@ fn file_of(raw: RawFile, project: &Project) -> Option<ContentFile> {
     })
 }
 
+/// The size of a page that ends within what CurseForge pages: the last page is cut short rather than refused.
+fn page_size_within(page: ContentPage) -> u32 {
+    let left = MOST_RESULTS.saturating_sub(page.offset());
+    page.limit.min(u32::try_from(left).unwrap_or(u32::MAX))
+}
+
 fn empty(page: ContentPage) -> ContentFiles {
     ContentFiles {
         files: Vec::new(),
@@ -451,6 +457,7 @@ impl CurseforgeApi {
             .timeout(REQUEST_TIMEOUT)
             .user_agent(USER_AGENT)
             .default_headers(headers)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(KeyError::Client)?;
         Ok(Self {
@@ -662,7 +669,7 @@ impl ContentSource for CurseforgeApi {
             ("sortField", SORT_BY_POPULARITY.to_string()),
             ("sortOrder", "desc".to_owned()),
             ("index", page.offset().to_string()),
-            ("pageSize", page.limit.to_string()),
+            ("pageSize", page_size_within(page).to_string()),
         ];
         if !query.text.is_empty() {
             pairs.push(("searchFilter", query.text.clone()));
@@ -780,7 +787,7 @@ impl ContentSource for CurseforgeApi {
         }
         let mut pairs = vec![
             ("index", page.offset().to_string()),
-            ("pageSize", page.limit.to_string()),
+            ("pageSize", page_size_within(page).to_string()),
         ];
         if let Some(version) = &target.minecraft_version {
             pairs.push(("gameVersion", version.clone()));
@@ -1432,6 +1439,84 @@ mod tests {
             error,
             ContentError::Unavailable { status: 429, .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn the_last_page_curseforge_serves_is_cut_short_instead_of_refused() {
+        let site = Site::open().await;
+        site.page(
+            "/mods/search",
+            r#"{"data":[],"pagination":{"index":9990,"pageSize":10,"resultCount":0,"totalCount":50000}}"#,
+        );
+        site.page("/mods", &format!(r#"{{"data":[{CREATE}]}}"#));
+        site.page(
+            "/mods/328085/files",
+            r#"{"data":[],"pagination":{"index":9990,"pageSize":10,"resultCount":0,"totalCount":20000}}"#,
+        );
+        let api = api(&site);
+        let page = ContentPage {
+            page: 333,
+            limit: 30,
+        };
+        let query = ContentQuery {
+            text: String::new(),
+            kind: ContentKind::Mod,
+            target: ContentTarget::default(),
+            page,
+        };
+
+        let found = api.search(&query).await.unwrap();
+        assert_eq!(
+            found.pagination.limit, 30,
+            "the page keeps the size asked for"
+        );
+        let listed = api
+            .files("328085", &ContentTarget::default(), page)
+            .await
+            .unwrap();
+        assert_eq!(listed.pagination.total, 10000);
+        let past = api
+            .files(
+                "328085",
+                &ContentTarget::default(),
+                ContentPage {
+                    page: 334,
+                    limit: 30,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(past.files.is_empty());
+
+        assert_eq!(
+            site.targets(),
+            [
+                "GET /mods/search?gameId=432&classId=6&sortField=2&sortOrder=desc&index=9990&pageSize=10",
+                "POST /mods",
+                "GET /mods/328085/files?index=9990&pageSize=10"
+            ],
+            "a page past the end is not asked for"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_key_does_not_follow_a_redirect() {
+        let site = Site::open().await;
+        site.answer(
+            "/games/432",
+            302,
+            "Location: http://127.0.0.1:1/elsewhere\r\n",
+            "",
+        );
+        let api = api(&site);
+
+        let error = api.check().await.unwrap_err();
+
+        assert!(
+            matches!(error, ContentError::Refused { status: 302, .. }),
+            "{error:?}"
+        );
+        assert_eq!(site.requests().len(), 1);
     }
 
     #[test]

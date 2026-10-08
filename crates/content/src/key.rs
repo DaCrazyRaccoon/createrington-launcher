@@ -154,24 +154,23 @@ impl CurseforgeKey {
         Ok(KeyStatus::None)
     }
 
-    /// CurseForge refused the key on a request: the key stays stored, so the window can say so, but is not used again until it is replaced.
-    pub fn note_refused(&self) {
-        self.refused.store(true, Ordering::Relaxed);
+    /// CurseForge refused the key `site` asks with: the key stays stored, so the window can say so, but is not used again until it is replaced. A site whose key was replaced meanwhile says nothing about the new key.
+    pub fn note_refused(&self, site: &Arc<CurseforgeApi>) {
+        let held = self.site.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.as_ref().is_some_and(|held| Arc::ptr_eq(held, site)) {
+            self.refused.store(true, Ordering::Relaxed);
+        }
     }
 
+    /// Reads the stored key once. A store that cannot be read now is asked again at the next question, so a locked keyring at the first question does not hide the key for the whole run.
     async fn ready(&self) {
-        self.loaded
-            .get_or_init(|| async {
+        let loaded = self
+            .loaded
+            .get_or_try_init(|| async {
                 let store = Arc::clone(&self.store);
-                let key = match blocking(move || store.load()).await {
-                    Ok(key) => key,
-                    Err(error) => {
-                        log::warn!("the CurseForge key could not be read: {error}");
-                        return;
-                    }
-                };
+                let key = blocking(move || store.load()).await?;
                 let Some(key) = key else {
-                    return;
+                    return Ok(());
                 };
                 match CurseforgeApi::at(&self.base_url, key.trim()) {
                     Ok(site) => {
@@ -180,8 +179,12 @@ impl CurseforgeKey {
                     }
                     Err(error) => log::warn!("the stored CurseForge key is not usable: {error}"),
                 }
+                Ok::<(), KeyStoreError>(())
             })
             .await;
+        if let Err(error) = loaded {
+            log::warn!("the CurseForge key could not be read: {error}");
+        }
     }
 }
 
@@ -295,7 +298,8 @@ pub(crate) mod tests {
             "a stored key is trusted until CurseForge says otherwise"
         );
 
-        key.note_refused();
+        let stored = key.site().await.unwrap();
+        key.note_refused(&stored);
         assert_eq!(key.status().await, KeyStatus::Refused);
         assert!(key.site().await.is_none());
         assert_eq!(
@@ -306,6 +310,12 @@ pub(crate) mod tests {
 
         assert_eq!(key.set("$2a$10$fresh").await.unwrap(), KeyStatus::Set);
         assert!(key.site().await.is_some());
+        key.note_refused(&stored);
+        assert_eq!(
+            key.status().await,
+            KeyStatus::Set,
+            "a refusal of the key that was replaced meanwhile says nothing about the new one"
+        );
         assert_eq!(key.clear().await.unwrap(), KeyStatus::None);
         assert_eq!(*store.key.lock().unwrap(), None);
         assert!(key.site().await.is_none());
@@ -330,6 +340,14 @@ pub(crate) mod tests {
         );
         let error = key.clear().await.unwrap_err();
         assert!(matches!(error, KeyError::Store(_)));
+
+        store.failing.store(false, Ordering::Relaxed);
+        assert_eq!(
+            key.status().await,
+            KeyStatus::Set,
+            "a store that could not be read at first is asked again"
+        );
+        assert!(key.site().await.is_some());
     }
 
     #[tokio::test]
