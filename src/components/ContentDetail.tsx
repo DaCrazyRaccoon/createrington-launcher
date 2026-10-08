@@ -1,10 +1,9 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   Badge,
   Button,
   cn,
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -46,6 +45,7 @@ import { keepOpenOnTitleBar } from "../lib/titleBar";
 import { isWebLink } from "../lib/webLink";
 import { DialogBottom, DialogTop, Muted, TAB_TRIGGER } from "./content-dialog";
 import { ContentIcon, SitePill } from "./content-tiles";
+import { DialogContent } from "./dialog";
 import { Notice } from "./Notice";
 import { RichText } from "./RichText";
 
@@ -54,10 +54,11 @@ interface ContentDetailProps {
   project: DetailProject;
   blocked: boolean;
   installing: boolean;
-  manualUrl?: string | null;
+  failure: string | null;
   refreshKey: unknown;
   onBack?: () => void;
   onInstall: (file: ContentFile) => void;
+  onDismissFailure: () => void;
 }
 
 const TABS: { id: DetailTab; label: string }[] = [
@@ -120,34 +121,52 @@ function Installing() {
   );
 }
 
+function OpenPage({ file, name }: { file: ContentFile; name: string }) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={`Open the page of ${name}`}
+      onClick={() => openPage(file.pageUrl)}
+    >
+      Open page
+    </Button>
+  );
+}
+
+function FailureStrip({
+  failure,
+  onDismiss,
+}: {
+  failure: string | null;
+  onDismiss: () => void;
+}) {
+  if (!failure) return null;
+  return (
+    <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+      <Notice title={failure}>
+        <Button variant="outline" size="sm" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </Notice>
+    </div>
+  );
+}
+
 function ProjectAction({
   detail,
   name,
   blocked,
   installing,
-  manualUrl,
   onInstall,
 }: {
   detail: Detail;
   name: string;
   blocked: boolean;
   installing: boolean;
-  manualUrl: string | null;
   onInstall: (file: ContentFile) => void;
 }) {
   if (installing) return <Installing />;
-  if (manualUrl) {
-    return (
-      <Button
-        variant="outline"
-        size="sm"
-        aria-label={`Open the page of ${name}`}
-        onClick={() => openPage(manualUrl)}
-      >
-        Open page
-      </Button>
-    );
-  }
   const newest = detail.newest;
   if (!newest) {
     if (detail.versionsLoading) return <Skeleton className="h-8 w-20" />;
@@ -157,6 +176,7 @@ function ProjectAction({
   if (detail.installed === newest.id) {
     return <Installed>{`Installed ${version}`}</Installed>;
   }
+  if (!newest.download.url) return <OpenPage file={newest} name={name} />;
   return (
     <Button
       variant="outline"
@@ -191,15 +211,17 @@ function Overview({
   detail,
   blocked,
   installing,
-  manualUrl,
+  failure,
   onInstall,
+  onDismissFailure,
 }: {
   project: DetailProject;
   detail: Detail;
   blocked: boolean;
   installing: boolean;
-  manualUrl: string | null;
+  failure: string | null;
   onInstall: (file: ContentFile) => void;
+  onDismissFailure: () => void;
 }) {
   const details = detail.details;
   const [picture, setPicture] = useState<number | null>(null);
@@ -252,7 +274,6 @@ function Overview({
               name={project.name}
               blocked={blocked}
               installing={installing}
-              manualUrl={manualUrl}
               onInstall={onInstall}
             />
           </div>
@@ -341,6 +362,7 @@ function Overview({
           </div>
         )}
       </div>
+      <FailureStrip failure={failure} onDismiss={onDismissFailure} />
       <DialogBottom>
         {pageUrl && (
           <Button
@@ -381,7 +403,6 @@ function PictureDialog({
   onShow: (index: number | null) => void;
 }) {
   const [last, setLast] = useState(shown);
-  const content = useRef<HTMLDivElement>(null);
   if (shown !== null && shown !== last) setLast(shown);
   const index = shown ?? last;
   if (index === null || !pictures[index]) return null;
@@ -397,13 +418,8 @@ function PictureDialog({
       }}
     >
       <DialogContent
-        ref={content}
         className="flex w-auto max-w-[calc(100%-6rem)] items-center justify-center gap-0 overflow-hidden rounded-lg border-0 bg-transparent p-0 shadow-none outline-none sm:max-w-[calc(100%-6rem)]"
         onInteractOutside={keepOpenOnTitleBar}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          content.current?.focus();
-        }}
         onKeyDown={(event) => {
           if (!several) return;
           if (event.key === "ArrowRight") move(1);
@@ -452,6 +468,7 @@ function PictureDialog({
 function VersionRow({
   file,
   version,
+  name,
   installed,
   blocked,
   installing,
@@ -460,6 +477,7 @@ function VersionRow({
 }: {
   file: ContentFile;
   version: string;
+  name: string;
   installed: boolean;
   blocked: boolean;
   installing: boolean;
@@ -503,6 +521,8 @@ function VersionRow({
           <Installing />
         ) : installed ? (
           <Installed>Installed</Installed>
+        ) : !file.download.url ? (
+          <OpenPage file={file} name={`${name} ${version}`} />
         ) : (
           <Button
             variant="outline"
@@ -547,14 +567,18 @@ function Versions({
   blocked,
   installing,
   chosen,
+  failure,
   onInstall,
+  onDismissFailure,
 }: {
   project: DetailProject;
   detail: Detail;
   blocked: boolean;
   installing: boolean;
   chosen: string | null;
+  failure: string | null;
   onInstall: (file: ContentFile) => void;
+  onDismissFailure: () => void;
 }) {
   const versions = detail.versions;
   const pagination = versions?.pagination ?? null;
@@ -584,6 +608,7 @@ function Versions({
               key={file.id}
               file={file}
               version={fileVersion(file, project.name, versions.target)}
+              name={project.name}
               installed={file.id === detail.installed}
               blocked={blocked || installing}
               installing={installing && file.id === chosen}
@@ -593,6 +618,7 @@ function Versions({
           ))
         )}
       </div>
+      <FailureStrip failure={failure} onDismiss={onDismissFailure} />
       <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs">
           {versions ? `For ${targetLabel(versions.target)}, newest first` : ""}
@@ -707,10 +733,11 @@ export function ContentDetail({
   project,
   blocked,
   installing,
-  manualUrl = null,
+  failure,
   refreshKey,
   onBack,
   onInstall,
+  onDismissFailure,
 }: ContentDetailProps) {
   const detail = useContentDetail(
     instance,
@@ -767,8 +794,9 @@ export function ContentDetail({
           detail={detail}
           blocked={blocked}
           installing={installing}
-          manualUrl={manualUrl}
+          failure={failure}
           onInstall={install}
+          onDismissFailure={onDismissFailure}
         />
       ) : (
         <Versions
@@ -777,7 +805,9 @@ export function ContentDetail({
           blocked={blocked}
           installing={installing}
           chosen={chosen}
+          failure={failure}
           onInstall={install}
+          onDismissFailure={onDismissFailure}
         />
       )}
       <ChangelogDialog project={project} detail={detail} />

@@ -391,8 +391,8 @@ export function ContentsPage({
   const rowClass = useCallback(
     (item: ContentItem) =>
       cn(
-        (switched.get(item.path) ?? item.enabled) || "opacity-60",
-        detailProjectOf(item) || "cursor-default",
+        !(switched.get(item.path) ?? item.enabled) && "opacity-60",
+        !detailProjectOf(item) && "cursor-default",
       ),
     [switched],
   );
@@ -400,6 +400,20 @@ export function ContentsPage({
   const openDetail = useCallback((item: ContentItem) => {
     if (detailProjectOf(item)) setDetail(item);
   }, []);
+
+  const detailProject = detail && detailProjectOf(detail);
+  const shownDetail =
+    detail &&
+    (contents.items.find((item) => {
+      const project = detailProjectOf(item);
+      return (
+        project !== null &&
+        detailProject !== null &&
+        project.source === detailProject.source &&
+        project.id === detailProject.id
+      );
+    }) ??
+      detail);
 
   function changeTab(next: string) {
     setTab(next as Kind);
@@ -556,13 +570,15 @@ export function ContentsPage({
       />
       <ContentDetailDialog
         instance={instance}
-        item={detail}
+        item={shownDetail}
         blocked={blocked}
-        installing={detail !== null && updating === detail.path}
+        installing={shownDetail !== null && updating === shownDetail.path}
+        failure={actions.failure}
         refreshKey={contents.items}
         onInstall={(item, file) =>
           update(item, { source: file.source, fileId: file.id })
         }
+        onDismissFailure={actions.dismissFailure}
         onClose={() => setDetail(null)}
       />
     </Tabs>

@@ -43,6 +43,7 @@ interface Failed {
 }
 
 const UNKNOWN_FAILURE = "The site could not be asked.";
+const ASKED_FOR_CHANGELOGS: ContentSite[] = ["curseforge"];
 const NONE_ANSWERED: ReadonlyMap<number, ContentVersions> = new Map();
 
 function messageOf(error: unknown): string {
@@ -64,9 +65,11 @@ export function useContentDetail(
   const [versionsFailure, setVersionsFailure] = useState<Failed | null>(null);
   const [changelog, setChangelog] = useState<Changelog | null>(null);
   const [seen, setSeen] = useState(refreshKey);
+  const [generation, setGeneration] = useState(0);
 
   if (refreshKey !== seen) {
     setSeen(refreshKey);
+    setGeneration(generation + 1);
     setAnswered(NONE_ANSWERED);
     setVersionsFailure(null);
   }
@@ -85,7 +88,7 @@ export function useContentDetail(
     };
   }, [instance, source, projectId, round]);
 
-  const versionsKey = `${round}\n${page}`;
+  const versionsKey = `${round}\n${generation}\n${page}`;
 
   useEffect(() => {
     if (answered.has(page) || versionsFailure?.key === versionsKey) return;
@@ -122,7 +125,10 @@ export function useContentDetail(
   }, []);
 
   const openChangelog = useCallback((file: ContentFile) => {
-    if (file.changelog !== null) {
+    if (
+      file.changelog !== null ||
+      !ASKED_FOR_CHANGELOGS.includes(file.source)
+    ) {
       setChangelog({
         file,
         text: file.changelog,

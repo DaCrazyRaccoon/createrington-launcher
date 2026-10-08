@@ -1,13 +1,12 @@
-import { useRef } from "react";
 import {
   Button,
   cn,
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@createrington/ui";
+import { DialogContent } from "./dialog";
 import {
   ArrowUp,
   ChevronLeft,
@@ -46,7 +45,6 @@ const GROUPS: {
 ];
 
 export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
-  const content = useRef<HTMLDivElement>(null);
   const { notes, index } = view;
   const note = notes[Math.min(index, notes.length - 1)];
   if (!note) return null;
@@ -63,13 +61,8 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
       }}
     >
       <DialogContent
-        ref={content}
         className="flex h-[clamp(33.75rem,72%,50rem)] max-h-[calc(100%-6rem)] flex-col gap-0 p-0 text-sm outline-none sm:max-w-140"
         onInteractOutside={keepOpenOnTitleBar}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          content.current?.focus();
-        }}
       >
         <DialogHeader className="border-border flex-row items-center gap-3 border-b py-3.5 pr-12 pl-5 text-left">
           <img

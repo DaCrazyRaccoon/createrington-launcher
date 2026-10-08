@@ -3,13 +3,13 @@ import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
-  AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
   Checkbox,
 } from "@createrington/ui";
+import { AlertDialogContent } from "./dialog";
 import { TriangleAlert } from "lucide-react";
 import type { Deletion } from "../hooks/use-content-actions";
 import { displayName, type ContentItem } from "../lib/contents";

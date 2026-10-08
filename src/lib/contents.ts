@@ -266,8 +266,7 @@ export function fileVersion(
 ): string {
   return (
     versionFromName(file.fileName, projectName, target) ??
-    file.displayName ??
-    withoutExtension(file.fileName)
+    (file.displayName || withoutExtension(file.fileName))
   );
 }
 

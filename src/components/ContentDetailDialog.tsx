@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Dialog, DialogContent } from "@createrington/ui";
+import { Dialog } from "@createrington/ui";
 import {
   detailProjectOf,
   type ContentFile,
@@ -8,14 +8,17 @@ import {
 import { keepOpenOnTitleBar } from "../lib/titleBar";
 import { DIALOG_FRAME } from "./content-dialog";
 import { ContentDetail } from "./ContentDetail";
+import { DialogContent } from "./dialog";
 
 interface ContentDetailDialogProps {
   instance: string;
   item: ContentItem | null;
   blocked: boolean;
   installing: boolean;
+  failure: string | null;
   refreshKey: unknown;
   onInstall: (item: ContentItem, file: ContentFile) => void;
+  onDismissFailure: () => void;
   onClose: () => void;
 }
 
@@ -24,8 +27,10 @@ export function ContentDetailDialog({
   item,
   blocked,
   installing,
+  failure,
   refreshKey,
   onInstall,
+  onDismissFailure,
   onClose,
 }: ContentDetailDialogProps) {
   const [last, setLast] = useState(item);
@@ -43,7 +48,6 @@ export function ContentDetailDialog({
       <DialogContent
         className={DIALOG_FRAME}
         onInteractOutside={keepOpenOnTitleBar}
-        onOpenAutoFocus={(event) => event.preventDefault()}
       >
         {shown && project && (
           <ContentDetail
@@ -52,8 +56,10 @@ export function ContentDetailDialog({
             project={project}
             blocked={blocked}
             installing={installing}
+            failure={failure}
             refreshKey={refreshKey}
             onInstall={(file) => onInstall(shown, file)}
+            onDismissFailure={onDismissFailure}
           />
         )}
       </DialogContent>

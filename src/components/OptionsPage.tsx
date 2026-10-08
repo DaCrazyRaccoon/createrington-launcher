@@ -3,7 +3,6 @@ import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
-  AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
@@ -13,6 +12,7 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from "@createrington/ui";
+import { AlertDialogContent } from "./dialog";
 import { ArrowRight, Share2, Trash2, Wrench } from "lucide-react";
 import type { LogShare } from "../hooks/use-log-share";
 import type { MainAction } from "../hooks/use-main-action";

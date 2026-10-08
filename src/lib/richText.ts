@@ -68,6 +68,15 @@ const BLOCK_TAGS = new Set([
   "ADDRESS",
   "LI",
 ]);
+const INLINE_BROKEN_TAGS = new Set([
+  "UL",
+  "OL",
+  "PRE",
+  "BLOCKQUOTE",
+  "TABLE",
+  "TR",
+  "HR",
+]);
 const HEADING = /^H([1-6])$/;
 const ENTITIES: Record<string, string> = {
   amp: "&",
@@ -96,16 +105,25 @@ export function linkUrl(
 ): string | null {
   if (!raw) return null;
   let url = raw.trim();
-  if (url.startsWith("/linkout?")) {
-    const remote = new URLSearchParams(url.slice("/linkout?".length)).get(
+  if (url.startsWith("//")) {
+    url = `https:${url}`;
+  } else if (url.startsWith("/")) {
+    url = `${SITE_ORIGINS[site]}${url}`;
+  }
+  const linkout = `${SITE_ORIGINS.curseforge}/linkout?`;
+  if (url.startsWith(linkout)) {
+    const remote = new URLSearchParams(url.slice(linkout.length)).get(
       "remoteUrl",
     );
     if (!remote) return null;
     url = remote.trim();
-  } else if (url.startsWith("//")) {
-    url = `https:${url}`;
-  } else if (url.startsWith("/")) {
-    url = `${SITE_ORIGINS[site]}${url}`;
+    if (!isWebLink(url)) {
+      try {
+        url = decodeURIComponent(url);
+      } catch {
+        return null;
+      }
+    }
   }
   return isWebLink(url) ? url : null;
 }
@@ -127,7 +145,10 @@ function hasContent(nodes: RichInline[]): boolean {
 }
 
 function trimmed(nodes: RichInline[]): RichInline[] {
-  const result = [...nodes];
+  const result = nodes.filter(
+    (node, index) =>
+      !(node.kind === "break" && nodes[index - 1]?.kind === "break"),
+  );
   while (result.length > 0) {
     const first = result[0];
     if (first.kind === "break") {
@@ -209,6 +230,15 @@ function convertNode(
     }
   };
   const heading = HEADING.exec(tag);
+  if (
+    !blocks &&
+    (heading || BLOCK_TAGS.has(tag) || INLINE_BROKEN_TAGS.has(tag))
+  ) {
+    inline({ kind: "break" });
+    children();
+    inline({ kind: "break" });
+    return;
+  }
   if (blocks && heading) {
     blocks.block({
       kind: "heading",
@@ -384,11 +414,22 @@ function withoutHtml(source: string): string {
     .replace(/<\/?[a-z][^>]*>/gi, "");
 }
 
+const CODE_SPANS = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)/g;
+
+function withoutHtmlOutsideCode(source: string): string {
+  return source
+    .split(CODE_SPANS)
+    .map((part, index) =>
+      index % 2 === 1 ? part : decodeEntities(withoutHtml(part)),
+    )
+    .join("");
+}
+
 const IMAGE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 const LINKED_IMAGE = /\[(!\[[^\]]*\]\([^)]*\))\]\([^)]*\)/g;
-const OTHER_LINK = /\[([^\]]*)\]\((?!https:\/\/)[^)]*\)/g;
+const OTHER_LINK = /(!?)\[([^\]]*)\]\((?!https:\/\/)[^)]*\)/g;
 const FENCE = /^\s*(```|~~~)/;
-const MARK_HEADING = /^#{1,6}\s+(.+)$/;
+const MARK_HEADING = /^(#{1,6})\s+(.+)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
 const QUOTE = /^\s*>\s?(.*)$/;
 const BULLET = /^\s*[-*+]\s+(.+)$/;
@@ -397,7 +438,11 @@ const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
 function markdownInline(source: string): RichInline[] {
-  const text = source.replace(LINKED_IMAGE, "$1").replace(OTHER_LINK, "$1");
+  const text = source
+    .replace(LINKED_IMAGE, "$1")
+    .replace(OTHER_LINK, (_, picture: string, label: string) =>
+      picture ? "" : label,
+    );
   const nodes: RichInline[] = [];
   let read = 0;
   for (const match of text.matchAll(IMAGE)) {
@@ -418,7 +463,7 @@ function tableCells(line: string): RichInline[][] {
 }
 
 export function parseMarkdownRich(source: string): RichBlock[] {
-  const lines = decodeEntities(withoutHtml(source))
+  const lines = withoutHtmlOutsideCode(source)
     .replace(/\r\n?/g, "\n")
     .split("\n");
   const blocks: RichBlock[] = [];
@@ -516,11 +561,10 @@ export function parseMarkdownRich(source: string): RichBlock[] {
     const heading = MARK_HEADING.exec(trimmedLine);
     if (heading) {
       endParagraph();
-      const level = trimmedLine.indexOf(" ");
       blocks.push({
         kind: "heading",
-        level,
-        children: trimmed(markdownInline(heading[1].replace(/\s+#+$/, ""))),
+        level: heading[1].length,
+        children: trimmed(markdownInline(heading[2].replace(/\s+#+$/, ""))),
       });
       continue;
     }

@@ -4,7 +4,6 @@ import {
   Checkbox,
   cn,
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogTitle,
   Input,
@@ -13,6 +12,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@createrington/ui";
+import { DialogContent } from "./dialog";
 import {
   Check,
   ChevronLeft,
@@ -499,10 +499,11 @@ function AddContentBody({
         project={detailOf}
         blocked={rowBlocked}
         installing={add.installing === key || add.planning === key}
-        manualUrl={add.manual.get(key) ?? null}
+        failure={add.failure}
         refreshKey={add.installedNow}
         onBack={() => setDetailOf(null)}
         onInstall={(file) => add.installFile(detailOf, file)}
+        onDismissFailure={add.dismissFailure}
       />
     );
   }
