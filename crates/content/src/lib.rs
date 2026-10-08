@@ -1,12 +1,16 @@
+mod api;
 mod curseforge;
 mod error;
+mod key;
 mod modrinth;
 mod source;
 #[cfg(test)]
 mod testing;
 
+pub use api::{CurseforgeApi, CURSEFORGE_API};
 pub use curseforge::Curseforge;
 pub use error::ContentError;
+pub use key::{CurseforgeKey, KeyError, KeyFailure, KeyStatus, KeyStore, KeyStoreError};
 pub use modrinth::{Modrinth, MODRINTH_API};
 pub use source::{
     ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, ProjectDetails,

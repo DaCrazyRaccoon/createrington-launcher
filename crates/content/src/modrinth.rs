@@ -347,7 +347,8 @@ fn page_of(files: &[ContentFile], page: ContentPage) -> ContentFiles {
     }
 }
 
-fn pagination(page: u32, limit: u32, total: u64) -> Pagination {
+/// One page's pagination for a list of `total` items.
+pub(crate) fn pagination(page: u32, limit: u32, total: u64) -> Pagination {
     let total = u32::try_from(total).unwrap_or(u32::MAX);
     Pagination {
         page,

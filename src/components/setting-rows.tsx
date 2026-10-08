@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { cn } from "@createrington/ui";
 
 interface SettingsSectionProps {
   title: string;
@@ -19,14 +20,22 @@ export function SettingsSection({ title, children }: SettingsSectionProps) {
 interface SettingTextProps {
   name: string;
   hint?: string;
+  problem?: boolean;
 }
 
-export function SettingText({ name, hint }: SettingTextProps) {
+export function SettingText({ name, hint, problem }: SettingTextProps) {
   return (
     <div>
       <p className="font-medium">{name}</p>
       {hint && (
-        <p className="text-muted-foreground max-w-[46ch] text-xs">{hint}</p>
+        <p
+          className={cn(
+            "max-w-[46ch] text-xs",
+            problem ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {hint}
+        </p>
       )}
     </div>
   );
