@@ -12,6 +12,7 @@ use crate::{
 const SEARCH_PATH: &str = "/api/launcher/content/search";
 const PROJECTS_PATH: &str = "/api/launcher/content/projects";
 const FILES_PATH: &str = "/api/launcher/content/files";
+const FINGERPRINTS_PATH: &str = "/api/launcher/content/fingerprints";
 /// A lookup on CurseForge behind the app can take a while when CurseForge is slow.
 const CONTENT_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -21,6 +22,8 @@ pub const CONTENT_PAGE_SIZE: u32 = 20;
 pub const CONTENT_MAX_PAGE_SIZE: u32 = 50;
 /// The most projects one lookup by ID may ask for.
 pub const CONTENT_PROJECTS_MAX: usize = 100;
+/// The most fingerprints one lookup may ask about.
+pub const CONTENT_FINGERPRINTS_MAX: usize = 1000;
 
 /// What a project is. A kind this launcher does not know is kept by its name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -195,6 +198,23 @@ pub struct ContentProjects {
     pub unknown_project_ids: Vec<String>,
 }
 
+/// Which project and file one CurseForge fingerprint is.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct FingerprintMatch {
+    pub fingerprint: u32,
+    pub project: Project,
+    pub file: ContentFile,
+}
+
+/// What the app found by fingerprints. A fingerprint CurseForge does not know, or whose file is not a mod, a resource pack or a shader, comes back in `unmatched_fingerprints`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentFingerprints {
+    pub matches: Vec<FingerprintMatch>,
+    #[serde(default)]
+    pub unmatched_fingerprints: Vec<u32>,
+}
+
 /// One page of a project's files, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContentFiles {
@@ -264,6 +284,11 @@ struct ProjectsBody {
     project_ids: Vec<String>,
 }
 
+#[derive(Serialize)]
+struct FingerprintsBody<'a> {
+    fingerprints: &'a [u32],
+}
+
 /// Answers what the launcher asks the main app about content on CurseForge, as the signed-in player.
 pub trait AppContent: Sync {
     fn search_content(
@@ -289,6 +314,12 @@ pub trait AppContent: Sync {
         &self,
         file_id: u64,
     ) -> impl Future<Output = Result<ContentFile, ApiError>> + Send;
+
+    /// Which project and file each CurseForge fingerprint is. Only the fingerprints travel, nothing of the files.
+    fn identify_fingerprints(
+        &self,
+        fingerprints: &[u32],
+    ) -> impl Future<Output = Result<ContentFingerprints, ApiError>> + Send;
 }
 
 impl<A: AppContent + ?Sized> AppContent for &A {
@@ -311,6 +342,13 @@ impl<A: AppContent + ?Sized> AppContent for &A {
 
     async fn content_file(&self, file_id: u64) -> Result<ContentFile, ApiError> {
         (**self).content_file(file_id).await
+    }
+
+    async fn identify_fingerprints(
+        &self,
+        fingerprints: &[u32],
+    ) -> Result<ContentFingerprints, ApiError> {
+        (**self).identify_fingerprints(fingerprints).await
     }
 }
 
@@ -405,6 +443,26 @@ impl ApiClient {
             .get_as_within(&path, access_token, CONTENT_TIMEOUT)
             .await?;
         Ok(answer.file)
+    }
+
+    /// The projects and files behind these fingerprints, asked for in groups the app accepts.
+    pub async fn identify_fingerprints(
+        &self,
+        access_token: &str,
+        fingerprints: &[u32],
+    ) -> Result<ContentFingerprints, ApiError> {
+        let mut found = ContentFingerprints::default();
+        for fingerprints in fingerprints.chunks(CONTENT_FINGERPRINTS_MAX) {
+            let body = FingerprintsBody { fingerprints };
+            let part: ContentFingerprints = self
+                .post_as(FINGERPRINTS_PATH, access_token, &body, CONTENT_TIMEOUT)
+                .await?;
+            found.matches.extend(part.matches);
+            found
+                .unmatched_fingerprints
+                .extend(part.unmatched_fingerprints);
+        }
+        Ok(found)
     }
 }
 
@@ -520,6 +578,34 @@ mod tests {
         assert!(requests[0].starts_with("POST /api/launcher/content/projects "));
         assert!(requests[0].ends_with(r#""100"]}"#));
         assert!(requests[1].ends_with(r#"{"projectIds":["101"]}"#));
+    }
+
+    #[tokio::test]
+    async fn fingerprints_are_asked_about_in_groups_of_a_thousand_and_matched_to_a_project_and_a_file(
+    ) {
+        let first = format!(
+            r#"{{"success":true,"data":{{"matches":[{{"fingerprint":4294967295,"project":{{"source":"curseforge","id":"328085","slug":"create","kind":"mod","name":"Create","summary":null,"author":"simibubi","iconUrl":null,"url":"https://www.curseforge.com/minecraft/mc-mods/create"}},"file":{FILE}}}],"unmatchedFingerprints":[7]}}}}"#
+        );
+        let first: &'static str = Box::leak(first.into_boxed_str());
+        let second = r#"{"success":true,"data":{"matches":[],"unmatchedFingerprints":[1001]}}"#;
+        let (api, requests) = serve_all(vec![first, second]).await;
+        let fingerprints: Vec<u32> = (1..=1001).collect();
+
+        let found = api
+            .identify_fingerprints("app-token", &fingerprints)
+            .await
+            .unwrap();
+
+        assert_eq!(found.matches.len(), 1);
+        assert_eq!(found.matches[0].fingerprint, 4_294_967_295);
+        assert_eq!(found.matches[0].project.name, "Create");
+        assert_eq!(found.matches[0].file.id, "6641610");
+        assert_eq!(found.unmatched_fingerprints, [7, 1001]);
+        let requests = requests.await.unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].starts_with("POST /api/launcher/content/fingerprints "));
+        assert!(requests[0].ends_with(",1000]}"));
+        assert!(requests[1].ends_with(r#"{"fingerprints":[1001]}"#));
     }
 
     #[tokio::test]

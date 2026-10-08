@@ -38,6 +38,7 @@ pub use content::{
 };
 pub use download::{ContentDownloadError, Download, DownloadError, Downloader};
 pub use error::{InstallError, InstallFailure};
+pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{

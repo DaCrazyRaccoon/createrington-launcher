@@ -8,13 +8,17 @@ mod testing;
 pub use curseforge::Curseforge;
 pub use error::ContentError;
 pub use modrinth::{Modrinth, MODRINTH_API};
-pub use source::{ContentSource, InstalledContent, NewestFile, ProjectDetails, ProjectLinks};
+pub use source::{
+    ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, ProjectDetails,
+    ProjectLinks,
+};
 
 #[cfg(test)]
 mod tests {
     use launcher_api::{
-        ApiClient, AppContent, Build, ContentFile, ContentFiles, ContentKind, ContentPage,
-        ContentProjects, ContentQuery, ContentSearch, ContentTarget, PackFileSource, ProjectSource,
+        ApiClient, AppContent, Build, ContentFile, ContentFiles, ContentFingerprints, ContentKind,
+        ContentPage, ContentProjects, ContentQuery, ContentSearch, ContentTarget, PackFileSource,
+        ProjectSource,
     };
 
     use super::*;
@@ -53,6 +57,13 @@ mod tests {
 
         async fn content_file(&self, file_id: u64) -> Result<ContentFile, launcher_api::ApiError> {
             self.0.content_file(APP_TOKEN, file_id).await
+        }
+
+        async fn identify_fingerprints(
+            &self,
+            fingerprints: &[u32],
+        ) -> Result<ContentFingerprints, launcher_api::ApiError> {
+            self.0.identify_fingerprints(APP_TOKEN, fingerprints).await
         }
     }
 

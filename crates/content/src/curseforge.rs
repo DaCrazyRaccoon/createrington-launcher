@@ -7,7 +7,9 @@ use launcher_api::{
 
 use crate::{
     error::ContentError,
-    source::{ContentSource, InstalledContent, NewestFile, ProjectDetails},
+    source::{
+        ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, ProjectDetails,
+    },
 };
 
 /// CurseForge, asked through the main app as the signed-in player, because no CurseForge key ships in the launcher.
@@ -179,6 +181,51 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
         }
         Ok(newest)
     }
+
+    /// The app answers every fingerprint at once, with the project and the file behind each. A fingerprint is 32 bits, so a match is taken only when the file's SHA-1 is the one CurseForge publishes for the matched file.
+    async fn identify(&self, files: &[HashedFile]) -> Result<Vec<IdentifiedFile>, ContentError> {
+        let mut fingerprints: Vec<u32> = Vec::new();
+        for file in files {
+            if !fingerprints.contains(&file.fingerprint) {
+                fingerprints.push(file.fingerprint);
+            }
+        }
+        if fingerprints.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = self
+            .app
+            .identify_fingerprints(&fingerprints)
+            .await
+            .map_err(app_error)?;
+        Ok(files
+            .iter()
+            .filter_map(|file| {
+                let mut same_fingerprint = found
+                    .matches
+                    .iter()
+                    .filter(|found| found.fingerprint == file.fingerprint)
+                    .peekable();
+                let other = same_fingerprint.peek().map(|found| found.file.file_name.clone());
+                let Some(found) = same_fingerprint
+                    .find(|found| found.file.sha1.eq_ignore_ascii_case(&file.sha1))
+                else {
+                    if let Some(other) = other {
+                        log::info!(
+                            "a file with the fingerprint of {other} is not that file by its hash, left alone"
+                        );
+                    }
+                    return None;
+                };
+                Some(IdentifiedFile {
+                    sha1: file.sha1.clone(),
+                    project: found.project.clone(),
+                    file: found.file.clone(),
+                    version: None,
+                })
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]
@@ -186,7 +233,8 @@ mod tests {
     use std::sync::Mutex;
 
     use launcher_api::{
-        ContentKind, ContentLoader, ContentProjects, LatestFile, Pagination, ReleaseType,
+        ContentDownload, ContentFingerprints, ContentKind, ContentLoader, ContentProjects,
+        FingerprintMatch, LatestFile, PackFileSource, Pagination, ReleaseType,
     };
 
     use super::*;
@@ -282,6 +330,59 @@ mod tests {
                 message: "no such file".into(),
             })
         }
+
+        async fn identify_fingerprints(
+            &self,
+            fingerprints: &[u32],
+        ) -> Result<ContentFingerprints, ApiError> {
+            self.refuse()?;
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("fingerprints {fingerprints:?}"));
+            let matches = fingerprints
+                .iter()
+                .filter(|fingerprint| matches!(**fingerprint, 77 | 78))
+                .flat_map(|fingerprint| {
+                    [
+                        ("other", "0000"),
+                        ("6641610", "A9993E364706816ABA3E25717850C26C9CD0D89D"),
+                    ]
+                    .map(|(id, sha1)| (*fingerprint, id, sha1))
+                })
+                .map(|(fingerprint, id, sha1)| FingerprintMatch {
+                    fingerprint,
+                    project: project("328085"),
+                    file: ContentFile {
+                        source: ProjectSource::Curseforge,
+                        project_id: "328085".into(),
+                        id: id.into(),
+                        file_name: format!("create-{id}.jar"),
+                        size: 1,
+                        sha1: sha1.into(),
+                        page_url:
+                            "https://www.curseforge.com/minecraft/mc-mods/create/files/6641610"
+                                .into(),
+                        download: ContentDownload {
+                            served_by: PackFileSource::Curseforge,
+                            url: None,
+                        },
+                        display_name: "Create 6.0.6".into(),
+                        release_type: ReleaseType::Release,
+                        published_at: None,
+                        game_versions: Vec::new(),
+                        loaders: Vec::new(),
+                        dependencies: Vec::new(),
+                        downloads: None,
+                        changelog: None,
+                    },
+                })
+                .collect();
+            Ok(ContentFingerprints {
+                matches,
+                unmatched_fingerprints: Vec::new(),
+            })
+        }
     }
 
     fn project(id: &str) -> Project {
@@ -307,6 +408,44 @@ mod tests {
             loader,
             release_type: ReleaseType::Release,
         }
+    }
+
+    #[tokio::test]
+    async fn files_are_identified_by_their_fingerprints_through_the_app_and_confirmed_by_hash() {
+        let app = FakeApp::default();
+        let curseforge = Curseforge::new(&app);
+        let hashed = |sha1: &str, fingerprint: u32| HashedFile {
+            sha1: sha1.into(),
+            fingerprint,
+        };
+        const CREATE: &str = "a9993e364706816aba3e25717850c26c9cd0d89d";
+
+        let identified = curseforge
+            .identify(&[
+                hashed(CREATE, 77),
+                hashed("bbbb", 5),
+                hashed("cccc", 78),
+                hashed(CREATE, 77),
+            ])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            identified.len(),
+            2,
+            "a fingerprint alone is no match: the file with the other hash is left out"
+        );
+        assert_eq!(identified[0].sha1, CREATE);
+        assert_eq!(identified[0].project.id, "328085");
+        assert_eq!(
+            identified[0].file.id, "6641610",
+            "of the files with the fingerprint, the one with the hash is taken, not the first"
+        );
+        assert_eq!(identified[0].version, None);
+        assert_eq!(identified[1].sha1, CREATE);
+        assert_eq!(*app.asked.lock().unwrap(), ["fingerprints [77, 5, 78]"]);
+        assert!(curseforge.identify(&[]).await.unwrap().is_empty());
+        assert_eq!(app.asked.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     future::Future,
     io,
     path::{Path, PathBuf},
@@ -8,13 +8,14 @@ use std::{
 };
 
 use launcher_api::{ApiError, ErrorCode, Pack, PackSource, Project, ProjectSource};
+use launcher_content::ContentSource;
 use launcher_core::busy::{Busy, Claimed};
 use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::{
     cache::{CacheError, CachedFile, ProjectCache},
-    content::{self, ContentEntry, ContentItem},
+    content::{self, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin},
     disk,
     download::Downloader,
     error::{with_causes, InstallError},
@@ -163,7 +164,7 @@ const LOADER_WORK_BYTES: u64 = 200_000_000;
 const SPARE_BYTES: u64 = 100_000_000;
 /// How long the check before the game, and the listing of the contents, wait for the app to place the installed files. Nothing the game needs depends on the answer.
 const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long the listing of the contents leaves the app alone after it did not answer about the projects.
+/// How long the listing of the contents leaves the app, or Modrinth, alone after it did not answer.
 const PROJECTS_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// How long the cache's word on a project is taken without asking the app again. A logo's address changes when its author uploads a new one.
 pub(crate) const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;
@@ -286,6 +287,8 @@ impl Installers {
             stop: watch::Sender::new(Stop::Possible),
             details_asked: Mutex::default(),
             projects_failed_at: Mutex::default(),
+            modrinth_failed_at: Mutex::default(),
+            fingerprints_failed_at: Mutex::default(),
         }
     }
 
@@ -316,22 +319,44 @@ pub struct Installer {
     details_asked: Mutex<Option<String>>,
     /// When the app last failed to answer about the projects of the contents, so the listing does not wait for it again right away.
     projects_failed_at: Mutex<Option<Instant>>,
+    /// When Modrinth last failed to say what the files put there by hand are, for the same reason.
+    pub(crate) modrinth_failed_at: Mutex<Option<Instant>>,
+    /// When the app's fingerprint lookup last failed: its own backoff, since that route depends on CurseForge answering and the pack files lookup does not.
+    fingerprints_failed_at: Mutex<Option<Instant>>,
 }
 
 impl Installer {
     fn may_ask_about_projects(&self) -> bool {
-        let failed_at = self
-            .projects_failed_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        failed_at.is_none_or(|at| at.elapsed() >= PROJECTS_RETRY_AFTER)
+        Self::may_ask(&self.projects_failed_at)
     }
 
     fn projects_failed(&self) {
-        let mut failed_at = self
-            .projects_failed_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        Self::failed(&self.projects_failed_at);
+    }
+
+    fn may_ask_modrinth(&self) -> bool {
+        Self::may_ask(&self.modrinth_failed_at)
+    }
+
+    fn modrinth_failed(&self) {
+        Self::failed(&self.modrinth_failed_at);
+    }
+
+    fn may_ask_fingerprints(&self) -> bool {
+        Self::may_ask(&self.fingerprints_failed_at)
+    }
+
+    fn fingerprints_failed(&self) {
+        Self::failed(&self.fingerprints_failed_at);
+    }
+
+    fn may_ask(failed_at: &Mutex<Option<Instant>>) -> bool {
+        let failed_at = failed_at.lock().unwrap_or_else(PoisonError::into_inner);
+        failed_at.is_none_or(|at| at.elapsed() >= PROJECTS_RETRY_AFTER)
+    }
+
+    fn failed(failed_at: &Mutex<Option<Instant>>) {
+        let mut failed_at = failed_at.lock().unwrap_or_else(PoisonError::into_inner);
         *failed_at = Some(Instant::now());
     }
 
@@ -457,16 +482,18 @@ impl Installer {
         result
     }
 
-    /// Every mod, resource pack and shader the instance holds, where each came from and what is known about it: the app's word on its project from the cache, else what the file says about itself. The app is asked, once and for `DETAILS_TIMEOUT` at most, about the pack files the cache has never heard of; a file the app knows no project for is remembered as such and not asked about again for a day. Pack files whose answer is older than a day are shown from the cache and reported as stale; with `refresh` the app is asked about them too. When the app does not answer, the files are shown by what they say themselves and it is left alone for a minute.
+    /// Every mod, resource pack and shader the instance holds, where each came from and what is known about it: the app's word on its project from the cache, else what the file says about itself. The app is asked, once and for `DETAILS_TIMEOUT` at most, about the pack files the cache has never heard of; a file the app knows no project for is remembered as such and not asked about again for a day. Pack files whose answer is older than a day are shown from the cache and reported as stale; with `refresh` the app is asked about them too. When the app does not answer, the files are shown by what they say themselves and it is left alone for a minute. At the same time every file put there by hand is matched to its project by its hash, on `modrinth` first and on `curseforge` for the rest, as `content::identify_entries` says, and a matched file is recorded as if it had been added through the launcher.
     pub async fn contents(
         &self,
         source: &impl PackSource,
+        modrinth: &impl ContentSource,
+        curseforge: &impl ContentSource,
         refresh: bool,
     ) -> Result<Contents, InstallError> {
         let record = self.record().await?;
         let instance = self.instance.folder();
         let added = content::added(instance).await?;
-        let entries = content::list(instance, record.as_ref(), &added)
+        let mut entries = content::list(instance, record.as_ref(), &added)
             .await
             .map_err(InstallError::Disk)?;
 
@@ -499,6 +526,43 @@ impl Installer {
             }
         }
 
+        let ask_app = self.may_ask_about_projects();
+        let identifying = content::identify_entries(
+            instance,
+            &entries,
+            &self.cache,
+            modrinth,
+            curseforge,
+            self.may_ask_modrinth(),
+            self.may_ask_fingerprints(),
+        );
+        let asking = async {
+            if wanted.is_empty() || !ask_app {
+                return None;
+            }
+            Some(tokio::time::timeout(DETAILS_TIMEOUT, source.resolve_pack_files(&wanted)).await)
+        };
+        let (identification, asked) = tokio::join!(identifying, asking);
+        if identification.modrinth_failed {
+            self.modrinth_failed();
+        }
+        if identification.app_failed {
+            self.fingerprints_failed();
+        }
+        let mut pack_projects: HashSet<(ProjectSource, String)> = files
+            .iter()
+            .filter_map(|file| file.project.clone())
+            .collect();
+        if let Some(Ok(Ok(answer))) = &asked {
+            for file in &answer.files {
+                if let Some(project) = &file.project {
+                    pack_projects.insert((project.source.clone(), project.id.clone()));
+                }
+            }
+        }
+        self.record_matched(&mut entries, identification.matched, &pack_projects)
+            .await;
+
         let mut keys: Vec<_> = entries
             .iter()
             .filter_map(ContentEntry::project_key)
@@ -525,37 +589,39 @@ impl Installer {
                 Some((file.file_id, project.clone()))
             })
             .collect();
+        for project in identification.projects {
+            let key = (project.source.clone(), project.id.clone());
+            projects.insert(key, project);
+        }
 
-        if !wanted.is_empty() && self.may_ask_about_projects() {
-            let asked = tokio::time::timeout(DETAILS_TIMEOUT, source.resolve_pack_files(&wanted));
-            match asked.await {
-                Ok(Ok(answer)) => {
-                    self.cache.remember_files(&answer).await;
-                    for file in answer.files {
-                        if let Some(project) = file.project {
-                            let key = (project.source.clone(), project.id.clone());
-                            projects.insert(key, project.clone());
-                            by_file_id.insert(file.file_id, project);
-                        }
-                    }
-                    if refresh {
-                        stale = false;
+        match asked {
+            None => {}
+            Some(Ok(Ok(answer))) => {
+                self.cache.remember_files(&answer).await;
+                for file in answer.files {
+                    if let Some(project) = file.project {
+                        let key = (project.source.clone(), project.id.clone());
+                        projects.insert(key, project.clone());
+                        by_file_id.insert(file.file_id, project);
                     }
                 }
-                Ok(Err(error)) => {
-                    log::warn!(
-                        "the app did not say what the installed files are: {}",
-                        with_causes(&error)
-                    );
-                    self.projects_failed();
+                if refresh {
+                    stale = false;
                 }
-                Err(_) => {
-                    log::warn!(
-                        "the app did not say what the installed files are within {} s",
-                        DETAILS_TIMEOUT.as_secs()
-                    );
-                    self.projects_failed();
-                }
+            }
+            Some(Ok(Err(error))) => {
+                log::warn!(
+                    "the app did not say what the installed files are: {}",
+                    with_causes(&error)
+                );
+                self.projects_failed();
+            }
+            Some(Err(_)) => {
+                log::warn!(
+                    "the app did not say what the installed files are within {} s",
+                    DETAILS_TIMEOUT.as_secs()
+                );
+                self.projects_failed();
             }
         }
         let inspected = content::inspect_entries(instance, entries, &self.cache).await;
@@ -563,6 +629,108 @@ impl Installer {
             items: content::describe(inspected, projects, by_file_id),
             stale,
         })
+    }
+
+    /// Records every file put there by hand that a site matched as if it had been added through the launcher, with the file's dependencies as the site named them, so it is updated, replaced and removed like one from now on. A match whose project another entry already holds (a file of the pack, a file added before, or an earlier match of this listing) is left alone: the rest of the crate keeps one entry per project, and the pack's copy would take the place of the player's on the next install. Skipped while the instance is busy: the next listing records it from the cache. A file that changed or went while the sites were asked is left for the next listing too. The entries of recorded files are told as added.
+    async fn record_matched(
+        &self,
+        entries: &mut [ContentEntry],
+        matched: Vec<content::Matched>,
+        pack_projects: &HashSet<(ProjectSource, String)>,
+    ) {
+        if matched.is_empty() {
+            return;
+        }
+        let Ok(_running) = self.claim() else {
+            log::debug!("the instance is busy, the matched files are recorded next time");
+            return;
+        };
+        let instance = self.instance.folder();
+        let mut added = match content::added(instance).await {
+            Ok(added) => added,
+            Err(error) => {
+                log::warn!("the matched files could not be recorded: {error}");
+                return;
+            }
+        };
+        let mut held: HashSet<(ProjectSource, String)> = entries
+            .iter()
+            .filter_map(ContentEntry::project_key)
+            .collect();
+        held.extend(added.files.iter().map(AddedFile::project_key));
+        held.extend(pack_projects.iter().cloned());
+        let added_at = seconds_now();
+        let mut recorded: Vec<(usize, AddedSource)> = Vec::new();
+        for found in matched {
+            let entry = &entries[found.index];
+            if added.files.iter().any(|file| file.is_at(&entry.path)) {
+                continue;
+            }
+            let key = (
+                found.identified.source.clone(),
+                found.identified.project_id.clone(),
+            );
+            if held.contains(&key) {
+                log::info!(
+                    "{} was put there by hand and is a file of {} on {}, which the modpack holds already: left as it is",
+                    entry.path,
+                    key.1,
+                    key.0.name()
+                );
+                continue;
+            }
+            let unchanged = content::stat(instance, entry)
+                .is_some_and(|(size, modified)| size == found.size && modified == found.modified);
+            if !unchanged {
+                log::debug!(
+                    "{} changed while the sites were asked, it is looked at again next time",
+                    entry.path
+                );
+                continue;
+            }
+            let identified = found.identified;
+            let source = match identified.source {
+                ProjectSource::Curseforge => {
+                    match (identified.project_id.parse(), identified.file_id.parse()) {
+                        (Ok(project_id), Ok(file_id)) => AddedSource::Curseforge {
+                            project_id,
+                            file_id,
+                        },
+                        _ => continue,
+                    }
+                }
+                ProjectSource::Modrinth => AddedSource::Modrinth {
+                    project_id: identified.project_id,
+                    version_id: identified.file_id,
+                },
+                ProjectSource::Other(_) => continue,
+            };
+            log::info!(
+                "{} was put there by hand and is a file of {:?}, recorded as added",
+                entry.path,
+                source
+            );
+            added.files.push(AddedFile {
+                source: source.clone(),
+                path: entry.path.clone(),
+                size: entry.size,
+                sha1: found.sha1,
+                added_at,
+                dependencies: found.dependencies,
+            });
+            held.insert(key);
+            recorded.push((found.index, source));
+        }
+        if recorded.is_empty() {
+            return;
+        }
+        if let Err(error) = content::write_added(instance, &added).await {
+            log::warn!("the matched files could not be recorded: {error}");
+            return;
+        }
+        for (index, source) in recorded {
+            entries[index].origin = ContentOrigin::Added { source, added_at };
+        }
     }
 
     /// How to start the installed release of the modpack. Call `install` first, which also checks that no file went missing.
@@ -1080,12 +1248,12 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::{
-        content::{AddedFile, AddedSource, ContentOrigin},
         instance::{
             tests::{another_instance, first_instance},
             Instances,
         },
         java::tests::{publish_runtime, COMPONENT},
+        manage::tests::FakeContent,
         marker,
         minecraft::tests::{publish_versions, version, ASSETS},
         neoforge::tests::{publish, VERSION},
@@ -1354,6 +1522,11 @@ pub(crate) mod tests {
 
     fn asked(source: &FakeSource) -> usize {
         source.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// A content site that knows nothing, for listings that are not about matching files.
+    fn no_site() -> FakeContent {
+        FakeContent::new(ProjectSource::Modrinth)
     }
 
     fn unreachable(source: &FakeSource, unreachable: bool) {
@@ -2174,7 +2347,11 @@ pub(crate) mod tests {
         installer.install(&source).await.unwrap();
         assert_eq!(asked(&source) - asked_before, 3);
 
-        let contents = installer.contents(&source, false).await.unwrap().items;
+        let contents = installer
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap()
+            .items;
         assert_eq!(asked(&source) - asked_before, 3);
         let listed: Vec<_> = contents
             .iter()
@@ -2260,7 +2437,10 @@ pub(crate) mod tests {
         std::fs::write(mods.join("own.jar"), b"own").unwrap();
         let before = asked(&source);
 
-        let contents = installer.contents(&source, false).await.unwrap();
+        let contents = installer
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
 
         assert!(!contents.stale);
         let contents = contents.items;
@@ -2341,7 +2521,7 @@ displayURL = "https://example.com/handmade"
 
         let contents = installers
             .of(&instance)
-            .contents(&source, false)
+            .contents(&source, &no_site(), &no_site(), false)
             .await
             .unwrap()
             .items;
@@ -2399,18 +2579,26 @@ displayURL = "https://example.com/handmade"
             LoaderSources::default(),
             ProjectCache::in_memory().unwrap(),
         );
-        let contents = fresh.of(&instance).contents(&source, false).await.unwrap();
+        let contents = fresh
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
         assert_eq!(asked(&source), before + 1);
         assert!(!contents.stale);
         assert_eq!(contents.items[0].title, "Project create.jar");
         assert_eq!(contents.items[3].title, "sodium");
-        fresh.of(&instance).contents(&source, false).await.unwrap();
+        fresh
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
         assert_eq!(asked(&source), before + 1);
 
         installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
         let contents = installers
             .of(&instance)
-            .contents(&source, false)
+            .contents(&source, &no_site(), &no_site(), false)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 1);
@@ -2418,14 +2606,14 @@ displayURL = "https://example.com/handmade"
         assert_eq!(contents.items[0].title, "Project create.jar");
         let contents = installers
             .of(&instance)
-            .contents(&source, true)
+            .contents(&source, &no_site(), &no_site(), true)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 2);
         assert!(!contents.stale);
         let contents = installers
             .of(&instance)
-            .contents(&source, false)
+            .contents(&source, &no_site(), &no_site(), false)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 2);
@@ -2435,7 +2623,7 @@ displayURL = "https://example.com/handmade"
         installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
         let contents = installers
             .of(&instance)
-            .contents(&source, true)
+            .contents(&source, &no_site(), &no_site(), true)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 3);
@@ -2443,7 +2631,7 @@ displayURL = "https://example.com/handmade"
         assert_eq!(contents.items[0].title, "Project create.jar");
         installers
             .of(&instance)
-            .contents(&source, true)
+            .contents(&source, &no_site(), &no_site(), true)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 3);
@@ -2473,7 +2661,7 @@ displayURL = "https://example.com/handmade"
 
         let contents = installers
             .of(&instance)
-            .contents(&source, false)
+            .contents(&source, &no_site(), &no_site(), false)
             .await
             .unwrap();
 
@@ -2495,7 +2683,7 @@ displayURL = "https://example.com/handmade"
         );
         installers
             .of(&instance)
-            .contents(&source, false)
+            .contents(&source, &no_site(), &no_site(), false)
             .await
             .unwrap();
         assert_eq!(asked(&source), before);
@@ -2503,7 +2691,7 @@ displayURL = "https://example.com/handmade"
         installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
         let contents = installers
             .of(&instance)
-            .contents(&source, true)
+            .contents(&source, &no_site(), &no_site(), true)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 1);
