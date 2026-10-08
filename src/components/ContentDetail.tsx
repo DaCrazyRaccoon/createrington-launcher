@@ -293,7 +293,7 @@ function Overview({
           </div>
         )}
         {gallery.length > 0 && (
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <div className="flex shrink-0 gap-2 overflow-x-auto pb-1">
             {gallery.map((picture) => (
               <button
                 key={picture}
