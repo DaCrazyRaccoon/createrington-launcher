@@ -222,6 +222,43 @@ pub struct ContentFiles {
     pub pagination: Pagination,
 }
 
+/// Where a project links to beside its page, as CurseForge lists them. Each is `None` when the project names none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct ContentLinks {
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub issues: Option<String>,
+    #[serde(default)]
+    pub wiki: Option<String>,
+}
+
+/// One project in full, as the app answers it from CurseForge. A key the app does not answer is its default.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentProjectDetails {
+    #[serde(flatten)]
+    pub project: Project,
+    /// CurseForge's HTML as it comes.
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub downloads: Option<u64>,
+    /// Names, in CurseForge's order.
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub links: ContentLinks,
+    /// As ISO 8601 times.
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    /// Full-size picture addresses, in order.
+    #[serde(default)]
+    pub gallery: Vec<String>,
+}
+
 /// Which files of a project fit: those for a Minecraft version, those for a loader, or all of them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -277,6 +314,17 @@ struct FileAnswer {
     file: ContentFile,
 }
 
+#[derive(Deserialize)]
+struct ProjectAnswer {
+    project: ContentProjectDetails,
+}
+
+#[derive(Deserialize)]
+struct ChangelogAnswer {
+    #[serde(default)]
+    changelog: Option<String>,
+}
+
 /// The app validates CurseForge IDs as strings of digits, so they go as strings.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -315,6 +363,19 @@ pub trait AppContent: Sync {
         file_id: u64,
     ) -> impl Future<Output = Result<ContentFile, ApiError>> + Send;
 
+    /// One project in full. `ProjectNotFound` when CurseForge has no such project, or it is not a mod, a resource pack or a shader.
+    fn content_project(
+        &self,
+        project_id: u64,
+    ) -> impl Future<Output = Result<ContentProjectDetails, ApiError>> + Send;
+
+    /// What changed in a file of a project, as CurseForge's HTML; `None` when it has none. `FileNotFound` when CurseForge has no such file, or it is not a file of the project.
+    fn content_changelog(
+        &self,
+        project_id: u64,
+        file_id: u64,
+    ) -> impl Future<Output = Result<Option<String>, ApiError>> + Send;
+
     /// Which project and file each CurseForge fingerprint is. Only the fingerprints travel, nothing of the files.
     fn identify_fingerprints(
         &self,
@@ -342,6 +403,18 @@ impl<A: AppContent + ?Sized> AppContent for &A {
 
     async fn content_file(&self, file_id: u64) -> Result<ContentFile, ApiError> {
         (**self).content_file(file_id).await
+    }
+
+    async fn content_project(&self, project_id: u64) -> Result<ContentProjectDetails, ApiError> {
+        (**self).content_project(project_id).await
+    }
+
+    async fn content_changelog(
+        &self,
+        project_id: u64,
+        file_id: u64,
+    ) -> Result<Option<String>, ApiError> {
+        (**self).content_changelog(project_id, file_id).await
     }
 
     async fn identify_fingerprints(
@@ -443,6 +516,36 @@ impl ApiClient {
             .get_as_within(&path, access_token, CONTENT_TIMEOUT)
             .await?;
         Ok(answer.file)
+    }
+
+    pub async fn content_project(
+        &self,
+        access_token: &str,
+        project_id: u64,
+    ) -> Result<ContentProjectDetails, ApiError> {
+        let path = format!("{PROJECTS_PATH}/{project_id}");
+        let answer: ProjectAnswer = self
+            .get_as_within(&path, access_token, CONTENT_TIMEOUT)
+            .await?;
+        Ok(answer.project)
+    }
+
+    /// The project goes along so the app asks CurseForge once instead of looking the file up first.
+    pub async fn content_changelog(
+        &self,
+        access_token: &str,
+        project_id: u64,
+        file_id: u64,
+    ) -> Result<Option<String>, ApiError> {
+        let project_id = project_id.to_string();
+        let path = with_query(
+            &format!("{FILES_PATH}/{file_id}/changelog"),
+            &[("projectId", project_id.as_str())],
+        );
+        let answer: ChangelogAnswer = self
+            .get_as_within(&path, access_token, CONTENT_TIMEOUT)
+            .await?;
+        Ok(answer.changelog)
     }
 
     /// The projects and files behind these fingerprints, asked for in groups the app accepts.
@@ -668,6 +771,70 @@ mod tests {
         assert_eq!(file.release_type, ReleaseType::Other("preview".into()));
         let request = request.await.unwrap();
         assert!(request.starts_with("GET /api/launcher/content/files/6641610 "));
+    }
+
+    #[tokio::test]
+    async fn one_project_is_read_in_full_with_defaults_for_what_the_app_leaves_out() {
+        let body = r#"{"success":true,"data":{"project":{"source":"curseforge","id":"328085","slug":"create","kind":"mod","name":"Create","summary":"Building Tools","author":"simibubi","iconUrl":null,"url":"https://www.curseforge.com/minecraft/mc-mods/create","description":"<p>Hi</p>","downloads":123,"categories":["Technology","Decoration"],"links":{"source":"https://github.com/Creators-of-Create/Create","issues":null,"wiki":null},"createdAt":"2019-01-01T00:00:00.000Z","updatedAt":"2026-09-01T10:00:00.000Z","gallery":["https://media.forgecdn.net/attachments/1.png"]}}}"#;
+        let (api, request) = serve(200, body).await;
+
+        let project = api.content_project("app-token", 328085).await.unwrap();
+
+        assert_eq!(project.project.name, "Create");
+        assert!(project.project.latest_files.is_empty());
+        assert_eq!(project.description.as_deref(), Some("<p>Hi</p>"));
+        assert_eq!(project.downloads, Some(123));
+        assert_eq!(project.categories, ["Technology", "Decoration"]);
+        assert!(project
+            .links
+            .source
+            .as_deref()
+            .unwrap()
+            .ends_with("/Create"));
+        assert_eq!(project.links.issues, None);
+        assert_eq!(
+            project.created_at.as_deref(),
+            Some("2019-01-01T00:00:00.000Z")
+        );
+        assert_eq!(project.gallery.len(), 1);
+        let request = request.await.unwrap();
+        assert!(request.starts_with("GET /api/launcher/content/projects/328085 "));
+
+        let bare = r#"{"success":true,"data":{"project":{"source":"curseforge","id":"1","slug":"one","kind":"mod","name":"One","summary":null,"author":null,"iconUrl":null,"url":"https://www.curseforge.com/minecraft/mc-mods/one","description":null,"updatedAt":"2026-09-01T10:00:00.000Z"}}}"#;
+        let (api, _request) = serve(200, bare).await;
+
+        let project = api.content_project("app-token", 1).await.unwrap();
+
+        assert_eq!(project.description, None);
+        assert_eq!(project.downloads, None);
+        assert!(project.categories.is_empty());
+        assert_eq!(project.links, ContentLinks::default());
+        assert_eq!(project.created_at, None);
+        assert!(project.gallery.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_changelog_is_asked_for_with_its_project_and_may_be_none() {
+        let body = r#"{"success":true,"data":{"changelog":"<p>Fixed</p>"}}"#;
+        let (api, request) = serve(200, body).await;
+
+        let changelog = api
+            .content_changelog("app-token", 328085, 6641610)
+            .await
+            .unwrap();
+
+        assert_eq!(changelog.as_deref(), Some("<p>Fixed</p>"));
+        let request = request.await.unwrap();
+        assert!(
+            request
+                .starts_with("GET /api/launcher/content/files/6641610/changelog?projectId=328085 "),
+            "{request}"
+        );
+
+        let none = r#"{"success":true,"data":{"changelog":null}}"#;
+        let (api, _request) = serve(200, none).await;
+        let changelog = api.content_changelog("app-token", 1, 2).await.unwrap();
+        assert_eq!(changelog, None);
     }
 
     #[tokio::test]

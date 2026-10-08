@@ -39,6 +39,7 @@ import type { Contents } from "../hooks/use-contents";
 import type { MainAction } from "../hooks/use-main-action";
 import {
   isBlocked,
+  detailProjectOf,
   displayName,
   isCustom,
   matches,
@@ -53,6 +54,7 @@ import {
 import { openLink } from "../lib/links";
 import { AddContentDialog } from "./AddContentDialog";
 import { ContentIcon, PackageTile, SitePill } from "./content-tiles";
+import { ContentDetailDialog } from "./ContentDetailDialog";
 import { DataTable, type DataTableColumn } from "./data-table";
 import { DeleteContentDialog } from "./DeleteContentDialog";
 import { Notice } from "./Notice";
@@ -86,7 +88,13 @@ const CONTROLS_WIDTH = 112;
 const HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
 
-function NameCell({ item }: { item: ContentItem }) {
+function NameCell({
+  item,
+  onOpen,
+}: {
+  item: ContentItem;
+  onOpen: (item: ContentItem) => void;
+}) {
   const site = siteOf(item);
   if (!site) {
     return (
@@ -99,20 +107,35 @@ function NameCell({ item }: { item: ContentItem }) {
       </div>
     );
   }
-  return (
-    <div className="flex min-w-0 items-center gap-3">
+  const content = (
+    <>
       <ContentIcon
         key={item.iconUrl ?? item.logoUrl ?? ""}
         sources={[item.iconUrl, item.logoUrl]}
       />
       <div className="flex min-w-0 flex-col">
-        <span className="truncate font-medium">{item.title}</span>
+        <span className="truncate font-medium underline-offset-4 group-hover:underline">
+          {item.title}
+        </span>
         <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
           <SitePill site={site} />
           {item.author && <span className="truncate">{item.author}</span>}
         </span>
       </div>
-    </div>
+    </>
+  );
+  if (!detailProjectOf(item)) {
+    return <div className="flex min-w-0 items-center gap-3">{content}</div>;
+  }
+  return (
+    <button
+      type="button"
+      aria-label={`Open the detail of ${item.title}`}
+      className="group flex max-w-full min-w-0 cursor-pointer items-center gap-3 text-left"
+      onClick={() => onOpen(item)}
+    >
+      {content}
+    </button>
   );
 }
 
@@ -302,6 +325,7 @@ export function ContentsPage({
   const [tab, setTab] = useState<Kind>("all");
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
+  const [detail, setDetail] = useState<ContentItem | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const blocked = isBlocked(action, actions.working);
@@ -333,7 +357,7 @@ export function ContentsPage({
         key: "name",
         header: "Name",
         minWidth: 240,
-        render: (item) => <NameCell item={item} />,
+        render: (item) => <NameCell item={item} onOpen={setDetail} />,
         skeleton: () => (
           <div className="flex items-center gap-3">
             <Skeleton className="size-7 shrink-0 rounded-md" />
@@ -541,6 +565,17 @@ export function ContentsPage({
         onInstallStart={action.joinContent}
         onLostFailure={actions.reportFailure}
         onClose={() => setAdding(false)}
+      />
+      <ContentDetailDialog
+        instance={instance}
+        item={detail}
+        blocked={blocked}
+        installing={detail !== null && updating === detail.path}
+        refreshKey={contents.items}
+        onInstall={(item, file) =>
+          update(item, { source: file.source, fileId: file.id })
+        }
+        onClose={() => setDetail(null)}
       />
     </Tabs>
   );

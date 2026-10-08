@@ -51,7 +51,7 @@ pub use loader::Loader;
 pub use lock::SharedLock;
 pub use manage::{
     ContentHit, ContentHits, ContentInstalled, ContentPlan, ContentUpdate, ContentUpdates,
-    DependencyState, InstalledProject, PlannedDependency, RemovePlan,
+    ContentVersions, DependencyState, InstalledProject, PlannedDependency, RemovePlan,
 };
 pub use marker::InstalledFile;
 pub use pack::{InstallOutcome, Replaced};

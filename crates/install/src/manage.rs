@@ -8,7 +8,7 @@ use launcher_api::{
     ContentFile, ContentKind, ContentLoader, ContentPage, ContentQuery, ContentTarget, PackFolder,
     Pagination, Project, ProjectHit, ProjectSource,
 };
-use launcher_content::{ContentSource, InstalledContent, NewestFile};
+use launcher_content::{ContentSource, InstalledContent, NewestFile, ProjectDetails};
 use serde::Serialize;
 use tokio::fs;
 
@@ -141,6 +141,18 @@ pub struct ContentUpdates {
     pub stale: bool,
 }
 
+/// One page of a project's files that fit the instance's modpack, newest first, for the Versions tab of its detail.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentVersions {
+    pub files: Vec<ContentFile>,
+    pub pagination: Pagination,
+    /// The Minecraft version and loader every file fits.
+    pub target: ContentTarget,
+    /// The ID of the instance's file of the project on this site, when it holds one.
+    pub installed: Option<String>,
+}
+
 fn kind_of(folder: PackFolder) -> ContentKind {
     match folder {
         PackFolder::Mods => ContentKind::Mod,
@@ -200,6 +212,23 @@ fn is_content_path(path: &str) -> bool {
 
 fn is_gone(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::NotFound
+}
+
+/// The ID, on its site, of the file an entry holds: the pack's file or the one the player put in its place, or the file the player added. `None` for a file no record names.
+fn installed_file_id(entry: &ContentEntry, added: &Added) -> Option<String> {
+    match &entry.origin {
+        ContentOrigin::Pack {
+            file_id,
+            replaced_by,
+            ..
+        } => Some(replaced_by.clone().unwrap_or_else(|| file_id.to_string())),
+        ContentOrigin::Added { .. } => added
+            .files
+            .iter()
+            .find(|file| file.is_at(&entry.path))
+            .map(AddedFile::file_id),
+        ContentOrigin::ByHand => None,
+    }
 }
 
 /// One file of an install, with everything decided before the first file moves.
@@ -911,6 +940,50 @@ impl Installer {
             .map_err(InstallError::Disk)
     }
 
+    /// Everything `source` tells about the project with this ID, for its detail. The project goes into the cache on the way.
+    pub async fn content_details(
+        &self,
+        source: &impl ContentSource,
+        project_id: &str,
+    ) -> Result<ProjectDetails, InstallError> {
+        let details = source.project_details(project_id).await?;
+        if let Err(error) = self.cache.remember(vec![details.project.clone()]).await {
+            log::warn!("the project cache did not keep the project: {error}");
+        }
+        Ok(details)
+    }
+
+    /// One page of the files of the project with this ID that fit this modpack, newest first, naming the one the instance holds.
+    pub async fn content_versions(
+        &self,
+        source: &impl ContentSource,
+        project_id: &str,
+        page: ContentPage,
+    ) -> Result<ContentVersions, InstallError> {
+        let project = source
+            .projects(&[project_id])
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| InstallError::ContentNotFound(source.site()))?;
+        let (record, added) = self.record_and_added().await?;
+        let record = record.ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&record, &project.kind)?;
+        let listed = source.files(project_id, &target, page).await?;
+        let entries = self.entries(Some(&record), &added).await?;
+        let wanted = (source.site(), project.id.clone());
+        let installed = entries
+            .iter()
+            .filter(|entry| entry.project_key().as_ref() == Some(&wanted))
+            .find_map(|entry| installed_file_id(entry, &added));
+        Ok(ContentVersions {
+            files: listed.files,
+            pagination: listed.pagination,
+            target,
+            installed,
+        })
+    }
+
     /// For every entry whose project lives on `source`'s site, the newer file when there is one: from the cache first, asked of the site for entries the cache has never answered for or, with `refresh`, answered more than a day ago. A site that does not answer leaves the cached answers and marks them stale.
     pub async fn content_updates(
         &self,
@@ -1270,6 +1343,19 @@ pub(crate) mod tests {
                 .ok_or_else(|| not_found(&self.site))
         }
 
+        async fn changelog(
+            &self,
+            project_id: &str,
+            file_id: &str,
+        ) -> Result<Option<String>, ContentError> {
+            self.note(format!("changelog {project_id} {file_id}"));
+            self.files
+                .iter()
+                .find(|file| file.id == file_id && file.project_id == project_id)
+                .map(|file| file.changelog.clone())
+                .ok_or_else(|| not_found(&self.site))
+        }
+
         async fn newest(
             &self,
             installed: &[InstalledContent],
@@ -1322,6 +1408,86 @@ pub(crate) mod tests {
                 })
                 .collect())
         }
+    }
+
+    #[tokio::test]
+    async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instance_holds() {
+        let (installer, site, _root, _) = installer("manage-versions").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("1011", "create", ContentKind::Mod)
+            .project("2020", "textures", ContentKind::Resourcepack)
+            .file(
+                &site,
+                "1011",
+                "7000",
+                "create-7.jar",
+                Some(b"create seven"),
+                &[],
+            )
+            .file(&site, "1011", "11", "create.jar", Some(b"create mod"), &[])
+            .file(&site, "2020", "500", "textures.zip", Some(b"zip"), &[]);
+        let page = ContentPage { page: 0, limit: 20 };
+
+        let versions = installer
+            .content_versions(&curseforge, "1011", page)
+            .await
+            .unwrap();
+
+        let ids: Vec<&str> = versions.files.iter().map(|file| file.id.as_str()).collect();
+        assert_eq!(ids, ["7000", "11"]);
+        assert_eq!(versions.installed.as_deref(), Some("11"));
+        assert_eq!(
+            versions.target,
+            ContentTarget {
+                minecraft_version: Some("1.21.1".into()),
+                loader: Some(ContentLoader::Neoforge),
+            }
+        );
+        assert_eq!(versions.pagination.total, 2);
+
+        let textures = installer
+            .content_versions(&curseforge, "2020", page)
+            .await
+            .unwrap();
+        assert_eq!(textures.installed, None);
+        assert_eq!(
+            textures.target.loader, None,
+            "a resource pack has no loader"
+        );
+
+        let missing = installer
+            .content_versions(&curseforge, "9", page)
+            .await
+            .unwrap_err();
+        assert!(matches!(missing, InstallError::ContentNotFound(_)));
+
+        installer
+            .content_install(&curseforge, "7000", &[])
+            .await
+            .unwrap();
+        let versions = installer
+            .content_versions(&curseforge, "1011", page)
+            .await
+            .unwrap();
+        assert_eq!(
+            versions.installed.as_deref(),
+            Some("7000"),
+            "the file in the pack's place counts as the installed one"
+        );
+
+        let details = installer
+            .content_details(&curseforge, "1011")
+            .await
+            .unwrap();
+        assert_eq!(details.project.name, "Project create");
+        let cached = installer
+            .cache
+            .lookup(vec![(ProjectSource::Curseforge, "1011".into())])
+            .await
+            .unwrap();
+        assert_eq!(cached[0].project.name, "Project create");
     }
 
     fn jar(mod_id: &str) -> Vec<u8> {

@@ -9,6 +9,7 @@ use crate::{
     error::ContentError,
     source::{
         ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, ProjectDetails,
+        ProjectLinks,
     },
 };
 
@@ -92,17 +93,29 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
             .collect())
     }
 
-    /// The app answers no more than the project itself.
+    /// CurseForge names no followers, no license and no Discord: those stay empty.
     async fn project_details(&self, id: &str) -> Result<ProjectDetails, ContentError> {
-        let project =
-            self.projects(&[id])
-                .await?
-                .into_iter()
-                .next()
-                .ok_or(ContentError::NotFound {
-                    site: ProjectSource::Curseforge,
-                })?;
-        Ok(ProjectDetails::only(project))
+        let id = id_of(id).ok_or(ContentError::NotFound {
+            site: ProjectSource::Curseforge,
+        })?;
+        let found = self.app.content_project(id).await.map_err(app_error)?;
+        Ok(ProjectDetails {
+            project: found.project,
+            description: found.description.filter(|text| !text.trim().is_empty()),
+            downloads: found.downloads,
+            followers: None,
+            categories: found.categories,
+            license: None,
+            links: ProjectLinks {
+                source: found.links.source,
+                issues: found.links.issues,
+                wiki: found.links.wiki,
+                discord: None,
+            },
+            created_at: found.created_at,
+            updated_at: found.updated_at,
+            gallery: found.gallery,
+        })
     }
 
     async fn files(
@@ -125,6 +138,24 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
             site: ProjectSource::Curseforge,
         })?;
         self.app.content_file(id).await.map_err(app_error)
+    }
+
+    async fn changelog(
+        &self,
+        project_id: &str,
+        file_id: &str,
+    ) -> Result<Option<String>, ContentError> {
+        let not_found = || ContentError::NotFound {
+            site: ProjectSource::Curseforge,
+        };
+        let project_id = id_of(project_id).ok_or_else(not_found)?;
+        let file_id = id_of(file_id).ok_or_else(not_found)?;
+        let changelog = self
+            .app
+            .content_changelog(project_id, file_id)
+            .await
+            .map_err(app_error)?;
+        Ok(changelog.filter(|text| !text.trim().is_empty()))
     }
 
     /// From the newest files the app lists next to each project: no request per file.
@@ -233,8 +264,9 @@ mod tests {
     use std::sync::Mutex;
 
     use launcher_api::{
-        ContentDownload, ContentFingerprints, ContentKind, ContentLoader, ContentProjects,
-        FingerprintMatch, LatestFile, PackFileSource, Pagination, ReleaseType,
+        ContentDownload, ContentFingerprints, ContentKind, ContentLinks, ContentLoader,
+        ContentProjectDetails, ContentProjects, FingerprintMatch, LatestFile, PackFileSource,
+        Pagination, ReleaseType,
     };
 
     use super::*;
@@ -329,6 +361,54 @@ mod tests {
                 code: Some(ErrorCode::FileNotFound),
                 message: "no such file".into(),
             })
+        }
+
+        async fn content_project(
+            &self,
+            project_id: u64,
+        ) -> Result<ContentProjectDetails, ApiError> {
+            self.refuse()?;
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("project {project_id}"));
+            let project = self
+                .projects
+                .iter()
+                .find(|project| project.id == project_id.to_string())
+                .cloned()
+                .ok_or(ApiError::Refused {
+                    status: 404,
+                    code: Some(ErrorCode::ProjectNotFound),
+                    message: "no such project".into(),
+                })?;
+            Ok(ContentProjectDetails {
+                project,
+                description: Some(" ".into()),
+                downloads: Some(42),
+                categories: vec!["Technology".into()],
+                links: ContentLinks {
+                    source: Some("https://github.com/x/y".into()),
+                    issues: None,
+                    wiki: None,
+                },
+                created_at: Some("2019-01-01T00:00:00.000Z".into()),
+                updated_at: Some("2026-09-01T10:00:00.000Z".into()),
+                gallery: vec!["https://media.forgecdn.net/attachments/1.png".into()],
+            })
+        }
+
+        async fn content_changelog(
+            &self,
+            project_id: u64,
+            file_id: u64,
+        ) -> Result<Option<String>, ApiError> {
+            self.refuse()?;
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("changelog {project_id} {file_id}"));
+            Ok((file_id == 6641610).then(|| "<p>Fixed</p>".to_owned()))
         }
 
         async fn identify_fingerprints(
@@ -554,7 +634,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn details_hold_the_project_alone_until_the_app_answers_more() {
+    async fn details_hold_what_the_app_answers_and_nothing_curseforge_does_not_name() {
         let app = FakeApp {
             projects: vec![project("7")],
             ..FakeApp::default()
@@ -564,9 +644,44 @@ mod tests {
         let details = curseforge.project_details("7").await.unwrap();
 
         assert_eq!(details.project.name, "Project 7");
-        assert_eq!(details.description, None);
-        assert!(details.categories.is_empty());
-        assert!(details.gallery.is_empty());
+        assert_eq!(details.description, None, "a blank description is none");
+        assert_eq!(details.downloads, Some(42));
+        assert_eq!(details.followers, None);
+        assert_eq!(details.categories, ["Technology"]);
+        assert_eq!(details.license, None);
+        assert_eq!(
+            details.links.source.as_deref(),
+            Some("https://github.com/x/y")
+        );
+        assert_eq!(details.links.discord, None);
+        assert_eq!(
+            details.created_at.as_deref(),
+            Some("2019-01-01T00:00:00.000Z")
+        );
+        assert_eq!(details.gallery.len(), 1);
+        let missing = curseforge.project_details("8").await.unwrap_err();
+        assert!(matches!(missing, ContentError::NotFound { .. }));
+        assert_eq!(*app.asked.lock().unwrap(), ["project 7", "project 8"]);
+    }
+
+    #[tokio::test]
+    async fn a_changelog_is_asked_for_by_the_numbers_of_its_project_and_file() {
+        let app = FakeApp::default();
+        let curseforge = Curseforge::new(&app);
+
+        let changelog = curseforge.changelog("328085", "6641610").await.unwrap();
+        assert_eq!(changelog.as_deref(), Some("<p>Fixed</p>"));
+        let none = curseforge.changelog("328085", "1").await.unwrap();
+        assert_eq!(none, None);
+        let odd = curseforge
+            .changelog("AANobbMI", "6641610")
+            .await
+            .unwrap_err();
+        assert!(matches!(odd, ContentError::NotFound { .. }));
+        assert_eq!(
+            *app.asked.lock().unwrap(),
+            ["changelog 328085 6641610", "changelog 328085 1"]
+        );
     }
 
     #[tokio::test]

@@ -23,9 +23,9 @@ use launcher_core::{
 };
 use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
 use launcher_install::{
-    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, InstallError,
-    InstallFailure, InstallOutcome, InstallStatus, Installers, Instance, InstanceId, Instances,
-    Layout, PackState, RemovePlan,
+    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
+    InstallError, InstallFailure, InstallOutcome, InstallStatus, Installers, Instance, InstanceId,
+    Instances, Layout, PackState, RemovePlan,
 };
 use serde::Serialize;
 use tauri::{
@@ -477,6 +477,17 @@ impl ContentSource for Site<'_> {
         }
     }
 
+    async fn changelog(
+        &self,
+        project_id: &str,
+        file_id: &str,
+    ) -> Result<Option<String>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.changelog(project_id, file_id).await,
+            Self::Modrinth(site) => site.changelog(project_id, file_id).await,
+        }
+    }
+
     async fn newest(
         &self,
         installed: &[InstalledContent],
@@ -526,6 +537,65 @@ async fn content_plan_newest(
     let installer = app.state::<Installers>().of(&instance);
     let site = Site::of(&app, source)?;
     Ok(installer.content_plan_newest(&site, &project_id).await?)
+}
+
+#[tauri::command]
+async fn content_plan(
+    instance: InstanceId,
+    source: ProjectSource,
+    file_id: String,
+    app: AppHandle,
+) -> Result<ContentPlan, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_plan(&site, &file_id).await?)
+}
+
+#[tauri::command]
+async fn content_details(
+    instance: InstanceId,
+    source: ProjectSource,
+    project_id: String,
+    app: AppHandle,
+) -> Result<ProjectDetails, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_details(&site, &project_id).await?)
+}
+
+#[tauri::command]
+async fn content_versions(
+    instance: InstanceId,
+    source: ProjectSource,
+    project_id: String,
+    page: u32,
+    app: AppHandle,
+) -> Result<ContentVersions, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    let page = ContentPage {
+        page,
+        limit: CONTENT_PAGE_SIZE,
+    };
+    Ok(installer.content_versions(&site, &project_id, page).await?)
+}
+
+#[tauri::command]
+async fn content_changelog(
+    source: ProjectSource,
+    project_id: String,
+    file_id: String,
+    app: AppHandle,
+) -> Result<Option<String>, InstallFailure> {
+    let site = Site::of(&app, source)?;
+    let changelog = site
+        .changelog(&project_id, &file_id)
+        .await
+        .map_err(InstallError::from)?;
+    Ok(changelog)
 }
 
 #[tauri::command]
@@ -962,6 +1032,10 @@ pub fn run() {
             content_update,
             content_search,
             content_plan_newest,
+            content_plan,
+            content_details,
+            content_versions,
+            content_changelog,
             content_install,
             content_remove_plan,
             content_remove,

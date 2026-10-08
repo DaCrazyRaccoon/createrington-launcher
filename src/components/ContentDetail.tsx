@@ -1,0 +1,689 @@
+import {
+  Badge,
+  Button,
+  cn,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Skeleton,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from "@createrington/ui";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  LoaderCircle,
+} from "lucide-react";
+import {
+  useContentDetail,
+  type ContentDetail as Detail,
+  type DetailTab,
+} from "../hooks/use-content-detail";
+import {
+  fileVersion,
+  formatCount,
+  formatDate,
+  formatSize,
+  releaseTypeLabel,
+  SITE_LABELS,
+  targetLabel,
+  type ContentFile,
+  type ContentKind,
+  type DetailProject,
+  type ProjectDetails,
+  type ProjectLinks,
+  type ReleaseType,
+} from "../lib/contents";
+import { openPage } from "../lib/links";
+import { formatOf, linkUrl, pictureUrl } from "../lib/richText";
+import { keepOpenOnTitleBar } from "../lib/titleBar";
+import { isWebLink } from "../lib/webLink";
+import { DialogBottom, DialogTop, Muted, TAB_TRIGGER } from "./content-dialog";
+import { ContentIcon, SitePill } from "./content-tiles";
+import { Notice } from "./Notice";
+import { RichText } from "./RichText";
+
+interface ContentDetailProps {
+  instance: string;
+  project: DetailProject;
+  blocked: boolean;
+  installing: boolean;
+  manualUrl?: string | null;
+  refreshKey: unknown;
+  onBack?: () => void;
+  onInstall: (file: ContentFile) => void;
+}
+
+const TABS: { id: DetailTab; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "versions", label: "Versions" },
+];
+
+const KIND_LABELS: Record<ContentKind, string> = {
+  mod: "Mod",
+  resourcepack: "Resource pack",
+  shader: "Shader",
+};
+
+const LINKS: { key: keyof ProjectLinks; label: string }[] = [
+  { key: "source", label: "Source" },
+  { key: "issues", label: "Issues" },
+  { key: "wiki", label: "Wiki" },
+  { key: "discord", label: "Discord" },
+];
+
+const TYPE_CLASSES: Record<string, string> = {
+  release: "border-success/30 bg-success/10 text-success",
+  beta: "border-primary/30 bg-primary/15 text-primary",
+  alpha: "border-destructive/30 bg-destructive/12 text-destructive",
+};
+const OTHER_TYPE_CLASSES = "border-border bg-muted text-muted-foreground";
+
+const LOADING_ROWS = 6;
+const VERSION_ROW =
+  "grid h-14 grid-cols-[minmax(0,1fr)_auto_5.75rem] items-center gap-3 px-5";
+
+function TypePill({ type }: { type: ReleaseType }) {
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium",
+        TYPE_CLASSES[type] ?? OTHER_TYPE_CLASSES,
+      )}
+    >
+      {releaseTypeLabel(type)}
+    </span>
+  );
+}
+
+function Installed({ children }: { children: string }) {
+  return (
+    <Muted>
+      <Check className="text-success size-3.5" />
+      {children}
+    </Muted>
+  );
+}
+
+function Installing() {
+  return (
+    <Muted>
+      <LoaderCircle className="size-3.5 animate-spin" />
+      Installing
+    </Muted>
+  );
+}
+
+function ProjectAction({
+  detail,
+  name,
+  blocked,
+  installing,
+  manualUrl,
+  onInstall,
+}: {
+  detail: Detail;
+  name: string;
+  blocked: boolean;
+  installing: boolean;
+  manualUrl: string | null;
+  onInstall: (file: ContentFile) => void;
+}) {
+  if (installing) return <Installing />;
+  if (manualUrl) {
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={`Open the page of ${name}`}
+        onClick={() => openPage(manualUrl)}
+      >
+        Open page
+      </Button>
+    );
+  }
+  const newest = detail.newest;
+  if (!newest) {
+    if (detail.versionsLoading) return <Skeleton className="h-8 w-20" />;
+    return <Muted>Not available</Muted>;
+  }
+  if (detail.installed === newest.id) {
+    return <Installed>{`Installed ${fileVersion(newest)}`}</Installed>;
+  }
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={`Install ${fileVersion(newest)} of ${name}`}
+      disabled={blocked}
+      onClick={() => onInstall(newest)}
+    >
+      {detail.installed === null
+        ? "Install"
+        : `Update to ${fileVersion(newest)}`}
+    </Button>
+  );
+}
+
+function statsOf(details: ProjectDetails): { label: string; value: string }[] {
+  const stats: { label: string; value: string }[] = [];
+  if (details.downloads !== null) {
+    stats.push({ label: "Downloads", value: formatCount(details.downloads) });
+  }
+  if (details.followers !== null) {
+    stats.push({ label: "Followers", value: formatCount(details.followers) });
+  }
+  const updated = formatDate(details.updatedAt);
+  if (updated) stats.push({ label: "Updated", value: updated });
+  const created = formatDate(details.createdAt);
+  if (created) stats.push({ label: "Created", value: created });
+  if (details.license) stats.push({ label: "License", value: details.license });
+  return stats;
+}
+
+function Overview({
+  project,
+  detail,
+  blocked,
+  installing,
+  manualUrl,
+  onInstall,
+}: {
+  project: DetailProject;
+  detail: Detail;
+  blocked: boolean;
+  installing: boolean;
+  manualUrl: string | null;
+  onInstall: (file: ContentFile) => void;
+}) {
+  const details = detail.details;
+  const gallery =
+    details?.gallery
+      .map(pictureUrl)
+      .filter((picture): picture is string => picture !== null) ?? [];
+  const site = project.source;
+  const pageUrl = project.url && isWebLink(project.url) ? project.url : null;
+  const links = details
+    ? LINKS.map(({ key, label }) => ({
+        label,
+        url: linkUrl(details.links[key], site),
+      })).filter((link) => link.url !== null)
+    : [];
+
+  return (
+    <>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+        <div className="border-border bg-muted/40 flex items-start gap-3.5 rounded-lg border p-3.5">
+          <ContentIcon
+            key={project.iconUrl ?? ""}
+            sources={[project.iconUrl]}
+            className="size-14"
+          />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="flex min-w-0 items-center gap-2 leading-[22px]">
+              <span className="truncate text-base font-semibold">
+                {project.name}
+              </span>
+              {project.author && (
+                <span className="text-muted-foreground shrink-0 text-xs">
+                  {project.author}
+                </span>
+              )}
+            </span>
+            <span className="text-muted-foreground flex items-center gap-2 text-xs leading-4">
+              <SitePill site={site} />
+              {KIND_LABELS[project.kind]}
+            </span>
+            {project.summary && (
+              <p className="text-foreground/85 line-clamp-2 text-[13px] leading-[18px]">
+                {project.summary}
+              </p>
+            )}
+          </div>
+          <div className="flex h-8 shrink-0 items-center">
+            <ProjectAction
+              detail={detail}
+              name={project.name}
+              blocked={blocked}
+              installing={installing}
+              manualUrl={manualUrl}
+              onInstall={onInstall}
+            />
+          </div>
+        </div>
+        {details ? (
+          <div className="flex flex-wrap gap-x-8 gap-y-2 px-0.5">
+            {statsOf(details).map((stat) => (
+              <div key={stat.label} className="flex flex-col gap-0.5">
+                <span className="text-muted-foreground text-[11px] leading-3.5 font-semibold tracking-wider uppercase">
+                  {stat.label}
+                </span>
+                <span className="text-sm leading-5 tabular-nums">
+                  {stat.value}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : detail.detailsFailure ? null : (
+          <div className="flex gap-8 px-0.5">
+            {Array.from({ length: 3 }, (_, index) => (
+              <div key={index} className="flex flex-col gap-1.5">
+                <Skeleton className="h-3 w-16" />
+                <Skeleton className="h-4 w-12" />
+              </div>
+            ))}
+          </div>
+        )}
+        {details && details.categories.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {details.categories.map((category) => (
+              <Badge
+                key={category}
+                variant="outline"
+                className="text-foreground/85 font-medium"
+              >
+                {category}
+              </Badge>
+            ))}
+          </div>
+        )}
+        {gallery.length > 0 && (
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {gallery.map((picture) => (
+              <button
+                key={picture}
+                type="button"
+                aria-label="Open the picture in the browser"
+                className="bg-muted h-21 w-37.5 shrink-0 cursor-pointer overflow-hidden rounded-md"
+                onClick={() => openPage(picture)}
+              >
+                <img
+                  src={picture}
+                  alt=""
+                  loading="lazy"
+                  draggable={false}
+                  className="size-full object-cover"
+                />
+              </button>
+            ))}
+          </div>
+        )}
+        {details ? (
+          details.description ? (
+            <RichText
+              source={details.description}
+              format={formatOf(site)}
+              site={site}
+              className="text-foreground/85 max-w-[70ch]"
+            />
+          ) : (
+            <p className="text-muted-foreground">
+              The project has no description.
+            </p>
+          )
+        ) : detail.detailsFailure ? (
+          <Notice title={detail.detailsFailure}>
+            <Button variant="outline" size="sm" onClick={detail.retry}>
+              Try again
+            </Button>
+          </Notice>
+        ) : (
+          <div className="flex max-w-[70ch] flex-col gap-2">
+            <Skeleton className="h-3.5 w-full" />
+            <Skeleton className="h-3.5 w-11/12" />
+            <Skeleton className="h-3.5 w-4/5" />
+          </div>
+        )}
+      </div>
+      <DialogBottom>
+        {pageUrl && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2.5"
+            onClick={() => openPage(pageUrl)}
+          >
+            <ExternalLink />
+            Open on {SITE_LABELS[site]}
+          </Button>
+        )}
+        <span className="flex-1" />
+        {links.map((link) => (
+          <Button
+            key={link.label}
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground"
+            onClick={() => openPage(link.url ?? "")}
+          >
+            {link.label}
+          </Button>
+        ))}
+      </DialogBottom>
+    </>
+  );
+}
+
+function VersionRow({
+  file,
+  installed,
+  blocked,
+  installing,
+  onChangelog,
+  onInstall,
+}: {
+  file: ContentFile;
+  installed: boolean;
+  blocked: boolean;
+  installing: boolean;
+  onChangelog: (file: ContentFile) => void;
+  onInstall: (file: ContentFile) => void;
+}) {
+  const version = fileVersion(file);
+  const date = formatDate(file.publishedAt);
+  const parts = [formatSize(file.size)];
+  if (date) parts.push(date);
+  if (file.downloads !== null) {
+    parts.push(`${formatCount(file.downloads)} downloads`);
+  }
+  return (
+    <div className={cn(VERSION_ROW, "border-border/60 border-b")}>
+      <div className="flex min-w-0 flex-col justify-center gap-0.5">
+        <span className="flex min-w-0 items-center gap-2 leading-[18px]">
+          <span className="truncate font-medium">{version}</span>
+          <TypePill type={file.releaseType} />
+        </span>
+        <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs leading-4 whitespace-nowrap">
+          <span className="truncate">{file.fileName}</span>
+          {parts.map((part) => (
+            <span key={part} className="flex shrink-0 gap-1.5">
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">{part}</span>
+            </span>
+          ))}
+        </span>
+      </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="text-muted-foreground"
+        aria-label={`Changelog of ${version}`}
+        onClick={() => onChangelog(file)}
+      >
+        Changelog
+      </Button>
+      <div className="flex justify-end">
+        {installing ? (
+          <Installing />
+        ) : installed ? (
+          <Installed>Installed</Installed>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Install ${version}`}
+            disabled={blocked}
+            onClick={() => onInstall(file)}
+          >
+            Install
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LoadingVersions() {
+  return (
+    <>
+      {Array.from({ length: LOADING_ROWS }, (_, index) => (
+        <div
+          key={index}
+          className={cn(VERSION_ROW, "border-border/60 border-b")}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Skeleton className="h-3.5 w-32" />
+            <Skeleton className="h-3 w-64" />
+          </div>
+          <Skeleton className="h-8 w-20" />
+          <div className="flex justify-end">
+            <Skeleton className="h-8 w-17" />
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Versions({
+  detail,
+  blocked,
+  installing,
+  onInstall,
+}: {
+  detail: Detail;
+  blocked: boolean;
+  installing: boolean;
+  onInstall: (file: ContentFile) => void;
+}) {
+  const versions = detail.versions;
+  const pagination = versions?.pagination ?? null;
+  const isFirst = detail.page === 0;
+  const isLast =
+    pagination === null || detail.page >= pagination.totalPages - 1;
+  return (
+    <>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {detail.versionsFailure ? (
+          <div className="flex h-full items-center justify-center p-6">
+            <Notice title={detail.versionsFailure}>
+              <Button variant="outline" size="sm" onClick={detail.retry}>
+                Try again
+              </Button>
+            </Notice>
+          </div>
+        ) : versions === null ? (
+          <LoadingVersions />
+        ) : versions.files.length === 0 ? (
+          <p className="text-muted-foreground px-4 py-8 text-center">
+            No file fits this modpack.
+          </p>
+        ) : (
+          versions.files.map((file) => (
+            <VersionRow
+              key={file.id}
+              file={file}
+              installed={file.id === detail.installed}
+              blocked={blocked || installing}
+              installing={installing && file.id !== detail.installed}
+              onChangelog={detail.openChangelog}
+              onInstall={onInstall}
+            />
+          ))
+        )}
+      </div>
+      <DialogBottom>
+        <p className="text-muted-foreground mr-auto text-xs">
+          {versions ? `For ${targetLabel(versions.target)}, newest first` : ""}
+        </p>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={isFirst || detail.versionsLoading}
+          onClick={() => detail.goTo(detail.page - 1)}
+        >
+          <ChevronLeft />
+          Previous
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={isLast || detail.versionsLoading}
+          onClick={() => detail.goTo(detail.page + 1)}
+        >
+          Next
+          <ChevronRight />
+        </Button>
+      </DialogBottom>
+    </>
+  );
+}
+
+function ChangelogDialog({
+  project,
+  detail,
+}: {
+  project: DetailProject;
+  detail: Detail;
+}) {
+  const changelog = detail.changelog;
+  if (!changelog) return null;
+  const { file } = changelog;
+  const version = fileVersion(file);
+  const date = formatDate(file.publishedAt);
+  const subtitle = [
+    date ? `Released ${date}` : null,
+    file.fileName,
+    formatSize(file.size),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) detail.closeChangelog();
+      }}
+    >
+      <DialogContent
+        className="flex max-h-[calc(100%-6rem)] flex-col gap-0 p-0 text-sm sm:max-w-160"
+        onInteractOutside={keepOpenOnTitleBar}
+      >
+        <DialogHeader className="border-border gap-1.5 border-b py-4 pr-12 pl-5">
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            {project.name} {version}
+            <Badge
+              variant="outline"
+              className={cn(
+                "font-medium",
+                TYPE_CLASSES[file.releaseType] ?? OTHER_TYPE_CLASSES,
+              )}
+            >
+              {releaseTypeLabel(file.releaseType)}
+            </Badge>
+            {file.id === detail.installed && (
+              <Badge variant="outline" className="text-muted-foreground">
+                Installed
+              </Badge>
+            )}
+          </DialogTitle>
+          <DialogDescription className="truncate">{subtitle}</DialogDescription>
+        </DialogHeader>
+        <div className="flex min-h-0 flex-col overflow-y-auto px-5 pt-4 pb-5">
+          {changelog.loading ? (
+            <div className="flex max-w-[70ch] flex-col gap-2">
+              <Skeleton className="h-3.5 w-full" />
+              <Skeleton className="h-3.5 w-10/12" />
+              <Skeleton className="h-3.5 w-3/5" />
+            </div>
+          ) : changelog.failure ? (
+            <p className="text-destructive">{changelog.failure}</p>
+          ) : changelog.text ? (
+            <RichText
+              source={changelog.text}
+              format={formatOf(file.source)}
+              site={file.source}
+              className="text-foreground/85 max-w-[70ch]"
+            />
+          ) : (
+            <p className="text-muted-foreground">
+              The author wrote no changelog for this version.
+            </p>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ContentDetail({
+  instance,
+  project,
+  blocked,
+  installing,
+  manualUrl = null,
+  refreshKey,
+  onBack,
+  onInstall,
+}: ContentDetailProps) {
+  const detail = useContentDetail(
+    instance,
+    project.source,
+    project.id,
+    refreshKey,
+  );
+
+  return (
+    <>
+      <DialogTop>
+        {onBack && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Back to the results"
+            className="text-muted-foreground -ml-2.5"
+            onClick={onBack}
+          >
+            <ChevronLeft className="size-[18px]" />
+          </Button>
+        )}
+        <DialogTitle
+          className={cn("truncate text-base font-semibold", onBack && "ml-1")}
+        >
+          {project.name}
+        </DialogTitle>
+        <DialogDescription className="sr-only">
+          What {SITE_LABELS[project.source]} says about {project.name}, and its
+          versions
+        </DialogDescription>
+        <Tabs
+          value={detail.tab}
+          className="contents"
+          onValueChange={(next) => detail.setTab(next as DetailTab)}
+        >
+          <TabsList className="ml-6 h-full shrink-0 gap-5 rounded-none bg-transparent p-0">
+            {TABS.map(({ id, label }) => (
+              <TabsTrigger key={id} value={id} className={TAB_TRIGGER}>
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      </DialogTop>
+      {detail.tab === "overview" ? (
+        <Overview
+          project={project}
+          detail={detail}
+          blocked={blocked}
+          installing={installing}
+          manualUrl={manualUrl}
+          onInstall={onInstall}
+        />
+      ) : (
+        <Versions
+          detail={detail}
+          blocked={blocked}
+          installing={installing}
+          onInstall={onInstall}
+        />
+      )}
+      <ChangelogDialog project={project} detail={detail} />
+    </>
+  );
+}
