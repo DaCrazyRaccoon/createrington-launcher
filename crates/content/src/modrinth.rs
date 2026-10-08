@@ -758,6 +758,22 @@ impl ContentSource for Modrinth {
             .ok_or_else(not_found)
     }
 
+    /// The version alone, without its dependencies: Modrinth sends the changelog with it.
+    async fn changelog(
+        &self,
+        project_id: &str,
+        file_id: &str,
+    ) -> Result<Option<String>, ContentError> {
+        if !well_formed(project_id) || !well_formed(file_id) {
+            return Err(not_found());
+        }
+        let version: Version = self.get(&format!("/version/{file_id}"), &[]).await?;
+        if version.project_id != project_id {
+            return Err(not_found());
+        }
+        Ok(non_empty(version.changelog))
+    }
+
     /// One request by hash for the mods, one for the rest: Modrinth answers the newest version for every hash at once.
     async fn newest(
         &self,
@@ -1334,6 +1350,37 @@ mod tests {
         assert!(matches!(without_files, ContentError::NotFound { .. }));
         let missing = modrinth(&site).file("zzzzzzzz").await.unwrap_err();
         assert!(matches!(missing, ContentError::NotFound { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_changelog_is_read_from_the_version_of_its_project_alone() {
+        let site = Site::open().await;
+        let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+        site.page("/version/uMOpc5uV", &versions[0].to_string());
+        site.page("/version/jfHZ5pyN", &versions[1].to_string());
+        let modrinth = modrinth(&site);
+
+        let changelog = modrinth.changelog("AANobbMI", "uMOpc5uV").await.unwrap();
+        assert_eq!(changelog.as_deref(), Some("Fixes."));
+        let empty = modrinth.changelog("AANobbMI", "jfHZ5pyN").await.unwrap();
+        assert_eq!(empty, None);
+
+        let of_another = modrinth
+            .changelog("HVnmMxH1", "uMOpc5uV")
+            .await
+            .unwrap_err();
+        assert!(matches!(of_another, ContentError::NotFound { .. }));
+        let odd = modrinth.changelog("AANobbMI", "../x").await.unwrap_err();
+        assert!(matches!(odd, ContentError::NotFound { .. }));
+        let requests = site.requests();
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|head| head.contains("/version/"))
+                .count(),
+            3,
+            "no dependency is asked for, and an odd ID goes nowhere"
+        );
     }
 
     #[tokio::test]

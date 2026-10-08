@@ -17,6 +17,8 @@ export interface Deletion {
   chosen: ReadonlySet<string>;
 }
 
+export type ChosenFile = Pick<ContentUpdate, "source" | "fileId">;
+
 export interface ContentActions {
   working: boolean;
   switched: ReadonlyMap<string, boolean>;
@@ -26,7 +28,7 @@ export interface ContentActions {
   track: <T>(operation: Promise<T>) => Promise<T>;
   reportFailure: (message: string) => void;
   switchOn: (item: ContentItem, enabled: boolean) => void;
-  update: (item: ContentItem, update: ContentUpdate) => void;
+  update: (item: ContentItem, update: ChosenFile) => void;
   askDelete: (item: ContentItem) => void;
   toggleChosen: (path: string) => void;
   cancelDelete: () => void;
@@ -142,7 +144,7 @@ export function useContentActions(
   );
 
   const update = useCallback(
-    (item: ContentItem, update: ContentUpdate) => {
+    (item: ContentItem, update: ChosenFile) => {
       const of = instance;
       setUpdating({ path: item.path, settled: null });
       setFailure(null);

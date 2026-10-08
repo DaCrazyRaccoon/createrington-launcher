@@ -131,6 +131,13 @@ pub trait ContentSource: Sync {
     /// One file with its address, hash and dependencies. `NotFound` when the site does not know it. A file alone does not say what its project is, so a site cannot refuse a modpack's file here: take IDs from `files` or from the instance's records.
     fn file(&self, id: &str) -> impl Future<Output = Result<ContentFile, ContentError>> + Send;
 
+    /// What changed in the file with this ID, as the site holds it: Markdown from Modrinth, HTML from CurseForge. `None` when the site has none. `NotFound` when the site does not know the file, or it is not a file of the project. Asked for one file at a time, when the player wants to read it.
+    fn changelog(
+        &self,
+        project_id: &str,
+        file_id: &str,
+    ) -> impl Future<Output = Result<Option<String>, ContentError>> + Send;
+
     /// For each installed file whose project has a newer file that fits the target, that file, naming the installed file it answers for. A project the site does not know, or without a fitting file, is left out. As few requests as the site allows, never one per file.
     fn newest(
         &self,

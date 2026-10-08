@@ -7,7 +7,7 @@ import prettierPlugin from "eslint-plugin-prettier/recommended";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 export default defineConfig([
-  globalIgnores(["dist", "target", "src-tauri", ".pnpm-store"]),
+  globalIgnores(["dist", "target", "src-tauri", ".pnpm-store", ".local"]),
   {
     files: ["**/*.{ts,tsx}"],
     extends: [
@@ -23,6 +23,31 @@ export default defineConfig([
       parserOptions: {
         tsconfigRootDir: import.meta.dirname,
       },
+    },
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@createrington/ui",
+              importNames: [
+                "DialogContent",
+                "AlertDialogContent",
+                "SheetContent",
+              ],
+              message:
+                "Import it from components/dialog: a dialog takes the focus itself when it opens, never its close button.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/components/dialog.tsx"],
+    rules: {
+      "no-restricted-imports": "off",
     },
   },
 ]);

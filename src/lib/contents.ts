@@ -1,4 +1,5 @@
 import { invokeFor } from "./instances";
+import { invoke } from "./invoke";
 import type { Pagination } from "./releases";
 
 export type ContentFolder = "mods" | "resourcepacks" | "shaderpacks";
@@ -105,6 +106,8 @@ export interface ContentHits {
   target: ContentTarget;
 }
 
+export type ReleaseType = "release" | "beta" | "alpha" | (string & {});
+
 export interface ContentFile {
   source: ContentSite;
   projectId: string;
@@ -114,6 +117,38 @@ export interface ContentFile {
   pageUrl: string;
   download: { url: string | null };
   displayName: string;
+  releaseType: ReleaseType;
+  publishedAt: string | null;
+  gameVersions: string[];
+  loaders: string[];
+  downloads: number | null;
+  changelog: string | null;
+}
+
+export interface ProjectLinks {
+  source: string | null;
+  issues: string | null;
+  wiki: string | null;
+  discord: string | null;
+}
+
+export interface ProjectDetails extends ContentProject {
+  description: string | null;
+  downloads: number | null;
+  followers: number | null;
+  categories: string[];
+  license: string | null;
+  links: ProjectLinks;
+  createdAt: string | null;
+  updatedAt: string | null;
+  gallery: string[];
+}
+
+export interface ContentVersions {
+  files: ContentFile[];
+  pagination: Pagination;
+  target: ContentTarget;
+  installed: string | null;
 }
 
 export type DependencyState =
@@ -160,6 +195,79 @@ export function planContent(
     source,
     projectId,
   });
+}
+
+export function planContentFile(
+  instance: string,
+  source: ContentSite,
+  fileId: string,
+): Promise<ContentPlan> {
+  return invokeFor<ContentPlan>("content_plan", instance, { source, fileId });
+}
+
+export function getContentDetails(
+  instance: string,
+  source: ContentSite,
+  projectId: string,
+): Promise<ProjectDetails> {
+  return invokeFor<ProjectDetails>("content_details", instance, {
+    source,
+    projectId,
+  });
+}
+
+export function getContentVersions(
+  instance: string,
+  source: ContentSite,
+  projectId: string,
+  page: number,
+): Promise<ContentVersions> {
+  return invokeFor<ContentVersions>("content_versions", instance, {
+    source,
+    projectId,
+    page,
+  });
+}
+
+export function getContentChangelog(
+  source: ContentSite,
+  projectId: string,
+  fileId: string,
+): Promise<string | null> {
+  return invoke<string | null>("content_changelog", {
+    source,
+    projectId,
+    fileId,
+  });
+}
+
+export const RELEASE_TYPE_LABELS: Record<string, string> = {
+  release: "Release",
+  beta: "Beta",
+  alpha: "Alpha",
+};
+
+export function releaseTypeLabel(type: ReleaseType): string {
+  return (
+    RELEASE_TYPE_LABELS[type] ?? type.charAt(0).toUpperCase() + type.slice(1)
+  );
+}
+
+export function formatDate(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString();
+}
+
+export function fileVersion(
+  file: ContentFile,
+  projectName: string,
+  target: ContentTarget | null,
+): string {
+  return (
+    versionFromName(file.fileName, projectName, target) ??
+    (file.displayName || withoutExtension(file.fileName))
+  );
 }
 
 export function installContent(
@@ -272,6 +380,38 @@ export function removeContent(
   return invokeFor<void>("content_remove", instance, { paths });
 }
 
+export interface DetailProject {
+  source: ContentSite;
+  id: string;
+  kind: ContentKind;
+  name: string;
+  author: string | null;
+  summary: string | null;
+  iconUrl: string | null;
+  url: string | null;
+}
+
+const KIND_OF_FOLDER: Record<ContentFolder, ContentKind> = {
+  mods: "mod",
+  resourcepacks: "resourcepack",
+  shaderpacks: "shader",
+};
+
+export function detailProjectOf(item: ContentItem): DetailProject | null {
+  const source = siteOf(item);
+  if (!source || item.origin.origin === "by-hand") return null;
+  return {
+    source,
+    id: String(item.origin.projectId),
+    kind: KIND_OF_FOLDER[item.folder],
+    name: item.title,
+    author: item.author,
+    summary: item.summary,
+    iconUrl: item.iconUrl ?? item.logoUrl,
+    url: item.pageUrl,
+  };
+}
+
 export function siteOf(item: ContentItem): ContentSite | null {
   switch (item.origin.origin) {
     case "pack":
@@ -340,15 +480,29 @@ function withoutWord(text: string, word: string): string {
   return text;
 }
 
+function versionFromName(
+  fileName: string,
+  title: string,
+  target: ContentTarget | null = null,
+): string | null {
+  let rest = withoutExtension(fileName);
+  const words = title.split(WORD_SEPARATORS).filter((word) => word.length >= 2);
+  for (const word of words) rest = withoutWord(rest, word);
+  const plain = rest.trim().replace(EDGE_SEPARATORS, "");
+  if (VERSION_SHAPE.test(plain)) return plain;
+  const noise = Object.keys(LOADER_LABELS);
+  if (target?.minecraftVersion) {
+    noise.push(`mc${target.minecraftVersion}`, target.minecraftVersion);
+  }
+  for (const word of noise) rest = withoutWord(rest, word);
+  const version = rest.trim().replace(EDGE_SEPARATORS, "");
+  return VERSION_SHAPE.test(version) ? version : null;
+}
+
 export function versionOf(item: ContentItem): string | null {
   if (item.version) return item.version;
   if (!siteOf(item)) return null;
-  let rest = withoutExtension(item.name);
-  for (const word of item.title.split(WORD_SEPARATORS)) {
-    if (word.length >= 2) rest = withoutWord(rest, word);
-  }
-  const version = rest.trim().replace(EDGE_SEPARATORS, "");
-  return VERSION_SHAPE.test(version) ? version : null;
+  return versionFromName(item.name, item.title);
 }
 
 export function updateLabel(update: ContentUpdate, installed: string): string {

@@ -1,12 +1,10 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   Checkbox,
   cn,
   Dialog,
-  DialogContent,
   DialogDescription,
-  DialogHeader,
   DialogTitle,
   Input,
   Skeleton,
@@ -14,6 +12,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@createrington/ui";
+import { DialogContent } from "./dialog";
 import {
   Check,
   ChevronLeft,
@@ -37,9 +36,17 @@ import {
   type ContentSite,
   type PlannedDependency,
 } from "../lib/contents";
-import { openLink } from "../lib/links";
+import { openPage as open } from "../lib/links";
 import { keepOpenOnTitleBar } from "../lib/titleBar";
+import {
+  DIALOG_FRAME,
+  DialogBottom as Footer,
+  DialogTop as Header,
+  Muted,
+  TAB_TRIGGER as TAB,
+} from "./content-dialog";
 import { ContentIcon, SitePill } from "./content-tiles";
+import { ContentDetail } from "./ContentDetail";
 import { Notice } from "./Notice";
 
 interface AddContentDialogProps {
@@ -65,40 +72,11 @@ const SITES: { id: ContentSite; dot: string }[] = [
 
 const LOADING_ROWS = 8;
 const ROW = "grid h-14 grid-cols-[minmax(0,1fr)_5.5rem_8.5rem] items-center";
-const TAB =
-  "hover:text-foreground data-[state=active]:border-primary h-full rounded-none border-b-2 border-transparent px-0.5 pt-0.5 pb-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none";
+const INTERACTIVE = "button, a, [role=menuitem]";
 
 type RowState =
   | { kind: "install" | "planning" | "installing" | "pack" | "installed" }
   | { kind: "manual"; pageUrl: string };
-
-function Header({ children }: { children: ReactNode }) {
-  return (
-    <DialogHeader className="border-border h-13 shrink-0 flex-row items-center gap-0 border-b pr-12 pl-5 text-left">
-      {children}
-    </DialogHeader>
-  );
-}
-
-function Footer({ children }: { children: ReactNode }) {
-  return (
-    <div className="border-border flex h-12 shrink-0 items-center gap-1 border-t py-2 pr-3 pl-5">
-      {children}
-    </div>
-  );
-}
-
-function open(url: string) {
-  openLink(url).catch(() => undefined);
-}
-
-function Muted({ children }: { children: ReactNode }) {
-  return (
-    <span className="text-muted-foreground flex items-center gap-1.5 text-[13px] whitespace-nowrap">
-      {children}
-    </span>
-  );
-}
 
 function RowAction({
   hit,
@@ -163,14 +141,35 @@ function HitRow({
   state,
   blocked,
   onInstall,
+  onOpen,
 }: {
   hit: ContentHit;
   state: RowState;
   blocked: boolean;
   onInstall: (hit: ContentHit) => void;
+  onOpen: (hit: ContentHit) => void;
 }) {
   return (
-    <div className={cn(ROW, "border-border/60 border-b")}>
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Open the detail of ${hit.name}`}
+      className={cn(
+        ROW,
+        "border-border/60 hover:bg-accent/40 focus-visible:outline-ring cursor-pointer border-b outline-none focus-visible:outline-2 focus-visible:-outline-offset-2",
+      )}
+      onClick={(event) => {
+        if ((event.target as Element).closest(INTERACTIVE)) return;
+        onOpen(hit);
+      }}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen(hit);
+        }
+      }}
+    >
       <div className="flex min-w-0 items-center gap-3 pr-3 pl-5">
         <ContentIcon
           key={hit.iconUrl ?? ""}
@@ -450,6 +449,7 @@ function AddContentBody({
   onLostFailure,
 }: Omit<AddContentDialogProps, "open" | "onClose">) {
   const add = useAddContent(instance, track, onInstallStart, onLostFailure);
+  const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const results = add.results;
@@ -489,6 +489,25 @@ function AddContentBody({
   };
   const rowBlocked =
     blocked || add.installing !== null || add.planning !== null;
+
+  if (detailOf) {
+    const key = projectKey(detailOf);
+    return (
+      <ContentDetail
+        key={key}
+        instance={instance}
+        project={detailOf}
+        blocked={rowBlocked}
+        installing={add.installing === key || add.planning === key}
+        failure={add.failure}
+        refreshKey={add.installedNow}
+        onBack={() => setDetailOf(null)}
+        onInstall={(file) => add.installFile(detailOf, file)}
+        onDismissFailure={add.dismissFailure}
+      />
+    );
+  }
+
   const filters = add.results ? targetLabel(add.results.target) : "";
   const footerText = add.results
     ? `For ${filters}${add.results.pagination.total === 0 ? "" : add.text.trim() ? "" : ", most downloaded first"}`
@@ -594,6 +613,7 @@ function AddContentBody({
                 state={stateOf(hit)}
                 blocked={rowBlocked || add.loading}
                 onInstall={add.install}
+                onOpen={setDetailOf}
               />
             ))}
           </div>
@@ -641,7 +661,7 @@ export function AddContentDialog({
       }}
     >
       <DialogContent
-        className="flex h-[clamp(37.5rem,80vh,52rem)] max-h-[calc(100%-3rem)] w-[clamp(47.5rem,70vw,68rem)] flex-col gap-0 p-0 text-sm outline-none sm:max-w-[calc(100%-2rem)]"
+        className={DIALOG_FRAME}
         onInteractOutside={keepOpenOnTitleBar}
         onOpenAutoFocus={(event) => event.preventDefault()}
       >

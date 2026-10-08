@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   installContent,
   planContent,
+  planContentFile,
   projectKey,
   searchContent,
+  updateContent,
+  type ContentFile,
   type ContentHit,
   type ContentHits,
   type ContentKind,
@@ -37,6 +40,7 @@ export interface AddContent {
   goTo: (page: number) => void;
   dismissFailure: () => void;
   install: (hit: ContentHit) => void;
+  installFile: (hit: ContentHit, file: ContentFile) => void;
   toggle: (projectId: string) => void;
   cancelConfirmation: () => void;
   confirmInstall: () => void;
@@ -155,16 +159,12 @@ export function useAddContent(
     setSearchFailure(null);
   }, []);
 
-  const start = useCallback(
-    (plan: ContentPlan, chosen: string[]) => {
-      const keys = [
-        projectKey(plan.project),
-        ...chosen.map((id) => projectKey({ source: plan.file.source, id })),
-      ];
+  const run = useCallback(
+    (keys: string[], operation: Promise<unknown>) => {
       setConfirmation(null);
       setInstalling(keys[0]);
       onStart();
-      track(installContent(instance, plan.file.source, plan.file.id, chosen))
+      track(operation)
         .then(() => {
           setInstalledNow((now) => new Set([...now, ...keys]));
         })
@@ -176,15 +176,28 @@ export function useAddContent(
         })
         .finally(() => setInstalling(null));
     },
-    [instance, track, onStart, onLostFailure],
+    [track, onStart, onLostFailure],
   );
 
-  const install = useCallback(
-    (hit: ContentHit) => {
-      const key = projectKey(hit);
+  const start = useCallback(
+    (plan: ContentPlan, chosen: string[]) => {
+      const keys = [
+        projectKey(plan.project),
+        ...chosen.map((id) => projectKey({ source: plan.file.source, id })),
+      ];
+      run(
+        keys,
+        installContent(instance, plan.file.source, plan.file.id, chosen),
+      );
+    },
+    [instance, run],
+  );
+
+  const ask = useCallback(
+    (key: string, planned: Promise<ContentPlan>) => {
       const request = ++plans.current;
       setPlanning(key);
-      planContent(instance, hit.source, hit.id)
+      planned
         .then((plan) => {
           if (plans.current !== request) return;
           setPlanning(null);
@@ -204,7 +217,26 @@ export function useAddContent(
           setActionFailure(messageOf(error, UNKNOWN_FAILURE));
         });
     },
-    [instance, start],
+    [start],
+  );
+
+  const install = useCallback(
+    (hit: ContentHit) => {
+      ask(projectKey(hit), planContent(instance, hit.source, hit.id));
+    },
+    [instance, ask],
+  );
+
+  const installFile = useCallback(
+    (hit: ContentHit, file: ContentFile) => {
+      const key = projectKey(hit);
+      if (hit.installed || installedNow.has(key)) {
+        run([key], updateContent(instance, file.source, file.id));
+        return;
+      }
+      ask(key, planContentFile(instance, file.source, file.id));
+    },
+    [instance, installedNow, run, ask],
   );
 
   const toggle = useCallback((projectId: string) => {
@@ -246,6 +278,7 @@ export function useAddContent(
     goTo,
     dismissFailure,
     install,
+    installFile,
     toggle,
     cancelConfirmation,
     confirmInstall,

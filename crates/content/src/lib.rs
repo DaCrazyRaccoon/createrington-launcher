@@ -17,8 +17,8 @@ pub use source::{
 mod tests {
     use launcher_api::{
         ApiClient, AppContent, Build, ContentFile, ContentFiles, ContentFingerprints, ContentKind,
-        ContentPage, ContentProjects, ContentQuery, ContentSearch, ContentTarget, PackFileSource,
-        ProjectSource,
+        ContentPage, ContentProjectDetails, ContentProjects, ContentQuery, ContentSearch,
+        ContentTarget, PackFileSource, ProjectSource,
     };
 
     use super::*;
@@ -57,6 +57,23 @@ mod tests {
 
         async fn content_file(&self, file_id: u64) -> Result<ContentFile, launcher_api::ApiError> {
             self.0.content_file(APP_TOKEN, file_id).await
+        }
+
+        async fn content_project(
+            &self,
+            project_id: u64,
+        ) -> Result<ContentProjectDetails, launcher_api::ApiError> {
+            self.0.content_project(APP_TOKEN, project_id).await
+        }
+
+        async fn content_changelog(
+            &self,
+            project_id: u64,
+            file_id: u64,
+        ) -> Result<Option<String>, launcher_api::ApiError> {
+            self.0
+                .content_changelog(APP_TOKEN, project_id, file_id)
+                .await
         }
 
         async fn identify_fingerprints(

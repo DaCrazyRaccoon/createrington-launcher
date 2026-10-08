@@ -10,6 +10,7 @@ import {
 import {
   Badge,
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -39,6 +40,7 @@ import type { Contents } from "../hooks/use-contents";
 import type { MainAction } from "../hooks/use-main-action";
 import {
   isBlocked,
+  detailProjectOf,
   displayName,
   isCustom,
   matches,
@@ -53,6 +55,7 @@ import {
 import { openLink } from "../lib/links";
 import { AddContentDialog } from "./AddContentDialog";
 import { ContentIcon, PackageTile, SitePill } from "./content-tiles";
+import { ContentDetailDialog } from "./ContentDetailDialog";
 import { DataTable, type DataTableColumn } from "./data-table";
 import { DeleteContentDialog } from "./DeleteContentDialog";
 import { Notice } from "./Notice";
@@ -302,6 +305,7 @@ export function ContentsPage({
   const [tab, setTab] = useState<Kind>("all");
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
+  const [detail, setDetail] = useState<ContentItem | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const blocked = isBlocked(action, actions.working);
@@ -386,9 +390,30 @@ export function ContentsPage({
 
   const rowClass = useCallback(
     (item: ContentItem) =>
-      (switched.get(item.path) ?? item.enabled) ? undefined : "opacity-60",
+      cn(
+        !(switched.get(item.path) ?? item.enabled) && "opacity-60",
+        !detailProjectOf(item) && "cursor-default",
+      ),
     [switched],
   );
+
+  const openDetail = useCallback((item: ContentItem) => {
+    if (detailProjectOf(item)) setDetail(item);
+  }, []);
+
+  const detailProject = detail && detailProjectOf(detail);
+  const shownDetail =
+    detail &&
+    (contents.items.find((item) => {
+      const project = detailProjectOf(item);
+      return (
+        project !== null &&
+        detailProject !== null &&
+        project.source === detailProject.source &&
+        project.id === detailProject.id
+      );
+    }) ??
+      detail);
 
   function changeTab(next: string) {
     setTab(next as Kind);
@@ -512,6 +537,7 @@ export function ContentsPage({
                   rows={shown.slice(start, end)}
                   rowKey={rowKeyOf}
                   rowClassName={rowClass}
+                  onRowClick={openDetail}
                   spacers={spacers}
                   firstIndex={start}
                   rowHeight={ROW_HEIGHT}
@@ -541,6 +567,19 @@ export function ContentsPage({
         onInstallStart={action.joinContent}
         onLostFailure={actions.reportFailure}
         onClose={() => setAdding(false)}
+      />
+      <ContentDetailDialog
+        instance={instance}
+        item={shownDetail}
+        blocked={blocked}
+        installing={shownDetail !== null && updating === shownDetail.path}
+        failure={actions.failure}
+        refreshKey={contents.items}
+        onInstall={(item, file) =>
+          update(item, { source: file.source, fileId: file.id })
+        }
+        onDismissFailure={actions.dismissFailure}
+        onClose={() => setDetail(null)}
       />
     </Tabs>
   );
