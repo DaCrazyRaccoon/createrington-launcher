@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Badge,
   Button,
@@ -152,20 +153,19 @@ function ProjectAction({
     if (detail.versionsLoading) return <Skeleton className="h-8 w-20" />;
     return <Muted>Not available</Muted>;
   }
+  const version = fileVersion(newest, name, detail.versions?.target ?? null);
   if (detail.installed === newest.id) {
-    return <Installed>{`Installed ${fileVersion(newest)}`}</Installed>;
+    return <Installed>{`Installed ${version}`}</Installed>;
   }
   return (
     <Button
       variant="outline"
       size="sm"
-      aria-label={`Install ${fileVersion(newest)} of ${name}`}
+      aria-label={`Install ${version} of ${name}`}
       disabled={blocked}
       onClick={() => onInstall(newest)}
     >
-      {detail.installed === null
-        ? "Install"
-        : `Update to ${fileVersion(newest)}`}
+      {detail.installed === null ? "Install" : `Update to ${version}`}
     </Button>
   );
 }
@@ -371,6 +371,7 @@ function Overview({
 
 function VersionRow({
   file,
+  version,
   installed,
   blocked,
   installing,
@@ -378,13 +379,13 @@ function VersionRow({
   onInstall,
 }: {
   file: ContentFile;
+  version: string;
   installed: boolean;
   blocked: boolean;
   installing: boolean;
   onChangelog: (file: ContentFile) => void;
   onInstall: (file: ContentFile) => void;
 }) {
-  const version = fileVersion(file);
   const date = formatDate(file.publishedAt);
   const parts = [formatSize(file.size)];
   if (date) parts.push(date);
@@ -461,14 +462,18 @@ function LoadingVersions() {
 }
 
 function Versions({
+  project,
   detail,
   blocked,
   installing,
+  chosen,
   onInstall,
 }: {
+  project: DetailProject;
   detail: Detail;
   blocked: boolean;
   installing: boolean;
+  chosen: string | null;
   onInstall: (file: ContentFile) => void;
 }) {
   const versions = detail.versions;
@@ -498,9 +503,10 @@ function Versions({
             <VersionRow
               key={file.id}
               file={file}
+              version={fileVersion(file, project.name, versions.target)}
               installed={file.id === detail.installed}
               blocked={blocked || installing}
-              installing={installing && file.id !== detail.installed}
+              installing={installing && file.id === chosen}
               onChangelog={detail.openChangelog}
               onInstall={onInstall}
             />
@@ -544,7 +550,11 @@ function ChangelogDialog({
   const changelog = detail.changelog;
   if (!changelog) return null;
   const { file } = changelog;
-  const version = fileVersion(file);
+  const version = fileVersion(
+    file,
+    project.name,
+    detail.versions?.target ?? null,
+  );
   const date = formatDate(file.publishedAt);
   const subtitle = [
     date ? `Released ${date}` : null,
@@ -628,6 +638,11 @@ export function ContentDetail({
     project.id,
     refreshKey,
   );
+  const [chosen, setChosen] = useState<string | null>(null);
+  const install = (file: ContentFile) => {
+    setChosen(file.id);
+    onInstall(file);
+  };
 
   return (
     <>
@@ -673,14 +688,16 @@ export function ContentDetail({
           blocked={blocked}
           installing={installing}
           manualUrl={manualUrl}
-          onInstall={onInstall}
+          onInstall={install}
         />
       ) : (
         <Versions
+          project={project}
           detail={detail}
           blocked={blocked}
           installing={installing}
-          onInstall={onInstall}
+          chosen={chosen}
+          onInstall={install}
         />
       )}
       <ChangelogDialog project={project} detail={detail} />

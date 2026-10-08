@@ -259,8 +259,16 @@ export function formatDate(iso: string | null): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString();
 }
 
-export function fileVersion(file: ContentFile): string {
-  return file.displayName || withoutExtension(file.fileName);
+export function fileVersion(
+  file: ContentFile,
+  projectName: string,
+  target: ContentTarget | null,
+): string {
+  return (
+    versionFromName(file.fileName, projectName, target) ??
+    file.displayName ??
+    withoutExtension(file.fileName)
+  );
 }
 
 export function installContent(
@@ -473,15 +481,29 @@ function withoutWord(text: string, word: string): string {
   return text;
 }
 
+function versionFromName(
+  fileName: string,
+  title: string,
+  target: ContentTarget | null = null,
+): string | null {
+  let rest = withoutExtension(fileName);
+  const words = title.split(WORD_SEPARATORS).filter((word) => word.length >= 2);
+  for (const word of words) rest = withoutWord(rest, word);
+  const plain = rest.trim().replace(EDGE_SEPARATORS, "");
+  if (VERSION_SHAPE.test(plain)) return plain;
+  const noise = Object.keys(LOADER_LABELS);
+  if (target?.minecraftVersion) {
+    noise.push(`mc${target.minecraftVersion}`, target.minecraftVersion);
+  }
+  for (const word of noise) rest = withoutWord(rest, word);
+  const version = rest.trim().replace(EDGE_SEPARATORS, "");
+  return VERSION_SHAPE.test(version) ? version : null;
+}
+
 export function versionOf(item: ContentItem): string | null {
   if (item.version) return item.version;
   if (!siteOf(item)) return null;
-  let rest = withoutExtension(item.name);
-  for (const word of item.title.split(WORD_SEPARATORS)) {
-    if (word.length >= 2) rest = withoutWord(rest, word);
-  }
-  const version = rest.trim().replace(EDGE_SEPARATORS, "");
-  return VERSION_SHAPE.test(version) ? version : null;
+  return versionFromName(item.name, item.title);
 }
 
 export function updateLabel(update: ContentUpdate, installed: string): string {

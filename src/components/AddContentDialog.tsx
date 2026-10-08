@@ -72,6 +72,7 @@ const SITES: { id: ContentSite; dot: string }[] = [
 
 const LOADING_ROWS = 8;
 const ROW = "grid h-14 grid-cols-[minmax(0,1fr)_5.5rem_8.5rem] items-center";
+const INTERACTIVE = "button, a, [role=menuitem]";
 
 type RowState =
   | { kind: "install" | "planning" | "installing" | "pack" | "installed" }
@@ -149,13 +150,27 @@ function HitRow({
   onOpen: (hit: ContentHit) => void;
 }) {
   return (
-    <div className={cn(ROW, "border-border/60 border-b")}>
-      <button
-        type="button"
-        aria-label={`Open the detail of ${hit.name}`}
-        className="group flex min-w-0 cursor-pointer items-center gap-3 pr-3 pl-5 text-left"
-        onClick={() => onOpen(hit)}
-      >
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Open the detail of ${hit.name}`}
+      className={cn(
+        ROW,
+        "border-border/60 hover:bg-accent/40 focus-visible:outline-ring cursor-pointer border-b outline-none focus-visible:outline-2 focus-visible:-outline-offset-2",
+      )}
+      onClick={(event) => {
+        if ((event.target as Element).closest(INTERACTIVE)) return;
+        onOpen(hit);
+      }}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen(hit);
+        }
+      }}
+    >
+      <div className="flex min-w-0 items-center gap-3 pr-3 pl-5">
         <ContentIcon
           key={hit.iconUrl ?? ""}
           sources={[hit.iconUrl]}
@@ -163,9 +178,7 @@ function HitRow({
         />
         <div className="flex min-w-0 flex-col">
           <span className="flex min-w-0 items-center gap-2 leading-[18px]">
-            <span className="truncate font-medium underline-offset-4 group-hover:underline">
-              {hit.name}
-            </span>
+            <span className="truncate font-medium">{hit.name}</span>
             {hit.author && (
               <span className="text-muted-foreground shrink-0 text-xs">
                 {hit.author}
@@ -176,7 +189,7 @@ function HitRow({
             {hit.summary}
           </span>
         </div>
-      </button>
+      </div>
       <div className="text-muted-foreground flex items-center justify-end gap-1 pr-3 text-[13px] tabular-nums">
         <Download className="size-3.5 shrink-0" />
         {formatCount(hit.downloads)}

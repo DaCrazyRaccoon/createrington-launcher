@@ -960,18 +960,33 @@ impl Installer {
         project_id: &str,
         page: ContentPage,
     ) -> Result<ContentVersions, InstallError> {
-        let project = source
-            .projects(&[project_id])
-            .await?
+        let site = source.site();
+        let cached = self
+            .cache
+            .lookup(vec![(site.clone(), project_id.to_owned())])
+            .await
+            .unwrap_or_else(|error| {
+                log::warn!("the project cache did not answer: {error}");
+                Vec::new()
+            })
             .into_iter()
             .next()
-            .ok_or_else(|| InstallError::ContentNotFound(source.site()))?;
+            .map(|cached| cached.project);
+        let project = match cached {
+            Some(project) => project,
+            None => source
+                .projects(&[project_id])
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(|| InstallError::ContentNotFound(site.clone()))?,
+        };
         let (record, added) = self.record_and_added().await?;
         let record = record.ok_or(InstallError::NotInstalled)?;
         let target = target_for(&record, &project.kind)?;
         let listed = source.files(project_id, &target, page).await?;
         let entries = self.entries(Some(&record), &added).await?;
-        let wanted = (source.site(), project.id.clone());
+        let wanted = (site, project.id.clone());
         let installed = entries
             .iter()
             .filter(|entry| entry.project_key().as_ref() == Some(&wanted))

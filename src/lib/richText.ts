@@ -385,6 +385,8 @@ function withoutHtml(source: string): string {
 }
 
 const IMAGE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+const LINKED_IMAGE = /\[(!\[[^\]]*\]\([^)]*\))\]\([^)]*\)/g;
+const OTHER_LINK = /\[([^\]]*)\]\((?!https:\/\/)[^)]*\)/g;
 const FENCE = /^\s*(```|~~~)/;
 const MARK_HEADING = /^#{1,6}\s+(.+)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
@@ -394,7 +396,8 @@ const NUMBERED = /^\s*\d+[.)]\s+(.+)$/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
-function markdownInline(text: string): RichInline[] {
+function markdownInline(source: string): RichInline[] {
+  const text = source.replace(LINKED_IMAGE, "$1").replace(OTHER_LINK, "$1");
   const nodes: RichInline[] = [];
   let read = 0;
   for (const match of text.matchAll(IMAGE)) {

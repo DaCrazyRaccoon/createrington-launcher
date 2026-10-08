@@ -10,6 +10,7 @@ import {
 import {
   Badge,
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -88,13 +89,7 @@ const CONTROLS_WIDTH = 112;
 const HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
 
-function NameCell({
-  item,
-  onOpen,
-}: {
-  item: ContentItem;
-  onOpen: (item: ContentItem) => void;
-}) {
+function NameCell({ item }: { item: ContentItem }) {
   const site = siteOf(item);
   if (!site) {
     return (
@@ -107,35 +102,20 @@ function NameCell({
       </div>
     );
   }
-  const content = (
-    <>
+  return (
+    <div className="flex min-w-0 items-center gap-3">
       <ContentIcon
         key={item.iconUrl ?? item.logoUrl ?? ""}
         sources={[item.iconUrl, item.logoUrl]}
       />
       <div className="flex min-w-0 flex-col">
-        <span className="truncate font-medium underline-offset-4 group-hover:underline">
-          {item.title}
-        </span>
+        <span className="truncate font-medium">{item.title}</span>
         <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
           <SitePill site={site} />
           {item.author && <span className="truncate">{item.author}</span>}
         </span>
       </div>
-    </>
-  );
-  if (!detailProjectOf(item)) {
-    return <div className="flex min-w-0 items-center gap-3">{content}</div>;
-  }
-  return (
-    <button
-      type="button"
-      aria-label={`Open the detail of ${item.title}`}
-      className="group flex max-w-full min-w-0 cursor-pointer items-center gap-3 text-left"
-      onClick={() => onOpen(item)}
-    >
-      {content}
-    </button>
+    </div>
   );
 }
 
@@ -357,7 +337,7 @@ export function ContentsPage({
         key: "name",
         header: "Name",
         minWidth: 240,
-        render: (item) => <NameCell item={item} onOpen={setDetail} />,
+        render: (item) => <NameCell item={item} />,
         skeleton: () => (
           <div className="flex items-center gap-3">
             <Skeleton className="size-7 shrink-0 rounded-md" />
@@ -410,9 +390,16 @@ export function ContentsPage({
 
   const rowClass = useCallback(
     (item: ContentItem) =>
-      (switched.get(item.path) ?? item.enabled) ? undefined : "opacity-60",
+      cn(
+        (switched.get(item.path) ?? item.enabled) || "opacity-60",
+        detailProjectOf(item) || "cursor-default",
+      ),
     [switched],
   );
+
+  const openDetail = useCallback((item: ContentItem) => {
+    if (detailProjectOf(item)) setDetail(item);
+  }, []);
 
   function changeTab(next: string) {
     setTab(next as Kind);
@@ -536,6 +523,7 @@ export function ContentsPage({
                   rows={shown.slice(start, end)}
                   rowKey={rowKeyOf}
                   rowClassName={rowClass}
+                  onRowClick={openDetail}
                   spacers={spacers}
                   firstIndex={start}
                   rowHeight={ROW_HEIGHT}
