@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Badge,
   Button,
@@ -381,6 +381,7 @@ function PictureDialog({
   onShow: (index: number | null) => void;
 }) {
   const [last, setLast] = useState(shown);
+  const content = useRef<HTMLDivElement>(null);
   if (shown !== null && shown !== last) setLast(shown);
   const index = shown ?? last;
   if (index === null || !pictures[index]) return null;
@@ -396,8 +397,13 @@ function PictureDialog({
       }}
     >
       <DialogContent
+        ref={content}
         className="flex w-auto max-w-[calc(100%-6rem)] items-center justify-center gap-0 border-0 bg-transparent p-0 shadow-none outline-none sm:max-w-[calc(100%-6rem)]"
         onInteractOutside={keepOpenOnTitleBar}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          content.current?.focus();
+        }}
         onKeyDown={(event) => {
           if (!several) return;
           if (event.key === "ArrowRight") move(1);
