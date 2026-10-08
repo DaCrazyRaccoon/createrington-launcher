@@ -51,6 +51,17 @@ jobs:
       - name: Type check
         run: pnpm typecheck
 
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup
+        uses: ./.gitea/actions/setup
+
+      - name: Test
+        run: pnpm test
+
   build-web:
     runs-on: ubuntu-latest
     steps:

@@ -86,6 +86,8 @@ const ENTITIES: Record<string, string> = {
   apos: "'",
   nbsp: " ",
 };
+const LAST_CODE_POINT = 0x10ffff;
+const QUOTE_DEPTH = 8;
 
 export function formatOf(site: ContentSite): RichFormat {
   return site === "curseforge" ? "html" : "markdown";
@@ -370,14 +372,17 @@ export function parseHtml(html: string, site: ContentSite): RichBlock[] {
   return blocks.blocks;
 }
 
+function character(code: number, whole: string): string {
+  return code <= LAST_CODE_POINT ? String.fromCodePoint(code) : whole;
+}
+
 function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, entity) => {
     const name = String(entity).toLowerCase();
     if (name.startsWith("#x")) {
-      return String.fromCodePoint(parseInt(name.slice(2), 16));
+      return character(parseInt(name.slice(2), 16), whole);
     }
-    if (name.startsWith("#"))
-      return String.fromCodePoint(Number(name.slice(1)));
+    if (name.startsWith("#")) return character(Number(name.slice(1)), whole);
     return ENTITIES[name] ?? whole;
   });
 }
@@ -401,7 +406,11 @@ function withoutHtml(source: string): string {
     })
     .replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, (tag, inner: string) => {
       const href = attribute(tag, "href");
-      return href ? `[${inner}](${href})` : inner;
+      const label = inner
+        .replace(/\n\s*(?:>\s?)+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      return href && label ? `[${label}](${href})` : inner;
     })
     .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, level, inner) => {
       return `\n\n${"#".repeat(Number(level))} ${String(inner).trim()}\n\n`;
@@ -411,7 +420,7 @@ function withoutHtml(source: string): string {
       /<\/?(p|div|details|summary|center|li|ul|ol|blockquote|tr|table|section|figure|figcaption|hr)\b[^>]*>/gi,
       "\n\n",
     )
-    .replace(/<\/?[a-z][^>]*>/gi, "");
+    .replace(/<(?!(?:https?:\/\/|mailto:)[^\s<>]+>)\/?[a-z][^>]*>/gi, "");
 }
 
 const CODE_SPANS = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)/g;
@@ -425,9 +434,11 @@ function withoutHtmlOutsideCode(source: string): string {
     .join("");
 }
 
-const IMAGE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+const TOKEN =
+  /(`[^`\n]+`)|!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|<((?:https?:\/\/|mailto:)[^\s<>]+)>/g;
 const LINKED_IMAGE = /\[(!\[[^\]]*\]\([^)]*\))\]\([^)]*\)/g;
-const OTHER_LINK = /(!?)\[([^\]]*)\]\((?!https:\/\/)[^)]*\)/g;
+const OTHER_LINK =
+  /(!?)\[([^\]]*)\]\((?!https:\/\/)(?:(?:[^()]|\([^()]*\))*|[^)]*)\)/g;
 const FENCE = /^\s*(```|~~~)/;
 const MARK_HEADING = /^(#{1,6})\s+(.+)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
@@ -435,7 +446,7 @@ const QUOTE = /^\s*>\s?(.*)$/;
 const BULLET = /^\s*[-*+]\s+(.+)$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.+)$/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
-const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
 function markdownInline(source: string): RichInline[] {
   const text = source
@@ -445,13 +456,25 @@ function markdownInline(source: string): RichInline[] {
     );
   const nodes: RichInline[] = [];
   let read = 0;
-  for (const match of text.matchAll(IMAGE)) {
+  for (const match of text.matchAll(TOKEN)) {
+    const [whole, codeSpan, alt, picture, address] = match;
+    if (codeSpan !== undefined) continue;
     if (match.index > read) {
       nodes.push(...parseInline(text.slice(read, match.index)));
     }
-    const url = pictureUrl(match[2]);
-    if (url) nodes.push({ kind: "image", url, alt: match[1] });
-    read = match.index + match[0].length;
+    if (address === undefined) {
+      const url = pictureUrl(picture);
+      if (url) nodes.push({ kind: "image", url, alt });
+    } else if (isWebLink(address)) {
+      nodes.push({
+        kind: "link",
+        url: address,
+        children: [{ kind: "text", text: address }],
+      });
+    } else {
+      nodes.push({ kind: "text", text: address });
+    }
+    read = match.index + whole.length;
   }
   if (read < text.length) nodes.push(...parseInline(text.slice(read)));
   return nodes;
@@ -462,10 +485,7 @@ function tableCells(line: string): RichInline[][] {
   return inner.split("|").map((cell) => trimmed(markdownInline(cell.trim())));
 }
 
-export function parseMarkdownRich(source: string): RichBlock[] {
-  const lines = withoutHtmlOutsideCode(source)
-    .replace(/\r\n?/g, "\n")
-    .split("\n");
+function markdownBlocks(lines: string[], depth: number): RichBlock[] {
   const blocks: RichBlock[] = [];
   let paragraph: string[] = [];
   let list: { ordered: boolean; items: RichInline[][] } | null = null;
@@ -483,7 +503,7 @@ export function parseMarkdownRich(source: string): RichBlock[] {
   };
   const endQuote = () => {
     if (quote.length === 0) return;
-    const children = parseMarkdownRich(quote.join("\n"));
+    const children = markdownBlocks(quote, depth + 1);
     if (children.length > 0) blocks.push({ kind: "quote", children });
     quote = [];
   };
@@ -511,7 +531,7 @@ export function parseMarkdownRich(source: string): RichBlock[] {
       if (text) blocks.push({ kind: "code", text });
       continue;
     }
-    const quoted = QUOTE.exec(line);
+    const quoted = depth < QUOTE_DEPTH ? QUOTE.exec(line) : null;
     if (quoted) {
       endParagraph();
       endList();
@@ -547,12 +567,12 @@ export function parseMarkdownRich(source: string): RichBlock[] {
       if (hasContent(children)) list.items.push(children);
       continue;
     }
-    endList();
     const trimmedLine = line.trim();
     if (trimmedLine === "") {
       endParagraph();
       continue;
     }
+    endList();
     if (RULE.test(line)) {
       endParagraph();
       blocks.push({ kind: "rule" });
@@ -572,6 +592,13 @@ export function parseMarkdownRich(source: string): RichBlock[] {
   }
   endAll();
   return blocks;
+}
+
+export function parseMarkdownRich(source: string): RichBlock[] {
+  const lines = withoutHtmlOutsideCode(source)
+    .replace(/\r\n?/g, "\n")
+    .split("\n");
+  return markdownBlocks(lines, 0);
 }
 
 export function parseRichText(
