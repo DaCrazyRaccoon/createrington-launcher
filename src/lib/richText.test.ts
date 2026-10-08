@@ -541,6 +541,16 @@ const MARKDOWN: [string, string, RichBlock[]][] = [
     [],
   ],
   [
+    "keeps the picture of an HTML link written over several lines of a quote",
+    '> <a href="https://discord.gg/x">\n>   <img src="https://cdn.modrinth.com/a.png" alt="discord">\n> </a>',
+    [quote(paragraph(image("https://cdn.modrinth.com/a.png", "discord")))],
+  ],
+  [
+    "reduces a link with an unclosed bracket in its address to its label",
+    "[docs](docs/a(b.md) more (note), [x](javascript:a(b(c))) end",
+    [paragraph(text("docs more (note), x)) end"))],
+  ],
+  [
     "reads HTML blocks as blocks",
     "<center>\n<h1>Title</h1>\n<p>Body</p>\n</center>",
     [heading(1, text("Title")), paragraph(text("Body"))],
@@ -605,6 +615,37 @@ const MARKDOWN: [string, string, RichBlock[]][] = [
         text("Join "),
         link("https://discord.gg/xyz", text("https://discord.gg/xyz")),
         text(" now"),
+      ),
+    ],
+  ],
+  [
+    "ends an address in angle brackets at the bracket",
+    "<https://example.com>text, <https://en.wikipedia.org/wiki/Foo_(bar)>.",
+    [
+      paragraph(
+        link("https://example.com", text("https://example.com")),
+        text("text, "),
+        link(
+          "https://en.wikipedia.org/wiki/Foo_(bar)",
+          text("https://en.wikipedia.org/wiki/Foo_(bar)"),
+        ),
+        text("."),
+      ),
+    ],
+  ],
+  [
+    "keeps an address in angle brackets that is not a web address as text",
+    "Old <http://example.com> and <mailto:a@b.c>",
+    [paragraph(text("Old http://example.com and mailto:a@b.c"))],
+  ],
+  [
+    "keeps an address and a picture inside inline code as code",
+    "`<https://example.com>` and `![a](https://cdn.modrinth.com/a.png)`",
+    [
+      paragraph(
+        code("<https://example.com>"),
+        text(" and "),
+        code("![a](https://cdn.modrinth.com/a.png)"),
       ),
     ],
   ],

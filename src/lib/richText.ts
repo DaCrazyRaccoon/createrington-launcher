@@ -400,14 +400,16 @@ function withoutHtml(source: string): string {
   return source
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
-    .replace(/<(https:\/\/[^\s<>]+)>/g, "$1")
     .replace(/<img\b[^>]*>/gi, (tag) => {
       const src = attribute(tag, "src");
       return src ? `![${attribute(tag, "alt") ?? ""}](${src})` : "";
     })
     .replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, (tag, inner: string) => {
       const href = attribute(tag, "href");
-      const label = inner.replace(/\s+/g, " ").trim();
+      const label = inner
+        .replace(/\n\s*(?:>\s?)+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
       return href && label ? `[${label}](${href})` : inner;
     })
     .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, level, inner) => {
@@ -418,7 +420,7 @@ function withoutHtml(source: string): string {
       /<\/?(p|div|details|summary|center|li|ul|ol|blockquote|tr|table|section|figure|figcaption|hr)\b[^>]*>/gi,
       "\n\n",
     )
-    .replace(/<\/?[a-z][^>]*>/gi, "");
+    .replace(/<(?!(?:https?:\/\/|mailto:)[^\s<>]+>)\/?[a-z][^>]*>/gi, "");
 }
 
 const CODE_SPANS = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)/g;
@@ -432,9 +434,11 @@ function withoutHtmlOutsideCode(source: string): string {
     .join("");
 }
 
-const IMAGE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+const TOKEN =
+  /(`[^`\n]+`)|!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|<((?:https?:\/\/|mailto:)[^\s<>]+)>/g;
 const LINKED_IMAGE = /\[(!\[[^\]]*\]\([^)]*\))\]\([^)]*\)/g;
-const OTHER_LINK = /(!?)\[([^\]]*)\]\((?!https:\/\/)(?:[^()]|\([^()]*\))*\)/g;
+const OTHER_LINK =
+  /(!?)\[([^\]]*)\]\((?!https:\/\/)(?:(?:[^()]|\([^()]*\))*|[^)]*)\)/g;
 const FENCE = /^\s*(```|~~~)/;
 const MARK_HEADING = /^(#{1,6})\s+(.+)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
@@ -452,13 +456,25 @@ function markdownInline(source: string): RichInline[] {
     );
   const nodes: RichInline[] = [];
   let read = 0;
-  for (const match of text.matchAll(IMAGE)) {
+  for (const match of text.matchAll(TOKEN)) {
+    const [whole, codeSpan, alt, picture, address] = match;
+    if (codeSpan !== undefined) continue;
     if (match.index > read) {
       nodes.push(...parseInline(text.slice(read, match.index)));
     }
-    const url = pictureUrl(match[2]);
-    if (url) nodes.push({ kind: "image", url, alt: match[1] });
-    read = match.index + match[0].length;
+    if (address === undefined) {
+      const url = pictureUrl(picture);
+      if (url) nodes.push({ kind: "image", url, alt });
+    } else if (isWebLink(address)) {
+      nodes.push({
+        kind: "link",
+        url: address,
+        children: [{ kind: "text", text: address }],
+      });
+    } else {
+      nodes.push({ kind: "text", text: address });
+    }
+    read = match.index + whole.length;
   }
   if (read < text.length) nodes.push(...parseInline(text.slice(read)));
   return nodes;
