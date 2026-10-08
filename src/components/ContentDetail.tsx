@@ -398,7 +398,7 @@ function PictureDialog({
     >
       <DialogContent
         ref={content}
-        className="flex w-auto max-w-[calc(100%-6rem)] items-center justify-center gap-0 border-0 bg-transparent p-0 shadow-none outline-none sm:max-w-[calc(100%-6rem)]"
+        className="flex w-auto max-w-[calc(100%-6rem)] items-center justify-center gap-0 overflow-hidden rounded-lg border-0 bg-transparent p-0 shadow-none outline-none sm:max-w-[calc(100%-6rem)]"
         onInteractOutside={keepOpenOnTitleBar}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -420,7 +420,7 @@ function PictureDialog({
           src={pictures[index]}
           alt=""
           draggable={false}
-          className="max-h-[80vh] max-w-full rounded-lg object-contain"
+          className="block max-h-[80vh] max-w-full object-contain"
         />
         {several && (
           <>
