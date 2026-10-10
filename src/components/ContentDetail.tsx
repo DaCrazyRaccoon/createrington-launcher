@@ -215,7 +215,7 @@ function ProjectAction({
       disabled={blocked}
       onClick={() => onInstall(newest)}
     >
-      {detail.installed === null ? "Install" : `Update to ${version}`}
+      {detail.installed === null ? "Install" : "Update"}
     </Button>
   );
 }
