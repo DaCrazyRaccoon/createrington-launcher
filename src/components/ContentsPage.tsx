@@ -177,7 +177,6 @@ interface RowControlsProps {
   enabled: boolean;
   update: ContentUpdate | undefined;
   blocked: boolean;
-  managed: boolean;
   onSwitch: ContentActions["switchOn"];
   onUpdate: ContentActions["update"];
   onDelete: ContentActions["askDelete"];
@@ -188,28 +187,24 @@ function RowControls({
   enabled,
   update,
   blocked,
-  managed,
   onSwitch,
   onUpdate,
   onDelete,
 }: RowControlsProps) {
   const site = siteOf(item);
   const link = item.pageUrl && site ? { page: item.pageUrl, site } : null;
-  const custom = managed && isCustom(item);
-  const newer = managed ? update : undefined;
-  const hasMenu = Boolean(newer || link || custom);
+  const custom = isCustom(item);
+  const hasMenu = Boolean(update || link || custom);
   const label = displayName(item);
 
   return (
     <span className="inline-flex items-center gap-1">
-      {managed && (
-        <Switch
-          checked={enabled}
-          disabled={blocked}
-          aria-label={`${label} enabled`}
-          onCheckedChange={(on) => onSwitch(item, on)}
-        />
-      )}
+      <Switch
+        checked={enabled}
+        disabled={blocked}
+        aria-label={`${label} enabled`}
+        onCheckedChange={(on) => onSwitch(item, on)}
+      />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -222,10 +217,10 @@ function RowControls({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-44">
-          {newer && (
-            <DropdownMenuItem onSelect={() => onUpdate(item, newer)}>
+          {update && (
+            <DropdownMenuItem onSelect={() => onUpdate(item, update)}>
               <Download />
-              Update to {updateLabel(newer, item.name)}
+              Update to {updateLabel(update, item.name)}
             </DropdownMenuItem>
           )}
           {link && (
@@ -240,7 +235,7 @@ function RowControls({
           )}
           {custom && (
             <>
-              {(newer || link) && <DropdownMenuSeparator />}
+              {(update || link) && <DropdownMenuSeparator />}
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={() => onDelete(item)}
@@ -338,8 +333,8 @@ export function ContentsPage({
     [contents.items],
   );
 
-  const columns = useMemo<DataTableColumn<ContentItem>[]>(
-    () => [
+  const columns = useMemo<DataTableColumn<ContentItem>[]>(() => {
+    const shown: DataTableColumn<ContentItem>[] = [
       {
         key: "name",
         header: "Name",
@@ -373,7 +368,9 @@ export function ContentsPage({
         width: 120,
         render: (item) => <OriginCell item={item} />,
       },
-      {
+    ];
+    if (managed) {
+      shown.push({
         key: "controls",
         header: <span className="sr-only">Actions</span>,
         width: CONTROLS_WIDTH,
@@ -385,25 +382,24 @@ export function ContentsPage({
             enabled={switched.get(item.path) ?? item.enabled}
             update={updates.get(item.path)}
             blocked={blocked}
-            managed={managed}
             onSwitch={switchOn}
             onUpdate={update}
             onDelete={askDelete}
           />
         ),
-      },
-    ],
-    [
-      updates,
-      switched,
-      updating,
-      blocked,
-      managed,
-      switchOn,
-      update,
-      askDelete,
-    ],
-  );
+      });
+    }
+    return shown;
+  }, [
+    updates,
+    switched,
+    updating,
+    blocked,
+    managed,
+    switchOn,
+    update,
+    askDelete,
+  ]);
 
   const rowClass = useCallback(
     (item: ContentItem) =>
