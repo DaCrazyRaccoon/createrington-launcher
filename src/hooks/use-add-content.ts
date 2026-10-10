@@ -26,6 +26,7 @@ export interface AddContent {
   text: string;
   page: number;
   results: ContentHits | null;
+  resultsKey: string | null;
   loading: boolean;
   failure: string | null;
   planning: string | null;
@@ -49,6 +50,11 @@ export interface AddContent {
 interface Failed {
   key: string;
   message: string;
+}
+
+interface Shown {
+  key: string;
+  hits: ContentHits;
 }
 
 const TYPING_PAUSE_MS = 300;
@@ -88,7 +94,8 @@ export function useAddContent(
   const [page, setPage] = useState(0);
   const [answered, setAnswered] =
     useState<ReadonlyMap<string, ContentHits>>(NONE_ANSWERED);
-  const [shown, setShown] = useState<ContentHits | null>(null);
+  const [outdated, setOutdated] = useState<string | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
   const [searchFailure, setSearchFailure] = useState<Failed | null>(null);
   const [actionFailure, setActionFailure] = useState<string | null>(null);
   const [planning, setPlanning] = useState<string | null>(null);
@@ -98,6 +105,7 @@ export function useAddContent(
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const plans = useRef(0);
   const key = [site, kind, query, page].join("\n");
+  const shownKey = useRef(key);
 
   useEffect(() => {
     mounted.current = true;
@@ -107,28 +115,49 @@ export function useAddContent(
   }, []);
 
   useEffect(() => {
+    shownKey.current = key;
+  });
+
+  useEffect(() => {
     const timer = setTimeout(() => setQuery(text.trim()), TYPING_PAUSE_MS);
     return () => clearTimeout(timer);
   }, [text]);
 
   useEffect(() => {
-    if (answered.has(key) || searchFailure?.key === key) return;
+    const known = answered.has(key);
+    if ((known && outdated !== key) || searchFailure?.key === key) return;
     let stale = false;
+    const refreshed = () => setOutdated((now) => (now === key ? null : now));
     searchContent(instance, site, kind, query, page)
       .then((hits) => {
         if (stale) return;
         setAnswered((now) => new Map(now).set(key, hits));
-        setShown(hits);
+        setShown({ key, hits });
+        refreshed();
       })
       .catch((error: unknown) => {
         if (stale) return;
+        if (known) {
+          refreshed();
+          return;
+        }
         setShown(null);
         setSearchFailure({ key, message: messageOf(error, UNKNOWN_FAILURE) });
       });
     return () => {
       stale = true;
     };
-  }, [instance, site, kind, query, page, key, answered, searchFailure]);
+  }, [
+    instance,
+    site,
+    kind,
+    query,
+    page,
+    key,
+    answered,
+    outdated,
+    searchFailure,
+  ]);
 
   const setKind = useCallback((next: ContentKind) => {
     setKindState(next);
@@ -166,7 +195,13 @@ export function useAddContent(
       onStart();
       track(operation)
         .then(() => {
+          const kept = shownKey.current;
           setInstalledNow((now) => new Set([...now, ...keys]));
+          setAnswered((now) => {
+            const hits = now.get(kept);
+            return hits ? new Map([[kept, hits]]) : NONE_ANSWERED;
+          });
+          setOutdated(kept);
         })
         .catch((error: unknown) => {
           if (isFailure(error) && error.kind === "cancelled") return;
@@ -261,7 +296,8 @@ export function useAddContent(
     site,
     text,
     page,
-    results: answered.get(key) ?? shown,
+    results: answered.get(key) ?? shown?.hits ?? null,
+    resultsKey: answered.has(key) ? key : (shown?.key ?? null),
     loading: !answered.has(key) && searchFailure?.key !== key,
     failure:
       actionFailure ??

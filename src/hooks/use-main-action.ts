@@ -15,12 +15,14 @@ import {
   type PackAction,
   type PackState,
 } from "../lib/install";
+import { isInTurn } from "../lib/instances";
 import {
   actionOf,
   buttonLabel,
   canCancel,
   installProgress,
   isWorking,
+  locksContent,
   packLine,
   summary,
   type Activity,
@@ -44,6 +46,7 @@ export interface MainAction {
   working: boolean;
   cancellable: boolean;
   playing: boolean;
+  contentLocked: boolean;
   removals: number;
   outcome: Outcome | null;
   run: () => void;
@@ -209,7 +212,8 @@ export function useMainAction(
             now.purpose === "content" &&
             now.current?.running !== true &&
             now.watchedMs < CONTENT_CLAIM_GRACE_MS;
-          if (joinedInstall && !current.running && awaitingClaim) {
+          const waiting = awaitingClaim || isInTurn(instance);
+          if (joinedInstall && !current.running && waiting) {
             setActivity((state) =>
               state.status === "installing"
                 ? {
@@ -413,6 +417,7 @@ export function useMainAction(
     working: isWorking(activity),
     cancellable: canCancel(activity),
     playing: activity.status === "playing",
+    contentLocked: locksContent(activity),
     removals,
     outcome,
     run,

@@ -35,6 +35,7 @@ import {
   type ContentFile,
   type ContentKind,
   type DetailProject,
+  type InstalledProject,
   type ProjectDetails,
   type ProjectLinks,
   type ReleaseType,
@@ -54,6 +55,7 @@ interface ContentDetailProps {
   project: DetailProject;
   blocked: boolean;
   readOnly?: boolean;
+  held?: InstalledProject | null;
   installing: boolean;
   failure: string | null;
   refreshKey: unknown;
@@ -159,6 +161,7 @@ function ProjectAction({
   name,
   blocked,
   readOnly,
+  elsewhere,
   installing,
   onInstall,
 }: {
@@ -166,10 +169,18 @@ function ProjectAction({
   name: string;
   blocked: boolean;
   readOnly: boolean;
+  elsewhere: InstalledProject | null;
   installing: boolean;
   onInstall: (file: ContentFile) => void;
 }) {
   if (installing) return <Installing />;
+  if (elsewhere) {
+    return elsewhere.custom ? (
+      <Installed>Installed</Installed>
+    ) : (
+      <Muted>In modpack</Muted>
+    );
+  }
   const target = detail.versions?.target ?? null;
   if (readOnly) {
     if (detail.installed === null) {
@@ -204,7 +215,7 @@ function ProjectAction({
       disabled={blocked}
       onClick={() => onInstall(newest)}
     >
-      {detail.installed === null ? "Install" : `Update to ${version}`}
+      {detail.installed === null ? "Install" : "Update"}
     </Button>
   );
 }
@@ -230,6 +241,7 @@ function Overview({
   detail,
   blocked,
   readOnly,
+  elsewhere,
   installing,
   failure,
   onInstall,
@@ -239,6 +251,7 @@ function Overview({
   detail: Detail;
   blocked: boolean;
   readOnly: boolean;
+  elsewhere: InstalledProject | null;
   installing: boolean;
   failure: string | null;
   onInstall: (file: ContentFile) => void;
@@ -295,6 +308,7 @@ function Overview({
               name={project.name}
               blocked={blocked}
               readOnly={readOnly}
+              elsewhere={elsewhere}
               installing={installing}
               onInstall={onInstall}
             />
@@ -760,6 +774,7 @@ export function ContentDetail({
   project,
   blocked,
   readOnly = false,
+  held = null,
   installing,
   failure,
   refreshKey,
@@ -773,6 +788,8 @@ export function ContentDetail({
     project.id,
     refreshKey,
   );
+  const elsewhere =
+    detail.versions !== null && detail.installed === null ? held : null;
   const [chosen, setChosen] = useState<string | null>(null);
   const install = (file: ContentFile) => {
     setChosen(file.id);
@@ -822,6 +839,7 @@ export function ContentDetail({
           detail={detail}
           blocked={blocked}
           readOnly={readOnly}
+          elsewhere={elsewhere}
           installing={installing}
           failure={failure}
           onInstall={install}
@@ -832,7 +850,7 @@ export function ContentDetail({
           project={project}
           detail={detail}
           blocked={blocked}
-          readOnly={readOnly}
+          readOnly={readOnly || elsewhere !== null}
           installing={installing}
           chosen={chosen}
           failure={failure}

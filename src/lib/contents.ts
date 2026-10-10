@@ -1,4 +1,4 @@
-import { invokeFor } from "./instances";
+import { invokeFor, invokeInTurn } from "./instances";
 import { invoke } from "./invoke";
 import type { Pagination } from "./releases";
 
@@ -276,11 +276,12 @@ export function installContent(
   fileId: string,
   chosen: string[],
 ): Promise<ContentInstalled> {
-  return invokeFor<ContentInstalled>("content_install", instance, {
-    source,
-    fileId,
-    chosen,
-  });
+  return invokeInTurn<ContentInstalled>(
+    "content_install",
+    instance,
+    { source, fileId, chosen },
+    true,
+  );
 }
 
 export const SITE_LABELS: Record<ContentSite, string> = {
@@ -326,11 +327,28 @@ export function formatSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1000))} KB`;
 }
 
-export function isBlocked(
-  action: { busy: boolean; playing: boolean },
-  working: boolean,
-): boolean {
-  return action.playing || action.busy || working;
+const DISABLED_SUFFIX = ".disabled";
+
+export function pathKey(path: string): string {
+  return path.endsWith(DISABLED_SUFFIX)
+    ? path.slice(0, -DISABLED_SUFFIX.length)
+    : path;
+}
+
+export function contentKey(path: string, twins: ReadonlySet<string>): string {
+  const key = pathKey(path);
+  return twins.has(key) ? path : key;
+}
+
+export function twinKeys(items: ContentItem[]): ReadonlySet<string> {
+  const seen = new Set<string>();
+  const twins = new Set<string>();
+  for (const item of items) {
+    const key = pathKey(item.path);
+    if (seen.has(key)) twins.add(key);
+    else seen.add(key);
+  }
+  return twins;
 }
 
 export function getContents(
@@ -345,7 +363,7 @@ export function switchContent(
   path: string,
   enabled: boolean,
 ): Promise<void> {
-  return invokeFor<void>("content_switch", instance, { path, enabled });
+  return invokeInTurn<void>("content_switch", instance, { path, enabled });
 }
 
 export function getContentUpdates(
@@ -360,10 +378,12 @@ export function updateContent(
   source: ContentSite,
   fileId: string,
 ): Promise<ContentInstalled> {
-  return invokeFor<ContentInstalled>("content_update", instance, {
-    source,
-    fileId,
-  });
+  return invokeInTurn<ContentInstalled>(
+    "content_update",
+    instance,
+    { source, fileId },
+    true,
+  );
 }
 
 export function getRemovePlan(
@@ -377,7 +397,7 @@ export function removeContent(
   instance: string,
   paths: string[],
 ): Promise<void> {
-  return invokeFor<void>("content_remove", instance, { paths });
+  return invokeInTurn<void>("content_remove", instance, { paths });
 }
 
 export interface DetailProject {

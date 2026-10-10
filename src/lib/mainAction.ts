@@ -147,6 +147,11 @@ export function canCancel(activity: Activity): boolean {
   return !isQuickCheckBeforePlay(activity);
 }
 
+export function locksContent(activity: Activity): boolean {
+  if (activity.status === "idle") return false;
+  return activity.status === "playing" || activity.purpose !== "content";
+}
+
 export function isWorking(activity: Activity): boolean {
   return activity.status === "installing" && !isQuickCheckBeforePlay(activity);
 }

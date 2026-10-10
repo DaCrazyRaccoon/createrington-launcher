@@ -1,5 +1,6 @@
 import {
   memo,
+  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
@@ -22,7 +23,6 @@ const DEFAULT_LOADING_ROWS = 10;
 const CELL_SIDE_PADDING = 16;
 const ACTION_BUTTON_WIDTH = 38;
 const ACTION_GAP = 8;
-const FLEX_COLUMN_MIN_WIDTH = 120;
 const INTERACTIVE_SELECTOR =
   "button, a, input, select, textarea, [role=menuitem], [role=checkbox], [data-row-action]";
 
@@ -35,8 +35,8 @@ const ALIGN_CLASSES = {
 export interface DataTableColumn<T> {
   key: string;
   header?: ReactNode;
-  width?: number;
-  minWidth?: number;
+  width: number;
+  grow?: number;
   align?: keyof typeof ALIGN_CLASSES;
   cellClassName?: string;
   render: (row: T, index: number) => ReactNode;
@@ -67,6 +67,18 @@ interface DataTableProps<T> {
   spacers?: { before: number; after: number };
   firstIndex?: number;
   rowHeight?: number;
+}
+
+export function DataTableScroller({
+  className,
+  ...props
+}: ComponentProps<"div">) {
+  return (
+    <div
+      className={cn("@container min-h-0 flex-1 overflow-auto", className)}
+      {...props}
+    />
+  );
 }
 
 function Spacer({ height, span }: { height: number; span: number }) {
@@ -264,17 +276,15 @@ export function DataTable<T>({
   const actionsStyle = { paddingRight: edgePadding };
   const edgeStyle = (index: number) =>
     edgeStyleOf(index, columns.length, hasActions, edgePadding);
-  const fixedWidth =
-    columns.reduce((sum, column) => sum + (column.width ?? 0), 0) +
-    (hasActions ? actionsWidth : 0);
-  const flexMinWidths = columns
-    .filter((column) => !column.width)
-    .map((column) => column.minWidth ?? FLEX_COLUMN_MIN_WIDTH);
   const minWidth =
-    fixedWidth +
-    (flexMinWidths.length > 0
-      ? flexMinWidths.length * Math.max(...flexMinWidths)
-      : 0);
+    columns.reduce((sum, column) => sum + column.width, 0) +
+    (hasActions ? actionsWidth : 0);
+  const growth = columns.reduce((sum, column) => sum + (column.grow ?? 0), 0);
+  const widthOf = (column: DataTableColumn<T>) => {
+    if (!column.grow) return column.width;
+    const share = column.grow / growth;
+    return `calc(${column.width}px + max(0px, 100cqw - ${minWidth}px) * ${share})`;
+  };
   const cellClasses = (column: DataTableColumn<T>) => cellClassesOf(column);
 
   return (
@@ -284,10 +294,7 @@ export function DataTable<T>({
     >
       <colgroup>
         {columns.map((column) => (
-          <col
-            key={column.key}
-            style={column.width ? { width: column.width } : undefined}
-          />
+          <col key={column.key} style={{ width: widthOf(column) }} />
         ))}
         {hasActions && <col style={{ width: actionsWidth }} />}
       </colgroup>

@@ -452,11 +452,11 @@ function AddContentBody({
   const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const results = add.results;
+  const resultsKey = add.resultsKey;
 
   useEffect(() => {
     list.current?.scrollTo({ top: 0 });
-  }, [results]);
+  }, [resultsKey]);
 
   const noun = KINDS.find((kind) => kind.id === add.kind)?.noun ?? "";
   const pagination = add.results?.pagination ?? null;
@@ -492,17 +492,21 @@ function AddContentBody({
 
   if (detailOf) {
     const key = projectKey(detailOf);
+    const hit =
+      add.results?.projects.find((found) => projectKey(found) === key) ??
+      detailOf;
     return (
       <ContentDetail
         key={key}
         instance={instance}
-        project={detailOf}
+        project={hit}
+        held={hit.installed}
         blocked={rowBlocked}
         installing={add.installing === key || add.planning === key}
         failure={add.failure}
         refreshKey={add.installedNow}
         onBack={() => setDetailOf(null)}
-        onInstall={(file) => add.installFile(detailOf, file)}
+        onInstall={(file) => add.installFile(hit, file)}
         onDismissFailure={add.dismissFailure}
       />
     );

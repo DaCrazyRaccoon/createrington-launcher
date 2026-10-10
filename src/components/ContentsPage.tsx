@@ -39,7 +39,7 @@ import type { ContentUpdatesByPath } from "../hooks/use-content-updates";
 import type { Contents } from "../hooks/use-contents";
 import type { MainAction } from "../hooks/use-main-action";
 import {
-  isBlocked,
+  contentKey,
   detailProjectOf,
   displayName,
   isCustom,
@@ -56,7 +56,11 @@ import { openLink } from "../lib/links";
 import { AddContentDialog } from "./AddContentDialog";
 import { ContentIcon, PackageTile, SitePill } from "./content-tiles";
 import { ContentDetailDialog } from "./ContentDetailDialog";
-import { DataTable, type DataTableColumn } from "./data-table";
+import {
+  DataTable,
+  DataTableScroller,
+  type DataTableColumn,
+} from "./data-table";
 import { DeleteContentDialog } from "./DeleteContentDialog";
 import { Notice } from "./Notice";
 import { TitledPage } from "./page-frame";
@@ -66,7 +70,7 @@ interface ContentsPageProps {
   contents: Contents;
   updates: ContentUpdatesByPath;
   actions: ContentActions;
-  action: Pick<MainAction, "busy" | "playing" | "joinContent">;
+  action: Pick<MainAction, "contentLocked" | "joinContent">;
   managed: boolean;
   notice: ReactNode;
 }
@@ -202,6 +206,7 @@ function RowControls({
       <Switch
         checked={enabled}
         disabled={blocked}
+        className="disabled:cursor-default"
         aria-label={`${label} enabled`}
         onCheckedChange={(on) => onSwitch(item, on)}
       />
@@ -291,10 +296,6 @@ function useRowWindow(
   return range;
 }
 
-function rowKeyOf(item: ContentItem): string {
-  return item.path;
-}
-
 export function ContentsPage({
   instance,
   contents,
@@ -310,8 +311,13 @@ export function ContentsPage({
   const [detail, setDetail] = useState<ContentItem | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const blocked = isBlocked(action, actions.working);
-  const { switched, updating, switchOn, update, askDelete } = actions;
+  const blocked = action.contentLocked;
+  const { switched, updating, removing, switchOn, update, askDelete } = actions;
+  const twins = contents.twins;
+  const rowKeyOf = useCallback(
+    (item: ContentItem) => contentKey(item.path, twins),
+    [twins],
+  );
 
   const counts = TABS.map(({ id }) =>
     id === "all"
@@ -338,7 +344,8 @@ export function ContentsPage({
       {
         key: "name",
         header: "Name",
-        minWidth: 240,
+        width: 240,
+        grow: 3,
         render: (item) => <NameCell item={item} />,
         skeleton: () => (
           <div className="flex items-center gap-3">
@@ -354,11 +361,12 @@ export function ContentsPage({
         key: "version",
         header: "Version",
         width: 180,
+        grow: 2,
         render: (item) => (
           <VersionCell
             item={item}
-            update={updates.get(item.path)}
-            updating={updating === item.path}
+            update={updates.get(rowKeyOf(item))}
+            updating={updating.has(rowKeyOf(item))}
           />
         ),
       },
@@ -366,6 +374,7 @@ export function ContentsPage({
         key: "origin",
         header: "Origin",
         width: 120,
+        grow: 1,
         render: (item) => <OriginCell item={item} />,
       },
     ];
@@ -376,17 +385,20 @@ export function ContentsPage({
         width: CONTROLS_WIDTH,
         align: "right",
         cellClassName: "overflow-visible",
-        render: (item) => (
-          <RowControls
-            item={item}
-            enabled={switched.get(item.path) ?? item.enabled}
-            update={updates.get(item.path)}
-            blocked={blocked}
-            onSwitch={switchOn}
-            onUpdate={update}
-            onDelete={askDelete}
-          />
-        ),
+        render: (item) => {
+          const key = rowKeyOf(item);
+          return (
+            <RowControls
+              item={item}
+              enabled={switched.get(key) ?? item.enabled}
+              update={updates.get(key)}
+              blocked={blocked || updating.has(key) || removing.has(key)}
+              onSwitch={switchOn}
+              onUpdate={update}
+              onDelete={askDelete}
+            />
+          );
+        },
       });
     }
     return shown;
@@ -394,6 +406,8 @@ export function ContentsPage({
     updates,
     switched,
     updating,
+    removing,
+    rowKeyOf,
     blocked,
     managed,
     switchOn,
@@ -404,10 +418,10 @@ export function ContentsPage({
   const rowClass = useCallback(
     (item: ContentItem) =>
       cn(
-        !(switched.get(item.path) ?? item.enabled) && "opacity-60",
+        !(switched.get(rowKeyOf(item)) ?? item.enabled) && "opacity-60",
         !detailProjectOf(item) && "cursor-default",
       ),
-    [switched],
+    [switched, rowKeyOf],
   );
 
   const openDetail = useCallback((item: ContentItem) => {
@@ -525,7 +539,7 @@ export function ContentsPage({
                 </Button>
               </div>
             )}
-            <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+            <DataTableScroller ref={scroller}>
               {contents.failed ? (
                 <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
                   <p>The contents could not be read.</p>
@@ -563,7 +577,7 @@ export function ContentsPage({
                   loadingRows={LOADING_ROWS}
                 />
               )}
-            </div>
+            </DataTableScroller>
           </div>
         </section>
       </TitledPage>
@@ -588,7 +602,7 @@ export function ContentsPage({
         item={shownDetail}
         blocked={blocked}
         readOnly={!managed}
-        installing={shownDetail !== null && updating === shownDetail.path}
+        installing={shownDetail !== null && updating.has(rowKeyOf(shownDetail))}
         failure={actions.failure}
         refreshKey={contents.items}
         onInstall={(item, file) =>

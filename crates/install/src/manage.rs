@@ -307,7 +307,7 @@ impl Installer {
         }
     }
 
-    /// Switches the file at `path` off or on by renaming it. For a file the pack ships, the choice goes into the instance's record so the check before the game and a pack update keep to it. Refused while the instance is busy.
+    /// Switches the file at `path` off or on by renaming it. A `path` from before an earlier switch of the same file still names it. For a file the pack ships, the choice goes into the instance's record so the check before the game and a pack update keep to it. Refused while the instance is busy.
     pub async fn content_switch(&self, path: &str, enabled: bool) -> Result<(), InstallError> {
         let _running = self.claim()?;
         if !is_content_path(path) {
@@ -315,7 +315,9 @@ impl Installer {
         }
         let (record, mut added) = self.record_and_added().await?;
         let entries = self.entries(record.as_ref(), &added).await?;
-        let entry = Self::entry_at(&entries, path).ok_or(InstallError::ContentMissing)?;
+        let entry = Self::entry_at(&entries, path)
+            .or_else(|| Self::entry_at(&entries, &toggled(path)))
+            .ok_or(InstallError::ContentMissing)?;
         let instance = self.instance.folder();
         if entry.enabled != enabled {
             let target = toggled(&entry.path);
@@ -1615,6 +1617,41 @@ pub(crate) mod tests {
         assert_eq!(names(&mods), ["create-2.jar", "optional.jar.disabled"]);
         assert_eq!(added_record(&instance).await, Added::default());
         assert!(!instance.join("added.json").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_switch_finds_its_file_by_the_name_from_before_an_earlier_switch() {
+        let (installer, site, root, _) = installer("manage-switch-twice").await;
+        installer.install(&pack(&site)).await.unwrap();
+        let mods = root.join("instances/dev/mods");
+
+        installer
+            .content_switch("mods/create.jar", false)
+            .await
+            .unwrap();
+        assert_eq!(
+            names(&mods),
+            ["create.jar.disabled", "optional.jar.disabled"]
+        );
+        installer
+            .content_switch("mods/create.jar", true)
+            .await
+            .unwrap();
+        assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
+        installer
+            .content_switch("mods/optional.jar", true)
+            .await
+            .unwrap();
+        assert_eq!(names(&mods), ["create.jar", "optional.jar"]);
+        installer
+            .content_switch("mods/optional.jar.disabled", false)
+            .await
+            .unwrap();
+        assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
+
+        let missing = installer.content_switch("mods/gone.jar", true).await;
+        assert!(matches!(missing, Err(InstallError::ContentMissing)));
         let _ = std::fs::remove_dir_all(&root);
     }
 
