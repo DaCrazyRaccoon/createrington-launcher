@@ -941,7 +941,7 @@ impl Installer {
         let is_jar = |entry: &ContentEntry| {
             entry.folder == PackFolder::Mods && entry.kind == EntryKind::File
         };
-        if !is_jar(entry) {
+        if !is_jar(entry) || !entry.enabled {
             return Vec::new();
         }
         let inspected =
@@ -995,10 +995,24 @@ impl Installer {
                     ..
                 } => {
                     let project = project_id.map(|id| (ProjectSource::Curseforge, id.to_string()));
-                    added.choose(project, *file_id, |choice| {
-                        choice.removed = true;
-                        choice.replaced_by = None;
+                    let files_of_project = record.as_ref().map_or(0, |record| {
+                        let files = record.files.iter();
+                        files.filter(|file| file.project_id == *project_id).count()
                     });
+                    if files_of_project <= 1 {
+                        added.choose(project, *file_id, |choice| {
+                            choice.removed = true;
+                            choice.replaced_by = None;
+                        });
+                    } else {
+                        added.choose(project, *file_id, |choice| {
+                            let replaced = choice.replaced_by.as_ref();
+                            if replaced.is_some_and(|by| by.pack_file_id == *file_id) {
+                                choice.replaced_by = None;
+                            }
+                        });
+                        added.choose(None, *file_id, |choice| choice.removed = true);
+                    }
                     of_pack.push(*file_id);
                 }
                 ContentOrigin::Added { .. } | ContentOrigin::ByHand => {
@@ -1806,6 +1820,61 @@ pub(crate) mod tests {
                 RemovePlan::default()
             );
         }
+
+        installer
+            .content_switch("mods/create.jar", false)
+            .await
+            .unwrap();
+        assert_eq!(
+            installer
+                .content_remove_plan("mods/create.jar.disabled")
+                .await
+                .unwrap(),
+            RemovePlan::default(),
+            "nothing runs with a jar that is switched off, so deleting it takes nothing away"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn deleting_one_of_two_pack_files_of_a_project_leaves_the_other() {
+        let (installer, site, root, _) = installer("manage-remove-twin").await;
+        let listed = [
+            MODS[0],
+            Listed::new(15, "create-extras.jar", b"create extras"),
+            MODS[2],
+            MODS[3],
+        ];
+        let mut source = pack_of(&site, &listed, "1.3.3");
+        for file in &mut source.files {
+            if file.file_id == 15 {
+                file.project_id = 1011;
+                if let Some(project) = &mut file.project {
+                    project.id = "1011".into();
+                }
+            }
+        }
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        let mods = instance.join("mods");
+        assert_eq!(names(&mods), ["create-extras.jar", "create.jar"]);
+
+        installer
+            .content_remove(&["mods/create.jar".to_owned()])
+            .await
+            .unwrap();
+        let added = added_record(&instance).await;
+        assert_eq!(added.choices.len(), 1);
+        assert_eq!(added.choices[0].of, content::ChoiceOf::File { file_id: 11 });
+        assert!(added.choices[0].removed);
+
+        std::fs::remove_file(instance.join("resourcepacks/faithful.zip")).unwrap();
+        installer.install(&source).await.unwrap();
+        assert!(instance.join("resourcepacks/faithful.zip").exists());
+        assert_eq!(names(&mods), ["create-extras.jar"]);
+        let record = pack::record(&instance).await.unwrap().unwrap();
+        assert!(record.files.iter().any(|file| file.file_id == 15));
+        assert!(record.files.iter().all(|file| file.file_id != 11));
         let _ = std::fs::remove_dir_all(&root);
     }
 

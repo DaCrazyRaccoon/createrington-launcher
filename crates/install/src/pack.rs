@@ -670,7 +670,7 @@ pub(crate) async fn plan(
         };
         let project = (ProjectSource::Curseforge, file.project_id.to_string());
         let choice = added.choice_for(Some(&project), file.file_id).cloned();
-        if choice.as_ref().is_some_and(|choice| choice.removed) {
+        if added.has_removed(&project, file.file_id) {
             log::info!("leaving out {}, which the player deleted", file.file_name);
             continue;
         }

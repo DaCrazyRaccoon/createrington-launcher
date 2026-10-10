@@ -130,7 +130,7 @@ pub struct Choice {
     pub enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaced_by: Option<Replacement>,
-    /// The player deleted the file. A release that ships the same project in another file leaves it deleted.
+    /// The player deleted the file. Kept by project, it covers every file of the project a release ships, so a newer file stays deleted too; a file of a project the pack ships several files of is kept by the file itself, and a newer file of it comes back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
 }
@@ -172,6 +172,13 @@ impl Added {
         self.choices
             .iter()
             .find(|choice| choice.is_about(project, file_id))
+    }
+
+    /// Whether the player deleted this pack file: its whole project, or the file itself.
+    pub(crate) fn has_removed(&self, project: &(ProjectSource, String), file_id: u64) -> bool {
+        self.choices
+            .iter()
+            .any(|choice| choice.removed && choice.is_about(Some(project), file_id))
     }
 
     /// Changes the choice about a pack file, making it when there is none. A choice that then says nothing is dropped.
