@@ -61,6 +61,15 @@ impl Channel {
             Self::Production => "cache.sqlite",
         }
     }
+
+    /// Name of this channel's download history in the data folder.
+    pub fn downloads_file_name(self) -> &'static str {
+        match self {
+            Self::Dev => "downloads-dev.sqlite",
+            Self::Staging => "downloads-staging.sqlite",
+            Self::Production => "downloads.sqlite",
+        }
+    }
 }
 
 pub fn channel() -> Channel {

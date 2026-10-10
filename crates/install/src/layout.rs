@@ -34,6 +34,11 @@ impl Layout {
     pub fn cache(&self, file_name: &str) -> PathBuf {
         self.root.join(file_name)
     }
+
+    /// The history of what was downloaded. One per channel, and unlike the cache it cannot be asked for again.
+    pub fn downloads(&self, file_name: &str) -> PathBuf {
+        self.root.join(file_name)
+    }
 }
 
 pub(crate) fn safe_relative(path: &str) -> Option<PathBuf> {

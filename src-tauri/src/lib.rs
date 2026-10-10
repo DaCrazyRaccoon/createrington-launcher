@@ -27,8 +27,8 @@ use launcher_core::{
 use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
 use launcher_install::{
     ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
-    InstallError, InstallFailure, InstallOutcome, InstallStatus, Installers, Instance, InstanceId,
-    Instances, Layout, PackState, RemovePlan,
+    DownloadEntry, InstallError, InstallFailure, InstallOutcome, InstallStatus, Installers,
+    Instance, InstanceId, Instances, Layout, PackState, RemovePlan, RunningDownload,
 };
 use serde::Serialize;
 use tauri::{
@@ -80,6 +80,12 @@ struct ContentUpdateRows {
 struct ContentRows {
     items: Vec<ContentRow>,
     stale: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct RunningDownloads {
+    runs: Vec<RunningDownload>,
+    revision: u64,
 }
 
 fn logo_url(instance: &InstanceId, item: &ContentItem) -> Option<String> {
@@ -369,6 +375,32 @@ fn install_cancel(instance: InstanceId, installers: State<'_, Installers>) -> bo
 #[tauri::command]
 fn install_status(instance: InstanceId, installers: State<'_, Installers>) -> InstallStatus {
     installers.status(&instance)
+}
+
+#[tauri::command]
+fn downloads_running(installers: State<'_, Installers>) -> RunningDownloads {
+    RunningDownloads {
+        runs: installers.running(),
+        revision: installers.history().revision(),
+    }
+}
+
+#[tauri::command]
+async fn downloads_history(
+    installers: State<'_, Installers>,
+) -> Result<Vec<DownloadEntry>, String> {
+    installers.history().entries().await.map_err(|error| {
+        log::warn!("could not read the download history: {error}");
+        error.to_string()
+    })
+}
+
+#[tauri::command]
+async fn downloads_forget(ids: Vec<i64>, installers: State<'_, Installers>) -> Result<(), String> {
+    installers.history().forget(ids).await.map_err(|error| {
+        log::warn!("could not take downloads off the history: {error}");
+        error.to_string()
+    })
 }
 
 #[tauri::command]
@@ -1084,7 +1116,11 @@ pub fn run() {
             let settings = Layout::new(&root).settings();
             app.manage(Game::new(settings, app.path().app_log_dir()?));
             app.manage(Instances::new(&root, config::channel()));
-            app.manage(Installers::new(root, config::channel().cache_file_name())?);
+            app.manage(Installers::new(
+                root,
+                config::channel().cache_file_name(),
+                config::channel().downloads_file_name(),
+            )?);
             app.manage(Modrinth::new()?);
             app.manage(Arc::new(CurseforgeKey::new(Arc::new(Keyring(
                 KeyringStore::curseforge_key(),
@@ -1124,6 +1160,9 @@ pub fn run() {
             install_repair,
             install_cancel,
             install_status,
+            downloads_running,
+            downloads_history,
+            downloads_forget,
             content_switch,
             content_updates,
             content_update,
