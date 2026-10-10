@@ -8,7 +8,7 @@ pub(crate) struct Job {
     handle: std::os::windows::io::OwnedHandle,
 }
 
-/// Keeps a child process from outliving the launcher: the kernel sends it SIGKILL when the launcher ends in whatever way. Letting the job go ends nothing, the child's own `kill_on_drop` does that.
+/// Keeps a child process from outliving the launcher: the kernel sends it SIGKILL when the thread that started it ends, which is when the launcher ends as long as the process is started from a thread that lives as long as the runtime (a worker of the multi-thread runtime, never `spawn_blocking`). Letting the job go ends nothing, the child's own `kill_on_drop` does that.
 #[cfg(target_os = "linux")]
 pub(crate) struct Job {
     launcher: u32,
@@ -85,7 +85,7 @@ impl Job {
         })
     }
 
-    /// Asks the kernel to end the process with the launcher. It is settled between fork and exec, so it has to be asked for before the process starts.
+    /// Asks the kernel to end the process with the thread that spawns it. It is settled between fork and exec, so it has to be asked for before the process starts, and the spawn must happen on a thread that outlives the install: a short-lived thread would take the process with it.
     #[cfg(target_os = "linux")]
     pub(crate) fn prepare(&self, command: &mut Command) {
         let launcher = self.launcher;

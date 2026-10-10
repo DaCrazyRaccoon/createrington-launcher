@@ -79,13 +79,39 @@ fn service_name(channel: Channel) -> String {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn into_store_error(error: keyring::Error) -> StoreError {
-    StoreError(Box::new(error))
+    StoreError::Failed(Box::new(error))
+}
+
+#[cfg(target_os = "linux")]
+fn into_store_error(error: keyring::Error) -> StoreError {
+    match error {
+        keyring::Error::PlatformFailure(_) | keyring::Error::NoStorageAccess(_) => {
+            StoreError::NoProvider(Box::new(error))
+        }
+        error => StoreError::Failed(Box::new(error)),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn desktop_without_a_keyring_is_told_what_to_install() {
+        let missing =
+            keyring::Error::PlatformFailure("org.freedesktop.secrets is not provided".into());
+        assert!(matches!(
+            into_store_error(missing),
+            StoreError::NoProvider(_)
+        ));
+        assert!(matches!(
+            into_store_error(keyring::Error::NoEntry),
+            StoreError::Failed(_)
+        ));
+    }
 
     #[test]
     fn channels_do_not_share_a_keyring_entry() {

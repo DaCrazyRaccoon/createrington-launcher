@@ -537,7 +537,7 @@ impl Auth {
         let store = Arc::clone(store);
         let result = tokio::task::spawn_blocking(move || action(store.as_ref()))
             .await
-            .map_err(|error| StoreError(Box::new(error)))?;
+            .map_err(|error| StoreError::Failed(Box::new(error)))?;
         Ok(result?)
     }
 }
