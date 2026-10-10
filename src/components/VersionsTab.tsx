@@ -3,13 +3,13 @@ import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
-  AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
 } from "@createrington/ui";
+import { AlertDialogContent } from "./dialog";
 import { Download, FileText, Wrench } from "lucide-react";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Releases } from "../hooks/use-releases";

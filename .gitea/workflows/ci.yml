@@ -51,6 +51,17 @@ jobs:
       - name: Type check
         run: pnpm typecheck
 
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup
+        uses: ./.gitea/actions/setup
+
+      - name: Test
+        run: pnpm test
+
   build-web:
     runs-on: ubuntu-latest
     steps:
@@ -93,7 +104,8 @@ jobs:
             libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
-            libxdo-dev
+            libxdo-dev \
+            libdbus-1-dev
 
       - name: Setup
         uses: ./.gitea/actions/setup

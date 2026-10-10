@@ -6,7 +6,7 @@ import type {
   PackState,
 } from "./install";
 
-export type Purpose = PackAction | "repair" | "remove";
+export type Purpose = PackAction | "repair" | "remove" | "content";
 
 export type Activity =
   | { status: "idle" }
@@ -20,6 +20,12 @@ export type Activity =
   | { status: "playing"; joined: boolean };
 
 export type Retry = "action" | "release" | "repair" | "remove" | "check";
+
+export interface Finished {
+  purpose: Exclude<Purpose, "play" | "content"> | "check";
+  version: string | null;
+  replaced: string[];
+}
 
 export type Outcome =
   | ({ kind: "crashed" } & Crash)
@@ -43,6 +49,7 @@ const STEP_LABELS: Record<InstallStep, string> = {
   loader: "Installing...",
   pack: "Downloading...",
   remove: "Removing...",
+  content: "Downloading...",
 };
 
 const ACTION_LABELS: Record<PackAction, string> = {
@@ -57,6 +64,7 @@ const BUSY_LABELS: Record<Purpose, string> = {
   play: "Starting",
   repair: "Repairing",
   remove: "Removing",
+  content: "Installing",
 };
 
 const BYTES_PER_MB = 1_000_000;
@@ -121,16 +129,26 @@ export function installProgress(activity: Activity): InstallProgress | null {
   return { label: STEP_LABELS[current.step], ...current.progress };
 }
 
+function isQuickCheckBeforePlay(
+  activity: Extract<Activity, { status: "installing" }>,
+): boolean {
+  const current = activity.current;
+  return (
+    activity.purpose === "play" &&
+    !current?.step &&
+    !current?.waiting &&
+    activity.watchedMs < PLAY_CHECK_GRACE_MS
+  );
+}
+
 export function canCancel(activity: Activity): boolean {
   if (activity.status !== "installing") return false;
-  const current = activity.current;
-  if (!current?.cancellable) return false;
-  const quickCheckBeforePlay =
-    activity.purpose === "play" &&
-    current.step === null &&
-    !current.waiting &&
-    activity.watchedMs < PLAY_CHECK_GRACE_MS;
-  return !quickCheckBeforePlay;
+  if (!activity.current?.cancellable) return false;
+  return !isQuickCheckBeforePlay(activity);
+}
+
+export function isWorking(activity: Activity): boolean {
+  return activity.status === "installing" && !isQuickCheckBeforePlay(activity);
 }
 
 export function megabytes(bytes: number): number {

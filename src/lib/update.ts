@@ -1,9 +1,24 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./invoke";
 
-export function checkForUpdate(): Promise<string | null> {
-  return invoke<string | null>("update_check");
+export interface UpdateOffer {
+  version: string;
+  required: boolean;
+  downloadUrl: string | null;
+}
+
+export interface UpdateProgress {
+  downloaded: number;
+  total: number | null;
+}
+
+export function checkForUpdate(): Promise<UpdateOffer | null> {
+  return invoke<UpdateOffer | null>("update_check");
 }
 
 export function installUpdate(): Promise<void> {
   return invoke<void>("update_install");
+}
+
+export function getUpdateProgress(): Promise<UpdateProgress | null> {
+  return invoke<UpdateProgress | null>("update_progress");
 }

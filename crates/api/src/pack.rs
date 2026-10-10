@@ -2,7 +2,11 @@ use std::{future::Future, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{client::ApiClient, error::ApiError};
+use crate::{
+    client::ApiClient,
+    content::{ContentKind, ContentLoader, ReleaseType},
+    error::ApiError,
+};
 
 const LATEST_PATH: &str = "/api/launcher/pack/latest";
 const RELEASES_PATH: &str = "/api/launcher/pack/releases";
@@ -41,7 +45,7 @@ pub struct PackZip {
 }
 
 /// The folder of the game a pack file belongs in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PackFolder {
     Mods,
@@ -59,6 +63,76 @@ impl PackFolder {
     }
 }
 
+/// Which source serves a pack file, as the app picks it. A source this launcher does not know yet is kept by its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PackFileSource {
+    Curseforge,
+    /// Modrinth's CDN: for a pack file, a byte-identical copy of one that CurseForge blocks.
+    Modrinth,
+    /// CurseForge's CDN, reached without its API.
+    CurseforgeCdn,
+    /// The app's own storage.
+    Storage,
+    /// No source: the player downloads the file in the browser.
+    Manual,
+    #[serde(untagged)]
+    Other(String),
+}
+
+/// Where a project lives. A name this launcher does not know yet is kept as it came.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectSource {
+    Curseforge,
+    Modrinth,
+    #[serde(untagged)]
+    Other(String),
+}
+
+impl ProjectSource {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Curseforge => "curseforge",
+            Self::Modrinth => "modrinth",
+            Self::Other(name) => name,
+        }
+    }
+}
+
+/// What the app knows about the project a file belongs to, for showing the file. The same shape for every source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub source: ProjectSource,
+    pub id: String,
+    pub slug: String,
+    pub kind: ContentKind,
+    pub name: String,
+    pub summary: Option<String>,
+    pub author: Option<String>,
+    pub icon_url: Option<String>,
+    /// The project's page.
+    pub url: String,
+    /// The newest file of the project per Minecraft version and loader, as CurseForge lists them through the app. Empty when the source does not answer them: Modrinth, the search, and the pack files answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub latest_files: Vec<LatestFile>,
+}
+
+/// The newest file of a project for one Minecraft version and loader, as its site lists it next to the project. Enough to tell that a newer file exists; the file itself is asked for by its ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LatestFile {
+    pub file_id: String,
+    pub file_name: String,
+    pub game_version: String,
+    /// `None` for a resource pack or a shader, and for a loader the site does not name.
+    #[serde(default)]
+    pub loader: Option<ContentLoader>,
+    #[serde(default = "ReleaseType::release")]
+    pub release_type: ReleaseType,
+}
+
 /// One file of a pack, with where to get it. Size and SHA-1 are always the ones CurseForge publishes.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,11 +143,35 @@ pub struct PackFile {
     pub size: u64,
     pub sha1: String,
     pub folder: PackFolder,
+    /// `None` when the app did not say which source serves the file.
+    #[serde(default)]
+    pub source: Option<PackFileSource>,
     /// `None` for a file no source serves: the player has to download it in the browser.
     pub url: Option<String>,
     /// The file's page on CurseForge.
     #[serde(default)]
     pub page_url: Option<String>,
+    /// `None` when the app has no row for the project, or answered one in a form this launcher does not read: the project only names and pictures the file, so it never fails an install.
+    #[serde(default, deserialize_with = "lenient_project")]
+    pub project: Option<Project>,
+}
+
+fn lenient_project<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Project>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.is_null() {
+        return Ok(None);
+    }
+    match serde_json::from_value(value) {
+        Ok(project) => Ok(Some(project)),
+        Err(error) => {
+            log::warn!(
+                "a project in the app's answer is in a form this launcher does not read: {error}"
+            );
+            Ok(None)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -248,7 +346,7 @@ mod tests {
 
     const LATEST: &str = r#"{"success":true,"data":{"version":"1.3.3","releasedAt":"2026-09-29T15:57:50.123Z","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"cr-rails-n-sails-1.3.3.zip","url":"https://edge.forgecdn.net/files/9010/443/cr-rails-n-sails-1.3.3.zip","size":4521337,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"}}}"#;
     const FILES: &str = r#"{"success":true,"data":{"files":[
-        {"projectId":328085,"fileId":6641610,"fileName":"create-1.21.1-6.0.6.jar","size":17654321,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","folder":"mods","source":"curseforge","url":"https://edge.forgecdn.net/files/6641/610/create-1.21.1-6.0.6.jar","pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create/files/6641610"},
+        {"projectId":328085,"fileId":6641610,"fileName":"create-1.21.1-6.0.6.jar","size":17654321,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","folder":"mods","source":"curseforge","url":"https://edge.forgecdn.net/files/6641/610/create-1.21.1-6.0.6.jar","pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create/files/6641610","project":{"source":"curseforge","id":"328085","slug":"create","kind":"mod","name":"Create","summary":"Building Tools and Aesthetic Technology","author":"simibubi","iconUrl":"https://media.forgecdn.net/avatars/thumbnails/201/311/64/64/636960535399509114.png","url":"https://www.curseforge.com/minecraft/mc-mods/create"},"file":{"source":"curseforge","projectId":"328085","id":"6641610","fileName":"create-1.21.1-6.0.6.jar","size":17654321,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create/files/6641610","download":{"servedBy":"curseforge","url":"https://edge.forgecdn.net/files/6641/610/create-1.21.1-6.0.6.jar"}}},
         {"projectId":1641004,"fileId":8584761,"fileName":"create-collision-fix-1.0.1.jar","size":4443,"sha1":"e96df283231368b7d7e5ab17d742bfba1647042e","folder":"resourcepacks","source":"manual","url":null,"pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create-collision-fix/files/8584761"},
         {"projectId":1,"fileId":2,"fileName":"shader.zip","size":1,"sha1":"e96df283231368b7d7e5ab17d742bfba1647042e","folder":"shaderpacks","source":"a-new-source","url":"https://example.com/shader.zip"}
     ],"unresolvedFileIds":[77]}}"#;
@@ -428,12 +526,28 @@ mod tests {
         assert_eq!(create.folder, PackFolder::Mods);
         assert_eq!(create.folder.name(), "mods");
         assert!(create.url.as_deref().unwrap().ends_with("6.0.6.jar"));
+        assert_eq!(create.source, Some(PackFileSource::Curseforge));
+        let project = create.project.as_ref().unwrap();
+        assert_eq!(project.source, ProjectSource::Curseforge);
+        assert_eq!(project.id, "328085");
+        assert_eq!(project.slug, "create");
+        assert_eq!(project.kind, ContentKind::Mod);
+        assert_eq!(project.name, "Create");
+        assert_eq!(project.author.as_deref(), Some("simibubi"));
+        assert!(project.icon_url.as_deref().unwrap().ends_with(".png"));
+        assert!(project.url.ends_with("/create"));
         let manual = &resolved.files[1];
+        assert_eq!(manual.project, None);
         assert_eq!(manual.url, None);
         assert_eq!(manual.folder, PackFolder::Resourcepacks);
+        assert_eq!(manual.source, Some(PackFileSource::Manual));
         assert!(manual.page_url.as_deref().unwrap().ends_with("/8584761"));
         assert_eq!(resolved.files[2].folder, PackFolder::Shaderpacks);
         assert_eq!(resolved.files[2].page_url, None);
+        assert_eq!(
+            resolved.files[2].source,
+            Some(PackFileSource::Other("a-new-source".into()))
+        );
 
         let request = request.await.unwrap();
         assert!(request.starts_with("POST /api/launcher/pack/files/resolve "));
@@ -441,6 +555,66 @@ mod tests {
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
         assert!(request.ends_with(r#"{"fileIds":[6641610,8584761,2,77]}"#));
+    }
+
+    #[test]
+    fn project_sources_are_written_back_as_the_app_named_them() {
+        for (source, json) in [
+            (ProjectSource::Curseforge, "\"curseforge\""),
+            (ProjectSource::Modrinth, "\"modrinth\""),
+            (ProjectSource::Other("gitea".into()), "\"gitea\""),
+        ] {
+            assert_eq!(serde_json::to_string(&source).unwrap(), json);
+            assert_eq!(serde_json::from_str::<ProjectSource>(json).unwrap(), source);
+            assert_eq!(format!("\"{}\"", source.name()), json);
+        }
+    }
+
+    #[test]
+    fn every_source_is_written_back_as_the_app_named_it() {
+        let sources = [
+            (PackFileSource::Curseforge, "\"curseforge\""),
+            (PackFileSource::Modrinth, "\"modrinth\""),
+            (PackFileSource::CurseforgeCdn, "\"curseforge-cdn\""),
+            (PackFileSource::Storage, "\"storage\""),
+            (PackFileSource::Manual, "\"manual\""),
+            (PackFileSource::Other("mirror".into()), "\"mirror\""),
+        ];
+        for (source, json) in sources {
+            assert_eq!(serde_json::to_string(&source).unwrap(), json);
+            assert_eq!(
+                serde_json::from_str::<PackFileSource>(json).unwrap(),
+                source
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn file_with_a_project_this_launcher_does_not_read_is_still_placed() {
+        let body = r#"{"success":true,"data":{"files":[
+            {"projectId":1,"fileId":2,"fileName":"x.jar","size":1,"sha1":"e96df283231368b7d7e5ab17d742bfba1647042e","folder":"mods","source":"curseforge","url":"https://example.com/x.jar","project":{"source":"curseforge","id":1,"name":"X"}},
+            {"projectId":3,"fileId":4,"fileName":"y.jar","size":1,"sha1":"e96df283231368b7d7e5ab17d742bfba1647042e","folder":"mods","source":"curseforge","url":"https://example.com/y.jar","project":null}
+        ]}}"#;
+        let (api, _request) = serve(200, body).await;
+
+        let resolved = api.resolve_pack_files("app-token", &[2, 4]).await.unwrap();
+
+        assert_eq!(resolved.files.len(), 2);
+        assert_eq!(resolved.files[0].project, None);
+        assert_eq!(resolved.files[0].file_id, 2);
+        assert_eq!(resolved.files[1].project, None);
+    }
+
+    #[tokio::test]
+    async fn file_without_a_source_is_still_placed() {
+        let body = r#"{"success":true,"data":{"files":[{"projectId":1,"fileId":2,"fileName":"x.jar","size":1,"sha1":"e96df283231368b7d7e5ab17d742bfba1647042e","folder":"mods","url":"https://example.com/x.jar"}]}}"#;
+        let (api, _request) = serve(200, body).await;
+
+        let resolved = api.resolve_pack_files("app-token", &[2]).await.unwrap();
+
+        assert_eq!(resolved.files.len(), 1);
+        assert_eq!(resolved.files[0].source, None);
+        assert_eq!(resolved.files[0].folder, PackFolder::Mods);
     }
 
     #[tokio::test]

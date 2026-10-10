@@ -1,5 +1,92 @@
 [
   {
+    "version": "0.2.0",
+    "date": "2026-10-10",
+    "summary": "Browse, search, and manage mods from CurseForge and Modrinth right inside the launcher, with a redesigned sidebar, a new downloads panel, and full Linux support.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Contents page",
+        "description": "A new page lists every file in your modpack with its source, version, and status. Scroll through large lists without slowdown."
+      },
+      {
+        "type": "added",
+        "title": "Search and install content",
+        "description": "An Add button on the Contents page opens a search dialog where you can find mods, resource packs, and shaders on CurseForge or Modrinth and install them in one click."
+      },
+      {
+        "type": "added",
+        "title": "Content detail and versions",
+        "description": "Selecting a project shows its full description, a gallery you can browse in a lightbox, and a versions tab with changelogs for each release."
+      },
+      {
+        "type": "added",
+        "title": "Manage content per file",
+        "description": "Each file on the Contents page has a switch to enable or disable it and a menu to update, remove, or reinstall it."
+      },
+      {
+        "type": "added",
+        "title": "Content management toggle",
+        "description": "A per-modpack switch on the Options page controls whether file-level management controls appear on the Contents page."
+      },
+      {
+        "type": "added",
+        "title": "CurseForge API key",
+        "description": "You can enter your own CurseForge API key in the Options page so the launcher queries CurseForge directly instead of going through the app."
+      },
+      {
+        "type": "added",
+        "title": "Sidebar navigation",
+        "description": "The modpack's sections (Options, Contents, Versions) now live in a collapsible sidebar instead of tabs on the page."
+      },
+      {
+        "type": "added",
+        "title": "Options page",
+        "description": "Memory allocation and launcher settings have moved from a slide-out sheet to a dedicated page in the sidebar."
+      },
+      {
+        "type": "added",
+        "title": "Downloads panel",
+        "description": "A button in the title bar shows active and completed downloads so you can track progress without leaving the current page."
+      },
+      {
+        "type": "added",
+        "title": "Toast notifications",
+        "description": "A notification appears when an install, update, repair, or removal finishes. Notifications are held while the window is in the background."
+      },
+      {
+        "type": "added",
+        "title": "Required update screen",
+        "description": "When the server requires a newer launcher, a screen appears asking you to update before continuing."
+      },
+      {
+        "type": "added",
+        "title": "Linux support",
+        "description": "The launcher now runs on Linux as an AppImage (self-updating) or a .deb package. Requires Ubuntu 22.04 or equivalent (glibc 2.35)."
+      },
+      {
+        "type": "improved",
+        "title": "Content descriptions",
+        "description": "Project descriptions now render with proper headings, lists, links, and formatting instead of plain text."
+      },
+      {
+        "type": "improved",
+        "title": "Each modpack gets its own game folder",
+        "description": "Modpacks are now isolated in their own instance folders, keeping saves, settings, and screenshots separate."
+      },
+      {
+        "type": "fixed",
+        "title": "Linux sign-in stays after logout",
+        "description": "On Linux, your sign-in is no longer lost when you log out of your desktop session."
+      },
+      {
+        "type": "fixed",
+        "title": "Files added by hand are tracked",
+        "description": "If you drop a mod file into the game folder yourself, the launcher now recognizes it and tracks it alongside managed files."
+      }
+    ]
+  },
+  {
     "version": "0.1.9",
     "date": "2026-10-04",
     "summary": "The launcher now tells you why the game crashed, lets you share the game log, checks for disk space before installing, and handles download failures more gracefully.",

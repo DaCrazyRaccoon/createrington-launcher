@@ -12,11 +12,14 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+launcher-api = { path = "../crates/api" }
 launcher-auth = { path = "../crates/auth" }
+launcher-content = { path = "../crates/content" }
 launcher-core = { path = "../crates/core" }
 launcher-game = { path = "../crates/game" }
 launcher-install = { path = "../crates/install" }
 tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["macros"] }
 tauri-plugin-opener = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls"] }
 serde.workspace = true

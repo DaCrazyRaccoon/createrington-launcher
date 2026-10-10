@@ -11,6 +11,7 @@ import {
   removePack,
   repairInstall,
   startInstall,
+  type InstallOutcome,
   type PackAction,
   type PackState,
 } from "../lib/install";
@@ -19,9 +20,11 @@ import {
   buttonLabel,
   canCancel,
   installProgress,
+  isWorking,
   packLine,
   summary,
   type Activity,
+  type Finished,
   type InstallProgress,
   type Outcome,
   type PackLine,
@@ -33,12 +36,12 @@ export interface MainAction {
   action: PackAction;
   installed: string | null;
   latest: string | null;
-  kept: boolean;
   label: string;
   summary: string;
   line: PackLine;
   progress: InstallProgress | null;
   busy: boolean;
+  working: boolean;
   cancellable: boolean;
   playing: boolean;
   removals: number;
@@ -50,11 +53,17 @@ export interface MainAction {
   remove: () => void;
   cancel: () => void;
   retry: () => void;
+  joinContent: () => void;
 }
 
 const IDLE: Activity = { status: "idle" };
 const INSTALL_STATUS_INTERVAL_MS = 250;
+const CONTENT_CLAIM_GRACE_MS = 10_000;
 const GAME_STATUS_INTERVAL_MS = 2000;
+
+function replacedNames(outcome: InstallOutcome): string[] {
+  return outcome.replaced.map((replaced) => replaced.name);
+}
 
 const UNKNOWN_FAILURES: Record<Retry, string> = {
   action: "The game could not be started.",
@@ -65,8 +74,11 @@ const UNKNOWN_FAILURES: Record<Retry, string> = {
 };
 
 export function useMainAction(
+  instance: string,
   appReachable: boolean,
   onRefused: (error: AuthFailure) => void,
+  onGone: () => Promise<string | null>,
+  onFinished: (finished: Finished) => void,
 ): MainAction {
   const [pack, setPack] = useState<PackState | null>(null);
   const [ready, setReady] = useState(false);
@@ -74,10 +86,21 @@ export function useMainAction(
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [removals, setRemovals] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
+  const [shown, setShown] = useState(instance);
   const refused = useRef(onRefused);
+  const gone = useRef(onGone);
+  const finished = useRef(onFinished);
+
+  if (instance !== shown) {
+    setShown(instance);
+    setOutcome(null);
+    setPicked(null);
+  }
 
   useEffect(() => {
     refused.current = onRefused;
+    gone.current = onGone;
+    finished.current = onFinished;
   });
 
   const fail = useCallback((error: unknown, retry: Retry) => {
@@ -92,6 +115,10 @@ export function useMainAction(
         message: UNKNOWN_FAILURES[retry],
         retry: again,
       });
+      return;
+    }
+    if (error.kind === "unknown-instance") {
+      if (started) setActivity(IDLE);
       return;
     }
     if (error.kind === "in-progress" && started) {
@@ -122,17 +149,24 @@ export function useMainAction(
     }
   }, []);
 
-  const check = useCallback(
-    () =>
-      getPackState(appReachable)
-        .then(setPack)
-        .catch((error: unknown) => fail(error, "check"))
+  const checkOf = useCallback(
+    (of: string) =>
+      getPackState(of, appReachable)
+        .then((state) => {
+          setPack(state);
+          return state;
+        })
+        .catch((error: unknown) => {
+          fail(error, "check");
+          return null;
+        })
         .finally(() => setReady(true)),
     [appReachable, fail],
   );
+  const check = useCallback(() => checkOf(instance), [checkOf, instance]);
 
   useEffect(() => {
-    getInstallStatus()
+    getInstallStatus(instance)
       .then((current) => {
         if (current.running) {
           setActivity({
@@ -145,12 +179,12 @@ export function useMainAction(
         }
       })
       .catch(() => undefined);
-    isGameRunning()
+    isGameRunning(instance)
       .then((running) => {
         if (running) setActivity({ status: "playing", joined: true });
       })
       .catch(() => undefined);
-  }, []);
+  }, [instance]);
 
   useEffect(() => {
     void check();
@@ -158,13 +192,34 @@ export function useMainAction(
 
   const installing = activity.status === "installing";
   const joinedInstall = installing && activity.joined;
+  const latestActivity = useRef(activity);
+  useEffect(() => {
+    latestActivity.current = activity;
+  });
   useEffect(() => {
     if (!installing) return;
     let finished = false;
     const timer = setInterval(() => {
-      getInstallStatus()
+      getInstallStatus(instance)
         .then((current) => {
           if (finished) return;
+          const now = latestActivity.current;
+          const awaitingClaim =
+            now.status === "installing" &&
+            now.purpose === "content" &&
+            now.current?.running !== true &&
+            now.watchedMs < CONTENT_CLAIM_GRACE_MS;
+          if (joinedInstall && !current.running && awaitingClaim) {
+            setActivity((state) =>
+              state.status === "installing"
+                ? {
+                    ...state,
+                    watchedMs: state.watchedMs + INSTALL_STATUS_INTERVAL_MS,
+                  }
+                : state,
+            );
+            return;
+          }
           if (joinedInstall && !current.running) {
             finished = true;
             clearInterval(timer);
@@ -184,23 +239,24 @@ export function useMainAction(
         .catch(() => undefined);
     }, INSTALL_STATUS_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [installing, joinedInstall, check]);
+  }, [instance, installing, joinedInstall, check]);
 
   const joinedGame = activity.status === "playing" && activity.joined;
   useEffect(() => {
     if (!joinedGame) return;
     const timer = setInterval(() => {
-      isGameRunning()
+      isGameRunning(instance)
         .then((running) => {
           if (!running) setActivity(IDLE);
         })
         .catch(() => undefined);
     }, GAME_STATUS_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [joinedGame]);
+  }, [instance, joinedGame]);
 
   function run() {
     const action = actionOf(pack);
+    const report = finished.current;
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -209,12 +265,27 @@ export function useMainAction(
       joined: false,
       watchedMs: 0,
     });
-    startInstall()
-      .then(() => {
-        if (action !== "play") return check().then(() => setActivity(IDLE));
+    startInstall(instance)
+      .then((outcome) => {
+        if (action !== "play") {
+          return check().then((state) => {
+            setActivity(IDLE);
+            if (state) {
+              report({
+                purpose: action,
+                version: state.installed,
+                replaced: replacedNames(outcome),
+              });
+            }
+          });
+        }
         void check();
+        const replaced = replacedNames(outcome);
+        if (replaced.length > 0) {
+          report({ purpose: "check", version: null, replaced });
+        }
         setActivity({ status: "playing", joined: false });
-        return startGame().then((exit) => {
+        return startGame(instance).then((exit) => {
           setActivity(IDLE);
           if (exit.crashed) {
             setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
@@ -225,22 +296,38 @@ export function useMainAction(
   }
 
   function pick(version: string | null) {
+    const purpose = version === null && pack?.installed ? "update" : "install";
+    const report = finished.current;
     setPicked(version);
     setOutcome(null);
     setActivity({
       status: "installing",
-      purpose: version === null && pack?.installed ? "update" : "install",
+      purpose,
       current: null,
       joined: false,
       watchedMs: 0,
     });
-    (version === null ? installNewest() : installRelease(version))
-      .then(() => check())
-      .then(() => setActivity(IDLE))
+    (version === null
+      ? installNewest(instance)
+      : installRelease(instance, version)
+    )
+      .then((outcome) =>
+        check().then((state) => {
+          setActivity(IDLE);
+          if (state) {
+            report({
+              purpose,
+              version: state.installed,
+              replaced: replacedNames(outcome),
+            });
+          }
+        }),
+      )
       .catch((error: unknown) => check().then(() => fail(error, "release")));
   }
 
   function repair() {
+    const report = finished.current;
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -249,13 +336,24 @@ export function useMainAction(
       joined: false,
       watchedMs: 0,
     });
-    repairInstall()
-      .then(() => check())
-      .then(() => setActivity(IDLE))
+    repairInstall(instance)
+      .then((outcome) =>
+        check().then((state) => {
+          setActivity(IDLE);
+          if (state) {
+            report({
+              purpose: "repair",
+              version: state.installed,
+              replaced: replacedNames(outcome),
+            });
+          }
+        }),
+      )
       .catch((error: unknown) => fail(error, "repair"));
   }
 
   function remove() {
+    const report = finished.current;
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -264,15 +362,30 @@ export function useMainAction(
       joined: false,
       watchedMs: 0,
     });
-    removePack()
-      .then(() => check())
-      .then(() => setActivity(IDLE))
+    removePack(instance)
+      .then(() => gone.current())
+      .then((next) => (next === null ? null : checkOf(next)))
+      .then((state) => {
+        setActivity(IDLE);
+        if (state) report({ purpose: "remove", version: null, replaced: [] });
+      })
       .catch((error: unknown) => check().then(() => fail(error, "remove")))
       .finally(() => setRemovals((count) => count + 1));
   }
 
   function cancel() {
-    cancelInstall().catch(() => undefined);
+    cancelInstall(instance).catch(() => undefined);
+  }
+
+  function joinContent() {
+    if (activity.status !== "idle") return;
+    setActivity({
+      status: "installing",
+      purpose: "content",
+      current: null,
+      joined: true,
+      watchedMs: 0,
+    });
   }
 
   function retry() {
@@ -292,12 +405,12 @@ export function useMainAction(
     action: actionOf(pack),
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,
-    kept: pack?.kept ?? false,
     label: buttonLabel(activity, pack),
     summary: summary(activity, pack),
     line: packLine(activity, pack),
     progress: installProgress(activity),
     busy: activity.status !== "idle",
+    working: isWorking(activity),
     cancellable: canCancel(activity),
     playing: activity.status === "playing",
     removals,
@@ -309,5 +422,6 @@ export function useMainAction(
     remove,
     cancel,
     retry,
+    joinContent,
   };
 }

@@ -8,3 +8,4 @@ Cargo.lock
 .local
 .infisical.json
 .pnpm-store
+crates/*/src/fixtures

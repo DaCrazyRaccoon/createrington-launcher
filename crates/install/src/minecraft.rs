@@ -12,7 +12,7 @@ use crate::{
     files::Files,
     hash::Sha1,
     layout::safe_relative,
-    marker::{self, InstalledFile, Recorded},
+    marker::{self, InstalledFile, Recorded, Versioned},
     mojang::{AssetIndex, Mojang, VersionMetadata},
     progress::Progress,
     rules,
@@ -27,6 +27,10 @@ const METADATA_FILE: &str = "version.json";
 #[derive(Serialize, Deserialize)]
 struct ClientRecord {
     files: Vec<InstalledFile>,
+}
+
+impl Versioned for ClientRecord {
+    const FORMAT: u32 = 1;
 }
 
 struct Place {
@@ -57,34 +61,35 @@ pub(crate) async fn installed(
     id: &str,
 ) -> Result<Option<VersionMetadata>, InstallError> {
     let place = place(shared, id)?;
-    let Some(record) = marker::read::<ClientRecord>(&place.marker).await else {
+    let Some(found) = marker::read_shared::<ClientRecord>(&place.marker).await? else {
         return Ok(None);
     };
-    if !marker::files_in_place(shared, record.files).await {
-        log::warn!("the client of Minecraft {id} has lost files, it is installed again");
-        marker::remove(&place.marker)
-            .await
-            .map_err(InstallError::Disk)?;
+    if !marker::files_in_place(shared, found.record.files).await {
+        log::warn!("the client of Minecraft {id} has lost files");
+        marker::discard(&place.marker, found.newer).await?;
         return Ok(None);
     }
     let Ok(metadata) = fs::read(&place.metadata).await else {
-        return Ok(None);
+        return marker::unusable(found.newer);
     };
-    Ok(serde_json::from_slice(&metadata)
-        .inspect_err(|error| {
-            log::warn!("the stored metadata of Minecraft {id} is unreadable: {error}")
-        })
-        .ok())
+    match serde_json::from_slice(&metadata) {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error) => {
+            log::warn!("the stored metadata of Minecraft {id} is unreadable: {error}");
+            marker::unusable(found.newer)
+        }
+    }
 }
 
 pub(crate) async fn recorded(shared: &Path, id: &str) -> Result<Option<Recorded>, InstallError> {
     let place = place(shared, id)?;
-    let record = marker::read::<ClientRecord>(&place.marker).await;
-    Ok(record.map(|record| Recorded {
+    let found = marker::read_shared::<ClientRecord>(&place.marker).await?;
+    Ok(found.map(|found| Recorded {
         name: format!("the client of Minecraft {id}"),
         base: shared.to_owned(),
         marker: place.marker,
-        files: record.files,
+        files: found.record.files,
+        newer: found.newer,
     }))
 }
 
@@ -338,6 +343,20 @@ pub(crate) mod tests {
             .iter()
             .filter(|request| request.as_str() == page)
             .count()
+    }
+
+    #[tokio::test]
+    async fn record_written_before_formats_were_numbered_is_still_read() {
+        let dir = scratch_dir("client-format-1");
+        let path = dir.join("1.21.1.json");
+        std::fs::write(&path, include_str!("fixtures/format-1/client.json")).unwrap();
+
+        let record = marker::read::<ClientRecord>(&path).await.unwrap().unwrap();
+
+        assert_eq!(record.files.len(), 2);
+        assert_eq!(record.files[0].path, "minecraft/1.21.1/client.jar");
+        assert_eq!(record.files[0].size, 26836906);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

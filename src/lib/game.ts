@@ -1,5 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
 import type { InstallFailureKind } from "./install";
+import { invokeFor } from "./instances";
 
 export type CrashCause = "out-of-memory";
 
@@ -28,25 +28,51 @@ export interface GameFailure {
   message: string;
 }
 
-export interface MemorySetting {
-  memoryMb: number;
+export interface MemorySettings {
+  launcherMb: number;
+  customMb: number | null;
   minMb: number;
   maxMb: number;
   stepMb: number;
 }
 
-export function startGame(): Promise<GameExit> {
-  return invoke<GameExit>("game_start");
+export function startGame(instance: string): Promise<GameExit> {
+  return invokeFor<GameExit>("game_start", instance);
 }
 
-export function isGameRunning(): Promise<boolean> {
-  return invoke<boolean>("game_status");
+export function isGameRunning(instance: string): Promise<boolean> {
+  return invokeFor<boolean>("game_status", instance);
 }
 
-export function getMemory(): Promise<MemorySetting> {
-  return invoke<MemorySetting>("memory_get");
+export function getMemory(instance: string): Promise<MemorySettings> {
+  return invokeFor<MemorySettings>("memory_get", instance);
 }
 
-export function setMemory(memoryMb: number): Promise<MemorySetting> {
-  return invoke<MemorySetting>("memory_set", { memoryMb });
+export function setLauncherMemory(
+  instance: string,
+  memoryMb: number,
+): Promise<MemorySettings> {
+  return invokeFor<MemorySettings>("memory_set_launcher", instance, {
+    memoryMb,
+  });
+}
+
+export function setCustomMemory(
+  instance: string,
+  memoryMb: number | null,
+): Promise<MemorySettings> {
+  return invokeFor<MemorySettings>("memory_set_custom", instance, {
+    memoryMb,
+  });
+}
+
+export function getContentManagement(instance: string): Promise<boolean> {
+  return invokeFor<boolean>("content_management_get", instance);
+}
+
+export function setContentManagement(
+  instance: string,
+  on: boolean,
+): Promise<boolean> {
+  return invokeFor<boolean>("content_management_set", instance, { on });
 }

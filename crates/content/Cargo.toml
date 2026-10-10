@@ -1,0 +1,16 @@
+[package]
+name = "launcher-content"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+launcher-api = { path = "../api" }
+log = "0.4"
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time"] }

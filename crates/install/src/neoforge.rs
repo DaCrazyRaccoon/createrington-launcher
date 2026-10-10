@@ -14,7 +14,7 @@ use crate::{
     hash::Sha1,
     layout::safe_relative,
     loader::LoaderMetadata,
-    marker::{self, InstalledFile, Recorded},
+    marker::{self, InstalledFile, Recorded, Versioned},
     metadata::{fetch_bytes, fetch_bytes_within},
     minecraft::{self, CLIENT_FILE, LIBRARIES_DIR},
     mojang::{Argument, VersionMetadata},
@@ -36,6 +36,10 @@ const IGNORE_LIST: &str = "-DignoreList=";
 #[derive(Serialize, Deserialize)]
 struct NeoForgeRecord {
     files: Vec<InstalledFile>,
+}
+
+impl Versioned for NeoForgeRecord {
+    const FORMAT: u32 = 1;
 }
 
 struct Place {
@@ -81,24 +85,24 @@ pub(crate) async fn installed(
     version: &str,
 ) -> Result<Option<LoaderMetadata>, InstallError> {
     let place = place(shared, version)?;
-    let Some(record) = marker::read::<NeoForgeRecord>(&place.marker).await else {
+    let Some(found) = marker::read_shared::<NeoForgeRecord>(&place.marker).await? else {
         return Ok(None);
     };
-    if !marker::files_in_place(shared, record.files).await {
-        log::warn!("NeoForge {version} has lost files, it is installed again");
-        marker::remove(&place.marker)
-            .await
-            .map_err(InstallError::Disk)?;
+    if !marker::files_in_place(shared, found.record.files).await {
+        log::warn!("NeoForge {version} has lost files");
+        marker::discard(&place.marker, found.newer).await?;
         return Ok(None);
     }
     let Ok(stored) = fs::read(&place.metadata).await else {
-        return Ok(None);
+        return marker::unusable(found.newer);
     };
-    Ok(metadata(&stored)
-        .inspect_err(|error| {
-            log::warn!("the stored metadata of NeoForge {version} is unreadable: {error}")
-        })
-        .ok())
+    match metadata(&stored) {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error) => {
+            log::warn!("the stored metadata of NeoForge {version} is unreadable: {error}");
+            marker::unusable(found.newer)
+        }
+    }
 }
 
 pub(crate) async fn recorded(
@@ -106,12 +110,13 @@ pub(crate) async fn recorded(
     version: &str,
 ) -> Result<Option<Recorded>, InstallError> {
     let place = place(shared, version)?;
-    let record = marker::read::<NeoForgeRecord>(&place.marker).await;
-    Ok(record.map(|record| Recorded {
+    let found = marker::read_shared::<NeoForgeRecord>(&place.marker).await?;
+    Ok(found.map(|found| Recorded {
         name: format!("NeoForge {version}"),
         base: shared.to_owned(),
         marker: place.marker,
-        files: record.files,
+        files: found.record.files,
+        newer: found.newer,
     }))
 }
 
@@ -523,6 +528,22 @@ pub(crate) mod tests {
         fn clean(self) {
             let _ = std::fs::remove_dir_all(&self.shared);
         }
+    }
+
+    #[tokio::test]
+    async fn record_written_before_formats_were_numbered_is_still_read() {
+        let dir = scratch_dir("neoforge-format-1");
+        let path = dir.join("21.1.249.json");
+        std::fs::write(&path, include_str!("fixtures/format-1/neoforge.json")).unwrap();
+
+        let record = marker::read::<NeoForgeRecord>(&path)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(record.files.len(), 2);
+        assert_eq!(record.files[1].size, 505708);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

@@ -4,7 +4,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use launcher_api::{ApiClient, ApiError, ErrorCode, Pack, PackFiles, PackReleases, PackSource};
+use launcher_api::{
+    ApiClient, ApiError, AppContent, Build, ContentFile, ContentFiles, ContentFingerprints,
+    ContentPage, ContentProjectDetails, ContentProjects, ContentQuery, ContentSearch,
+    ContentTarget, ErrorCode, Pack, PackFiles, PackReleases, PackSource,
+};
 use reqwest::Client;
 use serde::Serialize;
 use tokio::sync::{watch, Mutex, RwLock};
@@ -74,9 +78,11 @@ pub struct Auth {
 
 impl Auth {
     /// `store` keeps the Microsoft refresh token, `app_store` the one of the main app at `api_base_url`.
+    /// The app is told which `build` is calling on every request.
     pub fn new(
         client_id: Option<&str>,
         api_base_url: &str,
+        build: &Build,
         store: impl TokenStore,
         app_store: impl TokenStore,
     ) -> Result<Self, AuthError> {
@@ -86,7 +92,7 @@ impl Auth {
             .build()?;
         Ok(Self {
             client_id: client_id.map(str::to_owned),
-            api: ApiClient::new(http.clone(), api_base_url),
+            api: ApiClient::new(http.clone(), api_base_url, build),
             http,
             store: Arc::new(store),
             app_store: Arc::new(app_store),
@@ -281,6 +287,7 @@ impl Auth {
                     _ => None,
                 },
             }),
+            Err(AuthError::UpdateRequired) => Err(ApiError::UpdateRequired),
             Err(_) => Err(ApiError::NoSession),
         }
     }
@@ -530,7 +537,7 @@ impl Auth {
         let store = Arc::clone(store);
         let result = tokio::task::spawn_blocking(move || action(store.as_ref()))
             .await
-            .map_err(|error| StoreError(Box::new(error)))?;
+            .map_err(|error| StoreError::Failed(Box::new(error)))?;
         Ok(result?)
     }
 }
@@ -557,6 +564,65 @@ impl PackSource for Auth {
     async fn resolve_pack_files(&self, file_ids: &[u64]) -> Result<PackFiles, ApiError> {
         self.ask_app(|token| async move { self.api.resolve_pack_files(&token, file_ids).await })
             .await
+    }
+}
+
+impl AppContent for Auth {
+    async fn search_content(&self, query: &ContentQuery) -> Result<ContentSearch, ApiError> {
+        self.ask_app(|token| async move { self.api.search_content(&token, query).await })
+            .await
+    }
+
+    async fn content_projects(&self, project_ids: &[u64]) -> Result<ContentProjects, ApiError> {
+        self.ask_app(|token| async move { self.api.content_projects(&token, project_ids).await })
+            .await
+    }
+
+    async fn content_files(
+        &self,
+        project_id: u64,
+        target: &ContentTarget,
+        page: ContentPage,
+    ) -> Result<ContentFiles, ApiError> {
+        self.ask_app(|token| async move {
+            self.api
+                .content_files(&token, project_id, target, page)
+                .await
+        })
+        .await
+    }
+
+    async fn content_file(&self, file_id: u64) -> Result<ContentFile, ApiError> {
+        self.ask_app(|token| async move { self.api.content_file(&token, file_id).await })
+            .await
+    }
+
+    async fn content_project(&self, project_id: u64) -> Result<ContentProjectDetails, ApiError> {
+        self.ask_app(|token| async move { self.api.content_project(&token, project_id).await })
+            .await
+    }
+
+    async fn content_changelog(
+        &self,
+        project_id: u64,
+        file_id: u64,
+    ) -> Result<Option<String>, ApiError> {
+        self.ask_app(|token| async move {
+            self.api
+                .content_changelog(&token, project_id, file_id)
+                .await
+        })
+        .await
+    }
+
+    async fn identify_fingerprints(
+        &self,
+        fingerprints: &[u32],
+    ) -> Result<ContentFingerprints, ApiError> {
+        self.ask_app(
+            |token| async move { self.api.identify_fingerprints(&token, fingerprints).await },
+        )
+        .await
     }
 }
 
@@ -608,8 +674,22 @@ mod tests {
 
     const UNREACHABLE_APP: &str = "http://127.0.0.1:1";
 
+    fn build() -> Build {
+        Build {
+            version: "0.2.0".into(),
+            platform: "windows-x86_64".into(),
+        }
+    }
+
     fn auth(client_id: Option<&str>, store: MemoryStore) -> Auth {
-        Auth::new(client_id, UNREACHABLE_APP, store, MemoryStore::default()).unwrap()
+        Auth::new(
+            client_id,
+            UNREACHABLE_APP,
+            &build(),
+            store,
+            MemoryStore::default(),
+        )
+        .unwrap()
     }
 
     fn steve() -> Profile {
@@ -646,7 +726,7 @@ mod tests {
     }
 
     async fn signed_in_without_app(store: MemoryStore, app_store: MemoryStore) -> Auth {
-        let auth = Auth::new(Some("client"), UNREACHABLE_APP, store, app_store).unwrap();
+        let auth = Auth::new(Some("client"), UNREACHABLE_APP, &build(), store, app_store).unwrap();
         *auth.session.write().await = Some(Session {
             profile: steve(),
             access_token: "minecraft-token".into(),
@@ -890,7 +970,7 @@ mod tests {
     }
 
     async fn signed_in_at(app_url: &str, store: MemoryStore, app_store: MemoryStore) -> Auth {
-        let auth = Auth::new(Some("client"), app_url, store, app_store).unwrap();
+        let auth = Auth::new(Some("client"), app_url, &build(), store, app_store).unwrap();
         *auth.session.write().await = Some(Session {
             profile: steve(),
             access_token: "minecraft-token".into(),
@@ -992,6 +1072,41 @@ mod tests {
             }
         ));
         assert_eq!(auth.profile().await, None);
+    }
+
+    const UPDATE_REQUIRED: &str = r#"{"success":false,"message":"This version of the launcher is no longer supported. Update the launcher to continue.","error":{"statusCode":426,"code":"UPDATE_REQUIRED"}}"#;
+
+    #[tokio::test]
+    async fn call_the_app_refuses_for_the_version_asks_for_an_update_and_keeps_the_player() {
+        let (app, asked) = app_answering(vec![(426, UPDATE_REQUIRED)]).await;
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_at(&app, store.clone(), app_store.clone()).await;
+
+        let error = auth.latest_pack().await.unwrap_err();
+
+        assert!(matches!(error, ApiError::UpdateRequired));
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert_eq!(auth.profile().await, Some(steve()));
+        assert_eq!(store.token().as_deref(), Some("refresh-token"));
+        assert_eq!(app_store.token().as_deref(), Some("abc:app-refresh-token"));
+    }
+
+    #[tokio::test]
+    async fn renewal_the_app_refuses_for_the_version_asks_for_an_update() {
+        let (app, _asked) = app_answering(vec![(426, UPDATE_REQUIRED)]).await;
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_at(&app, store.clone(), app_store.clone()).await;
+        auth.session.write().await.as_mut().unwrap().app = None;
+
+        let error = auth.latest_pack().await.unwrap_err();
+
+        assert!(matches!(error, ApiError::UpdateRequired));
+        assert_eq!(auth.profile().await, Some(steve()));
+        assert_eq!(store.token().as_deref(), Some("refresh-token"));
+        assert_eq!(app_store.token().as_deref(), Some("abc:app-refresh-token"));
     }
 
     #[tokio::test]

@@ -1,21 +1,40 @@
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
     time::Duration,
 };
 
-use launcher_auth::{Auth, AuthFailure, KeyringStore, PackReleases, Profile, SignInStep};
+use launcher_api::{
+    ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery, ContentSearch,
+    ContentTarget, Project, ProjectSource, CONTENT_PAGE_SIZE,
+};
+use launcher_auth::{
+    Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep, TokenStore,
+};
+use launcher_content::{
+    ContentError, ContentSource, Curseforge, CurseforgeKey, HashedFile, IdentifiedFile,
+    InstalledContent, KeyFailure, KeyStatus, KeyStore, KeyStoreError, Modrinth, NewestFile,
+    ProjectDetails,
+};
 use launcher_core::{
     config::{self, LauncherInfo},
     instance::{self, Claim},
     link,
     notes::{self, ReleaseNotes},
 };
-use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySetting, Player};
-use launcher_install::{InstallError, InstallFailure, InstallStatus, Installer, Layout, PackState};
-use tauri::{AppHandle, Manager, State};
+use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
+use launcher_install::{
+    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
+    InstallError, InstallFailure, InstallOutcome, InstallStatus, Installers, Instance, InstanceId,
+    Instances, Layout, PackState, RemovePlan,
+};
+use serde::Serialize;
+use tauri::{
+    http::{header, Request, Response, StatusCode, Uri},
+    AppHandle, Manager, State, UriSchemeResponder, Url,
+};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -25,9 +44,125 @@ const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const LOG_FILE_MAX_BYTES: u128 = 1_000_000;
 const LOG_FILES_KEPT: usize = 2;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
+const LOGO_SCHEME: &str = "logo";
+const LOGO_BASE_URL: &str = if cfg!(windows) {
+    "http://logo.localhost/"
+} else {
+    "logo://localhost/"
+};
+const LOGO_CACHE_CONTROL: &str = "private, max-age=3600";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentRow {
+    #[serde(flatten)]
+    item: ContentItem,
+    logo_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentUpdateRow {
+    source: ProjectSource,
+    #[serde(flatten)]
+    update: ContentUpdate,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentUpdateRows {
+    updates: Vec<ContentUpdateRow>,
+    stale: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentRows {
+    items: Vec<ContentRow>,
+    stale: bool,
+}
+
+fn logo_url(instance: &InstanceId, item: &ContentItem) -> Option<String> {
+    let entry = item.logo.as_deref()?;
+    let params = [
+        ("instance", instance.to_string()),
+        ("path", item.entry.path.clone()),
+        ("entry", entry.to_owned()),
+    ];
+    Url::parse_with_params(LOGO_BASE_URL, &params)
+        .ok()
+        .map(String::from)
+}
+
+fn serve_logo(app: AppHandle, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+    tauri::async_runtime::spawn(async move {
+        let response = match logo_bytes(&app, request.uri()).await {
+            Ok((bytes, media_type)) => Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, media_type)
+                .header(header::CACHE_CONTROL, LOGO_CACHE_CONTROL)
+                .body(bytes),
+            Err(status) => Response::builder().status(status).body(Vec::new()),
+        };
+        match response {
+            Ok(response) => responder.respond(response),
+            Err(error) => log::warn!("could not answer a logo request: {error}"),
+        }
+    });
+}
+
+async fn logo_bytes(app: &AppHandle, uri: &Uri) -> Result<(Vec<u8>, &'static str), StatusCode> {
+    let url = Url::parse(&uri.to_string()).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let mut instance = None;
+    let mut path = None;
+    let mut entry = None;
+    for (key, value) in url.query_pairs() {
+        match &*key {
+            "instance" => instance = Some(value.into_owned()),
+            "path" => path = Some(value.into_owned()),
+            "entry" => entry = Some(value.into_owned()),
+            _ => {}
+        }
+    }
+    let (Some(instance), Some(path), Some(entry)) = (instance, path, entry) else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    let id: InstanceId = instance.parse().map_err(|_| StatusCode::BAD_REQUEST)?;
+    let found = app
+        .state::<Instances>()
+        .find(&id)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    found.usable().map_err(|_| StatusCode::NOT_FOUND)?;
+    match launcher_install::logo(found.folder(), &path, &entry).await {
+        Ok(Some(logo)) => Ok(logo),
+        Ok(None) => Err(StatusCode::NOT_FOUND),
+        Err(error) => {
+            log::debug!("no logo for {path}: {error}");
+            Err(StatusCode::NOT_FOUND)
+        }
+    }
+}
 
 #[derive(Default)]
 struct PendingUpdate(Mutex<Option<Update>>);
+
+#[derive(Default)]
+struct UpdateProgress(Mutex<Option<UpdateDownload>>);
+
+#[derive(Debug, Clone, Copy, Serialize)]
+struct UpdateDownload {
+    downloaded: u64,
+    total: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateOffer {
+    version: String,
+    required: bool,
+    download_url: Option<String>,
+}
 
 #[tauri::command]
 fn launcher_info() -> LauncherInfo {
@@ -129,93 +264,437 @@ fn logs_open(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn install_start(
+async fn instances_list(instances: State<'_, Instances>) -> Result<Vec<Instance>, InstallFailure> {
+    Ok(instances.list().await?)
+}
+
+#[tauri::command]
+async fn instance_contents(
+    instance: InstanceId,
+    refresh: bool,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
-    game: State<'_, Game>,
-) -> Result<(), InstallFailure> {
-    if game.is_running() {
-        return Err(InstallError::GameRunning.into());
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+    key: State<'_, Arc<CurseforgeKey>>,
+) -> Result<ContentRows, InstallFailure> {
+    let found = instances.find(&instance).await?;
+    let curseforge = Curseforge::with_key(auth.inner(), key.inner().clone());
+    let contents = installers
+        .of(&found)
+        .contents(auth.inner(), modrinth.inner(), &curseforge, refresh)
+        .await?;
+    Ok(ContentRows {
+        stale: contents.stale,
+        items: contents
+            .items
+            .into_iter()
+            .map(|item| ContentRow {
+                logo_url: logo_url(&instance, &item),
+                item,
+            })
+            .collect(),
+    })
+}
+
+async fn instance_at_rest(
+    id: &InstanceId,
+    instances: &Instances,
+    game: &Game,
+) -> Result<Instance, InstallError> {
+    if game.is_any_running() {
+        return Err(InstallError::GameRunning);
     }
-    Ok(installer.install(auth.inner()).await?)
+    instances.find(id).await
+}
+
+#[tauri::command]
+async fn install_start(
+    instance: InstanceId,
+    auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+) -> Result<InstallOutcome, InstallFailure> {
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    Ok(installers.of(&instance).install(auth.inner()).await?)
 }
 
 #[tauri::command]
 async fn install_release(
+    instance: InstanceId,
     version: String,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
     game: State<'_, Game>,
-) -> Result<(), InstallFailure> {
-    if game.is_running() {
-        return Err(InstallError::GameRunning.into());
-    }
+) -> Result<InstallOutcome, InstallFailure> {
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    let installer = installers.of(&instance);
     Ok(installer.install_release(auth.inner(), &version).await?)
 }
 
 #[tauri::command]
 async fn install_newest(
+    instance: InstanceId,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
     game: State<'_, Game>,
-) -> Result<(), InstallFailure> {
-    if game.is_running() {
-        return Err(InstallError::GameRunning.into());
-    }
-    Ok(installer.install_newest(auth.inner()).await?)
+) -> Result<InstallOutcome, InstallFailure> {
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    Ok(installers
+        .of(&instance)
+        .install_newest(auth.inner())
+        .await?)
 }
 
 #[tauri::command]
 async fn install_repair(
+    instance: InstanceId,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+) -> Result<InstallOutcome, InstallFailure> {
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    Ok(installers.of(&instance).repair(auth.inner()).await?)
+}
+
+#[tauri::command]
+fn install_cancel(instance: InstanceId, installers: State<'_, Installers>) -> bool {
+    installers.cancel(&instance)
+}
+
+#[tauri::command]
+fn install_status(instance: InstanceId, installers: State<'_, Installers>) -> InstallStatus {
+    installers.status(&instance)
+}
+
+#[tauri::command]
+async fn content_switch(
+    instance: InstanceId,
+    path: String,
+    enabled: bool,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    if game.is_running() {
-        return Err(InstallError::GameRunning.into());
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    Ok(installers
+        .of(&instance)
+        .content_switch(&path, enabled)
+        .await?)
+}
+
+#[tauri::command]
+async fn content_updates(
+    instance: InstanceId,
+    refresh: bool,
+    auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+    key: State<'_, Arc<CurseforgeKey>>,
+) -> Result<ContentUpdateRows, InstallFailure> {
+    let installer = installers.of(&instances.find(&instance).await?);
+    let curseforge = Curseforge::with_key(auth.inner(), key.inner().clone());
+    let (from_curseforge, from_modrinth) = tokio::join!(
+        installer.content_updates(&curseforge, refresh),
+        installer.content_updates(modrinth.inner(), refresh),
+    );
+    let mut rows = ContentUpdateRows::default();
+    let answers = [
+        (ProjectSource::Curseforge, from_curseforge?),
+        (ProjectSource::Modrinth, from_modrinth?),
+    ];
+    for (source, answer) in answers {
+        rows.stale |= answer.stale;
+        rows.updates
+            .extend(answer.updates.into_iter().map(|update| ContentUpdateRow {
+                source: source.clone(),
+                update,
+            }));
     }
-    Ok(installer.repair(auth.inner()).await?)
+    Ok(rows)
+}
+
+enum Site<'a> {
+    Curseforge(Curseforge<&'a Auth>),
+    Modrinth(&'a Modrinth),
+}
+
+impl<'a> Site<'a> {
+    fn of(app: &'a AppHandle, source: ProjectSource) -> Result<Self, InstallError> {
+        match source {
+            ProjectSource::Curseforge => Ok(Self::Curseforge(Curseforge::with_key(
+                app.state::<Auth>().inner(),
+                app.state::<Arc<CurseforgeKey>>().inner().clone(),
+            ))),
+            ProjectSource::Modrinth => Ok(Self::Modrinth(app.state::<Modrinth>().inner())),
+            other @ ProjectSource::Other(_) => Err(InstallError::ContentNotFound(other)),
+        }
+    }
+}
+
+impl ContentSource for Site<'_> {
+    fn site(&self) -> ProjectSource {
+        match self {
+            Self::Curseforge(site) => site.site(),
+            Self::Modrinth(site) => site.site(),
+        }
+    }
+
+    async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.search(query).await,
+            Self::Modrinth(site) => site.search(query).await,
+        }
+    }
+
+    async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.projects(ids).await,
+            Self::Modrinth(site) => site.projects(ids).await,
+        }
+    }
+
+    async fn project_details(&self, id: &str) -> Result<ProjectDetails, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.project_details(id).await,
+            Self::Modrinth(site) => site.project_details(id).await,
+        }
+    }
+
+    async fn files(
+        &self,
+        project_id: &str,
+        target: &ContentTarget,
+        page: ContentPage,
+    ) -> Result<ContentFiles, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.files(project_id, target, page).await,
+            Self::Modrinth(site) => site.files(project_id, target, page).await,
+        }
+    }
+
+    async fn file(&self, id: &str) -> Result<ContentFile, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.file(id).await,
+            Self::Modrinth(site) => site.file(id).await,
+        }
+    }
+
+    async fn changelog(
+        &self,
+        project_id: &str,
+        file_id: &str,
+    ) -> Result<Option<String>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.changelog(project_id, file_id).await,
+            Self::Modrinth(site) => site.changelog(project_id, file_id).await,
+        }
+    }
+
+    async fn newest(
+        &self,
+        installed: &[InstalledContent],
+        target: &ContentTarget,
+    ) -> Result<Vec<NewestFile>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.newest(installed, target).await,
+            Self::Modrinth(site) => site.newest(installed, target).await,
+        }
+    }
+
+    async fn identify(&self, files: &[HashedFile]) -> Result<Vec<IdentifiedFile>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.identify(files).await,
+            Self::Modrinth(site) => site.identify(files).await,
+        }
+    }
 }
 
 #[tauri::command]
-fn install_cancel(installer: State<'_, Installer>) -> bool {
-    installer.cancel()
+async fn content_search(
+    instance: InstanceId,
+    source: ProjectSource,
+    kind: ContentKind,
+    text: String,
+    page: u32,
+    app: AppHandle,
+) -> Result<ContentHits, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    let page = ContentPage {
+        page,
+        limit: CONTENT_PAGE_SIZE,
+    };
+    Ok(installer.content_search(&site, kind, &text, page).await?)
 }
 
 #[tauri::command]
-fn install_status(installer: State<'_, Installer>) -> InstallStatus {
-    installer.status()
+async fn content_plan_newest(
+    instance: InstanceId,
+    source: ProjectSource,
+    project_id: String,
+    app: AppHandle,
+) -> Result<ContentPlan, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_plan_newest(&site, &project_id).await?)
+}
+
+#[tauri::command]
+async fn content_plan(
+    instance: InstanceId,
+    source: ProjectSource,
+    file_id: String,
+    app: AppHandle,
+) -> Result<ContentPlan, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_plan(&site, &file_id).await?)
+}
+
+#[tauri::command]
+async fn content_details(
+    instance: InstanceId,
+    source: ProjectSource,
+    project_id: String,
+    app: AppHandle,
+) -> Result<ProjectDetails, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_details(&site, &project_id).await?)
+}
+
+#[tauri::command]
+async fn content_versions(
+    instance: InstanceId,
+    source: ProjectSource,
+    project_id: String,
+    page: u32,
+    app: AppHandle,
+) -> Result<ContentVersions, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    let page = ContentPage {
+        page,
+        limit: CONTENT_PAGE_SIZE,
+    };
+    Ok(installer.content_versions(&site, &project_id, page).await?)
+}
+
+#[tauri::command]
+async fn content_changelog(
+    source: ProjectSource,
+    project_id: String,
+    file_id: String,
+    app: AppHandle,
+) -> Result<Option<String>, InstallFailure> {
+    let site = Site::of(&app, source)?;
+    let changelog = site
+        .changelog(&project_id, &file_id)
+        .await
+        .map_err(InstallError::from)?;
+    Ok(changelog)
+}
+
+#[tauri::command]
+async fn content_install(
+    instance: InstanceId,
+    source: ProjectSource,
+    file_id: String,
+    chosen: Vec<String>,
+    app: AppHandle,
+) -> Result<ContentInstalled, InstallFailure> {
+    let instance =
+        instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_install(&site, &file_id, &chosen).await?)
+}
+
+#[tauri::command]
+async fn content_update(
+    instance: InstanceId,
+    source: ProjectSource,
+    file_id: String,
+    app: AppHandle,
+) -> Result<ContentInstalled, InstallFailure> {
+    let instance =
+        instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_update(&site, &file_id).await?)
+}
+
+#[tauri::command]
+async fn content_remove_plan(
+    instance: InstanceId,
+    path: String,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+) -> Result<RemovePlan, InstallFailure> {
+    let instance = instances.find(&instance).await?;
+    Ok(installers.of(&instance).content_remove_plan(&path).await?)
+}
+
+#[tauri::command]
+async fn content_remove(
+    instance: InstanceId,
+    paths: Vec<String>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+) -> Result<(), InstallFailure> {
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    Ok(installers.of(&instance).content_remove(&paths).await?)
 }
 
 #[tauri::command]
 async fn pack_remove(
-    installer: State<'_, Installer>,
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    if game.is_running() {
-        return Err(InstallError::GameRunning.into());
-    }
-    Ok(installer.remove().await?)
+    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    installers.remove(&instance).await?;
+    game.remove_logs(&instance).await;
+    Ok(())
 }
 
 #[tauri::command]
 async fn pack_state(
+    instance: InstanceId,
     ask_app: bool,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
 ) -> Result<PackState, InstallFailure> {
+    let installer = installers.of(&instances.find(&instance).await?);
     if !ask_app {
-        return Ok(installer.installed_state().await);
+        return Ok(installer.installed_state().await?);
     }
     Ok(installer.pack_state(auth.inner()).await?)
 }
 
 #[tauri::command]
 async fn pack_releases(
+    instance: InstanceId,
     page: u32,
     limit: u32,
     auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
 ) -> Result<PackReleases, InstallFailure> {
+    instances.find(&instance).await?;
     Ok(auth
         .pack_releases(page, limit)
         .await
@@ -247,18 +726,28 @@ async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
     })
 }
 
+async fn usable_instance(id: &InstanceId, instances: &Instances) -> Result<Instance, GameError> {
+    let instance = instances.find(id).await?;
+    instance.usable()?;
+    Ok(instance)
+}
+
 #[tauri::command]
 async fn game_start(
+    instance: InstanceId,
     app: AppHandle,
     auth: State<'_, Auth>,
-    installer: State<'_, Installer>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<GameExit, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
     let player = signed_in_player(&auth).await?;
+    let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
     let minimized = AtomicBool::new(false);
     let exit = game
-        .play(&profile, player, || {
+        .play(&instance, &profile, player, || {
             minimize_main_window(&app);
             minimized.store(true, Ordering::Relaxed);
         })
@@ -270,26 +759,114 @@ async fn game_start(
 }
 
 #[tauri::command]
-fn game_status(game: State<'_, Game>) -> bool {
-    game.is_running()
+fn game_status(instance: InstanceId, game: State<'_, Game>) -> bool {
+    game.is_running(&instance)
+}
+
+struct Keyring(KeyringStore);
+
+impl KeyStore for Keyring {
+    fn load(&self) -> Result<Option<String>, KeyStoreError> {
+        self.0
+            .load()
+            .map_err(|error| KeyStoreError(Box::new(error)))
+    }
+
+    fn save(&self, key: &str) -> Result<(), KeyStoreError> {
+        self.0
+            .save(key)
+            .map_err(|error| KeyStoreError(Box::new(error)))
+    }
+
+    fn clear(&self) -> Result<(), KeyStoreError> {
+        self.0
+            .clear()
+            .map_err(|error| KeyStoreError(Box::new(error)))
+    }
+}
+
+#[tauri::command]
+async fn curseforge_key_status(key: State<'_, Arc<CurseforgeKey>>) -> Result<KeyStatus, ()> {
+    Ok(key.status().await)
+}
+
+#[tauri::command]
+async fn curseforge_key_set(
+    key: String,
+    holder: State<'_, Arc<CurseforgeKey>>,
+) -> Result<KeyStatus, KeyFailure> {
+    Ok(holder.set(&key).await?)
+}
+
+#[tauri::command]
+async fn curseforge_key_clear(
+    holder: State<'_, Arc<CurseforgeKey>>,
+) -> Result<KeyStatus, KeyFailure> {
+    Ok(holder.clear().await?)
 }
 
 #[tauri::command]
 async fn log_share(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
     game: State<'_, Game>,
     share: State<'_, LogShare>,
 ) -> Result<String, GameFailure> {
-    Ok(game.share_log(&share).await?)
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.share_log(&instance, &share).await?)
 }
 
 #[tauri::command]
-async fn memory_get(game: State<'_, Game>) -> Result<MemorySetting, GameFailure> {
-    Ok(game.memory().await)
+async fn memory_get(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<MemorySettings, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.memory(&instance).await)
 }
 
 #[tauri::command]
-async fn memory_set(game: State<'_, Game>, memory_mb: u64) -> Result<MemorySetting, GameFailure> {
-    Ok(game.set_memory(memory_mb).await?)
+async fn memory_set_launcher(
+    instance: InstanceId,
+    memory_mb: u64,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<MemorySettings, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.set_launcher_memory(&instance, memory_mb).await?)
+}
+
+#[tauri::command]
+async fn memory_set_custom(
+    instance: InstanceId,
+    memory_mb: Option<u64>,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<MemorySettings, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.set_custom_memory(&instance, memory_mb).await?)
+}
+
+#[tauri::command]
+async fn content_management_get(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<bool, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.content_management(&instance).await)
+}
+
+#[tauri::command]
+async fn content_management_set(
+    instance: InstanceId,
+    on: bool,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<bool, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.set_content_management(&instance, on).await?)
 }
 
 async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
@@ -304,8 +881,18 @@ async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Upd
     updater.check().await
 }
 
+fn manual_download_url(update: &Update) -> Option<String> {
+    use tauri::utils::{config::BundleType, platform::bundle_type};
+
+    if !cfg!(target_os = "linux") || matches!(bundle_type(), Some(BundleType::AppImage)) {
+        return None;
+    }
+    let url = update.download_url.to_string();
+    Some(launcher_core::update::deb_next_to(&url).unwrap_or(url))
+}
+
 #[tauri::command]
-async fn update_check(app: AppHandle) -> Option<String> {
+async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
     let mut update = match find_update(&app).await {
         Ok(update) => update?,
         Err(error) => {
@@ -315,9 +902,27 @@ async fn update_check(app: AppHandle) -> Option<String> {
     };
     update.timeout = Some(UPDATE_DOWNLOAD_TIMEOUT);
     let version = update.version.clone();
-    log::info!("version {version} is available");
+    let required = update.raw_json["required"].as_bool().unwrap_or(false);
+    let download_url = manual_download_url(&update);
+    match (required, &download_url) {
+        (true, None) => log::info!("version {version} is available and required"),
+        (false, None) => log::info!("version {version} is available"),
+        (_, Some(url)) => log::info!(
+            "version {version} is available at {url}, this build does not replace itself"
+        ),
+    }
     *app.state::<PendingUpdate>().0.lock().ok()? = Some(update);
-    Some(version)
+    Some(UpdateOffer {
+        version,
+        required,
+        download_url,
+    })
+}
+
+fn set_update_progress(app: &AppHandle, progress: Option<UpdateDownload>) {
+    if let Ok(mut current) = app.state::<UpdateProgress>().0.lock() {
+        *current = progress;
+    }
 }
 
 #[tauri::command]
@@ -329,14 +934,42 @@ async fn update_install(app: AppHandle) -> Result<(), String> {
         .ok()
         .and_then(|pending| pending.clone())
         .ok_or("No update is waiting to be installed")?;
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|error| {
-            log::error!("update install failed: {error}");
-            error.to_string()
-        })?;
+    if manual_download_url(&update).is_some() {
+        return Err("This launcher cannot replace itself".to_owned());
+    }
+    set_update_progress(
+        &app,
+        Some(UpdateDownload {
+            downloaded: 0,
+            total: None,
+        }),
+    );
+    let downloaded = Mutex::new(0u64);
+    let on_chunk = |chunk: usize, total: Option<u64>| {
+        let Ok(mut downloaded) = downloaded.lock() else {
+            return;
+        };
+        *downloaded += chunk as u64;
+        set_update_progress(
+            &app,
+            Some(UpdateDownload {
+                downloaded: *downloaded,
+                total,
+            }),
+        );
+    };
+    let result = update.download_and_install(on_chunk, || {}).await;
+    set_update_progress(&app, None);
+    result.map_err(|error| {
+        log::error!("update install failed: {error}");
+        error.to_string()
+    })?;
     app.restart()
+}
+
+#[tauri::command]
+fn update_progress(progress: State<'_, UpdateProgress>) -> Option<UpdateDownload> {
+    progress.0.lock().ok().and_then(|current| *current)
 }
 
 fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -414,9 +1047,14 @@ fn log_panics() {
 pub fn run() {
     log_panics();
 
+    let build = Build {
+        version: config::launcher_info().version.to_owned(),
+        platform: config::platform(),
+    };
     let auth = Auth::new(
         config::msa_client_id(),
         config::api_base_url(),
+        &build,
         KeyringStore::microsoft(config::channel()),
         KeyringStore::app(config::channel()),
     )
@@ -425,7 +1063,10 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(log_plugin())
         .plugin(single_instance_plugin())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .register_asynchronous_uri_scheme_protocol(LOGO_SCHEME, |context, request, responder| {
+            serve_logo(context.app_handle().clone(), request, responder)
+        });
     if let Some(source) = config::update_source() {
         builder = builder.plugin(
             tauri_plugin_updater::Builder::new()
@@ -437,15 +1078,17 @@ pub fn run() {
     builder
         .manage(auth)
         .manage(PendingUpdate::default())
+        .manage(UpdateProgress::default())
         .setup(|app| {
             let root = app.path().app_local_data_dir()?;
-            let channel = config::channel();
-            let game_log = format!("{}.log", channel.game_log_file_name());
-            app.manage(Game::new(
-                Layout::new(&root).instance(channel),
-                app.path().app_log_dir()?.join(game_log),
-            ));
-            app.manage(Installer::new(root, channel)?);
+            let settings = Layout::new(&root).settings();
+            app.manage(Game::new(settings, app.path().app_log_dir()?));
+            app.manage(Instances::new(&root, config::channel()));
+            app.manage(Installers::new(root, config::channel().cache_file_name())?);
+            app.manage(Modrinth::new()?);
+            app.manage(Arc::new(CurseforgeKey::new(Arc::new(Keyring(
+                KeyringStore::curseforge_key(),
+            )))));
             app.manage(LogShare::new()?);
             let info = config::launcher_info();
             log::info!(
@@ -469,12 +1112,30 @@ pub fn run() {
             logs_open,
             update_check,
             update_install,
+            update_progress,
+            curseforge_key_status,
+            curseforge_key_set,
+            curseforge_key_clear,
+            instances_list,
+            instance_contents,
             install_start,
             install_release,
             install_newest,
             install_repair,
             install_cancel,
             install_status,
+            content_switch,
+            content_updates,
+            content_update,
+            content_search,
+            content_plan_newest,
+            content_plan,
+            content_details,
+            content_versions,
+            content_changelog,
+            content_install,
+            content_remove_plan,
+            content_remove,
             pack_remove,
             pack_state,
             pack_releases,
@@ -482,7 +1143,10 @@ pub fn run() {
             game_status,
             log_share,
             memory_get,
-            memory_set
+            memory_set_launcher,
+            memory_set_custom,
+            content_management_get,
+            content_management_set
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

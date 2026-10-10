@@ -1,3 +1,58 @@
+## v0.2.0 (2026-10-10)
+
+### ui
+
+- [add] Sidebar navigation with collapsible rows holding the modpack's Options, Contents, and Versions pages
+- [add] Options page replacing the settings sheet, with per-modpack memory allocation
+- [add] Downloads button and panel in the title bar showing active and completed download progress
+- [add] Contents page listing every file in a modpack with source, status, and version columns, with virtualized scrolling for large lists
+- [add] Add Content dialog for searching and installing mods, resource packs, and shaders from CurseForge or Modrinth
+- [add] Content detail dialog showing project description, gallery images in a lightbox, and a versions tab with per-version changelogs
+- [add] Content management controls per row: enable/disable switch, update, remove, and reinstall through a context menu
+- [add] Content management toggle per modpack that shows or hides the management controls on the Contents page
+- [add] CurseForge API key setting so the player can query CurseForge directly instead of through the app
+- [add] Toast notifications when an install, update, repair, or removal finishes, held while the window is not in front
+- [add] Required update screen that blocks the launcher when the app requires a newer build
+- [add] Rich text renderer for content descriptions with Markdown-like formatting, tested with vitest
+- [fix] Label the release notes buttons Previous and Next instead of arrows
+- [fix] Size the release notes dialog to the window's height
+- [fix] Keep the sidebar's button visible during the check-before-play step
+- [fix] Start the downloads meter fresh for every run
+- [fix] Give a table's loading rows the same height as its data rows
+- [refactor] Drop the unread kept flag from the main action
+
+### core
+
+- [add] Content browsing from CurseForge and Modrinth behind a unified interface with search, detail, versions, and changelog
+- [add] CurseForge direct queries with the player's own API key stored in the OS keyring, falling back to the app proxy when no key is set
+- [add] CurseForge key lifecycle: set (validated before saving), clear, and status (none, set, refused)
+- [add] Content operations: add, switch version, update, and remove content files with full record keeping
+- [add] File origin tracking recording where every file in an instance came from (CurseForge, Modrinth, CDN, storage, manual)
+- [add] Inspection cache that remembers what each file reports about itself (mod ID, version) across content listings
+- [add] Instance model giving every modpack its own on-disk instance with isolated state
+- [add] File format versioning for the launcher's own files (settings, state, journal) so a newer launcher can read older formats
+- [add] Required update support: every API request sends the launcher version and platform, and the app can refuse outdated builds with HTTP 426
+- [add] Content management switch per modpack controlling whether file-level management is available
+- [fix] Identify files placed by hand using their hash and record them as manually added
+- [fix] Keep one entry per project when recording matched files
+- [fix] Sort the contents listing the same way on every platform
+- [fix] Refuse a journal written by a newer launcher up front and log the refused file
+- [fix] Keep settings the launcher does not know when a file is written back
+- [fix] Keep a downgrade, confirm a slug match by mod ID, and place no file before every check passes
+
+### shell
+
+- [add] Tauri commands for content search, project detail, file listing, adding, removing, switching, updating, enabling, disabling, and configuring the CurseForge key
+- [add] Build, publish, and self-update on Linux with AppImage and .deb packages (Ubuntu 22.04, glibc 2.35 floor)
+- [fix] Switch Linux keyring from kernel keyring (lost on logout) to Secret Service so sign-in persists across sessions
+
+### chore
+
+- [chore] Build Linux packages natively on Ubuntu 22.04 with AppImage and .deb targets
+- [chore] Add a vitest runner with tests for the rich text parser and fix the faults the tests found
+- [chore] Add CI scripts for publishing and unpublishing Linux packages
+- [chore] Add a CI test job that runs the frontend test suite
+
 ## v0.1.9 (2026-10-04)
 
 ### ui

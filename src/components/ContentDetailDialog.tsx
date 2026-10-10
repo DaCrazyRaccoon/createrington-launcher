@@ -1,0 +1,71 @@
+import { useState } from "react";
+import { Dialog } from "@createrington/ui";
+import {
+  detailProjectOf,
+  type ContentFile,
+  type ContentItem,
+} from "../lib/contents";
+import { keepOpenOnTitleBar } from "../lib/titleBar";
+import { DIALOG_FRAME } from "./content-dialog";
+import { ContentDetail } from "./ContentDetail";
+import { DialogContent } from "./dialog";
+
+interface ContentDetailDialogProps {
+  instance: string;
+  item: ContentItem | null;
+  blocked: boolean;
+  readOnly: boolean;
+  installing: boolean;
+  failure: string | null;
+  refreshKey: unknown;
+  onInstall: (item: ContentItem, file: ContentFile) => void;
+  onDismissFailure: () => void;
+  onClose: () => void;
+}
+
+export function ContentDetailDialog({
+  instance,
+  item,
+  blocked,
+  readOnly,
+  installing,
+  failure,
+  refreshKey,
+  onInstall,
+  onDismissFailure,
+  onClose,
+}: ContentDetailDialogProps) {
+  const [last, setLast] = useState(item);
+  if (item && item !== last) setLast(item);
+  const shown = item ?? last;
+  const project = shown ? detailProjectOf(shown) : null;
+
+  return (
+    <Dialog
+      open={item !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent
+        className={DIALOG_FRAME}
+        onInteractOutside={keepOpenOnTitleBar}
+      >
+        {shown && project && (
+          <ContentDetail
+            key={`${project.source}:${project.id}`}
+            instance={instance}
+            project={project}
+            blocked={blocked}
+            readOnly={readOnly}
+            installing={installing}
+            failure={failure}
+            refreshKey={refreshKey}
+            onInstall={(file) => onInstall(shown, file)}
+            onDismissFailure={onDismissFailure}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

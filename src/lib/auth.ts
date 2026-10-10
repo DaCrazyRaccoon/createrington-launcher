@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./invoke";
 
 export interface Profile {
   name: string;
@@ -32,7 +32,8 @@ export type AuthFailureKind =
   | "banned"
   | "app-unavailable"
   | "multiplayer-disabled"
-  | "multiplayer-banned";
+  | "multiplayer-banned"
+  | "update-required";
 
 export interface AuthFailure {
   kind: AuthFailureKind;

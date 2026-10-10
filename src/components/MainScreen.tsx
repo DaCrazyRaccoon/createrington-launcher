@@ -1,7 +1,11 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useContentActions } from "../hooks/use-content-actions";
+import { useContentManagement } from "../hooks/use-content-management";
+import { useContentUpdates } from "../hooks/use-content-updates";
+import { useContents } from "../hooks/use-contents";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import { useLogShare } from "../hooks/use-log-share";
-import { useMainAction } from "../hooks/use-main-action";
+import { useMainAction, type MainAction } from "../hooks/use-main-action";
 import { useMemory } from "../hooks/use-memory";
 import { useNavigation } from "../hooks/use-navigation";
 import { useReleaseNotes } from "../hooks/use-release-notes";
@@ -9,42 +13,87 @@ import { useReleases } from "../hooks/use-releases";
 import type { Session } from "../hooks/use-session";
 import { useSidebar } from "../hooks/use-sidebar";
 import type { Profile } from "../lib/auth";
+import type { Instance } from "../lib/instances";
 import type { LauncherInfo } from "../lib/launcher";
-import { MODPACK } from "../lib/modpack";
+import { modpackOf } from "../lib/modpack";
+import { showFinished } from "../lib/toasts";
+import { Downloads } from "./Downloads";
 import { MainNotice } from "./MainNotice";
 import { ModpackPage } from "./ModpackPage";
+import { PageFrame } from "./page-frame";
 import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
-import { SettingsSheet } from "./SettingsSheet";
+import { SettingsPage } from "./SettingsPage";
 import { Sidebar } from "./Sidebar";
 import { TitleBar } from "./TitleBar";
+import { Toasts } from "./toasts";
 
 interface MainScreenProps {
+  instance: Instance;
   profile: Profile;
   session: Session;
   info: LauncherInfo | null;
   update: LauncherUpdate;
+  onInstanceGone: () => Promise<Instance | null>;
   onReady: (ready: boolean) => void;
 }
 
 export function MainScreen({
+  instance,
   profile,
   session,
   info,
   update,
+  onInstanceGone,
   onReady,
 }: MainScreenProps) {
-  const action = useMainAction(profile.appReachable, session.refuse);
-  const memory = useMemory(action.removals);
+  const modpack = modpackOf(instance);
+  const latest = useRef<MainAction | null>(null);
+  const action = useMainAction(
+    instance.id,
+    profile.appReachable,
+    session.refuse,
+    () => onInstanceGone().then((next) => next?.id ?? null),
+    (finished) =>
+      showFinished(finished, modpack.name, () => {
+        const now = latest.current;
+        if (now && !now.busy) now.run();
+      }),
+  );
+  const memory = useMemory(instance.id, action.removals);
+  const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
   const navigation = useNavigation();
   const releases = useReleases(
+    instance.id,
     navigation.page === "versions",
     action,
     session.refuse,
   );
+  const contents = useContents(
+    instance.id,
+    navigation.page === "contents",
+    action,
+  );
+  const updates = useContentUpdates(
+    instance.id,
+    navigation.page === "contents" && management.on === true,
+    contents,
+  );
+  const contentActions = useContentActions(
+    instance.id,
+    contents,
+    action.joinContent,
+  );
+  const shownAction = useMemo(
+    () => ({ ...action, busy: action.busy || contentActions.working }),
+    [action, contentActions.working],
+  );
   const releaseNotes = useReleaseNotes(action.ready);
-  const logShare = useLogShare(action.playing);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const logShare = useLogShare(instance.id, action.playing);
+
+  useEffect(() => {
+    latest.current = shownAction;
+  });
 
   useLayoutEffect(() => {
     if (!action.ready) return;
@@ -54,49 +103,67 @@ export function MainScreen({
 
   if (!action.ready) return null;
 
+  const notice = (
+    <MainNotice
+      action={shownAction}
+      share={logShare}
+      session={session}
+      appReachable={profile.appReachable}
+    />
+  );
+
   return (
     <div className="bg-background text-foreground flex h-full flex-col">
-      <TitleBar navigation={navigation} />
+      <TitleBar navigation={navigation}>
+        <Downloads modpack={modpack} action={shownAction} />
+      </TitleBar>
       <div className="flex min-h-0 flex-1">
         <Sidebar
           collapsed={sidebar.collapsed}
-          modpack={MODPACK}
-          action={action}
+          modpack={modpack}
+          action={shownAction}
+          navigation={navigation}
           update={update}
           profile={profile}
           version={info?.version ?? null}
           onToggle={sidebar.toggle}
-          onSettings={() => setSettingsOpen(true)}
           onSignOut={session.signOut}
           onReleaseNotes={
             releaseNotes.notes.length > 0 ? releaseNotes.show : undefined
           }
         />
-        <ModpackPage
-          modpack={MODPACK}
-          action={action}
-          navigation={navigation}
-          releases={releases}
-          notice={
-            <MainNotice
-              action={action}
-              share={logShare}
-              session={session}
-              appReachable={profile.appReachable}
+        <PageFrame
+          picture={modpack.picture}
+          dimmed={navigation.page !== "overview"}
+        >
+          {navigation.page === "settings" ? (
+            <SettingsPage
+              info={info}
+              memory={memory}
+              playing={action.playing}
+              notice={notice}
             />
-          }
-        />
+          ) : (
+            <ModpackPage
+              instance={instance.id}
+              modpack={modpack}
+              page={navigation.page}
+              action={shownAction}
+              releases={releases}
+              contents={contents}
+              updates={updates}
+              contentActions={contentActions}
+              management={management}
+              memory={memory}
+              share={logShare}
+              notice={notice}
+              onOpenSettings={() => navigation.go("settings")}
+            />
+          )}
+        </PageFrame>
       </div>
-      <SettingsSheet
-        open={settingsOpen}
-        modpack={MODPACK}
-        action={action}
-        memory={memory}
-        share={logShare}
-        info={info}
-        onOpenChange={setSettingsOpen}
-      />
       <ReleaseNotesDialog view={releaseNotes} />
+      <Toasts />
     </div>
   );
 }

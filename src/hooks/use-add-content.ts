@@ -1,0 +1,286 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  installContent,
+  planContent,
+  planContentFile,
+  projectKey,
+  searchContent,
+  updateContent,
+  type ContentFile,
+  type ContentHit,
+  type ContentHits,
+  type ContentKind,
+  type ContentPlan,
+  type ContentSite,
+} from "../lib/contents";
+import { isFailure } from "../lib/failure";
+
+export interface Confirmation {
+  plan: ContentPlan;
+  chosen: ReadonlySet<string>;
+}
+
+export interface AddContent {
+  kind: ContentKind;
+  site: ContentSite;
+  text: string;
+  page: number;
+  results: ContentHits | null;
+  loading: boolean;
+  failure: string | null;
+  planning: string | null;
+  installing: string | null;
+  installedNow: ReadonlySet<string>;
+  manual: ReadonlyMap<string, string>;
+  confirmation: Confirmation | null;
+  setKind: (kind: ContentKind) => void;
+  setSite: (site: ContentSite) => void;
+  setText: (text: string) => void;
+  submit: () => void;
+  goTo: (page: number) => void;
+  dismissFailure: () => void;
+  install: (hit: ContentHit) => void;
+  installFile: (hit: ContentHit, file: ContentFile) => void;
+  toggle: (projectId: string) => void;
+  cancelConfirmation: () => void;
+  confirmInstall: () => void;
+}
+
+interface Failed {
+  key: string;
+  message: string;
+}
+
+const TYPING_PAUSE_MS = 300;
+const UNKNOWN_FAILURE = "The site could not be asked.";
+const INSTALL_FAILURE = "The content could not be installed.";
+const NONE_INSTALLED: ReadonlySet<string> = new Set();
+const NONE_MANUAL: ReadonlyMap<string, string> = new Map();
+const NONE_ANSWERED: ReadonlyMap<string, ContentHits> = new Map();
+
+function messageOf(error: unknown, fallback: string): string {
+  return isFailure(error) ? error.message : fallback;
+}
+
+function requiredInstalls(plan: ContentPlan): string[] {
+  return plan.dependencies
+    .filter(
+      (dependency) => dependency.state === "install" && dependency.required,
+    )
+    .map((dependency) => dependency.projectId);
+}
+
+function hasChoices(plan: ContentPlan): boolean {
+  return plan.dependencies.some((dependency) => dependency.state !== "present");
+}
+
+export function useAddContent(
+  instance: string,
+  track: <T>(operation: Promise<T>) => Promise<T>,
+  onStart: () => void,
+  onLostFailure: (message: string) => void,
+): AddContent {
+  const mounted = useRef(true);
+  const [kind, setKindState] = useState<ContentKind>("mod");
+  const [site, setSiteState] = useState<ContentSite>("curseforge");
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const [answered, setAnswered] =
+    useState<ReadonlyMap<string, ContentHits>>(NONE_ANSWERED);
+  const [shown, setShown] = useState<ContentHits | null>(null);
+  const [searchFailure, setSearchFailure] = useState<Failed | null>(null);
+  const [actionFailure, setActionFailure] = useState<string | null>(null);
+  const [planning, setPlanning] = useState<string | null>(null);
+  const [installing, setInstalling] = useState<string | null>(null);
+  const [installedNow, setInstalledNow] = useState(NONE_INSTALLED);
+  const [manual, setManual] = useState(NONE_MANUAL);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const plans = useRef(0);
+  const key = [site, kind, query, page].join("\n");
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(text.trim()), TYPING_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [text]);
+
+  useEffect(() => {
+    if (answered.has(key) || searchFailure?.key === key) return;
+    let stale = false;
+    searchContent(instance, site, kind, query, page)
+      .then((hits) => {
+        if (stale) return;
+        setAnswered((now) => new Map(now).set(key, hits));
+        setShown(hits);
+      })
+      .catch((error: unknown) => {
+        if (stale) return;
+        setShown(null);
+        setSearchFailure({ key, message: messageOf(error, UNKNOWN_FAILURE) });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [instance, site, kind, query, page, key, answered, searchFailure]);
+
+  const setKind = useCallback((next: ContentKind) => {
+    setKindState(next);
+    setPage(0);
+    setShown(null);
+  }, []);
+
+  const setSite = useCallback((next: ContentSite) => {
+    setSiteState(next);
+    setPage(0);
+    setShown(null);
+  }, []);
+
+  const changeText = useCallback((next: string) => {
+    setText(next);
+    setPage(0);
+  }, []);
+
+  const submit = useCallback(() => {
+    setQuery(text.trim());
+    setPage(0);
+  }, [text]);
+
+  const goTo = useCallback((next: number) => setPage(Math.max(0, next)), []);
+
+  const dismissFailure = useCallback(() => {
+    setActionFailure(null);
+    setSearchFailure(null);
+  }, []);
+
+  const run = useCallback(
+    (keys: string[], operation: Promise<unknown>) => {
+      setConfirmation(null);
+      setInstalling(keys[0]);
+      onStart();
+      track(operation)
+        .then(() => {
+          setInstalledNow((now) => new Set([...now, ...keys]));
+        })
+        .catch((error: unknown) => {
+          if (isFailure(error) && error.kind === "cancelled") return;
+          const message = messageOf(error, INSTALL_FAILURE);
+          if (mounted.current) setActionFailure(message);
+          else onLostFailure(message);
+        })
+        .finally(() => setInstalling(null));
+    },
+    [track, onStart, onLostFailure],
+  );
+
+  const start = useCallback(
+    (plan: ContentPlan, chosen: string[]) => {
+      const keys = [
+        projectKey(plan.project),
+        ...chosen.map((id) => projectKey({ source: plan.file.source, id })),
+      ];
+      run(
+        keys,
+        installContent(instance, plan.file.source, plan.file.id, chosen),
+      );
+    },
+    [instance, run],
+  );
+
+  const ask = useCallback(
+    (key: string, planned: Promise<ContentPlan>) => {
+      const request = ++plans.current;
+      setPlanning(key);
+      planned
+        .then((plan) => {
+          if (plans.current !== request) return;
+          setPlanning(null);
+          if (!plan.file.download.url) {
+            setManual((now) => new Map(now).set(key, plan.file.pageUrl));
+            return;
+          }
+          if (!hasChoices(plan)) {
+            start(plan, []);
+            return;
+          }
+          setConfirmation({ plan, chosen: new Set(requiredInstalls(plan)) });
+        })
+        .catch((error: unknown) => {
+          if (plans.current !== request) return;
+          setPlanning(null);
+          setActionFailure(messageOf(error, UNKNOWN_FAILURE));
+        });
+    },
+    [start],
+  );
+
+  const install = useCallback(
+    (hit: ContentHit) => {
+      ask(projectKey(hit), planContent(instance, hit.source, hit.id));
+    },
+    [instance, ask],
+  );
+
+  const installFile = useCallback(
+    (hit: ContentHit, file: ContentFile) => {
+      const key = projectKey(hit);
+      if (hit.installed || installedNow.has(key)) {
+        run([key], updateContent(instance, file.source, file.id));
+        return;
+      }
+      ask(key, planContentFile(instance, file.source, file.id));
+    },
+    [instance, installedNow, run, ask],
+  );
+
+  const toggle = useCallback((projectId: string) => {
+    setConfirmation((now) => {
+      if (!now) return now;
+      const chosen = new Set(now.chosen);
+      if (chosen.has(projectId)) chosen.delete(projectId);
+      else chosen.add(projectId);
+      return { ...now, chosen };
+    });
+  }, []);
+
+  const cancelConfirmation = useCallback(() => setConfirmation(null), []);
+
+  const confirmInstall = useCallback(() => {
+    if (!confirmation) return;
+    start(confirmation.plan, [...confirmation.chosen]);
+  }, [confirmation, start]);
+
+  return {
+    kind,
+    site,
+    text,
+    page,
+    results: answered.get(key) ?? shown,
+    loading: !answered.has(key) && searchFailure?.key !== key,
+    failure:
+      actionFailure ??
+      (searchFailure?.key === key ? searchFailure.message : null),
+    planning,
+    installing,
+    installedNow,
+    manual,
+    confirmation,
+    setKind,
+    setSite,
+    setText: changeText,
+    submit,
+    goTo,
+    dismissFailure,
+    install,
+    installFile,
+    toggle,
+    cancelConfirmation,
+    confirmInstall,
+  };
+}

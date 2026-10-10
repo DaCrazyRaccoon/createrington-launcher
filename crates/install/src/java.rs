@@ -7,7 +7,7 @@ use crate::{
     download::{Batch, Download, Downloader},
     error::InstallError,
     layout::safe_relative,
-    marker::{self, InstalledFile, Recorded},
+    marker::{self, InstalledFile, Recorded, Versioned},
     mojang::{Mojang, RuntimeEntry},
     progress::Progress,
 };
@@ -37,6 +37,10 @@ struct JavaRecord {
     files: Vec<InstalledFile>,
 }
 
+impl Versioned for JavaRecord {
+    const FORMAT: u32 = 1;
+}
+
 struct Place {
     home: PathBuf,
     marker: PathBuf,
@@ -58,19 +62,17 @@ pub(crate) async fn installed(
     component: &str,
 ) -> Result<Option<JavaRuntime>, InstallError> {
     let place = place(shared, component)?;
-    let Some(record) = marker::read::<JavaRecord>(&place.marker).await else {
+    let Some(found) = marker::read_shared::<JavaRecord>(&place.marker).await? else {
         return Ok(None);
     };
-    if !marker::files_in_place(&place.home, record.files).await {
-        log::warn!("Java ({component}) has lost files, it is installed again");
-        marker::remove(&place.marker)
-            .await
-            .map_err(InstallError::Disk)?;
+    if !marker::files_in_place(&place.home, found.record.files).await {
+        log::warn!("Java ({component}) has lost files");
+        marker::discard(&place.marker, found.newer).await?;
         return Ok(None);
     }
     Ok(Some(JavaRuntime {
         component: component.to_owned(),
-        version: record.version,
+        version: found.record.version,
         home: place.home,
     }))
 }
@@ -80,12 +82,13 @@ pub(crate) async fn recorded(
     component: &str,
 ) -> Result<Option<Recorded>, InstallError> {
     let place = place(shared, component)?;
-    let record = marker::read::<JavaRecord>(&place.marker).await;
-    Ok(record.map(|record| Recorded {
+    let found = marker::read_shared::<JavaRecord>(&place.marker).await?;
+    Ok(found.map(|found| Recorded {
         name: format!("Java ({component})"),
         base: place.home,
         marker: place.marker,
-        files: record.files,
+        files: found.record.files,
+        newer: found.newer,
     }))
 }
 
@@ -251,6 +254,24 @@ pub(crate) mod tests {
         ("bin/javaw.exe", b"javaw"),
         ("lib/modules", b"modules of the runtime"),
     ];
+
+    #[tokio::test]
+    async fn record_written_before_formats_were_numbered_is_still_read() {
+        let dir = scratch_dir("java-format-1");
+        let path = dir.join("java-runtime-delta.json");
+        std::fs::write(&path, include_str!("fixtures/format-1/java.json")).unwrap();
+
+        let record = marker::read::<JavaRecord>(&path).await.unwrap().unwrap();
+
+        assert_eq!(record.version, "21.0.7");
+        assert_eq!(record.files.len(), 2);
+        assert_eq!(
+            record.files[0].path,
+            "bin/api-ms-win-core-console-l1-1-0.dll"
+        );
+        assert_eq!(record.files[0].size, 22136);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[tokio::test]
     async fn runtime_is_installed_with_its_folders_and_a_record() {

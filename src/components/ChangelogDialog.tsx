@@ -3,11 +3,11 @@ import {
   Badge,
   cn,
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@createrington/ui";
+import { DialogContent } from "./dialog";
 import {
   ArrowRight,
   ArrowUp,
