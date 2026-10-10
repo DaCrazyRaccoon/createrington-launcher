@@ -452,11 +452,11 @@ function AddContentBody({
   const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const results = add.results;
+  const resultsKey = add.resultsKey;
 
   useEffect(() => {
     list.current?.scrollTo({ top: 0 });
-  }, [results]);
+  }, [resultsKey]);
 
   const noun = KINDS.find((kind) => kind.id === add.kind)?.noun ?? "";
   const pagination = add.results?.pagination ?? null;

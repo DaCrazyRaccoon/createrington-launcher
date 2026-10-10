@@ -39,14 +39,13 @@ import type { ContentUpdatesByPath } from "../hooks/use-content-updates";
 import type { Contents } from "../hooks/use-contents";
 import type { MainAction } from "../hooks/use-main-action";
 import {
+  contentKey,
   detailProjectOf,
   displayName,
   isCustom,
   matches,
-  pathKey,
   SITE_LABELS,
   siteOf,
-  twinKeys,
   updateLabel,
   versionOf,
   type ContentFolder,
@@ -313,13 +312,10 @@ export function ContentsPage({
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const blocked = action.contentLocked;
-  const { switched, updating, switchOn, update, askDelete } = actions;
-  const twins = useMemo(() => twinKeys(contents.items), [contents.items]);
+  const { switched, updating, removing, switchOn, update, askDelete } = actions;
+  const twins = contents.twins;
   const rowKeyOf = useCallback(
-    (item: ContentItem) => {
-      const key = pathKey(item.path);
-      return twins.has(key) ? item.path : key;
-    },
+    (item: ContentItem) => contentKey(item.path, twins),
     [twins],
   );
 
@@ -369,8 +365,8 @@ export function ContentsPage({
         render: (item) => (
           <VersionCell
             item={item}
-            update={updates.get(pathKey(item.path))}
-            updating={updating.has(pathKey(item.path))}
+            update={updates.get(rowKeyOf(item))}
+            updating={updating.has(rowKeyOf(item))}
           />
         ),
       },
@@ -390,13 +386,13 @@ export function ContentsPage({
         align: "right",
         cellClassName: "overflow-visible",
         render: (item) => {
-          const key = pathKey(item.path);
+          const key = rowKeyOf(item);
           return (
             <RowControls
               item={item}
               enabled={switched.get(key) ?? item.enabled}
               update={updates.get(key)}
-              blocked={blocked || updating.has(key)}
+              blocked={blocked || updating.has(key) || removing.has(key)}
               onSwitch={switchOn}
               onUpdate={update}
               onDelete={askDelete}
@@ -410,6 +406,8 @@ export function ContentsPage({
     updates,
     switched,
     updating,
+    removing,
+    rowKeyOf,
     blocked,
     managed,
     switchOn,
@@ -420,10 +418,10 @@ export function ContentsPage({
   const rowClass = useCallback(
     (item: ContentItem) =>
       cn(
-        !(switched.get(pathKey(item.path)) ?? item.enabled) && "opacity-60",
+        !(switched.get(rowKeyOf(item)) ?? item.enabled) && "opacity-60",
         !detailProjectOf(item) && "cursor-default",
       ),
-    [switched],
+    [switched, rowKeyOf],
   );
 
   const openDetail = useCallback((item: ContentItem) => {
@@ -604,9 +602,7 @@ export function ContentsPage({
         item={shownDetail}
         blocked={blocked}
         readOnly={!managed}
-        installing={
-          shownDetail !== null && updating.has(pathKey(shownDetail.path))
-        }
+        installing={shownDetail !== null && updating.has(rowKeyOf(shownDetail))}
         failure={actions.failure}
         refreshKey={contents.items}
         onInstall={(item, file) =>

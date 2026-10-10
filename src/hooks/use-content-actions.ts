@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  contentKey,
   getRemovePlan,
-  pathKey,
   removeContent,
   switchContent,
   updateContent,
@@ -23,6 +23,7 @@ export type ChosenFile = Pick<ContentUpdate, "source" | "fileId">;
 export interface ContentActions {
   switched: ReadonlyMap<string, boolean>;
   updating: ReadonlySet<string>;
+  removing: ReadonlySet<string>;
   failure: string | null;
   deletion: Deletion | null;
   track: <T>(operation: Promise<T>) => Promise<T>;
@@ -43,14 +44,53 @@ interface Flip {
 }
 
 type Flips = ReadonlyMap<string, Flip>;
-type Updates = ReadonlyMap<string, ContentItem[] | null>;
+type Pending = ReadonlyMap<string, ContentItem[] | null>;
 
 const UNKNOWN_FAILURE = "The change could not be made.";
 const NO_FLIPS: Flips = new Map();
-const NO_UPDATES: Updates = new Map();
+const NONE_PENDING: Pending = new Map();
 
 function isPending(settled: ContentItem[] | null, items: ContentItem[]) {
   return settled === null || settled === items;
+}
+
+function started(now: Pending, keys: string[], items: ContentItem[]): Pending {
+  const next = new Map<string, ContentItem[] | null>();
+  for (const [key, settled] of now) {
+    if (isPending(settled, items)) next.set(key, settled);
+  }
+  for (const key of keys) next.set(key, null);
+  return next;
+}
+
+function settledAt(
+  now: Pending,
+  keys: string[],
+  items: ContentItem[],
+): Pending {
+  const next = new Map(now);
+  for (const key of keys) {
+    if (next.has(key)) next.set(key, items);
+  }
+  return next;
+}
+
+function dropped(now: Pending, keys: string[]): Pending {
+  const next = new Map(now);
+  for (const key of keys) next.delete(key);
+  return next;
+}
+
+function shownOf(
+  pending: Pending,
+  items: ContentItem[],
+  reloaded: boolean,
+): ReadonlySet<string> {
+  const shown = new Set<string>();
+  for (const [key, settled] of pending) {
+    if (settled === null || (settled === items && reloaded)) shown.add(key);
+  }
+  return shown;
 }
 
 export function useContentActions(
@@ -59,7 +99,8 @@ export function useContentActions(
   onDownloadStart: () => void,
 ): ContentActions {
   const [flips, setFlips] = useState(NO_FLIPS);
-  const [updates, setUpdates] = useState(NO_UPDATES);
+  const [updates, setUpdates] = useState(NONE_PENDING);
+  const [removals, setRemovals] = useState(NONE_PENDING);
   const [failure, setFailure] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<Deletion | null>(null);
   const [shown, setShown] = useState(instance);
@@ -70,7 +111,8 @@ export function useContentActions(
   if (instance !== shown) {
     setShown(instance);
     setFlips(NO_FLIPS);
-    setUpdates(NO_UPDATES);
+    setUpdates(NONE_PENDING);
+    setRemovals(NONE_PENDING);
     setFailure(null);
     setDeletion(null);
   }
@@ -97,9 +139,9 @@ export function useContentActions(
   const switchOn = useCallback(
     (item: ContentItem, enabled: boolean) => {
       const of = instance;
-      const key = pathKey(item.path);
+      const { items, twins } = latest.current.contents;
+      const key = contentKey(item.path, twins);
       const turn = ++turns.current;
-      const items = latest.current.contents.items;
       const settle = (settled: ContentItem[] | null, kept: boolean) =>
         setFlips((now) => {
           const flip = now.get(key);
@@ -134,33 +176,20 @@ export function useContentActions(
   const update = useCallback(
     (item: ContentItem, update: ChosenFile) => {
       const of = instance;
-      const key = pathKey(item.path);
-      const items = latest.current.contents.items;
-      const settle = (settled: ContentItem[] | null, kept: boolean) =>
-        setUpdates((now) => {
-          if (!now.has(key)) return now;
-          const next = new Map(now);
-          if (kept) next.set(key, settled);
-          else next.delete(key);
-          return next;
-        });
+      const { items, twins } = latest.current.contents;
+      const keys = [contentKey(item.path, twins)];
       setFailure(null);
-      setUpdates((now) => {
-        const next = new Map<string, ContentItem[] | null>();
-        for (const [path, settled] of now) {
-          if (isPending(settled, items)) next.set(path, settled);
-        }
-        return next.set(key, null);
-      });
+      setUpdates((now) => started(now, keys, items));
       latest.current.onDownloadStart();
       track(updateContent(instance, update.source, update.fileId))
         .then(() => {
           if (latest.current.instance !== of) return;
-          settle(latest.current.contents.items, true);
+          const settled = latest.current.contents.items;
+          setUpdates((now) => settledAt(now, keys, settled));
         })
         .catch((error: unknown) => {
           if (latest.current.instance !== of) return;
-          settle(null, false);
+          setUpdates((now) => dropped(now, keys));
           if (isFailure(error) && error.kind === "cancelled") return;
           fail(error);
         });
@@ -208,13 +237,23 @@ export function useContentActions(
   const confirmDelete = useCallback(() => {
     if (!deletion) return;
     const of = instance;
+    const { items, twins } = latest.current.contents;
+    const paths = [deletion.item.path, ...deletion.chosen];
+    const keys = paths.map((path) => contentKey(path, twins));
     setDeletion(null);
     setFailure(null);
-    track(
-      removeContent(instance, [deletion.item.path, ...deletion.chosen]),
-    ).catch((error: unknown) => {
-      if (latest.current.instance === of) fail(error);
-    });
+    setRemovals((now) => started(now, keys, items));
+    track(removeContent(instance, paths))
+      .then(() => {
+        if (latest.current.instance !== of) return;
+        const settled = latest.current.contents.items;
+        setRemovals((now) => settledAt(now, keys, settled));
+      })
+      .catch((error: unknown) => {
+        if (latest.current.instance !== of) return;
+        setRemovals((now) => dropped(now, keys));
+        fail(error);
+      });
   }, [instance, deletion, track, fail]);
 
   const dismissFailure = useCallback(() => setFailure(null), []);
@@ -234,17 +273,20 @@ export function useContentActions(
     return shown;
   }, [flips, items]);
 
-  const updating = useMemo(() => {
-    const shown = new Set<string>();
-    for (const [key, settled] of updates) {
-      if (settled === null || (settled === items && reloaded)) shown.add(key);
-    }
-    return shown;
-  }, [updates, items, reloaded]);
+  const updating = useMemo(
+    () => shownOf(updates, items, reloaded),
+    [updates, items, reloaded],
+  );
+
+  const removing = useMemo(
+    () => shownOf(removals, items, reloaded),
+    [removals, items, reloaded],
+  );
 
   return {
     switched,
     updating,
+    removing,
     failure,
     deletion,
     track,

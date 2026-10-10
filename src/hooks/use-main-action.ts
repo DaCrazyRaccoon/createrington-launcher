@@ -15,6 +15,7 @@ import {
   type PackAction,
   type PackState,
 } from "../lib/install";
+import { isInTurn } from "../lib/instances";
 import {
   actionOf,
   buttonLabel,
@@ -211,7 +212,8 @@ export function useMainAction(
             now.purpose === "content" &&
             now.current?.running !== true &&
             now.watchedMs < CONTENT_CLAIM_GRACE_MS;
-          if (joinedInstall && !current.running && awaitingClaim) {
+          const waiting = awaitingClaim || isInTurn(instance);
+          if (joinedInstall && !current.running && waiting) {
             setActivity((state) =>
               state.status === "installing"
                 ? {

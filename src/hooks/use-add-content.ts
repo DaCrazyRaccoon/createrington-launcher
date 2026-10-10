@@ -26,6 +26,7 @@ export interface AddContent {
   text: string;
   page: number;
   results: ContentHits | null;
+  resultsKey: string | null;
   loading: boolean;
   failure: string | null;
   planning: string | null;
@@ -49,6 +50,11 @@ export interface AddContent {
 interface Failed {
   key: string;
   message: string;
+}
+
+interface Shown {
+  key: string;
+  hits: ContentHits;
 }
 
 const TYPING_PAUSE_MS = 300;
@@ -89,7 +95,7 @@ export function useAddContent(
   const [answered, setAnswered] =
     useState<ReadonlyMap<string, ContentHits>>(NONE_ANSWERED);
   const [outdated, setOutdated] = useState<string | null>(null);
-  const [shown, setShown] = useState<ContentHits | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
   const [searchFailure, setSearchFailure] = useState<Failed | null>(null);
   const [actionFailure, setActionFailure] = useState<string | null>(null);
   const [planning, setPlanning] = useState<string | null>(null);
@@ -126,7 +132,7 @@ export function useAddContent(
       .then((hits) => {
         if (stale) return;
         setAnswered((now) => new Map(now).set(key, hits));
-        setShown(hits);
+        setShown({ key, hits });
         refreshed();
       })
       .catch((error: unknown) => {
@@ -290,7 +296,8 @@ export function useAddContent(
     site,
     text,
     page,
-    results: answered.get(key) ?? shown,
+    results: answered.get(key) ?? shown?.hits ?? null,
+    resultsKey: answered.has(key) ? key : (shown?.key ?? null),
     loading: !answered.has(key) && searchFailure?.key !== key,
     failure:
       actionFailure ??

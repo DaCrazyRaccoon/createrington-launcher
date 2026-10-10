@@ -1,4 +1,4 @@
-import { isFailure } from "./failure";
+import { isFailure, type Failure } from "./failure";
 import { invoke } from "./invoke";
 
 export interface Origin {
@@ -39,21 +39,42 @@ export function invokeFor<T>(
 }
 
 const turns = new Map<string, Promise<void>>();
+const stops = new Map<string, number>();
+
+const STOPPED: Failure = {
+  kind: "cancelled",
+  message: "The install was cancelled.",
+};
+
+export function isInTurn(instance: string): boolean {
+  return turns.has(instance);
+}
+
+export function stopWaitingRuns(instance: string) {
+  if (turns.has(instance)) stops.set(instance, (stops.get(instance) ?? 0) + 1);
+}
 
 export function invokeInTurn<T>(
   command: string,
   instance: string,
   args?: Record<string, unknown>,
+  stoppable = false,
 ): Promise<T> {
   const before = turns.get(instance) ?? Promise.resolve();
-  const answer = before.then(() => invokeFor<T>(command, instance, args));
+  const asked = stops.get(instance) ?? 0;
+  const answer = before.then(() => {
+    if (stoppable && (stops.get(instance) ?? 0) !== asked) throw STOPPED;
+    return invokeFor<T>(command, instance, args);
+  });
   const turn = answer.then(
     () => undefined,
     () => undefined,
   );
   turns.set(instance, turn);
   void turn.then(() => {
-    if (turns.get(instance) === turn) turns.delete(instance);
+    if (turns.get(instance) !== turn) return;
+    turns.delete(instance);
+    stops.delete(instance);
   });
   return answer;
 }

@@ -276,11 +276,12 @@ export function installContent(
   fileId: string,
   chosen: string[],
 ): Promise<ContentInstalled> {
-  return invokeInTurn<ContentInstalled>("content_install", instance, {
-    source,
-    fileId,
-    chosen,
-  });
+  return invokeInTurn<ContentInstalled>(
+    "content_install",
+    instance,
+    { source, fileId, chosen },
+    true,
+  );
 }
 
 export const SITE_LABELS: Record<ContentSite, string> = {
@@ -334,6 +335,11 @@ export function pathKey(path: string): string {
     : path;
 }
 
+export function contentKey(path: string, twins: ReadonlySet<string>): string {
+  const key = pathKey(path);
+  return twins.has(key) ? path : key;
+}
+
 export function twinKeys(items: ContentItem[]): ReadonlySet<string> {
   const seen = new Set<string>();
   const twins = new Set<string>();
@@ -372,10 +378,12 @@ export function updateContent(
   source: ContentSite,
   fileId: string,
 ): Promise<ContentInstalled> {
-  return invokeInTurn<ContentInstalled>("content_update", instance, {
-    source,
-    fileId,
-  });
+  return invokeInTurn<ContentInstalled>(
+    "content_update",
+    instance,
+    { source, fileId },
+    true,
+  );
 }
 
 export function getRemovePlan(

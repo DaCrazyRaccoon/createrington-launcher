@@ -1,4 +1,4 @@
-import { invokeFor, invokeInTurn } from "./instances";
+import { invokeFor, invokeInTurn, stopWaitingRuns } from "./instances";
 
 export type InstallStep =
   "verify" | "java" | "minecraft" | "loader" | "pack" | "remove" | "content";
@@ -77,6 +77,7 @@ export function repairInstall(instance: string): Promise<InstallOutcome> {
 }
 
 export function cancelInstall(instance: string): Promise<boolean> {
+  stopWaitingRuns(instance);
   return invokeFor<boolean>("install_cancel", instance);
 }
 
