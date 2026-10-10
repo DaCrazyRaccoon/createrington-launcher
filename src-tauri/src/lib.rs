@@ -846,6 +846,27 @@ async fn memory_set_custom(
     Ok(game.set_custom_memory(&instance, memory_mb).await?)
 }
 
+#[tauri::command]
+async fn content_management_get(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<bool, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.content_management(&instance).await)
+}
+
+#[tauri::command]
+async fn content_management_set(
+    instance: InstanceId,
+    on: bool,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<bool, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.set_content_management(&instance, on).await?)
+}
+
 async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
     let Some(source) = config::update_source() else {
         return Ok(None);
@@ -1101,7 +1122,9 @@ pub fn run() {
             log_share,
             memory_get,
             memory_set_launcher,
-            memory_set_custom
+            memory_set_custom,
+            content_management_get,
+            content_management_set
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

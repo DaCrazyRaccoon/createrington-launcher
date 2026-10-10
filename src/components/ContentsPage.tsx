@@ -67,6 +67,7 @@ interface ContentsPageProps {
   updates: ContentUpdatesByPath;
   actions: ContentActions;
   action: Pick<MainAction, "busy" | "playing" | "joinContent">;
+  managed: boolean;
   notice: ReactNode;
 }
 
@@ -176,6 +177,7 @@ interface RowControlsProps {
   enabled: boolean;
   update: ContentUpdate | undefined;
   blocked: boolean;
+  managed: boolean;
   onSwitch: ContentActions["switchOn"];
   onUpdate: ContentActions["update"];
   onDelete: ContentActions["askDelete"];
@@ -186,24 +188,28 @@ function RowControls({
   enabled,
   update,
   blocked,
+  managed,
   onSwitch,
   onUpdate,
   onDelete,
 }: RowControlsProps) {
   const site = siteOf(item);
   const link = item.pageUrl && site ? { page: item.pageUrl, site } : null;
-  const custom = isCustom(item);
-  const hasMenu = Boolean(update || link || custom);
+  const custom = managed && isCustom(item);
+  const newer = managed ? update : undefined;
+  const hasMenu = Boolean(newer || link || custom);
   const label = displayName(item);
 
   return (
     <span className="inline-flex items-center gap-1">
-      <Switch
-        checked={enabled}
-        disabled={blocked}
-        aria-label={`${label} enabled`}
-        onCheckedChange={(on) => onSwitch(item, on)}
-      />
+      {managed && (
+        <Switch
+          checked={enabled}
+          disabled={blocked}
+          aria-label={`${label} enabled`}
+          onCheckedChange={(on) => onSwitch(item, on)}
+        />
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -216,10 +222,10 @@ function RowControls({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-44">
-          {update && (
-            <DropdownMenuItem onSelect={() => onUpdate(item, update)}>
+          {newer && (
+            <DropdownMenuItem onSelect={() => onUpdate(item, newer)}>
               <Download />
-              Update to {updateLabel(update, item.name)}
+              Update to {updateLabel(newer, item.name)}
             </DropdownMenuItem>
           )}
           {link && (
@@ -234,7 +240,7 @@ function RowControls({
           )}
           {custom && (
             <>
-              {(update || link) && <DropdownMenuSeparator />}
+              {(newer || link) && <DropdownMenuSeparator />}
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={() => onDelete(item)}
@@ -300,6 +306,7 @@ export function ContentsPage({
   updates,
   actions,
   action,
+  managed,
   notice,
 }: ContentsPageProps) {
   const [tab, setTab] = useState<Kind>("all");
@@ -378,6 +385,7 @@ export function ContentsPage({
             enabled={switched.get(item.path) ?? item.enabled}
             update={updates.get(item.path)}
             blocked={blocked}
+            managed={managed}
             onSwitch={switchOn}
             onUpdate={update}
             onDelete={askDelete}
@@ -385,7 +393,16 @@ export function ContentsPage({
         ),
       },
     ],
-    [updates, switched, updating, blocked, switchOn, update, askDelete],
+    [
+      updates,
+      switched,
+      updating,
+      blocked,
+      managed,
+      switchOn,
+      update,
+      askDelete,
+    ],
   );
 
   const rowClass = useCallback(
@@ -484,16 +501,18 @@ export function ContentsPage({
                 </Button>
               )}
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-3"
-              disabled={contents.loading || contents.failed}
-              onClick={() => setAdding(true)}
-            >
-              <Plus />
-              Add
-            </Button>
+            {managed && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="ml-3"
+                disabled={contents.loading || contents.failed}
+                onClick={() => setAdding(true)}
+              >
+                <Plus />
+                Add
+              </Button>
+            )}
           </>
         }
         notice={shownNotice}
@@ -561,7 +580,7 @@ export function ContentsPage({
       />
       <AddContentDialog
         instance={instance}
-        open={adding}
+        open={adding && managed}
         blocked={blocked}
         track={actions.track}
         onInstallStart={action.joinContent}
@@ -572,6 +591,7 @@ export function ContentsPage({
         instance={instance}
         item={shownDetail}
         blocked={blocked}
+        readOnly={!managed}
         installing={shownDetail !== null && updating === shownDetail.path}
         failure={actions.failure}
         refreshKey={contents.items}

@@ -11,9 +11,11 @@ import {
   Label,
   RadioGroup,
   RadioGroupItem,
+  Switch,
 } from "@createrington/ui";
 import { AlertDialogContent } from "./dialog";
 import { ArrowRight, Share2, Trash2, Wrench } from "lucide-react";
+import type { ContentManagement } from "../hooks/use-content-management";
 import type { LogShare } from "../hooks/use-log-share";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Memory } from "../hooks/use-memory";
@@ -26,6 +28,7 @@ import { SettingRow, SettingsSection, SettingText } from "./setting-rows";
 interface OptionsPageProps {
   modpack: Modpack;
   action: MainAction;
+  management: ContentManagement;
   memory: Memory;
   share: LogShare;
   onOpenSettings: () => void;
@@ -34,6 +37,7 @@ interface OptionsPageProps {
 export function OptionsPage({
   modpack,
   action,
+  management,
   memory,
   share,
   onOpenSettings,
@@ -104,6 +108,20 @@ export function OptionsPage({
             </RadioGroup>
           </SettingsSection>
         )}
+
+        <SettingsSection title="Contents">
+          <SettingRow
+            name="Content management"
+            hint="Add, update, switch off and delete content"
+          >
+            <Switch
+              checked={management.on === true}
+              disabled={management.on === null}
+              aria-label="Content management"
+              onCheckedChange={management.turn}
+            />
+          </SettingRow>
+        </SettingsSection>
 
         <SettingsSection title="Files">
           <SettingRow

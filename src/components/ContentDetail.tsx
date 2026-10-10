@@ -53,6 +53,7 @@ interface ContentDetailProps {
   instance: string;
   project: DetailProject;
   blocked: boolean;
+  readOnly?: boolean;
   installing: boolean;
   failure: string | null;
   refreshKey: unknown;
@@ -157,12 +158,14 @@ function ProjectAction({
   detail,
   name,
   blocked,
+  readOnly,
   installing,
   onInstall,
 }: {
   detail: Detail;
   name: string;
   blocked: boolean;
+  readOnly: boolean;
   installing: boolean;
   onInstall: (file: ContentFile) => void;
 }) {
@@ -170,12 +173,13 @@ function ProjectAction({
   const newest = detail.newest;
   if (!newest) {
     if (detail.versionsLoading) return <Skeleton className="h-8 w-20" />;
-    return <Muted>Not available</Muted>;
+    return readOnly ? null : <Muted>Not available</Muted>;
   }
   const version = fileVersion(newest, name, detail.versions?.target ?? null);
   if (detail.installed === newest.id) {
     return <Installed>{`Installed ${version}`}</Installed>;
   }
+  if (readOnly) return null;
   if (!newest.download.url) return <OpenPage file={newest} name={name} />;
   return (
     <Button
@@ -210,6 +214,7 @@ function Overview({
   project,
   detail,
   blocked,
+  readOnly,
   installing,
   failure,
   onInstall,
@@ -218,6 +223,7 @@ function Overview({
   project: DetailProject;
   detail: Detail;
   blocked: boolean;
+  readOnly: boolean;
   installing: boolean;
   failure: string | null;
   onInstall: (file: ContentFile) => void;
@@ -273,6 +279,7 @@ function Overview({
               detail={detail}
               name={project.name}
               blocked={blocked}
+              readOnly={readOnly}
               installing={installing}
               onInstall={onInstall}
             />
@@ -471,6 +478,7 @@ function VersionRow({
   name,
   installed,
   blocked,
+  readOnly,
   installing,
   onChangelog,
   onInstall,
@@ -480,6 +488,7 @@ function VersionRow({
   name: string;
   installed: boolean;
   blocked: boolean;
+  readOnly: boolean;
   installing: boolean;
   onChangelog: (file: ContentFile) => void;
   onInstall: (file: ContentFile) => void;
@@ -521,7 +530,7 @@ function VersionRow({
           <Installing />
         ) : installed ? (
           <Installed>Installed</Installed>
-        ) : !file.download.url ? (
+        ) : readOnly ? null : !file.download.url ? (
           <OpenPage file={file} name={`${name} ${version}`} />
         ) : (
           <Button
@@ -565,6 +574,7 @@ function Versions({
   project,
   detail,
   blocked,
+  readOnly,
   installing,
   chosen,
   failure,
@@ -574,6 +584,7 @@ function Versions({
   project: DetailProject;
   detail: Detail;
   blocked: boolean;
+  readOnly: boolean;
   installing: boolean;
   chosen: string | null;
   failure: string | null;
@@ -611,6 +622,7 @@ function Versions({
               name={project.name}
               installed={file.id === detail.installed}
               blocked={blocked || installing}
+              readOnly={readOnly}
               installing={installing && file.id === chosen}
               onChangelog={detail.openChangelog}
               onInstall={onInstall}
@@ -732,6 +744,7 @@ export function ContentDetail({
   instance,
   project,
   blocked,
+  readOnly = false,
   installing,
   failure,
   refreshKey,
@@ -793,6 +806,7 @@ export function ContentDetail({
           project={project}
           detail={detail}
           blocked={blocked}
+          readOnly={readOnly}
           installing={installing}
           failure={failure}
           onInstall={install}
@@ -803,6 +817,7 @@ export function ContentDetail({
           project={project}
           detail={detail}
           blocked={blocked}
+          readOnly={readOnly}
           installing={installing}
           chosen={chosen}
           failure={failure}
