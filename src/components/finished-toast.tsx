@@ -1,5 +1,6 @@
 import { Button } from "@createrington/ui";
-import { CircleCheck, X } from "lucide-react";
+import { CircleCheck } from "lucide-react";
+import { CloseButton } from "./close-button";
 
 interface FinishedToastProps {
   title: string;
@@ -29,14 +30,7 @@ export function FinishedToast({
           Play
         </Button>
       )}
-      <button
-        type="button"
-        aria-label="Close"
-        className="group ring-offset-background focus:ring-ring mr-1.5 shrink-0 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden"
-        onClick={onClose}
-      >
-        <X className="size-4 transition-transform duration-300 group-hover:rotate-90" />
-      </button>
+      <CloseButton label="Close" className="mr-1.5" onClick={onClose} />
     </div>
   );
 }

@@ -20,8 +20,9 @@ use crate::{
     download::{move_into_place, Download},
     error::{with_causes, InstallError},
     hash::Sha1,
+    history::{DownloadAction, DownloadItem},
     inspect,
-    installer::{seconds_now, Installer, Step, Stop, PROJECTS_FRESH_FOR_SECS},
+    installer::{seconds_now, Installer, Settled, Step, Stop, PROJECTS_FRESH_FOR_SECS},
     loader::Loader,
     marker::InstalledFile,
     pack::{self, content_path, key, toggled, PackRecord},
@@ -579,7 +580,7 @@ impl Installer {
             self.install_planned(source, plan, chosen, &progress).await
         };
         let result = self.unless_cancelled(run).await;
-        self.finish(result)
+        self.finish(result).await
     }
 
     /// Updates an installed file to the one with this ID from `source`: plans it and installs it with the required dependencies that need installing, as one run of this instance from the first request on.
@@ -604,7 +605,7 @@ impl Installer {
                 .await
         };
         let result = self.unless_cancelled(run).await;
-        self.finish(result)
+        self.finish(result).await
     }
 
     async fn install_planned(
@@ -622,6 +623,11 @@ impl Installer {
 
         let mut files: Vec<(ContentFile, PackFolder, Option<String>)> =
             vec![(plan.file.clone(), plan.folder, plan.replaces.clone())];
+        let action = match plan.replaces {
+            Some(_) => DownloadAction::Update,
+            None => DownloadAction::Install,
+        };
+        let mut items = vec![DownloadItem::of_content(&plan.project, &plan.file, action)];
         for dependency in &plan.dependencies {
             let DependencyState::Install { file } = &dependency.state else {
                 continue;
@@ -629,14 +635,18 @@ impl Installer {
             if !chosen.contains(&dependency.project_id) {
                 continue;
             }
-            let Some(folder) = dependency
-                .project
-                .as_ref()
-                .and_then(|project| project.kind.folder())
-            else {
+            let Some(project) = dependency.project.as_ref() else {
+                continue;
+            };
+            let Some(folder) = project.kind.folder() else {
                 continue;
             };
             files.push((file.as_ref().clone(), folder, None));
+            items.push(DownloadItem::of_content(
+                project,
+                file,
+                DownloadAction::Install,
+            ));
         }
 
         let staging = instance.join(CONTENT_STAGING_DIR);
@@ -646,6 +656,7 @@ impl Installer {
                 .map_err(|error| InstallError::content_download(file, error))?;
             downloads.push(download);
         }
+        self.declare(items).await;
         self.clear_content_staging(&staging).await?;
         let fetched = self.downloader.fetch(downloads, progress).await;
         if let Err(error) = fetched {
@@ -666,6 +677,7 @@ impl Installer {
                         "{} is left out, a jar of the instance already carries its mod",
                         file.file_name
                     );
+                    self.settle(&file.file_name, Settled::LeftOut);
                     skipped.push(file.file_name.clone());
                     continue;
                 }
@@ -705,6 +717,7 @@ impl Installer {
             match self.place(&staging, placement, now, &mut added).await {
                 Ok((path, file)) => {
                     log::info!("installed {path} from {}", source.site().name());
+                    self.settle(&file.file_name, Settled::Placed);
                     installed.push(path);
                     fetched.push(file);
                 }
@@ -1916,6 +1929,30 @@ pub(crate) mod tests {
         assert_eq!(installed.installed, ["mods/sodium.jar", "mods/lithium.jar"]);
         assert!(installed.skipped.is_empty());
         assert!(!instance.join(CONTENT_STAGING_DIR).exists());
+        let downloaded: Vec<_> = installer
+            .history
+            .entries()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|entry| entry.item.kind == crate::history::DownloadKind::Mod)
+            .map(|entry| (entry.item.name, entry.item.file, entry.item.action))
+            .collect();
+        assert_eq!(
+            downloaded,
+            [
+                (
+                    "Project sodium".to_owned(),
+                    "sodium.jar".to_owned(),
+                    DownloadAction::Install
+                ),
+                (
+                    "Project lithium".to_owned(),
+                    "lithium.jar".to_owned(),
+                    DownloadAction::Install
+                ),
+            ]
+        );
         let added = added_record(&instance).await;
         assert_eq!(added.files.len(), 2);
         assert_eq!(added.files[0].path, "mods/sodium.jar");
@@ -1963,6 +2000,11 @@ pub(crate) mod tests {
         assert_eq!(installed.skipped, ["twin.jar"]);
         assert!(!instance.join("mods/twin.jar").exists());
         assert_eq!(added_record(&instance).await.files.len(), 2);
+        let downloaded = installer.history.entries().await.unwrap();
+        assert!(
+            !downloaded.iter().any(|entry| entry.item.file == "twin.jar"),
+            "a file that was left out is no download"
+        );
 
         let refused = installer
             .content_install(&modrinth, "blocked-v1", &[])
@@ -2821,7 +2863,8 @@ pub(crate) mod tests {
         let root = std::path::PathBuf::from(
             std::env::var("LAUNCHER_LIVE_ROOT").expect("LAUNCHER_LIVE_ROOT is the data root"),
         );
-        let installers = crate::Installers::new(&root, "cache-dev.sqlite").unwrap();
+        let installers =
+            crate::Installers::new(&root, "cache-dev.sqlite", "downloads-dev.sqlite").unwrap();
         let instances = crate::Instances::new(&root, launcher_core::config::Channel::Dev)
             .list()
             .await

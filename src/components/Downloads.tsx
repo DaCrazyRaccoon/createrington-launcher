@@ -7,24 +7,30 @@ import {
   PopoverTrigger,
   Progress,
 } from "@createrington/ui";
-import { Download } from "lucide-react";
-import type { MainAction } from "../hooks/use-main-action";
+import { ChevronRight, Download } from "lucide-react";
+import type { Downloads as DownloadsView } from "../hooks/use-downloads";
+import { detailOf } from "../lib/downloads";
 import { megabytes, percent } from "../lib/mainAction";
-import type { Modpack } from "../lib/modpack";
+import { DownloadIcon, StatusBadge } from "./download-tiles";
 import { Hint } from "./Hint";
 
 interface DownloadsProps {
-  modpack: Modpack;
-  action: MainAction;
+  downloads: DownloadsView;
+  packIcon: string;
+  onShowAll: () => void;
 }
 
-export function Downloads({ modpack, action }: DownloadsProps) {
-  const progress = action.working ? action.progress : null;
+const RECENT_ENTRIES = 3;
+
+export function Downloads({ downloads, packIcon, onShowAll }: DownloadsProps) {
+  const first = downloads.active.find((item) => !item.queued) ?? null;
+  const progress = first?.progress ?? null;
   const done = progress ? percent(progress) : 0;
+  const recent = downloads.history.slice(0, RECENT_ENTRIES);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const working = progress !== null;
+  const working = first !== null;
 
   useEffect(() => {
     if (!open) return;
@@ -48,6 +54,11 @@ export function Downloads({ modpack, action }: DownloadsProps) {
       working,
       done: working ? done : meter.done,
     });
+  }
+
+  function showAll() {
+    setOpen(false);
+    onShowAll();
   }
 
   return (
@@ -94,37 +105,38 @@ export function Downloads({ modpack, action }: DownloadsProps) {
       >
         <p className="px-1.5 pt-0.5 font-semibold">Downloads</p>
         <div className="flex h-25 flex-col justify-center gap-2 px-1.5">
-          {progress ? (
+          {first ? (
             <>
               <div className="flex h-9 items-center gap-2.5">
-                <img
-                  src={modpack.icon}
-                  alt=""
-                  draggable={false}
-                  className="size-8 shrink-0"
+                <DownloadIcon
+                  kind={first.kind}
+                  iconUrl={first.iconUrl}
+                  packIcon={packIcon}
+                  className="size-8"
                 />
                 <div className="min-w-0 flex-1 leading-tight">
-                  <p className="truncate font-semibold">{modpack.name}</p>
-                  <p className="text-muted-foreground text-xs">
-                    {action.label}
+                  <p className="truncate font-semibold">{first.name}</p>
+                  <p className="text-muted-foreground truncate text-xs">
+                    {first.detail}
                   </p>
                 </div>
-                {action.cancellable && (
+                {first.cancellable && (
                   <Button
                     variant="outline"
                     size="sm"
                     className="mb-1"
-                    onClick={action.cancel}
+                    onClick={() => downloads.cancel(first.instance)}
                   >
                     Cancel
                   </Button>
                 )}
               </div>
               <div className="flex justify-between gap-3 text-xs">
-                <span>{progress.label}</span>
-                {progress.total > 0 && (
+                <span>{first.progress.label}</span>
+                {first.progress.total > 0 && (
                   <span className="text-muted-foreground whitespace-nowrap tabular-nums">
-                    {megabytes(progress.done)} of {megabytes(progress.total)} MB
+                    {megabytes(first.progress.done)} of{" "}
+                    {megabytes(first.progress.total)} MB
                   </span>
                 )}
               </div>
@@ -136,6 +148,40 @@ export function Downloads({ modpack, action }: DownloadsProps) {
             </p>
           )}
         </div>
+        <div aria-hidden className="bg-border -mx-2 h-px" />
+        <ul className="flex h-31 flex-col gap-0.5">
+          {recent.map((entry) => (
+            <li
+              key={entry.id}
+              className="flex h-10 shrink-0 items-center gap-2.5 px-1.5"
+            >
+              <DownloadIcon
+                kind={entry.kind}
+                iconUrl={entry.iconUrl}
+                packIcon={packIcon}
+              />
+              <div className="min-w-0 flex-1 leading-tight">
+                <p className="truncate text-[13px] font-medium">{entry.name}</p>
+                <p className="text-muted-foreground truncate text-xs">
+                  {detailOf(entry)}
+                </p>
+              </div>
+              <StatusBadge status={entry.status} />
+            </li>
+          ))}
+          {recent.length === 0 && (
+            <li className="text-muted-foreground m-auto">No downloads yet</li>
+          )}
+        </ul>
+        <div aria-hidden className="bg-border -mx-2 h-px" />
+        <button
+          type="button"
+          className="flex h-8 w-full items-center justify-center gap-1 rounded-md text-[13px] font-medium hover:bg-white/8 [&_svg]:size-3.5"
+          onClick={showAll}
+        >
+          Show all downloads
+          <ChevronRight className="text-muted-foreground" />
+        </button>
       </PopoverContent>
     </Popover>
   );

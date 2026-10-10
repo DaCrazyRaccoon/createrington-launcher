@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Badge,
   Button,
@@ -38,6 +30,7 @@ import type { ContentActions } from "../hooks/use-content-actions";
 import type { ContentUpdatesByPath } from "../hooks/use-content-updates";
 import type { Contents } from "../hooks/use-contents";
 import type { MainAction } from "../hooks/use-main-action";
+import { useRowWindow } from "../hooks/use-row-window";
 import {
   contentKey,
   detailProjectOf,
@@ -87,8 +80,7 @@ const TABS: { id: Kind; label: string }[] = [
 const EDGE_PADDING = 24;
 const LOADING_ROWS = 8;
 const ROW_HEIGHT = 53;
-const HEADER_HEIGHT = 40;
-const OVERSCAN_ROWS = 8;
+const ROW_SIZES = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
 const CONTROLS_WIDTH = 112;
 
 const HEAD_CELL =
@@ -256,46 +248,6 @@ function RowControls({
   );
 }
 
-function useRowWindow(
-  scroller: RefObject<HTMLDivElement | null>,
-  count: number,
-) {
-  const [range, setRange] = useState({ start: 0, end: 0 });
-
-  useEffect(() => {
-    const element = scroller.current;
-    if (!element) return;
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const top = Math.max(0, element.scrollTop - HEADER_HEIGHT);
-      const first = Math.floor(top / ROW_HEIGHT);
-      const last = Math.ceil((top + element.clientHeight) / ROW_HEIGHT);
-      const start = Math.max(0, first - OVERSCAN_ROWS);
-      const end = Math.min(count, last + OVERSCAN_ROWS);
-      setRange((previous) =>
-        previous.start === start && previous.end === end
-          ? previous
-          : { start, end },
-      );
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    update();
-    element.addEventListener("scroll", schedule, { passive: true });
-    const resize = new ResizeObserver(schedule);
-    resize.observe(element);
-    return () => {
-      element.removeEventListener("scroll", schedule);
-      resize.disconnect();
-      if (frame) cancelAnimationFrame(frame);
-    };
-  }, [scroller, count]);
-
-  return range;
-}
-
 export function ContentsPage({
   instance,
   contents,
@@ -327,7 +279,7 @@ export function ContentsPage({
   const shown = contents.items.filter(
     (item) => (tab === "all" || item.folder === tab) && matches(item, search),
   );
-  const range = useRowWindow(scroller, shown.length);
+  const range = useRowWindow(scroller, shown.length, ROW_SIZES);
   const start = Math.min(range.start, shown.length);
   const end = Math.min(range.end, shown.length);
   const spacers = {
@@ -606,7 +558,11 @@ export function ContentsPage({
         failure={actions.failure}
         refreshKey={contents.items}
         onInstall={(item, file) =>
-          update(item, { source: file.source, fileId: file.id })
+          update(item, {
+            source: file.source,
+            fileId: file.id,
+            fileName: file.fileName,
+          })
         }
         onDismissFailure={actions.dismissFailure}
         onClose={() => setDetail(null)}

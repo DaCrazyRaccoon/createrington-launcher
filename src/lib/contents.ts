@@ -1,3 +1,4 @@
+import { announced, type DownloadAction, type DownloadItem } from "./downloads";
 import { invokeFor, invokeInTurn } from "./instances";
 import { invoke } from "./invoke";
 import type { Pagination } from "./releases";
@@ -275,12 +276,16 @@ export function installContent(
   source: ContentSite,
   fileId: string,
   chosen: string[],
+  shownAs?: DownloadItem,
 ): Promise<ContentInstalled> {
-  return invokeInTurn<ContentInstalled>(
-    "content_install",
-    instance,
-    { source, fileId, chosen },
-    true,
+  return announced(instance, shownAs, (onTurn) =>
+    invokeInTurn<ContentInstalled>(
+      "content_install",
+      instance,
+      { source, fileId, chosen },
+      true,
+      onTurn,
+    ),
   );
 }
 
@@ -377,12 +382,16 @@ export function updateContent(
   instance: string,
   source: ContentSite,
   fileId: string,
+  shownAs?: DownloadItem,
 ): Promise<ContentInstalled> {
-  return invokeInTurn<ContentInstalled>(
-    "content_update",
-    instance,
-    { source, fileId },
-    true,
+  return announced(instance, shownAs, (onTurn) =>
+    invokeInTurn<ContentInstalled>(
+      "content_update",
+      instance,
+      { source, fileId },
+      true,
+      onTurn,
+    ),
   );
 }
 
@@ -449,6 +458,33 @@ export function isCustom(item: ContentItem): boolean {
 
 export function displayName(item: ContentItem): string {
   return siteOf(item) ? item.title : item.name;
+}
+
+export function updateDownloadOf(
+  item: ContentItem,
+  fileName: string,
+): DownloadItem {
+  return {
+    kind: KIND_OF_FOLDER[item.folder],
+    action: "update",
+    name: displayName(item),
+    file: fileName,
+    iconUrl: item.iconUrl ?? item.logoUrl,
+  };
+}
+
+export function projectDownloadOf(
+  project: ContentProject,
+  file: ContentFile,
+  action: DownloadAction,
+): DownloadItem {
+  return {
+    kind: project.kind,
+    action,
+    name: project.name,
+    file: file.fileName,
+    iconUrl: project.iconUrl,
+  };
 }
 
 const NAME_SEPARATORS = /[-_+ ]/;
