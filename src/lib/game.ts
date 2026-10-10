@@ -65,3 +65,14 @@ export function setCustomMemory(
     memoryMb,
   });
 }
+
+export function getContentManagement(instance: string): Promise<boolean> {
+  return invokeFor<boolean>("content_management_get", instance);
+}
+
+export function setContentManagement(
+  instance: string,
+  on: boolean,
+): Promise<boolean> {
+  return invokeFor<boolean>("content_management_set", instance, { on });
+}

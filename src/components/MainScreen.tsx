@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useContentActions } from "../hooks/use-content-actions";
+import { useContentManagement } from "../hooks/use-content-management";
 import { useContentUpdates } from "../hooks/use-content-updates";
 import { useContents } from "../hooks/use-contents";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
@@ -59,6 +60,7 @@ export function MainScreen({
       }),
   );
   const memory = useMemory(instance.id, action.removals);
+  const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
   const navigation = useNavigation();
   const releases = useReleases(
@@ -74,7 +76,7 @@ export function MainScreen({
   );
   const updates = useContentUpdates(
     instance.id,
-    navigation.page === "contents",
+    navigation.page === "contents" && management.on === true,
     contents,
   );
   const contentActions = useContentActions(
@@ -151,6 +153,7 @@ export function MainScreen({
               contents={contents}
               updates={updates}
               contentActions={contentActions}
+              management={management}
               memory={memory}
               share={logShare}
               notice={notice}

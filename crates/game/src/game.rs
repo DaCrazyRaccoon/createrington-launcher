@@ -150,6 +150,30 @@ impl Game {
         Ok(wanted)
     }
 
+    /// Whether the player may add, update, switch off and delete the content of this instance. Off until it is turned on.
+    pub async fn content_management(&self, instance: &Instance) -> bool {
+        let _saving = self.saving.lock().await;
+        let (_, own) = self.settings(instance).await;
+        own.content_management
+    }
+
+    /// Turns content management of this instance on or off and answers with what is stored.
+    pub async fn set_content_management(
+        &self,
+        instance: &Instance,
+        on: bool,
+    ) -> Result<bool, GameError> {
+        let _saving = self.saving.lock().await;
+        let (_, mut own) = self.settings(instance).await;
+        if own.content_management != on {
+            own.content_management = on;
+            save_own(instance, &own)
+                .await
+                .map_err(GameError::Settings)?;
+        }
+        Ok(on)
+    }
+
     /// Starts the game of this instance and returns when it has ended. `on_window` is called once, when the game shows its window.
     pub async fn play(
         &self,
@@ -835,6 +859,34 @@ mod tests {
 
         let untouched = std::fs::read_to_string(dir.join("settings.json")).unwrap();
         assert!(untouched.contains("somethingNewer"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn content_management_is_off_until_it_is_turned_on_and_stays_with_the_instance() {
+        let (game, instance, _profile, dir) = game("play-content-management").await;
+        let instance_file = instance.folder().join("launcher.json");
+        assert!(!game.content_management(&instance).await);
+        assert!(!instance_file.exists());
+
+        assert!(game.set_content_management(&instance, true).await.unwrap());
+
+        assert!(game.content_management(&instance).await);
+        assert_eq!(
+            std::fs::read_to_string(&instance_file).unwrap(),
+            "{\n  \"format\": 1,\n  \"contentManagement\": true\n}"
+        );
+        assert!(
+            !game
+                .content_management(&other_instance_in(&dir).await)
+                .await
+        );
+        assert!(!game_in(&dir)
+            .set_content_management(&instance, false)
+            .await
+            .unwrap());
+        assert!(!game.content_management(&instance).await);
+        assert!(!instance_file.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

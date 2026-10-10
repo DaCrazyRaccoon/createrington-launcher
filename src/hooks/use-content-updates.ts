@@ -49,5 +49,5 @@ export function useContentUpdates(
     };
   }, [instance, ready, paths]);
 
-  return answered;
+  return active ? answered : NONE;
 }

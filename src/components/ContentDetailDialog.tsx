@@ -14,6 +14,7 @@ interface ContentDetailDialogProps {
   instance: string;
   item: ContentItem | null;
   blocked: boolean;
+  readOnly: boolean;
   installing: boolean;
   failure: string | null;
   refreshKey: unknown;
@@ -26,6 +27,7 @@ export function ContentDetailDialog({
   instance,
   item,
   blocked,
+  readOnly,
   installing,
   failure,
   refreshKey,
@@ -55,6 +57,7 @@ export function ContentDetailDialog({
             instance={instance}
             project={project}
             blocked={blocked}
+            readOnly={readOnly}
             installing={installing}
             failure={failure}
             refreshKey={refreshKey}

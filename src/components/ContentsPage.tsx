@@ -67,6 +67,7 @@ interface ContentsPageProps {
   updates: ContentUpdatesByPath;
   actions: ContentActions;
   action: Pick<MainAction, "busy" | "playing" | "joinContent">;
+  managed: boolean;
   notice: ReactNode;
 }
 
@@ -300,6 +301,7 @@ export function ContentsPage({
   updates,
   actions,
   action,
+  managed,
   notice,
 }: ContentsPageProps) {
   const [tab, setTab] = useState<Kind>("all");
@@ -331,8 +333,8 @@ export function ContentsPage({
     [contents.items],
   );
 
-  const columns = useMemo<DataTableColumn<ContentItem>[]>(
-    () => [
+  const columns = useMemo<DataTableColumn<ContentItem>[]>(() => {
+    const shown: DataTableColumn<ContentItem>[] = [
       {
         key: "name",
         header: "Name",
@@ -366,7 +368,9 @@ export function ContentsPage({
         width: 120,
         render: (item) => <OriginCell item={item} />,
       },
-      {
+    ];
+    if (managed) {
+      shown.push({
         key: "controls",
         header: <span className="sr-only">Actions</span>,
         width: CONTROLS_WIDTH,
@@ -383,10 +387,19 @@ export function ContentsPage({
             onDelete={askDelete}
           />
         ),
-      },
-    ],
-    [updates, switched, updating, blocked, switchOn, update, askDelete],
-  );
+      });
+    }
+    return shown;
+  }, [
+    updates,
+    switched,
+    updating,
+    blocked,
+    managed,
+    switchOn,
+    update,
+    askDelete,
+  ]);
 
   const rowClass = useCallback(
     (item: ContentItem) =>
@@ -484,16 +497,18 @@ export function ContentsPage({
                 </Button>
               )}
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-3"
-              disabled={contents.loading || contents.failed}
-              onClick={() => setAdding(true)}
-            >
-              <Plus />
-              Add
-            </Button>
+            {managed && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="ml-3"
+                disabled={contents.loading || contents.failed}
+                onClick={() => setAdding(true)}
+              >
+                <Plus />
+                Add
+              </Button>
+            )}
           </>
         }
         notice={shownNotice}
@@ -561,7 +576,7 @@ export function ContentsPage({
       />
       <AddContentDialog
         instance={instance}
-        open={adding}
+        open={adding && managed}
         blocked={blocked}
         track={actions.track}
         onInstallStart={action.joinContent}
@@ -572,6 +587,7 @@ export function ContentsPage({
         instance={instance}
         item={shownDetail}
         blocked={blocked}
+        readOnly={!managed}
         installing={shownDetail !== null && updating === shownDetail.path}
         failure={actions.failure}
         refreshKey={contents.items}
