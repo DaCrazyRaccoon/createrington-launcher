@@ -28,8 +28,28 @@ pub(crate) fn free_space(path: &Path) -> io::Result<u64> {
     Ok(free)
 }
 
+/// The bytes the launcher may still write on the file system that holds `path`. The folder itself need not exist yet.
+#[cfg(unix)]
+pub(crate) fn free_space(path: &Path) -> io::Result<u64> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
+    let folder = path
+        .ancestors()
+        .find(|folder| folder.is_dir())
+        .ok_or(io::ErrorKind::NotFound)?;
+    let name = CString::new(folder.as_os_str().as_bytes())
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    // SAFETY: the structure is plain data that the call fills in.
+    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `name` ends with a zero and lives through the call, and `stats` is a live structure of the type the call writes.
+    if unsafe { libc::statvfs(name.as_ptr(), &mut stats) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(stats.f_bavail as u64 * stats.f_frsize as u64)
+}
+
 /// Not known on this system: the launcher installs without the check.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, unix)))]
 pub(crate) fn free_space(_path: &Path) -> io::Result<u64> {
     Err(io::ErrorKind::Unsupported.into())
 }
@@ -46,7 +66,7 @@ pub(crate) fn is_full(error: &io::Error) -> bool {
 mod tests {
     use super::*;
 
-    #[cfg(windows)]
+    #[cfg(any(windows, unix))]
     #[test]
     fn free_space_is_known_for_a_folder_that_does_not_exist_yet() {
         let folder = crate::testing::scratch_dir("disk-free");

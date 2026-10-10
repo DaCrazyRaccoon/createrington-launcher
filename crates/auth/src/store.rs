@@ -14,7 +14,7 @@ pub trait TokenStore: Send + Sync + 'static {
     fn clear(&self) -> Result<(), StoreError>;
 }
 
-/// The OS keyring: Credential Manager on Windows, the kernel keyring (emptied on logout) on Linux.
+/// The OS keyring: Credential Manager on Windows, the Secret Service of the desktop (GNOME Keyring, KWallet) on Linux.
 pub struct KeyringStore {
     service: String,
     account: &'static str,

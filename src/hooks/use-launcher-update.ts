@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onUpdateRequired } from "../lib/invoke";
+import { openPage } from "../lib/links";
 import {
   checkForUpdate,
   getUpdateProgress,
@@ -9,6 +10,7 @@ import {
 
 export interface AvailableUpdate {
   version: string;
+  downloadUrl: string | null;
   installing: boolean;
   progress: UpdateProgress | null;
   error: string | null;
@@ -39,6 +41,7 @@ export function useLauncherUpdate(): LauncherUpdate {
         const found: AvailableUpdate | null = offer
           ? {
               version: offer.version,
+              downloadUrl: offer.downloadUrl,
               installing: false,
               progress: null,
               error: null,
@@ -97,6 +100,10 @@ export function useLauncherUpdate(): LauncherUpdate {
     required,
     checking,
     install() {
+      if (available?.downloadUrl) {
+        openPage(available.downloadUrl);
+        return;
+      }
       setAvailable(
         (now) =>
           now && { ...now, installing: true, progress: null, error: null },

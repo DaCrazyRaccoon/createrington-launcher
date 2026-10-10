@@ -37,8 +37,17 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": ["nsis", "appimage", "deb"],
     "icon": ["icons/icon.ico", "icons/icon.png"],
+    "category": "Game",
+    "linux": {
+      "deb": {
+        "depends": ["libdbus-1-3"]
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
     "windows": {
       "nsis": {
         "installerIcon": "icons/icon.ico",

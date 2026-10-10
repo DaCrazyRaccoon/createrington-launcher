@@ -311,7 +311,8 @@ pub(crate) async fn run(java: &Path, work: &Path, run: &Run) -> Result<(), Insta
     };
     let job = Job::new().map_err(untied).ok();
     let started = Instant::now();
-    let child = Command::new(java)
+    let mut command = Command::new(java);
+    command
         .arg("-cp")
         .arg(class_path.join(separator))
         .arg(&main_class)
@@ -320,9 +321,11 @@ pub(crate) async fn run(java: &Path, work: &Path, run: &Run) -> Result<(), Insta
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(InstallError::Processor)?;
+        .kill_on_drop(true);
+    if let Some(job) = &job {
+        job.prepare(&mut command);
+    }
+    let child = command.spawn().map_err(InstallError::Processor)?;
     if let Some(Err(error)) = job.as_ref().map(|job| job.hold(&child)) {
         untied(error);
     }

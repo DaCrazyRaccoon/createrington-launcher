@@ -3,6 +3,7 @@ import { invoke } from "./invoke";
 export interface UpdateOffer {
   version: string;
   required: boolean;
+  downloadUrl: string | null;
 }
 
 export interface UpdateProgress {
