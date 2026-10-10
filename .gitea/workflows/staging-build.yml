@@ -1,6 +1,8 @@
 name: Staging build
 
 on:
+  push:
+    branches: [feat/linux-glibc-floor]
   pull_request:
     types: [closed]
     branches: [staging]
