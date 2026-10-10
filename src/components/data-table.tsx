@@ -47,6 +47,7 @@ export interface DataTableColumn<T> {
 export interface DataTableAction {
   label: string;
   icon: LucideIcon;
+  variant?: "outline" | "destructive";
   disabled?: boolean;
   hint?: boolean;
   onClick: () => void;
@@ -75,10 +76,7 @@ export function DataTableScroller({
   ...props
 }: ComponentProps<"div">) {
   return (
-    <div
-      className={cn("@container min-h-0 flex-1 overflow-auto", className)}
-      {...props}
-    />
+    <div className={cn("min-h-0 flex-1 overflow-auto", className)} {...props} />
   );
 }
 
@@ -94,7 +92,7 @@ function Spacer({ height, span }: { height: number; span: number }) {
 function ActionButton({ action }: { action: DataTableAction }) {
   const button = (
     <Button
-      variant="outline"
+      variant={action.variant ?? "outline"}
       size="sm"
       aria-label={action.label}
       disabled={action.disabled}
@@ -289,106 +287,107 @@ export function DataTable<T>({
   const cellClasses = (column: DataTableColumn<T>) => cellClassesOf(column);
 
   return (
-    <table
-      className="w-full table-fixed caption-bottom text-sm"
-      style={{ minWidth }}
-    >
-      <colgroup>
-        {columns.map((column) => (
-          <col key={column.key} style={{ width: widthOf(column) }} />
-        ))}
-        {hasActions && <col style={{ width: actionsWidth }} />}
-      </colgroup>
-      <TableHeader className={headerClassName ?? "bg-sidebar-accent/50"}>
-        <TableRow>
-          {columns.map((column, index) => (
-            <TableHead
-              key={column.key}
-              style={edgeStyle(index)}
-              className={cn(
-                "px-4",
-                ALIGN_CLASSES[column.align ?? "left"],
-                headCellClassName,
-                column.headClassName,
-              )}
-            >
-              {column.header}
-            </TableHead>
+    <div className="@container" style={{ minWidth }}>
+      <table className="w-full table-fixed caption-bottom text-sm">
+        <colgroup>
+          {columns.map((column) => (
+            <col key={column.key} style={{ width: widthOf(column) }} />
           ))}
-          {hasActions && (
-            <TableHead
-              style={actionsStyle}
-              className={cn("px-4", headCellClassName)}
-            >
-              <span className="sr-only">Actions</span>
-            </TableHead>
-          )}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {loading &&
-          Array.from({ length: loadingRows }, (_, index) => (
-            <TableRow
-              key={index}
-              style={rowHeight ? { height: rowHeight } : undefined}
-            >
-              {columns.map((column, position) => (
-                <TableCell
-                  key={column.key}
-                  style={edgeStyle(position)}
-                  className={cellClasses(column)}
-                >
-                  {column.skeleton ? (
-                    column.skeleton()
-                  ) : (
-                    <div
-                      className={cn(
-                        "flex h-5 items-center",
-                        column.align === "right" && "justify-end",
-                        column.align === "center" && "justify-center",
-                      )}
-                    >
-                      <Skeleton className="h-4 w-3/5 max-w-32" />
+          {hasActions && <col style={{ width: actionsWidth }} />}
+        </colgroup>
+        <TableHeader className={headerClassName ?? "bg-sidebar-accent/50"}>
+          <TableRow>
+            {columns.map((column, index) => (
+              <TableHead
+                key={column.key}
+                style={edgeStyle(index)}
+                className={cn(
+                  "px-4",
+                  ALIGN_CLASSES[column.align ?? "left"],
+                  headCellClassName,
+                  column.headClassName,
+                )}
+              >
+                {column.header}
+              </TableHead>
+            ))}
+            {hasActions && (
+              <TableHead
+                style={actionsStyle}
+                className={cn("px-4", headCellClassName)}
+              >
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            )}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {loading &&
+            Array.from({ length: loadingRows }, (_, index) => (
+              <TableRow
+                key={index}
+                style={rowHeight ? { height: rowHeight } : undefined}
+              >
+                {columns.map((column, position) => (
+                  <TableCell
+                    key={column.key}
+                    style={edgeStyle(position)}
+                    className={cellClasses(column)}
+                  >
+                    {column.skeleton ? (
+                      column.skeleton()
+                    ) : (
+                      <div
+                        className={cn(
+                          "flex h-5 items-center",
+                          column.align === "right" && "justify-end",
+                          column.align === "center" && "justify-center",
+                        )}
+                      >
+                        <Skeleton className="h-4 w-3/5 max-w-32" />
+                      </div>
+                    )}
+                  </TableCell>
+                ))}
+                {hasActions && (
+                  <TableCell style={actionsStyle} className="px-4">
+                    <div className="flex justify-end gap-2">
+                      {Array.from({ length: actionSlots }, (_, slot) => (
+                        <Skeleton
+                          key={slot}
+                          className="h-8"
+                          style={{ width: ACTION_BUTTON_WIDTH }}
+                        />
+                      ))}
                     </div>
-                  )}
-                </TableCell>
-              ))}
-              {hasActions && (
-                <TableCell style={actionsStyle} className="px-4">
-                  <div className="flex justify-end gap-2">
-                    {Array.from({ length: actionSlots }, (_, slot) => (
-                      <Skeleton
-                        key={slot}
-                        className="h-8"
-                        style={{ width: ACTION_BUTTON_WIDTH }}
-                      />
-                    ))}
-                  </div>
-                </TableCell>
-              )}
-            </TableRow>
-          ))}
-        {!loading && spacers && <Spacer height={spacers.before} span={span} />}
-        {!loading &&
-          rows.map((row, position) => {
-            const key = rowKey(row);
-            return (
-              <DataTableRow
-                key={key}
-                rowKey={key}
-                row={row}
-                index={firstIndex + position}
-                columns={columns}
-                edgePadding={edgePadding}
-                actions={actions}
-                rowClassName={rowClassName}
-                rowHeight={rowHeight}
-                onRowClick={onRowClick}
-              />
-            );
-          })}
-        {!loading && spacers && <Spacer height={spacers.after} span={span} />}
-      </TableBody>
-    </table>
+                  </TableCell>
+                )}
+              </TableRow>
+            ))}
+          {!loading && spacers && (
+            <Spacer height={spacers.before} span={span} />
+          )}
+          {!loading &&
+            rows.map((row, position) => {
+              const key = rowKey(row);
+              return (
+                <DataTableRow
+                  key={key}
+                  rowKey={key}
+                  row={row}
+                  index={firstIndex + position}
+                  columns={columns}
+                  edgePadding={edgePadding}
+                  actions={actions}
+                  rowClassName={rowClassName}
+                  rowHeight={rowHeight}
+                  onRowClick={onRowClick}
+                />
+              );
+            })}
+          {!loading && spacers && <Spacer height={spacers.after} span={span} />}
+        </TableBody>
+      </table>
+    </div>
   );
 }

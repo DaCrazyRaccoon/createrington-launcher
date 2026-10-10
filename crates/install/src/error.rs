@@ -96,8 +96,6 @@ pub enum InstallError {
     UpdateRequired,
     #[error("There is no such file in this modpack.")]
     ContentMissing,
-    #[error("This file belongs to the modpack. Switch it off instead of removing it.")]
-    ContentOfPack,
     #[error("A file with this name is already in the folder.")]
     ContentConflict,
     #[error("{0} is already part of the modpack.")]
@@ -182,7 +180,6 @@ impl InstallError {
             Self::UnknownInstance => "unknown-instance",
             Self::UpdateRequired => "update-required",
             Self::ContentMissing => "content-missing",
-            Self::ContentOfPack => "content-of-pack",
             Self::ContentConflict => "content-conflict",
             Self::ContentInPack(_) => "content-in-pack",
             Self::ContentAddedFrom { .. } => "content-added-from",

@@ -51,6 +51,7 @@ import { Notice } from "./Notice";
 
 interface AddContentDialogProps {
   instance: string;
+  kind: ContentKind;
   open: boolean;
   blocked: boolean;
   track: <T>(operation: Promise<T>) => Promise<T>;
@@ -443,12 +444,19 @@ function ConfirmationStep({
 
 function AddContentBody({
   instance,
+  kind,
   blocked,
   track,
   onInstallStart,
   onLostFailure,
 }: Omit<AddContentDialogProps, "open" | "onClose">) {
-  const add = useAddContent(instance, track, onInstallStart, onLostFailure);
+  const add = useAddContent(
+    instance,
+    kind,
+    track,
+    onInstallStart,
+    onLostFailure,
+  );
   const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -650,6 +658,7 @@ function AddContentBody({
 
 export function AddContentDialog({
   instance,
+  kind,
   open,
   blocked,
   track,
@@ -673,6 +682,7 @@ export function AddContentDialog({
           <AddContentBody
             key={instance}
             instance={instance}
+            kind={kind}
             blocked={blocked}
             track={track}
             onInstallStart={onInstallStart}

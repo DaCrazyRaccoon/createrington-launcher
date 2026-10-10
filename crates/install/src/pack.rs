@@ -251,6 +251,17 @@ pub(crate) async fn replace_file(
         .map_err(InstallError::Disk)
 }
 
+/// Takes the pack's files with these IDs out of the record of the installed release, so the release counts as complete without them. Only the record changes.
+pub(crate) async fn forget_files(instance: &Path, file_ids: &[u64]) -> Result<(), InstallError> {
+    let mut record = record(instance).await?.ok_or(InstallError::NotInstalled)?;
+    record
+        .files
+        .retain(|file| !file_ids.contains(&file.file_id));
+    marker::write(&instance.join(RECORD_FILE), &record)
+        .await
+        .map_err(InstallError::Disk)
+}
+
 /// The release the instance holds. An instance that a newer launcher installed, or began to install, is an error: this launcher neither starts it nor changes it.
 pub(crate) async fn record(instance: &Path) -> Result<Option<PackRecord>, InstallError> {
     marker::refuse_newer::<Swap>(&instance.join(SWAP_FILE)).await?;
@@ -659,6 +670,10 @@ pub(crate) async fn plan(
         };
         let project = (ProjectSource::Curseforge, file.project_id.to_string());
         let choice = added.choice_for(Some(&project), file.file_id).cloned();
+        if added.has_removed(&project, file.file_id) {
+            log::info!("leaving out {}, which the player deleted", file.file_name);
+            continue;
+        }
         let enabled = choice
             .as_ref()
             .and_then(|choice| choice.enabled)

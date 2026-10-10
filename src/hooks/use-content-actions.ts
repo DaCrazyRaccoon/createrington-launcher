@@ -215,7 +215,7 @@ export function useContentActions(
           if (plans.current !== request || latest.current.instance !== of) {
             return;
           }
-          setDeletion({ item, plan, chosen: new Set(plan.onlyNeeded) });
+          setDeletion({ item, plan, chosen: new Set() });
         })
         .catch((error: unknown) => {
           if (plans.current !== request || latest.current.instance !== of) {
