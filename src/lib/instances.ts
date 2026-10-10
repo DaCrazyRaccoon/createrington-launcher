@@ -37,3 +37,23 @@ export function invokeFor<T>(
     throw error;
   });
 }
+
+const turns = new Map<string, Promise<void>>();
+
+export function invokeInTurn<T>(
+  command: string,
+  instance: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
+  const before = turns.get(instance) ?? Promise.resolve();
+  const answer = before.then(() => invokeFor<T>(command, instance, args));
+  const turn = answer.then(
+    () => undefined,
+    () => undefined,
+  );
+  turns.set(instance, turn);
+  void turn.then(() => {
+    if (turns.get(instance) === turn) turns.delete(instance);
+  });
+  return answer;
+}

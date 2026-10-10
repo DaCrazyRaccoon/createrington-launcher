@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { getContentUpdates, type ContentUpdate } from "../lib/contents";
+import {
+  getContentUpdates,
+  pathKey,
+  type ContentUpdate,
+} from "../lib/contents";
 import type { Contents } from "./use-contents";
 
 export type ContentUpdatesByPath = ReadonlyMap<string, ContentUpdate>;
@@ -7,7 +11,7 @@ export type ContentUpdatesByPath = ReadonlyMap<string, ContentUpdate>;
 const NONE: ContentUpdatesByPath = new Map();
 
 function byPathOf(updates: ContentUpdate[]): Map<string, ContentUpdate> {
-  return new Map(updates.map((update) => [update.path, update]));
+  return new Map(updates.map((update) => [pathKey(update.path), update]));
 }
 
 export function useContentUpdates(
@@ -26,7 +30,7 @@ export function useContentUpdates(
   const items = contents.items;
   const ready = active && !contents.loading && !contents.failed;
   const paths = useMemo(
-    () => items.map((item) => item.path).join("\n"),
+    () => items.map((item) => pathKey(item.path)).join("\n"),
     [items],
   );
 

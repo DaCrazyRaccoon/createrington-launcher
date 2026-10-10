@@ -21,6 +21,7 @@ import {
   canCancel,
   installProgress,
   isWorking,
+  locksContent,
   packLine,
   summary,
   type Activity,
@@ -44,6 +45,7 @@ export interface MainAction {
   working: boolean;
   cancellable: boolean;
   playing: boolean;
+  contentLocked: boolean;
   removals: number;
   outcome: Outcome | null;
   run: () => void;
@@ -413,6 +415,7 @@ export function useMainAction(
     working: isWorking(activity),
     cancellable: canCancel(activity),
     playing: activity.status === "playing",
+    contentLocked: locksContent(activity),
     removals,
     outcome,
     run,

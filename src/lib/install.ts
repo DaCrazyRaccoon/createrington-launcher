@@ -1,4 +1,4 @@
-import { invokeFor } from "./instances";
+import { invokeFor, invokeInTurn } from "./instances";
 
 export type InstallStep =
   "verify" | "java" | "minecraft" | "loader" | "pack" | "remove" | "content";
@@ -58,22 +58,22 @@ export interface InstallOutcome {
 }
 
 export function startInstall(instance: string): Promise<InstallOutcome> {
-  return invokeFor<InstallOutcome>("install_start", instance);
+  return invokeInTurn<InstallOutcome>("install_start", instance);
 }
 
 export function installRelease(
   instance: string,
   version: string,
 ): Promise<InstallOutcome> {
-  return invokeFor<InstallOutcome>("install_release", instance, { version });
+  return invokeInTurn<InstallOutcome>("install_release", instance, { version });
 }
 
 export function installNewest(instance: string): Promise<InstallOutcome> {
-  return invokeFor<InstallOutcome>("install_newest", instance);
+  return invokeInTurn<InstallOutcome>("install_newest", instance);
 }
 
 export function repairInstall(instance: string): Promise<InstallOutcome> {
-  return invokeFor<InstallOutcome>("install_repair", instance);
+  return invokeInTurn<InstallOutcome>("install_repair", instance);
 }
 
 export function cancelInstall(instance: string): Promise<boolean> {
@@ -94,7 +94,7 @@ export interface PackState {
 }
 
 export function removePack(instance: string): Promise<void> {
-  return invokeFor<void>("pack_remove", instance);
+  return invokeInTurn<void>("pack_remove", instance);
 }
 
 export function getPackState(
