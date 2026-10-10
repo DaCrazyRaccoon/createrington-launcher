@@ -17,18 +17,20 @@ export function SelectionBar({
   if (count === 0) return null;
 
   return (
-    <div
-      role="toolbar"
-      aria-label={label}
-      className="absolute bottom-5 left-1/2 z-20 flex h-13 -translate-x-1/2 items-center gap-3 rounded-xl border border-white/15 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] pr-4 pl-4 text-sm shadow-lg shadow-black/40"
-    >
-      <span className="font-medium whitespace-nowrap tabular-nums">
-        {count} selected
-      </span>
-      <span aria-hidden className="h-5 w-px bg-white/15" />
-      {children}
-      <span aria-hidden className="h-5 w-px bg-white/15" />
-      <CloseButton label="Clear selection" onClick={onClear} />
+    <div className="pointer-events-none absolute inset-x-0 bottom-5 z-20 flex justify-center">
+      <div
+        role="toolbar"
+        aria-label={label}
+        className="pointer-events-auto flex h-13 items-center gap-3 rounded-xl border border-white/15 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] px-4 text-sm shadow-lg shadow-black/40"
+      >
+        <span className="font-medium whitespace-nowrap tabular-nums">
+          {count} selected
+        </span>
+        <span aria-hidden className="h-5 w-px bg-white/15" />
+        {children}
+        <span aria-hidden className="h-5 w-px bg-white/15" />
+        <CloseButton label="Clear selection" onClick={onClear} />
+      </div>
     </div>
   );
 }

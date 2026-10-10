@@ -18,7 +18,7 @@ export function CloseButton({ label, className, onClick }: CloseButtonProps) {
       )}
       onClick={onClick}
     >
-      <X className="size-4 transition-transform duration-300 group-hover:rotate-90" />
+      <X className="size-4 transition-transform duration-300 will-change-transform group-hover:rotate-90" />
     </button>
   );
 }
