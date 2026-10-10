@@ -284,6 +284,7 @@ function HistoryTable({
       {
         label: "Delete",
         icon: Trash2,
+        hint: false,
         onClick: () => onForget([entry.id]),
       },
     ],
