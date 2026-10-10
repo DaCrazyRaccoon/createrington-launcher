@@ -200,7 +200,7 @@ jobs:
           node scripts/announce-release.mjs publish staging "$VERSION" windows-x86_64 \
             "$DOWNLOAD_BASE_URL/api/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION/$FILE" \
             "release/$FILE.sig" || {
-            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Windows files with 'bash scripts/ci-unpublish.sh $VERSION $FILE' (PACKAGES_TOKEN, GITHUB_SERVER_URL, GITHUB_REPOSITORY_OWNER and PACKAGE_NAME set as in this job), and run this job again"
+            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Windows files with 'PACKAGES_TOKEN=... GITHUB_REPOSITORY_OWNER=$GITHUB_REPOSITORY_OWNER PACKAGE_NAME=$PACKAGE_NAME bash scripts/ci-unpublish.sh $VERSION $FILE', and run this job again"
             exit 1
           }
 
@@ -211,7 +211,7 @@ jobs:
       github.event.pull_request.head.ref == 'dev')
     runs-on: hetzner
     container:
-      image: gitea/runner-images:ubuntu-22.04
+      image: gitea/runner-images:ubuntu-22.04@sha256:bd774a01d19d5863768355269f8d53811e39a400d1667a4b2ed0909552751640
     env:
       INFISICAL_API_URL: ${{ secrets.INFISICAL_API_URL }}
       INFISICAL_PROJECT_ID: 6c5e1f33-9b1f-4ac2-a3d4-fe6990950dad
@@ -381,6 +381,6 @@ jobs:
           node scripts/announce-release.mjs publish staging "$VERSION" linux-x86_64 \
             "$DOWNLOAD_BASE_URL/api/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION/$APPIMAGE" \
             "release/$APPIMAGE.sig" || {
-            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Linux files with 'bash scripts/ci-unpublish.sh $VERSION $APPIMAGE $DEB' (PACKAGES_TOKEN, GITHUB_SERVER_URL, GITHUB_REPOSITORY_OWNER and PACKAGE_NAME set as in this job), and run this job again"
+            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Linux files with 'PACKAGES_TOKEN=... GITHUB_REPOSITORY_OWNER=$GITHUB_REPOSITORY_OWNER PACKAGE_NAME=$PACKAGE_NAME bash scripts/ci-unpublish.sh $VERSION $APPIMAGE $DEB', and run this job again"
             exit 1
           }

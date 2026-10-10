@@ -231,6 +231,8 @@ pub enum StoreError {
     Failed(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("No keyring answered on this desktop. Install GNOME Keyring or turn on the KWallet Secret Service, sign in to the desktop again, and open the launcher.")]
     NoProvider(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("The keyring of this desktop is locked. Unlock it, then try again.")]
+    Locked(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 /// What the UI receives when a command fails. Carries no token and no raw response.
@@ -375,6 +377,9 @@ mod tests {
         let missing = AuthError::Store(StoreError::NoProvider("no secret service".into()));
         assert!(missing.to_string().contains("GNOME Keyring"));
         assert_eq!(missing.detail(), "no secret service");
+        let locked = AuthError::Store(StoreError::Locked("collection locked".into()));
+        assert!(locked.to_string().contains("Unlock it"));
+        assert_eq!(locked.detail(), "collection locked");
 
         assert_eq!(
             AuthError::Redirect(RedirectError::StateMismatch).detail(),

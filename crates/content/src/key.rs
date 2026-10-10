@@ -18,9 +18,12 @@ pub trait KeyStore: Send + Sync + 'static {
     fn clear(&self) -> Result<(), KeyStoreError>;
 }
 
+/// Why the key could not be read or kept. The store says in its own words what went wrong, and the window shows those words.
 #[derive(Debug, thiserror::Error)]
-#[error("Could not use the system credential store")]
+#[error("{0}")]
 pub struct KeyStoreError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+const STORE_CRASHED: &str = "Could not use the system credential store";
 
 /// What the window is told about the key: never the key itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -193,7 +196,7 @@ async fn blocking<T: Send + 'static>(
 ) -> Result<T, KeyStoreError> {
     tokio::task::spawn_blocking(action)
         .await
-        .map_err(|error| KeyStoreError(Box::new(error)))?
+        .map_err(|error| KeyStoreError(format!("{STORE_CRASHED} ({error})").into()))?
 }
 
 #[cfg(test)]
