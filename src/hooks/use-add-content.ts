@@ -83,12 +83,13 @@ function hasChoices(plan: ContentPlan): boolean {
 
 export function useAddContent(
   instance: string,
+  firstKind: ContentKind,
   track: <T>(operation: Promise<T>) => Promise<T>,
   onStart: () => void,
   onLostFailure: (message: string) => void,
 ): AddContent {
   const mounted = useRef(true);
-  const [kind, setKindState] = useState<ContentKind>("mod");
+  const [kind, setKindState] = useState<ContentKind>(firstKind);
   const [site, setSiteState] = useState<ContentSite>("curseforge");
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");

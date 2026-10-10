@@ -19,7 +19,6 @@ import {
   ArrowUp,
   Download,
   Ellipsis,
-  ExternalLink,
   LoaderCircle,
   Plus,
   Search,
@@ -36,8 +35,8 @@ import {
   detailProjectOf,
   displayName,
   isCustom,
+  KIND_OF_FOLDER,
   matches,
-  SITE_LABELS,
   siteOf,
   updateLabel,
   versionOf,
@@ -45,7 +44,6 @@ import {
   type ContentItem,
   type ContentUpdate,
 } from "../lib/contents";
-import { openLink } from "../lib/links";
 import { AddContentDialog } from "./AddContentDialog";
 import { ContentIcon, PackageTile, SitePill } from "./content-tiles";
 import { ContentDetailDialog } from "./ContentDetailDialog";
@@ -81,7 +79,12 @@ const EDGE_PADDING = 24;
 const LOADING_ROWS = 8;
 const ROW_HEIGHT = 53;
 const ROW_SIZES = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
-const CONTROLS_WIDTH = 112;
+const CONTROLS_WIDTH = 122;
+
+const TABS_SLOT =
+  "order-2 h-10 basis-full justify-start gap-5 rounded-none bg-transparent p-0 @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
+const TOOLS_SLOT =
+  "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
 
 const HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
@@ -187,14 +190,10 @@ function RowControls({
   onUpdate,
   onDelete,
 }: RowControlsProps) {
-  const site = siteOf(item);
-  const link = item.pageUrl && site ? { page: item.pageUrl, site } : null;
-  const custom = isCustom(item);
-  const hasMenu = Boolean(update || link || custom);
   const label = displayName(item);
 
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex items-center gap-2">
       <Switch
         checked={enabled}
         disabled={blocked}
@@ -202,37 +201,25 @@ function RowControls({
         aria-label={`${label} enabled`}
         onCheckedChange={(on) => onSwitch(item, on)}
       />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Actions for ${label}`}
-            disabled={blocked || !hasMenu}
-          >
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-44">
-          {update && (
-            <DropdownMenuItem onSelect={() => onUpdate(item, update)}>
-              <Download />
-              Update to {updateLabel(update, item.name)}
-            </DropdownMenuItem>
-          )}
-          {link && (
-            <DropdownMenuItem
-              onSelect={() => {
-                openLink(link.page).catch(() => undefined);
-              }}
-            >
-              <ExternalLink />
-              Open on {SITE_LABELS[link.site]}
-            </DropdownMenuItem>
-          )}
-          {custom && (
-            <>
-              {(update || link) && <DropdownMenuSeparator />}
+      <span className="flex w-9.5 justify-center">
+        {update ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Actions for ${label}`}
+                disabled={blocked}
+              >
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuItem onSelect={() => onUpdate(item, update)}>
+                <Download />
+                Update to {updateLabel(update, item.name)}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={() => onDelete(item)}
@@ -240,10 +227,20 @@ function RowControls({
                 <Trash2 />
                 Delete
               </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Button
+            variant="destructive"
+            size="sm"
+            aria-label={`Delete ${label}`}
+            disabled={blocked}
+            onClick={() => onDelete(item)}
+          >
+            <Trash2 />
+          </Button>
+        )}
+      </span>
     </span>
   );
 }
@@ -417,10 +414,11 @@ export function ContentsPage({
   return (
     <Tabs value={tab} className="contents" onValueChange={changeTab}>
       <TitledPage
+        wraps
         header={
           <>
             <h1 className="text-base font-semibold">Contents</h1>
-            <TabsList className="ml-7 h-full gap-5 rounded-none bg-transparent p-0">
+            <TabsList className={TABS_SLOT}>
               {TABS.map(({ id, label }, index) => (
                 <TabsTrigger
                   key={id}
@@ -436,45 +434,46 @@ export function ContentsPage({
                 </TabsTrigger>
               ))}
             </TabsList>
-            <div className="flex-1" />
-            <div className="relative">
-              <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-              <Input
-                ref={searchInput}
-                value={search}
-                placeholder="Search"
-                aria-label="Search the contents"
-                className="h-8 w-55 pr-8 pl-8"
-                onChange={(event) => changeSearch(event.target.value)}
-              />
-              {search && (
+            <div className="hidden flex-1 @min-[830px]:block" />
+            <div className={TOOLS_SLOT}>
+              <div className="relative flex-1">
+                <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+                <Input
+                  ref={searchInput}
+                  value={search}
+                  placeholder="Search"
+                  aria-label="Search the contents"
+                  className="h-8 w-full pr-8 pl-8 @min-[830px]:w-55"
+                  onChange={(event) => changeSearch(event.target.value)}
+                />
+                {search && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Clear search"
+                    className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
+                    onClick={() => {
+                      changeSearch("");
+                      searchInput.current?.focus();
+                    }}
+                  >
+                    <X />
+                  </Button>
+                )}
+              </div>
+              {managed && (
                 <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Clear search"
-                  className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
-                  onClick={() => {
-                    changeSearch("");
-                    searchInput.current?.focus();
-                  }}
+                  variant="outline"
+                  size="sm"
+                  disabled={contents.loading || contents.failed}
+                  onClick={() => setAdding(true)}
                 >
-                  <X />
+                  <Plus />
+                  Add
                 </Button>
               )}
             </div>
-            {managed && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="ml-3"
-                disabled={contents.loading || contents.failed}
-                onClick={() => setAdding(true)}
-              >
-                <Plus />
-                Add
-              </Button>
-            )}
           </>
         }
         notice={shownNotice}
@@ -542,6 +541,7 @@ export function ContentsPage({
       />
       <AddContentDialog
         instance={instance}
+        kind={tab === "all" ? "mod" : KIND_OF_FOLDER[tab]}
         open={adding && managed}
         blocked={blocked}
         track={actions.track}

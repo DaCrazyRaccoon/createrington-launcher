@@ -420,7 +420,7 @@ export interface DetailProject {
   url: string | null;
 }
 
-const KIND_OF_FOLDER: Record<ContentFolder, ContentKind> = {
+export const KIND_OF_FOLDER: Record<ContentFolder, ContentKind> = {
   mods: "mod",
   resourcepacks: "resourcepack",
   shaderpacks: "shader",
