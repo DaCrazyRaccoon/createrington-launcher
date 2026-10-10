@@ -124,19 +124,6 @@ function Installing() {
   );
 }
 
-function OpenPage({ file, name }: { file: ContentFile; name: string }) {
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      aria-label={`Open the page of ${name}`}
-      onClick={() => openPage(file.pageUrl)}
-    >
-      Open page
-    </Button>
-  );
-}
-
 function FailureStrip({
   failure,
   onDismiss,
@@ -206,7 +193,6 @@ function ProjectAction({
   if (detail.installed === newest.id) {
     return <Installed>{`Installed ${version}`}</Installed>;
   }
-  if (!newest.download.url) return <OpenPage file={newest} name={name} />;
   return (
     <Button
       variant="outline"
@@ -504,7 +490,6 @@ function PictureDialog({
 function VersionRow({
   file,
   version,
-  name,
   installed,
   blocked,
   readOnly,
@@ -514,7 +499,6 @@ function VersionRow({
 }: {
   file: ContentFile;
   version: string;
-  name: string;
   installed: boolean;
   blocked: boolean;
   readOnly: boolean;
@@ -559,9 +543,7 @@ function VersionRow({
           <Installing />
         ) : installed ? (
           <Installed>Installed</Installed>
-        ) : readOnly ? null : !file.download.url ? (
-          <OpenPage file={file} name={`${name} ${version}`} />
-        ) : (
+        ) : readOnly ? null : (
           <Button
             variant="outline"
             size="sm"
@@ -648,7 +630,6 @@ function Versions({
               key={file.id}
               file={file}
               version={fileVersion(file, project.name, versions.target)}
-              name={project.name}
               installed={file.id === detail.installed}
               blocked={blocked || installing}
               readOnly={readOnly}

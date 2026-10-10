@@ -170,6 +170,7 @@ export interface ContentPlan {
   folder: ContentFolder;
   replaces: string | null;
   dependencies: PlannedDependency[];
+  elsewhere: ContentFile | null;
 }
 
 export function searchContent(
@@ -204,6 +205,13 @@ export function planContentFile(
   fileId: string,
 ): Promise<ContentPlan> {
   return invokeFor<ContentPlan>("content_plan", instance, { source, fileId });
+}
+
+export function openContentFolder(
+  instance: string,
+  folder: ContentFolder,
+): Promise<void> {
+  return invokeFor<void>("content_folder_open", instance, { folder });
 }
 
 export function getContentDetails(

@@ -19,6 +19,12 @@ import { isFailure } from "../lib/failure";
 export interface Confirmation {
   plan: ContentPlan;
   chosen: ReadonlySet<string>;
+  standsFor: string | null;
+}
+
+interface Manual {
+  key: string;
+  plan: ContentPlan;
 }
 
 export interface AddContent {
@@ -33,7 +39,7 @@ export interface AddContent {
   planning: string | null;
   installing: string | null;
   installedNow: ReadonlySet<string>;
-  manual: ReadonlyMap<string, string>;
+  manual: ContentPlan | null;
   confirmation: Confirmation | null;
   setKind: (kind: ContentKind) => void;
   setSite: (site: ContentSite) => void;
@@ -46,6 +52,8 @@ export interface AddContent {
   toggle: (projectId: string) => void;
   cancelConfirmation: () => void;
   confirmInstall: () => void;
+  closeManual: () => void;
+  installElsewhere: (file: ContentFile) => void;
 }
 
 interface Failed {
@@ -62,7 +70,6 @@ const TYPING_PAUSE_MS = 300;
 const UNKNOWN_FAILURE = "The site could not be asked.";
 const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
-const NONE_MANUAL: ReadonlyMap<string, string> = new Map();
 const NONE_ANSWERED: ReadonlyMap<string, ContentHits> = new Map();
 
 function messageOf(error: unknown, fallback: string): string {
@@ -103,7 +110,7 @@ export function useAddContent(
   const [planning, setPlanning] = useState<string | null>(null);
   const [installing, setInstalling] = useState<string | null>(null);
   const [installedNow, setInstalledNow] = useState(NONE_INSTALLED);
-  const [manual, setManual] = useState(NONE_MANUAL);
+  const [manual, setManual] = useState<Manual | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const plans = useRef(0);
   const key = [site, kind, query, page].join("\n");
@@ -217,8 +224,9 @@ export function useAddContent(
   );
 
   const start = useCallback(
-    (plan: ContentPlan, chosen: string[]) => {
+    (plan: ContentPlan, chosen: string[], standsFor: string | null) => {
       const keys = [
+        ...(standsFor ? [standsFor] : []),
         projectKey(plan.project),
         ...chosen.map((id) => projectKey({ source: plan.file.source, id })),
       ];
@@ -238,7 +246,11 @@ export function useAddContent(
   );
 
   const ask = useCallback(
-    (key: string, planned: Promise<ContentPlan>) => {
+    (
+      key: string,
+      planned: Promise<ContentPlan>,
+      standsFor: string | null = null,
+    ) => {
       const request = ++plans.current;
       setPlanning(key);
       planned
@@ -246,14 +258,18 @@ export function useAddContent(
           if (plans.current !== request) return;
           setPlanning(null);
           if (!plan.file.download.url) {
-            setManual((now) => new Map(now).set(key, plan.file.pageUrl));
+            setManual({ key, plan });
             return;
           }
           if (!hasChoices(plan)) {
-            start(plan, []);
+            start(plan, [], standsFor);
             return;
           }
-          setConfirmation({ plan, chosen: new Set(requiredInstalls(plan)) });
+          setConfirmation({
+            plan,
+            chosen: new Set(requiredInstalls(plan)),
+            standsFor,
+          });
         })
         .catch((error: unknown) => {
           if (plans.current !== request) return;
@@ -274,7 +290,7 @@ export function useAddContent(
   const installFile = useCallback(
     (hit: ContentHit, file: ContentFile) => {
       const key = projectKey(hit);
-      if (hit.installed || installedNow.has(key)) {
+      if (file.download.url && (hit.installed || installedNow.has(key))) {
         run(
           [key],
           updateContent(
@@ -305,8 +321,26 @@ export function useAddContent(
 
   const confirmInstall = useCallback(() => {
     if (!confirmation) return;
-    start(confirmation.plan, [...confirmation.chosen]);
+    start(confirmation.plan, [...confirmation.chosen], confirmation.standsFor);
   }, [confirmation, start]);
+
+  const closeManual = useCallback(() => {
+    setManual(null);
+    track(Promise.resolve()).catch(() => undefined);
+  }, [track]);
+
+  const installElsewhere = useCallback(
+    (file: ContentFile) => {
+      if (!manual) return;
+      setManual(null);
+      ask(
+        manual.key,
+        planContentFile(instance, file.source, file.id),
+        manual.key,
+      );
+    },
+    [instance, manual, ask],
+  );
 
   return {
     kind,
@@ -322,7 +356,7 @@ export function useAddContent(
     planning,
     installing,
     installedNow,
-    manual,
+    manual: manual?.plan ?? null,
     confirmation,
     setKind,
     setSite,
@@ -335,5 +369,7 @@ export function useAddContent(
     toggle,
     cancelConfirmation,
     confirmInstall,
+    closeManual,
+    installElsewhere,
   };
 }

@@ -23,7 +23,11 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useAddContent, type Confirmation } from "../hooks/use-add-content";
+import {
+  useAddContent,
+  type AddContent,
+  type Confirmation,
+} from "../hooks/use-add-content";
 import {
   formatCount,
   formatSize,
@@ -45,8 +49,9 @@ import {
   Muted,
   TAB_TRIGGER as TAB,
 } from "./content-dialog";
-import { ContentIcon, SitePill } from "./content-tiles";
+import { ContentIcon, PlannedFile } from "./content-tiles";
 import { ContentDetail } from "./ContentDetail";
+import { ManualDownloadDialog } from "./ManualDownloadDialog";
 import { Notice } from "./Notice";
 
 interface AddContentDialogProps {
@@ -75,9 +80,7 @@ const LOADING_ROWS = 8;
 const ROW = "grid h-14 grid-cols-[minmax(0,1fr)_5.5rem_8.5rem] items-center";
 const INTERACTIVE = "button, a, [role=menuitem]";
 
-type RowState =
-  | { kind: "install" | "planning" | "installing" | "pack" | "installed" }
-  | { kind: "manual"; pageUrl: string };
+type RowState = "install" | "planning" | "installing" | "pack" | "installed";
 
 function RowAction({
   hit,
@@ -90,7 +93,7 @@ function RowAction({
   blocked: boolean;
   onInstall: (hit: ContentHit) => void;
 }) {
-  switch (state.kind) {
+  switch (state) {
     case "pack":
       return <Muted>In modpack</Muted>;
     case "installed":
@@ -107,17 +110,6 @@ function RowAction({
           Installing
         </Muted>
       );
-    case "manual":
-      return (
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label={`Open the page of ${hit.name}`}
-          onClick={() => open(state.pageUrl)}
-        >
-          Open page
-        </Button>
-      );
     case "planning":
     case "install":
       return (
@@ -125,12 +117,10 @@ function RowAction({
           variant="outline"
           size="sm"
           aria-label={`Install ${hit.name}`}
-          disabled={blocked || state.kind === "planning"}
+          disabled={blocked || state === "planning"}
           onClick={() => onInstall(hit)}
         >
-          {state.kind === "planning" && (
-            <LoaderCircle className="animate-spin" />
-          )}
+          {state === "planning" && <LoaderCircle className="animate-spin" />}
           Install
         </Button>
       );
@@ -387,30 +377,7 @@ function ConfirmationStep({
         </DialogDescription>
       </Header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-        <div className="border-border bg-muted/40 flex items-center gap-3 rounded-lg border p-3">
-          <ContentIcon
-            key={plan.project.iconUrl ?? ""}
-            sources={[plan.project.iconUrl]}
-            className="size-9"
-          />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex min-w-0 items-center gap-2 leading-[18px]">
-              <span className="truncate font-medium">{plan.project.name}</span>
-              {plan.project.author && (
-                <span className="text-muted-foreground shrink-0 text-xs">
-                  {plan.project.author}
-                </span>
-              )}
-            </span>
-            <span className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs leading-4">
-              <SitePill site={plan.file.source} />
-              <span className="truncate">{plan.file.fileName}</span>
-              <span className="shrink-0 tabular-nums">
-                {formatSize(plan.file.size)}
-              </span>
-            </span>
-          </div>
-        </div>
+        <PlannedFile project={plan.project} file={plan.file} />
         <div className="flex flex-col gap-0.5">
           <p className="text-muted-foreground mb-1.5 text-[13px]">
             {plan.project.name} works with these. Required ones are ticked,
@@ -457,6 +424,29 @@ function AddContentBody({
     onInstallStart,
     onLostFailure,
   );
+  return (
+    <>
+      <AddContentSteps instance={instance} blocked={blocked} add={add} />
+      <ManualDownloadDialog
+        instance={instance}
+        plan={add.manual}
+        blocked={blocked || add.installing !== null || add.planning !== null}
+        onInstallElsewhere={add.installElsewhere}
+        onClose={add.closeManual}
+      />
+    </>
+  );
+}
+
+function AddContentSteps({
+  instance,
+  blocked,
+  add,
+}: {
+  instance: string;
+  blocked: boolean;
+  add: AddContent;
+}) {
   const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -485,15 +475,11 @@ function AddContentBody({
 
   const stateOf = (hit: ContentHit): RowState => {
     const key = projectKey(hit);
-    if (add.installing === key) return { kind: "installing" };
-    if (add.installedNow.has(key)) return { kind: "installed" };
-    if (hit.installed) {
-      return { kind: hit.installed.custom ? "installed" : "pack" };
-    }
-    const pageUrl = add.manual.get(key);
-    if (pageUrl) return { kind: "manual", pageUrl };
-    if (add.planning === key) return { kind: "planning" };
-    return { kind: "install" };
+    if (add.installing === key) return "installing";
+    if (add.installedNow.has(key)) return "installed";
+    if (hit.installed) return hit.installed.custom ? "installed" : "pack";
+    if (add.planning === key) return "planning";
+    return "install";
   };
   const rowBlocked =
     blocked || add.installing !== null || add.planning !== null;
