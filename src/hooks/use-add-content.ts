@@ -3,6 +3,7 @@ import {
   installContent,
   planContent,
   planContentFile,
+  projectDownloadOf,
   projectKey,
   searchContent,
   updateContent,
@@ -220,9 +221,16 @@ export function useAddContent(
         projectKey(plan.project),
         ...chosen.map((id) => projectKey({ source: plan.file.source, id })),
       ];
+      const action = plan.replaces ? "update" : "install";
       run(
         keys,
-        installContent(instance, plan.file.source, plan.file.id, chosen),
+        installContent(
+          instance,
+          plan.file.source,
+          plan.file.id,
+          chosen,
+          projectDownloadOf(plan.project, plan.file, action),
+        ),
       );
     },
     [instance, run],
@@ -266,7 +274,15 @@ export function useAddContent(
     (hit: ContentHit, file: ContentFile) => {
       const key = projectKey(hit);
       if (hit.installed || installedNow.has(key)) {
-        run([key], updateContent(instance, file.source, file.id));
+        run(
+          [key],
+          updateContent(
+            instance,
+            file.source,
+            file.id,
+            projectDownloadOf(hit, file, "update"),
+          ),
+        );
         return;
       }
       ask(key, planContentFile(instance, file.source, file.id));

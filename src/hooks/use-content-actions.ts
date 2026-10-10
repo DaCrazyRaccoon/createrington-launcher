@@ -5,6 +5,7 @@ import {
   removeContent,
   switchContent,
   updateContent,
+  updateDownloadOf,
   type ContentItem,
   type ContentUpdate,
   type RemovePlan,
@@ -18,7 +19,7 @@ export interface Deletion {
   chosen: ReadonlySet<string>;
 }
 
-export type ChosenFile = Pick<ContentUpdate, "source" | "fileId">;
+export type ChosenFile = Pick<ContentUpdate, "source" | "fileId" | "fileName">;
 
 export interface ContentActions {
   switched: ReadonlyMap<string, boolean>;
@@ -181,7 +182,14 @@ export function useContentActions(
       setFailure(null);
       setUpdates((now) => started(now, keys, items));
       latest.current.onDownloadStart();
-      track(updateContent(instance, update.source, update.fileId))
+      track(
+        updateContent(
+          instance,
+          update.source,
+          update.fileId,
+          updateDownloadOf(item, update.fileName),
+        ),
+      )
         .then(() => {
           if (latest.current.instance !== of) return;
           const settled = latest.current.contents.items;

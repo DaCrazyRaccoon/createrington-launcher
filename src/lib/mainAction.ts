@@ -117,7 +117,10 @@ export function packLine(activity: Activity, pack: PackState | null): PackLine {
 
 export function installProgress(activity: Activity): InstallProgress | null {
   if (activity.status !== "installing") return null;
-  const current = activity.current;
+  return statusProgress(activity.current);
+}
+
+export function statusProgress(current: InstallStatus | null): InstallProgress {
   if (current?.waiting) {
     return {
       label: "Waiting for another launcher to finish",

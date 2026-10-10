@@ -59,10 +59,12 @@ export function invokeInTurn<T>(
   instance: string,
   args?: Record<string, unknown>,
   stoppable = false,
+  onTurn?: () => void,
 ): Promise<T> {
   const before = turns.get(instance) ?? Promise.resolve();
   const asked = stops.get(instance) ?? 0;
   const answer = before.then(() => {
+    onTurn?.();
     if (stoppable && (stops.get(instance) ?? 0) !== asked) throw STOPPED;
     return invokeFor<T>(command, instance, args);
   });

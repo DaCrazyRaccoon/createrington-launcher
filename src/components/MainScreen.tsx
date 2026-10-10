@@ -3,6 +3,7 @@ import { useContentActions } from "../hooks/use-content-actions";
 import { useContentManagement } from "../hooks/use-content-management";
 import { useContentUpdates } from "../hooks/use-content-updates";
 import { useContents } from "../hooks/use-contents";
+import { useDownloads } from "../hooks/use-downloads";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import { useLogShare } from "../hooks/use-log-share";
 import { useMainAction, type MainAction } from "../hooks/use-main-action";
@@ -18,6 +19,7 @@ import type { LauncherInfo } from "../lib/launcher";
 import { modpackOf } from "../lib/modpack";
 import { showFinished } from "../lib/toasts";
 import { Downloads } from "./Downloads";
+import { DownloadsPage } from "./DownloadsPage";
 import { MainNotice } from "./MainNotice";
 import { ModpackPage } from "./ModpackPage";
 import { PageFrame } from "./page-frame";
@@ -86,6 +88,7 @@ export function MainScreen({
   );
   const releaseNotes = useReleaseNotes(action.ready);
   const logShare = useLogShare(instance.id, action.playing);
+  const downloads = useDownloads(instance.id, modpack.name, action);
 
   useEffect(() => {
     latest.current = action;
@@ -111,7 +114,11 @@ export function MainScreen({
   return (
     <div className="bg-background text-foreground flex h-full flex-col">
       <TitleBar navigation={navigation}>
-        <Downloads modpack={modpack} action={action} />
+        <Downloads
+          downloads={downloads}
+          packIcon={modpack.icon}
+          onShowAll={() => navigation.go("downloads")}
+        />
       </TitleBar>
       <div className="flex min-h-0 flex-1">
         <Sidebar
@@ -137,6 +144,12 @@ export function MainScreen({
               info={info}
               memory={memory}
               playing={action.playing}
+              notice={notice}
+            />
+          ) : navigation.page === "downloads" ? (
+            <DownloadsPage
+              downloads={downloads}
+              packIcon={modpack.icon}
               notice={notice}
             />
           ) : (

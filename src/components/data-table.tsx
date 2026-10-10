@@ -39,6 +39,7 @@ export interface DataTableColumn<T> {
   grow?: number;
   align?: keyof typeof ALIGN_CLASSES;
   cellClassName?: string;
+  headClassName?: string;
   render: (row: T, index: number) => ReactNode;
   skeleton?: () => ReactNode;
 }
@@ -308,6 +309,7 @@ export function DataTable<T>({
                 "px-4",
                 ALIGN_CLASSES[column.align ?? "left"],
                 headCellClassName,
+                column.headClassName,
               )}
             >
               {column.header}
