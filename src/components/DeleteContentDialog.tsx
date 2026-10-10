@@ -71,7 +71,6 @@ export function DeleteContentDialog({
           <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
           <AlertDialogDescription>
             This deletes {item.name} from the modpack.
-            {item.folder === "mods" && " Its settings in the game folder stay."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {neededBy.length > 0 && (
