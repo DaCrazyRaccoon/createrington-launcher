@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   cn,
@@ -22,7 +22,25 @@ export function Downloads({ modpack, action }: DownloadsProps) {
   const progress = action.working ? action.progress : null;
   const done = progress ? percent(progress) : 0;
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const working = progress !== null;
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnBarPress = (event: PointerEvent) => {
+      const pressed = event.target;
+      if (!(pressed instanceof Element)) return;
+      if (trigger.current?.contains(pressed)) return;
+      if (panel.current?.contains(pressed)) return;
+      if (pressed.closest("[data-title-bar]")) setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnBarPress, true);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnBarPress, true);
+    };
+  }, [open]);
+
   const [meter, setMeter] = useState({ run: 0, working: false, done: 0 });
   if (working !== meter.working || (working && done !== meter.done)) {
     setMeter({
@@ -37,6 +55,7 @@ export function Downloads({ modpack, action }: DownloadsProps) {
       <Hint text="Downloads" side="bottom" when={() => !open}>
         <PopoverTrigger asChild>
           <button
+            ref={trigger}
             type="button"
             aria-label={progress ? `Downloads, ${done}%` : "Downloads"}
             className={cn(
@@ -65,6 +84,7 @@ export function Downloads({ modpack, action }: DownloadsProps) {
         </PopoverTrigger>
       </Hint>
       <PopoverContent
+        ref={panel}
         data-title-bar
         aria-label="Downloads"
         align="end"
