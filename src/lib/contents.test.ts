@@ -1,5 +1,12 @@
 import { describe, expect, test, vi } from "vitest";
-import { contentKey, pathKey, twinKeys, type ContentItem } from "./contents";
+import {
+  contentKey,
+  pathKey,
+  replacedFileOf,
+  twinKeys,
+  type ContentFile,
+  type ContentItem,
+} from "./contents";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
@@ -72,5 +79,27 @@ describe("contentKey", () => {
     expect(contentKey("mods/a.jar.disabled", twins)).toBe(
       "mods/a.jar.disabled",
     );
+  });
+});
+
+describe("replacedFileOf", () => {
+  const planned = (replaces: string | null) =>
+    replacedFileOf({
+      file: { fileName: "jade-2.jar" } as ContentFile,
+      replaces,
+    });
+
+  test("names the installed file a planned one takes the place of", () => {
+    expect(planned("mods/jade-1.jar")).toBe("jade-1.jar");
+    expect(planned("mods/jade-1.jar.disabled")).toBe("jade-1.jar");
+  });
+
+  test("names nothing when nothing is replaced", () => {
+    expect(planned(null)).toBeNull();
+  });
+
+  test("names nothing when the installed file is the planned one", () => {
+    expect(planned("mods/jade-2.jar")).toBeNull();
+    expect(planned("mods/jade-2.jar.disabled")).toBeNull();
   });
 });

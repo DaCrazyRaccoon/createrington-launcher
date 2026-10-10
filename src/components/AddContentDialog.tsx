@@ -49,7 +49,7 @@ import {
   Muted,
   TAB_TRIGGER as TAB,
 } from "./content-dialog";
-import { ContentIcon, PlannedFile } from "./content-tiles";
+import { ContentIcon, PlannedFile, SiteDot } from "./content-tiles";
 import { ContentDetail } from "./ContentDetail";
 import { ManualDownloadDialog } from "./ManualDownloadDialog";
 import { Notice } from "./Notice";
@@ -59,9 +59,11 @@ interface AddContentDialogProps {
   kind: ContentKind;
   open: boolean;
   blocked: boolean;
+  contents: unknown;
   track: <T>(operation: Promise<T>) => Promise<T>;
   onInstallStart: () => void;
   onLostFailure: (message: string) => void;
+  onReload: () => void;
   onClose: () => void;
 }
 
@@ -71,10 +73,7 @@ const KINDS: { id: ContentKind; label: string; noun: string }[] = [
   { id: "shader", label: "Shaders", noun: "shaders" },
 ];
 
-const SITES: { id: ContentSite; dot: string }[] = [
-  { id: "curseforge", dot: "bg-[#f16436]" },
-  { id: "modrinth", dot: "bg-[#1bd96a]" },
-];
+const SITES: ContentSite[] = ["curseforge", "modrinth"];
 
 const LOADING_ROWS = 8;
 const ROW = "grid h-14 grid-cols-[minmax(0,1fr)_5.5rem_8.5rem] items-center";
@@ -413,9 +412,11 @@ function AddContentBody({
   instance,
   kind,
   blocked,
+  contents,
   track,
   onInstallStart,
   onLostFailure,
+  onReload,
 }: Omit<AddContentDialogProps, "open" | "onClose">) {
   const add = useAddContent(
     instance,
@@ -423,6 +424,8 @@ function AddContentBody({
     track,
     onInstallStart,
     onLostFailure,
+    contents,
+    onReload,
   );
   return (
     <>
@@ -541,13 +544,13 @@ function AddContentSteps({
           onValueChange={(next) => add.setSite(next as ContentSite)}
         >
           <TabsList aria-label="Site" className="h-8 p-0.5">
-            {SITES.map(({ id, dot }) => (
+            {SITES.map((id) => (
               <TabsTrigger
                 key={id}
                 value={id}
                 className="h-7 gap-1.5 px-2.5 text-[13px]"
               >
-                <span className={cn("size-2 rounded-full", dot)} />
+                <SiteDot site={id} />
                 {SITE_LABELS[id]}
               </TabsTrigger>
             ))}
@@ -647,9 +650,11 @@ export function AddContentDialog({
   kind,
   open,
   blocked,
+  contents,
   track,
   onInstallStart,
   onLostFailure,
+  onReload,
   onClose,
 }: AddContentDialogProps) {
   return (
@@ -670,9 +675,11 @@ export function AddContentDialog({
             instance={instance}
             kind={kind}
             blocked={blocked}
+            contents={contents}
             track={track}
             onInstallStart={onInstallStart}
             onLostFailure={onLostFailure}
+            onReload={onReload}
           />
         )}
       </DialogContent>

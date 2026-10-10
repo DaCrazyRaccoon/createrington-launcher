@@ -348,6 +348,15 @@ export function pathKey(path: string): string {
     : path;
 }
 
+export function replacedFileOf(
+  plan: Pick<ContentPlan, "file" | "replaces">,
+): string | null {
+  if (!plan.replaces) return null;
+  const path = pathKey(plan.replaces);
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return name === plan.file.fileName ? null : name;
+}
+
 export function contentKey(path: string, twins: ReadonlySet<string>): string {
   const key = pathKey(path);
   return twins.has(key) ? path : key;

@@ -190,49 +190,55 @@ export function useContentActions(
       const keys = [contentKey(item.path, twins)];
       setFailure(null);
       setUpdates((now) => started(now, keys, items));
-      const explain = (reason: unknown) => {
+      const drop = () => setUpdates((now) => dropped(now, keys));
+      const download = () => {
+        latest.current.onDownloadStart();
+        track(
+          updateContent(
+            of,
+            update.source,
+            update.fileId,
+            updateDownloadOf(item, update.fileName),
+          ),
+        )
+          .then(() => {
+            if (latest.current.instance !== of) return;
+            const settled = latest.current.contents.items;
+            setUpdates((now) => settledAt(now, keys, settled));
+          })
+          .catch((error: unknown) => {
+            if (latest.current.instance !== of) return;
+            if (isFailure(error) && error.kind === "content-manual") {
+              explain(error);
+              return;
+            }
+            drop();
+            if (isFailure(error) && error.kind === "cancelled") return;
+            fail(error);
+          });
+      };
+      const explain = (refusal: unknown) => {
         planContentFile(of, update.source, update.fileId)
           .then((plan) => {
             if (latest.current.instance !== of) return;
-            if (plan.file.download.url) fail(reason);
-            else setManual(plan);
+            if (!plan.file.download.url) {
+              drop();
+              setManual(plan);
+            } else if (refusal === null) {
+              download();
+            } else {
+              drop();
+              fail(refusal);
+            }
           })
           .catch((error: unknown) => {
-            if (latest.current.instance === of) fail(reason ?? error);
-          })
-          .finally(() => {
             if (latest.current.instance !== of) return;
-            setUpdates((now) => dropped(now, keys));
+            drop();
+            fail(refusal ?? error);
           });
       };
-      if (update.manual) {
-        explain(null);
-        return;
-      }
-      latest.current.onDownloadStart();
-      track(
-        updateContent(
-          instance,
-          update.source,
-          update.fileId,
-          updateDownloadOf(item, update.fileName),
-        ),
-      )
-        .then(() => {
-          if (latest.current.instance !== of) return;
-          const settled = latest.current.contents.items;
-          setUpdates((now) => settledAt(now, keys, settled));
-        })
-        .catch((error: unknown) => {
-          if (latest.current.instance !== of) return;
-          if (isFailure(error) && error.kind === "content-manual") {
-            explain(error);
-            return;
-          }
-          setUpdates((now) => dropped(now, keys));
-          if (isFailure(error) && error.kind === "cancelled") return;
-          fail(error);
-        });
+      if (update.manual) explain(null);
+      else download();
     },
     [instance, track, fail],
   );

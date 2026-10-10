@@ -545,9 +545,11 @@ export function ContentsPage({
         kind={tab === "all" ? "mod" : KIND_OF_FOLDER[tab]}
         open={adding && managed}
         blocked={blocked}
+        contents={contents.items}
         track={actions.track}
         onInstallStart={action.joinContent}
         onLostFailure={actions.reportFailure}
+        onReload={contents.reload}
         onClose={() => setAdding(false)}
       />
       <ContentDetailDialog

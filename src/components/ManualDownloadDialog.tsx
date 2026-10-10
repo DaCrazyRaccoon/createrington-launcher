@@ -10,13 +10,14 @@ import {
 import { ExternalLink, FolderOpen } from "lucide-react";
 import {
   openContentFolder,
+  replacedFileOf,
   SITE_LABELS,
   type ContentFile,
   type ContentPlan,
 } from "../lib/contents";
 import { openPage } from "../lib/links";
 import { keepOpenOnTitleBar } from "../lib/titleBar";
-import { PlannedFile } from "./content-tiles";
+import { PlannedFile, SiteNote } from "./content-tiles";
 import { DialogContent } from "./dialog";
 
 interface ManualDownloadDialogProps {
@@ -28,10 +29,6 @@ interface ManualDownloadDialogProps {
 }
 
 const STEP_BUTTON = "min-w-33";
-
-function fileNameOf(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1);
-}
 
 function Step({
   number,
@@ -68,7 +65,8 @@ export function ManualDownloadDialog({
   const shown = plan ?? last;
   if (!shown) return null;
 
-  const { file, project, folder, replaces } = shown;
+  const { file, project, folder } = shown;
+  const replaced = replacedFileOf(shown);
   const site = SITE_LABELS[file.source];
   const twin = onInstallElsewhere ? shown.elsewhere : null;
 
@@ -89,11 +87,7 @@ export function ManualDownloadDialog({
         </DialogHeader>
         <PlannedFile project={project} file={file} />
         {twin && (
-          <div className="flex items-center gap-2.5 rounded-lg border border-[#1bd96a]/35 bg-[#1bd96a]/8 px-3 py-2.5 text-[13px]">
-            <span
-              aria-hidden="true"
-              className="size-2 shrink-0 rounded-full bg-[#1bd96a]"
-            />
+          <SiteNote site={twin.source}>
             <p className="min-w-0 flex-1">
               The same file is available on {SITE_LABELS[twin.source]}.
             </p>
@@ -104,7 +98,7 @@ export function ManualDownloadDialog({
             >
               Install from {SITE_LABELS[twin.source]}
             </Button>
-          </div>
+          </SiteNote>
         )}
         <div className="flex flex-col gap-2.5">
           {twin && (
@@ -147,10 +141,10 @@ export function ManualDownloadDialog({
             >
               Move it to the {folder} folder of this modpack
             </Step>
-            {replaces && (
+            {replaced && (
               <Step number={3}>
                 Delete the old file,{" "}
-                <span className="break-all">{fileNameOf(replaces)}</span>
+                <span className="break-all">{replaced}</span>
               </Step>
             )}
           </ol>

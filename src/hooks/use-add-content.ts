@@ -94,6 +94,8 @@ export function useAddContent(
   track: <T>(operation: Promise<T>) => Promise<T>,
   onStart: () => void,
   onLostFailure: (message: string) => void,
+  contents: unknown,
+  onReload: () => void,
 ): AddContent {
   const mounted = useRef(true);
   const [kind, setKindState] = useState<ContentKind>(firstKind);
@@ -112,9 +114,19 @@ export function useAddContent(
   const [installedNow, setInstalledNow] = useState(NONE_INSTALLED);
   const [manual, setManual] = useState<Manual | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [listed, setListed] = useState(contents);
+  const [awaitsList, setAwaitsList] = useState(false);
   const plans = useRef(0);
   const key = [site, kind, query, page].join("\n");
   const shownKey = useRef(key);
+
+  if (contents !== listed) {
+    setListed(contents);
+    if (awaitsList) {
+      setAwaitsList(false);
+      setOutdated(key);
+    }
+  }
 
   useEffect(() => {
     mounted.current = true;
@@ -326,8 +338,9 @@ export function useAddContent(
 
   const closeManual = useCallback(() => {
     setManual(null);
-    track(Promise.resolve()).catch(() => undefined);
-  }, [track]);
+    setAwaitsList(true);
+    onReload();
+  }, [onReload]);
 
   const installElsewhere = useCallback(
     (file: ContentFile) => {
