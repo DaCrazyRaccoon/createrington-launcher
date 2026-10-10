@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
-    download::{Batch, Download, Downloader},
+    download::{Batch, Download, Downloader, Hosts},
     error::InstallError,
     layout::safe_relative,
     marker::{self, InstalledFile, Recorded, Versioned},
@@ -131,6 +131,7 @@ pub(crate) async fn plan(
                 });
                 downloads.push(Download {
                     url: sources.raw.url,
+                    hosts: Hosts::Any,
                     path: target,
                     size: sources.raw.size,
                     sha1: sources.raw.sha1,

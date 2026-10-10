@@ -249,9 +249,9 @@ impl From<DownloadError> for InstallError {
     fn from(error: DownloadError) -> Self {
         match error {
             DownloadError::Network { source, .. } => Self::Network(source),
-            DownloadError::Status { name, .. } | DownloadError::Mismatch { name } => {
-                Self::Downloads(vec![name])
-            }
+            DownloadError::Status { name, .. }
+            | DownloadError::Mismatch { name }
+            | DownloadError::Address { name } => Self::Downloads(vec![name]),
             DownloadError::Files(failed) => {
                 let names = file_names(&failed).into_iter().map(str::to_owned);
                 Self::Downloads(names.collect())

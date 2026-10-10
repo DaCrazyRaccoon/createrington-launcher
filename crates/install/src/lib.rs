@@ -37,7 +37,7 @@ pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
     EntryKind, Replacement,
 };
-pub use download::{ContentDownloadError, Download, DownloadError, Downloader};
+pub use download::{ContentDownloadError, Download, DownloadError, Downloader, Hosts};
 pub use error::{InstallError, InstallFailure};
 pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};

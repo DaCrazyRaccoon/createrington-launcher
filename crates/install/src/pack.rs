@@ -16,7 +16,7 @@ use crate::{
     content::{
         self, Added, AddedFile, AddedSource, EntryKind, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS,
     },
-    download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader},
+    download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader, Hosts},
     error::{with_causes, InstallError},
     hash::Sha1,
     inspect,
@@ -591,6 +591,7 @@ pub(crate) async fn plan(
     let zip = instance.join(ZIP_FILE);
     let published = Download {
         url: pack.zip.url.clone(),
+        hosts: Hosts::Curseforge,
         path: zip.clone(),
         size: pack.zip.size,
         sha1: sha1(&pack.zip.sha1)?,
@@ -691,6 +692,7 @@ pub(crate) async fn plan(
             };
             let at = |path: &str| Download {
                 url: String::new(),
+                hosts: Hosts::Unknown,
                 path: instance.join(path),
                 size: chosen.size,
                 sha1: chosen.sha1,
@@ -830,6 +832,7 @@ pub(crate) async fn plan(
     {
         let at = |folder: &Path, path: &str| Download {
             url: String::new(),
+            hosts: Hosts::Unknown,
             path: folder.join(path),
             size: target.size,
             sha1: target.sha1,
@@ -859,6 +862,7 @@ pub(crate) async fn plan(
                 incoming.push(target.path.clone());
                 downloads.push(Download {
                     url: url.clone(),
+                    hosts: Hosts::of(file.source.as_ref()),
                     ..staged
                 });
             } else if is_in_place(&staged).await {
