@@ -398,6 +398,14 @@ struct Wanted<'a> {
     target: InstalledFile,
 }
 
+fn served(file: &PackFile) -> Option<(&String, Hosts)> {
+    let hosts = Hosts::of(file.source.as_ref());
+    file.url
+        .as_ref()
+        .filter(|_| hosts != Hosts::Unknown)
+        .map(|url| (url, hosts))
+}
+
 struct Rename {
     from: String,
     to: String,
@@ -858,11 +866,11 @@ pub(crate) async fn plan(
                     from: renamed,
                     to: target.path.clone(),
                 });
-            } else if let Some(url) = &file.url {
+            } else if let Some((url, hosts)) = served(file) {
                 incoming.push(target.path.clone());
                 downloads.push(Download {
                     url: url.clone(),
-                    hosts: Hosts::of(file.source.as_ref()),
+                    hosts,
                     ..staged
                 });
             } else if is_in_place(&staged).await {
@@ -1745,6 +1753,54 @@ pub(crate) mod tests {
         assert_eq!(ids, [11, 21]);
         assert_eq!(names(&instance.join("mods")), ["blocked.jar", "create.jar"]);
         assert_eq!(asked_for(&site, "/files/11"), 1);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn file_of_a_source_the_launcher_has_no_hosts_for_is_not_asked_for_and_is_fetched_by_hand(
+    ) {
+        let instance = scratch_dir("pack-unknown-source");
+        let site = Site::open().await;
+        let files = [
+            Listed::new(11, "create.jar", b"create mod"),
+            Listed::new(21, "mirrored.jar", b"mirrored mod"),
+            Listed {
+                required: false,
+                ..Listed::new(22, "manual-optional.jar", b"manual too")
+            },
+        ];
+        let mut source = publish_pack(&site, "1.21.1", LOADER, &files, OVERRIDES);
+        for file in &mut source.files {
+            match file.file_id {
+                21 => file.source = Some(PackFileSource::Other("mirror".into())),
+                22 => file.source = Some(PackFileSource::Manual),
+                _ => {}
+            }
+            assert!(file.url.is_some());
+        }
+
+        let held = install(&instance, &source, &Progress::new()).await;
+
+        assert!(
+            matches!(&held, Err(InstallError::ManualFiles(names)) if names == &["mirrored.jar"]),
+            "{held:?}"
+        );
+        assert_eq!(record(&instance).await.unwrap(), None);
+
+        std::fs::create_dir_all(instance.join("mods")).unwrap();
+        std::fs::write(instance.join("mods/mirrored.jar"), b"mirrored mod").unwrap();
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        let record = record(&instance).await.unwrap().unwrap();
+        let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
+        assert_eq!(ids, [11, 21]);
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["create.jar", "mirrored.jar"]
+        );
+        assert_eq!(asked_for(&site, "/files/11"), 1);
+        assert_eq!(asked_for(&site, "/files/21"), 0);
+        assert_eq!(asked_for(&site, "/files/22"), 0);
         let _ = std::fs::remove_dir_all(&instance);
     }
 

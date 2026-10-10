@@ -167,19 +167,21 @@ fn is_plain_file_name(name: &str) -> bool {
 }
 
 impl Download {
-    /// The download of a content file into `folder`, under the name its site gives it and checked against the SHA-1 its site publishes, whichever site that is.
+    /// The download of a content file into `folder`, under the name its site gives it and checked against the SHA-1 its site publishes, whichever site that is. A file without an address is manual, and so is one of a source this launcher has no hosts for.
     pub fn of_content(file: &ContentFile, folder: &Path) -> Result<Self, ContentDownloadError> {
+        let hosts = Hosts::of(Some(&file.download.served_by));
         let url = file
             .download
             .url
             .clone()
+            .filter(|_| hosts != Hosts::Unknown)
             .ok_or(ContentDownloadError::Manual)?;
         if !is_plain_file_name(&file.file_name) {
             return Err(ContentDownloadError::Name);
         }
         Ok(Self {
             url,
-            hosts: Hosts::of(Some(&file.download.served_by)),
+            hosts,
             path: folder.join(&file.file_name),
             size: file.size,
             sha1: file.sha1.parse()?,
@@ -494,6 +496,14 @@ async fn fetch_one(
             Ok(()) => return Ok(()),
             Err(failed) => failed,
         };
+        if matches!(error, DownloadError::Address { .. }) {
+            log::error!(
+                "refused to download {}: a redirect left the hosts of its source ({:?})",
+                download.path.display(),
+                download.hosts
+            );
+            return Err(error);
+        }
         if retry == RETRIES || !error.is_worth_retrying() {
             log::error!(
                 "download of {} failed: {}",
@@ -1304,6 +1314,16 @@ mod tests {
             Download::of_content(&manual, folder).unwrap_err(),
             ContentDownloadError::Manual
         );
+        for unknown in [
+            PackFileSource::Other("mirror".into()),
+            PackFileSource::Manual,
+        ] {
+            let unlisted = content_file(url.clone(), "x.jar", &right, unknown);
+            assert_eq!(
+                Download::of_content(&unlisted, folder).unwrap_err(),
+                ContentDownloadError::Manual
+            );
+        }
         let unhashed = content_file(
             url.clone(),
             "x.jar",
@@ -1352,6 +1372,28 @@ mod tests {
             }
         });
         address
+    }
+
+    async fn redirecting_to_itself() -> Server {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = Server {
+            address: listener.local_addr().unwrap(),
+            hits: Arc::default(),
+            peak: Arc::default(),
+        };
+        let (address, hits) = (server.address, server.hits.clone());
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                hits.fetch_add(1, Ordering::SeqCst);
+                read_head(&mut stream).await;
+                let head = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://{address}/again\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(head.as_bytes()).await;
+            }
+        });
+        server
     }
 
     fn refused(result: Result<(), DownloadError>) -> Vec<String> {
@@ -1562,6 +1604,23 @@ mod tests {
             .unwrap();
         assert_eq!(site.requests(), ["/a.jar"]);
         assert_eq!(std::fs::read(dir.join("a.jar")).unwrap(), b"a.jar");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_chain_of_redirects_is_given_up_after_the_limit_and_not_tried_again() {
+        let dir = scratch_dir("download-redirect-limit");
+        let server = redirecting_to_itself().await;
+        let download = Download {
+            hosts: Hosts::Curseforge,
+            ..server.download(&dir, "a.jar", b"a.jar")
+        };
+
+        let result = downloader().fetch(vec![download], &Progress::new()).await;
+
+        assert_eq!(refused(result), ["a.jar"]);
+        assert_eq!(server.hits(), 1 + REDIRECT_LIMIT);
+        assert!(!dir.join("a.jar").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
