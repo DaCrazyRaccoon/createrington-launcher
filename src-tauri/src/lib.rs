@@ -8,7 +8,7 @@ use std::{
 
 use launcher_api::{
     ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery, ContentSearch,
-    ContentTarget, Project, ProjectSource, CONTENT_PAGE_SIZE,
+    ContentTarget, PackFolder, Project, ProjectSource, CONTENT_PAGE_SIZE,
 };
 use launcher_auth::{
     Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep, TokenStore,
@@ -585,7 +585,9 @@ async fn content_plan_newest(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = Site::of(&app, source)?;
-    Ok(installer.content_plan_newest(&site, &project_id).await?)
+    let mut plan = installer.content_plan_newest(&site, &project_id).await?;
+    plan.look_elsewhere(app.state::<Modrinth>().inner()).await;
+    Ok(plan)
 }
 
 #[tauri::command]
@@ -598,7 +600,24 @@ async fn content_plan(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = Site::of(&app, source)?;
-    Ok(installer.content_plan(&site, &file_id).await?)
+    let mut plan = installer.content_plan(&site, &file_id).await?;
+    plan.look_elsewhere(app.state::<Modrinth>().inner()).await;
+    Ok(plan)
+}
+
+#[tauri::command]
+async fn content_folder_open(
+    instance: InstanceId,
+    folder: PackFolder,
+    app: AppHandle,
+) -> Result<(), InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let path = installer.content_folder(folder).await?;
+    if let Err(error) = app.opener().open_path(path.to_string_lossy(), None::<&str>) {
+        log::warn!("could not open {}: {error}", path.display());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1179,6 +1198,7 @@ pub fn run() {
             content_search,
             content_plan_newest,
             content_plan,
+            content_folder_open,
             content_details,
             content_versions,
             content_changelog,

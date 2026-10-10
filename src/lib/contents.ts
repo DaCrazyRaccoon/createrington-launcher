@@ -170,6 +170,7 @@ export interface ContentPlan {
   folder: ContentFolder;
   replaces: string | null;
   dependencies: PlannedDependency[];
+  elsewhere: ContentFile | null;
 }
 
 export function searchContent(
@@ -204,6 +205,13 @@ export function planContentFile(
   fileId: string,
 ): Promise<ContentPlan> {
   return invokeFor<ContentPlan>("content_plan", instance, { source, fileId });
+}
+
+export function openContentFolder(
+  instance: string,
+  folder: ContentFolder,
+): Promise<void> {
+  return invokeFor<void>("content_folder_open", instance, { folder });
 }
 
 export function getContentDetails(
@@ -338,6 +346,15 @@ export function pathKey(path: string): string {
   return path.endsWith(DISABLED_SUFFIX)
     ? path.slice(0, -DISABLED_SUFFIX.length)
     : path;
+}
+
+export function replacedFileOf(
+  plan: Pick<ContentPlan, "file" | "replaces">,
+): string | null {
+  if (!plan.replaces) return null;
+  const path = pathKey(plan.replaces);
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return name === plan.file.fileName ? null : name;
 }
 
 export function contentKey(path: string, twins: ReadonlySet<string>): string {

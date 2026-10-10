@@ -1,14 +1,15 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     io,
-    path::Path,
+    path::{Path, PathBuf},
+    time::Duration,
 };
 
 use launcher_api::{
     ContentFile, ContentKind, ContentLoader, ContentPage, ContentQuery, ContentTarget, PackFolder,
     Pagination, Project, ProjectHit, ProjectSource,
 };
-use launcher_content::{ContentSource, InstalledContent, NewestFile, ProjectDetails};
+use launcher_content::{ContentSource, HashedFile, InstalledContent, NewestFile, ProjectDetails};
 use serde::Serialize;
 use tokio::fs;
 
@@ -31,6 +32,9 @@ use crate::{
 
 /// How many projects a plan follows into their own dependencies before it stops.
 const DEPENDENCY_LIMIT: usize = 64;
+
+/// How long another site gets to say whether it holds a file.
+const ELSEWHERE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// One page of a site's search, each result marked with the instance's file of the same project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -71,6 +75,50 @@ pub struct ContentPlan {
     /// The entry of the instance the file takes the place of: the installed file of the same project, as its path.
     pub replaces: Option<String>,
     pub dependencies: Vec<PlannedDependency>,
+    /// The same file, byte for byte, on another site that serves it, when no source serves `file`. Filled by `look_elsewhere`; installing it is a plan of its own.
+    pub elsewhere: Option<ContentFile>,
+}
+
+impl ContentPlan {
+    /// Looks on `other` for the planned file when no source serves it, by its SHA-1 alone, and names the find in `elsewhere`. Nothing is asked when the file can be downloaded, when it is `other`'s own, or when it takes the place of an installed file, whose record belongs to its own site. A site that fails or takes longer than a few seconds leaves the plan as it is, which is logged.
+    pub async fn look_elsewhere(&mut self, other: &impl ContentSource) {
+        let site = other.site();
+        if self.file.download.url.is_some() || self.file.source == site || self.replaces.is_some() {
+            return;
+        }
+        let asked = [HashedFile {
+            sha1: self.file.sha1.clone(),
+            fingerprint: 0,
+        }];
+        let found = match tokio::time::timeout(ELSEWHERE_TIMEOUT, other.identify(&asked)).await {
+            Ok(Ok(found)) => found,
+            Ok(Err(error)) => {
+                log::warn!(
+                    "{} did not say whether it holds {}: {}",
+                    site.name(),
+                    self.file.file_name,
+                    with_causes(&error)
+                );
+                return;
+            }
+            Err(_) => {
+                log::warn!(
+                    "{} took too long to say whether it holds {}",
+                    site.name(),
+                    self.file.file_name
+                );
+                return;
+            }
+        };
+        self.elsewhere = found
+            .into_iter()
+            .map(|identified| identified.file)
+            .find(|file| {
+                file.source == site
+                    && file.download.url.is_some()
+                    && file.sha1.eq_ignore_ascii_case(&self.file.sha1)
+            });
+    }
 }
 
 /// One project a planned file needs or works with, and what the plan does about it.
@@ -564,7 +612,17 @@ impl Installer {
             folder,
             replaces,
             dependencies,
+            elsewhere: None,
         })
+    }
+
+    /// The instance's folder for one kind of content, made when it is not there yet, for the player to put a file into by hand.
+    pub async fn content_folder(&self, folder: PackFolder) -> Result<PathBuf, InstallError> {
+        let path = self.instance.folder().join(folder.name());
+        fs::create_dir_all(&path)
+            .await
+            .map_err(InstallError::Disk)?;
+        Ok(path)
     }
 
     /// Installs the file with this ID from `source` and the dependencies among `chosen` (by project ID), planning again from the IDs: downloads them into a folder of their own, verifies them, and moves them into place once every target is checked. A jar whose mod an installed jar already carries is left out. The record is written after the files, also when a later file fails. Progress shows as a run of this instance, and it can be cancelled until the files move.
@@ -2313,6 +2371,107 @@ pub(crate) mod tests {
         assert!(!instance.join("mods/sodium.jar").exists());
         assert!(!instance.join("mods/lithium.jar.disabled").exists());
         assert!(!instance.join("added.json").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
+        let (installer, site, root, _) = installer("manage-elsewhere").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("11", "culling", ContentKind::Mod)
+            .project("12", "served", ContentKind::Mod)
+            .file(&site, "11", "1101", "culling.jar", None, &[])
+            .file(&site, "12", "1202", "served-2.jar", None, &[])
+            .file(
+                &site,
+                "12",
+                "1201",
+                "served-1.jar",
+                Some(&jar("served")),
+                &[],
+            );
+        let modrinth = FakeContent::new(ProjectSource::Modrinth)
+            .project("culling-m", "culling", ContentKind::Mod)
+            .file(
+                &site,
+                "culling-m",
+                "culling-m-v1",
+                "culling-m.jar",
+                Some(b"unserved"),
+                &[],
+            );
+
+        let mut blocked = installer.content_plan(&curseforge, "1101").await.unwrap();
+        assert_eq!(blocked.file.download.url, None);
+        assert_eq!(blocked.elsewhere, None);
+
+        let mut same_site = blocked.clone();
+        same_site.look_elsewhere(&curseforge).await;
+        assert_eq!(same_site.elsewhere, None);
+        assert!(
+            !curseforge
+                .asked()
+                .iter()
+                .any(|asked| asked.starts_with("identify")),
+            "a site is not asked about its own file"
+        );
+
+        let mut unanswered = blocked.clone();
+        unanswered
+            .look_elsewhere(&FakeContent::new(ProjectSource::Modrinth).down())
+            .await;
+        assert_eq!(unanswered.elsewhere, None);
+
+        let mut unknown = blocked.clone();
+        unknown
+            .look_elsewhere(&FakeContent::new(ProjectSource::Modrinth))
+            .await;
+        assert_eq!(unknown.elsewhere, None);
+
+        blocked.look_elsewhere(&modrinth).await;
+        let twin = blocked.elsewhere.expect("the same file on Modrinth");
+        assert_eq!(twin.id, "culling-m-v1");
+        assert_eq!(twin.source, ProjectSource::Modrinth);
+        assert_eq!(twin.sha1, blocked.file.sha1);
+        assert_eq!(modrinth.asked(), ["identify 1"]);
+
+        let mut served = installer.content_plan(&curseforge, "1201").await.unwrap();
+        served.look_elsewhere(&modrinth).await;
+        assert_eq!(served.elsewhere, None);
+
+        installer
+            .content_install(&curseforge, "1201", &[])
+            .await
+            .unwrap();
+        let mut update = installer.content_plan(&curseforge, "1202").await.unwrap();
+        assert_eq!(update.replaces.as_deref(), Some("mods/served-1.jar"));
+        update.look_elsewhere(&modrinth).await;
+        assert_eq!(update.elsewhere, None);
+        assert_eq!(
+            modrinth.asked(),
+            ["identify 1"],
+            "only a file nothing serves and nothing is replaced by is asked about"
+        );
+
+        let installed = installer
+            .content_install(&modrinth, &twin.id, &[])
+            .await
+            .unwrap();
+        assert_eq!(installed.installed, ["mods/culling-m.jar"]);
+        assert_eq!(
+            std::fs::read(instance.join("mods/culling-m.jar")).unwrap(),
+            b"unserved"
+        );
+
+        let folder = installer
+            .content_folder(PackFolder::Shaderpacks)
+            .await
+            .unwrap();
+        assert_eq!(folder, instance.join("shaderpacks"));
+        assert!(folder.is_dir());
         let _ = std::fs::remove_dir_all(&root);
     }
 

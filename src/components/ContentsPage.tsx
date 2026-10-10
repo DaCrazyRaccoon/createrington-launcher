@@ -53,6 +53,7 @@ import {
   type DataTableColumn,
 } from "./data-table";
 import { DeleteContentDialog } from "./DeleteContentDialog";
+import { ManualDownloadDialog } from "./ManualDownloadDialog";
 import { Notice } from "./Notice";
 import { TitledPage } from "./page-frame";
 
@@ -544,9 +545,11 @@ export function ContentsPage({
         kind={tab === "all" ? "mod" : KIND_OF_FOLDER[tab]}
         open={adding && managed}
         blocked={blocked}
+        contents={contents.items}
         track={actions.track}
         onInstallStart={action.joinContent}
         onLostFailure={actions.reportFailure}
+        onReload={contents.reload}
         onClose={() => setAdding(false)}
       />
       <ContentDetailDialog
@@ -562,10 +565,17 @@ export function ContentsPage({
             source: file.source,
             fileId: file.id,
             fileName: file.fileName,
+            manual: !file.download.url,
           })
         }
         onDismissFailure={actions.dismissFailure}
         onClose={() => setDetail(null)}
+      />
+      <ManualDownloadDialog
+        instance={instance}
+        plan={actions.manual}
+        blocked={blocked}
+        onClose={actions.closeManual}
       />
     </Tabs>
   );

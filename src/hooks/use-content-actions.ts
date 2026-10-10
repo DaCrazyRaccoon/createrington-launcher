@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   contentKey,
   getRemovePlan,
+  planContentFile,
   removeContent,
   switchContent,
   updateContent,
   updateDownloadOf,
   type ContentItem,
+  type ContentPlan,
   type ContentUpdate,
   type RemovePlan,
 } from "../lib/contents";
@@ -19,7 +21,10 @@ export interface Deletion {
   chosen: ReadonlySet<string>;
 }
 
-export type ChosenFile = Pick<ContentUpdate, "source" | "fileId" | "fileName">;
+export type ChosenFile = Pick<
+  ContentUpdate,
+  "source" | "fileId" | "fileName"
+> & { manual?: boolean };
 
 export interface ContentActions {
   switched: ReadonlyMap<string, boolean>;
@@ -27,6 +32,7 @@ export interface ContentActions {
   removing: ReadonlySet<string>;
   failure: string | null;
   deletion: Deletion | null;
+  manual: ContentPlan | null;
   track: <T>(operation: Promise<T>) => Promise<T>;
   reportFailure: (message: string) => void;
   switchOn: (item: ContentItem, enabled: boolean) => void;
@@ -35,6 +41,7 @@ export interface ContentActions {
   toggleChosen: (path: string) => void;
   cancelDelete: () => void;
   confirmDelete: () => void;
+  closeManual: () => void;
   dismissFailure: () => void;
 }
 
@@ -104,6 +111,7 @@ export function useContentActions(
   const [removals, setRemovals] = useState(NONE_PENDING);
   const [failure, setFailure] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<Deletion | null>(null);
+  const [manual, setManual] = useState<ContentPlan | null>(null);
   const [shown, setShown] = useState(instance);
   const latest = useRef({ instance, contents, onDownloadStart });
   const plans = useRef(0);
@@ -116,6 +124,7 @@ export function useContentActions(
     setRemovals(NONE_PENDING);
     setFailure(null);
     setDeletion(null);
+    setManual(null);
   }
 
   useEffect(() => {
@@ -181,29 +190,63 @@ export function useContentActions(
       const keys = [contentKey(item.path, twins)];
       setFailure(null);
       setUpdates((now) => started(now, keys, items));
-      latest.current.onDownloadStart();
-      track(
-        updateContent(
-          instance,
-          update.source,
-          update.fileId,
-          updateDownloadOf(item, update.fileName),
-        ),
-      )
-        .then(() => {
-          if (latest.current.instance !== of) return;
-          const settled = latest.current.contents.items;
-          setUpdates((now) => settledAt(now, keys, settled));
-        })
-        .catch((error: unknown) => {
-          if (latest.current.instance !== of) return;
-          setUpdates((now) => dropped(now, keys));
-          if (isFailure(error) && error.kind === "cancelled") return;
-          fail(error);
-        });
+      const drop = () => setUpdates((now) => dropped(now, keys));
+      const download = () => {
+        latest.current.onDownloadStart();
+        track(
+          updateContent(
+            of,
+            update.source,
+            update.fileId,
+            updateDownloadOf(item, update.fileName),
+          ),
+        )
+          .then(() => {
+            if (latest.current.instance !== of) return;
+            const settled = latest.current.contents.items;
+            setUpdates((now) => settledAt(now, keys, settled));
+          })
+          .catch((error: unknown) => {
+            if (latest.current.instance !== of) return;
+            if (isFailure(error) && error.kind === "content-manual") {
+              explain(error);
+              return;
+            }
+            drop();
+            if (isFailure(error) && error.kind === "cancelled") return;
+            fail(error);
+          });
+      };
+      const explain = (refusal: unknown) => {
+        planContentFile(of, update.source, update.fileId)
+          .then((plan) => {
+            if (latest.current.instance !== of) return;
+            if (!plan.file.download.url) {
+              drop();
+              setManual(plan);
+            } else if (refusal === null) {
+              download();
+            } else {
+              drop();
+              fail(refusal);
+            }
+          })
+          .catch((error: unknown) => {
+            if (latest.current.instance !== of) return;
+            drop();
+            fail(refusal ?? error);
+          });
+      };
+      if (update.manual) explain(null);
+      else download();
     },
     [instance, track, fail],
   );
+
+  const closeManual = useCallback(() => {
+    setManual(null);
+    latest.current.contents.reload();
+  }, []);
 
   const askDelete = useCallback(
     (item: ContentItem) => {
@@ -297,6 +340,7 @@ export function useContentActions(
     removing,
     failure,
     deletion,
+    manual,
     track,
     reportFailure,
     switchOn,
@@ -305,6 +349,7 @@ export function useContentActions(
     toggleChosen,
     cancelDelete,
     confirmDelete,
+    closeManual,
     dismissFailure,
   };
 }
