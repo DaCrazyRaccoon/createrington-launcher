@@ -224,9 +224,16 @@ impl XstsError {
     }
 }
 
+/// Why the OS keyring could not be used. The message is for the player, the cause for the log.
 #[derive(Debug, thiserror::Error)]
-#[error("Could not use the system credential store.")]
-pub struct StoreError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+pub enum StoreError {
+    #[error("Could not use the system credential store.")]
+    Failed(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("No keyring answered on this desktop. Install GNOME Keyring or turn on the KWallet Secret Service, sign in to the desktop again, and open the launcher.")]
+    NoProvider(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("The keyring of this desktop is locked. Unlock it, then try again.")]
+    Locked(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
 
 /// What the UI receives when a command fails. Carries no token and no raw response.
 #[derive(Debug, Clone, Serialize)]
@@ -365,8 +372,14 @@ mod tests {
         assert_eq!(denied.detail(), "access_denied: The user denied access");
         assert!(!denied.to_string().contains("access_denied"));
 
-        let store = AuthError::Store(StoreError("keyring is locked".into()));
+        let store = AuthError::Store(StoreError::Failed("keyring is locked".into()));
         assert_eq!(store.detail(), "keyring is locked");
+        let missing = AuthError::Store(StoreError::NoProvider("no secret service".into()));
+        assert!(missing.to_string().contains("GNOME Keyring"));
+        assert_eq!(missing.detail(), "no secret service");
+        let locked = AuthError::Store(StoreError::Locked("collection locked".into()));
+        assert!(locked.to_string().contains("Unlock it"));
+        assert_eq!(locked.detail(), "collection locked");
 
         assert_eq!(
             AuthError::Redirect(RedirectError::StateMismatch).detail(),
