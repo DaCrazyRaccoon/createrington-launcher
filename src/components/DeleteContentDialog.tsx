@@ -70,7 +70,7 @@ export function DeleteContentDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This deletes {item.name} from the modpack.
+            Are you sure you want to delete {item.name}?
           </AlertDialogDescription>
         </AlertDialogHeader>
         {neededBy.length > 0 && (
