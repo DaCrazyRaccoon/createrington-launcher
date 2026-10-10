@@ -170,16 +170,31 @@ function ProjectAction({
   onInstall: (file: ContentFile) => void;
 }) {
   if (installing) return <Installing />;
+  const target = detail.versions?.target ?? null;
+  if (readOnly) {
+    if (detail.installed === null) {
+      return detail.versionsLoading ? <Skeleton className="h-8 w-20" /> : null;
+    }
+    const installed = detail.versions?.files.find(
+      (file) => file.id === detail.installed,
+    );
+    return (
+      <Installed>
+        {installed
+          ? `Installed ${fileVersion(installed, name, target)}`
+          : "Installed"}
+      </Installed>
+    );
+  }
   const newest = detail.newest;
   if (!newest) {
     if (detail.versionsLoading) return <Skeleton className="h-8 w-20" />;
-    return readOnly ? null : <Muted>Not available</Muted>;
+    return <Muted>Not available</Muted>;
   }
-  const version = fileVersion(newest, name, detail.versions?.target ?? null);
+  const version = fileVersion(newest, name, target);
   if (detail.installed === newest.id) {
     return <Installed>{`Installed ${version}`}</Installed>;
   }
-  if (readOnly) return null;
   if (!newest.download.url) return <OpenPage file={newest} name={name} />;
   return (
     <Button

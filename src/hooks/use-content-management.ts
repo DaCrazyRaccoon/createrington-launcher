@@ -11,7 +11,13 @@ export function useContentManagement(
   removals: number,
 ): ContentManagement {
   const [on, setOn] = useState<boolean | null>(null);
+  const [shown, setShown] = useState(instance);
   const request = useRef(0);
+
+  if (instance !== shown) {
+    setShown(instance);
+    setOn(null);
+  }
 
   useEffect(() => {
     const current = ++request.current;
