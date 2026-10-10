@@ -1,5 +1,5 @@
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex, PoisonError,
@@ -8,8 +8,8 @@ use std::{
 };
 
 use launcher_api::{ContentFile, ContentKind, Project};
-use rusqlite::{params, Connection};
-use serde::Serialize;
+use rusqlite::{params, Connection, ErrorCode};
+use serde::{Deserialize, Serialize};
 
 use crate::{error::InstallError, installer::seconds_now};
 
@@ -17,6 +17,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// How many ended downloads the history keeps. The oldest go first.
 const KEPT_ENTRIES: i64 = 1000;
 const SIDE_FILES: [&str; 3] = ["-journal", "-wal", "-shm"];
+const DAMAGED: &str = ".damaged";
 /// One step per version of the file, in order. The history cannot be asked for again, so a file is brought forward step by step and never emptied: a released step is not changed, a new shape is a new step.
 const MIGRATIONS: [&str; 1] = ["CREATE TABLE downloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,6 +52,7 @@ const LIST: &str = "SELECT id, kind, action, name, file, icon_url, status, failu
     FROM downloads AS listed WHERE status != ?1 ORDER BY finished_at DESC,
     (SELECT MAX(id) FROM downloads WHERE run = listed.run) DESC, position ASC";
 const FORGET: &str = "DELETE FROM downloads WHERE id = ?1 AND status != ?2";
+const LEAVE_OUT: &str = "DELETE FROM downloads WHERE run = ?1 AND position = ?2";
 
 /// Why the download history could not answer. No install depends on it, so a run logs and carries on.
 #[derive(Debug, thiserror::Error)]
@@ -63,8 +65,38 @@ pub enum HistoryError {
     Newer,
 }
 
+impl HistoryError {
+    fn is_damage(&self) -> bool {
+        let Self::Sqlite(rusqlite::Error::SqliteFailure(failure, _)) = self else {
+            return false;
+        };
+        matches!(
+            failure.code,
+            ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt
+        )
+    }
+}
+
+fn set_aside(path: &Path) -> std::io::Result<()> {
+    let beside = |ending: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(ending);
+        PathBuf::from(name)
+    };
+    std::fs::rename(path, beside(DAMAGED))?;
+    for ending in SIDE_FILES {
+        let side = beside(ending);
+        let aside = beside(&format!("{ending}{DAMAGED}"));
+        match std::fs::rename(side, aside) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// What a download is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadKind {
     Modpack,
@@ -108,7 +140,7 @@ impl DownloadKind {
 }
 
 /// What a run does with what it downloads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadAction {
     Install,
@@ -165,7 +197,7 @@ impl DownloadStatus {
 }
 
 /// One thing a run downloads, as the player knows it: a modpack, or one mod, resource pack or shader.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadItem {
     pub kind: DownloadKind,
@@ -248,32 +280,32 @@ pub struct DownloadHistory {
 }
 
 impl DownloadHistory {
-    /// Opens the history at `path`, making it when it is missing, and marks every run that never ended as interrupted. A file of a newer launcher is left alone and a file that cannot be opened is made again: either way this run of the launcher has a history, in memory when need be.
+    /// Opens the history at `path`, making it when it is missing, and marks every run that never ended as interrupted. Only a file that is no database, or a damaged one, is set aside (`.damaged` after its name) and made again. A file that cannot be opened for any other reason, or that a newer launcher wrote, is left as it is: this run of the launcher then keeps its history in memory.
     pub fn open(path: &Path) -> Result<Self, HistoryError> {
-        let error = match Self::open_file(path) {
+        Self::open_within(path, BUSY_TIMEOUT)
+    }
+
+    fn open_within(path: &Path, wait: Duration) -> Result<Self, HistoryError> {
+        let error = match Self::open_file(path, wait) {
             Ok(history) => return Ok(history),
-            Err(HistoryError::Newer) => {
-                log::warn!(
-                    "the download history {} was written by a newer launcher and is left alone, this run keeps its own in memory",
-                    path.display()
-                );
-                return Self::in_memory();
-            }
             Err(error) => error,
         };
+        if !error.is_damage() {
+            log::warn!(
+                "the download history {} is left as it is and this run keeps its own in memory: {error}",
+                path.display()
+            );
+            return Self::in_memory();
+        }
         log::warn!(
-            "the download history {} could not be opened and is made again: {error}",
+            "the download history {} is damaged, it is set aside and made again: {error}",
             path.display()
         );
-        if let Err(error) = std::fs::remove_file(path) {
-            log::warn!("the download history could not be deleted: {error}");
+        if let Err(error) = set_aside(path) {
+            log::warn!("the damaged download history could not be set aside: {error}");
+            return Self::in_memory();
         }
-        for ending in SIDE_FILES {
-            let mut side = path.as_os_str().to_owned();
-            side.push(ending);
-            let _ = std::fs::remove_file(side);
-        }
-        match Self::open_file(path) {
+        match Self::open_file(path, wait) {
             Ok(history) => Ok(history),
             Err(error) => {
                 log::warn!("the download history lives in memory for this run: {error}");
@@ -284,15 +316,15 @@ impl DownloadHistory {
 
     /// A history that forgets everything when the launcher closes.
     pub fn in_memory() -> Result<Self, HistoryError> {
-        Self::prepared(Connection::open_in_memory()?)
+        Self::prepared(Connection::open_in_memory()?, BUSY_TIMEOUT)
     }
 
-    fn open_file(path: &Path) -> Result<Self, HistoryError> {
-        Self::prepared(Connection::open(path)?)
+    fn open_file(path: &Path, wait: Duration) -> Result<Self, HistoryError> {
+        Self::prepared(Connection::open(path)?, wait)
     }
 
-    fn prepared(mut connection: Connection) -> Result<Self, HistoryError> {
-        connection.busy_timeout(BUSY_TIMEOUT)?;
+    fn prepared(mut connection: Connection, wait: Duration) -> Result<Self, HistoryError> {
+        connection.busy_timeout(wait)?;
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         let done = usize::try_from(version).unwrap_or(usize::MAX);
         if done > MIGRATIONS.len() {
@@ -351,20 +383,37 @@ impl DownloadHistory {
         }
     }
 
-    /// Keeps how the run with this ID ended, for each of the things it downloaded. It does not matter whether `started` was heard of first. A history that fails is logged.
+    /// Keeps a download that was cancelled while it still waited for its turn, so no run ever declared it.
+    pub async fn never_started(&self, item: DownloadItem) {
+        let run = uuid::Uuid::new_v4().to_string();
+        self.finished(&run, &[item], Ending::Cancelled).await;
+    }
+
+    /// Keeps that the run with this ID ended like this for everything it downloaded.
     pub(crate) async fn finished(&self, run: &str, items: &[DownloadItem], ending: Ending) {
+        let ended = items.iter().map(|item| (item.clone(), Some(ending)));
+        self.ended(run, ended.collect()).await;
+    }
+
+    /// Keeps how each download of the run with this ID ended, in the order they were declared. One without an ending was left out by the run and leaves no entry. It does not matter whether `started` was heard of first. A history that fails is logged.
+    pub(crate) async fn ended(&self, run: &str, items: Vec<(DownloadItem, Option<Ending>)>) {
         let run = run.to_owned();
-        let items = items.to_vec();
         let at = now();
         let kept = self
             .blocking(move |connection| {
                 let transaction = connection.transaction()?;
                 {
                     let mut finish = transaction.prepare(FINISH)?;
-                    for (position, item) in items.iter().enumerate() {
+                    let mut leave_out = transaction.prepare(LEAVE_OUT)?;
+                    for (position, (item, ending)) in items.iter().enumerate() {
+                        let position = i64::try_from(position).unwrap_or(i64::MAX);
+                        let Some(ending) = ending else {
+                            leave_out.execute(params![run, position])?;
+                            continue;
+                        };
                         finish.execute(params![
                             run,
-                            i64::try_from(position).unwrap_or(i64::MAX),
+                            position,
                             item.kind.name(),
                             item.action.name(),
                             item.name,
@@ -699,7 +748,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn file_that_is_no_history_is_made_again() {
+    async fn file_that_is_no_history_is_set_aside_and_made_again() {
         let dir = scratch_dir("history-damaged");
         let path = dir.join("downloads-dev.sqlite");
         std::fs::write(&path, b"this is not a database").unwrap();
@@ -709,9 +758,92 @@ mod tests {
         history.finished("one", &items, Ending::Completed).await;
         drop(history);
 
+        let aside = dir.join("downloads-dev.sqlite.damaged");
+        assert_eq!(std::fs::read(aside).unwrap(), b"this is not a database");
         let reopened = DownloadHistory::open(&path).unwrap();
         assert_eq!(names(&reopened.entries().await.unwrap()), ["jade"]);
         drop(reopened);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn history_that_cannot_be_opened_right_now_is_left_as_it_is() {
+        let dir = scratch_dir("history-busy");
+        let path = dir.join("downloads-dev.sqlite");
+        {
+            let history = DownloadHistory::open(&path).unwrap();
+            let items = [item("jade", DownloadAction::Install)];
+            history.finished("one", &items, Ending::Completed).await;
+        }
+        let holder = Connection::open(&path).unwrap();
+        holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
+
+        let opened = DownloadHistory::open_within(&path, Duration::from_millis(50)).unwrap();
+
+        assert!(opened.entries().await.unwrap().is_empty());
+        let items = [item("sodium", DownloadAction::Install)];
+        opened.finished("two", &items, Ending::Completed).await;
+        assert_eq!(names(&opened.entries().await.unwrap()), ["sodium"]);
+        drop(opened);
+        holder.execute_batch("ROLLBACK").unwrap();
+        drop(holder);
+        assert!(!dir.join("downloads-dev.sqlite.damaged").exists());
+        let reopened = DownloadHistory::open(&path).unwrap();
+        assert_eq!(names(&reopened.entries().await.unwrap()), ["jade"]);
+        drop(reopened);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn file_a_run_left_out_leaves_no_entry_and_each_other_one_keeps_its_own_ending() {
+        let history = DownloadHistory::in_memory().unwrap();
+        let items = [
+            item("sodium", DownloadAction::Install),
+            item("lithium", DownloadAction::Install),
+            item("iris", DownloadAction::Install),
+        ];
+        history.started("one", &items).await;
+
+        let [sodium, lithium, iris] = items;
+        let ended = vec![
+            (sodium, Some(Ending::Completed)),
+            (lithium, None),
+            (iris, Some(Ending::Failed("disk"))),
+        ];
+        history.ended("one", ended).await;
+
+        let entries = history.entries().await.unwrap();
+        let listed: Vec<_> = entries
+            .iter()
+            .map(|entry| (entry.item.name.as_str(), entry.status))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("sodium", DownloadStatus::Completed),
+                ("iris", DownloadStatus::Failed)
+            ]
+        );
+        let left: i64 = history
+            .connection
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM downloads", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 2);
+    }
+
+    #[tokio::test]
+    async fn download_cancelled_before_its_run_began_is_listed_as_cancelled() {
+        let history = DownloadHistory::in_memory().unwrap();
+
+        history
+            .never_started(item("jade", DownloadAction::Update))
+            .await;
+
+        let entries = history.entries().await.unwrap();
+        assert_eq!(names(&entries), ["jade"]);
+        assert_eq!(entries[0].status, DownloadStatus::Cancelled);
+        assert_eq!(history.revision(), 1);
     }
 }

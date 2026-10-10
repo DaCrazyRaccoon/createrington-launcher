@@ -12,6 +12,7 @@ import {
   getPendingDownloads,
   getRunningDownloads,
   onPendingDownloads,
+  reportedInstance,
   type ActiveDownload,
   type DownloadEntry,
   type RunningDownload,
@@ -103,12 +104,11 @@ export function useDownloads(
   }, []);
 
   const { working, label, progress, cancellable } = action;
-  const [reported, setReported] = useState(false);
-  const reportedNow = runs.some((run) => run.instance === instance);
-  if (!working && reported) setReported(false);
-  else if (working && reportedNow && !reported) setReported(true);
+  const [reportedBefore, setReported] = useState<string | null>(null);
+  const reported = reportedInstance(reportedBefore, instance, working, runs);
+  if (reported !== reportedBefore) setReported(reported);
 
-  const unreported = working && action.contentLocked && !reported;
+  const unreported = working && action.contentLocked && reported !== instance;
   const active = useMemo(() => {
     const shown: ShownRun | null =
       unreported && progress

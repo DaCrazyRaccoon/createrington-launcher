@@ -1,5 +1,5 @@
 import type { InstallStatus } from "./install";
-import { isInTurn } from "./instances";
+import { isInTurn, wasDropped } from "./instances";
 import { invoke } from "./invoke";
 import { statusProgress, type InstallProgress } from "./mainAction";
 
@@ -123,6 +123,10 @@ export function forgetDownloads(ids: number[]): Promise<void> {
   return invoke<void>("downloads_forget", { ids });
 }
 
+export function recordDropped(item: DownloadItem): Promise<void> {
+  return invoke<void>("downloads_dropped", { item });
+}
+
 export function detailOf(item: DownloadItem, more = 0): string {
   const detail = `${ACTION_LABELS[item.action]} · ${item.file}`;
   return more > 0 ? `${detail} and ${more} more` : detail;
@@ -134,7 +138,7 @@ export function reasonOf(entry: DownloadEntry): string | null {
   return FAILURE_REASONS[entry.failure] ?? null;
 }
 
-function dayOf(date: Date): number {
+export function dayOf(date: Date): number {
   return new Date(
     date.getFullYear(),
     date.getMonth(),
@@ -193,7 +197,23 @@ export function announced<T>(
     );
   const ended = () =>
     setPending(pending.filter((waiting) => waiting.id !== id));
-  return start(started).finally(ended);
+  return start(started)
+    .catch((error: unknown) => {
+      if (wasDropped(error)) recordDropped(item).catch(() => undefined);
+      throw error;
+    })
+    .finally(ended);
+}
+
+export function reportedInstance(
+  before: string | null,
+  instance: string,
+  working: boolean,
+  runs: RunningDownload[],
+): string | null {
+  if (!working) return null;
+  if (runs.some((run) => run.instance === instance)) return instance;
+  return before === instance ? instance : null;
 }
 
 export function activeDownloads(

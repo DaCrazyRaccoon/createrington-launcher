@@ -46,6 +46,10 @@ const STOPPED: Failure = {
   message: "The install was cancelled.",
 };
 
+export function wasDropped(error: unknown): boolean {
+  return error === STOPPED;
+}
+
 export function isInTurn(instance: string): boolean {
   return turns.has(instance);
 }

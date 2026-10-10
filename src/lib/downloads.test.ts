@@ -6,18 +6,21 @@ import {
   finishedLabel,
   getPendingDownloads,
   reasonOf,
+  reportedInstance,
   type DownloadEntry,
   type DownloadItem,
   type PendingDownload,
   type RunningDownload,
   type ShownRun,
 } from "./downloads";
+import { cancelInstall } from "./install";
 import { invoke } from "./invoke";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
 interface Asked {
   command: string;
+  args: Record<string, unknown> | undefined;
   answer: (value: unknown) => void;
   refuse: (error: unknown) => void;
 }
@@ -68,9 +71,9 @@ beforeEach(() => {
   asked.length = 0;
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation(
-    (command: string) =>
+    (command: string, args?: Record<string, unknown>) =>
       new Promise((answer, refuse) => {
-        asked.push({ command, answer, refuse });
+        asked.push({ command, args, answer, refuse });
       }),
   );
 });
@@ -241,5 +244,56 @@ describe("announced downloads", () => {
     await settled();
     asked[0].answer({ installed: [], skipped: [] });
     await answer;
+  });
+
+  test("a queued download that Cancel drops is handed to the history, the cancelled run is not", async () => {
+    const running = updateContent(
+      "a",
+      "modrinth",
+      "one",
+      item("one", "update"),
+    );
+    const queued = updateContent("a", "modrinth", "two", item("two", "update"));
+    await settled();
+    expect(asked.map((call) => call.command)).toEqual(["content_update"]);
+
+    const stopped = cancelInstall("a");
+    await settled();
+    const cancel = asked.find((call) => call.command === "install_cancel");
+    cancel?.answer(true);
+    await stopped;
+    asked[0].refuse({
+      kind: "cancelled",
+      message: "The install was cancelled.",
+    });
+    await expect(running).rejects.toMatchObject({ kind: "cancelled" });
+    await expect(queued).rejects.toMatchObject({ kind: "cancelled" });
+    await settled();
+
+    const dropped = asked.filter(
+      (call) => call.command === "downloads_dropped",
+    );
+    expect(dropped.map((call) => call.args)).toEqual([
+      { item: item("two", "update") },
+    ]);
+    expect(pendingNames()).toEqual([]);
+    expect(
+      asked.filter((call) => call.command === "content_update"),
+    ).toHaveLength(1);
+  });
+});
+
+describe("reportedInstance", () => {
+  test("remembers that the launcher reported the run of the shown instance until its work ends", () => {
+    expect(reportedInstance(null, "a", true, [])).toBeNull();
+    expect(reportedInstance(null, "a", true, [run("a", 0)])).toBe("a");
+    expect(reportedInstance("a", "a", true, [])).toBe("a");
+    expect(reportedInstance("a", "a", false, [])).toBeNull();
+  });
+
+  test("forgets it when another instance is shown, also while that one is working", () => {
+    expect(reportedInstance("a", "b", true, [])).toBeNull();
+    expect(reportedInstance("a", "b", true, [run("a", 0)])).toBeNull();
+    expect(reportedInstance("a", "b", true, [run("b", 0)])).toBe("b");
   });
 });

@@ -143,6 +143,16 @@ struct State {
 struct Declared {
     run: String,
     items: Vec<DownloadItem>,
+    settled: Vec<Option<Settled>>,
+}
+
+/// What became of one declared file on its own, whatever its run ends with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Settled {
+    /// It is in place, also when a later file of the run fails.
+    Placed,
+    /// The run decided not to bring it, so it is no download.
+    LeftOut,
 }
 
 #[derive(Clone, Copy)]
@@ -868,10 +878,23 @@ impl Installer {
         }
         let declared = Declared {
             run: uuid::Uuid::new_v4().to_string(),
+            settled: vec![None; items.len()],
             items,
         };
         self.update(|state| state.declared = Some(declared.clone()));
         self.history.started(&declared.run, &declared.items).await;
+    }
+
+    /// Says what became of the declared file with this name, so the history does not give it the ending of the whole run: a file that is in place stays completed when a later one fails, and one the run left out leaves no entry.
+    pub(crate) fn settle(&self, file: &str, settled: Settled) {
+        self.update(|state| {
+            let Some(declared) = state.declared.as_mut() else {
+                return;
+            };
+            if let Some(at) = declared.items.iter().position(|item| item.file == file) {
+                declared.settled[at] = Some(settled);
+            }
+        });
     }
 
     pub(crate) async fn finish<T>(
@@ -883,9 +906,20 @@ impl Installer {
             state.declared.clone()
         };
         if let Some(declared) = declared {
-            self.history
-                .finished(&declared.run, &declared.items, Ending::of(&result))
-                .await;
+            let of_run = Ending::of(&result);
+            let ended = declared
+                .items
+                .into_iter()
+                .zip(declared.settled)
+                .map(|(item, settled)| {
+                    let ending = match settled {
+                        Some(Settled::Placed) => Some(Ending::Completed),
+                        Some(Settled::LeftOut) => None,
+                        None => Some(of_run),
+                    };
+                    (item, ending)
+                });
+            self.history.ended(&declared.run, ended.collect()).await;
         }
         self.update(|state| {
             state.step = None;
@@ -1736,6 +1770,50 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(installer.download(), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn file_that_is_in_place_stays_completed_when_its_run_fails_and_one_left_out_is_not_listed(
+    ) {
+        let (installer, _site, root, _) = installer("installer-settled").await;
+        let item = |name: &str| DownloadItem {
+            kind: DownloadKind::Mod,
+            action: DownloadAction::Install,
+            name: name.to_owned(),
+            file: format!("{name}.jar"),
+            icon_url: None,
+        };
+
+        let (running, _progress) = installer.begin(Stop::Possible).unwrap();
+        installer
+            .declare(vec![item("sodium"), item("lithium"), item("iris")])
+            .await;
+        installer.settle("sodium.jar", Settled::Placed);
+        installer.settle("lithium.jar", Settled::LeftOut);
+        installer.settle("unknown.jar", Settled::Placed);
+        let failed: Result<(), InstallError> = Err(InstallError::ContentConflict);
+        assert!(installer.finish(failed).await.is_err());
+        drop(running);
+
+        let entries = installer.history.entries().await.unwrap();
+        let listed: Vec<_> = entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry.item.file.as_str(),
+                    entry.status,
+                    entry.failure.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("sodium.jar", DownloadStatus::Completed, None),
+                ("iris.jar", DownloadStatus::Failed, Some("content-conflict")),
+            ]
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -22,7 +22,7 @@ use crate::{
     hash::Sha1,
     history::{DownloadAction, DownloadItem},
     inspect,
-    installer::{seconds_now, Installer, Step, Stop, PROJECTS_FRESH_FOR_SECS},
+    installer::{seconds_now, Installer, Settled, Step, Stop, PROJECTS_FRESH_FOR_SECS},
     loader::Loader,
     marker::InstalledFile,
     pack::{self, content_path, key, toggled, PackRecord},
@@ -677,6 +677,7 @@ impl Installer {
                         "{} is left out, a jar of the instance already carries its mod",
                         file.file_name
                     );
+                    self.settle(&file.file_name, Settled::LeftOut);
                     skipped.push(file.file_name.clone());
                     continue;
                 }
@@ -716,6 +717,7 @@ impl Installer {
             match self.place(&staging, placement, now, &mut added).await {
                 Ok((path, file)) => {
                     log::info!("installed {path} from {}", source.site().name());
+                    self.settle(&file.file_name, Settled::Placed);
                     installed.push(path);
                     fetched.push(file);
                 }
@@ -1998,6 +2000,11 @@ pub(crate) mod tests {
         assert_eq!(installed.skipped, ["twin.jar"]);
         assert!(!instance.join("mods/twin.jar").exists());
         assert_eq!(added_record(&instance).await.files.len(), 2);
+        let downloaded = installer.history.entries().await.unwrap();
+        assert!(
+            !downloaded.iter().any(|entry| entry.item.file == "twin.jar"),
+            "a file that was left out is no download"
+        );
 
         let refused = installer
             .content_install(&modrinth, "blocked-v1", &[])

@@ -10,6 +10,7 @@ import {
 import { Trash2, X } from "lucide-react";
 import type { Downloads } from "../hooks/use-downloads";
 import { useRowWindow } from "../hooks/use-row-window";
+import { useToday } from "../hooks/use-today";
 import {
   detailOf,
   finishedLabel,
@@ -214,9 +215,10 @@ function HistoryTable({
   };
   const all = history.length > 0 && chosen === history.length;
   const some = chosen > 0 && !all;
+  const today = useToday();
 
   const columns = useMemo<DataTableColumn<DownloadEntry>[]>(() => {
-    const now = new Date();
+    const now = new Date(today);
     return [
       {
         key: "select",
@@ -277,7 +279,7 @@ function HistoryTable({
         render: (entry) => finishedLabel(entry.finishedAt, now),
       },
     ];
-  }, [all, some, selected, packIcon, onToggle, onToggleAll]);
+  }, [all, some, selected, packIcon, today, onToggle, onToggleAll]);
 
   const actions = useCallback(
     (entry: DownloadEntry): DataTableAction[] => [

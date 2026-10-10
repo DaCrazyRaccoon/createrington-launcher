@@ -27,8 +27,8 @@ use launcher_core::{
 use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
 use launcher_install::{
     ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
-    DownloadEntry, InstallError, InstallFailure, InstallOutcome, InstallStatus, Installers,
-    Instance, InstanceId, Instances, Layout, PackState, RemovePlan, RunningDownload,
+    DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome, InstallStatus,
+    Installers, Instance, InstanceId, Instances, Layout, PackState, RemovePlan, RunningDownload,
 };
 use serde::Serialize;
 use tauri::{
@@ -401,6 +401,15 @@ async fn downloads_forget(ids: Vec<i64>, installers: State<'_, Installers>) -> R
         log::warn!("could not take downloads off the history: {error}");
         error.to_string()
     })
+}
+
+#[tauri::command]
+async fn downloads_dropped(
+    item: DownloadItem,
+    installers: State<'_, Installers>,
+) -> Result<(), ()> {
+    installers.history().never_started(item).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1163,6 +1172,7 @@ pub fn run() {
             downloads_running,
             downloads_history,
             downloads_forget,
+            downloads_dropped,
             content_switch,
             content_updates,
             content_update,
