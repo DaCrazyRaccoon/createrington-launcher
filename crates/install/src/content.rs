@@ -130,6 +130,9 @@ pub struct Choice {
     pub enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaced_by: Option<Replacement>,
+    /// The player deleted the file. A release that ships the same project in another file leaves it deleted.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
 }
 
 impl Choice {
@@ -143,7 +146,7 @@ impl Choice {
     }
 
     fn says_nothing(&self) -> bool {
-        self.enabled.is_none() && self.replaced_by.is_none()
+        self.enabled.is_none() && self.replaced_by.is_none() && !self.removed
     }
 }
 
@@ -193,6 +196,7 @@ impl Added {
                     of,
                     enabled: None,
                     replaced_by: None,
+                    removed: false,
                 });
                 self.choices.len() - 1
             }
@@ -1596,6 +1600,7 @@ mod tests {
                 replaced_at: 5,
             });
         });
+        added.choose(None, 77, |choice| choice.removed = true);
         write_added(&instance, &added).await.unwrap();
 
         let written: serde_json::Value =
@@ -1604,7 +1609,8 @@ mod tests {
             written["choices"],
             json!([
                 {"source": "curseforge", "projectId": "1011", "enabled": false, "replacedBy": {"fileId": "7000", "packFileId": 11, "fileName": "create-7.jar", "size": 3, "sha1": Sha1::of(b"new").to_string(), "replacedAt": 5}},
-                {"fileId": 99, "enabled": true}
+                {"fileId": 99, "enabled": true},
+                {"fileId": 77, "removed": true}
             ])
         );
         let read = super::added(&instance).await.unwrap();
@@ -1617,6 +1623,7 @@ mod tests {
         assert_eq!(read.choice_for(None, 99).unwrap().enabled, Some(true));
 
         added.choose(None, 99, |choice| choice.enabled = None);
+        added.choose(None, 77, |choice| choice.removed = false);
         added.choose(Some(create), 11, |choice| {
             choice.enabled = None;
             choice.replaced_by = None;

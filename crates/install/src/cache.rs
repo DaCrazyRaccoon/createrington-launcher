@@ -18,7 +18,7 @@ use crate::{
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// The shape of the tables. A file with another number is emptied and made again: everything in it can be asked for again.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 const RESET: &str = "DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS pack_files; DROP TABLE IF EXISTS dependencies; DROP TABLE IF EXISTS updates; DROP TABLE IF EXISTS inspections; DROP TABLE IF EXISTS hashes; DROP TABLE IF EXISTS identities;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS projects (
     source TEXT NOT NULL,
@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS inspections (
     summary TEXT,
     logo TEXT,
     homepage TEXT,
+    other_mod_ids TEXT NOT NULL DEFAULT '',
+    requires TEXT NOT NULL DEFAULT '',
     seen_at INTEGER NOT NULL,
     PRIMARY KEY (instance, path)
 );
@@ -113,10 +115,10 @@ const LOOKUP_IDENTITY: &str =
 const SWEEP_IDENTITIES: &str =
     "DELETE FROM identities WHERE seen_at < ?1 AND sha1 NOT IN (SELECT sha1 FROM hashes)";
 const REMEMBER_INSPECTION: &str = "INSERT OR REPLACE INTO inspections
-    (instance, path, inspector, size, modified, name, mod_id, version, author, summary, logo, homepage, seen_at)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)";
+    (instance, path, inspector, size, modified, name, mod_id, version, author, summary, logo, homepage, other_mod_ids, requires, seen_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)";
 const LOOKUP_INSPECTIONS: &str =
-    "SELECT path, size, modified, name, mod_id, version, author, summary, logo, homepage
+    "SELECT path, size, modified, name, mod_id, version, author, summary, logo, homepage, other_mod_ids, requires
     FROM inspections WHERE instance = ?1 AND inspector = ?2";
 const LIST_INSPECTED: &str = "SELECT path FROM inspections WHERE instance = ?1";
 const TOUCH_INSPECTION: &str =
@@ -639,6 +641,8 @@ impl ProjectCache {
             let rows = lookup.query_map(params![instance, INSPECTOR_VERSION], |row| {
                 let size: i64 = row.get(1)?;
                 let modified: i64 = row.get(2)?;
+                let other_mod_ids: String = row.get(10)?;
+                let requires: String = row.get(11)?;
                 Ok(CachedInspection {
                     path: row.get(0)?,
                     size: u64::try_from(size).unwrap_or_default(),
@@ -651,6 +655,8 @@ impl ProjectCache {
                         summary: row.get(7)?,
                         logo: row.get(8)?,
                         homepage: row.get(9)?,
+                        other_mod_ids: listed_ids(&other_mod_ids),
+                        requires: listed_ids(&requires),
                     },
                 })
             })?;
@@ -688,6 +694,8 @@ impl ProjectCache {
                             info.summary,
                             info.logo,
                             info.homepage,
+                            joined_ids(&info.other_mod_ids),
+                            joined_ids(&info.requires),
                             seen_at
                         ])?;
                     }
@@ -892,6 +900,23 @@ fn source_named(name: String) -> ProjectSource {
     }
 }
 
+fn joined_ids(ids: &[String]) -> String {
+    let kept: Vec<&str> = ids
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !id.is_empty() && !id.contains(','))
+        .collect();
+    kept.join(",")
+}
+
+fn listed_ids(joined: &str) -> Vec<String> {
+    joined
+        .split(',')
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -949,6 +974,8 @@ mod tests {
             info: FileInfo {
                 name: Some("Create".into()),
                 version: Some(version.into()),
+                other_mod_ids: vec!["create_extras".into()],
+                requires: vec!["neoforge".into(), "flywheel".into()],
                 ..FileInfo::default()
             },
         };

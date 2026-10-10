@@ -114,11 +114,11 @@ pub struct ContentInstalled {
     pub skipped: Vec<String>,
 }
 
-/// What removing a file would leave behind, and what else could go with it. Only what the sites named as required counts; what merely works with a file does not.
+/// What removing a file would leave behind, and what else could go with it. Only what is named as required counts; what merely works with a file does not.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemovePlan {
-    /// Paths of the player's files whose record names this file's project as required.
+    /// Paths of the files that need this one: jars that say they cannot run without its mod, and the player's files whose record names its project as required.
     pub needed_by: Vec<String>,
     /// Paths of the player's files that only this file required.
     pub only_needed: Vec<String>,
@@ -882,15 +882,12 @@ impl Installer {
         .unwrap_or_default()
     }
 
-    /// What removing the player's file at `path` would leave behind, from the instance's record of dependencies.
+    /// What removing the file at `path` would leave behind. Which files need it comes from what every switched on jar says it cannot run without, for any jar, and from what the sites named as required when the player added a file. Which files only it needed comes from that record alone, so only for a file the player added.
     pub async fn content_remove_plan(&self, path: &str) -> Result<RemovePlan, InstallError> {
         let (record, added) = self.record_and_added().await?;
         let entries = self.entries(record.as_ref(), &added).await?;
         let entry = Self::entry_at(&entries, path).ok_or(InstallError::ContentMissing)?;
-        let Some(removed) = added.files.iter().find(|file| file.is_at(&entry.path)) else {
-            return Ok(RemovePlan::default());
-        };
-        let removed_key = removed.project_key();
+        let removed = added.files.iter().find(|file| file.is_at(&entry.path));
         let others: Vec<&AddedFile> = added
             .files
             .iter()
@@ -901,42 +898,82 @@ impl Installer {
                 dependency.required && dependency.source == *source && dependency.project_id == *id
             })
         };
-        let needed_by = others
-            .iter()
-            .filter(|file| needs(file, &removed_key))
-            .map(|file| file.path.clone())
-            .collect();
-        let only_needed = others
-            .iter()
-            .filter(|candidate| {
-                let candidate_key = candidate.project_key();
-                needs(removed, &candidate_key)
-                    && !others
-                        .iter()
-                        .any(|file| !file.is_at(&candidate.path) && needs(file, &candidate_key))
-            })
-            .map(|file| file.path.clone())
-            .collect();
+        let mut needed_by = Vec::new();
+        let mut only_needed = Vec::new();
+        if let Some(removed) = removed {
+            let removed_key = removed.project_key();
+            needed_by.extend(
+                others
+                    .iter()
+                    .filter(|file| needs(file, &removed_key))
+                    .map(|file| file.path.clone()),
+            );
+            only_needed.extend(
+                others
+                    .iter()
+                    .filter(|candidate| {
+                        let candidate_key = candidate.project_key();
+                        needs(removed, &candidate_key)
+                            && !others.iter().any(|file| {
+                                !file.is_at(&candidate.path) && needs(file, &candidate_key)
+                            })
+                    })
+                    .map(|file| file.path.clone()),
+            );
+        }
+        for path in self.jars_requiring(&entries, entry).await {
+            let wanted = key(&path);
+            let known = needed_by
+                .iter()
+                .any(|known| key(known) == wanted || key(&toggled(known)) == wanted);
+            if !known {
+                needed_by.push(path);
+            }
+        }
         Ok(RemovePlan {
             needed_by,
             only_needed,
         })
     }
 
-    /// Deletes the player's files at these paths, with their records. A file the pack ships is refused before anything is deleted.
+    /// The switched on jars in `mods` that say they cannot run without a mod the jar at `entry` holds.
+    async fn jars_requiring(&self, entries: &[ContentEntry], entry: &ContentEntry) -> Vec<String> {
+        let is_jar = |entry: &ContentEntry| {
+            entry.folder == PackFolder::Mods && entry.kind == EntryKind::File
+        };
+        if !is_jar(entry) {
+            return Vec::new();
+        }
+        let inspected =
+            content::inspect_entries(self.instance.folder(), entries.to_vec(), &self.cache).await;
+        let Some((_, removed)) = inspected.iter().find(|(other, _)| other.path == entry.path)
+        else {
+            return Vec::new();
+        };
+        inspected
+            .iter()
+            .filter(|(other, info)| {
+                is_jar(other)
+                    && other.enabled
+                    && other.path != entry.path
+                    && removed.provides_for(info)
+            })
+            .map(|(other, _)| other.path.clone())
+            .collect()
+    }
+
+    /// Deletes the files at these paths. A file the player added goes with its record. For a file the pack ships, the choice goes into the instance's record, so the check before the game and a pack update leave it deleted, and Repair brings it back. A path that names no file is refused before anything is deleted; when a file cannot be deleted, the ones deleted before it stay deleted and recorded.
     pub async fn content_remove(&self, paths: &[String]) -> Result<(), InstallError> {
         let _running = self.claim()?;
         let (record, mut added) = self.record_and_added().await?;
         let entries = self.entries(record.as_ref(), &added).await?;
         let mut removing = Vec::new();
         for path in paths {
-            let entry = Self::entry_at(&entries, path).ok_or(InstallError::ContentMissing)?;
-            if matches!(entry.origin, ContentOrigin::Pack { .. }) {
-                return Err(InstallError::ContentOfPack);
-            }
-            removing.push(entry);
+            removing.push(Self::entry_at(&entries, path).ok_or(InstallError::ContentMissing)?);
         }
         let instance = self.instance.folder();
+        let mut of_pack = Vec::new();
+        let mut failed = None;
         for entry in removing {
             let on_disk = instance.join(&entry.path);
             let removed = match entry.kind {
@@ -946,13 +983,39 @@ impl Installer {
             match removed {
                 Ok(()) => log::info!("removed {}", entry.path),
                 Err(error) if is_gone(&error) => {}
-                Err(error) => return Err(InstallError::Disk(error)),
+                Err(error) => {
+                    failed = Some(error);
+                    break;
+                }
             }
-            added.forget_at(&entry.path);
+            match &entry.origin {
+                ContentOrigin::Pack {
+                    file_id,
+                    project_id,
+                    ..
+                } => {
+                    let project = project_id.map(|id| (ProjectSource::Curseforge, id.to_string()));
+                    added.choose(project, *file_id, |choice| {
+                        choice.removed = true;
+                        choice.replaced_by = None;
+                    });
+                    of_pack.push(*file_id);
+                }
+                ContentOrigin::Added { .. } | ContentOrigin::ByHand => {
+                    added.forget_at(&entry.path);
+                }
+            }
         }
         content::write_added(instance, &added)
             .await
-            .map_err(InstallError::Disk)
+            .map_err(InstallError::Disk)?;
+        if !of_pack.is_empty() {
+            pack::forget_files(instance, &of_pack).await?;
+        }
+        match failed {
+            Some(error) => Err(InstallError::Disk(error)),
+            None => Ok(()),
+        }
     }
 
     /// Everything `source` tells about the project with this ID, for its detail. The project goes into the cache on the way.
@@ -1634,6 +1697,119 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_repair_brings_it_back(
+    ) {
+        let (installer, site, root, _) = installer("manage-remove-pack").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        let mods = instance.join("mods");
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("1099", "addon", ContentKind::Mod)
+            .file(&site, "1099", "9000", "addon.jar", Some(&jar("addon")), &[]);
+        installer
+            .content_install(&curseforge, "9000", &[])
+            .await
+            .unwrap();
+
+        installer
+            .content_remove(&[
+                "mods/create.jar".to_owned(),
+                "shaderpacks/shader.zip".to_owned(),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(names(&mods), ["addon.jar", "optional.jar.disabled"]);
+        assert!(!instance.join("shaderpacks/shader.zip").exists());
+        let added = added_record(&instance).await;
+        let create = (ProjectSource::Curseforge, "1011".to_owned());
+        assert_eq!(added.choices.len(), 2);
+        assert!(added.choice_for(Some(&create), 11).unwrap().removed);
+        let record = pack::record(&instance).await.unwrap().unwrap();
+        assert!(record
+            .files
+            .iter()
+            .all(|file| file.file_id != 11 && file.file_id != 14));
+        assert!(record.intact(&instance).await);
+        let listed = paths_and_origins(&installer).await;
+        assert!(listed
+            .iter()
+            .all(|(path, _, _)| path != "mods/create.jar" && path != "shaderpacks/shader.zip"));
+
+        std::fs::remove_file(instance.join("resourcepacks/faithful.zip")).unwrap();
+        installer.install(&source).await.unwrap();
+        assert!(instance.join("resourcepacks/faithful.zip").exists());
+        assert_eq!(names(&mods), ["addon.jar", "optional.jar.disabled"]);
+        assert!(!instance.join("shaderpacks/shader.zip").exists());
+
+        let newer = [
+            Listed::new(21, "create-2.jar", b"create mod two"),
+            MODS[1],
+            MODS[2],
+            MODS[3],
+        ];
+        let mut newer = pack_of(&site, &newer, "1.3.4");
+        for file in &mut newer.files {
+            if file.file_id == 21 {
+                file.project_id = 1011;
+                if let Some(project) = &mut file.project {
+                    project.id = "1011".into();
+                }
+            }
+        }
+        installer.install(&newer).await.unwrap();
+        assert_eq!(names(&mods), ["addon.jar", "optional.jar.disabled"]);
+        assert!(!instance.join("shaderpacks/shader.zip").exists());
+        assert_eq!(added_record(&instance).await.choices.len(), 2);
+
+        installer.repair(&newer).await.unwrap();
+        assert_eq!(
+            names(&mods),
+            ["addon.jar", "create-2.jar", "optional.jar.disabled"]
+        );
+        assert!(instance.join("shaderpacks/shader.zip").exists());
+        let added = added_record(&instance).await;
+        assert!(added.choices.is_empty());
+        assert_eq!(added.files.len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn the_jars_that_cannot_run_without_a_jar_are_named_before_it_is_deleted() {
+        let (installer, site, root, _) = installer("manage-remove-needed").await;
+        installer.install(&pack(&site)).await.unwrap();
+        let mods = root.join("instances/dev/mods");
+        let requiring_create = |mod_id: &str| {
+            let toml = format!(
+                "modLoader = \"javafml\"\nloaderVersion = \"[4,)\"\n[[mods]]\nmodId = \"{mod_id}\"\n[[dependencies.{mod_id}]]\nmodId = \"create\"\ntype = \"required\"\n"
+            );
+            archive_of(&[("META-INF/neoforge.mods.toml", toml.as_bytes())])
+        };
+        std::fs::write(mods.join("create.jar"), jar("create")).unwrap();
+        std::fs::write(mods.join("gears.jar"), requiring_create("gears")).unwrap();
+        std::fs::write(mods.join("spare.jar.disabled"), requiring_create("spare")).unwrap();
+        std::fs::write(mods.join("alone.jar"), jar("alone")).unwrap();
+
+        let of_pack = installer
+            .content_remove_plan("mods/create.jar")
+            .await
+            .unwrap();
+        assert_eq!(
+            of_pack.needed_by,
+            ["mods/gears.jar"],
+            "a jar that is switched off needs nothing"
+        );
+        assert!(of_pack.only_needed.is_empty());
+        for path in ["mods/gears.jar", "mods/alone.jar", "shaderpacks/shader.zip"] {
+            assert_eq!(
+                installer.content_remove_plan(path).await.unwrap(),
+                RemovePlan::default()
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn a_switch_finds_its_file_by_the_name_from_before_an_earlier_switch() {
         let (installer, site, root, _) = installer("manage-switch-twice").await;
         installer.install(&pack(&site)).await.unwrap();
@@ -2047,10 +2223,10 @@ pub(crate) mod tests {
                 .unwrap(),
             RemovePlan::default()
         );
-        let pack_file = installer
-            .content_remove(&["mods/sodium.jar".to_owned(), "mods/create.jar".to_owned()])
+        let missing = installer
+            .content_remove(&["mods/sodium.jar".to_owned(), "mods/gone.jar".to_owned()])
             .await;
-        assert!(matches!(pack_file, Err(InstallError::ContentOfPack)));
+        assert!(matches!(missing, Err(InstallError::ContentMissing)));
         assert!(instance.join("mods/sodium.jar").exists());
 
         installer
