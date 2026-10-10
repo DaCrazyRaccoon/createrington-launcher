@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish the installer to the package registry"
+        description: "Publish the installers to the package registry"
         required: false
         default: "true"
         type: choice
@@ -28,7 +28,7 @@ env:
   DOWNLOAD_BASE_URL: https://gitea.matejhoz.com
 
 jobs:
-  build:
+  windows:
     if: >-
       github.event_name != 'pull_request' ||
       (github.event.pull_request.merged == true &&
@@ -51,29 +51,13 @@ jobs:
           echo "file=${PACKAGE_NAME}_${VERSION}_x64-setup.exe" >> "$GITHUB_OUTPUT"
           echo "Building version $VERSION"
 
-      - name: Refuse a version that is already published
+      - name: Refuse an installer that is already published
         if: env.PUBLISH == 'true'
         env:
           PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          if [ -z "$PACKAGES_TOKEN" ]; then
-            echo "::error::The PACKAGES_TOKEN secret is not set on this repository"
-            exit 1
-          fi
-          URL="$GITHUB_SERVER_URL/api/v1/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION"
-          STATUS=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: token $PACKAGES_TOKEN" "$URL")
-          case "$STATUS" in
-            404) echo "Version $VERSION is not published yet" ;;
-            200)
-              echo "::error::Version $VERSION is already published. Staging releases need a new version"
-              exit 1
-              ;;
-            *)
-              echo "::error::Package registry answered HTTP $STATUS for $URL"
-              exit 1
-              ;;
-          esac
+          FILE: ${{ steps.version.outputs.file }}
+        run: bash scripts/ci-unpublished.sh "$VERSION" "$FILE"
 
       - name: Install cross-compile packages
         run: |
@@ -158,7 +142,7 @@ jobs:
           export LAUNCHER_CHANNEL LAUNCHER_API_BASE_URL MSA_CLIENT_ID LAUNCHER_UPDATER_PUBLIC_KEY
           test "$LAUNCHER_CHANNEL" = "staging" || { echo "::error::LAUNCHER_CHANNEL must be staging in the Infisical staging environment"; exit 1; }
           echo "Channel $LAUNCHER_CHANNEL, API $LAUNCHER_API_BASE_URL"
-          pnpm tauri build --runner cargo-xwin --target "$WINDOWS_TARGET"
+          pnpm tauri build --runner cargo-xwin --target "$WINDOWS_TARGET" --bundles nsis
 
       - name: Collect the installer
         id: installer
@@ -200,15 +184,7 @@ jobs:
           PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
           FILE: ${{ steps.version.outputs.file }}
-        run: |
-          BASE="$GITHUB_SERVER_URL/api/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION"
-          for NAME in "$FILE" "$FILE.sha256" "$FILE.sig"; do
-            curl --fail-with-body -sS -X PUT \
-              -H "Authorization: token $PACKAGES_TOKEN" \
-              --upload-file "release/$NAME" \
-              "$BASE/$NAME"
-            echo "Published $BASE/$NAME"
-          done
+        run: bash scripts/ci-publish.sh "$VERSION" "$FILE"
 
       - name: Announce the version to the app
         if: env.PUBLISH == 'true'
@@ -221,9 +197,188 @@ jobs:
           LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
           echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
           export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
-          node scripts/announce-release.mjs publish staging "$VERSION" \
+          node scripts/announce-release.mjs publish staging "$VERSION" windows-x86_64 \
             "$DOWNLOAD_BASE_URL/api/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION/$FILE" \
             "release/$FILE.sig" || {
-            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, delete version $VERSION of the $PACKAGE_NAME package on Gitea, and run this job again"
+            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, delete the Windows files of version $VERSION of the $PACKAGE_NAME package on Gitea, and run this job again"
+            exit 1
+          }
+
+  linux:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.merged == true &&
+      github.event.pull_request.head.ref == 'dev')
+    runs-on: hetzner
+    env:
+      INFISICAL_API_URL: ${{ secrets.INFISICAL_API_URL }}
+      INFISICAL_PROJECT_ID: 6c5e1f33-9b1f-4ac2-a3d4-fe6990950dad
+      PUBLISH: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true') }}
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && 'staging' || github.ref }}
+
+      - name: Check the version files
+        id: version
+        run: |
+          VERSION=$(node scripts/check-version.mjs)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "appimage=${PACKAGE_NAME}_${VERSION}_amd64.AppImage" >> "$GITHUB_OUTPUT"
+          echo "deb=${PACKAGE_NAME}_${VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
+          echo "Building version $VERSION"
+
+      - name: Refuse packages that are already published
+        if: env.PUBLISH == 'true'
+        env:
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          APPIMAGE: ${{ steps.version.outputs.appimage }}
+          DEB: ${{ steps.version.outputs.deb }}
+        run: bash scripts/ci-unpublished.sh "$VERSION" "$APPIMAGE" "$DEB"
+
+      - name: Install Tauri system packages
+        run: |
+          SUDO=""
+          if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
+          $SUDO apt-get update
+          $SUDO apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            file \
+            patchelf \
+            squashfs-tools \
+            desktop-file-utils \
+            libssl-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            librsvg2-dev \
+            libdbus-1-dev
+
+      - name: Setup
+        uses: ./.gitea/actions/setup
+
+      - name: Setup Rust
+        uses: ./.gitea/actions/setup-rust
+        with:
+          cache-name: -linux-release
+
+      - name: Login to Infisical
+        env:
+          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          TOKEN=$(pnpm exec infisical login \
+            --method=universal-auth \
+            --client-id="$INFISICAL_CLIENT_ID" \
+            --client-secret="$INFISICAL_CLIENT_SECRET" \
+            --plain --silent)
+          echo "::add-mask::$TOKEN"
+          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
+      - name: Check that the version can be announced
+        if: env.PUBLISH == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
+          LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
+          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
+          export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
+          node scripts/announce-release.mjs check staging "$VERSION"
+
+      - name: Check that the signing key works
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          PROBE="$(mktemp -d)/signing-probe"
+          echo "$VERSION" > "$PROBE"
+          bash scripts/ci-sign.sh "$PROBE" "$VERSION" staging
+
+      - name: Remove packages left in the cached build folder
+        run: rm -rf target/release/bundle
+
+      - name: Build the Linux packages
+        run: |
+          set -e
+          LAUNCHER_CHANNEL=$(bash scripts/ci-secret.sh LAUNCHER_CHANNEL staging)
+          LAUNCHER_API_BASE_URL=$(bash scripts/ci-secret.sh LAUNCHER_API_BASE_URL staging)
+          MSA_CLIENT_ID=$(bash scripts/ci-secret.sh MSA_CLIENT_ID staging)
+          LAUNCHER_UPDATER_PUBLIC_KEY=$(bash scripts/ci-secret.sh LAUNCHER_UPDATER_PUBLIC_KEY staging)
+          export LAUNCHER_CHANNEL LAUNCHER_API_BASE_URL MSA_CLIENT_ID LAUNCHER_UPDATER_PUBLIC_KEY
+          test "$LAUNCHER_CHANNEL" = "staging" || { echo "::error::LAUNCHER_CHANNEL must be staging in the Infisical staging environment"; exit 1; }
+          echo "Channel $LAUNCHER_CHANNEL, API $LAUNCHER_API_BASE_URL"
+          pnpm tauri build --bundles appimage,deb
+
+      - name: Collect the packages
+        env:
+          APPIMAGE: ${{ steps.version.outputs.appimage }}
+          DEB: ${{ steps.version.outputs.deb }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          mkdir -p release
+          for PAIR in "appimage:*_${VERSION}_amd64.AppImage:$APPIMAGE" "deb:*_${VERSION}_amd64.deb:$DEB"; do
+            FOLDER="target/release/bundle/${PAIR%%:*}"
+            REST="${PAIR#*:}"
+            PATTERN="${REST%%:*}"
+            NAME="${REST#*:}"
+            ls -la "$FOLDER"
+            COUNT=$(find "$FOLDER" -maxdepth 1 -name "$PATTERN" | wc -l)
+            if [ "$COUNT" != "1" ]; then
+              echo "::error::Expected one package for version $VERSION in $FOLDER, found $COUNT"
+              exit 1
+            fi
+            find "$FOLDER" -maxdepth 1 -name "$PATTERN" -exec cp {} "release/$NAME" \;
+            file "release/$NAME"
+            (cd release && sha256sum "$NAME" | tee "$NAME.sha256")
+          done
+          ls -la release
+
+      - name: Sign the packages for the updater
+        env:
+          APPIMAGE: ${{ steps.version.outputs.appimage }}
+          DEB: ${{ steps.version.outputs.deb }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          bash scripts/ci-sign.sh "release/$APPIMAGE" "$VERSION" staging
+          bash scripts/ci-sign.sh "release/$DEB" "$VERSION" staging
+
+      - name: Upload the packages as a run artifact
+        uses: actions/upload-artifact@v3
+        with:
+          name: linux-packages
+          path: release/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish to the package registry
+        if: env.PUBLISH == 'true'
+        env:
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          APPIMAGE: ${{ steps.version.outputs.appimage }}
+          DEB: ${{ steps.version.outputs.deb }}
+        run: bash scripts/ci-publish.sh "$VERSION" "$APPIMAGE" "$DEB"
+
+      - name: Announce the version to the app
+        if: env.PUBLISH == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          APPIMAGE: ${{ steps.version.outputs.appimage }}
+        run: |
+          set -e
+          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
+          LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
+          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
+          export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
+          node scripts/announce-release.mjs publish staging "$VERSION" linux-x86_64 \
+            "$DOWNLOAD_BASE_URL/api/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION/$APPIMAGE" \
+            "release/$APPIMAGE.sig" || {
+            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, delete the Linux files of version $VERSION of the $PACKAGE_NAME package on Gitea, and run this job again"
             exit 1
           }

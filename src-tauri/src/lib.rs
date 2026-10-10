@@ -157,9 +157,11 @@ struct UpdateDownload {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct UpdateOffer {
     version: String,
     required: bool,
+    download_url: Option<String>,
 }
 
 #[tauri::command]
@@ -879,6 +881,16 @@ async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Upd
     updater.check().await
 }
 
+fn manual_download_url(update: &Update) -> Option<String> {
+    use tauri::utils::{config::BundleType, platform::bundle_type};
+
+    if !cfg!(target_os = "linux") || matches!(bundle_type(), Some(BundleType::AppImage)) {
+        return None;
+    }
+    let url = update.download_url.to_string();
+    Some(launcher_core::update::deb_next_to(&url).unwrap_or(url))
+}
+
 #[tauri::command]
 async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
     let mut update = match find_update(&app).await {
@@ -891,13 +903,20 @@ async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
     update.timeout = Some(UPDATE_DOWNLOAD_TIMEOUT);
     let version = update.version.clone();
     let required = update.raw_json["required"].as_bool().unwrap_or(false);
-    if required {
-        log::info!("version {version} is available and required");
-    } else {
-        log::info!("version {version} is available");
+    let download_url = manual_download_url(&update);
+    match (required, &download_url) {
+        (true, None) => log::info!("version {version} is available and required"),
+        (false, None) => log::info!("version {version} is available"),
+        (_, Some(url)) => log::info!(
+            "version {version} is available at {url}, this build does not replace itself"
+        ),
     }
     *app.state::<PendingUpdate>().0.lock().ok()? = Some(update);
-    Some(UpdateOffer { version, required })
+    Some(UpdateOffer {
+        version,
+        required,
+        download_url,
+    })
 }
 
 fn set_update_progress(app: &AppHandle, progress: Option<UpdateDownload>) {
@@ -915,6 +934,9 @@ async fn update_install(app: AppHandle) -> Result<(), String> {
         .ok()
         .and_then(|pending| pending.clone())
         .ok_or("No update is waiting to be installed")?;
+    if manual_download_url(&update).is_some() {
+        return Err("This launcher cannot replace itself".to_owned());
+    }
     set_update_progress(
         &app,
         Some(UpdateDownload {

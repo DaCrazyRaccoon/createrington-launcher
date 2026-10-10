@@ -282,7 +282,9 @@ export function Sidebar({
               )}
             />
           }
-          label="Update the launcher"
+          label={
+            offer.downloadUrl ? "Download the update" : "Update the launcher"
+          }
           hint={
             offer.error ??
             (offer.installing ? "Updating" : `${offer.version} is available`)

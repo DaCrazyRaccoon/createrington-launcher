@@ -13,6 +13,8 @@ const REQUIRED_HINT =
 const CHECKING_LABEL = "Looking for the update";
 const NOT_FOUND_HINT =
   "The update could not be found. Check your connection and try again.";
+const MANUAL_HINT =
+  "This launcher cannot replace itself. Install the downloaded package over it, then open it again.";
 
 interface RequiredUpdateScreenProps {
   info: LauncherInfo | null;
@@ -34,7 +36,12 @@ export function RequiredUpdateScreen({
   const { available, checking } = update;
   const detail = available?.installing
     ? progressLine(available)
-    : (available?.error ?? (checking || available ? "" : NOT_FOUND_HINT));
+    : (available?.error ??
+      (available?.downloadUrl
+        ? MANUAL_HINT
+        : checking || available
+          ? ""
+          : NOT_FOUND_HINT));
   const failed = detail === available?.error || detail === NOT_FOUND_HINT;
 
   return (
@@ -52,7 +59,9 @@ export function RequiredUpdateScreen({
           >
             {available.installing
               ? "Updating"
-              : `Update to ${available.version}`}
+              : available.downloadUrl
+                ? `Download ${available.version}`
+                : `Update to ${available.version}`}
           </Button>
         ) : (
           <Button

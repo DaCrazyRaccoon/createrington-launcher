@@ -5,11 +5,11 @@ const NOTES_FILES = {
   production: "release-notes/players.json",
 };
 const NOTES_MAX_LENGTH = 10_000;
-const PLATFORM = "windows-x86_64";
+const PLATFORMS = ["windows-x86_64", "linux-x86_64"];
 const TIMEOUT_MS = 30_000;
 const USAGE = [
   "usage: node scripts/announce-release.mjs check <channel> <version>",
-  "       node scripts/announce-release.mjs publish <channel> <version> <download url> <signature file>",
+  `       node scripts/announce-release.mjs publish <channel> <version> <platform: ${PLATFORMS.join(" | ")}> <download url> <signature file>`,
 ].join("\n");
 
 function fail(message) {
@@ -99,7 +99,7 @@ async function post(body) {
   }
 }
 
-const [command, channel, version, downloadUrl, signatureFile] =
+const [command, channel, version, platform, downloadUrl, signatureFile] =
   process.argv.slice(2);
 
 if (!NOTES_FILES[channel] || !version) fail(USAGE);
@@ -119,11 +119,13 @@ if (command === "check") {
     `The app accepts the publish token and the notes for ${version} are in place`,
   );
 } else if (command === "publish") {
-  if (!downloadUrl || !signatureFile) fail(USAGE);
+  if (!PLATFORMS.includes(platform) || !downloadUrl || !signatureFile) {
+    fail(USAGE);
+  }
   const { status, text } = await post({
     channel,
     version,
-    platform: PLATFORM,
+    platform,
     url: downloadUrl,
     signature: readFileSync(signatureFile, "utf8").trim(),
     notes,
@@ -132,7 +134,7 @@ if (command === "check") {
   });
   if (status !== 201) fail(`the app answered HTTP ${status}: ${text}`);
   console.log(
-    `Announced ${version} on ${channel}. It is pending until it is released in the owner section of the app`,
+    `Announced ${version} for ${platform} on ${channel}. It is pending until it is released in the owner section of the app`,
   );
 } else {
   fail(USAGE);

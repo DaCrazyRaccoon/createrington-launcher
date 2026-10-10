@@ -35,17 +35,34 @@ pub(crate) fn has_window(process: u32) -> bool {
     search.found
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub(crate) fn has_window(process: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{process}/maps")).is_ok_and(|maps| {
+        maps.lines()
+            .any(|line| WINDOW_LIBRARIES.iter().any(|name| line.contains(name)))
+    })
+}
+
+#[cfg(target_os = "linux")]
+const WINDOW_LIBRARIES: [&str; 2] = ["libglfw", "liblwjgl_opengl"];
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) fn has_window(_process: u32) -> bool {
     true
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
 
     #[test]
     fn process_that_does_not_exist_has_no_window() {
         assert!(!has_window(u32::MAX - 1));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn process_without_a_game_window_has_none() {
+        assert!(!has_window(std::process::id()));
     }
 }
