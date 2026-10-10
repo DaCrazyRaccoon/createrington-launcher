@@ -57,7 +57,11 @@ import { openLink } from "../lib/links";
 import { AddContentDialog } from "./AddContentDialog";
 import { ContentIcon, PackageTile, SitePill } from "./content-tiles";
 import { ContentDetailDialog } from "./ContentDetailDialog";
-import { DataTable, type DataTableColumn } from "./data-table";
+import {
+  DataTable,
+  DataTableScroller,
+  type DataTableColumn,
+} from "./data-table";
 import { DeleteContentDialog } from "./DeleteContentDialog";
 import { Notice } from "./Notice";
 import { TitledPage } from "./page-frame";
@@ -344,7 +348,8 @@ export function ContentsPage({
       {
         key: "name",
         header: "Name",
-        minWidth: 240,
+        width: 240,
+        grow: 3,
         render: (item) => <NameCell item={item} />,
         skeleton: () => (
           <div className="flex items-center gap-3">
@@ -360,6 +365,7 @@ export function ContentsPage({
         key: "version",
         header: "Version",
         width: 180,
+        grow: 2,
         render: (item) => (
           <VersionCell
             item={item}
@@ -372,6 +378,7 @@ export function ContentsPage({
         key: "origin",
         header: "Origin",
         width: 120,
+        grow: 1,
         render: (item) => <OriginCell item={item} />,
       },
     ];
@@ -534,7 +541,7 @@ export function ContentsPage({
                 </Button>
               </div>
             )}
-            <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+            <DataTableScroller ref={scroller}>
               {contents.failed ? (
                 <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
                   <p>The contents could not be read.</p>
@@ -572,7 +579,7 @@ export function ContentsPage({
                   loadingRows={LOADING_ROWS}
                 />
               )}
-            </div>
+            </DataTableScroller>
           </div>
         </section>
       </TitledPage>
