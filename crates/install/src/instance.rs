@@ -168,7 +168,7 @@ impl Instance {
         }
     }
 
-    /// Whether the folder still has the name the instance was created with, before the app said what its modpack is called. Such a folder is named after the modpack once, by `Instances::name_folder`, and stays where it is from then on.
+    /// Whether the folder still has the name the instance was created with, before the app said what its modpack is called. Such a folder is named after the modpack once, by `Instances::name_folder`, and stays where it is from then on. An install into it ends the wait too, through `keep_folder`.
     pub(crate) fn waits_for_its_name(&self) -> bool {
         self.unnamed_folder && !self.newer
     }
@@ -201,6 +201,35 @@ impl Instance {
         };
         marker::write(&file, &described).await?;
         log::info!("the instance {} is {} now", self.id, described.name);
+        Ok(true)
+    }
+
+    /// Notes that the folder keeps the name it has, because something is installed into it from now on: it no longer waits for the name of its modpack. Answers whether the file changed. The file is read and written as `describe` does it, and the caller keeps the two apart.
+    pub(crate) async fn keep_folder(&self) -> io::Result<bool> {
+        if self.newer {
+            return Ok(false);
+        }
+        let file = self.folder.join(INSTANCE_FILE);
+        let Ok(Some(Shared {
+            record,
+            newer: false,
+        })) = marker::read_shared::<Stored>(&file).await
+        else {
+            return Ok(false);
+        };
+        if !record.unnamed_folder {
+            return Ok(false);
+        }
+        let kept = Stored {
+            unnamed_folder: false,
+            ..record
+        };
+        marker::write(&file, &kept).await?;
+        log::info!(
+            "the instance {} keeps the folder {}",
+            self.id,
+            self.folder.display()
+        );
         Ok(true)
     }
 
@@ -848,6 +877,26 @@ pub(crate) mod tests {
         let kept = instances.find(&first.id).await.unwrap();
         assert!(!kept.waits_for_its_name());
         assert_eq!(kept.name, "createrington");
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_is_kept_waits_no_longer_and_is_never_moved() {
+        let root = scratch_dir("instance-keep-folder");
+        let instances = Instances::new(&root, Channel::Dev);
+        let first = instances.list().await.unwrap().remove(0);
+        let pack = project("Createrington Pack");
+        first.describe(&pack).await.unwrap();
+
+        assert!(first.keep_folder().await.unwrap());
+        assert!(!first.keep_folder().await.unwrap());
+
+        let kept = instances.find(&first.id).await.unwrap();
+        assert!(!kept.waits_for_its_name());
+        assert_eq!(kept.name, "Createrington Pack");
+        assert_eq!(file_of(first.folder()).get("unnamedFolder"), None);
+        let named = instances.name_folder(&first.id).await.unwrap();
+        assert_eq!(named, Named::InPlace);
+        assert_eq!(folders(&root), ["Createrington"]);
     }
 
     #[tokio::test]

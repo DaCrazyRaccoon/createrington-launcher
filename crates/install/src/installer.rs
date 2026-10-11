@@ -563,6 +563,20 @@ impl Installer {
         }
     }
 
+    async fn keep_folder(&self) {
+        if !self.folder_waits.load(Ordering::Acquire) {
+            return;
+        }
+        let _describing = self.describing.lock().await;
+        match self.instance.keep_folder().await {
+            Ok(_) => self.folder_waits.store(false, Ordering::Release),
+            Err(error) => log::warn!(
+                "the folder {} could not be noted as kept: {error}",
+                self.instance.folder().display()
+            ),
+        }
+    }
+
     /// The main action for what is installed, without asking the app which release is the newest.
     pub async fn installed_state(&self) -> Result<PackState, InstallError> {
         Ok(PackState::of(self.record().await?, None))
@@ -1147,6 +1161,7 @@ impl Installer {
             }
         };
         self.describe(&latest).await;
+        self.keep_folder().await;
         let kept = match wanted {
             Wanted::Newest => None,
             Wanted::Release(version) => Some(version).filter(|version| *version != latest.version),
@@ -1874,6 +1889,7 @@ pub(crate) mod tests {
         let (installers, site, root, _) = installers("installer-name-installed").await;
         let source = pack(&site);
         let (instances, created) = created_instance(&root).await;
+        assert!(created.waits_for_its_name());
         let installer = installers.of(&created);
 
         installer.install(&source).await.unwrap();
@@ -1882,9 +1898,28 @@ pub(crate) mod tests {
         let installed = instances.find(&created.id).await.unwrap();
         assert_eq!(installed.name, "Createrington Pack");
         assert_eq!(installed.folder(), created.folder());
+        assert!(!installed.waits_for_its_name());
         assert!(created.folder().join("mods/create.jar").is_file());
         assert!(Arc::ptr_eq(&installer, &installers.of(&installed)));
         installer.repair(&source).await.unwrap();
+
+        std::fs::remove_file(created.folder().join("pack.json")).unwrap();
+        let started_again = Installers::with(
+            Layout::new(&root),
+            instances.clone(),
+            Downloader::for_tests(),
+            Mojang::default(),
+            LoaderSources::default(),
+            ProjectCache::in_memory().unwrap(),
+            DownloadHistory::in_memory().unwrap(),
+        );
+        let without_record = started_again.of(&installed);
+        without_record.pack_state(&source).await.unwrap();
+
+        let still = instances.find(&created.id).await.unwrap();
+        assert_eq!(still.folder(), created.folder());
+        assert!(created.folder().join("mods/create.jar").is_file());
+        assert!(without_record.claim().is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }
 
