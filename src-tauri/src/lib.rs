@@ -1,4 +1,5 @@
 use std::{
+    convert::Infallible,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, PoisonError,
@@ -801,30 +802,23 @@ async fn game_start(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
-    presence: State<'_, Arc<Presence>>,
+    presence: State<'_, Presence>,
 ) -> Result<GameExit, GameFailure> {
     let instance = usable_instance(&instance, &instances).await?;
     let player = signed_in_player(&auth).await?;
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
-    presence.switch(game.discord_presence().await).await;
     let minimized = AtomicBool::new(false);
     let shown = Mutex::new(None);
     let exit = game
         .play(&instance, &profile, player, || {
             minimize_main_window(&app);
             minimized.store(true, Ordering::Relaxed);
-            let presence = Arc::clone(&presence);
-            let activity = Activity::playing(&shown_modpack(&instance));
-            let showing = tauri::async_runtime::spawn(async move { presence.play(activity).await });
-            *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(showing);
+            let playing = presence.play(Activity::playing(&shown_modpack(&instance)));
+            *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
         })
         .await;
-    let showing = shown.lock().unwrap_or_else(PoisonError::into_inner).take();
-    if let Some(showing) = showing {
-        let _ = showing.await;
-    }
-    presence.stopped().await;
+    drop(shown);
     if minimized.load(Ordering::Relaxed) {
         show_main_window(&app);
     }
@@ -846,15 +840,16 @@ async fn presence_page(
     instance: InstanceId,
     page: launcher_presence::Page,
     instances: State<'_, Instances>,
-    game: State<'_, Game>,
-    presence: State<'_, Arc<Presence>>,
+    presence: State<'_, Presence>,
 ) -> Result<(), InstallFailure> {
     let instance = instances.find(&instance).await?;
-    presence.switch(game.discord_presence().await).await;
-    presence
-        .browse(Activity::browsing(&shown_modpack(&instance), page))
-        .await;
+    presence.browse(Activity::browsing(&shown_modpack(&instance), page));
     Ok(())
+}
+
+#[tauri::command]
+fn presence_leave(presence: State<'_, Presence>) {
+    presence.leave();
 }
 
 #[tauri::command]
@@ -866,11 +861,9 @@ async fn discord_presence_get(game: State<'_, Game>) -> Result<bool, ()> {
 async fn discord_presence_set(
     on: bool,
     game: State<'_, Game>,
-    presence: State<'_, Arc<Presence>>,
+    presence: State<'_, Presence>,
 ) -> Result<bool, GameFailure> {
-    let stored = game.set_discord_presence(on).await?;
-    presence.switch(stored).await;
-    Ok(stored)
+    Ok(presence.switch_with(game.set_discord_presence(on)).await?)
 }
 
 #[tauri::command]
@@ -1209,7 +1202,15 @@ pub fn run() {
                 KeyringStore::curseforge_key(),
             )))));
             app.manage(LogShare::new()?);
-            app.manage(Arc::new(Presence::new(config::discord_client_id())));
+            let (presence, showing) = Presence::new(config::discord_client_id());
+            app.manage(presence);
+            tauri::async_runtime::spawn(showing);
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let game = handle.state::<Game>();
+                let stored = async { Ok::<_, Infallible>(game.discord_presence().await) };
+                let _ = handle.state::<Presence>().switch_with(stored).await;
+            });
             let info = config::launcher_info();
             log::info!(
                 "launcher {} started on the {:?} channel",
@@ -1274,7 +1275,8 @@ pub fn run() {
             content_management_set,
             discord_presence_get,
             discord_presence_set,
-            presence_page
+            presence_page,
+            presence_leave
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

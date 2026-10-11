@@ -19,6 +19,12 @@ pub enum PresenceError {
     Malformed(String),
 }
 
+impl PresenceError {
+    pub(crate) fn is_lost_connection(&self) -> bool {
+        matches!(self, Self::Io(_) | Self::Closed(_) | Self::Timeout)
+    }
+}
+
 impl From<serde_json::Error> for PresenceError {
     fn from(error: serde_json::Error) -> Self {
         Self::Malformed(error.to_string())

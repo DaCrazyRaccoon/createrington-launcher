@@ -5,133 +5,272 @@ mod error;
 mod ipc;
 mod pipes;
 
-use std::{path::PathBuf, time::SystemTime};
+use std::{
+    future::Future,
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+    time::{Duration, SystemTime},
+};
 
-use tokio::sync::Mutex;
+use tokio::{sync::watch, time::Instant};
 
 pub use activity::{Activity, Modpack, Page};
 pub use error::PresenceError;
 
 use ipc::Connection;
 
-/// The launcher's presence on Discord: the page the player is on, or the game while it runs, with one counter running since the launcher opened. Nothing is shown until an activity is set, and a Discord that is not running is no error.
+const SPACING: Duration = Duration::from_secs(4);
+const RETRY: Duration = Duration::from_secs(15);
+
+/// The launcher's presence on Discord: the page the player is on, or the game while it runs, with one counter running since the launcher opened. It only holds what should be shown. The task that `new` answers with does the talking, so no caller ever waits for Discord, and a Discord that is not running is no error.
 pub struct Presence {
-    client_id: Option<String>,
-    pipes: Vec<PathBuf>,
-    started: SystemTime,
-    state: Mutex<State>,
+    wanted: watch::Sender<Wanted>,
+    games: AtomicU64,
+    switching: tokio::sync::Mutex<()>,
 }
 
-#[derive(Default)]
-struct State {
-    off: bool,
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Wanted {
+    on: bool,
     page: Option<Activity>,
-    game: Option<Activity>,
-    connection: Option<Connection>,
+    game: Option<(u64, Activity)>,
+}
+
+impl Wanted {
+    fn shown(&self) -> Option<&Activity> {
+        let game = self.game.as_ref().map(|(_, activity)| activity);
+        game.or(self.page.as_ref()).filter(|_| self.on)
+    }
+}
+
+/// The game is shown on Discord for as long as this is kept. Dropping it shows the page again, unless a later game has taken its place.
+pub struct Playing {
+    wanted: watch::Sender<Wanted>,
+    game: u64,
+}
+
+impl Drop for Playing {
+    fn drop(&mut self) {
+        self.wanted.send_modify(|wanted| {
+            if wanted
+                .game
+                .as_ref()
+                .is_some_and(|(game, _)| *game == self.game)
+            {
+                wanted.game = None;
+            }
+        });
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Pace {
+    spacing: Duration,
+    retry: Duration,
 }
 
 impl Presence {
-    /// `client_id` is the launcher's application on the Discord developer portal. Without one, nothing is ever shown.
-    pub fn new(client_id: Option<&str>) -> Self {
-        Self::through(client_id, pipes::candidates())
+    /// The presence, off until `switch_with` turns it on, and the task that shows it on Discord, to be spawned once. `client_id` is the launcher's application on the Discord developer portal: without one the task ends at once and nothing is ever shown.
+    pub fn new(client_id: Option<&str>) -> (Self, impl Future<Output = ()> + Send + 'static) {
+        let pace = Pace {
+            spacing: SPACING,
+            retry: RETRY,
+        };
+        Self::through(client_id, pipes::candidates(), pace, SystemTime::now())
     }
 
-    fn through(client_id: Option<&str>, pipes: Vec<PathBuf>) -> Self {
-        Self {
-            client_id: client_id.filter(|id| !id.is_empty()).map(str::to_owned),
-            pipes,
-            started: SystemTime::now(),
-            state: Mutex::new(State::default()),
+    fn through(
+        client_id: Option<&str>,
+        pipes: Vec<PathBuf>,
+        pace: Pace,
+        started: SystemTime,
+    ) -> (Self, impl Future<Output = ()> + Send + 'static) {
+        let (wanted, changes) = watch::channel(Wanted::default());
+        let client_id = client_id.filter(|id| !id.is_empty()).map(str::to_owned);
+        let presence = Self {
+            wanted,
+            games: AtomicU64::new(0),
+            switching: tokio::sync::Mutex::new(()),
+        };
+        let showing = async move {
+            if let Some(client_id) = client_id {
+                Shown::new(client_id, pipes, pace, started)
+                    .follow(changes)
+                    .await;
+            }
+        };
+        (presence, showing)
+    }
+
+    /// The player is on a page of the launcher. Shown while no game is.
+    pub fn browse(&self, activity: Activity) {
+        self.wanted
+            .send_modify(|wanted| wanted.page = Some(activity));
+    }
+
+    /// The player is on no page any more: signed out, or the main screen is gone.
+    pub fn leave(&self) {
+        self.wanted.send_modify(|wanted| wanted.page = None);
+    }
+
+    /// The game runs. Shown in place of the page for as long as the answer is kept.
+    #[must_use = "the game is shown only for as long as this is kept"]
+    pub fn play(&self, activity: Activity) -> Playing {
+        let game = self.games.fetch_add(1, Ordering::Relaxed);
+        self.wanted
+            .send_modify(|wanted| wanted.game = Some((game, activity)));
+        Playing {
+            wanted: self.wanted.clone(),
+            game,
         }
     }
 
-    /// The player is on a page of the launcher. Shown while no game runs, now or once the presence is switched on.
-    pub async fn browse(&self, activity: Activity) {
-        let mut state = self.state.lock().await;
-        state.page = Some(activity);
-        self.sync(&mut state).await;
+    /// Switches the presence on or off as `deciding` answers, which reads or stores the player's setting. Callers take turns from before the setting is touched until the switch is thrown, so the presence never ends up the other way round than the setting. While off, Discord shows nothing and what should be shown is kept. A decision that fails changes nothing.
+    pub async fn switch_with<E>(
+        &self,
+        deciding: impl Future<Output = Result<bool, E>>,
+    ) -> Result<bool, E> {
+        let _switching = self.switching.lock().await;
+        let on = deciding.await?;
+        self.wanted.send_modify(|wanted| wanted.on = on);
+        Ok(on)
+    }
+}
+
+struct Shown {
+    client_id: String,
+    pipes: Vec<PathBuf>,
+    pace: Pace,
+    started: SystemTime,
+    connection: Option<Connection>,
+    activity: Option<Activity>,
+    not_before: Option<Instant>,
+    failure: Option<String>,
+}
+
+impl Shown {
+    fn new(client_id: String, pipes: Vec<PathBuf>, pace: Pace, started: SystemTime) -> Self {
+        Self {
+            client_id,
+            pipes,
+            pace,
+            started,
+            connection: None,
+            activity: None,
+            not_before: None,
+            failure: None,
+        }
     }
 
-    /// The game runs. Shown in place of the page until `stopped`.
-    pub async fn play(&self, activity: Activity) {
-        let mut state = self.state.lock().await;
-        state.game = Some(activity);
-        self.sync(&mut state).await;
-    }
-
-    /// The game has ended: the page is shown again.
-    pub async fn stopped(&self) {
-        let mut state = self.state.lock().await;
-        state.game = None;
-        self.sync(&mut state).await;
-    }
-
-    /// Switches the presence off (Discord shows nothing, the activities are kept) or on again.
-    pub async fn switch(&self, on: bool) {
-        let mut state = self.state.lock().await;
-        state.off = !on;
-        self.sync(&mut state).await;
-    }
-
-    async fn sync(&self, state: &mut State) {
-        let shown = state
-            .game
-            .clone()
-            .or_else(|| state.page.clone())
-            .filter(|_| !state.off)
-            .map(|activity| activity.since(self.started));
-        let outcome = match shown {
-            Some(activity) => self.show(state, &activity).await,
-            None => Self::hide(state).await,
-        };
-        if let Err(error) = outcome {
-            state.connection = None;
-            match error {
-                PresenceError::NotRunning => log::debug!("Discord presence not shown: {error}"),
-                error => log::warn!("Discord presence not shown: {error}"),
+    async fn follow(mut self, mut changes: watch::Receiver<Wanted>) {
+        loop {
+            let wanted = changes
+                .borrow_and_update()
+                .shown()
+                .cloned()
+                .map(|activity| activity.since(self.started));
+            if wanted == self.activity {
+                if changes.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            let Some(activity) = wanted else {
+                self.hide().await;
+                continue;
+            };
+            match self.not_before.filter(|due| *due > Instant::now()) {
+                Some(due) => {
+                    if let Ok(Err(_)) = tokio::time::timeout_at(due, changes.changed()).await {
+                        return;
+                    }
+                }
+                None => self.show(activity).await,
             }
         }
     }
 
-    async fn show(&self, state: &mut State, activity: &Activity) -> Result<(), PresenceError> {
-        let Some(client_id) = &self.client_id else {
-            return Ok(());
-        };
-        if state.connection.is_none() {
-            state.connection = Some(Connection::open(&self.pipes, client_id).await?);
-            log::info!("Discord shows the presence");
+    async fn show(&mut self, activity: Activity) {
+        let connected = self.connection.is_some();
+        let mut sent = self.send(&activity).await;
+        if connected && sent.as_ref().is_err_and(PresenceError::is_lost_connection) {
+            sent = self.send(&activity).await;
         }
-        match state.connection.as_mut() {
-            Some(connection) => connection.set_activity(Some(activity)).await.map(drop),
-            None => Ok(()),
+        match sent {
+            Ok(()) => {
+                self.activity = Some(activity);
+                self.not_before = Some(Instant::now() + self.pace.spacing);
+                self.failure = None;
+            }
+            Err(error) => {
+                self.activity = None;
+                self.not_before = Some(Instant::now() + self.pace.retry);
+                self.report(&error);
+            }
         }
     }
 
-    async fn hide(state: &mut State) -> Result<(), PresenceError> {
-        if let Some(mut connection) = state.connection.take() {
-            connection.set_activity(None).await?;
-            log::info!("Discord presence cleared");
+    async fn send(&mut self, activity: &Activity) -> Result<(), PresenceError> {
+        let connection = match &mut self.connection {
+            Some(connection) => connection,
+            vacant => {
+                let connection = Connection::open(&self.pipes, &self.client_id).await?;
+                log::info!("connected to Discord for the presence");
+                vacant.insert(connection)
+            }
+        };
+        let sent = connection.set_activity(Some(activity)).await;
+        if sent.is_err() {
+            self.connection = None;
         }
-        Ok(())
+        sent.map(drop)
+    }
+
+    async fn hide(&mut self) {
+        if let Some(mut connection) = self.connection.take() {
+            match connection.set_activity(None).await {
+                Ok(_) => log::info!("Discord presence cleared"),
+                Err(error) => log::debug!("Discord presence cleared by hanging up: {error}"),
+            }
+        }
+        self.activity = None;
+        self.not_before = None;
+    }
+
+    fn report(&mut self, error: &PresenceError) {
+        let failure = error.to_string();
+        if self.failure.as_deref() == Some(failure.as_str()) {
+            return;
+        }
+        let retry = self.pace.retry.as_secs();
+        match error {
+            PresenceError::NotRunning => log::debug!("Discord presence not shown: {failure}"),
+            _ => log::warn!("Discord presence not shown, asking again every {retry} s: {failure}"),
+        }
+        self.failure = Some(failure);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::{
+        convert::Infallible,
         sync::{Arc, Mutex as StdMutex},
-        time::Duration,
     };
 
     use serde_json::{json, Value};
-    use tokio::{task::JoinHandle, time::timeout};
+    use tokio::time::timeout;
 
     use super::*;
     use crate::ipc::{read_frame, write_frame, CLOSE, FRAME, HANDSHAKE, PING, PONG};
 
     const CLIENT_ID: &str = "123456789012345678";
+    const QUICK: Pace = Pace {
+        spacing: Duration::from_millis(20),
+        retry: Duration::from_millis(60),
+    };
 
-    type Received = Arc<StdMutex<Vec<Vec<(u32, Value)>>>>;
+    type Connections = Arc<StdMutex<Vec<Vec<(u32, Value)>>>>;
 
     #[cfg(windows)]
     mod listener {
@@ -139,21 +278,21 @@ mod tests {
 
         use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 
+        pub(super) fn pipe_named(name: &str) -> PathBuf {
+            PathBuf::from(format!(
+                r"\\.\pipe\launcher-presence-{name}-{}",
+                std::process::id()
+            ))
+        }
+
         /// Keeps one instance of the pipe open at all times, so a client finds it whether or not this side has been polled yet.
         pub(super) struct Listener(PathBuf, Mutex<Option<NamedPipeServer>>);
 
         impl Listener {
             pub(super) fn bind(name: &str) -> Self {
-                let pipe = PathBuf::from(format!(
-                    r"\\.\pipe\launcher-presence-{name}-{}",
-                    std::process::id()
-                ));
+                let pipe = pipe_named(name);
                 let first = ServerOptions::new().create(&pipe).unwrap();
                 Self(pipe, Mutex::new(Some(first)))
-            }
-
-            pub(super) fn pipe(&self) -> PathBuf {
-                self.0.clone()
             }
 
             pub(super) async fn accept(&self) -> NamedPipeServer {
@@ -171,19 +310,18 @@ mod tests {
 
         use tokio::net::{UnixListener, UnixStream};
 
+        pub(super) fn pipe_named(name: &str) -> PathBuf {
+            std::env::temp_dir().join(format!("launcher-presence-{name}-{}", std::process::id()))
+        }
+
         pub(super) struct Listener(PathBuf, UnixListener);
 
         impl Listener {
             pub(super) fn bind(name: &str) -> Self {
-                let path = std::env::temp_dir()
-                    .join(format!("launcher-presence-{name}-{}", std::process::id()));
+                let path = pipe_named(name);
                 let _ = std::fs::remove_file(&path);
                 let listener = UnixListener::bind(&path).unwrap();
                 Self(path, listener)
-            }
-
-            pub(super) fn pipe(&self) -> PathBuf {
-                self.0.clone()
             }
 
             pub(super) async fn accept(&self) -> UnixStream {
@@ -198,42 +336,128 @@ mod tests {
         }
     }
 
-    use listener::Listener;
+    use listener::{pipe_named, Listener};
 
-    /// A Discord that answers the handshake with READY, every command with its nonce, and records what it got, connection by connection.
-    fn fake_discord(name: &str, connections: usize) -> (PathBuf, Received, JoinHandle<()>) {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Mood {
+        /// Answers the handshake with READY and every command with its nonce, after a ping that has to be answered.
+        Well,
+        /// Like `Well`, but hangs up on its first connection once it has answered an activity.
+        HangsUpOnce,
+        /// Refuses the client ID of every connection.
+        Refuses,
+    }
+
+    /// Stands in for the Discord client: takes any number of connections and records what each was sent.
+    struct Fake {
+        pipe: PathBuf,
+        connections: Connections,
+    }
+
+    impl Fake {
+        /// The `args` of every `SET_ACTIVITY`, connection by connection.
+        fn told(&self) -> Vec<Vec<Value>> {
+            let connections = self.connections.lock().unwrap();
+            connections
+                .iter()
+                .map(|frames| {
+                    let commands = frames.iter().filter(|(opcode, _)| *opcode == FRAME);
+                    commands.map(|(_, frame)| frame["args"].clone()).collect()
+                })
+                .collect()
+        }
+
+        fn told_times(&self) -> usize {
+            self.told().iter().map(Vec::len).sum()
+        }
+
+        fn connected_times(&self) -> usize {
+            self.connections.lock().unwrap().len()
+        }
+    }
+
+    fn discord(name: &str, mood: Mood) -> Fake {
         let listener = Listener::bind(name);
-        let pipe = listener.pipe();
-        let received: Received = Arc::default();
-        let recorded = Arc::clone(&received);
-        let serving = tokio::spawn(async move {
-            for _ in 0..connections {
+        let connections: Connections = Arc::default();
+        let seen = Arc::clone(&connections);
+        tokio::spawn(async move {
+            loop {
                 let mut stream = listener.accept().await;
-                let mut frames = Vec::new();
-                loop {
-                    let Ok((opcode, body)) = read_frame(&mut stream).await else {
-                        break;
-                    };
-                    let payload: Value = serde_json::from_slice(&body).unwrap();
-                    frames.push((opcode, payload.clone()));
-                    let answer = match opcode {
-                        HANDSHAKE => json!({ "cmd": "DISPATCH", "evt": "READY", "data": {} }),
-                        FRAME => {
-                            write_frame(&mut stream, PING, b"{}").await.unwrap();
-                            let (pong, _) = read_frame(&mut stream).await.unwrap();
-                            assert_eq!(pong, PONG);
-                            json!({ "cmd": payload["cmd"], "evt": null, "nonce": payload["nonce"] })
+                let number = {
+                    let mut seen = seen.lock().unwrap();
+                    seen.push(Vec::new());
+                    seen.len() - 1
+                };
+                let seen = Arc::clone(&seen);
+                tokio::spawn(async move {
+                    while let Ok((opcode, body)) = read_frame(&mut stream).await {
+                        let frame: Value = serde_json::from_slice(&body).unwrap();
+                        seen.lock().unwrap()[number].push((opcode, frame.clone()));
+                        let answer = match opcode {
+                            HANDSHAKE if mood == Mood::Refuses => {
+                                let reason =
+                                    json!({ "code": 4000, "message": "Invalid Client ID" });
+                                let _ =
+                                    write_frame(&mut stream, CLOSE, reason.to_string().as_bytes())
+                                        .await;
+                                return;
+                            }
+                            HANDSHAKE => json!({ "cmd": "DISPATCH", "evt": "READY", "data": {} }),
+                            FRAME => {
+                                write_frame(&mut stream, PING, b"{}").await.unwrap();
+                                let (pong, _) = read_frame(&mut stream).await.unwrap();
+                                assert_eq!(pong, PONG);
+                                json!({ "cmd": frame["cmd"], "evt": null, "nonce": frame["nonce"] })
+                            }
+                            other => panic!("unexpected opcode {other}"),
+                        };
+                        write_frame(&mut stream, FRAME, answer.to_string().as_bytes())
+                            .await
+                            .unwrap();
+                        let shown = opcode == FRAME && frame["args"].get("activity").is_some();
+                        if mood == Mood::HangsUpOnce && number == 0 && shown {
+                            return;
                         }
-                        other => panic!("unexpected opcode {other}"),
-                    };
-                    write_frame(&mut stream, FRAME, answer.to_string().as_bytes())
-                        .await
-                        .unwrap();
-                }
-                recorded.lock().unwrap().push(frames);
+                    }
+                });
             }
         });
-        (pipe, received, serving)
+        Fake {
+            pipe: pipe_named(name),
+            connections,
+        }
+    }
+
+    fn started() -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_790_000_000)
+    }
+
+    fn presence_through(pipe: PathBuf, pace: Pace) -> Presence {
+        let (presence, showing) = Presence::through(Some(CLIENT_ID), vec![pipe], pace, started());
+        tokio::spawn(showing);
+        presence
+    }
+
+    async fn switch(presence: &Presence, on: bool) {
+        let switched = presence
+            .switch_with(async { Ok::<_, Infallible>(on) })
+            .await;
+        assert_eq!(switched, Ok(on));
+    }
+
+    async fn until(what: &str, condition: impl Fn() -> bool) {
+        let waiting = async {
+            while !condition() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        if timeout(Duration::from_secs(5), waiting).await.is_err() {
+            panic!("{what} did not happen within 5 s");
+        }
+    }
+
+    async fn a_while() {
+        tokio::time::sleep(Duration::from_millis(150)).await;
     }
 
     fn modpack() -> Modpack {
@@ -243,141 +467,297 @@ mod tests {
         }
     }
 
-    fn browsing() -> Activity {
-        Activity::browsing(&modpack(), Page::Overview)
+    fn browsing(page: Page) -> Activity {
+        Activity::browsing(&modpack(), page)
     }
 
     fn playing() -> Activity {
         Activity::playing(&modpack())
     }
 
-    fn args(activity: Option<Activity>) -> Value {
-        match activity {
-            Some(activity) => json!({ "pid": std::process::id(), "activity": activity }),
-            None => json!({ "pid": std::process::id() }),
+    fn shows(activity: Activity) -> Value {
+        json!({ "pid": std::process::id(), "activity": activity.since(started()) })
+    }
+
+    fn clears() -> Value {
+        json!({ "pid": std::process::id() })
+    }
+
+    #[tokio::test]
+    async fn the_page_is_shown_the_game_in_its_place_and_the_page_again_after_it() {
+        let discord = discord("flow", Mood::Well);
+        let presence = presence_through(discord.pipe.clone(), QUICK);
+        switch(&presence, true).await;
+
+        presence.browse(browsing(Page::Overview));
+        until("the page", || discord.told_times() == 1).await;
+        let game = presence.play(playing());
+        until("the game", || discord.told_times() == 2).await;
+        drop(game);
+        until("the page again", || discord.told_times() == 3).await;
+
+        assert_eq!(
+            discord.told(),
+            [vec![
+                shows(browsing(Page::Overview)),
+                shows(playing()),
+                shows(browsing(Page::Overview))
+            ]]
+        );
+        let frames = discord.connections.lock().unwrap()[0].clone();
+        assert_eq!(
+            frames[0],
+            (HANDSHAKE, json!({ "v": 1, "client_id": CLIENT_ID }))
+        );
+        assert_eq!(frames[1].1["cmd"], "SET_ACTIVITY");
+        assert_ne!(frames[1].1["nonce"], frames[2].1["nonce"]);
+        for (_, frame) in &frames[1..] {
+            assert_eq!(
+                frame["args"]["activity"]["timestamps"]["start"],
+                1_790_000_000_u64
+            );
         }
     }
 
     #[tokio::test]
-    async fn the_page_is_shown_the_game_in_its_place_and_nothing_while_off() {
-        let (pipe, received, serving) = fake_discord("flow", 2);
-        let presence = Presence::through(Some(CLIENT_ID), vec![pipe]);
-        let started = presence.started;
+    async fn nothing_is_shown_until_it_is_switched_on_and_nothing_while_it_is_off() {
+        let discord = discord("switch", Mood::Well);
+        let presence = presence_through(discord.pipe.clone(), QUICK);
 
-        presence.browse(browsing()).await;
-        presence.play(playing()).await;
-        presence.switch(false).await;
-        presence.switch(true).await;
-        presence.stopped().await;
-        drop(presence);
-        timeout(Duration::from_secs(5), serving)
-            .await
-            .unwrap()
-            .unwrap();
+        presence.browse(browsing(Page::Overview));
+        a_while().await;
+        assert_eq!(discord.connected_times(), 0);
 
-        let connections = received.lock().unwrap().clone();
-        assert_eq!(connections.len(), 2);
-        let (first, second) = (&connections[0], &connections[1]);
-        assert_eq!(first[0].0, HANDSHAKE);
-        assert_eq!(first[0].1, json!({ "v": 1, "client_id": CLIENT_ID }));
-        assert_eq!(first[1].0, FRAME);
-        assert_eq!(first[1].1["cmd"], "SET_ACTIVITY");
-        let sent: Vec<&Value> = first[1..].iter().map(|(_, frame)| &frame["args"]).collect();
+        switch(&presence, true).await;
+        until("the page", || discord.told_times() == 1).await;
+        switch(&presence, false).await;
+        until("the clearing", || discord.told_times() == 2).await;
+        presence.browse(browsing(Page::Settings));
+        a_while().await;
         assert_eq!(
-            sent,
-            [
-                &args(Some(browsing().since(started))),
-                &args(Some(playing().since(started))),
-                &args(None)
-            ]
+            discord.told(),
+            [vec![shows(browsing(Page::Overview)), clears()]]
         );
-        assert_ne!(first[1].1["nonce"], first[2].1["nonce"]);
-        assert_eq!(second[0].0, HANDSHAKE);
-        let sent: Vec<&Value> = second[1..]
-            .iter()
-            .map(|(_, frame)| &frame["args"])
-            .collect();
+
+        switch(&presence, true).await;
+        until("the page on a new connection", || discord.told_times() == 3).await;
+        assert_eq!(discord.told()[1], [shows(browsing(Page::Settings))]);
+    }
+
+    #[tokio::test]
+    async fn what_discord_already_shows_is_not_sent_again() {
+        let discord = discord("same", Mood::Well);
+        let presence = presence_through(discord.pipe.clone(), QUICK);
+        switch(&presence, true).await;
+        presence.browse(browsing(Page::Contents));
+        until("the page", || discord.told_times() == 1).await;
+
+        presence.browse(browsing(Page::Contents));
+        switch(&presence, true).await;
+        presence.browse(browsing(Page::Contents));
+        a_while().await;
+
+        assert_eq!(discord.told(), [vec![shows(browsing(Page::Contents))]]);
+    }
+
+    #[tokio::test]
+    async fn changes_in_quick_succession_are_paced_and_end_on_the_last_one() {
+        let discord = discord("paced", Mood::Well);
+        let pace = Pace {
+            spacing: Duration::from_millis(300),
+            ..QUICK
+        };
+        let presence = presence_through(discord.pipe.clone(), pace);
+        switch(&presence, true).await;
+        presence.browse(browsing(Page::Overview));
+        until("the first page", || discord.told_times() == 1).await;
+        let first = std::time::Instant::now();
+
+        presence.browse(browsing(Page::Versions));
+        presence.browse(browsing(Page::Contents));
+        presence.browse(browsing(Page::Options));
+        until("the last page", || discord.told_times() == 2).await;
+
+        assert!(first.elapsed() >= Duration::from_millis(250));
+        a_while().await;
         assert_eq!(
-            sent,
-            [
-                &args(Some(playing().since(started))),
-                &args(Some(browsing().since(started)))
-            ]
-        );
-        let start = &first[1].1["args"]["activity"]["timestamps"]["start"];
-        assert!(start.as_u64().unwrap() > 1_700_000_000);
-        assert_eq!(
-            first[2].1["args"]["activity"]["timestamps"]["start"],
-            *start
+            discord.told(),
+            [vec![
+                shows(browsing(Page::Overview)),
+                shows(browsing(Page::Options))
+            ]]
         );
     }
 
     #[tokio::test]
-    async fn no_discord_and_no_client_id_are_no_errors() {
-        let nowhere = Presence::through(Some(CLIENT_ID), vec![PathBuf::from("nowhere")]);
-        nowhere.browse(browsing()).await;
-        nowhere.play(playing()).await;
-        nowhere.stopped().await;
-
-        let (pipe, _received, serving) = fake_discord("no-id", 1);
-        let unregistered = Presence::through(None, vec![pipe]);
-        unregistered.browse(browsing()).await;
-        unregistered.stopped().await;
-        assert!(timeout(Duration::from_millis(300), serving).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn a_refused_client_id_is_tried_again_next_time() {
-        let listener = Listener::bind("refused");
-        let pipe = listener.pipe();
-        let serving = tokio::spawn(async move {
-            for _ in 0..2 {
-                let mut stream = listener.accept().await;
-                let (opcode, _) = read_frame(&mut stream).await.unwrap();
-                assert_eq!(opcode, HANDSHAKE);
-                let reason = json!({ "code": 4000, "message": "Invalid Client ID" });
-                write_frame(&mut stream, CLOSE, reason.to_string().as_bytes())
-                    .await
-                    .unwrap();
-            }
+    async fn only_the_game_that_is_shown_takes_itself_away() {
+        let discord = discord("games", Mood::Well);
+        let presence = presence_through(discord.pipe.clone(), QUICK);
+        switch(&presence, true).await;
+        presence.browse(browsing(Page::Overview));
+        until("the page", || discord.told_times() == 1).await;
+        let other = Activity::playing(&Modpack {
+            name: "Another pack".into(),
+            icon_url: None,
         });
-        let presence = Presence::through(Some("1"), vec![pipe]);
 
-        presence.browse(browsing()).await;
-        presence.browse(browsing()).await;
-        timeout(Duration::from_secs(5), serving)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(presence.state.lock().await.connection.is_none());
+        let first = presence.play(playing());
+        until("the first game", || discord.told_times() == 2).await;
+        let second = presence.play(other.clone());
+        until("the second game", || discord.told_times() == 3).await;
+        drop(first);
+        a_while().await;
+        assert_eq!(discord.told()[0].last(), Some(&shows(other)));
+
+        drop(second);
+        until("the page again", || discord.told_times() == 4).await;
+        assert_eq!(
+            discord.told()[0].last(),
+            Some(&shows(browsing(Page::Overview)))
+        );
     }
 
-    /// Shows "Createrington, Playing" with both images on the Discord running on this machine for half a minute and prints what Discord stored. Needs `DISCORD_CLIENT_ID` in the environment: `pnpm exec infisical run --env=dev -- cargo test -p launcher-presence -- --ignored --nocapture`. `PRESENCE_LIVE_ACTIVITY` (JSON) sends another activity instead, to find out which field Discord hides.
+    #[tokio::test]
+    async fn the_page_is_taken_away_when_the_player_leaves_it_and_a_running_game_stays() {
+        let discord = discord("leave", Mood::Well);
+        let presence = presence_through(discord.pipe.clone(), QUICK);
+        switch(&presence, true).await;
+        presence.browse(browsing(Page::Overview));
+        let game = presence.play(playing());
+        until("the game", || {
+            discord.told().concat().last() == Some(&shows(playing()))
+        })
+        .await;
+        let told = discord.told_times();
+
+        presence.leave();
+        a_while().await;
+        assert_eq!(discord.told_times(), told);
+
+        drop(game);
+        until("the clearing", || {
+            discord.told().concat().last() == Some(&clears())
+        })
+        .await;
+        presence.browse(browsing(Page::Overview));
+        until("the page on a new connection", || {
+            discord.connected_times() == 2
+        })
+        .await;
+        until("the page", || {
+            discord.told()[1] == [shows(browsing(Page::Overview))]
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_connection_discord_hung_up_on_is_made_again_for_the_update_that_finds_it() {
+        let discord = discord("hung-up", Mood::HangsUpOnce);
+        let pace = Pace {
+            retry: Duration::from_secs(60),
+            ..QUICK
+        };
+        let presence = presence_through(discord.pipe.clone(), pace);
+        switch(&presence, true).await;
+        presence.browse(browsing(Page::Overview));
+        until("the page", || discord.told_times() == 1).await;
+        a_while().await;
+
+        let _game = presence.play(playing());
+
+        until("a second connection", || discord.connected_times() == 2).await;
+        until("the game", || discord.told()[1] == [shows(playing())]).await;
+        assert_eq!(discord.told()[0], [shows(browsing(Page::Overview))]);
+    }
+
+    #[tokio::test]
+    async fn a_discord_that_starts_later_is_shown_what_is_wanted_by_then() {
+        let presence = presence_through(pipe_named("later"), QUICK);
+        switch(&presence, true).await;
+        presence.browse(browsing(Page::Overview));
+        let _game = presence.play(playing());
+        a_while().await;
+
+        let discord = discord("later", Mood::Well);
+
+        until("the game", || discord.told_times() == 1).await;
+        assert_eq!(discord.told(), [vec![shows(playing())]]);
+    }
+
+    #[tokio::test]
+    async fn a_refused_client_id_is_asked_about_again_at_the_pace_and_shows_nothing() {
+        let discord = discord("refused", Mood::Refuses);
+        let presence = presence_through(discord.pipe.clone(), QUICK);
+        switch(&presence, true).await;
+
+        presence.browse(browsing(Page::Overview));
+
+        until("a third try", || discord.connected_times() >= 3).await;
+        assert_eq!(discord.told_times(), 0);
+    }
+
+    #[tokio::test]
+    async fn without_a_client_id_nothing_is_done_and_nothing_fails() {
+        let discord = discord("no-id", Mood::Well);
+        for client_id in [None, Some("")] {
+            let (presence, showing) =
+                Presence::through(client_id, vec![discord.pipe.clone()], QUICK, started());
+            timeout(Duration::from_secs(1), showing).await.unwrap();
+
+            switch(&presence, true).await;
+            presence.browse(browsing(Page::Overview));
+            drop(presence.play(playing()));
+            presence.leave();
+        }
+        a_while().await;
+        assert_eq!(discord.connected_times(), 0);
+    }
+
+    #[tokio::test]
+    async fn switches_take_turns_from_the_decision_to_the_throw() {
+        let (presence, _showing) = Presence::through(None, Vec::new(), QUICK, started());
+        let slow = presence.switch_with(async {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            Ok::<_, Infallible>(true)
+        });
+        let quick = presence.switch_with(async { Ok::<_, Infallible>(false) });
+
+        let (first, second) = tokio::join!(slow, quick);
+
+        assert_eq!((first, second), (Ok(true), Ok(false)));
+        assert!(!presence.wanted.borrow().on);
+
+        switch(&presence, true).await;
+        let failed = presence
+            .switch_with(async { Err::<bool, _>("unreadable") })
+            .await;
+        assert_eq!(failed, Err("unreadable"));
+        assert!(presence.wanted.borrow().on);
+    }
+
+    /// Shows "Playing" with both images on the Discord running on this machine for half a minute and prints what Discord stored. Needs `DISCORD_CLIENT_ID` in the environment: `pnpm exec infisical run --env=dev -- cargo test -p launcher-presence -- --ignored --nocapture`. `PRESENCE_LIVE_ACTIVITY` (JSON) sends another activity instead, to find out which field Discord hides.
     #[tokio::test]
     #[ignore = "talks to the real Discord: DISCORD_CLIENT_ID set, Discord running"]
     async fn the_real_discord_shows_the_activity() {
         let client_id = std::env::var("DISCORD_CLIENT_ID").expect("DISCORD_CLIENT_ID");
-        let presence = Presence::new(Some(&client_id));
         let pack = Modpack {
             name: "Createrington Rails 'n Sails".into(),
             icon_url: Some("https://media.forgecdn.net/avatars/thumbnails/1996/103/256/256/639228295180472322.png".into()),
         };
-
-        presence.play(Activity::playing(&pack)).await;
-        let mut state = presence.state.lock().await;
-        let connection = state.connection.as_mut().expect("connected to Discord");
         let activity = match std::env::var("PRESENCE_LIVE_ACTIVITY") {
             Ok(json) => serde_json::from_str(&json).unwrap(),
             Err(_) => {
-                serde_json::to_value(Activity::playing(&pack).since(presence.started)).unwrap()
+                serde_json::to_value(Activity::playing(&pack).since(SystemTime::now())).unwrap()
             }
         };
+        let mut connection = Connection::open(&pipes::candidates(), &client_id)
+            .await
+            .expect("Discord is running");
+
         println!("sending: {activity:#}");
         let stored = connection.set_activity_json(Some(activity)).await.unwrap();
         println!("Discord stored: {stored:#}");
-        drop(state);
         tokio::time::sleep(Duration::from_secs(30)).await;
-        presence.switch(false).await;
-        assert!(presence.state.lock().await.connection.is_none());
+        connection.set_activity_json(None).await.unwrap();
     }
 }
