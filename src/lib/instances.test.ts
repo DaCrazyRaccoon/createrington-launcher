@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   invokeInTurn,
   isInTurn,
+  openInstanceFolder,
   refreshed,
   stopWaitingRuns,
   type Instance,
@@ -209,5 +210,23 @@ describe("refreshed", () => {
     expect(refreshed(described, [other])).toBe(described);
     expect(refreshed(described, [])).toBe(described);
     expect(refreshed(null, [described])).toBeNull();
+  });
+});
+
+describe("openInstanceFolder", () => {
+  test("opens the folder of the instance without waiting for a run of it", async () => {
+    const install = invokeInTurn<string>("install_start", "folder");
+    await settled();
+
+    const opened = openInstanceFolder("folder");
+    await settled();
+
+    expect(commands()).toEqual(["install_start", "instance_folder_open"]);
+    expect(asked[1].instance).toBe("folder");
+    asked[1].answer(undefined);
+    await expect(opened).resolves.toBeUndefined();
+
+    asked[0].answer("installed");
+    await expect(install).resolves.toBe("installed");
   });
 });

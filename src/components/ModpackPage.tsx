@@ -103,6 +103,7 @@ export function ModpackPage({
         <VersionsTab action={action} list={releases} />
       ) : (
         <OptionsPage
+          instance={instance}
           modpack={modpack}
           action={action}
           management={management}
