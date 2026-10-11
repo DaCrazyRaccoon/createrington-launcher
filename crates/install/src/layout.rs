@@ -35,7 +35,7 @@ impl Layout {
         self.root.join(DATA_DIR)
     }
 
-    /// What can be deleted at any time and is made anew.
+    /// What can be deleted at any time: the launcher makes it anew, or goes on without it.
     pub fn cache(&self) -> PathBuf {
         self.root.join(CACHE_DIR)
     }
@@ -55,7 +55,7 @@ impl Layout {
         self.cache().join(PROJECTS_FILE)
     }
 
-    /// The browser profile of the launcher's window.
+    /// The browser profile of the launcher's window. What the window remembers for itself goes with it, like a collapsed sidebar: a player sets that again with a click, so it is not kept apart from the cache. A setting that must last belongs in `settings`.
     pub fn webview(&self) -> PathBuf {
         self.cache().join(WEBVIEW_DIR)
     }
