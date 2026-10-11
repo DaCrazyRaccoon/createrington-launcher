@@ -9,12 +9,12 @@ use std::path::PathBuf;
 
 use tokio::sync::Mutex;
 
-pub use activity::Activity;
+pub use activity::{Activity, Modpack, Page};
 pub use error::PresenceError;
 
 use ipc::Connection;
 
-/// The launcher's presence on Discord. Nothing is shown until an activity is set, and a Discord that is not running is no error.
+/// The launcher's presence on Discord: the page the player is on, or the game while it runs. Nothing is shown until an activity is set, and a Discord that is not running is no error.
 pub struct Presence {
     client_id: Option<String>,
     pipes: Vec<PathBuf>,
@@ -24,7 +24,8 @@ pub struct Presence {
 #[derive(Default)]
 struct State {
     off: bool,
-    wanted: Option<Activity>,
+    page: Option<Activity>,
+    game: Option<Activity>,
     connection: Option<Connection>,
 }
 
@@ -42,21 +43,28 @@ impl Presence {
         }
     }
 
-    /// Shows this activity, now or once the presence is switched on.
-    pub async fn set(&self, activity: Activity) {
+    /// The player is on a page of the launcher. Shown while no game runs, now or once the presence is switched on.
+    pub async fn browse(&self, activity: Activity) {
         let mut state = self.state.lock().await;
-        state.wanted = Some(activity);
+        state.page = Some(activity);
         self.sync(&mut state).await;
     }
 
-    /// Takes the activity away from Discord.
-    pub async fn clear(&self) {
+    /// The game runs. Shown in place of the page until `stopped`.
+    pub async fn play(&self, activity: Activity) {
         let mut state = self.state.lock().await;
-        state.wanted = None;
+        state.game = Some(activity);
         self.sync(&mut state).await;
     }
 
-    /// Switches the presence off (Discord shows nothing, the activity is kept) or on again.
+    /// The game has ended: the page is shown again.
+    pub async fn stopped(&self) {
+        let mut state = self.state.lock().await;
+        state.game = None;
+        self.sync(&mut state).await;
+    }
+
+    /// Switches the presence off (Discord shows nothing, the activities are kept) or on again.
     pub async fn switch(&self, on: bool) {
         let mut state = self.state.lock().await;
         state.off = !on;
@@ -64,7 +72,11 @@ impl Presence {
     }
 
     async fn sync(&self, state: &mut State) {
-        let shown = state.wanted.clone().filter(|_| !state.off);
+        let shown = state
+            .game
+            .clone()
+            .or_else(|| state.page.clone())
+            .filter(|_| !state.off);
         let outcome = match shown {
             Some(activity) => self.show(state, &activity).await,
             None => Self::hide(state).await,
@@ -221,50 +233,80 @@ mod tests {
         (pipe, received, serving)
     }
 
-    fn activity() -> Activity {
-        Activity::in_menu("Createrington", SystemTime::UNIX_EPOCH)
+    fn modpack() -> Modpack {
+        Modpack {
+            name: "Createrington".into(),
+            icon_url: Some("https://media.example/pack.png".into()),
+        }
+    }
+
+    fn browsing() -> Activity {
+        Activity::browsing(&modpack(), Page::Overview)
+    }
+
+    fn playing() -> Activity {
+        Activity::playing(&modpack(), SystemTime::UNIX_EPOCH)
+    }
+
+    fn args(activity: Option<&Activity>) -> Value {
+        match activity {
+            Some(activity) => json!({ "pid": std::process::id(), "activity": activity }),
+            None => json!({ "pid": std::process::id() }),
+        }
     }
 
     #[tokio::test]
-    async fn the_activity_is_shown_hidden_while_off_and_cleared_when_the_game_ends() {
+    async fn the_page_is_shown_the_game_in_its_place_and_nothing_while_off() {
         let (pipe, received, serving) = fake_discord("flow", 2);
         let presence = Presence::through(Some(CLIENT_ID), vec![pipe]);
 
-        presence.set(activity()).await;
+        presence.browse(browsing()).await;
+        presence.play(playing()).await;
         presence.switch(false).await;
         presence.switch(true).await;
-        presence.clear().await;
+        presence.stopped().await;
+        drop(presence);
         timeout(Duration::from_secs(5), serving)
             .await
             .unwrap()
             .unwrap();
 
-        let shown = json!({ "pid": std::process::id(), "activity": activity() });
-        let hidden = json!({ "pid": std::process::id() });
         let connections = received.lock().unwrap().clone();
         assert_eq!(connections.len(), 2);
-        for frames in &connections {
-            assert_eq!(frames.len(), 3);
-            assert_eq!(frames[0].0, HANDSHAKE);
-            assert_eq!(frames[0].1, json!({ "v": 1, "client_id": CLIENT_ID }));
-            assert_eq!(frames[1].0, FRAME);
-            assert_eq!(frames[1].1["cmd"], "SET_ACTIVITY");
-            assert_eq!(frames[1].1["args"], shown);
-            assert_eq!(frames[2].1["args"], hidden);
-            assert_ne!(frames[1].1["nonce"], frames[2].1["nonce"]);
-        }
+        let (first, second) = (&connections[0], &connections[1]);
+        assert_eq!(first[0].0, HANDSHAKE);
+        assert_eq!(first[0].1, json!({ "v": 1, "client_id": CLIENT_ID }));
+        assert_eq!(first[1].0, FRAME);
+        assert_eq!(first[1].1["cmd"], "SET_ACTIVITY");
+        let sent: Vec<&Value> = first[1..].iter().map(|(_, frame)| &frame["args"]).collect();
+        assert_eq!(
+            sent,
+            [
+                &args(Some(&browsing())),
+                &args(Some(&playing())),
+                &args(None)
+            ]
+        );
+        assert_ne!(first[1].1["nonce"], first[2].1["nonce"]);
+        assert_eq!(second[0].0, HANDSHAKE);
+        let sent: Vec<&Value> = second[1..]
+            .iter()
+            .map(|(_, frame)| &frame["args"])
+            .collect();
+        assert_eq!(sent, [&args(Some(&playing())), &args(Some(&browsing()))]);
     }
 
     #[tokio::test]
     async fn no_discord_and_no_client_id_are_no_errors() {
         let nowhere = Presence::through(Some(CLIENT_ID), vec![PathBuf::from("nowhere")]);
-        nowhere.set(activity()).await;
-        nowhere.clear().await;
+        nowhere.browse(browsing()).await;
+        nowhere.play(playing()).await;
+        nowhere.stopped().await;
 
         let (pipe, _received, serving) = fake_discord("no-id", 1);
         let unregistered = Presence::through(None, vec![pipe]);
-        unregistered.set(activity()).await;
-        unregistered.clear().await;
+        unregistered.browse(browsing()).await;
+        unregistered.stopped().await;
         assert!(timeout(Duration::from_millis(300), serving).await.is_err());
     }
 
@@ -285,8 +327,8 @@ mod tests {
         });
         let presence = Presence::through(Some("1"), vec![pipe]);
 
-        presence.set(activity()).await;
-        presence.set(activity()).await;
+        presence.browse(browsing()).await;
+        presence.browse(browsing()).await;
         timeout(Duration::from_secs(5), serving)
             .await
             .unwrap()
@@ -294,30 +336,32 @@ mod tests {
         assert!(presence.state.lock().await.connection.is_none());
     }
 
-    /// Shows "Createrington, In the menu" on the Discord running on this machine for half a minute and prints what Discord stored. Needs `DISCORD_CLIENT_ID` in the environment: `pnpm exec infisical run --env=dev -- cargo test -p launcher-presence -- --ignored --nocapture`. `PRESENCE_LIVE_ACTIVITY` (JSON) sends another activity instead, to find out which field Discord hides.
+    /// Shows "Createrington, Playing" with both images on the Discord running on this machine for half a minute and prints what Discord stored. Needs `DISCORD_CLIENT_ID` in the environment: `pnpm exec infisical run --env=dev -- cargo test -p launcher-presence -- --ignored --nocapture`. `PRESENCE_LIVE_ACTIVITY` (JSON) sends another activity instead, to find out which field Discord hides.
     #[tokio::test]
     #[ignore = "talks to the real Discord: DISCORD_CLIENT_ID set, Discord running"]
     async fn the_real_discord_shows_the_activity() {
         let client_id = std::env::var("DISCORD_CLIENT_ID").expect("DISCORD_CLIENT_ID");
         let presence = Presence::new(Some(&client_id));
+        let pack = Modpack {
+            name: "Createrington Rails 'n Sails".into(),
+            icon_url: Some("https://media.forgecdn.net/avatars/thumbnails/1996/103/256/256/639228295180472322.png".into()),
+        };
 
         presence
-            .set(Activity::in_menu("Createrington", SystemTime::now()))
+            .play(Activity::playing(&pack, SystemTime::now()))
             .await;
         let mut state = presence.state.lock().await;
         let connection = state.connection.as_mut().expect("connected to Discord");
         let activity = match std::env::var("PRESENCE_LIVE_ACTIVITY") {
             Ok(json) => serde_json::from_str(&json).unwrap(),
-            Err(_) => {
-                serde_json::to_value(Activity::in_menu("Createrington", SystemTime::now())).unwrap()
-            }
+            Err(_) => serde_json::to_value(Activity::playing(&pack, SystemTime::now())).unwrap(),
         };
         println!("sending: {activity:#}");
         let stored = connection.set_activity_json(Some(activity)).await.unwrap();
         println!("Discord stored: {stored:#}");
         drop(state);
         tokio::time::sleep(Duration::from_secs(30)).await;
-        presence.clear().await;
+        presence.switch(false).await;
         assert!(presence.state.lock().await.connection.is_none());
     }
 }

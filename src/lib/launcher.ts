@@ -1,3 +1,4 @@
+import type { Page } from "../hooks/use-navigation";
 import { invoke } from "./invoke";
 
 export interface LauncherInfo {
@@ -20,4 +21,8 @@ export function getDiscordPresence(): Promise<boolean> {
 
 export function setDiscordPresence(on: boolean): Promise<boolean> {
   return invoke<boolean>("discord_presence_set", { on });
+}
+
+export function reportPage(instance: string, page: Page): Promise<void> {
+  return invoke<void>("presence_page", { instance, page });
 }
