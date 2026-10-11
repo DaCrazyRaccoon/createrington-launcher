@@ -176,6 +176,15 @@ impl Instance {
         Ok(true)
     }
 
+    /// The instance's name as its file says right now. `name` is what the file said when this value was read, and `describe` may have renamed the instance since.
+    pub(crate) async fn name_now(&self) -> String {
+        let file = self.folder.join(INSTANCE_FILE);
+        match marker::read_shared::<Stored>(&file).await {
+            Ok(Some(Shared { record, .. })) if record.id == self.id => record.name,
+            _ => self.name.clone(),
+        }
+    }
+
     fn stored(&self, channel: Channel) -> Stored {
         Stored {
             id: self.id.clone(),

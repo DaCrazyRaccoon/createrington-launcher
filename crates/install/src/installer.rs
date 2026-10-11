@@ -1175,7 +1175,7 @@ impl Installer {
         self.declare(vec![DownloadItem {
             kind: DownloadKind::Modpack,
             action,
-            name: self.instance.name.clone(),
+            name: self.instance.name_now().await,
             file: pack.zip.file_name.clone(),
             icon_url: None,
         }])
@@ -1734,6 +1734,22 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn the_install_that_names_the_instance_is_listed_under_the_new_name() {
+        let (installer, site, root, _) = installer("installer-project-download").await;
+        let source = pack(&site);
+        assert_eq!(installer.instance.name, "Createrington");
+
+        installer.install(&source).await.unwrap();
+
+        let entries = installer.history.entries().await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].item.kind, DownloadKind::Modpack);
+        assert_eq!(entries[0].item.name, "Createrington Pack");
+        assert_eq!(installer.instance.name_now().await, "Createrington Pack");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked() {
         let (installer, site, root, loader_bytes) = installer("installer-pack").await;
         let source = pack(&site);
@@ -1784,7 +1800,7 @@ pub(crate) mod tests {
             DownloadItem {
                 kind: DownloadKind::Modpack,
                 action: DownloadAction::Install,
-                name: installer.instance.name.clone(),
+                name: "Createrington Pack".into(),
                 file: zip,
                 icon_url: None,
             }
@@ -1886,7 +1902,8 @@ pub(crate) mod tests {
             assert_eq!(running[0].instance, instance.id);
             assert_eq!(running[0].item.kind, DownloadKind::Modpack);
             assert_eq!(running[0].item.action, DownloadAction::Install);
-            assert_eq!(running[0].item.name, instance.name);
+            assert_eq!(instance.name, "Createrington");
+            assert_eq!(running[0].item.name, "Createrington Pack");
             assert_eq!(running[0].more, 0);
             assert!(running[0].status.running);
             assert_eq!(running[0].status.step, Some(Step::Pack));
