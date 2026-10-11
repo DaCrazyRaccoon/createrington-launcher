@@ -13,3 +13,11 @@ export function getLauncherInfo(): Promise<LauncherInfo> {
 export function openApplyPage(): Promise<void> {
   return invoke<void>("apply_open");
 }
+
+export function getDiscordPresence(): Promise<boolean> {
+  return invoke<boolean>("discord_presence_get");
+}
+
+export function setDiscordPresence(on: boolean): Promise<boolean> {
+  return invoke<boolean>("discord_presence_set", { on });
+}

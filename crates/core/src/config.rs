@@ -93,6 +93,11 @@ pub fn msa_client_id() -> Option<&'static str> {
     option_env!("MSA_CLIENT_ID").filter(|id| !id.is_empty())
 }
 
+/// The launcher's application on the Discord developer portal, for Rich Presence. Public, like the client ID of Microsoft.
+pub fn discord_client_id() -> Option<&'static str> {
+    option_env!("DISCORD_CLIENT_ID").filter(|id| !id.is_empty())
+}
+
 /// The `{target}-{arch}` string of this build, as the update check path carries it: `windows-x86_64`.
 /// The names are the ones the updater fills into the path, so the app sees one platform everywhere.
 pub fn platform() -> String {

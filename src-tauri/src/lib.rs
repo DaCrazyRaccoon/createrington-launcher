@@ -1,9 +1,9 @@
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
     },
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use launcher_api::{
@@ -30,6 +30,7 @@ use launcher_install::{
     DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome, InstallStatus,
     Installers, Instance, InstanceId, Instances, Layout, PackState, RemovePlan, RunningDownload,
 };
+use launcher_presence::{Activity, Presence};
 use serde::Serialize;
 use tauri::{
     http::{header, Request, Response, StatusCode, Uri},
@@ -800,22 +801,50 @@ async fn game_start(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
+    presence: State<'_, Arc<Presence>>,
 ) -> Result<GameExit, GameFailure> {
     let instance = usable_instance(&instance, &instances).await?;
     let player = signed_in_player(&auth).await?;
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
+    presence.switch(game.discord_presence().await).await;
     let minimized = AtomicBool::new(false);
+    let shown = Mutex::new(None);
     let exit = game
         .play(&instance, &profile, player, || {
             minimize_main_window(&app);
             minimized.store(true, Ordering::Relaxed);
+            let presence = Arc::clone(&presence);
+            let activity = Activity::in_menu(&instance.name, SystemTime::now());
+            let showing = tauri::async_runtime::spawn(async move { presence.set(activity).await });
+            *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(showing);
         })
         .await;
+    let showing = shown.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(showing) = showing {
+        let _ = showing.await;
+    }
+    presence.clear().await;
     if minimized.load(Ordering::Relaxed) {
         show_main_window(&app);
     }
     Ok(exit?)
+}
+
+#[tauri::command]
+async fn discord_presence_get(game: State<'_, Game>) -> Result<bool, ()> {
+    Ok(game.discord_presence().await)
+}
+
+#[tauri::command]
+async fn discord_presence_set(
+    on: bool,
+    game: State<'_, Game>,
+    presence: State<'_, Arc<Presence>>,
+) -> Result<bool, GameFailure> {
+    let stored = game.set_discord_presence(on).await?;
+    presence.switch(stored).await;
+    Ok(stored)
 }
 
 #[tauri::command]
@@ -1154,6 +1183,7 @@ pub fn run() {
                 KeyringStore::curseforge_key(),
             )))));
             app.manage(LogShare::new()?);
+            app.manage(Arc::new(Presence::new(config::discord_client_id())));
             let info = config::launcher_info();
             log::info!(
                 "launcher {} started on the {:?} channel",
@@ -1215,7 +1245,9 @@ pub fn run() {
             memory_set_launcher,
             memory_set_custom,
             content_management_get,
-            content_management_set
+            content_management_set,
+            discord_presence_get,
+            discord_presence_set
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
