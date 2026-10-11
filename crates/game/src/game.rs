@@ -517,8 +517,8 @@ mod tests {
         .clone()
     }
 
-    const LOG: &str = "game-dev-createrington.log";
-    const PREVIOUS_LOG: &str = "game-dev-createrington.previous.log";
+    const LOG: &str = "game-Createrington.log";
+    const PREVIOUS_LOG: &str = "game-Createrington.previous.log";
 
     async fn game(test: &str) -> (Game, Instance, LaunchProfile, PathBuf) {
         let dir = scratch_dir(test);
@@ -537,7 +537,7 @@ mod tests {
         instances.list().await.unwrap().remove(0)
     }
 
-    const OTHER_LOG: &str = "game-staging-createrington.log";
+    const OTHER_LOG: &str = "game-Createrington (2).log";
 
     async fn other_instance_in(dir: &Path) -> Instance {
         let instances = Instances::new(dir, Channel::Staging);

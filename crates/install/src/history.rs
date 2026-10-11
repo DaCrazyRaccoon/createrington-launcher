@@ -605,7 +605,7 @@ mod tests {
     #[tokio::test]
     async fn run_the_launcher_never_saw_the_end_of_is_interrupted_on_the_next_start() {
         let dir = scratch_dir("history-interrupted");
-        let path = dir.join("downloads-dev.sqlite");
+        let path = dir.join("downloads.sqlite");
         let items = [item("jade", DownloadAction::Install)];
         {
             let history = DownloadHistory::open(&path).unwrap();
@@ -718,7 +718,7 @@ mod tests {
     #[tokio::test]
     async fn history_of_a_newer_launcher_is_left_alone() {
         let dir = scratch_dir("history-newer");
-        let path = dir.join("downloads-dev.sqlite");
+        let path = dir.join("downloads.sqlite");
         {
             let history = DownloadHistory::open(&path).unwrap();
             let items = [item("jade", DownloadAction::Install)];
@@ -750,7 +750,7 @@ mod tests {
     #[tokio::test]
     async fn file_that_is_no_history_is_set_aside_and_made_again() {
         let dir = scratch_dir("history-damaged");
-        let path = dir.join("downloads-dev.sqlite");
+        let path = dir.join("downloads.sqlite");
         std::fs::write(&path, b"this is not a database").unwrap();
 
         let history = DownloadHistory::open(&path).unwrap();
@@ -758,7 +758,7 @@ mod tests {
         history.finished("one", &items, Ending::Completed).await;
         drop(history);
 
-        let aside = dir.join("downloads-dev.sqlite.damaged");
+        let aside = dir.join("downloads.sqlite.damaged");
         assert_eq!(std::fs::read(aside).unwrap(), b"this is not a database");
         let reopened = DownloadHistory::open(&path).unwrap();
         assert_eq!(names(&reopened.entries().await.unwrap()), ["jade"]);
@@ -769,7 +769,7 @@ mod tests {
     #[tokio::test]
     async fn history_that_cannot_be_opened_right_now_is_left_as_it_is() {
         let dir = scratch_dir("history-busy");
-        let path = dir.join("downloads-dev.sqlite");
+        let path = dir.join("downloads.sqlite");
         {
             let history = DownloadHistory::open(&path).unwrap();
             let items = [item("jade", DownloadAction::Install)];
@@ -787,7 +787,7 @@ mod tests {
         drop(opened);
         holder.execute_batch("ROLLBACK").unwrap();
         drop(holder);
-        assert!(!dir.join("downloads-dev.sqlite.damaged").exists());
+        assert!(!dir.join("downloads.sqlite.damaged").exists());
         let reopened = DownloadHistory::open(&path).unwrap();
         assert_eq!(names(&reopened.entries().await.unwrap()), ["jade"]);
         drop(reopened);

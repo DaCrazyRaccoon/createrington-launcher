@@ -26,48 +26,12 @@ impl Channel {
         }
     }
 
-    /// Name of this channel's log file, without the extension. Channels share one log folder.
-    pub fn log_file_name(self) -> &'static str {
+    /// The application identifier a build of this channel must carry. The data folder is named after it, so each channel keeps its files in a folder of its own.
+    pub fn identifier(self) -> &'static str {
         match self {
-            Self::Dev => "launcher-dev",
-            Self::Staging => "launcher-staging",
-            Self::Production => "launcher",
-        }
-    }
-
-    /// Name of the game folder this channel had while a channel held one modpack. A folder of that name becomes an instance of the channel.
-    pub fn first_instance_name(self) -> &'static str {
-        match self {
-            Self::Dev => "dev",
-            Self::Staging => "staging",
-            Self::Production => "production",
-        }
-    }
-
-    /// What the name of a new instance folder of this channel starts with. Channels share one folder of instances.
-    pub fn instance_prefix(self) -> &'static str {
-        match self {
-            Self::Dev => "dev-",
-            Self::Staging => "staging-",
-            Self::Production => "",
-        }
-    }
-
-    /// Name of this channel's project cache in the data folder. Channels share the folder, not the cache.
-    pub fn cache_file_name(self) -> &'static str {
-        match self {
-            Self::Dev => "cache-dev.sqlite",
-            Self::Staging => "cache-staging.sqlite",
-            Self::Production => "cache.sqlite",
-        }
-    }
-
-    /// Name of this channel's download history in the data folder.
-    pub fn downloads_file_name(self) -> &'static str {
-        match self {
-            Self::Dev => "downloads-dev.sqlite",
-            Self::Staging => "downloads-staging.sqlite",
-            Self::Production => "downloads.sqlite",
+            Self::Dev => "com.createrington.launcher.dev",
+            Self::Staging => "com.createrington.launcher.staging",
+            Self::Production => "com.createrington.launcher",
         }
     }
 }
@@ -178,24 +142,16 @@ mod tests {
     }
 
     #[test]
-    fn each_channel_writes_its_own_log_file() {
-        assert_eq!(Channel::Dev.log_file_name(), "launcher-dev");
-        assert_eq!(Channel::Staging.log_file_name(), "launcher-staging");
-        assert_eq!(Channel::Production.log_file_name(), "launcher");
-    }
-
-    #[test]
-    fn each_channel_had_its_own_game_folder() {
-        assert_eq!(Channel::Dev.first_instance_name(), "dev");
-        assert_eq!(Channel::Staging.first_instance_name(), "staging");
-        assert_eq!(Channel::Production.first_instance_name(), "production");
-    }
-
-    #[test]
-    fn only_a_production_build_names_its_folders_without_the_channel() {
-        assert_eq!(Channel::Dev.instance_prefix(), "dev-");
-        assert_eq!(Channel::Staging.instance_prefix(), "staging-");
-        assert_eq!(Channel::Production.instance_prefix(), "");
+    fn each_channel_has_an_identifier_of_its_own() {
+        assert_eq!(Channel::Dev.identifier(), "com.createrington.launcher.dev");
+        assert_eq!(
+            Channel::Staging.identifier(),
+            "com.createrington.launcher.staging"
+        );
+        assert_eq!(
+            Channel::Production.identifier(),
+            "com.createrington.launcher"
+        );
     }
 
     #[test]
