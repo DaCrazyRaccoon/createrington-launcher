@@ -34,7 +34,7 @@ function App() {
           info={info}
           update={update}
           onInstanceGone={instances.reload}
-          onInstanceDescribed={() => void instances.reload()}
+          onInstanceDescribed={instances.refresh}
           onReady={setMainReady}
         />
       )}
