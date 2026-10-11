@@ -6,9 +6,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::config::Channel;
-
 const STATE_FORMAT: u32 = 1;
+const STATE_FILE: &str = "launcher.json";
 
 /// What one release of the launcher changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,27 +64,22 @@ pub fn bundled() -> &'static str {
     include_str!(concat!(env!("OUT_DIR"), "/release-notes.json"))
 }
 
-/// The bundled notes with whether `version` is new here. `dir` is the launcher's local data folder. The first start in a folder is noted as seen and shows nothing: there is no earlier version to compare with. So is a version the newest note is not about, like a build without a note of its own or an older build started after a newer one. Notes that cannot be read count as no notes.
-pub fn load(dir: &Path, channel: Channel, version: &str) -> ReleaseNotes {
+/// The bundled notes with whether `version` is new here. `dir` is the folder the launcher keeps its own state in. The first start in a folder is noted as seen and shows nothing: there is no earlier version to compare with. So is a version the newest note is not about, like a build without a note of its own or an older build started after a newer one. Notes that cannot be read count as no notes.
+pub fn load(dir: &Path, version: &str) -> ReleaseNotes {
     let notes = parse(bundled()).unwrap_or_else(|error| {
         log::warn!("the bundled release notes cannot be read: {error}");
         Vec::new()
     });
-    with_state(notes, dir, channel, version)
+    with_state(notes, dir, version)
 }
 
-fn with_state(
-    notes: Vec<ReleaseNote>,
-    dir: &Path,
-    channel: Channel,
-    version: &str,
-) -> ReleaseNotes {
+fn with_state(notes: Vec<ReleaseNote>, dir: &Path, version: &str) -> ReleaseNotes {
     let newest_is_this = notes.first().is_some_and(|note| note.version == version);
-    let unseen = match seen(dir, channel) {
+    let unseen = match seen(dir) {
         Some(seen) if seen == version => false,
         Some(_) if newest_is_this => true,
         _ => {
-            note_seen(dir, channel, version);
+            note_seen(dir, version);
             false
         }
     };
@@ -93,9 +87,9 @@ fn with_state(
 }
 
 /// Notes that the release notes of `version` were shown, so the next start does not show them again.
-pub fn mark_seen(dir: &Path, channel: Channel, version: &str) -> io::Result<()> {
+pub fn mark_seen(dir: &Path, version: &str) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let seen = match state(dir, channel) {
+    let seen = match state(dir) {
         Some(state) => Seen {
             seen_version: version.to_owned(),
             ..state
@@ -107,19 +101,19 @@ pub fn mark_seen(dir: &Path, channel: Channel, version: &str) -> io::Result<()> 
         },
     };
     let text = serde_json::to_string(&seen).map_err(io::Error::other)?;
-    fs::write(state_file(dir, channel), text)
+    fs::write(state_file(dir), text)
 }
 
 fn parse(json: &str) -> Result<Vec<ReleaseNote>, serde_json::Error> {
     serde_json::from_str(json)
 }
 
-fn state_file(dir: &Path, channel: Channel) -> PathBuf {
-    dir.join(format!("{}.json", channel.log_file_name()))
+fn state_file(dir: &Path) -> PathBuf {
+    dir.join(STATE_FILE)
 }
 
-fn state(dir: &Path, channel: Channel) -> Option<Seen> {
-    let text = fs::read_to_string(state_file(dir, channel)).ok()?;
+fn state(dir: &Path) -> Option<Seen> {
+    let text = fs::read_to_string(state_file(dir)).ok()?;
     let state: Seen = serde_json::from_str(&text).ok()?;
     Some(Seen {
         format: state.format.max(STATE_FORMAT),
@@ -127,12 +121,12 @@ fn state(dir: &Path, channel: Channel) -> Option<Seen> {
     })
 }
 
-fn seen(dir: &Path, channel: Channel) -> Option<String> {
-    Some(state(dir, channel)?.seen_version)
+fn seen(dir: &Path) -> Option<String> {
+    Some(state(dir)?.seen_version)
 }
 
-fn note_seen(dir: &Path, channel: Channel, version: &str) {
-    if let Err(error) = mark_seen(dir, channel, version) {
+fn note_seen(dir: &Path, version: &str) {
+    if let Err(error) = mark_seen(dir, version) {
         log::warn!("could not note which version ran here last: {error}");
     }
 }
@@ -140,7 +134,7 @@ fn note_seen(dir: &Path, channel: Channel, version: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config;
+    use crate::config::{self, Channel};
 
     fn scratch_dir(test: &str) -> PathBuf {
         let dir =
@@ -234,20 +228,19 @@ mod tests {
     #[test]
     fn first_start_shows_nothing_and_an_update_is_unseen_until_it_was_shown() {
         let dir = scratch_dir("seen");
-        let channel = Channel::Staging;
-        let unseen = |version: &str| with_state(some_notes(), &dir, channel, version).unseen;
+        let unseen = |version: &str| with_state(some_notes(), &dir, version).unseen;
 
         assert!(!unseen("0.1.6"));
-        assert_eq!(seen(&dir, channel).as_deref(), Some("0.1.6"));
+        assert_eq!(seen(&dir).as_deref(), Some("0.1.6"));
 
         assert!(unseen("0.1.7"));
         assert!(unseen("0.1.7"));
-        assert_eq!(seen(&dir, channel).as_deref(), Some("0.1.6"));
+        assert_eq!(seen(&dir).as_deref(), Some("0.1.6"));
 
-        mark_seen(&dir, channel, "0.1.7").unwrap();
+        mark_seen(&dir, "0.1.7").unwrap();
         assert!(!unseen("0.1.7"));
         assert_eq!(
-            fs::read_to_string(dir.join("launcher-staging.json")).unwrap(),
+            fs::read_to_string(dir.join("launcher.json")).unwrap(),
             r#"{"format":1,"seenVersion":"0.1.7"}"#
         );
         let _ = fs::remove_dir_all(&dir);
@@ -256,19 +249,14 @@ mod tests {
     #[test]
     fn state_written_before_formats_were_numbered_is_read_and_gets_its_number() {
         let dir = scratch_dir("state-format-1");
-        let channel = Channel::Staging;
         fs::create_dir_all(&dir).unwrap();
-        fs::write(
-            dir.join("launcher-staging.json"),
-            r#"{"seenVersion":"0.1.9"}"#,
-        )
-        .unwrap();
+        fs::write(dir.join("launcher.json"), r#"{"seenVersion":"0.1.9"}"#).unwrap();
 
-        assert_eq!(seen(&dir, channel).as_deref(), Some("0.1.9"));
-        mark_seen(&dir, channel, "0.2.0").unwrap();
+        assert_eq!(seen(&dir).as_deref(), Some("0.1.9"));
+        mark_seen(&dir, "0.2.0").unwrap();
 
         assert_eq!(
-            fs::read_to_string(dir.join("launcher-staging.json")).unwrap(),
+            fs::read_to_string(dir.join("launcher.json")).unwrap(),
             r#"{"format":1,"seenVersion":"0.2.0"}"#
         );
         let _ = fs::remove_dir_all(&dir);
@@ -277,18 +265,17 @@ mod tests {
     #[test]
     fn state_with_a_lower_number_is_written_with_the_number_of_this_launcher() {
         let dir = scratch_dir("state-lower");
-        let channel = Channel::Staging;
         fs::create_dir_all(&dir).unwrap();
         fs::write(
-            dir.join("launcher-staging.json"),
+            dir.join("launcher.json"),
             r#"{"format":0,"seenVersion":"0.1.9"}"#,
         )
         .unwrap();
 
-        mark_seen(&dir, channel, "0.2.0").unwrap();
+        mark_seen(&dir, "0.2.0").unwrap();
 
         assert_eq!(
-            fs::read_to_string(dir.join("launcher-staging.json")).unwrap(),
+            fs::read_to_string(dir.join("launcher.json")).unwrap(),
             r#"{"format":1,"seenVersion":"0.2.0"}"#
         );
         let _ = fs::remove_dir_all(&dir);
@@ -297,18 +284,17 @@ mod tests {
     #[test]
     fn state_of_a_newer_launcher_keeps_what_this_one_does_not_know() {
         let dir = scratch_dir("state-newer");
-        let channel = Channel::Staging;
         fs::create_dir_all(&dir).unwrap();
         fs::write(
-            dir.join("launcher-staging.json"),
+            dir.join("launcher.json"),
             r#"{"format":2,"seenVersion":"0.3.0","lastModpack":"createrington"}"#,
         )
         .unwrap();
 
-        mark_seen(&dir, channel, "0.2.0").unwrap();
+        mark_seen(&dir, "0.2.0").unwrap();
 
         assert_eq!(
-            fs::read_to_string(dir.join("launcher-staging.json")).unwrap(),
+            fs::read_to_string(dir.join("launcher.json")).unwrap(),
             r#"{"format":2,"seenVersion":"0.2.0","lastModpack":"createrington"}"#
         );
         let _ = fs::remove_dir_all(&dir);
@@ -317,47 +303,40 @@ mod tests {
     #[test]
     fn update_of_a_build_without_notes_shows_nothing_and_is_noted() {
         let dir = scratch_dir("no-notes");
-        let channel = Channel::Dev;
-        mark_seen(&dir, channel, "0.1.6").unwrap();
+        mark_seen(&dir, "0.1.6").unwrap();
 
-        let state = with_state(Vec::new(), &dir, channel, "0.1.7");
+        let state = with_state(Vec::new(), &dir, "0.1.7");
 
         assert_eq!(state.notes, []);
         assert!(!state.unseen);
-        assert_eq!(seen(&dir, channel).as_deref(), Some("0.1.7"));
-        assert!(!with_state(some_notes(), &dir, channel, "0.1.7").unseen);
+        assert_eq!(seen(&dir).as_deref(), Some("0.1.7"));
+        assert!(!with_state(some_notes(), &dir, "0.1.7").unseen);
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn version_the_newest_note_is_not_about_shows_nothing_and_is_noted() {
         let dir = scratch_dir("other-version");
-        let channel = Channel::Staging;
 
-        mark_seen(&dir, channel, "0.1.7").unwrap();
-        assert!(!with_state(some_notes(), &dir, channel, "0.1.8").unseen);
-        assert_eq!(seen(&dir, channel).as_deref(), Some("0.1.8"));
+        mark_seen(&dir, "0.1.7").unwrap();
+        assert!(!with_state(some_notes(), &dir, "0.1.8").unseen);
+        assert_eq!(seen(&dir).as_deref(), Some("0.1.8"));
 
-        assert!(!with_state(some_notes(), &dir, channel, "0.1.6").unseen);
-        assert_eq!(seen(&dir, channel).as_deref(), Some("0.1.6"));
+        assert!(!with_state(some_notes(), &dir, "0.1.6").unseen);
+        assert_eq!(seen(&dir).as_deref(), Some("0.1.6"));
 
-        assert!(with_state(some_notes(), &dir, channel, "0.1.7").unseen);
+        assert!(with_state(some_notes(), &dir, "0.1.7").unseen);
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn channels_and_an_unreadable_state_do_not_mix() {
-        let dir = scratch_dir("channels");
-        mark_seen(&dir, Channel::Staging, "0.1.6").unwrap();
+    fn an_unreadable_state_counts_as_a_first_start() {
+        let dir = scratch_dir("unreadable");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("launcher.json"), "not json").unwrap();
 
-        assert!(!with_state(some_notes(), &dir, Channel::Production, "1.0.0").unseen);
-        assert_eq!(seen(&dir, Channel::Production).as_deref(), Some("1.0.0"));
-        assert_eq!(seen(&dir, Channel::Staging).as_deref(), Some("0.1.6"));
-        assert!(dir.join("launcher.json").is_file());
-
-        fs::write(dir.join("launcher-staging.json"), "not json").unwrap();
-        assert!(!with_state(some_notes(), &dir, Channel::Staging, "0.1.7").unseen);
-        assert_eq!(seen(&dir, Channel::Staging).as_deref(), Some("0.1.7"));
+        assert!(!with_state(some_notes(), &dir, "0.1.7").unseen);
+        assert_eq!(seen(&dir).as_deref(), Some("0.1.7"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -365,11 +344,11 @@ mod tests {
     fn build_reads_its_own_notes_and_its_state() {
         let dir = scratch_dir("load");
 
-        let state = load(&dir, config::channel(), "0.1.7");
+        let state = load(&dir, "0.1.7");
 
         assert_eq!(state.notes, parse(bundled()).unwrap());
         assert!(!state.unseen);
-        assert_eq!(seen(&dir, config::channel()).as_deref(), Some("0.1.7"));
+        assert_eq!(seen(&dir).as_deref(), Some("0.1.7"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

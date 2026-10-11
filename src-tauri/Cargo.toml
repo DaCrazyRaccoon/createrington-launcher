@@ -9,6 +9,8 @@ name = "createrington_launcher_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
+launcher-core = { path = "../crates/core" }
+serde_json.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]

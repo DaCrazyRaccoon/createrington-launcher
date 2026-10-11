@@ -143,7 +143,7 @@ jobs:
           export LAUNCHER_CHANNEL LAUNCHER_API_BASE_URL MSA_CLIENT_ID DISCORD_CLIENT_ID LAUNCHER_UPDATER_PUBLIC_KEY
           test "$LAUNCHER_CHANNEL" = "staging" || { echo "::error::LAUNCHER_CHANNEL must be staging in the Infisical staging environment"; exit 1; }
           echo "Channel $LAUNCHER_CHANNEL, API $LAUNCHER_API_BASE_URL"
-          pnpm tauri build --runner cargo-xwin --target "$WINDOWS_TARGET" --bundles nsis
+          pnpm tauri build --config src-tauri/tauri.staging.conf.json --runner cargo-xwin --target "$WINDOWS_TARGET" --bundles nsis
 
       - name: Collect the installer
         id: installer
@@ -315,7 +315,7 @@ jobs:
           export LAUNCHER_CHANNEL LAUNCHER_API_BASE_URL MSA_CLIENT_ID DISCORD_CLIENT_ID LAUNCHER_UPDATER_PUBLIC_KEY
           test "$LAUNCHER_CHANNEL" = "staging" || { echo "::error::LAUNCHER_CHANNEL must be staging in the Infisical staging environment"; exit 1; }
           echo "Channel $LAUNCHER_CHANNEL, API $LAUNCHER_API_BASE_URL"
-          pnpm tauri build --bundles appimage,deb
+          pnpm tauri build --config src-tauri/tauri.staging.conf.json --bundles appimage,deb
 
       - name: Collect the packages
         env:

@@ -2,6 +2,7 @@ use std::{
     collections::HashSet,
     fmt, io,
     path::{Path, PathBuf},
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -19,8 +20,11 @@ use crate::{
 
 pub(crate) const INSTANCE_FILE: &str = "instance.json";
 const CREATERINGTON: &str = "Createrington";
-const UNNAMED_FOLDER: &str = "modpack";
-const FOLDER_NAME_LENGTH: usize = 48;
+const UNNAMED_FOLDER: &str = "Modpack";
+const FOLDER_NAME_LENGTH: usize = 64;
+const REFUSED_CHARACTERS: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+const DEVICE_NAMES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+const PORT_NAMES: [&str; 2] = ["COM", "LPT"];
 
 /// What tells one instance from another. It is made up when the instance is created and says nothing about what the instance holds.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -91,10 +95,16 @@ struct Stored {
         deserialize_with = "readable_project"
     )]
     project: Option<InstanceProject>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    unnamed_folder: bool,
 }
 
 impl Versioned for Stored {
     const FORMAT: u32 = 1;
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn readable_project<'de, D: Deserializer<'de>>(
@@ -120,6 +130,19 @@ pub struct Instance {
     folder: PathBuf,
     #[serde(skip)]
     newer: bool,
+    #[serde(skip)]
+    unnamed_folder: bool,
+}
+
+/// What became of an instance that was asked into the folder named after its modpack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Named {
+    /// It is in another folder now.
+    Moved,
+    /// It is in the folder it stays in.
+    InPlace,
+    /// It does not know yet what its modpack is called.
+    NotYet,
 }
 
 impl Instance {
@@ -128,7 +151,7 @@ impl Instance {
         &self.folder
     }
 
-    /// The name of the game folder. No other instance has it, on any channel.
+    /// The name of the game folder. No other instance has it.
     pub fn folder_name(&self) -> String {
         self.folder
             .file_name()
@@ -143,6 +166,11 @@ impl Instance {
             true => Err(InstallError::NewerLauncher),
             false => Ok(()),
         }
+    }
+
+    /// Whether the folder still has the name the instance was created with, before the app said what its modpack is called. Such a folder is named after the modpack once, by `Instances::name_folder`, and stays where it is from then on.
+    pub(crate) fn waits_for_its_name(&self) -> bool {
+        self.unnamed_folder && !self.newer
     }
 
     /// Names the instance after this project and keeps what it shows of the project, as the app describes the pack. A project without a name leaves the instance its own. Answers whether the file changed. An instance of a newer launcher is left as it is. The instance file is read and written without the lock `Instances` lists under, which an instance cannot reach: the caller keeps two calls for one instance apart, and an ID a listing gave a copied folder in between is given again by the next listing.
@@ -193,15 +221,17 @@ impl Instance {
             origin: self.origin,
             created_at: self.created_at,
             project: self.project.clone(),
+            unnamed_folder: self.unnamed_folder,
         }
     }
 }
 
-/// The instances of one channel. Their folders are the only list of them: a folder with an instance file is an instance, and a folder that is deleted is gone.
+/// The instances of one channel. Their folders are the only list of them: a folder with an instance file is an instance, and a folder that is deleted is gone. A clone is the same list.
+#[derive(Clone)]
 pub struct Instances {
     folder: PathBuf,
     channel: Channel,
-    changing: tokio::sync::Mutex<()>,
+    changing: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Instances {
@@ -210,18 +240,19 @@ impl Instances {
         Self {
             folder: Layout::new(root).instances(),
             channel,
-            changing: tokio::sync::Mutex::new(()),
+            changing: Arc::default(),
         }
     }
 
-    /// Every instance of this channel, the oldest first. The game folder a channel had before there were instances becomes one where it is, unless it already holds an instance file, readable or not. A copied folder gets an ID of its own and the folder it was copied from keeps its ID. A channel without an instance gets an empty one for Createrington.
+    /// Every instance of this channel, the oldest first. A copied folder gets an ID of its own and the folder it was copied from keeps its ID. A channel without an instance gets an empty one for Createrington, in a folder that waits for the name of its modpack.
     pub async fn list(&self) -> Result<Vec<Instance>, InstallError> {
         let _changing = self.changing.lock().await;
         let listed = async {
-            self.adopt_first().await?;
             let mut instances = self.told_apart(self.read().await?).await?;
             if instances.is_empty() {
-                let created = self.create(CREATERINGTON, Origin::Createrington).await?;
+                let created = self
+                    .create(CREATERINGTON, Origin::Createrington, true)
+                    .await?;
                 instances.push(created);
             }
             Ok(instances)
@@ -237,11 +268,64 @@ impl Instances {
 
     /// The instance with this ID, as its folder says right now. Changes nothing on disk.
     pub async fn find(&self, id: &InstanceId) -> Result<Instance, InstallError> {
+        let _changing = self.changing.lock().await;
         let instances = self.read().await.map_err(InstallError::Disk)?;
         instances
             .into_iter()
             .find(|instance| instance.id == *id)
             .ok_or(InstallError::UnknownInstance)
+    }
+
+    /// Names the folder of the instance with this ID after its modpack, once. An instance whose folder waits for its name moves into the folder named after it and is noted as named, so it stays there whatever it is called later. Every other instance stays where it is. The caller makes sure that nothing works in the folder meanwhile, and that the instance file is not written by anything else.
+    pub(crate) async fn name_folder(&self, id: &InstanceId) -> io::Result<Named> {
+        let _changing = self.changing.lock().await;
+        let instances = self.read().await?;
+        let Some(mut instance) = instances.into_iter().find(|instance| instance.id == *id) else {
+            return Ok(Named::InPlace);
+        };
+        if !instance.waits_for_its_name() {
+            return Ok(Named::InPlace);
+        }
+        if instance.project.is_none() {
+            return Ok(Named::NotYet);
+        }
+        let first = folder_name(&instance.name);
+        let current = instance.folder_name();
+        let mut number = 1;
+        let free = loop {
+            let candidate = numbered(&first, number);
+            if is_same_name(&candidate, &current) {
+                break None;
+            }
+            let folder = self.folder.join(candidate);
+            if !fs::try_exists(&folder).await? {
+                break Some(folder);
+            }
+            number += 1;
+        };
+        let named = match free {
+            Some(folder) => {
+                fs::rename(&instance.folder, &folder).await?;
+                log::info!(
+                    "the instance {} moved from {} to {}",
+                    instance.id,
+                    instance.folder.display(),
+                    folder.display()
+                );
+                instance.folder = folder;
+                Named::Moved
+            }
+            None => Named::InPlace,
+        };
+        instance.unnamed_folder = false;
+        let file = instance.folder.join(INSTANCE_FILE);
+        if let Err(error) = marker::write(&file, &instance.stored(self.channel)).await {
+            log::warn!(
+                "the folder of the instance {} could not be noted as named: {error}",
+                instance.id
+            );
+        }
+        Ok(named)
     }
 
     async fn read(&self) -> io::Result<Vec<Instance>> {
@@ -284,33 +368,8 @@ impl Instances {
             project: record.project,
             folder,
             newer,
+            unnamed_folder: record.unnamed_folder,
         })
-    }
-
-    async fn adopt_first(&self) -> io::Result<()> {
-        let folder = self.folder.join(self.channel.first_instance_name());
-        let Ok(found) = fs::metadata(&folder).await else {
-            return Ok(());
-        };
-        let file = folder.join(INSTANCE_FILE);
-        if !found.is_dir() || fs::try_exists(&file).await? {
-            return Ok(());
-        }
-        let stored = Stored {
-            id: InstanceId::new(),
-            name: CREATERINGTON.into(),
-            channel: self.channel,
-            origin: Origin::Createrington,
-            created_at: found.created().map_or_else(|_| now(), seconds),
-            project: None,
-        };
-        marker::write(&file, &stored).await?;
-        log::info!(
-            "the game folder {} is now the instance {}",
-            folder.display(),
-            stored.id
-        );
-        Ok(())
     }
 
     async fn told_apart(&self, instances: Vec<Instance>) -> io::Result<Vec<Instance>> {
@@ -326,6 +385,7 @@ impl Instances {
                     continue;
                 }
                 instance.id = InstanceId::new();
+                instance.unnamed_folder = false;
                 let file = instance.folder.join(INSTANCE_FILE);
                 marker::write(&file, &instance.stored(self.channel)).await?;
                 log::info!(
@@ -340,16 +400,17 @@ impl Instances {
         Ok(apart)
     }
 
-    async fn create(&self, name: &str, origin: Origin) -> io::Result<Instance> {
+    async fn create(
+        &self,
+        name: &str,
+        origin: Origin,
+        unnamed_folder: bool,
+    ) -> io::Result<Instance> {
         fs::create_dir_all(&self.folder).await?;
-        let first = format!("{}{}", self.channel.instance_prefix(), folder_name(name));
+        let first = folder_name(name);
         let mut number = 1;
         let folder = loop {
-            let candidate = match number {
-                1 => first.clone(),
-                number => format!("{first}-{number}"),
-            };
-            let folder = self.folder.join(candidate);
+            let folder = self.folder.join(numbered(&first, number));
             match fs::create_dir(&folder).await {
                 Ok(()) => break folder,
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
@@ -369,6 +430,7 @@ impl Instances {
             project: None,
             folder,
             newer: false,
+            unnamed_folder,
         };
         let file = instance.folder.join(INSTANCE_FILE);
         marker::write(&file, &instance.stored(self.channel)).await?;
@@ -400,17 +462,43 @@ fn seconds(time: SystemTime) -> u64 {
 fn folder_name(name: &str) -> String {
     let mut folder = String::new();
     for character in name.chars() {
-        if character.is_ascii_alphanumeric() {
-            folder.push(character.to_ascii_lowercase());
-        } else if !folder.is_empty() && !folder.ends_with('-') {
-            folder.push('-');
+        let refused = character.is_control() || REFUSED_CHARACTERS.contains(&character);
+        if !refused && !character.is_whitespace() {
+            folder.push(character);
+        } else if !folder.is_empty() && !folder.ends_with(' ') {
+            folder.push(' ');
         }
     }
-    folder.truncate(FOLDER_NAME_LENGTH);
-    match folder.trim_end_matches('-') {
+    let kept: String = folder.chars().take(FOLDER_NAME_LENGTH).collect();
+    match kept.trim_matches([' ', '.']) {
         "" => UNNAMED_FOLDER.into(),
+        folder if is_device_name(folder) => format!("_{folder}"),
         folder => folder.into(),
     }
+}
+
+fn is_device_name(folder: &str) -> bool {
+    let name = folder.split('.').next().unwrap_or_default().trim_end();
+    let name = name.to_uppercase();
+    if DEVICE_NAMES.contains(&name.as_str()) {
+        return true;
+    }
+    let mut characters = name.chars();
+    let port: String = characters.by_ref().take(3).collect();
+    let number = (characters.next(), characters.next());
+    PORT_NAMES.contains(&port.as_str())
+        && matches!(number, (Some('0'..='9' | '¹' | '²' | '³'), None))
+}
+
+fn numbered(folder: &str, number: u32) -> String {
+    match number {
+        1 => folder.to_owned(),
+        number => format!("{folder} ({number})"),
+    }
+}
+
+fn is_same_name(one: &str, other: &str) -> bool {
+    one.to_lowercase() == other.to_lowercase()
 }
 
 #[cfg(test)]
@@ -433,9 +521,22 @@ pub(crate) mod tests {
         names
     }
 
-    /// The one instance of the dev channel in `root`, in the folder a dev build had before there were instances.
+    /// The one instance of the dev channel in `root`, in a folder the player gave a name of their own.
     pub(crate) async fn first_instance(root: &Path) -> Instance {
-        std::fs::create_dir_all(root.join("instances/dev")).unwrap();
+        let folder = root.join("instances/dev");
+        std::fs::create_dir_all(&folder).unwrap();
+        let stored = Stored {
+            id: InstanceId::new(),
+            name: CREATERINGTON.into(),
+            channel: Channel::Dev,
+            origin: Origin::Createrington,
+            created_at: now(),
+            project: None,
+            unnamed_folder: false,
+        };
+        marker::write(&folder.join(INSTANCE_FILE), &stored)
+            .await
+            .unwrap();
         let mut instances = Instances::new(root, Channel::Dev).list().await.unwrap();
         assert_eq!(instances.len(), 1);
         instances.remove(0)
@@ -444,7 +545,7 @@ pub(crate) mod tests {
     /// One more instance of the dev channel in `root`.
     pub(crate) async fn another_instance(root: &Path, name: &str) -> Instance {
         Instances::new(root, Channel::Dev)
-            .create(name, Origin::Createrington)
+            .create(name, Origin::Createrington, false)
             .await
             .unwrap()
     }
@@ -524,7 +625,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn an_instance_whose_stored_project_cannot_be_read_is_still_that_instance() {
         let root = scratch_dir("instance-project-unreadable");
-        let folder = root.join("instances").join("dev-createrington");
+        let folder = root.join("instances").join("Createrington Pack");
         for (number, unreadable) in [json!("createrington"), json!({ "name": 7 }), json!(null)]
             .into_iter()
             .enumerate()
@@ -552,7 +653,7 @@ pub(crate) mod tests {
             assert_eq!(listed[0].folder(), folder);
             assert_eq!(listed[0].name, "Createrington Pack");
             assert_eq!(listed[0].project, None);
-            assert_eq!(folders(&root), ["dev-createrington"]);
+            assert_eq!(folders(&root), ["Createrington Pack"]);
 
             assert!(listed[0]
                 .describe(&project("Createrington Pack"))
@@ -572,9 +673,9 @@ pub(crate) mod tests {
 
         assert_eq!(listed.len(), 1);
         let instance = &listed[0];
-        let folder = root.join("instances").join("staging-createrington");
+        let folder = root.join("instances").join("Createrington");
         assert_eq!(instance.folder(), folder);
-        assert_eq!(instance.folder_name(), "staging-createrington");
+        assert_eq!(instance.folder_name(), "Createrington");
         assert_eq!(instance.name, "Createrington");
         assert_eq!(instance.origin, Origin::Createrington);
         assert!(instance.created_at > 0);
@@ -588,70 +689,57 @@ pub(crate) mod tests {
                 "channel": "staging",
                 "origin": { "source": "createrington" },
                 "createdAt": instance.created_at,
+                "unnamedFolder": true,
             })
         );
+        assert!(instance.waits_for_its_name());
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
 
         assert_eq!(instances.list().await.unwrap(), listed);
-        assert_eq!(folders(&root), ["staging-createrington"]);
+        assert_eq!(folders(&root), ["Createrington"]);
     }
 
     #[tokio::test]
-    async fn a_production_build_names_the_folder_after_the_modpack_alone() {
-        let root = scratch_dir("instance-production");
+    async fn no_channel_puts_its_name_on_the_folder() {
+        for channel in [Channel::Dev, Channel::Staging, Channel::Production] {
+            let root = scratch_dir(&format!("instance-channel-{channel:?}"));
 
-        let listed = Instances::new(&root, Channel::Production)
-            .list()
-            .await
-            .unwrap();
+            let listed = Instances::new(&root, channel).list().await.unwrap();
 
-        assert_eq!(listed[0].folder(), root.join("instances/createrington"));
+            assert_eq!(listed[0].folder(), root.join("instances/Createrington"));
+        }
     }
 
     #[tokio::test]
-    async fn the_game_folder_of_a_channel_becomes_an_instance_where_it_is() {
-        let root = scratch_dir("instance-adopt");
+    async fn a_game_folder_without_an_instance_file_is_left_as_it_is() {
+        let root = scratch_dir("instance-no-file");
         let folder = root.join("instances").join("staging");
         std::fs::create_dir_all(folder.join("mods")).unwrap();
         std::fs::write(folder.join("pack.json"), b"{\"version\":\"1.3.3\"}").unwrap();
         std::fs::write(folder.join("mods/create.jar"), b"create").unwrap();
-        let instances = Instances::new(&root, Channel::Staging);
 
-        let listed = instances.list().await.unwrap();
+        let listed = Instances::new(&root, Channel::Staging)
+            .list()
+            .await
+            .unwrap();
 
         assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].folder(), folder);
-        assert_eq!(listed[0].name, "Createrington");
-        assert_eq!(file_of(&folder)["channel"], "staging");
-        assert_eq!(
-            std::fs::read(folder.join("pack.json")).unwrap(),
-            b"{\"version\":\"1.3.3\"}"
-        );
-        assert_eq!(
-            std::fs::read(folder.join("mods/create.jar")).unwrap(),
-            b"create"
-        );
-        assert_eq!(folders(&root), ["staging"]);
-
-        assert_eq!(instances.list().await.unwrap(), listed);
+        assert_eq!(listed[0].folder(), root.join("instances/Createrington"));
+        assert!(!folder.join(INSTANCE_FILE).exists());
+        assert_eq!(folders(&root), ["Createrington", "staging"]);
     }
 
     #[tokio::test]
-    async fn channels_never_see_each_others_instances() {
+    async fn an_instance_another_channel_left_in_the_folder_is_not_listed() {
         let root = scratch_dir("instance-channels");
-        std::fs::create_dir_all(root.join("instances/production/saves")).unwrap();
         let staging = Instances::new(&root, Channel::Staging);
         let production = Instances::new(&root, Channel::Production);
 
         let tester = staging.list().await.unwrap();
-
-        assert_eq!(folders(&root), ["production", "staging-createrington"]);
-        assert!(!root.join("instances/production/instance.json").exists());
-
         let player = production.list().await.unwrap();
 
         assert_eq!(player.len(), 1);
-        assert_eq!(player[0].folder(), root.join("instances/production"));
+        assert_eq!(player[0].folder(), root.join("instances/Createrington (2)"));
         assert_ne!(player[0].id, tester[0].id);
         assert_eq!(staging.list().await.unwrap(), tester);
         assert!(matches!(
@@ -664,29 +752,138 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_folder_name_that_is_taken_gets_a_number() {
         let root = scratch_dir("instance-taken");
-        std::fs::create_dir_all(root.join("instances/dev-createrington/saves")).unwrap();
-        std::fs::write(root.join("instances/dev-createrington-2"), b"a file").unwrap();
+        std::fs::create_dir_all(root.join("instances/Createrington/saves")).unwrap();
+        std::fs::write(root.join("instances/Createrington (2)"), b"a file").unwrap();
 
         let listed = Instances::new(&root, Channel::Dev).list().await.unwrap();
 
-        assert_eq!(
-            listed[0].folder(),
-            root.join("instances/dev-createrington-3")
-        );
-        assert!(!root
-            .join("instances/dev-createrington/instance.json")
-            .exists());
+        assert_eq!(listed[0].folder(), root.join("instances/Createrington (3)"));
+        assert!(!root.join("instances/Createrington/instance.json").exists());
     }
 
     #[tokio::test]
     async fn an_empty_folder_of_that_name_is_taken_over() {
         let root = scratch_dir("instance-empty-folder");
-        std::fs::create_dir_all(root.join("instances/dev-createrington")).unwrap();
+        std::fs::create_dir_all(root.join("instances/Createrington")).unwrap();
 
         let listed = Instances::new(&root, Channel::Dev).list().await.unwrap();
 
-        assert_eq!(listed[0].folder(), root.join("instances/dev-createrington"));
-        assert_eq!(folders(&root), ["dev-createrington"]);
+        assert_eq!(listed[0].folder(), root.join("instances/Createrington"));
+        assert_eq!(folders(&root), ["Createrington"]);
+    }
+
+    fn waiting(root: &Path, folder: &str, format: u32) -> PathBuf {
+        let folder = root.join("instances").join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let stored = json!({
+            "format": format,
+            "id": folder.file_name().unwrap().to_string_lossy(),
+            "name": "Createrington Pack",
+            "channel": "dev",
+            "origin": { "source": "createrington" },
+            "createdAt": 1_790_000_000,
+            "project": {
+                "name": "Createrington Pack",
+                "summary": null,
+                "iconUrl": null,
+                "url": "https://www.curseforge.com/minecraft/modpacks/createrington-pack",
+            },
+            "unnamedFolder": true,
+        });
+        std::fs::write(
+            folder.join(INSTANCE_FILE),
+            serde_json::to_vec(&stored).unwrap(),
+        )
+        .unwrap();
+        folder
+    }
+
+    #[tokio::test]
+    async fn the_folder_of_the_first_instance_is_named_after_its_modpack_once() {
+        let root = scratch_dir("instance-name-folder");
+        let instances = Instances::new(&root, Channel::Dev);
+        let first = instances.list().await.unwrap().remove(0);
+        let named_now = || instances.name_folder(&first.id);
+
+        assert_eq!(named_now().await.unwrap(), Named::NotYet);
+        assert_eq!(folders(&root), ["Createrington"]);
+
+        let pack = project("Createrington Rails 'n Sails");
+        first.describe(&pack).await.unwrap();
+        assert_eq!(named_now().await.unwrap(), Named::Moved);
+
+        let named = instances.find(&first.id).await.unwrap();
+        let folder = root.join("instances/Createrington Rails 'n Sails");
+        assert_eq!(named.folder(), folder);
+        assert_eq!(named.name, "Createrington Rails 'n Sails");
+        assert!(!named.waits_for_its_name());
+        assert_eq!(file_of(&folder)["id"], json!(first.id));
+        assert_eq!(file_of(&folder)["project"]["name"], json!(named.name));
+        assert_eq!(file_of(&folder).get("unnamedFolder"), None);
+        assert_eq!(folders(&root), ["Createrington Rails 'n Sails"]);
+
+        named
+            .describe(&project("Createrington Skies"))
+            .await
+            .unwrap();
+        assert_eq!(named_now().await.unwrap(), Named::InPlace);
+
+        let renamed = instances.find(&first.id).await.unwrap();
+        assert_eq!(renamed.name, "Createrington Skies");
+        assert_eq!(renamed.folder(), folder);
+        assert_eq!(instances.list().await.unwrap(), [renamed]);
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_has_the_name_of_the_modpack_already_stays_and_waits_no_longer() {
+        let root = scratch_dir("instance-name-same");
+        let instances = Instances::new(&root, Channel::Dev);
+        let first = instances.list().await.unwrap().remove(0);
+        first.describe(&project("createrington")).await.unwrap();
+
+        let named = instances.name_folder(&first.id).await.unwrap();
+
+        assert_eq!(named, Named::InPlace);
+        assert_eq!(folders(&root), ["Createrington"]);
+        let kept = instances.find(&first.id).await.unwrap();
+        assert!(!kept.waits_for_its_name());
+        assert_eq!(kept.name, "createrington");
+    }
+
+    #[tokio::test]
+    async fn a_folder_whose_name_is_taken_gets_a_number() {
+        let root = scratch_dir("instance-name-taken");
+        std::fs::create_dir_all(root.join("instances/Createrington Pack/saves")).unwrap();
+        std::fs::write(root.join("instances/Createrington Pack (2)"), b"a file").unwrap();
+        let folder = waiting(&root, "Createrington", 1);
+        let instances = Instances::new(&root, Channel::Dev);
+        let id = instances.list().await.unwrap().remove(0).id;
+
+        assert_eq!(instances.name_folder(&id).await.unwrap(), Named::Moved);
+
+        assert!(!folder.exists());
+        assert_eq!(
+            instances.find(&id).await.unwrap().folder(),
+            root.join("instances/Createrington Pack (3)")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_instance_that_does_not_wait_for_a_name_is_never_moved() {
+        let root = scratch_dir("instance-name-own");
+        let own = first_instance(&root).await;
+        own.describe(&project("Createrington Pack")).await.unwrap();
+        let newer = waiting(&root, "newer", 2);
+        let instances = Instances::new(&root, Channel::Dev);
+        let listed = instances.list().await.unwrap();
+        let newer_id = &listed.iter().find(|one| one.folder() == newer).unwrap().id;
+
+        for id in [&own.id, newer_id, &InstanceId::new()] {
+            assert_eq!(instances.name_folder(id).await.unwrap(), Named::InPlace);
+        }
+
+        assert_eq!(folders(&root), ["dev", "newer"]);
+        assert_eq!(file_of(&newer)["unnamedFolder"], json!(true));
     }
 
     #[tokio::test]
@@ -694,7 +891,7 @@ pub(crate) mod tests {
         let root = scratch_dir("instance-copy");
         let instances = Instances::new(&root, Channel::Dev);
         let first = instances.list().await.unwrap().remove(0);
-        let copy = root.join("instances").join("dev-createrington - Copy");
+        let copy = root.join("instances").join("Createrington - Copy");
         std::fs::create_dir_all(&copy).unwrap();
         std::fs::copy(first.folder().join(INSTANCE_FILE), copy.join(INSTANCE_FILE)).unwrap();
 
@@ -706,6 +903,9 @@ pub(crate) mod tests {
         assert_ne!(listed[1].id, first.id);
         assert_eq!(file_of(&copy)["id"], json!(listed[1].id));
         assert_eq!(file_of(first.folder())["id"], json!(first.id));
+        assert!(listed[0].waits_for_its_name());
+        assert!(!listed[1].waits_for_its_name());
+        assert_eq!(file_of(&copy).get("unnamedFolder"), None);
         assert_eq!(instances.list().await.unwrap(), listed);
         assert_eq!(instances.find(&listed[1].id).await.unwrap(), listed[1]);
     }
@@ -760,7 +960,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn an_instance_of_a_newer_launcher_is_listed_and_left_as_it_is() {
         let root = scratch_dir("instance-newer");
-        let folder = root.join("instances").join("dev-createrington");
+        let folder = root.join("instances").join("Createrington");
         std::fs::create_dir_all(&folder).unwrap();
         let newer = json!({
             "format": 2,
@@ -783,7 +983,7 @@ pub(crate) mod tests {
             Err(InstallError::NewerLauncher)
         ));
         assert_eq!(std::fs::read(folder.join(INSTANCE_FILE)).unwrap(), written);
-        assert_eq!(folders(&root), ["dev-createrington"]);
+        assert_eq!(folders(&root), ["Createrington"]);
     }
 
     #[tokio::test]
@@ -801,7 +1001,7 @@ pub(crate) mod tests {
         let listed = Instances::new(&root, Channel::Dev).list().await.unwrap();
 
         assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].folder(), root.join("instances/dev-createrington"));
+        assert_eq!(listed[0].folder(), root.join("instances/Createrington"));
         assert_eq!(
             std::fs::read(broken.join(INSTANCE_FILE)).unwrap(),
             b"{ not json"
@@ -810,20 +1010,67 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn folder_names_are_plain_lowercase_words() {
-        assert_eq!(folder_name("Createrington"), "createrington");
+    fn a_folder_is_named_as_its_modpack_is() {
+        for name in [
+            "Createrington",
+            "Createrington Rails 'n Sails",
+            "All the Mods 10!",
+            "Čeština",
+            "Console",
+            "COM10",
+            "v1.2 (beta)",
+        ] {
+            assert_eq!(folder_name(name), name);
+        }
+    }
+
+    #[test]
+    fn a_folder_name_leaves_out_what_a_file_system_refuses() {
         assert_eq!(
-            folder_name("Createrington Rails 'n Sails"),
-            "createrington-rails-n-sails"
+            folder_name("Createrington: Reloaded"),
+            "Createrington Reloaded"
         );
-        assert_eq!(folder_name("  All the Mods 10!  "), "all-the-mods-10");
+        assert_eq!(folder_name("  All  the\tMods\n10  "), "All the Mods 10");
+        assert_eq!(folder_name("a<b>c\"d/e\\f|g?h*i"), "a b c d e f g h i");
         assert_eq!(folder_name("../..\\evil"), "evil");
-        assert_eq!(folder_name("Čeština"), "e-tina");
-        assert_eq!(folder_name("???"), "modpack");
-        assert_eq!(folder_name(""), "modpack");
-        let long = folder_name(&"word ".repeat(40));
-        assert!(long.len() <= FOLDER_NAME_LENGTH);
-        assert!(!long.ends_with('-'));
+        assert_eq!(folder_name("Pack v1."), "Pack v1");
+        assert_eq!(folder_name(".hidden"), "hidden");
+        for nameless in ["", "???", "...", " . ", "\u{7}"] {
+            assert_eq!(folder_name(nameless), "Modpack", "{nameless:?}");
+        }
+    }
+
+    #[test]
+    fn a_folder_is_never_named_as_a_device_is() {
+        for (name, folder) in [
+            ("CON", "_CON"),
+            ("nul", "_nul"),
+            ("Aux.old", "_Aux.old"),
+            ("PRN .txt", "_PRN .txt"),
+            ("com1", "_com1"),
+            ("LPT9.pack", "_LPT9.pack"),
+            ("COM²", "_COM²"),
+        ] {
+            assert_eq!(folder_name(name), folder);
+        }
+    }
+
+    #[test]
+    fn a_long_folder_name_is_cut_at_a_character() {
+        let long = folder_name(&"abc ".repeat(40));
+        assert_eq!(long.chars().count(), FOLDER_NAME_LENGTH - 1);
+        assert!(long.ends_with("abc"));
+
+        let accented = folder_name(&"š".repeat(100));
+        assert_eq!(accented.chars().count(), FOLDER_NAME_LENGTH);
+    }
+
+    #[test]
+    fn a_taken_folder_name_is_counted_from_two() {
+        assert_eq!(numbered("Createrington", 1), "Createrington");
+        assert_eq!(numbered("Createrington", 2), "Createrington (2)");
+        assert!(is_same_name("Createrington Pack", "createrington pack"));
+        assert!(!is_same_name("Createrington", "Createrington (2)"));
     }
 
     #[test]
@@ -834,8 +1081,9 @@ pub(crate) mod tests {
             origin: Origin::Createrington,
             created_at: 1_790_000_000,
             project: None,
-            folder: PathBuf::from("instances").join("staging"),
+            folder: PathBuf::from("instances").join("Createrington"),
             newer: false,
+            unnamed_folder: true,
         };
 
         assert_eq!(

@@ -35,7 +35,7 @@ use launcher_presence::{Activity, Presence};
 use serde::Serialize;
 use tauri::{
     http::{header, Request, Response, StatusCode, Uri},
-    AppHandle, Manager, State, UriSchemeResponder, Url,
+    AppHandle, Manager, State, UriSchemeResponder, Url, WebviewWindowBuilder,
 };
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
@@ -43,6 +43,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+const LOG_FILE_NAME: &str = "launcher";
 const LOG_FILE_MAX_BYTES: u128 = 1_000_000;
 const LOG_FILES_KEPT: usize = 2;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
@@ -229,13 +230,14 @@ fn link_open(app: AppHandle, url: String) -> Result<(), String> {
     })
 }
 
+fn layout(app: &AppHandle) -> tauri::Result<Layout> {
+    Ok(Layout::new(app.path().app_local_data_dir()?))
+}
+
 #[tauri::command]
 async fn release_notes(app: AppHandle) -> Result<ReleaseNotes, String> {
-    let dir = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|error| error.to_string())?;
-    let load = move || notes::load(&dir, config::channel(), config::launcher_info().version);
+    let dir = layout(&app).map_err(|error| error.to_string())?.data();
+    let load = move || notes::load(&dir, config::launcher_info().version);
     tauri::async_runtime::spawn_blocking(load)
         .await
         .map_err(|error| error.to_string())
@@ -243,11 +245,8 @@ async fn release_notes(app: AppHandle) -> Result<ReleaseNotes, String> {
 
 #[tauri::command]
 async fn release_notes_seen(app: AppHandle) -> Result<(), String> {
-    let dir = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|error| error.to_string())?;
-    let mark = move || notes::mark_seen(&dir, config::channel(), config::launcher_info().version);
+    let dir = layout(&app).map_err(|error| error.to_string())?.data();
+    let mark = move || notes::mark_seen(&dir, config::launcher_info().version);
     tauri::async_runtime::spawn_blocking(mark)
         .await
         .map_err(|error| error.to_string())?
@@ -1082,7 +1081,7 @@ fn update_progress(progress: State<'_, UpdateProgress>) -> Option<UpdateDownload
 
 fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     let file = TargetKind::LogDir {
-        file_name: Some(config::channel().log_file_name().into()),
+        file_name: Some(LOG_FILE_NAME.into()),
     };
     tauri_plugin_log::Builder::new()
         .targets([Target::new(TargetKind::Stdout), Target::new(file)])
@@ -1111,8 +1110,7 @@ fn minimize_main_window(app: &AppHandle) {
 fn single_instance_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("single-instance")
         .setup(|app, _| {
-            let dir = app.path().app_local_data_dir()?;
-            match instance::claim(&dir, config::channel()) {
+            match instance::claim(&layout(app)?.data()) {
                 Ok(Claim::First(running)) => {
                     let app = app.clone();
                     std::thread::spawn(move || loop {
@@ -1189,14 +1187,11 @@ pub fn run() {
         .manage(UpdateProgress::default())
         .setup(|app| {
             let root = app.path().app_local_data_dir()?;
-            let settings = Layout::new(&root).settings();
-            app.manage(Game::new(settings, app.path().app_log_dir()?));
-            app.manage(Instances::new(&root, config::channel()));
-            app.manage(Installers::new(
-                root,
-                config::channel().cache_file_name(),
-                config::channel().downloads_file_name(),
-            )?);
+            let layout = Layout::new(&root);
+            app.manage(Game::new(layout.settings(), app.path().app_log_dir()?));
+            let instances = Instances::new(&root, config::channel());
+            app.manage(instances.clone());
+            app.manage(Installers::new(root, instances)?);
             app.manage(Modrinth::new()?);
             app.manage(Arc::new(CurseforgeKey::new(Arc::new(Keyring(
                 KeyringStore::curseforge_key(),
@@ -1211,6 +1206,12 @@ pub fn run() {
                 let stored = async { Ok::<_, Infallible>(game.discord_presence().await) };
                 let _ = handle.state::<Presence>().switch_with(stored).await;
             });
+            let windows = &app.config().app.windows;
+            for window in windows.iter().filter(|window| !window.create) {
+                WebviewWindowBuilder::from_config(app.handle(), window)?
+                    .data_directory(layout.webview())
+                    .build()?;
+            }
             let info = config::launcher_info();
             log::info!(
                 "launcher {} started on the {:?} channel",
