@@ -641,6 +641,7 @@ dependencies = [
  "launcher-core",
  "launcher-game",
  "launcher-install",
+ "launcher-presence",
  "log",
  "serde",
  "serde_json",
@@ -2243,6 +2244,17 @@ dependencies = [
  "uuid",
  "windows-sys 0.59.0",
  "zip",
+]
+
+[[package]]
+name = "launcher-presence"
+version = "0.2.0"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

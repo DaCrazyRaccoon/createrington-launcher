@@ -138,8 +138,9 @@ jobs:
           LAUNCHER_CHANNEL=$(bash scripts/ci-secret.sh LAUNCHER_CHANNEL staging)
           LAUNCHER_API_BASE_URL=$(bash scripts/ci-secret.sh LAUNCHER_API_BASE_URL staging)
           MSA_CLIENT_ID=$(bash scripts/ci-secret.sh MSA_CLIENT_ID staging)
+          DISCORD_CLIENT_ID=$(bash scripts/ci-secret.sh DISCORD_CLIENT_ID staging)
           LAUNCHER_UPDATER_PUBLIC_KEY=$(bash scripts/ci-secret.sh LAUNCHER_UPDATER_PUBLIC_KEY staging)
-          export LAUNCHER_CHANNEL LAUNCHER_API_BASE_URL MSA_CLIENT_ID LAUNCHER_UPDATER_PUBLIC_KEY
+          export LAUNCHER_CHANNEL LAUNCHER_API_BASE_URL MSA_CLIENT_ID DISCORD_CLIENT_ID LAUNCHER_UPDATER_PUBLIC_KEY
           test "$LAUNCHER_CHANNEL" = "staging" || { echo "::error::LAUNCHER_CHANNEL must be staging in the Infisical staging environment"; exit 1; }
           echo "Channel $LAUNCHER_CHANNEL, API $LAUNCHER_API_BASE_URL"
           pnpm tauri build --runner cargo-xwin --target "$WINDOWS_TARGET" --bundles nsis
@@ -309,8 +310,9 @@ jobs:
           LAUNCHER_CHANNEL=$(bash scripts/ci-secret.sh LAUNCHER_CHANNEL staging)
           LAUNCHER_API_BASE_URL=$(bash scripts/ci-secret.sh LAUNCHER_API_BASE_URL staging)
           MSA_CLIENT_ID=$(bash scripts/ci-secret.sh MSA_CLIENT_ID staging)
+          DISCORD_CLIENT_ID=$(bash scripts/ci-secret.sh DISCORD_CLIENT_ID staging)
           LAUNCHER_UPDATER_PUBLIC_KEY=$(bash scripts/ci-secret.sh LAUNCHER_UPDATER_PUBLIC_KEY staging)
-          export LAUNCHER_CHANNEL LAUNCHER_API_BASE_URL MSA_CLIENT_ID LAUNCHER_UPDATER_PUBLIC_KEY
+          export LAUNCHER_CHANNEL LAUNCHER_API_BASE_URL MSA_CLIENT_ID DISCORD_CLIENT_ID LAUNCHER_UPDATER_PUBLIC_KEY
           test "$LAUNCHER_CHANNEL" = "staging" || { echo "::error::LAUNCHER_CHANNEL must be staging in the Infisical staging environment"; exit 1; }
           echo "Channel $LAUNCHER_CHANNEL, API $LAUNCHER_API_BASE_URL"
           pnpm tauri build --bundles appimage,deb

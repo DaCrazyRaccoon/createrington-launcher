@@ -1,7 +1,8 @@
 use std::{
+    convert::Infallible,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
     },
     time::Duration,
 };
@@ -30,6 +31,7 @@ use launcher_install::{
     DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome, InstallStatus,
     Installers, Instance, InstanceId, Instances, Layout, PackState, RemovePlan, RunningDownload,
 };
+use launcher_presence::{Activity, Presence};
 use serde::Serialize;
 use tauri::{
     http::{header, Request, Response, StatusCode, Uri},
@@ -800,22 +802,68 @@ async fn game_start(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
+    presence: State<'_, Presence>,
 ) -> Result<GameExit, GameFailure> {
     let instance = usable_instance(&instance, &instances).await?;
     let player = signed_in_player(&auth).await?;
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
     let minimized = AtomicBool::new(false);
+    let shown = Mutex::new(None);
     let exit = game
         .play(&instance, &profile, player, || {
             minimize_main_window(&app);
             minimized.store(true, Ordering::Relaxed);
+            let playing = presence.play(Activity::playing(&shown_modpack(&instance)));
+            *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
         })
         .await;
+    drop(shown);
     if minimized.load(Ordering::Relaxed) {
         show_main_window(&app);
     }
     Ok(exit?)
+}
+
+fn shown_modpack(instance: &Instance) -> launcher_presence::Modpack {
+    launcher_presence::Modpack {
+        name: instance.name.clone(),
+        icon_url: instance
+            .project
+            .as_ref()
+            .and_then(|project| project.icon_url.clone()),
+    }
+}
+
+#[tauri::command]
+async fn presence_page(
+    instance: InstanceId,
+    page: launcher_presence::Page,
+    instances: State<'_, Instances>,
+    presence: State<'_, Presence>,
+) -> Result<(), InstallFailure> {
+    let instance = instances.find(&instance).await?;
+    presence.browse(Activity::browsing(&shown_modpack(&instance), page));
+    Ok(())
+}
+
+#[tauri::command]
+fn presence_leave(presence: State<'_, Presence>) {
+    presence.leave();
+}
+
+#[tauri::command]
+async fn discord_presence_get(game: State<'_, Game>) -> Result<bool, ()> {
+    Ok(game.discord_presence().await)
+}
+
+#[tauri::command]
+async fn discord_presence_set(
+    on: bool,
+    game: State<'_, Game>,
+    presence: State<'_, Presence>,
+) -> Result<bool, GameFailure> {
+    Ok(presence.switch_with(game.set_discord_presence(on)).await?)
 }
 
 #[tauri::command]
@@ -1154,6 +1202,15 @@ pub fn run() {
                 KeyringStore::curseforge_key(),
             )))));
             app.manage(LogShare::new()?);
+            let (presence, showing) = Presence::new(config::discord_client_id());
+            app.manage(presence);
+            tauri::async_runtime::spawn(showing);
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let game = handle.state::<Game>();
+                let stored = async { Ok::<_, Infallible>(game.discord_presence().await) };
+                let _ = handle.state::<Presence>().switch_with(stored).await;
+            });
             let info = config::launcher_info();
             log::info!(
                 "launcher {} started on the {:?} channel",
@@ -1215,7 +1272,11 @@ pub fn run() {
             memory_set_launcher,
             memory_set_custom,
             content_management_get,
-            content_management_set
+            content_management_set,
+            discord_presence_get,
+            discord_presence_set,
+            presence_page,
+            presence_leave
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

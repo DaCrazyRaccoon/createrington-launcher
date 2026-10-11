@@ -10,6 +10,7 @@ import { useMainAction, type MainAction } from "../hooks/use-main-action";
 import { useMemory } from "../hooks/use-memory";
 import { useModpack } from "../hooks/use-modpack";
 import { useNavigation } from "../hooks/use-navigation";
+import { usePresencePage } from "../hooks/use-presence-page";
 import { useReleaseNotes } from "../hooks/use-release-notes";
 import { useReleases } from "../hooks/use-releases";
 import type { Session } from "../hooks/use-session";
@@ -68,6 +69,7 @@ export function MainScreen({
   const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
   const navigation = useNavigation();
+  usePresencePage(instance, navigation.page);
   const releases = useReleases(
     instance.id,
     navigation.page === "versions",
