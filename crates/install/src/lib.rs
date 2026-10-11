@@ -50,7 +50,7 @@ pub use installer::{
     Contents, InstallStatus, Installer, Installers, PackAction, PackState, RunningDownload,
     SetupError, Step,
 };
-pub use instance::{Instance, InstanceId, Instances, Origin};
+pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
 pub use java::JavaRuntime;
 pub use layout::Layout;
 pub use loader::Loader;

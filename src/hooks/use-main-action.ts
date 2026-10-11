@@ -82,6 +82,7 @@ export function useMainAction(
   onRefused: (error: AuthFailure) => void,
   onGone: () => Promise<string | null>,
   onFinished: (finished: Finished) => void,
+  onDescribed: () => void,
 ): MainAction {
   const [pack, setPack] = useState<PackState | null>(null);
   const [ready, setReady] = useState(false);
@@ -93,6 +94,7 @@ export function useMainAction(
   const refused = useRef(onRefused);
   const gone = useRef(onGone);
   const finished = useRef(onFinished);
+  const described = useRef(onDescribed);
 
   if (instance !== shown) {
     setShown(instance);
@@ -104,6 +106,7 @@ export function useMainAction(
     refused.current = onRefused;
     gone.current = onGone;
     finished.current = onFinished;
+    described.current = onDescribed;
   });
 
   const fail = useCallback((error: unknown, retry: Retry) => {
@@ -157,6 +160,7 @@ export function useMainAction(
       getPackState(of, appReachable)
         .then((state) => {
           setPack(state);
+          if (state.latest !== null) described.current();
           return state;
         })
         .catch((error: unknown) => {

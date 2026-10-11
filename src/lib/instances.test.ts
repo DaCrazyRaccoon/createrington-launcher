@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { invokeInTurn, isInTurn, stopWaitingRuns } from "./instances";
+import {
+  invokeInTurn,
+  isInTurn,
+  refreshed,
+  stopWaitingRuns,
+  type Instance,
+} from "./instances";
 import { invoke } from "./invoke";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
@@ -139,5 +145,69 @@ describe("invokeInTurn", () => {
     expect(commands()).toEqual(["content_install"]);
     asked[0].answer("installed");
     await expect(run).resolves.toBe("installed");
+  });
+});
+
+describe("refreshed", () => {
+  const described: Instance = {
+    id: "a",
+    name: "Createrington Rails 'n Sails",
+    origin: { source: "createrington" },
+    createdAt: 1_790_000_000,
+    project: {
+      name: "Createrington Rails 'n Sails",
+      summary: "A third season",
+      iconUrl: "https://media.forgecdn.net/avatars/pack.png",
+      url: "https://www.curseforge.com/minecraft/modpacks/createrington",
+    },
+  };
+  const undescribed: Instance = {
+    ...described,
+    name: "Createrington",
+    project: null,
+  };
+  const other: Instance = { ...undescribed, id: "b", name: "Other" };
+
+  test("takes the listed instance once the app has described it", () => {
+    expect(refreshed(undescribed, [described])).toBe(described);
+  });
+
+  test("keeps the very instance that is shown when nothing about it changed", () => {
+    const again: Instance = {
+      ...described,
+      project: described.project && { ...described.project },
+    };
+    expect(refreshed(described, [again])).toBe(described);
+    expect(refreshed(undescribed, [{ ...undescribed }])).toBe(undescribed);
+  });
+
+  test("follows a new icon, summary or page of the project", () => {
+    const changes = [
+      { iconUrl: null },
+      { summary: null },
+      { url: "https://www.curseforge.com/minecraft/modpacks/renamed" },
+      { name: "Renamed on CurseForge" },
+    ];
+    for (const change of changes) {
+      const now: Instance = {
+        ...described,
+        project: described.project && { ...described.project, ...change },
+      };
+      expect(refreshed(described, [now])).toBe(now);
+    }
+    expect(refreshed(described, [undescribed])).toBe(undescribed);
+  });
+
+  test("stays on the shown instance whatever the order of the list", () => {
+    expect(refreshed(undescribed, [other, described])).toBe(described);
+    expect(refreshed(undescribed, [other, { ...undescribed }])).toBe(
+      undescribed,
+    );
+  });
+
+  test("changes nothing when the shown instance is not listed or none is shown", () => {
+    expect(refreshed(described, [other])).toBe(described);
+    expect(refreshed(described, [])).toBe(described);
+    expect(refreshed(null, [described])).toBeNull();
   });
 });

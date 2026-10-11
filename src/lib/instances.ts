@@ -5,17 +5,52 @@ export interface Origin {
   source: "createrington";
 }
 
+export interface InstanceProject {
+  name: string;
+  summary: string | null;
+  iconUrl: string | null;
+  url: string;
+}
+
 export interface Instance {
   id: string;
   name: string;
   origin: Origin;
   createdAt: number;
+  project: InstanceProject | null;
 }
 
 const goneListeners = new Set<() => void>();
 
 export function listInstances(): Promise<Instance[]> {
   return invoke<Instance[]>("instances_list");
+}
+
+function isSameProject(
+  one: InstanceProject | null,
+  other: InstanceProject | null,
+): boolean {
+  if (one === null || other === null) return one === other;
+  return (
+    one.name === other.name &&
+    one.summary === other.summary &&
+    one.iconUrl === other.iconUrl &&
+    one.url === other.url
+  );
+}
+
+export function refreshed(
+  shown: Instance | null,
+  listed: Instance[],
+): Instance | null {
+  const now = listed.find((instance) => instance.id === shown?.id);
+  if (!shown || !now) return shown;
+  const same =
+    now.name === shown.name &&
+    now.origin.source === shown.origin.source &&
+    now.createdAt === shown.createdAt &&
+    isSameProject(now.project, shown.project);
+  return same ? shown : now;
 }
 
 export function onInstanceGone(listener: () => void): () => void {

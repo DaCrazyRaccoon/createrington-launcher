@@ -349,6 +349,7 @@ impl Installers {
             projects_failed_at: Mutex::default(),
             modrinth_failed_at: Mutex::default(),
             fingerprints_failed_at: Mutex::default(),
+            describing: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -384,6 +385,8 @@ pub struct Installer {
     pub(crate) modrinth_failed_at: Mutex<Option<Instant>>,
     /// When the app's fingerprint lookup last failed: its own backoff, since that route depends on CurseForge answering and the pack files lookup does not.
     fingerprints_failed_at: Mutex<Option<Instant>>,
+    /// Held while the instance file is rewritten with the pack's project, so a check and a run that learn of it at once do not write the file over each other.
+    describing: tokio::sync::Mutex<()>,
 }
 
 impl Installer {
@@ -485,7 +488,10 @@ impl Installer {
     pub async fn pack_state(&self, source: &impl PackSource) -> Result<PackState, InstallError> {
         let installed = self.record().await?;
         let latest = match source.latest_pack().await {
-            Ok(pack) => Some(pack),
+            Ok(pack) => {
+                self.describe(&pack).await;
+                Some(pack)
+            }
             Err(error) if is_definite(&error) => return Err(error.into()),
             Err(error) => {
                 log::warn!(
@@ -496,6 +502,19 @@ impl Installer {
             }
         };
         Ok(PackState::of(installed, latest))
+    }
+
+    async fn describe(&self, pack: &Pack) {
+        let Some(project) = &pack.project else {
+            return;
+        };
+        let _describing = self.describing.lock().await;
+        if let Err(error) = self.instance.describe(project).await {
+            log::warn!(
+                "the instance could not be named after {}: {error}",
+                project.name
+            );
+        }
     }
 
     /// The main action for what is installed, without asking the app which release is the newest.
@@ -1073,6 +1092,7 @@ impl Installer {
                 return Err(error.into());
             }
         };
+        self.describe(&latest).await;
         let kept = match wanted {
             Wanted::Newest => None,
             Wanted::Release(version) => Some(version).filter(|version| *version != latest.version),
@@ -1159,7 +1179,7 @@ impl Installer {
         self.declare(vec![DownloadItem {
             kind: DownloadKind::Modpack,
             action,
-            name: self.instance.name.clone(),
+            name: self.instance.name_now().await,
             file: pack.zip.file_name.clone(),
             icon_url: None,
         }])
@@ -1680,6 +1700,78 @@ pub(crate) mod tests {
             .store(unreachable, std::sync::atomic::Ordering::SeqCst);
     }
 
+    fn instance_file(root: &Path) -> serde_json::Value {
+        let file = root.join("instances/dev/instance.json");
+        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_instance_is_named_after_the_project_the_app_answers() {
+        let (installer, site, root, _) = installer("installer-project").await;
+        let source = pack(&site);
+        assert_eq!(instance_file(&root)["name"], "Createrington");
+        assert_eq!(instance_file(&root).get("project"), None);
+
+        installer.pack_state(&source).await.unwrap();
+
+        let described = instance_file(&root);
+        assert_eq!(described["name"], "Createrington Pack");
+        assert_eq!(described["channel"], "dev");
+        assert_eq!(
+            described["project"]["iconUrl"],
+            "https://media.example/pack.png"
+        );
+        let listed = crate::instance::Instances::new(&root, launcher_core::config::Channel::Dev)
+            .list()
+            .await
+            .unwrap();
+        assert_eq!(listed[0].name, "Createrington Pack");
+        assert_eq!(
+            listed[0].project.as_ref().unwrap().url,
+            "https://www.curseforge.com/minecraft/modpacks/createrington-pack"
+        );
+
+        source.pack.lock().unwrap().project = None;
+        installer.install(&source).await.unwrap();
+        assert_eq!(instance_file(&root)["name"], "Createrington Pack");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn the_install_that_names_the_instance_is_listed_under_the_new_name() {
+        let (installer, site, root, _) = installer("installer-project-download").await;
+        let source = pack(&site);
+        assert_eq!(installer.instance.name, "Createrington");
+
+        installer.install(&source).await.unwrap();
+
+        let entries = installer.history.entries().await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].item.kind, DownloadKind::Modpack);
+        assert_eq!(entries[0].item.name, "Createrington Pack");
+        assert_eq!(installer.instance.name_now().await, "Createrington Pack");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_check_and_a_run_that_describe_the_instance_at_once_both_end_well() {
+        let (installer, site, root, _) = installer("installer-project-at-once").await;
+        let source = pack(&site);
+
+        let (checked, also_checked, installed) = tokio::join!(
+            installer.pack_state(&source),
+            installer.pack_state(&source),
+            installer.install(&source)
+        );
+
+        checked.unwrap();
+        also_checked.unwrap();
+        installed.unwrap();
+        assert_eq!(instance_file(&root)["name"], "Createrington Pack");
+        assert!(!root.join("instances/dev/instance.json.part").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[tokio::test]
     async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked() {
         let (installer, site, root, loader_bytes) = installer("installer-pack").await;
@@ -1731,7 +1823,7 @@ pub(crate) mod tests {
             DownloadItem {
                 kind: DownloadKind::Modpack,
                 action: DownloadAction::Install,
-                name: installer.instance.name.clone(),
+                name: "Createrington Pack".into(),
                 file: zip,
                 icon_url: None,
             }
@@ -1833,7 +1925,8 @@ pub(crate) mod tests {
             assert_eq!(running[0].instance, instance.id);
             assert_eq!(running[0].item.kind, DownloadKind::Modpack);
             assert_eq!(running[0].item.action, DownloadAction::Install);
-            assert_eq!(running[0].item.name, instance.name);
+            assert_eq!(instance.name, "Createrington");
+            assert_eq!(running[0].item.name, "Createrington Pack");
             assert_eq!(running[0].more, 0);
             assert!(running[0].status.running);
             assert_eq!(running[0].status.step, Some(Step::Pack));
