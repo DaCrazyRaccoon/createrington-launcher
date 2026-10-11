@@ -36,6 +36,20 @@ pub struct FileInfo {
     /// The entry inside the file, or the file inside the folder, that holds its logo.
     pub logo: Option<String>,
     pub homepage: Option<String>,
+    /// The IDs of the other mods the same file holds.
+    pub other_mod_ids: Vec<String>,
+    /// The IDs the file says it cannot run without, as it names them: other mods, and the loader and the game too.
+    pub requires: Vec<String>,
+}
+
+impl FileInfo {
+    /// Whether this file holds a mod that `other` says it cannot run without.
+    pub(crate) fn provides_for(&self, other: &FileInfo) -> bool {
+        self.mod_id
+            .iter()
+            .chain(&self.other_mod_ids)
+            .any(|id| other.requires.contains(id))
+    }
 }
 
 #[derive(Deserialize)]
@@ -44,6 +58,7 @@ struct ModsToml {
     mods: Vec<ModEntry>,
     #[serde(rename = "logoFile")]
     logo_file: Option<String>,
+    dependencies: Option<toml::Value>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +101,8 @@ struct FabricJson {
     icon: Option<FabricIcon>,
     #[serde(default)]
     contact: FabricContact,
+    #[serde(default)]
+    depends: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -129,7 +146,7 @@ impl Text {
 }
 
 /// Which reading of a file this inspector makes. Bump it when `inspect` reads something new or differently: what the cache holds from an older inspector is read again.
-pub(crate) const INSPECTOR_VERSION: i64 = 1;
+pub(crate) const INSPECTOR_VERSION: i64 = 2;
 
 /// Reads what the file at `path` says about itself: an empty answer for a file that says nothing, `None` for a file that could not be opened or read as an archive, so nothing is known yet and the next reading tries again. A folder always answers. Blocking.
 pub(crate) fn inspect(path: &Path, folder: PackFolder, kind: EntryKind) -> Option<FileInfo> {
@@ -225,14 +242,23 @@ fn archive_info(archive: &mut ZipArchive<File>, folder: PackFolder) -> Option<Fi
 fn mod_info(toml: &[u8], manifest: impl FnOnce() -> Option<Vec<u8>>) -> Option<FileInfo> {
     let text = std::str::from_utf8(toml).ok()?;
     let parsed: ModsToml = toml::from_str(text).ok()?;
-    let first = parsed.mods.into_iter().next()?;
+    let mut mods = parsed.mods.into_iter();
+    let first = mods.next()?;
     let version = match first.version.as_deref() {
         Some(JAR_VERSION) => manifest().and_then(|manifest| implementation_version(&manifest)),
         other => other.map(str::to_owned),
     };
+    let mod_id = present(first.mod_id);
+    let other_mod_ids: Vec<String> = mods.filter_map(|entry| present(entry.mod_id)).collect();
+    let mut requires = Vec::new();
+    for id in required_ids(parsed.dependencies.as_ref()) {
+        if mod_id.as_ref() != Some(&id) && !other_mod_ids.contains(&id) && !requires.contains(&id) {
+            requires.push(id);
+        }
+    }
     Some(FileInfo {
         name: present(first.display_name),
-        mod_id: present(first.mod_id),
+        mod_id,
         version: present(version),
         author: first.authors.and_then(|authors| {
             let names = match authors {
@@ -244,7 +270,33 @@ fn mod_info(toml: &[u8], manifest: impl FnOnce() -> Option<Vec<u8>>) -> Option<F
         summary: present(first.description),
         logo: present(first.logo_file.or(parsed.logo_file)),
         homepage: present(first.display_url),
+        other_mod_ids,
+        requires,
     })
+}
+
+fn required_ids(dependencies: Option<&toml::Value>) -> Vec<String> {
+    let declared = dependencies
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(|by_mod| by_mod.values())
+        .filter_map(toml::Value::as_array)
+        .flatten();
+    declared
+        .filter(|dependency| {
+            let kind = dependency.get("type").and_then(toml::Value::as_str);
+            let mandatory = dependency.get("mandatory").and_then(toml::Value::as_bool);
+            match (kind, mandatory) {
+                (Some(kind), _) => kind.eq_ignore_ascii_case("required"),
+                (None, Some(mandatory)) => mandatory,
+                (None, None) => true,
+            }
+        })
+        .filter_map(|dependency| {
+            let id = dependency.get("modId").and_then(toml::Value::as_str)?;
+            present(Some(id.to_owned()))
+        })
+        .collect()
 }
 
 fn fabric_info(json: &[u8]) -> Option<FileInfo> {
@@ -264,6 +316,8 @@ fn fabric_info(json: &[u8]) -> Option<FileInfo> {
         summary: present(parsed.description),
         logo: present(icon),
         homepage: present(parsed.contact.homepage),
+        other_mod_ids: Vec::new(),
+        requires: parsed.depends.into_keys().collect(),
     })
 }
 
@@ -411,6 +465,8 @@ versionRange = "[21.1,)"
                 summary: Some("Building Tools\nand Aesthetic Technology".into()),
                 logo: Some("create_logo.png".into()),
                 homepage: Some("https://www.curseforge.com/minecraft/mc-mods/create".into()),
+                other_mod_ids: Vec::new(),
+                requires: vec!["neoforge".into()],
             }
         );
         let (bytes, media_type) = logo(&jar, EntryKind::File, "create_logo.png")
@@ -418,6 +474,68 @@ versionRange = "[21.1,)"
             .unwrap();
         assert_eq!(bytes, PNG);
         assert_eq!(media_type, "image/png");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_a_mod_cannot_run_without_is_read_for_every_mod_of_the_file() {
+        let dir = scratch_dir("inspect-requires");
+        let toml = br#"
+modLoader = "javafml"
+loaderVersion = "[4,)"
+
+[[mods]]
+modId = "addon"
+
+[[mods]]
+modId = "addon_extras"
+
+[[dependencies.addon]]
+modId = "create"
+type = "required"
+
+[[dependencies.addon]]
+modId = "jei"
+type = "optional"
+
+[[dependencies.addon]]
+modId = "addon_extras"
+
+[[dependencies.addon_extras]]
+modId = "create"
+mandatory = true
+
+[[dependencies.addon_extras]]
+modId = "moonlight"
+
+[[dependencies.addon_extras]]
+modId = "sodium"
+mandatory = false
+"#;
+        let jar = written(&dir, "addon.jar", &[(NEOFORGE_TOML, toml)]);
+        let fabric = written(
+            &dir,
+            "fabric.jar",
+            &[(
+                FABRIC_JSON,
+                br#"{"id": "extension", "depends": {"iris": ">=1.8", "minecraft": "*"}}"#,
+            )],
+        );
+
+        let info = inspect(&jar, PackFolder::Mods, EntryKind::File).unwrap();
+        let of_fabric = inspect(&fabric, PackFolder::Mods, EntryKind::File).unwrap();
+
+        assert_eq!(info.mod_id.as_deref(), Some("addon"));
+        assert_eq!(info.other_mod_ids, ["addon_extras"]);
+        assert_eq!(info.requires, ["create", "moonlight"]);
+        assert_eq!(of_fabric.requires, ["iris", "minecraft"]);
+        let create = FileInfo {
+            mod_id: Some("create".into()),
+            ..FileInfo::default()
+        };
+        assert!(create.provides_for(&info));
+        assert!(!info.provides_for(&create));
+        assert!(!create.provides_for(&of_fabric));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

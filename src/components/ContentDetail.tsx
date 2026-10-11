@@ -35,6 +35,7 @@ import {
   type ContentFile,
   type ContentKind,
   type DetailProject,
+  type InstalledProject,
   type ProjectDetails,
   type ProjectLinks,
   type ReleaseType,
@@ -54,6 +55,7 @@ interface ContentDetailProps {
   project: DetailProject;
   blocked: boolean;
   readOnly?: boolean;
+  held?: InstalledProject | null;
   installing: boolean;
   failure: string | null;
   refreshKey: unknown;
@@ -122,19 +124,6 @@ function Installing() {
   );
 }
 
-function OpenPage({ file, name }: { file: ContentFile; name: string }) {
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      aria-label={`Open the page of ${name}`}
-      onClick={() => openPage(file.pageUrl)}
-    >
-      Open page
-    </Button>
-  );
-}
-
 function FailureStrip({
   failure,
   onDismiss,
@@ -159,6 +148,7 @@ function ProjectAction({
   name,
   blocked,
   readOnly,
+  elsewhere,
   installing,
   onInstall,
 }: {
@@ -166,10 +156,18 @@ function ProjectAction({
   name: string;
   blocked: boolean;
   readOnly: boolean;
+  elsewhere: InstalledProject | null;
   installing: boolean;
   onInstall: (file: ContentFile) => void;
 }) {
   if (installing) return <Installing />;
+  if (elsewhere) {
+    return elsewhere.custom ? (
+      <Installed>Installed</Installed>
+    ) : (
+      <Muted>In modpack</Muted>
+    );
+  }
   const target = detail.versions?.target ?? null;
   if (readOnly) {
     if (detail.installed === null) {
@@ -195,7 +193,6 @@ function ProjectAction({
   if (detail.installed === newest.id) {
     return <Installed>{`Installed ${version}`}</Installed>;
   }
-  if (!newest.download.url) return <OpenPage file={newest} name={name} />;
   return (
     <Button
       variant="outline"
@@ -204,7 +201,7 @@ function ProjectAction({
       disabled={blocked}
       onClick={() => onInstall(newest)}
     >
-      {detail.installed === null ? "Install" : `Update to ${version}`}
+      {detail.installed === null ? "Install" : "Update"}
     </Button>
   );
 }
@@ -230,6 +227,7 @@ function Overview({
   detail,
   blocked,
   readOnly,
+  elsewhere,
   installing,
   failure,
   onInstall,
@@ -239,6 +237,7 @@ function Overview({
   detail: Detail;
   blocked: boolean;
   readOnly: boolean;
+  elsewhere: InstalledProject | null;
   installing: boolean;
   failure: string | null;
   onInstall: (file: ContentFile) => void;
@@ -295,6 +294,7 @@ function Overview({
               name={project.name}
               blocked={blocked}
               readOnly={readOnly}
+              elsewhere={elsewhere}
               installing={installing}
               onInstall={onInstall}
             />
@@ -490,7 +490,6 @@ function PictureDialog({
 function VersionRow({
   file,
   version,
-  name,
   installed,
   blocked,
   readOnly,
@@ -500,7 +499,6 @@ function VersionRow({
 }: {
   file: ContentFile;
   version: string;
-  name: string;
   installed: boolean;
   blocked: boolean;
   readOnly: boolean;
@@ -545,9 +543,7 @@ function VersionRow({
           <Installing />
         ) : installed ? (
           <Installed>Installed</Installed>
-        ) : readOnly ? null : !file.download.url ? (
-          <OpenPage file={file} name={`${name} ${version}`} />
-        ) : (
+        ) : readOnly ? null : (
           <Button
             variant="outline"
             size="sm"
@@ -634,7 +630,6 @@ function Versions({
               key={file.id}
               file={file}
               version={fileVersion(file, project.name, versions.target)}
-              name={project.name}
               installed={file.id === detail.installed}
               blocked={blocked || installing}
               readOnly={readOnly}
@@ -760,6 +755,7 @@ export function ContentDetail({
   project,
   blocked,
   readOnly = false,
+  held = null,
   installing,
   failure,
   refreshKey,
@@ -773,6 +769,8 @@ export function ContentDetail({
     project.id,
     refreshKey,
   );
+  const elsewhere =
+    detail.versions !== null && detail.installed === null ? held : null;
   const [chosen, setChosen] = useState<string | null>(null);
   const install = (file: ContentFile) => {
     setChosen(file.id);
@@ -822,6 +820,7 @@ export function ContentDetail({
           detail={detail}
           blocked={blocked}
           readOnly={readOnly}
+          elsewhere={elsewhere}
           installing={installing}
           failure={failure}
           onInstall={install}
@@ -832,7 +831,7 @@ export function ContentDetail({
           project={project}
           detail={detail}
           blocked={blocked}
-          readOnly={readOnly}
+          readOnly={readOnly || elsewhere !== null}
           installing={installing}
           chosen={chosen}
           failure={failure}

@@ -174,6 +174,26 @@ impl Game {
         Ok(on)
     }
 
+    /// Whether Discord shows what the player plays. On until it is turned off.
+    pub async fn discord_presence(&self) -> bool {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.discord_presence
+    }
+
+    /// Turns the Discord presence on or off and answers with what is stored.
+    pub async fn set_discord_presence(&self, on: bool) -> Result<bool, GameError> {
+        let _saving = self.saving.lock().await;
+        let mut launcher: LauncherSettings = settings::load(&self.settings).await;
+        if launcher.discord_presence != on {
+            launcher.discord_presence = on;
+            settings::save(&self.settings, &launcher)
+                .await
+                .map_err(GameError::Settings)?;
+        }
+        Ok(on)
+    }
+
     /// Starts the game of this instance and returns when it has ended. `on_window` is called once, when the game shows its window.
     pub async fn play(
         &self,
@@ -887,6 +907,30 @@ mod tests {
             .unwrap());
         assert!(!game.content_management(&instance).await);
         assert!(!instance_file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn discord_presence_is_on_until_it_is_turned_off() {
+        let dir = scratch_dir("play-discord-presence");
+        let game = game_in(&dir);
+        let settings_file = dir.join("settings.json");
+        assert!(game.discord_presence().await);
+        assert!(!settings_file.exists());
+
+        assert!(!game.set_discord_presence(false).await.unwrap());
+
+        assert!(!game.discord_presence().await);
+        assert_eq!(
+            std::fs::read_to_string(&settings_file).unwrap(),
+            "{\n  \"format\": 1,\n  \"discordPresence\": false\n}"
+        );
+        assert!(game_in(&dir).set_discord_presence(true).await.unwrap());
+        assert!(game.discord_presence().await);
+        assert_eq!(
+            std::fs::read_to_string(&settings_file).unwrap(),
+            "{\n  \"format\": 1\n}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

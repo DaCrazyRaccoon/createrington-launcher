@@ -19,6 +19,7 @@ use crate::{
     disk,
     download::Downloader,
     error::{with_causes, InstallError},
+    history::{DownloadAction, DownloadHistory, DownloadItem, DownloadKind, Ending, HistoryError},
     instance::{Instance, InstanceId},
     java::{self, JavaPlan},
     layout::Layout,
@@ -116,11 +117,42 @@ impl PackState {
     }
 }
 
+/// A run that said what it downloads, for the UI to list while it is on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningDownload {
+    pub instance: InstanceId,
+    /// The first thing the run downloads: the modpack, or the file the player picked.
+    #[serde(flatten)]
+    pub item: DownloadItem,
+    /// How many more files the run brings with it.
+    pub more: usize,
+    #[serde(flatten)]
+    pub status: InstallStatus,
+}
+
 #[derive(Default)]
 struct State {
     step: Option<Step>,
     waiting: bool,
     progress: Progress,
+    declared: Option<Declared>,
+}
+
+#[derive(Clone)]
+struct Declared {
+    run: String,
+    items: Vec<DownloadItem>,
+    settled: Vec<Option<Settled>>,
+}
+
+/// What became of one declared file on its own, whatever its run ends with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Settled {
+    /// It is in place, also when a later file of the run fails.
+    Placed,
+    /// The run decided not to bring it, so it is no download.
+    LeftOut,
 }
 
 #[derive(Clone, Copy)]
@@ -191,6 +223,8 @@ pub enum SetupError {
     Client(#[from] reqwest::Error),
     #[error(transparent)]
     Cache(#[from] CacheError),
+    #[error(transparent)]
+    History(#[from] HistoryError),
 }
 
 /// Hands out the installer of each instance. Every instance has one of its own, so an install into one instance runs next to an install into another.
@@ -200,20 +234,27 @@ pub struct Installers {
     mojang: Arc<Mojang>,
     loaders: Arc<LoaderSources>,
     cache: ProjectCache,
+    history: DownloadHistory,
     installers: Mutex<HashMap<InstanceId, Arc<Installer>>>,
 }
 
 impl Installers {
-    /// `root` is the launcher's local data folder, `cache_file_name` the name of this channel's project cache in it.
-    pub fn new(root: impl Into<PathBuf>, cache_file_name: &str) -> Result<Self, SetupError> {
+    /// `root` is the launcher's local data folder, `cache_file_name` and `downloads_file_name` the names of this channel's project cache and download history in it.
+    pub fn new(
+        root: impl Into<PathBuf>,
+        cache_file_name: &str,
+        downloads_file_name: &str,
+    ) -> Result<Self, SetupError> {
         let layout = Layout::new(root);
         let cache = ProjectCache::open(&layout.cache(cache_file_name))?;
+        let history = DownloadHistory::open(&layout.downloads(downloads_file_name))?;
         Ok(Self::with(
             layout,
             Downloader::new()?,
             Mojang::default(),
             LoaderSources::default(),
             cache,
+            history,
         ))
     }
 
@@ -223,6 +264,7 @@ impl Installers {
         mojang: Mojang,
         loaders: LoaderSources,
         cache: ProjectCache,
+        history: DownloadHistory,
     ) -> Self {
         Self {
             layout,
@@ -230,8 +272,25 @@ impl Installers {
             mojang: Arc::new(mojang),
             loaders: Arc::new(loaders),
             cache,
+            history,
             installers: Mutex::default(),
         }
+    }
+
+    /// What the installers of every instance downloaded, and how it ended.
+    pub fn history(&self) -> &DownloadHistory {
+        &self.history
+    }
+
+    /// The runs of every instance that are on and said what they download, in the order of their instances.
+    pub fn running(&self) -> Vec<RunningDownload> {
+        let installers: Vec<Arc<Installer>> = self.installers().values().cloned().collect();
+        let mut running: Vec<RunningDownload> = installers
+            .iter()
+            .filter_map(|installer| installer.download())
+            .collect();
+        running.sort_by_cached_key(|download| download.instance.to_string());
+        running
     }
 
     /// The installer of this instance: the same one for as long as the instance stays in its folder, so what it is doing can be asked and stopped at any time. An instance whose folder was renamed gets a new one, for where it is now.
@@ -282,6 +341,7 @@ impl Installers {
             loaders: Arc::clone(&self.loaders),
             ask_free_space: disk::free_space,
             cache: self.cache.clone(),
+            history: self.history.clone(),
             running: Busy::new(),
             state: Mutex::default(),
             stop: watch::Sender::new(Stop::Possible),
@@ -289,6 +349,7 @@ impl Installers {
             projects_failed_at: Mutex::default(),
             modrinth_failed_at: Mutex::default(),
             fingerprints_failed_at: Mutex::default(),
+            describing: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -312,6 +373,7 @@ pub struct Installer {
     loaders: Arc<LoaderSources>,
     ask_free_space: fn(&Path) -> io::Result<u64>,
     pub(crate) cache: ProjectCache,
+    pub(crate) history: DownloadHistory,
     running: Busy,
     state: Mutex<State>,
     stop: watch::Sender<Stop>,
@@ -323,6 +385,8 @@ pub struct Installer {
     pub(crate) modrinth_failed_at: Mutex<Option<Instant>>,
     /// When the app's fingerprint lookup last failed: its own backoff, since that route depends on CurseForge answering and the pack files lookup does not.
     fingerprints_failed_at: Mutex<Option<Instant>>,
+    /// Held while the instance file is rewritten with the pack's project, so a check and a run that learn of it at once do not write the file over each other.
+    describing: tokio::sync::Mutex<()>,
 }
 
 impl Installer {
@@ -388,6 +452,23 @@ impl Installer {
         }
     }
 
+    /// What the run that is on downloads. `None` while nothing runs, and while a run has not said yet what it brings: it is still asking, or it found everything in place.
+    pub fn download(&self) -> Option<RunningDownload> {
+        let status = self.status();
+        if !status.running {
+            return None;
+        }
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let declared = state.declared.as_ref()?;
+        let (first, rest) = declared.items.split_first()?;
+        Some(RunningDownload {
+            instance: self.instance.id.clone(),
+            item: first.clone(),
+            more: rest.len(),
+            status,
+        })
+    }
+
     /// Stops the running install or repair, which then ends with `InstallError::Cancelled`. What it has downloaded stays, and the next run continues from there. `false` when nothing is running or when the run is already replacing the installed release, which it finishes.
     pub fn cancel(&self) -> bool {
         if !self.running.is_claimed() {
@@ -407,7 +488,10 @@ impl Installer {
     pub async fn pack_state(&self, source: &impl PackSource) -> Result<PackState, InstallError> {
         let installed = self.record().await?;
         let latest = match source.latest_pack().await {
-            Ok(pack) => Some(pack),
+            Ok(pack) => {
+                self.describe(&pack).await;
+                Some(pack)
+            }
             Err(error) if is_definite(&error) => return Err(error.into()),
             Err(error) => {
                 log::warn!(
@@ -418,6 +502,19 @@ impl Installer {
             }
         };
         Ok(PackState::of(installed, latest))
+    }
+
+    async fn describe(&self, pack: &Pack) {
+        let Some(project) = &pack.project else {
+            return;
+        };
+        let _describing = self.describing.lock().await;
+        if let Err(error) = self.instance.describe(project).await {
+            log::warn!(
+                "the instance could not be named after {}: {error}",
+                project.name
+            );
+        }
     }
 
     /// The main action for what is installed, without asking the app which release is the newest.
@@ -431,7 +528,7 @@ impl Installer {
         let result = self
             .unless_cancelled(self.run(source, &progress, false, Wanted::Followed))
             .await;
-        self.finish(result)
+        self.finish(result).await
     }
 
     /// Installs the release with this version in place of the installed one. A release older than the newest is kept from then on: `install` and `repair` stay on it until `install_newest`.
@@ -445,7 +542,7 @@ impl Installer {
         let result = self
             .unless_cancelled(self.run(source, &progress, false, wanted))
             .await;
-        self.finish(result)
+        self.finish(result).await
     }
 
     /// Installs the newest release in place of the installed one, also when that one is kept.
@@ -457,7 +554,7 @@ impl Installer {
         let result = self
             .unless_cancelled(self.run(source, &progress, false, Wanted::Newest))
             .await;
-        self.finish(result)
+        self.finish(result).await
     }
 
     /// Checks every installed file against its hash and installs again whatever is damaged. The files the pack ships next to its mods go back to the pack's version, except the ones that belong to the player.
@@ -466,7 +563,7 @@ impl Installer {
         let result = self
             .unless_cancelled(self.run(source, &progress, true, Wanted::Followed))
             .await;
-        self.finish(result)
+        self.finish(result).await
     }
 
     /// Deletes the game folder of the modpack with everything in it: the pack's files and the player's own worlds, settings and screenshots. What the game runs on stays in the shared folder. Cannot be cancelled.
@@ -762,7 +859,7 @@ impl Installer {
             self.execute(plans, &shared, &progress).await
         };
         let result = self.unless_cancelled(run).await;
-        self.finish(result)
+        self.finish(result).await
     }
 
     pub(crate) async fn record(&self) -> Result<Option<PackRecord>, InstallError> {
@@ -793,10 +890,60 @@ impl Installer {
         Ok((running, progress))
     }
 
-    pub(crate) fn finish<T>(&self, result: Result<T, InstallError>) -> Result<T, InstallError> {
+    /// Says what this run downloads. From here on the run is listed as in progress, and when it ends its downloads enter the history. A run that finds everything in place says nothing and leaves no trace.
+    pub(crate) async fn declare(&self, items: Vec<DownloadItem>) {
+        if items.is_empty() {
+            return;
+        }
+        let declared = Declared {
+            run: uuid::Uuid::new_v4().to_string(),
+            settled: vec![None; items.len()],
+            items,
+        };
+        self.update(|state| state.declared = Some(declared.clone()));
+        self.history.started(&declared.run, &declared.items).await;
+    }
+
+    /// Says what became of the declared file with this name, so the history does not give it the ending of the whole run: a file that is in place stays completed when a later one fails, and one the run left out leaves no entry.
+    pub(crate) fn settle(&self, file: &str, settled: Settled) {
+        self.update(|state| {
+            let Some(declared) = state.declared.as_mut() else {
+                return;
+            };
+            if let Some(at) = declared.items.iter().position(|item| item.file == file) {
+                declared.settled[at] = Some(settled);
+            }
+        });
+    }
+
+    pub(crate) async fn finish<T>(
+        &self,
+        result: Result<T, InstallError>,
+    ) -> Result<T, InstallError> {
+        let declared = {
+            let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.declared.clone()
+        };
+        if let Some(declared) = declared {
+            let of_run = Ending::of(&result);
+            let ended = declared
+                .items
+                .into_iter()
+                .zip(declared.settled)
+                .map(|(item, settled)| {
+                    let ending = match settled {
+                        Some(Settled::Placed) => Some(Ending::Completed),
+                        Some(Settled::LeftOut) => None,
+                        None => Some(of_run),
+                    };
+                    (item, ending)
+                });
+            self.history.ended(&declared.run, ended.collect()).await;
+        }
         self.update(|state| {
             state.step = None;
             state.waiting = false;
+            state.declared = None;
         });
         match &result {
             Ok(_) => {}
@@ -945,6 +1092,7 @@ impl Installer {
                 return Err(error.into());
             }
         };
+        self.describe(&latest).await;
         let kept = match wanted {
             Wanted::Newest => None,
             Wanted::Release(version) => Some(version).filter(|version| *version != latest.version),
@@ -1021,6 +1169,21 @@ impl Installer {
         };
         let loader = Loader::parse(&pack.mod_loader.id)?;
         let minecraft_version = pack.minecraft_version.as_str();
+
+        let action = match &installed {
+            _ if repair => DownloadAction::Repair,
+            None => DownloadAction::Install,
+            Some(record) if record.version != pack.version => DownloadAction::Update,
+            Some(_) => DownloadAction::Repair,
+        };
+        self.declare(vec![DownloadItem {
+            kind: DownloadKind::Modpack,
+            action,
+            name: self.instance.name_now().await,
+            file: pack.zip.file_name.clone(),
+            icon_url: None,
+        }])
+        .await;
 
         let lock = self.lock(&shared).await?;
         if repair {
@@ -1248,6 +1411,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::{
+        history::DownloadStatus,
         instance::{
             tests::{another_instance, first_instance},
             Instances,
@@ -1282,6 +1446,7 @@ pub(crate) mod tests {
             mojang,
             loaders,
             ProjectCache::in_memory().unwrap(),
+            DownloadHistory::in_memory().unwrap(),
         );
         (installers, site, root, maven.size)
     }
@@ -1535,6 +1700,78 @@ pub(crate) mod tests {
             .store(unreachable, std::sync::atomic::Ordering::SeqCst);
     }
 
+    fn instance_file(root: &Path) -> serde_json::Value {
+        let file = root.join("instances/dev/instance.json");
+        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_instance_is_named_after_the_project_the_app_answers() {
+        let (installer, site, root, _) = installer("installer-project").await;
+        let source = pack(&site);
+        assert_eq!(instance_file(&root)["name"], "Createrington");
+        assert_eq!(instance_file(&root).get("project"), None);
+
+        installer.pack_state(&source).await.unwrap();
+
+        let described = instance_file(&root);
+        assert_eq!(described["name"], "Createrington Pack");
+        assert_eq!(described["channel"], "dev");
+        assert_eq!(
+            described["project"]["iconUrl"],
+            "https://media.example/pack.png"
+        );
+        let listed = crate::instance::Instances::new(&root, launcher_core::config::Channel::Dev)
+            .list()
+            .await
+            .unwrap();
+        assert_eq!(listed[0].name, "Createrington Pack");
+        assert_eq!(
+            listed[0].project.as_ref().unwrap().url,
+            "https://www.curseforge.com/minecraft/modpacks/createrington-pack"
+        );
+
+        source.pack.lock().unwrap().project = None;
+        installer.install(&source).await.unwrap();
+        assert_eq!(instance_file(&root)["name"], "Createrington Pack");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn the_install_that_names_the_instance_is_listed_under_the_new_name() {
+        let (installer, site, root, _) = installer("installer-project-download").await;
+        let source = pack(&site);
+        assert_eq!(installer.instance.name, "Createrington");
+
+        installer.install(&source).await.unwrap();
+
+        let entries = installer.history.entries().await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].item.kind, DownloadKind::Modpack);
+        assert_eq!(entries[0].item.name, "Createrington Pack");
+        assert_eq!(installer.instance.name_now().await, "Createrington Pack");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_check_and_a_run_that_describe_the_instance_at_once_both_end_well() {
+        let (installer, site, root, _) = installer("installer-project-at-once").await;
+        let source = pack(&site);
+
+        let (checked, also_checked, installed) = tokio::join!(
+            installer.pack_state(&source),
+            installer.pack_state(&source),
+            installer.install(&source)
+        );
+
+        checked.unwrap();
+        also_checked.unwrap();
+        installed.unwrap();
+        assert_eq!(instance_file(&root)["name"], "Createrington Pack");
+        assert!(!root.join("instances/dev/instance.json.part").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[tokio::test]
     async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked() {
         let (installer, site, root, loader_bytes) = installer("installer-pack").await;
@@ -1567,6 +1804,141 @@ pub(crate) mod tests {
         assert_eq!(site.requests().len(), requests);
         assert_eq!(asked(&source), questions + 1);
         assert_eq!(installer.status(), idle(0, 0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn runs_that_download_enter_the_history_and_a_check_that_finds_all_in_place_does_not() {
+        let (installer, site, root, _) = installer("installer-history").await;
+        let source = pack(&site);
+        let zip = source.pack.lock().unwrap().zip.file_name.clone();
+
+        installer.install(&source).await.unwrap();
+        installer.install(&source).await.unwrap();
+
+        let entries = installer.history.entries().await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            entries[0].item,
+            DownloadItem {
+                kind: DownloadKind::Modpack,
+                action: DownloadAction::Install,
+                name: "Createrington Pack".into(),
+                file: zip,
+                icon_url: None,
+            }
+        );
+        assert_eq!(entries[0].status, DownloadStatus::Completed);
+
+        let loader = format!("neoforge-{VERSION}");
+        let files = [
+            Listed::new(11, "create.jar", b"create mod"),
+            Listed::new(41, "added.jar", b"added"),
+        ];
+        let newer = publish_pack(&site, "1.21.1", &loader, &files, OVERRIDES);
+        let newer = released_as(newer, "1.3.4", 9020000);
+        site.remove("/files/41");
+        assert!(installer.install(&newer).await.is_err());
+        site.page("/files/41", b"added");
+        installer.install(&newer).await.unwrap();
+        installer.repair(&newer).await.unwrap();
+
+        let entries = installer.history.entries().await.unwrap();
+        let listed: Vec<_> = entries
+            .iter()
+            .map(|entry| (entry.item.action, entry.status, entry.failure.as_deref()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (DownloadAction::Repair, DownloadStatus::Completed, None),
+                (DownloadAction::Update, DownloadStatus::Completed, None),
+                (
+                    DownloadAction::Update,
+                    DownloadStatus::Failed,
+                    Some("download")
+                ),
+                (DownloadAction::Install, DownloadStatus::Completed, None),
+            ]
+        );
+        assert_eq!(installer.download(), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn file_that_is_in_place_stays_completed_when_its_run_fails_and_one_left_out_is_not_listed(
+    ) {
+        let (installer, _site, root, _) = installer("installer-settled").await;
+        let item = |name: &str| DownloadItem {
+            kind: DownloadKind::Mod,
+            action: DownloadAction::Install,
+            name: name.to_owned(),
+            file: format!("{name}.jar"),
+            icon_url: None,
+        };
+
+        let (running, _progress) = installer.begin(Stop::Possible).unwrap();
+        installer
+            .declare(vec![item("sodium"), item("lithium"), item("iris")])
+            .await;
+        installer.settle("sodium.jar", Settled::Placed);
+        installer.settle("lithium.jar", Settled::LeftOut);
+        installer.settle("unknown.jar", Settled::Placed);
+        let failed: Result<(), InstallError> = Err(InstallError::ContentConflict);
+        assert!(installer.finish(failed).await.is_err());
+        drop(running);
+
+        let entries = installer.history.entries().await.unwrap();
+        let listed: Vec<_> = entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry.item.file.as_str(),
+                    entry.status,
+                    entry.failure.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("sodium.jar", DownloadStatus::Completed, None),
+                ("iris.jar", DownloadStatus::Failed, Some("content-conflict")),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn run_is_listed_as_running_from_when_it_says_what_it_downloads_until_it_ends() {
+        let (installers, site, root, _) = installers("installer-running").await;
+        let source = pack(&site);
+        let instance = first_instance(&root).await;
+        let installer = installers.of(&instance);
+        assert!(installers.running().is_empty());
+        site.hold("/files/13");
+
+        let (result, ()) = tokio::join!(installer.install(&source), async {
+            until(|| site.requests().iter().any(|request| request == "/files/13")).await;
+            let running = installers.running();
+            assert_eq!(running.len(), 1);
+            assert_eq!(running[0].instance, instance.id);
+            assert_eq!(running[0].item.kind, DownloadKind::Modpack);
+            assert_eq!(running[0].item.action, DownloadAction::Install);
+            assert_eq!(instance.name, "Createrington");
+            assert_eq!(running[0].item.name, "Createrington Pack");
+            assert_eq!(running[0].more, 0);
+            assert!(running[0].status.running);
+            assert_eq!(running[0].status.step, Some(Step::Pack));
+            assert!(installers.history().entries().await.unwrap().is_empty());
+            assert!(installers.cancel(&instance.id));
+        });
+
+        assert!(matches!(result, Err(InstallError::Cancelled)));
+        assert!(installers.running().is_empty());
+        let entries = installers.history().entries().await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].status, DownloadStatus::Cancelled);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2578,6 +2950,7 @@ displayURL = "https://example.com/handmade"
             Mojang::default(),
             LoaderSources::default(),
             ProjectCache::in_memory().unwrap(),
+            DownloadHistory::in_memory().unwrap(),
         );
         let contents = fresh
             .of(&instance)

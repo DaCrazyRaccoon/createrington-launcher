@@ -14,6 +14,8 @@ import { TriangleAlert } from "lucide-react";
 import type { Deletion } from "../hooks/use-content-actions";
 import { displayName, type ContentItem } from "../lib/contents";
 
+const NAMED_AT_MOST = 3;
+
 interface DeleteContentDialogProps {
   deletion: Deletion | null;
   itemAt: (path: string) => ContentItem | undefined;
@@ -49,7 +51,14 @@ export function DeleteContentDialog({
     const found = itemAt(path);
     return found ? displayName(found) : fileNameOf(path);
   };
-  const neededBy = plan.neededBy.map(titleOf);
+  const requiring = plan.neededBy.map(titleOf);
+  const neededBy =
+    requiring.length > NAMED_AT_MOST + 1
+      ? [
+          ...requiring.slice(0, NAMED_AT_MOST),
+          `${requiring.length - NAMED_AT_MOST} more`,
+        ]
+      : requiring;
   const several = plan.onlyNeeded.length > 1;
 
   return (
@@ -61,8 +70,7 @@ export function DeleteContentDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This deletes {item.name} from the modpack.
-            {item.folder === "mods" && " Its settings in the game folder stay."}
+            Are you sure you want to delete {item.name}?
           </AlertDialogDescription>
         </AlertDialogHeader>
         {neededBy.length > 0 && (

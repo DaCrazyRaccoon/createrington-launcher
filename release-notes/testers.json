@@ -1,5 +1,71 @@
 [
   {
+    "version": "0.2.1",
+    "date": "2026-10-11",
+    "summary": "Discord Rich Presence, a Downloads page with full history, a dialog for blocked CurseForge files, modpack project icons, and several bug fixes.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Discord Rich Presence",
+        "description": "The launcher can now show what you are doing on Discord: the page you are browsing while the launcher is open, and the game while it runs. A toggle in the settings turns it on or off."
+      },
+      {
+        "type": "added",
+        "title": "Downloads page",
+        "description": "A new page lists every download the launcher has ever run, with its status, size, and time. Failed downloads show what went wrong."
+      },
+      {
+        "type": "added",
+        "title": "Blocked download dialog",
+        "description": "When a CurseForge file blocks third-party downloads, a dialog now explains the situation, links to the browser download page, and checks whether the file is already available from Modrinth or your downloads folder."
+      },
+      {
+        "type": "added",
+        "title": "Modpack project icon",
+        "description": "The sidebar and instance header now show the modpack's published icon. If the icon cannot load, the launcher's own art appears instead."
+      },
+      {
+        "type": "added",
+        "title": "Delete modpack files",
+        "description": "You can now delete files that came with the modpack, not just files you added yourself. Deleted files stay removed even after a pack update."
+      },
+      {
+        "type": "improved",
+        "title": "Download security",
+        "description": "Downloads are now restricted to a list of known hosting services, so files are never fetched from an unexpected server."
+      },
+      {
+        "type": "improved",
+        "title": "Table column sizing",
+        "description": "Table columns now spread across the full width of the window instead of using fixed widths."
+      },
+      {
+        "type": "fixed",
+        "title": "Content switch no longer locks the page",
+        "description": "Toggling a content file on or off no longer prevents other actions on the page until it finishes."
+      },
+      {
+        "type": "fixed",
+        "title": "Content actions no longer race",
+        "description": "Clicking two content actions in quick succession no longer causes them to run at the same time on the same modpack folder."
+      },
+      {
+        "type": "fixed",
+        "title": "Cross-site project shown as installed",
+        "description": "A project installed from CurseForge now correctly shows as installed when you search for it on Modrinth, and the other way around."
+      },
+      {
+        "type": "fixed",
+        "title": "Instance list refresh",
+        "description": "The displayed instance no longer flickers or disappears briefly when the instance list is refreshed."
+      },
+      {
+        "type": "fixed",
+        "title": "Downloads panel closes on title bar press"
+      }
+    ]
+  },
+  {
     "version": "0.2.0",
     "date": "2026-10-10",
     "summary": "Browse, search, and manage mods from CurseForge and Modrinth right inside the launcher, with a redesigned sidebar, a new downloads panel, and full Linux support.",

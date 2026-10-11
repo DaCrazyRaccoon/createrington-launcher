@@ -1,14 +1,15 @@
 use std::{
+    convert::Infallible,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
     },
     time::Duration,
 };
 
 use launcher_api::{
     ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery, ContentSearch,
-    ContentTarget, Project, ProjectSource, CONTENT_PAGE_SIZE,
+    ContentTarget, PackFolder, Project, ProjectSource, CONTENT_PAGE_SIZE,
 };
 use launcher_auth::{
     Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep, TokenStore,
@@ -27,9 +28,10 @@ use launcher_core::{
 use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
 use launcher_install::{
     ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
-    InstallError, InstallFailure, InstallOutcome, InstallStatus, Installers, Instance, InstanceId,
-    Instances, Layout, PackState, RemovePlan,
+    DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome, InstallStatus,
+    Installers, Instance, InstanceId, Instances, Layout, PackState, RemovePlan, RunningDownload,
 };
+use launcher_presence::{Activity, Presence};
 use serde::Serialize;
 use tauri::{
     http::{header, Request, Response, StatusCode, Uri},
@@ -80,6 +82,12 @@ struct ContentUpdateRows {
 struct ContentRows {
     items: Vec<ContentRow>,
     stale: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct RunningDownloads {
+    runs: Vec<RunningDownload>,
+    revision: u64,
 }
 
 fn logo_url(instance: &InstanceId, item: &ContentItem) -> Option<String> {
@@ -372,6 +380,41 @@ fn install_status(instance: InstanceId, installers: State<'_, Installers>) -> In
 }
 
 #[tauri::command]
+fn downloads_running(installers: State<'_, Installers>) -> RunningDownloads {
+    RunningDownloads {
+        runs: installers.running(),
+        revision: installers.history().revision(),
+    }
+}
+
+#[tauri::command]
+async fn downloads_history(
+    installers: State<'_, Installers>,
+) -> Result<Vec<DownloadEntry>, String> {
+    installers.history().entries().await.map_err(|error| {
+        log::warn!("could not read the download history: {error}");
+        error.to_string()
+    })
+}
+
+#[tauri::command]
+async fn downloads_forget(ids: Vec<i64>, installers: State<'_, Installers>) -> Result<(), String> {
+    installers.history().forget(ids).await.map_err(|error| {
+        log::warn!("could not take downloads off the history: {error}");
+        error.to_string()
+    })
+}
+
+#[tauri::command]
+async fn downloads_dropped(
+    item: DownloadItem,
+    installers: State<'_, Installers>,
+) -> Result<(), ()> {
+    installers.history().never_started(item).await;
+    Ok(())
+}
+
+#[tauri::command]
 async fn content_switch(
     instance: InstanceId,
     path: String,
@@ -544,7 +587,9 @@ async fn content_plan_newest(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = Site::of(&app, source)?;
-    Ok(installer.content_plan_newest(&site, &project_id).await?)
+    let mut plan = installer.content_plan_newest(&site, &project_id).await?;
+    plan.look_elsewhere(app.state::<Modrinth>().inner()).await;
+    Ok(plan)
 }
 
 #[tauri::command]
@@ -557,7 +602,24 @@ async fn content_plan(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = Site::of(&app, source)?;
-    Ok(installer.content_plan(&site, &file_id).await?)
+    let mut plan = installer.content_plan(&site, &file_id).await?;
+    plan.look_elsewhere(app.state::<Modrinth>().inner()).await;
+    Ok(plan)
+}
+
+#[tauri::command]
+async fn content_folder_open(
+    instance: InstanceId,
+    folder: PackFolder,
+    app: AppHandle,
+) -> Result<(), InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let path = installer.content_folder(folder).await?;
+    if let Err(error) = app.opener().open_path(path.to_string_lossy(), None::<&str>) {
+        log::warn!("could not open {}: {error}", path.display());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -740,22 +802,68 @@ async fn game_start(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
+    presence: State<'_, Presence>,
 ) -> Result<GameExit, GameFailure> {
     let instance = usable_instance(&instance, &instances).await?;
     let player = signed_in_player(&auth).await?;
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
     let minimized = AtomicBool::new(false);
+    let shown = Mutex::new(None);
     let exit = game
         .play(&instance, &profile, player, || {
             minimize_main_window(&app);
             minimized.store(true, Ordering::Relaxed);
+            let playing = presence.play(Activity::playing(&shown_modpack(&instance)));
+            *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
         })
         .await;
+    drop(shown);
     if minimized.load(Ordering::Relaxed) {
         show_main_window(&app);
     }
     Ok(exit?)
+}
+
+fn shown_modpack(instance: &Instance) -> launcher_presence::Modpack {
+    launcher_presence::Modpack {
+        name: instance.name.clone(),
+        icon_url: instance
+            .project
+            .as_ref()
+            .and_then(|project| project.icon_url.clone()),
+    }
+}
+
+#[tauri::command]
+async fn presence_page(
+    instance: InstanceId,
+    page: launcher_presence::Page,
+    instances: State<'_, Instances>,
+    presence: State<'_, Presence>,
+) -> Result<(), InstallFailure> {
+    let instance = instances.find(&instance).await?;
+    presence.browse(Activity::browsing(&shown_modpack(&instance), page));
+    Ok(())
+}
+
+#[tauri::command]
+fn presence_leave(presence: State<'_, Presence>) {
+    presence.leave();
+}
+
+#[tauri::command]
+async fn discord_presence_get(game: State<'_, Game>) -> Result<bool, ()> {
+    Ok(game.discord_presence().await)
+}
+
+#[tauri::command]
+async fn discord_presence_set(
+    on: bool,
+    game: State<'_, Game>,
+    presence: State<'_, Presence>,
+) -> Result<bool, GameFailure> {
+    Ok(presence.switch_with(game.set_discord_presence(on)).await?)
 }
 
 #[tauri::command]
@@ -1084,12 +1192,25 @@ pub fn run() {
             let settings = Layout::new(&root).settings();
             app.manage(Game::new(settings, app.path().app_log_dir()?));
             app.manage(Instances::new(&root, config::channel()));
-            app.manage(Installers::new(root, config::channel().cache_file_name())?);
+            app.manage(Installers::new(
+                root,
+                config::channel().cache_file_name(),
+                config::channel().downloads_file_name(),
+            )?);
             app.manage(Modrinth::new()?);
             app.manage(Arc::new(CurseforgeKey::new(Arc::new(Keyring(
                 KeyringStore::curseforge_key(),
             )))));
             app.manage(LogShare::new()?);
+            let (presence, showing) = Presence::new(config::discord_client_id());
+            app.manage(presence);
+            tauri::async_runtime::spawn(showing);
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let game = handle.state::<Game>();
+                let stored = async { Ok::<_, Infallible>(game.discord_presence().await) };
+                let _ = handle.state::<Presence>().switch_with(stored).await;
+            });
             let info = config::launcher_info();
             log::info!(
                 "launcher {} started on the {:?} channel",
@@ -1124,12 +1245,17 @@ pub fn run() {
             install_repair,
             install_cancel,
             install_status,
+            downloads_running,
+            downloads_history,
+            downloads_forget,
+            downloads_dropped,
             content_switch,
             content_updates,
             content_update,
             content_search,
             content_plan_newest,
             content_plan,
+            content_folder_open,
             content_details,
             content_versions,
             content_changelog,
@@ -1146,7 +1272,11 @@ pub fn run() {
             memory_set_launcher,
             memory_set_custom,
             content_management_get,
-            content_management_set
+            content_management_set,
+            discord_presence_get,
+            discord_presence_set,
+            presence_page,
+            presence_leave
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

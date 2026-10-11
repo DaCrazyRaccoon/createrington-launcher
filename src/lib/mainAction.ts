@@ -117,7 +117,10 @@ export function packLine(activity: Activity, pack: PackState | null): PackLine {
 
 export function installProgress(activity: Activity): InstallProgress | null {
   if (activity.status !== "installing") return null;
-  const current = activity.current;
+  return statusProgress(activity.current);
+}
+
+export function statusProgress(current: InstallStatus | null): InstallProgress {
   if (current?.waiting) {
     return {
       label: "Waiting for another launcher to finish",
@@ -145,6 +148,11 @@ export function canCancel(activity: Activity): boolean {
   if (activity.status !== "installing") return false;
   if (!activity.current?.cancellable) return false;
   return !isQuickCheckBeforePlay(activity);
+}
+
+export function locksContent(activity: Activity): boolean {
+  if (activity.status === "idle") return false;
+  return activity.status === "playing" || activity.purpose !== "content";
 }
 
 export function isWorking(activity: Activity): boolean {

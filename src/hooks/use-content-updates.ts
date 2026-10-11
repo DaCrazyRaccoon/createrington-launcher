@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
-import { getContentUpdates, type ContentUpdate } from "../lib/contents";
+import {
+  contentKey,
+  getContentUpdates,
+  pathKey,
+  type ContentUpdate,
+} from "../lib/contents";
 import type { Contents } from "./use-contents";
 
 export type ContentUpdatesByPath = ReadonlyMap<string, ContentUpdate>;
 
-const NONE: ContentUpdatesByPath = new Map();
-
-function byPathOf(updates: ContentUpdate[]): Map<string, ContentUpdate> {
-  return new Map(updates.map((update) => [update.path, update]));
-}
+const NONE: ContentUpdate[] = [];
+const NONE_BY_PATH: ContentUpdatesByPath = new Map();
 
 export function useContentUpdates(
   instance: string,
   active: boolean,
   contents: Contents,
 ): ContentUpdatesByPath {
-  const [answered, setAnswered] = useState<ContentUpdatesByPath>(NONE);
+  const [answered, setAnswered] = useState(NONE);
   const [listed, setListed] = useState(instance);
 
   if (instance !== listed) {
@@ -23,10 +25,10 @@ export function useContentUpdates(
     setAnswered(NONE);
   }
 
-  const items = contents.items;
+  const { items, twins } = contents;
   const ready = active && !contents.loading && !contents.failed;
   const paths = useMemo(
-    () => items.map((item) => item.path).join("\n"),
+    () => items.map((item) => pathKey(item.path)).join("\n"),
     [items],
   );
 
@@ -36,11 +38,11 @@ export function useContentUpdates(
     getContentUpdates(instance, false)
       .then((answer) => {
         if (stale) return;
-        setAnswered(byPathOf(answer.updates));
+        setAnswered(answer.updates);
         if (!answer.stale) return;
         return getContentUpdates(instance, true).then((refreshed) => {
           if (stale) return;
-          setAnswered(byPathOf(refreshed.updates));
+          setAnswered(refreshed.updates);
         });
       })
       .catch(() => undefined);
@@ -49,5 +51,13 @@ export function useContentUpdates(
     };
   }, [instance, ready, paths]);
 
-  return active ? answered : NONE;
+  const byPath = useMemo(
+    () =>
+      new Map(
+        answered.map((update) => [contentKey(update.path, twins), update]),
+      ),
+    [answered, twins],
+  );
+
+  return active ? byPath : NONE_BY_PATH;
 }

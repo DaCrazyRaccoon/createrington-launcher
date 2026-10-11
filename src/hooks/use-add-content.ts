@@ -3,6 +3,7 @@ import {
   installContent,
   planContent,
   planContentFile,
+  projectDownloadOf,
   projectKey,
   searchContent,
   updateContent,
@@ -18,6 +19,12 @@ import { isFailure } from "../lib/failure";
 export interface Confirmation {
   plan: ContentPlan;
   chosen: ReadonlySet<string>;
+  standsFor: string | null;
+}
+
+interface Manual {
+  key: string;
+  plan: ContentPlan;
 }
 
 export interface AddContent {
@@ -26,12 +33,13 @@ export interface AddContent {
   text: string;
   page: number;
   results: ContentHits | null;
+  resultsKey: string | null;
   loading: boolean;
   failure: string | null;
   planning: string | null;
   installing: string | null;
   installedNow: ReadonlySet<string>;
-  manual: ReadonlyMap<string, string>;
+  manual: ContentPlan | null;
   confirmation: Confirmation | null;
   setKind: (kind: ContentKind) => void;
   setSite: (site: ContentSite) => void;
@@ -44,6 +52,8 @@ export interface AddContent {
   toggle: (projectId: string) => void;
   cancelConfirmation: () => void;
   confirmInstall: () => void;
+  closeManual: () => void;
+  installElsewhere: (file: ContentFile) => void;
 }
 
 interface Failed {
@@ -51,11 +61,15 @@ interface Failed {
   message: string;
 }
 
+interface Shown {
+  key: string;
+  hits: ContentHits;
+}
+
 const TYPING_PAUSE_MS = 300;
 const UNKNOWN_FAILURE = "The site could not be asked.";
 const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
-const NONE_MANUAL: ReadonlyMap<string, string> = new Map();
 const NONE_ANSWERED: ReadonlyMap<string, ContentHits> = new Map();
 
 function messageOf(error: unknown, fallback: string): string {
@@ -76,28 +90,43 @@ function hasChoices(plan: ContentPlan): boolean {
 
 export function useAddContent(
   instance: string,
+  firstKind: ContentKind,
   track: <T>(operation: Promise<T>) => Promise<T>,
   onStart: () => void,
   onLostFailure: (message: string) => void,
+  contents: unknown,
+  onReload: () => void,
 ): AddContent {
   const mounted = useRef(true);
-  const [kind, setKindState] = useState<ContentKind>("mod");
+  const [kind, setKindState] = useState<ContentKind>(firstKind);
   const [site, setSiteState] = useState<ContentSite>("curseforge");
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const [answered, setAnswered] =
     useState<ReadonlyMap<string, ContentHits>>(NONE_ANSWERED);
-  const [shown, setShown] = useState<ContentHits | null>(null);
+  const [outdated, setOutdated] = useState<string | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
   const [searchFailure, setSearchFailure] = useState<Failed | null>(null);
   const [actionFailure, setActionFailure] = useState<string | null>(null);
   const [planning, setPlanning] = useState<string | null>(null);
   const [installing, setInstalling] = useState<string | null>(null);
   const [installedNow, setInstalledNow] = useState(NONE_INSTALLED);
-  const [manual, setManual] = useState(NONE_MANUAL);
+  const [manual, setManual] = useState<Manual | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [listed, setListed] = useState(contents);
+  const [awaitsList, setAwaitsList] = useState(false);
   const plans = useRef(0);
   const key = [site, kind, query, page].join("\n");
+  const shownKey = useRef(key);
+
+  if (contents !== listed) {
+    setListed(contents);
+    if (awaitsList) {
+      setAwaitsList(false);
+      setOutdated(key);
+    }
+  }
 
   useEffect(() => {
     mounted.current = true;
@@ -107,28 +136,49 @@ export function useAddContent(
   }, []);
 
   useEffect(() => {
+    shownKey.current = key;
+  });
+
+  useEffect(() => {
     const timer = setTimeout(() => setQuery(text.trim()), TYPING_PAUSE_MS);
     return () => clearTimeout(timer);
   }, [text]);
 
   useEffect(() => {
-    if (answered.has(key) || searchFailure?.key === key) return;
+    const known = answered.has(key);
+    if ((known && outdated !== key) || searchFailure?.key === key) return;
     let stale = false;
+    const refreshed = () => setOutdated((now) => (now === key ? null : now));
     searchContent(instance, site, kind, query, page)
       .then((hits) => {
         if (stale) return;
         setAnswered((now) => new Map(now).set(key, hits));
-        setShown(hits);
+        setShown({ key, hits });
+        refreshed();
       })
       .catch((error: unknown) => {
         if (stale) return;
+        if (known) {
+          refreshed();
+          return;
+        }
         setShown(null);
         setSearchFailure({ key, message: messageOf(error, UNKNOWN_FAILURE) });
       });
     return () => {
       stale = true;
     };
-  }, [instance, site, kind, query, page, key, answered, searchFailure]);
+  }, [
+    instance,
+    site,
+    kind,
+    query,
+    page,
+    key,
+    answered,
+    outdated,
+    searchFailure,
+  ]);
 
   const setKind = useCallback((next: ContentKind) => {
     setKindState(next);
@@ -166,7 +216,13 @@ export function useAddContent(
       onStart();
       track(operation)
         .then(() => {
+          const kept = shownKey.current;
           setInstalledNow((now) => new Set([...now, ...keys]));
+          setAnswered((now) => {
+            const hits = now.get(kept);
+            return hits ? new Map([[kept, hits]]) : NONE_ANSWERED;
+          });
+          setOutdated(kept);
         })
         .catch((error: unknown) => {
           if (isFailure(error) && error.kind === "cancelled") return;
@@ -180,21 +236,33 @@ export function useAddContent(
   );
 
   const start = useCallback(
-    (plan: ContentPlan, chosen: string[]) => {
+    (plan: ContentPlan, chosen: string[], standsFor: string | null) => {
       const keys = [
+        ...(standsFor ? [standsFor] : []),
         projectKey(plan.project),
         ...chosen.map((id) => projectKey({ source: plan.file.source, id })),
       ];
+      const action = plan.replaces ? "update" : "install";
       run(
         keys,
-        installContent(instance, plan.file.source, plan.file.id, chosen),
+        installContent(
+          instance,
+          plan.file.source,
+          plan.file.id,
+          chosen,
+          projectDownloadOf(plan.project, plan.file, action),
+        ),
       );
     },
     [instance, run],
   );
 
   const ask = useCallback(
-    (key: string, planned: Promise<ContentPlan>) => {
+    (
+      key: string,
+      planned: Promise<ContentPlan>,
+      standsFor: string | null = null,
+    ) => {
       const request = ++plans.current;
       setPlanning(key);
       planned
@@ -202,14 +270,18 @@ export function useAddContent(
           if (plans.current !== request) return;
           setPlanning(null);
           if (!plan.file.download.url) {
-            setManual((now) => new Map(now).set(key, plan.file.pageUrl));
+            setManual({ key, plan });
             return;
           }
           if (!hasChoices(plan)) {
-            start(plan, []);
+            start(plan, [], standsFor);
             return;
           }
-          setConfirmation({ plan, chosen: new Set(requiredInstalls(plan)) });
+          setConfirmation({
+            plan,
+            chosen: new Set(requiredInstalls(plan)),
+            standsFor,
+          });
         })
         .catch((error: unknown) => {
           if (plans.current !== request) return;
@@ -230,8 +302,16 @@ export function useAddContent(
   const installFile = useCallback(
     (hit: ContentHit, file: ContentFile) => {
       const key = projectKey(hit);
-      if (hit.installed || installedNow.has(key)) {
-        run([key], updateContent(instance, file.source, file.id));
+      if (file.download.url && (hit.installed || installedNow.has(key))) {
+        run(
+          [key],
+          updateContent(
+            instance,
+            file.source,
+            file.id,
+            projectDownloadOf(hit, file, "update"),
+          ),
+        );
         return;
       }
       ask(key, planContentFile(instance, file.source, file.id));
@@ -253,15 +333,35 @@ export function useAddContent(
 
   const confirmInstall = useCallback(() => {
     if (!confirmation) return;
-    start(confirmation.plan, [...confirmation.chosen]);
+    start(confirmation.plan, [...confirmation.chosen], confirmation.standsFor);
   }, [confirmation, start]);
+
+  const closeManual = useCallback(() => {
+    setManual(null);
+    setAwaitsList(true);
+    onReload();
+  }, [onReload]);
+
+  const installElsewhere = useCallback(
+    (file: ContentFile) => {
+      if (!manual) return;
+      setManual(null);
+      ask(
+        manual.key,
+        planContentFile(instance, file.source, file.id),
+        manual.key,
+      );
+    },
+    [instance, manual, ask],
+  );
 
   return {
     kind,
     site,
     text,
     page,
-    results: answered.get(key) ?? shown,
+    results: answered.get(key) ?? shown?.hits ?? null,
+    resultsKey: answered.has(key) ? key : (shown?.key ?? null),
     loading: !answered.has(key) && searchFailure?.key !== key,
     failure:
       actionFailure ??
@@ -269,7 +369,7 @@ export function useAddContent(
     planning,
     installing,
     installedNow,
-    manual,
+    manual: manual?.plan ?? null,
     confirmation,
     setKind,
     setSite,
@@ -282,5 +382,7 @@ export function useAddContent(
     toggle,
     cancelConfirmation,
     confirmInstall,
+    closeManual,
+    installElsewhere,
   };
 }

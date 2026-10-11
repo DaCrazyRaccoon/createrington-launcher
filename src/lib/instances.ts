@@ -1,8 +1,15 @@
-import { isFailure } from "./failure";
+import { isFailure, type Failure } from "./failure";
 import { invoke } from "./invoke";
 
 export interface Origin {
   source: "createrington";
+}
+
+export interface InstanceProject {
+  name: string;
+  summary: string | null;
+  iconUrl: string | null;
+  url: string;
 }
 
 export interface Instance {
@@ -10,12 +17,40 @@ export interface Instance {
   name: string;
   origin: Origin;
   createdAt: number;
+  project: InstanceProject | null;
 }
 
 const goneListeners = new Set<() => void>();
 
 export function listInstances(): Promise<Instance[]> {
   return invoke<Instance[]>("instances_list");
+}
+
+function isSameProject(
+  one: InstanceProject | null,
+  other: InstanceProject | null,
+): boolean {
+  if (one === null || other === null) return one === other;
+  return (
+    one.name === other.name &&
+    one.summary === other.summary &&
+    one.iconUrl === other.iconUrl &&
+    one.url === other.url
+  );
+}
+
+export function refreshed(
+  shown: Instance | null,
+  listed: Instance[],
+): Instance | null {
+  const now = listed.find((instance) => instance.id === shown?.id);
+  if (!shown || !now) return shown;
+  const same =
+    now.name === shown.name &&
+    now.origin.source === shown.origin.source &&
+    now.createdAt === shown.createdAt &&
+    isSameProject(now.project, shown.project);
+  return same ? shown : now;
 }
 
 export function onInstanceGone(listener: () => void): () => void {
@@ -36,4 +71,51 @@ export function invokeFor<T>(
     }
     throw error;
   });
+}
+
+const turns = new Map<string, Promise<void>>();
+const stops = new Map<string, number>();
+
+const STOPPED: Failure = {
+  kind: "cancelled",
+  message: "The install was cancelled.",
+};
+
+export function wasDropped(error: unknown): boolean {
+  return error === STOPPED;
+}
+
+export function isInTurn(instance: string): boolean {
+  return turns.has(instance);
+}
+
+export function stopWaitingRuns(instance: string) {
+  if (turns.has(instance)) stops.set(instance, (stops.get(instance) ?? 0) + 1);
+}
+
+export function invokeInTurn<T>(
+  command: string,
+  instance: string,
+  args?: Record<string, unknown>,
+  stoppable = false,
+  onTurn?: () => void,
+): Promise<T> {
+  const before = turns.get(instance) ?? Promise.resolve();
+  const asked = stops.get(instance) ?? 0;
+  const answer = before.then(() => {
+    onTurn?.();
+    if (stoppable && (stops.get(instance) ?? 0) !== asked) throw STOPPED;
+    return invokeFor<T>(command, instance, args);
+  });
+  const turn = answer.then(
+    () => undefined,
+    () => undefined,
+  );
+  turns.set(instance, turn);
+  void turn.then(() => {
+    if (turns.get(instance) !== turn) return;
+    turns.delete(instance);
+    stops.delete(instance);
+  });
+  return answer;
 }

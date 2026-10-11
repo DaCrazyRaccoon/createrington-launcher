@@ -30,13 +30,24 @@ export function PageFrame({ picture, dimmed, children }: PageFrameProps) {
 interface TitledPageProps {
   header: ReactNode;
   notice: ReactNode;
+  wraps?: boolean;
   children: ReactNode;
 }
 
-export function TitledPage({ header, notice, children }: TitledPageProps) {
+export function TitledPage({
+  header,
+  notice,
+  wraps = false,
+  children,
+}: TitledPageProps) {
   return (
     <>
-      <header className="relative flex h-13 shrink-0 items-center px-6">
+      <header
+        className={cn(
+          "relative flex shrink-0 items-center px-6",
+          wraps ? "@container min-h-13 flex-wrap" : "h-13",
+        )}
+      >
         {header}
       </header>
       {children}

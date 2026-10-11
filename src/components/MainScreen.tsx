@@ -1,13 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useContentActions } from "../hooks/use-content-actions";
 import { useContentManagement } from "../hooks/use-content-management";
 import { useContentUpdates } from "../hooks/use-content-updates";
 import { useContents } from "../hooks/use-contents";
+import { useDownloads } from "../hooks/use-downloads";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import { useLogShare } from "../hooks/use-log-share";
 import { useMainAction, type MainAction } from "../hooks/use-main-action";
 import { useMemory } from "../hooks/use-memory";
+import { useModpack } from "../hooks/use-modpack";
 import { useNavigation } from "../hooks/use-navigation";
+import { usePresencePage } from "../hooks/use-presence-page";
 import { useReleaseNotes } from "../hooks/use-release-notes";
 import { useReleases } from "../hooks/use-releases";
 import type { Session } from "../hooks/use-session";
@@ -15,9 +18,9 @@ import { useSidebar } from "../hooks/use-sidebar";
 import type { Profile } from "../lib/auth";
 import type { Instance } from "../lib/instances";
 import type { LauncherInfo } from "../lib/launcher";
-import { modpackOf } from "../lib/modpack";
 import { showFinished } from "../lib/toasts";
 import { Downloads } from "./Downloads";
+import { DownloadsPage } from "./DownloadsPage";
 import { MainNotice } from "./MainNotice";
 import { ModpackPage } from "./ModpackPage";
 import { PageFrame } from "./page-frame";
@@ -34,6 +37,7 @@ interface MainScreenProps {
   info: LauncherInfo | null;
   update: LauncherUpdate;
   onInstanceGone: () => Promise<Instance | null>;
+  onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
 }
 
@@ -44,9 +48,10 @@ export function MainScreen({
   info,
   update,
   onInstanceGone,
+  onInstanceDescribed,
   onReady,
 }: MainScreenProps) {
-  const modpack = modpackOf(instance);
+  const modpack = useModpack(instance);
   const latest = useRef<MainAction | null>(null);
   const action = useMainAction(
     instance.id,
@@ -58,11 +63,13 @@ export function MainScreen({
         const now = latest.current;
         if (now && !now.busy) now.run();
       }),
+    onInstanceDescribed,
   );
   const memory = useMemory(instance.id, action.removals);
   const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
   const navigation = useNavigation();
+  usePresencePage(instance, navigation.page);
   const releases = useReleases(
     instance.id,
     navigation.page === "versions",
@@ -84,15 +91,12 @@ export function MainScreen({
     contents,
     action.joinContent,
   );
-  const shownAction = useMemo(
-    () => ({ ...action, busy: action.busy || contentActions.working }),
-    [action, contentActions.working],
-  );
   const releaseNotes = useReleaseNotes(action.ready);
   const logShare = useLogShare(instance.id, action.playing);
+  const downloads = useDownloads(instance.id, modpack.name, action);
 
   useEffect(() => {
-    latest.current = shownAction;
+    latest.current = action;
   });
 
   useLayoutEffect(() => {
@@ -105,7 +109,7 @@ export function MainScreen({
 
   const notice = (
     <MainNotice
-      action={shownAction}
+      action={action}
       share={logShare}
       session={session}
       appReachable={profile.appReachable}
@@ -115,13 +119,17 @@ export function MainScreen({
   return (
     <div className="bg-background text-foreground flex h-full flex-col">
       <TitleBar navigation={navigation}>
-        <Downloads modpack={modpack} action={shownAction} />
+        <Downloads
+          downloads={downloads}
+          packIcon={modpack.icon}
+          onShowAll={() => navigation.go("downloads")}
+        />
       </TitleBar>
       <div className="flex min-h-0 flex-1">
         <Sidebar
           collapsed={sidebar.collapsed}
           modpack={modpack}
-          action={shownAction}
+          action={action}
           navigation={navigation}
           update={update}
           profile={profile}
@@ -143,12 +151,18 @@ export function MainScreen({
               playing={action.playing}
               notice={notice}
             />
+          ) : navigation.page === "downloads" ? (
+            <DownloadsPage
+              downloads={downloads}
+              packIcon={modpack.icon}
+              notice={notice}
+            />
           ) : (
             <ModpackPage
               instance={instance.id}
               modpack={modpack}
               page={navigation.page}
-              action={shownAction}
+              action={action}
               releases={releases}
               contents={contents}
               updates={updates}

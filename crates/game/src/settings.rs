@@ -20,8 +20,14 @@ pub(crate) struct LauncherSettings {
     pub format: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
+    #[serde(skip_serializing_if = "is_on")]
+    pub discord_presence: bool,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
+}
+
+fn is_on(setting: &bool) -> bool {
+    *setting
 }
 
 impl Default for LauncherSettings {
@@ -29,6 +35,7 @@ impl Default for LauncherSettings {
         Self {
             format: FORMAT,
             memory_mb: None,
+            discord_presence: true,
             unknown: Map::new(),
         }
     }

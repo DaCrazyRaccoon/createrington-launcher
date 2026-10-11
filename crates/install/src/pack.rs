@@ -16,7 +16,7 @@ use crate::{
     content::{
         self, Added, AddedFile, AddedSource, EntryKind, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS,
     },
-    download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader},
+    download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader, Hosts},
     error::{with_causes, InstallError},
     hash::Sha1,
     inspect,
@@ -251,6 +251,17 @@ pub(crate) async fn replace_file(
         .map_err(InstallError::Disk)
 }
 
+/// Takes the pack's files with these IDs out of the record of the installed release, so the release counts as complete without them. Only the record changes.
+pub(crate) async fn forget_files(instance: &Path, file_ids: &[u64]) -> Result<(), InstallError> {
+    let mut record = record(instance).await?.ok_or(InstallError::NotInstalled)?;
+    record
+        .files
+        .retain(|file| !file_ids.contains(&file.file_id));
+    marker::write(&instance.join(RECORD_FILE), &record)
+        .await
+        .map_err(InstallError::Disk)
+}
+
 /// The release the instance holds. An instance that a newer launcher installed, or began to install, is an error: this launcher neither starts it nor changes it.
 pub(crate) async fn record(instance: &Path) -> Result<Option<PackRecord>, InstallError> {
     marker::refuse_newer::<Swap>(&instance.join(SWAP_FILE)).await?;
@@ -385,6 +396,14 @@ struct Wanted<'a> {
     file: &'a PackFile,
     required: bool,
     target: InstalledFile,
+}
+
+fn served(file: &PackFile) -> Option<(&String, Hosts)> {
+    let hosts = Hosts::of(file.source.as_ref());
+    file.url
+        .as_ref()
+        .filter(|_| hosts != Hosts::Unknown)
+        .map(|url| (url, hosts))
 }
 
 struct Rename {
@@ -580,6 +599,7 @@ pub(crate) async fn plan(
     let zip = instance.join(ZIP_FILE);
     let published = Download {
         url: pack.zip.url.clone(),
+        hosts: Hosts::Curseforge,
         path: zip.clone(),
         size: pack.zip.size,
         sha1: sha1(&pack.zip.sha1)?,
@@ -659,6 +679,10 @@ pub(crate) async fn plan(
         };
         let project = (ProjectSource::Curseforge, file.project_id.to_string());
         let choice = added.choice_for(Some(&project), file.file_id).cloned();
+        if added.has_removed(&project, file.file_id) {
+            log::info!("leaving out {}, which the player deleted", file.file_name);
+            continue;
+        }
         let enabled = choice
             .as_ref()
             .and_then(|choice| choice.enabled)
@@ -676,6 +700,7 @@ pub(crate) async fn plan(
             };
             let at = |path: &str| Download {
                 url: String::new(),
+                hosts: Hosts::Unknown,
                 path: instance.join(path),
                 size: chosen.size,
                 sha1: chosen.sha1,
@@ -815,6 +840,7 @@ pub(crate) async fn plan(
     {
         let at = |folder: &Path, path: &str| Download {
             url: String::new(),
+            hosts: Hosts::Unknown,
             path: folder.join(path),
             size: target.size,
             sha1: target.sha1,
@@ -840,10 +866,11 @@ pub(crate) async fn plan(
                     from: renamed,
                     to: target.path.clone(),
                 });
-            } else if let Some(url) = &file.url {
+            } else if let Some((url, hosts)) = served(file) {
                 incoming.push(target.path.clone());
                 downloads.push(Download {
                     url: url.clone(),
+                    hosts,
                     ..staged
                 });
             } else if is_in_place(&staged).await {
@@ -1336,6 +1363,18 @@ pub(crate) mod tests {
             .collect();
         let source = FakeSource {
             pack: Mutex::new(Pack {
+                project: Some(Project {
+                    source: ProjectSource::Curseforge,
+                    id: "995001".into(),
+                    slug: "createrington-pack".into(),
+                    kind: launcher_api::ContentKind::named("modpack"),
+                    name: "Createrington Pack".into(),
+                    summary: Some("A synthetic test pack".into()),
+                    author: Some("author".into()),
+                    icon_url: Some("https://media.example/pack.png".into()),
+                    url: "https://www.curseforge.com/minecraft/modpacks/createrington-pack".into(),
+                    latest_files: Vec::new(),
+                }),
                 version: "1.3.3".into(),
                 minecraft_version: minecraft.to_owned(),
                 mod_loader: PackLoader {
@@ -1726,6 +1765,54 @@ pub(crate) mod tests {
         assert_eq!(ids, [11, 21]);
         assert_eq!(names(&instance.join("mods")), ["blocked.jar", "create.jar"]);
         assert_eq!(asked_for(&site, "/files/11"), 1);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn file_of_a_source_the_launcher_has_no_hosts_for_is_not_asked_for_and_is_fetched_by_hand(
+    ) {
+        let instance = scratch_dir("pack-unknown-source");
+        let site = Site::open().await;
+        let files = [
+            Listed::new(11, "create.jar", b"create mod"),
+            Listed::new(21, "mirrored.jar", b"mirrored mod"),
+            Listed {
+                required: false,
+                ..Listed::new(22, "manual-optional.jar", b"manual too")
+            },
+        ];
+        let mut source = publish_pack(&site, "1.21.1", LOADER, &files, OVERRIDES);
+        for file in &mut source.files {
+            match file.file_id {
+                21 => file.source = Some(PackFileSource::Other("mirror".into())),
+                22 => file.source = Some(PackFileSource::Manual),
+                _ => {}
+            }
+            assert!(file.url.is_some());
+        }
+
+        let held = install(&instance, &source, &Progress::new()).await;
+
+        assert!(
+            matches!(&held, Err(InstallError::ManualFiles(names)) if names == &["mirrored.jar"]),
+            "{held:?}"
+        );
+        assert_eq!(record(&instance).await.unwrap(), None);
+
+        std::fs::create_dir_all(instance.join("mods")).unwrap();
+        std::fs::write(instance.join("mods/mirrored.jar"), b"mirrored mod").unwrap();
+        install(&instance, &source, &Progress::new()).await.unwrap();
+
+        let record = record(&instance).await.unwrap().unwrap();
+        let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
+        assert_eq!(ids, [11, 21]);
+        assert_eq!(
+            names(&instance.join("mods")),
+            ["create.jar", "mirrored.jar"]
+        );
+        assert_eq!(asked_for(&site, "/files/11"), 1);
+        assert_eq!(asked_for(&site, "/files/21"), 0);
+        assert_eq!(asked_for(&site, "/files/22"), 0);
         let _ = std::fs::remove_dir_all(&instance);
     }
 

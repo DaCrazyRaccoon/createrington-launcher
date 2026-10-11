@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Badge,
   Button,
@@ -27,7 +19,6 @@ import {
   ArrowUp,
   Download,
   Ellipsis,
-  ExternalLink,
   LoaderCircle,
   Plus,
   Search,
@@ -38,13 +29,14 @@ import type { ContentActions } from "../hooks/use-content-actions";
 import type { ContentUpdatesByPath } from "../hooks/use-content-updates";
 import type { Contents } from "../hooks/use-contents";
 import type { MainAction } from "../hooks/use-main-action";
+import { useRowWindow } from "../hooks/use-row-window";
 import {
-  isBlocked,
+  contentKey,
   detailProjectOf,
   displayName,
   isCustom,
+  KIND_OF_FOLDER,
   matches,
-  SITE_LABELS,
   siteOf,
   updateLabel,
   versionOf,
@@ -52,12 +44,16 @@ import {
   type ContentItem,
   type ContentUpdate,
 } from "../lib/contents";
-import { openLink } from "../lib/links";
 import { AddContentDialog } from "./AddContentDialog";
 import { ContentIcon, PackageTile, SitePill } from "./content-tiles";
 import { ContentDetailDialog } from "./ContentDetailDialog";
-import { DataTable, type DataTableColumn } from "./data-table";
+import {
+  DataTable,
+  DataTableScroller,
+  type DataTableColumn,
+} from "./data-table";
 import { DeleteContentDialog } from "./DeleteContentDialog";
+import { ManualDownloadDialog } from "./ManualDownloadDialog";
 import { Notice } from "./Notice";
 import { TitledPage } from "./page-frame";
 
@@ -66,7 +62,7 @@ interface ContentsPageProps {
   contents: Contents;
   updates: ContentUpdatesByPath;
   actions: ContentActions;
-  action: Pick<MainAction, "busy" | "playing" | "joinContent">;
+  action: Pick<MainAction, "contentLocked" | "joinContent">;
   managed: boolean;
   notice: ReactNode;
 }
@@ -83,9 +79,13 @@ const TABS: { id: Kind; label: string }[] = [
 const EDGE_PADDING = 24;
 const LOADING_ROWS = 8;
 const ROW_HEIGHT = 53;
-const HEADER_HEIGHT = 40;
-const OVERSCAN_ROWS = 8;
-const CONTROLS_WIDTH = 112;
+const ROW_SIZES = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
+const CONTROLS_WIDTH = 122;
+
+const TABS_SLOT =
+  "order-2 h-10 basis-full justify-start gap-5 rounded-none bg-transparent p-0 @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
+const TOOLS_SLOT =
+  "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
 
 const HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
@@ -191,51 +191,36 @@ function RowControls({
   onUpdate,
   onDelete,
 }: RowControlsProps) {
-  const site = siteOf(item);
-  const link = item.pageUrl && site ? { page: item.pageUrl, site } : null;
-  const custom = isCustom(item);
-  const hasMenu = Boolean(update || link || custom);
   const label = displayName(item);
 
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex items-center gap-2">
       <Switch
         checked={enabled}
         disabled={blocked}
+        className="disabled:cursor-default"
         aria-label={`${label} enabled`}
         onCheckedChange={(on) => onSwitch(item, on)}
       />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Actions for ${label}`}
-            disabled={blocked || !hasMenu}
-          >
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-44">
-          {update && (
-            <DropdownMenuItem onSelect={() => onUpdate(item, update)}>
-              <Download />
-              Update to {updateLabel(update, item.name)}
-            </DropdownMenuItem>
-          )}
-          {link && (
-            <DropdownMenuItem
-              onSelect={() => {
-                openLink(link.page).catch(() => undefined);
-              }}
-            >
-              <ExternalLink />
-              Open on {SITE_LABELS[link.site]}
-            </DropdownMenuItem>
-          )}
-          {custom && (
-            <>
-              {(update || link) && <DropdownMenuSeparator />}
+      <span className="flex w-9.5 justify-center">
+        {update ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Actions for ${label}`}
+                disabled={blocked}
+              >
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuItem onSelect={() => onUpdate(item, update)}>
+                <Download />
+                Update to {updateLabel(update, item.name)}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={() => onDelete(item)}
@@ -243,56 +228,22 @@ function RowControls({
                 <Trash2 />
                 Delete
               </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Button
+            variant="destructive"
+            size="sm"
+            aria-label={`Delete ${label}`}
+            disabled={blocked}
+            onClick={() => onDelete(item)}
+          >
+            <Trash2 />
+          </Button>
+        )}
+      </span>
     </span>
   );
-}
-
-function useRowWindow(
-  scroller: RefObject<HTMLDivElement | null>,
-  count: number,
-) {
-  const [range, setRange] = useState({ start: 0, end: 0 });
-
-  useEffect(() => {
-    const element = scroller.current;
-    if (!element) return;
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const top = Math.max(0, element.scrollTop - HEADER_HEIGHT);
-      const first = Math.floor(top / ROW_HEIGHT);
-      const last = Math.ceil((top + element.clientHeight) / ROW_HEIGHT);
-      const start = Math.max(0, first - OVERSCAN_ROWS);
-      const end = Math.min(count, last + OVERSCAN_ROWS);
-      setRange((previous) =>
-        previous.start === start && previous.end === end
-          ? previous
-          : { start, end },
-      );
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    update();
-    element.addEventListener("scroll", schedule, { passive: true });
-    const resize = new ResizeObserver(schedule);
-    resize.observe(element);
-    return () => {
-      element.removeEventListener("scroll", schedule);
-      resize.disconnect();
-      if (frame) cancelAnimationFrame(frame);
-    };
-  }, [scroller, count]);
-
-  return range;
-}
-
-function rowKeyOf(item: ContentItem): string {
-  return item.path;
 }
 
 export function ContentsPage({
@@ -310,8 +261,13 @@ export function ContentsPage({
   const [detail, setDetail] = useState<ContentItem | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const blocked = isBlocked(action, actions.working);
-  const { switched, updating, switchOn, update, askDelete } = actions;
+  const blocked = action.contentLocked;
+  const { switched, updating, removing, switchOn, update, askDelete } = actions;
+  const twins = contents.twins;
+  const rowKeyOf = useCallback(
+    (item: ContentItem) => contentKey(item.path, twins),
+    [twins],
+  );
 
   const counts = TABS.map(({ id }) =>
     id === "all"
@@ -321,7 +277,7 @@ export function ContentsPage({
   const shown = contents.items.filter(
     (item) => (tab === "all" || item.folder === tab) && matches(item, search),
   );
-  const range = useRowWindow(scroller, shown.length);
+  const range = useRowWindow(scroller, shown.length, ROW_SIZES);
   const start = Math.min(range.start, shown.length);
   const end = Math.min(range.end, shown.length);
   const spacers = {
@@ -338,7 +294,8 @@ export function ContentsPage({
       {
         key: "name",
         header: "Name",
-        minWidth: 240,
+        width: 240,
+        grow: 3,
         render: (item) => <NameCell item={item} />,
         skeleton: () => (
           <div className="flex items-center gap-3">
@@ -354,11 +311,12 @@ export function ContentsPage({
         key: "version",
         header: "Version",
         width: 180,
+        grow: 2,
         render: (item) => (
           <VersionCell
             item={item}
-            update={updates.get(item.path)}
-            updating={updating === item.path}
+            update={updates.get(rowKeyOf(item))}
+            updating={updating.has(rowKeyOf(item))}
           />
         ),
       },
@@ -366,6 +324,7 @@ export function ContentsPage({
         key: "origin",
         header: "Origin",
         width: 120,
+        grow: 1,
         render: (item) => <OriginCell item={item} />,
       },
     ];
@@ -376,17 +335,20 @@ export function ContentsPage({
         width: CONTROLS_WIDTH,
         align: "right",
         cellClassName: "overflow-visible",
-        render: (item) => (
-          <RowControls
-            item={item}
-            enabled={switched.get(item.path) ?? item.enabled}
-            update={updates.get(item.path)}
-            blocked={blocked}
-            onSwitch={switchOn}
-            onUpdate={update}
-            onDelete={askDelete}
-          />
-        ),
+        render: (item) => {
+          const key = rowKeyOf(item);
+          return (
+            <RowControls
+              item={item}
+              enabled={switched.get(key) ?? item.enabled}
+              update={updates.get(key)}
+              blocked={blocked || updating.has(key) || removing.has(key)}
+              onSwitch={switchOn}
+              onUpdate={update}
+              onDelete={askDelete}
+            />
+          );
+        },
       });
     }
     return shown;
@@ -394,6 +356,8 @@ export function ContentsPage({
     updates,
     switched,
     updating,
+    removing,
+    rowKeyOf,
     blocked,
     managed,
     switchOn,
@@ -404,10 +368,10 @@ export function ContentsPage({
   const rowClass = useCallback(
     (item: ContentItem) =>
       cn(
-        !(switched.get(item.path) ?? item.enabled) && "opacity-60",
+        !(switched.get(rowKeyOf(item)) ?? item.enabled) && "opacity-60",
         !detailProjectOf(item) && "cursor-default",
       ),
-    [switched],
+    [switched, rowKeyOf],
   );
 
   const openDetail = useCallback((item: ContentItem) => {
@@ -451,10 +415,11 @@ export function ContentsPage({
   return (
     <Tabs value={tab} className="contents" onValueChange={changeTab}>
       <TitledPage
+        wraps
         header={
           <>
             <h1 className="text-base font-semibold">Contents</h1>
-            <TabsList className="ml-7 h-full gap-5 rounded-none bg-transparent p-0">
+            <TabsList className={TABS_SLOT}>
               {TABS.map(({ id, label }, index) => (
                 <TabsTrigger
                   key={id}
@@ -470,45 +435,46 @@ export function ContentsPage({
                 </TabsTrigger>
               ))}
             </TabsList>
-            <div className="flex-1" />
-            <div className="relative">
-              <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-              <Input
-                ref={searchInput}
-                value={search}
-                placeholder="Search"
-                aria-label="Search the contents"
-                className="h-8 w-55 pr-8 pl-8"
-                onChange={(event) => changeSearch(event.target.value)}
-              />
-              {search && (
+            <div className="hidden flex-1 @min-[830px]:block" />
+            <div className={TOOLS_SLOT}>
+              <div className="relative flex-1">
+                <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+                <Input
+                  ref={searchInput}
+                  value={search}
+                  placeholder="Search"
+                  aria-label="Search the contents"
+                  className="h-8 w-full pr-8 pl-8 @min-[830px]:w-55"
+                  onChange={(event) => changeSearch(event.target.value)}
+                />
+                {search && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Clear search"
+                    className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
+                    onClick={() => {
+                      changeSearch("");
+                      searchInput.current?.focus();
+                    }}
+                  >
+                    <X />
+                  </Button>
+                )}
+              </div>
+              {managed && (
                 <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Clear search"
-                  className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
-                  onClick={() => {
-                    changeSearch("");
-                    searchInput.current?.focus();
-                  }}
+                  variant="outline"
+                  size="sm"
+                  disabled={contents.loading || contents.failed}
+                  onClick={() => setAdding(true)}
                 >
-                  <X />
+                  <Plus />
+                  Add
                 </Button>
               )}
             </div>
-            {managed && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="ml-3"
-                disabled={contents.loading || contents.failed}
-                onClick={() => setAdding(true)}
-              >
-                <Plus />
-                Add
-              </Button>
-            )}
           </>
         }
         notice={shownNotice}
@@ -525,7 +491,7 @@ export function ContentsPage({
                 </Button>
               </div>
             )}
-            <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+            <DataTableScroller ref={scroller}>
               {contents.failed ? (
                 <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
                   <p>The contents could not be read.</p>
@@ -563,7 +529,7 @@ export function ContentsPage({
                   loadingRows={LOADING_ROWS}
                 />
               )}
-            </div>
+            </DataTableScroller>
           </div>
         </section>
       </TitledPage>
@@ -576,11 +542,14 @@ export function ContentsPage({
       />
       <AddContentDialog
         instance={instance}
+        kind={tab === "all" ? "mod" : KIND_OF_FOLDER[tab]}
         open={adding && managed}
         blocked={blocked}
+        contents={contents.items}
         track={actions.track}
         onInstallStart={action.joinContent}
         onLostFailure={actions.reportFailure}
+        onReload={contents.reload}
         onClose={() => setAdding(false)}
       />
       <ContentDetailDialog
@@ -588,14 +557,25 @@ export function ContentsPage({
         item={shownDetail}
         blocked={blocked}
         readOnly={!managed}
-        installing={shownDetail !== null && updating === shownDetail.path}
+        installing={shownDetail !== null && updating.has(rowKeyOf(shownDetail))}
         failure={actions.failure}
         refreshKey={contents.items}
         onInstall={(item, file) =>
-          update(item, { source: file.source, fileId: file.id })
+          update(item, {
+            source: file.source,
+            fileId: file.id,
+            fileName: file.fileName,
+            manual: !file.download.url,
+          })
         }
         onDismissFailure={actions.dismissFailure}
         onClose={() => setDetail(null)}
+      />
+      <ManualDownloadDialog
+        instance={instance}
+        plan={actions.manual}
+        blocked={blocked}
+        onClose={actions.closeManual}
       />
     </Tabs>
   );

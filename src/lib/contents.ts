@@ -1,4 +1,5 @@
-import { invokeFor } from "./instances";
+import { announced, type DownloadAction, type DownloadItem } from "./downloads";
+import { invokeFor, invokeInTurn } from "./instances";
 import { invoke } from "./invoke";
 import type { Pagination } from "./releases";
 
@@ -169,6 +170,7 @@ export interface ContentPlan {
   folder: ContentFolder;
   replaces: string | null;
   dependencies: PlannedDependency[];
+  elsewhere: ContentFile | null;
 }
 
 export function searchContent(
@@ -203,6 +205,13 @@ export function planContentFile(
   fileId: string,
 ): Promise<ContentPlan> {
   return invokeFor<ContentPlan>("content_plan", instance, { source, fileId });
+}
+
+export function openContentFolder(
+  instance: string,
+  folder: ContentFolder,
+): Promise<void> {
+  return invokeFor<void>("content_folder_open", instance, { folder });
 }
 
 export function getContentDetails(
@@ -275,12 +284,17 @@ export function installContent(
   source: ContentSite,
   fileId: string,
   chosen: string[],
+  shownAs?: DownloadItem,
 ): Promise<ContentInstalled> {
-  return invokeFor<ContentInstalled>("content_install", instance, {
-    source,
-    fileId,
-    chosen,
-  });
+  return announced(instance, shownAs, (onTurn) =>
+    invokeInTurn<ContentInstalled>(
+      "content_install",
+      instance,
+      { source, fileId, chosen },
+      true,
+      onTurn,
+    ),
+  );
 }
 
 export const SITE_LABELS: Record<ContentSite, string> = {
@@ -326,11 +340,37 @@ export function formatSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1000))} KB`;
 }
 
-export function isBlocked(
-  action: { busy: boolean; playing: boolean },
-  working: boolean,
-): boolean {
-  return action.playing || action.busy || working;
+const DISABLED_SUFFIX = ".disabled";
+
+export function pathKey(path: string): string {
+  return path.endsWith(DISABLED_SUFFIX)
+    ? path.slice(0, -DISABLED_SUFFIX.length)
+    : path;
+}
+
+export function replacedFileOf(
+  plan: Pick<ContentPlan, "file" | "replaces">,
+): string | null {
+  if (!plan.replaces) return null;
+  const path = pathKey(plan.replaces);
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return name === plan.file.fileName ? null : name;
+}
+
+export function contentKey(path: string, twins: ReadonlySet<string>): string {
+  const key = pathKey(path);
+  return twins.has(key) ? path : key;
+}
+
+export function twinKeys(items: ContentItem[]): ReadonlySet<string> {
+  const seen = new Set<string>();
+  const twins = new Set<string>();
+  for (const item of items) {
+    const key = pathKey(item.path);
+    if (seen.has(key)) twins.add(key);
+    else seen.add(key);
+  }
+  return twins;
 }
 
 export function getContents(
@@ -345,7 +385,7 @@ export function switchContent(
   path: string,
   enabled: boolean,
 ): Promise<void> {
-  return invokeFor<void>("content_switch", instance, { path, enabled });
+  return invokeInTurn<void>("content_switch", instance, { path, enabled });
 }
 
 export function getContentUpdates(
@@ -359,11 +399,17 @@ export function updateContent(
   instance: string,
   source: ContentSite,
   fileId: string,
+  shownAs?: DownloadItem,
 ): Promise<ContentInstalled> {
-  return invokeFor<ContentInstalled>("content_update", instance, {
-    source,
-    fileId,
-  });
+  return announced(instance, shownAs, (onTurn) =>
+    invokeInTurn<ContentInstalled>(
+      "content_update",
+      instance,
+      { source, fileId },
+      true,
+      onTurn,
+    ),
+  );
 }
 
 export function getRemovePlan(
@@ -377,7 +423,7 @@ export function removeContent(
   instance: string,
   paths: string[],
 ): Promise<void> {
-  return invokeFor<void>("content_remove", instance, { paths });
+  return invokeInTurn<void>("content_remove", instance, { paths });
 }
 
 export interface DetailProject {
@@ -391,7 +437,7 @@ export interface DetailProject {
   url: string | null;
 }
 
-const KIND_OF_FOLDER: Record<ContentFolder, ContentKind> = {
+export const KIND_OF_FOLDER: Record<ContentFolder, ContentKind> = {
   mods: "mod",
   resourcepacks: "resourcepack",
   shaderpacks: "shader",
@@ -429,6 +475,33 @@ export function isCustom(item: ContentItem): boolean {
 
 export function displayName(item: ContentItem): string {
   return siteOf(item) ? item.title : item.name;
+}
+
+export function updateDownloadOf(
+  item: ContentItem,
+  fileName: string,
+): DownloadItem {
+  return {
+    kind: KIND_OF_FOLDER[item.folder],
+    action: "update",
+    name: displayName(item),
+    file: fileName,
+    iconUrl: item.iconUrl ?? item.logoUrl,
+  };
+}
+
+export function projectDownloadOf(
+  project: ContentProject,
+  file: ContentFile,
+  action: DownloadAction,
+): DownloadItem {
+  return {
+    kind: project.kind,
+    action,
+    name: project.name,
+    file: file.fileName,
+    iconUrl: project.iconUrl,
+  };
 }
 
 const NAME_SEPARATORS = /[-_+ ]/;

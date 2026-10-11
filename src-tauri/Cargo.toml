@@ -18,6 +18,7 @@ launcher-content = { path = "../crates/content" }
 launcher-core = { path = "../crates/core" }
 launcher-game = { path = "../crates/game" }
 launcher-install = { path = "../crates/install" }
+launcher-presence = { path = "../crates/presence" }
 tauri = { version = "2", features = [] }
 tokio = { version = "1", features = ["macros"] }
 tauri-plugin-opener = "2"

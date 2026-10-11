@@ -7,6 +7,7 @@ mod download;
 mod error;
 mod files;
 mod hash;
+mod history;
 mod inspect;
 mod installer;
 mod instance;
@@ -36,15 +37,20 @@ pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
     EntryKind, Replacement,
 };
-pub use download::{ContentDownloadError, Download, DownloadError, Downloader};
+pub use download::{ContentDownloadError, Download, DownloadError, Downloader, Hosts};
 pub use error::{InstallError, InstallFailure};
 pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
+pub use history::{
+    DownloadAction, DownloadEntry, DownloadHistory, DownloadItem, DownloadKind, DownloadStatus,
+    HistoryError,
+};
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{
-    Contents, InstallStatus, Installer, Installers, PackAction, PackState, SetupError, Step,
+    Contents, InstallStatus, Installer, Installers, PackAction, PackState, RunningDownload,
+    SetupError, Step,
 };
-pub use instance::{Instance, InstanceId, Instances, Origin};
+pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
 pub use java::JavaRuntime;
 pub use layout::Layout;
 pub use loader::Loader;

@@ -61,6 +61,15 @@ impl Channel {
             Self::Production => "cache.sqlite",
         }
     }
+
+    /// Name of this channel's download history in the data folder.
+    pub fn downloads_file_name(self) -> &'static str {
+        match self {
+            Self::Dev => "downloads-dev.sqlite",
+            Self::Staging => "downloads-staging.sqlite",
+            Self::Production => "downloads.sqlite",
+        }
+    }
 }
 
 pub fn channel() -> Channel {
@@ -82,6 +91,11 @@ pub fn apply_url() -> String {
 
 pub fn msa_client_id() -> Option<&'static str> {
     option_env!("MSA_CLIENT_ID").filter(|id| !id.is_empty())
+}
+
+/// The launcher's application on the Discord developer portal, for Rich Presence. Public, like the client ID of Microsoft.
+pub fn discord_client_id() -> Option<&'static str> {
+    option_env!("DISCORD_CLIENT_ID").filter(|id| !id.is_empty())
 }
 
 /// The `{target}-{arch}` string of this build, as the update check path carries it: `windows-x86_64`.

@@ -130,6 +130,9 @@ pub struct Choice {
     pub enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaced_by: Option<Replacement>,
+    /// The player deleted the file. Kept by project, it covers every file of the project a release ships, so a newer file stays deleted too; a file of a project the pack ships several files of is kept by the file itself, and a newer file of it comes back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
 }
 
 impl Choice {
@@ -143,7 +146,7 @@ impl Choice {
     }
 
     fn says_nothing(&self) -> bool {
-        self.enabled.is_none() && self.replaced_by.is_none()
+        self.enabled.is_none() && self.replaced_by.is_none() && !self.removed
     }
 }
 
@@ -171,6 +174,13 @@ impl Added {
             .find(|choice| choice.is_about(project, file_id))
     }
 
+    /// Whether the player deleted this pack file: its whole project, or the file itself.
+    pub(crate) fn has_removed(&self, project: &(ProjectSource, String), file_id: u64) -> bool {
+        self.choices
+            .iter()
+            .any(|choice| choice.removed && choice.is_about(Some(project), file_id))
+    }
+
     /// Changes the choice about a pack file, making it when there is none. A choice that then says nothing is dropped.
     pub(crate) fn choose(
         &mut self,
@@ -193,6 +203,7 @@ impl Added {
                     of,
                     enabled: None,
                     replaced_by: None,
+                    removed: false,
                 });
                 self.choices.len() - 1
             }
@@ -1596,6 +1607,7 @@ mod tests {
                 replaced_at: 5,
             });
         });
+        added.choose(None, 77, |choice| choice.removed = true);
         write_added(&instance, &added).await.unwrap();
 
         let written: serde_json::Value =
@@ -1604,7 +1616,8 @@ mod tests {
             written["choices"],
             json!([
                 {"source": "curseforge", "projectId": "1011", "enabled": false, "replacedBy": {"fileId": "7000", "packFileId": 11, "fileName": "create-7.jar", "size": 3, "sha1": Sha1::of(b"new").to_string(), "replacedAt": 5}},
-                {"fileId": 99, "enabled": true}
+                {"fileId": 99, "enabled": true},
+                {"fileId": 77, "removed": true}
             ])
         );
         let read = super::added(&instance).await.unwrap();
@@ -1617,6 +1630,7 @@ mod tests {
         assert_eq!(read.choice_for(None, 99).unwrap().enabled, Some(true));
 
         added.choose(None, 99, |choice| choice.enabled = None);
+        added.choose(None, 77, |choice| choice.removed = false);
         added.choose(Some(create), 11, |choice| {
             choice.enabled = None;
             choice.replaced_by = None;

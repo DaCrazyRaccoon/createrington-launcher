@@ -18,6 +18,7 @@ import type { PackRelease } from "../lib/releases";
 import { ChangelogDialog } from "./ChangelogDialog";
 import {
   DataTable,
+  DataTableScroller,
   type DataTableAction,
   type DataTableColumn,
 } from "./data-table";
@@ -66,6 +67,7 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
       key: "version",
       header: "Version",
       width: 228,
+      grow: 2,
       render: (release) => (
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="min-w-0 truncate font-mono text-[13.5px]">
@@ -83,6 +85,7 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
       key: "released",
       header: "Released",
       width: 110,
+      grow: 1,
       cellClassName: "text-muted-foreground",
       render: (release) =>
         releaseDate(release.releasedAt) && <ReleasedCell release={release} />,
@@ -91,12 +94,15 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
       key: "minecraft",
       header: "Minecraft",
       width: 100,
+      grow: 1,
       cellClassName: "text-muted-foreground",
       render: (release) => release.minecraftVersion,
     },
     {
       key: "loader",
       header: "Mod loader",
+      width: 120,
+      grow: 2,
       cellClassName: "text-muted-foreground",
       render: (release) => (
         <span className="block truncate">{loaderLabel(release.modLoader)}</span>
@@ -158,7 +164,7 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
   return (
     <section aria-label="Versions" className="relative flex min-h-0 flex-1">
       <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
-        <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+        <DataTableScroller ref={scroller}>
           {list.failed ? (
             <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
               <p>The versions could not be loaded.</p>
@@ -190,7 +196,7 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
               onRowClick={setOpen}
             />
           )}
-        </div>
+        </DataTableScroller>
         {list.pagination && total > 0 && (
           <div className="border-border shrink-0 border-t px-6 py-2">
             <Paginator

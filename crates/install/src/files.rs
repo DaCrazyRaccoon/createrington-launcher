@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::{
-    download::{path_key, Download},
+    download::{path_key, Download, Hosts},
     error::InstallError,
     hash::Sha1,
     layout::safe_relative,
@@ -45,6 +45,7 @@ impl<'a> Files<'a> {
         self.installed.push(InstalledFile { path, size, sha1 });
         Ok(Some(Download {
             url,
+            hosts: Hosts::Any,
             path: target,
             size,
             sha1,

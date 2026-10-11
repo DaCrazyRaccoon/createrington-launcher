@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { listInstances, onInstanceGone, type Instance } from "../lib/instances";
+import {
+  listInstances,
+  onInstanceGone,
+  refreshed,
+  type Instance,
+} from "../lib/instances";
 
 export interface Instances {
   picked: Instance | null;
   failed: boolean;
   reload: () => Promise<Instance | null>;
+  refresh: () => void;
 }
 
 export function useInstances(wanted: boolean): Instances {
@@ -27,11 +33,17 @@ export function useInstances(wanted: boolean): Instances {
     [],
   );
 
+  const refresh = useCallback(() => {
+    listInstances()
+      .then((instances) => setPicked((shown) => refreshed(shown, instances)))
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     if (wanted) void reload();
   }, [wanted, reload]);
 
   useEffect(() => onInstanceGone(() => void reload()), [reload]);
 
-  return { picked, failed, reload };
+  return { picked, failed, reload, refresh };
 }

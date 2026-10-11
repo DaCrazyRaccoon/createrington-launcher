@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
-import { getContents, type ContentItem } from "../lib/contents";
+import { useEffect, useMemo, useState } from "react";
+import { getContents, twinKeys, type ContentItem } from "../lib/contents";
 import type { MainAction } from "./use-main-action";
 
 export interface Contents {
   items: ContentItem[];
+  twins: ReadonlySet<string>;
   loading: boolean;
   failed: boolean;
   stale: boolean;
@@ -74,9 +75,11 @@ export function useContents(
   }, [instance, active, round, attempt, loaded, failedRound]);
 
   const failedNow = failedRound === round;
+  const twins = useMemo(() => twinKeys(loaded?.items ?? []), [loaded]);
 
   return {
     items: loaded?.items ?? [],
+    twins,
     loading: loaded === null && !failedNow,
     failed: loaded === null && failedNow,
     stale: loaded !== null && loaded.round !== round && failedNow,
