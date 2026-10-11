@@ -1,6 +1,6 @@
 use std::{future::Future, time::Duration};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
     client::ApiClient,
@@ -19,8 +19,8 @@ const RESOLVE_TIMEOUT: Duration = Duration::from_secs(90);
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pack {
-    /// The modpack itself as its site publishes it: name, icon, summary, page. `None` from an app that does not identify it yet.
-    #[serde(default)]
+    /// The modpack itself as its site publishes it: name, icon, summary, page. `None` from an app that does not identify it yet, and when the app describes it in a way this launcher cannot read: the project only decorates the pack and never keeps it from being installed.
+    #[serde(default, deserialize_with = "readable_project")]
     pub project: Option<Project>,
     pub version: String,
     pub minecraft_version: String,
@@ -28,6 +28,19 @@ pub struct Pack {
     /// The Java the app recommends for the pack. A cross-check, Minecraft's own metadata decides.
     pub java_major_version: u32,
     pub zip: PackZip,
+}
+
+fn readable_project<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Project>, D::Error> {
+    let Some(described) = Option::<serde_json::Value>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Ok(serde_json::from_value(described)
+        .inspect_err(|error| {
+            log::warn!("the app describes the pack in a way this launcher cannot read: {error}")
+        })
+        .ok())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -378,6 +391,32 @@ mod tests {
         assert!(request
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
+    }
+
+    #[tokio::test]
+    async fn pack_is_read_without_a_project_and_with_one_this_launcher_cannot_read() {
+        let project = r#""project":{"source":"curseforge","id":"1234567","slug":"createrington","kind":"modpack","name":"Createrington","summary":"Rails and sails","author":"matejhozlar","iconUrl":"https://media.forgecdn.net/avatars/1/2/3.png","url":"https://www.curseforge.com/minecraft/modpacks/createrington"},"#;
+        assert!(LATEST.contains(project));
+        let answers = [
+            LATEST.replace(project, ""),
+            LATEST.replace(project, r#""project":null,"#),
+            LATEST.replace(project, r#""project":"createrington","#),
+            LATEST.replace(
+                project,
+                r#""project":{"source":"curseforge","id":1234567,"slug":null,"name":"Createrington"},"#,
+            ),
+        ];
+
+        for answer in answers {
+            let answer: &'static str = answer.leak();
+            let (api, _request) = serve(200, answer).await;
+
+            let pack = api.latest_pack("app-token").await.unwrap();
+
+            assert_eq!(pack.project, None, "{answer}");
+            assert_eq!(pack.version, "1.3.3");
+            assert_eq!(pack.zip.file_id, 9010443);
+        }
     }
 
     #[tokio::test]
