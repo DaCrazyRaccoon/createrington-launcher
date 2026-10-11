@@ -73,6 +73,10 @@ export function invokeFor<T>(
   });
 }
 
+export function openInstanceFolder(instance: string): Promise<void> {
+  return invokeFor<void>("instance_folder_open", instance);
+}
+
 const turns = new Map<string, Promise<void>>();
 const stops = new Map<string, number>();
 

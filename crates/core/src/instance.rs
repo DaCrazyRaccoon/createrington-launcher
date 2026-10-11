@@ -7,40 +7,39 @@ use std::{
     time::Duration,
 };
 
-use crate::config::Channel;
-
+const LOCK_FILE: &str = "launcher.lock";
+const PORT_FILE: &str = "launcher.port";
 const PORT_READ_ATTEMPTS: u32 = 10;
 const PORT_READ_INTERVAL: Duration = Duration::from_millis(100);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// The answer to asking to be the only launcher of a channel.
+/// The answer to asking to be the only launcher of a folder.
 pub enum Claim {
     First(Running),
-    /// Another launcher of this channel is running. `notified` tells whether it could be told to show its window.
+    /// Another launcher is running on this folder. `notified` tells whether it could be told to show its window.
     Second {
         notified: bool,
     },
 }
 
-/// Held by the one running launcher of a channel. Dropping it lets the next one start.
+/// Held by the one running launcher of a folder. Dropping it lets the next one start.
 pub struct Running {
     _lock: File,
     listener: TcpListener,
 }
 
 impl Running {
-    /// Blocks until another launcher of the same channel is started.
+    /// Blocks until another launcher is started on the same folder.
     pub fn wait_for_second(&self) -> io::Result<()> {
         self.listener.accept().map(|_| ())
     }
 }
 
-/// Claims the channel's lock in `dir`. Channels do not block each other.
-pub fn claim(dir: &Path, channel: Channel) -> io::Result<Claim> {
+/// Claims the lock in `dir`. Each channel has a folder of its own, so channels do not block each other.
+pub fn claim(dir: &Path) -> io::Result<Claim> {
     fs::create_dir_all(dir)?;
-    let name = channel.log_file_name();
-    let port_file = dir.join(format!("{name}.port"));
-    let lock = File::create(dir.join(format!("{name}.lock")))?;
+    let port_file = dir.join(PORT_FILE);
+    let lock = File::create(dir.join(LOCK_FILE))?;
 
     match lock.try_lock() {
         Ok(()) => {
@@ -92,8 +91,8 @@ mod tests {
         dir
     }
 
-    fn first(dir: &Path, channel: Channel) -> Running {
-        match claim(dir, channel).unwrap() {
+    fn first(dir: &Path) -> Running {
+        match claim(dir).unwrap() {
             Claim::First(running) => running,
             Claim::Second { .. } => panic!("the lock must be free"),
         }
@@ -102,10 +101,10 @@ mod tests {
     #[test]
     fn second_launcher_is_refused_and_wakes_the_first() {
         let dir = scratch_dir("second");
-        let running = first(&dir, Channel::Staging);
+        let running = first(&dir);
 
         assert!(matches!(
-            claim(&dir, Channel::Staging).unwrap(),
+            claim(&dir).unwrap(),
             Claim::Second { notified: true }
         ));
         running.wait_for_second().unwrap();
@@ -116,11 +115,11 @@ mod tests {
     #[test]
     fn second_launcher_reports_a_first_it_cannot_reach() {
         let dir = scratch_dir("unreachable");
-        let running = first(&dir, Channel::Staging);
-        fs::remove_file(dir.join("launcher-staging.port")).unwrap();
+        let running = first(&dir);
+        fs::remove_file(dir.join("launcher.port")).unwrap();
 
         assert!(matches!(
-            claim(&dir, Channel::Staging).unwrap(),
+            claim(&dir).unwrap(),
             Claim::Second { notified: false }
         ));
         drop(running);
@@ -128,19 +127,21 @@ mod tests {
     }
 
     #[test]
-    fn channels_run_side_by_side() {
-        let dir = scratch_dir("channels");
-        let staging = first(&dir, Channel::Staging);
-        let dev = first(&dir, Channel::Dev);
+    fn launchers_of_two_folders_run_side_by_side() {
+        let staging_dir = scratch_dir("folders-staging");
+        let dev_dir = scratch_dir("folders-dev");
+        let staging = first(&staging_dir);
+        let dev = first(&dev_dir);
         drop((staging, dev));
-        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&staging_dir);
+        let _ = fs::remove_dir_all(&dev_dir);
     }
 
     #[test]
     fn lock_is_free_again_once_the_first_launcher_is_gone() {
         let dir = scratch_dir("restart");
-        drop(first(&dir, Channel::Production));
-        drop(first(&dir, Channel::Production));
+        drop(first(&dir));
+        drop(first(&dir));
         let _ = fs::remove_dir_all(&dir);
     }
 }

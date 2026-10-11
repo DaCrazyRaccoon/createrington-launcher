@@ -2,9 +2,14 @@ use std::path::{Component, Path, PathBuf};
 
 const SHARED_DIR: &str = "shared";
 const INSTANCES_DIR: &str = "instances";
+const DATA_DIR: &str = "data";
+const CACHE_DIR: &str = "cache";
 const SETTINGS_FILE: &str = "settings.json";
+const DOWNLOADS_FILE: &str = "downloads.sqlite";
+const PROJECTS_FILE: &str = "projects.sqlite";
+const WEBVIEW_DIR: &str = "webview";
 
-/// Where the launcher keeps game files, below its local data folder.
+/// Where the launcher keeps its files, below its local data folder. Every channel has a data folder of its own, and the folder holds folders only.
 #[derive(Debug, Clone)]
 pub struct Layout {
     root: PathBuf,
@@ -15,29 +20,44 @@ impl Layout {
         Self { root: root.into() }
     }
 
-    /// Java, the Minecraft client and the loader. Common to all channels.
+    /// Java, the Minecraft client and the loader, for every instance.
     pub fn shared(&self) -> PathBuf {
         self.root.join(SHARED_DIR)
     }
 
-    /// The folder every instance has its game folder in. Common to all channels.
+    /// The folder every instance has its game folder in.
     pub fn instances(&self) -> PathBuf {
         self.root.join(INSTANCES_DIR)
     }
 
-    /// The launcher's own settings, which every instance starts from. Common to all channels.
+    /// What cannot be asked for again: the settings, the download history and what the launcher notes for itself.
+    pub fn data(&self) -> PathBuf {
+        self.root.join(DATA_DIR)
+    }
+
+    /// What can be deleted at any time: the launcher makes it anew, or goes on without it.
+    pub fn cache(&self) -> PathBuf {
+        self.root.join(CACHE_DIR)
+    }
+
+    /// The launcher's own settings, which every instance starts from.
     pub fn settings(&self) -> PathBuf {
-        self.root.join(SETTINGS_FILE)
+        self.data().join(SETTINGS_FILE)
     }
 
-    /// The cache of what the app and the content sites said about projects. One per channel, and it can be thrown away at any time.
-    pub fn cache(&self, file_name: &str) -> PathBuf {
-        self.root.join(file_name)
+    /// The history of what was downloaded.
+    pub fn downloads(&self) -> PathBuf {
+        self.data().join(DOWNLOADS_FILE)
     }
 
-    /// The history of what was downloaded. One per channel, and unlike the cache it cannot be asked for again.
-    pub fn downloads(&self, file_name: &str) -> PathBuf {
-        self.root.join(file_name)
+    /// The cache of what the app and the content sites said about projects.
+    pub fn projects(&self) -> PathBuf {
+        self.cache().join(PROJECTS_FILE)
+    }
+
+    /// The browser profile of the launcher's window. What the window remembers for itself goes with it, like a collapsed sidebar: a player sets that again with a click, so it is not kept apart from the cache. A setting that must last belongs in `settings`.
+    pub fn webview(&self) -> PathBuf {
+        self.cache().join(WEBVIEW_DIR)
     }
 }
 
@@ -82,11 +102,23 @@ mod tests {
     }
 
     #[test]
-    fn game_files_settings_and_instances_have_their_place_in_the_data_folder() {
-        let layout = Layout::new("data");
+    fn the_data_folder_holds_folders_only() {
+        let root = Path::new("root");
+        let layout = Layout::new(root);
 
-        assert_eq!(layout.shared(), Path::new("data").join("shared"));
-        assert_eq!(layout.settings(), Path::new("data").join("settings.json"));
-        assert_eq!(layout.instances(), Path::new("data").join("instances"));
+        assert_eq!(layout.shared(), root.join("shared"));
+        assert_eq!(layout.instances(), root.join("instances"));
+        assert_eq!(layout.data(), root.join("data"));
+        assert_eq!(layout.cache(), root.join("cache"));
+        assert_eq!(layout.settings(), root.join("data").join("settings.json"));
+        assert_eq!(
+            layout.downloads(),
+            root.join("data").join("downloads.sqlite")
+        );
+        assert_eq!(
+            layout.projects(),
+            root.join("cache").join("projects.sqlite")
+        );
+        assert_eq!(layout.webview(), root.join("cache").join("webview"));
     }
 }

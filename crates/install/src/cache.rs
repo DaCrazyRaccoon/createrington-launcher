@@ -1270,7 +1270,7 @@ mod tests {
     #[tokio::test]
     async fn cache_survives_the_launcher_and_a_damaged_one_is_made_again() {
         let dir = scratch_dir("cache-file");
-        let path = dir.join("cache-dev.sqlite");
+        let path = dir.join("projects.sqlite");
         {
             let cache = ProjectCache::open(&path).unwrap();
             cache.remember(vec![create()]).await.unwrap();
@@ -1298,7 +1298,7 @@ mod tests {
     #[tokio::test]
     async fn cache_of_another_version_is_emptied_and_kept_working() {
         let dir = scratch_dir("cache-version");
-        let path = dir.join("cache-dev.sqlite");
+        let path = dir.join("projects.sqlite");
         {
             let cache = ProjectCache::open(&path).unwrap();
             cache.remember(vec![create()]).await.unwrap();

@@ -3262,21 +3262,14 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The real dev instance under `LAUNCHER_LIVE_ROOT`, with the channel's own cache.
+    /// The oldest instance of the real dev channel under `LAUNCHER_LIVE_ROOT`, with the channel's own cache.
     async fn live_installer() -> (crate::Installers, crate::Instance) {
         let root = std::path::PathBuf::from(
             std::env::var("LAUNCHER_LIVE_ROOT").expect("LAUNCHER_LIVE_ROOT is the data root"),
         );
-        let installers =
-            crate::Installers::new(&root, "cache-dev.sqlite", "downloads-dev.sqlite").unwrap();
-        let instances = crate::Instances::new(&root, launcher_core::config::Channel::Dev)
-            .list()
-            .await
-            .unwrap();
-        let instance = instances
-            .into_iter()
-            .find(|instance| instance.folder_name() == "dev")
-            .expect("instances\\dev");
+        let instances = crate::Instances::new(&root, launcher_core::config::Channel::Dev);
+        let installers = crate::Installers::new(&root, instances.clone()).unwrap();
+        let instance = instances.list().await.unwrap().remove(0);
         (installers, instance)
     }
 

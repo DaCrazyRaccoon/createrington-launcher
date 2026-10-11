@@ -3,7 +3,10 @@ use std::{
     future::Future,
     io,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, PoisonError,
+    },
     time::{Duration, Instant},
 };
 
@@ -20,7 +23,7 @@ use crate::{
     download::Downloader,
     error::{with_causes, InstallError},
     history::{DownloadAction, DownloadHistory, DownloadItem, DownloadKind, Ending, HistoryError},
-    instance::{Instance, InstanceId},
+    instance::{Instance, InstanceId, Instances, Named},
     java::{self, JavaPlan},
     layout::Layout,
     loader::{self, Loader, LoaderPlan, LoaderSources},
@@ -230,6 +233,7 @@ pub enum SetupError {
 /// Hands out the installer of each instance. Every instance has one of its own, so an install into one instance runs next to an install into another.
 pub struct Installers {
     layout: Layout,
+    instances: Instances,
     downloader: Arc<Downloader>,
     mojang: Arc<Mojang>,
     loaders: Arc<LoaderSources>,
@@ -239,17 +243,19 @@ pub struct Installers {
 }
 
 impl Installers {
-    /// `root` is the launcher's local data folder, `cache_file_name` and `downloads_file_name` the names of this channel's project cache and download history in it.
-    pub fn new(
-        root: impl Into<PathBuf>,
-        cache_file_name: &str,
-        downloads_file_name: &str,
-    ) -> Result<Self, SetupError> {
+    /// `root` is the launcher's local data folder and `instances` the instances in it. The project cache and the download history are opened in their folders there; one that cannot be opened lives in memory for this run.
+    pub fn new(root: impl Into<PathBuf>, instances: Instances) -> Result<Self, SetupError> {
         let layout = Layout::new(root);
-        let cache = ProjectCache::open(&layout.cache(cache_file_name))?;
-        let history = DownloadHistory::open(&layout.downloads(downloads_file_name))?;
+        for folder in [layout.data(), layout.cache()] {
+            if let Err(error) = std::fs::create_dir_all(&folder) {
+                log::warn!("could not make {}: {error}", folder.display());
+            }
+        }
+        let cache = ProjectCache::open(&layout.projects())?;
+        let history = DownloadHistory::open(&layout.downloads())?;
         Ok(Self::with(
             layout,
+            instances,
             Downloader::new()?,
             Mojang::default(),
             LoaderSources::default(),
@@ -260,6 +266,7 @@ impl Installers {
 
     fn with(
         layout: Layout,
+        instances: Instances,
         downloader: Downloader,
         mojang: Mojang,
         loaders: LoaderSources,
@@ -268,6 +275,7 @@ impl Installers {
     ) -> Self {
         Self {
             layout,
+            instances,
             downloader: Arc::new(downloader),
             mojang: Arc::new(mojang),
             loaders: Arc::new(loaders),
@@ -335,6 +343,9 @@ impl Installers {
     fn new_for(&self, instance: &Instance) -> Installer {
         Installer {
             layout: self.layout.clone(),
+            instances: self.instances.clone(),
+            folder_waits: AtomicBool::new(instance.waits_for_its_name()),
+            moved: AtomicBool::new(false),
             instance: instance.clone(),
             downloader: Arc::clone(&self.downloader),
             mojang: Arc::clone(&self.mojang),
@@ -367,6 +378,11 @@ impl Installers {
 /// Installs what the game of one instance needs, one step after the other.
 pub struct Installer {
     layout: Layout,
+    instances: Instances,
+    /// Whether the folder of the instance may still be named after its modpack.
+    folder_waits: AtomicBool,
+    /// Set once the instance moved into the folder named after its modpack: this installer is the one of the folder it left, and nothing is claimed through it anymore.
+    moved: AtomicBool,
     pub(crate) instance: Instance,
     pub(crate) downloader: Arc<Downloader>,
     mojang: Arc<Mojang>,
@@ -484,12 +500,15 @@ impl Installer {
         *self.stop.borrow() == Stop::Asked
     }
 
-    /// Compares the installed release with the newest one and downloads nothing. When the app cannot be asked, an installed release is offered as it is.
+    /// Compares the installed release with the newest one and downloads nothing. When the app cannot be asked, an installed release is offered as it is. An instance that was created before the app said what its modpack is called is named here, and as long as nothing is installed its folder is named with it, once.
     pub async fn pack_state(&self, source: &impl PackSource) -> Result<PackState, InstallError> {
         let installed = self.record().await?;
         let latest = match source.latest_pack().await {
             Ok(pack) => {
                 self.describe(&pack).await;
+                if installed.is_none() {
+                    self.name_folder().await;
+                }
                 Some(pack)
             }
             Err(error) if is_definite(&error) => return Err(error.into()),
@@ -514,6 +533,47 @@ impl Installer {
                 "the instance could not be named after {}: {error}",
                 project.name
             );
+        }
+    }
+
+    async fn name_folder(&self) {
+        if !self.folder_waits.load(Ordering::Acquire) {
+            return;
+        }
+        let Ok(_claimed) = self.claim() else {
+            return;
+        };
+        let _describing = self.describing.lock().await;
+        let folder = self.instance.folder();
+        if !matches!(pack::record(folder).await, Ok(None)) || pack::under_way(folder).await {
+            return;
+        }
+        match self.instances.name_folder(&self.instance.id).await {
+            Ok(Named::NotYet) => {}
+            Ok(named) => {
+                self.folder_waits.store(false, Ordering::Release);
+                if named == Named::Moved {
+                    self.moved.store(true, Ordering::Release);
+                }
+            }
+            Err(error) => log::warn!(
+                "the folder {} could not be named after its modpack: {error}",
+                folder.display()
+            ),
+        }
+    }
+
+    async fn keep_folder(&self) {
+        if !self.folder_waits.load(Ordering::Acquire) {
+            return;
+        }
+        let _describing = self.describing.lock().await;
+        match self.instance.keep_folder().await {
+            Ok(_) => self.folder_waits.store(false, Ordering::Release),
+            Err(error) => log::warn!(
+                "the folder {} could not be noted as kept: {error}",
+                self.instance.folder().display()
+            ),
         }
     }
 
@@ -870,7 +930,15 @@ impl Installer {
     /// Claims the instance for a quick change that shows no progress. Refused while a run is on.
     pub(crate) fn claim(&self) -> Result<Claimed<'_>, InstallError> {
         self.instance.usable()?;
-        self.running.claim().ok_or(InstallError::InProgress)
+        self.claim_folder()
+    }
+
+    fn claim_folder(&self) -> Result<Claimed<'_>, InstallError> {
+        let claimed = self.running.claim().ok_or(InstallError::InProgress)?;
+        match self.moved.load(Ordering::Acquire) {
+            true => Err(InstallError::InProgress),
+            false => Ok(claimed),
+        }
     }
 
     pub(crate) fn update_step(&self, step: Option<Step>) {
@@ -878,7 +946,7 @@ impl Installer {
     }
 
     pub(crate) fn begin(&self, stop: Stop) -> Result<(Claimed<'_>, Progress), InstallError> {
-        let running = self.running.claim().ok_or(InstallError::InProgress)?;
+        let running = self.claim_folder()?;
         self.stop.send_replace(stop);
         let progress = Progress::new();
         self.update(|state| {
@@ -1093,6 +1161,7 @@ impl Installer {
             }
         };
         self.describe(&latest).await;
+        self.keep_folder().await;
         let kept = match wanted {
             Wanted::Newest => None,
             Wanted::Release(version) => Some(version).filter(|version| *version != latest.version),
@@ -1442,6 +1511,7 @@ pub(crate) mod tests {
         };
         let installers = Installers::with(
             Layout::new(&root),
+            Instances::new(&root, Channel::Dev),
             Downloader::for_tests(),
             mojang,
             loaders,
@@ -1769,6 +1839,121 @@ pub(crate) mod tests {
         installed.unwrap();
         assert_eq!(instance_file(&root)["name"], "Createrington Pack");
         assert!(!root.join("instances/dev/instance.json.part").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The instances of `root` with the one a channel gets by itself, whose folder waits for its name.
+    async fn created_instance(root: &Path) -> (Instances, Instance) {
+        let instances = Instances::new(root, Channel::Dev);
+        let created = instances.list().await.unwrap().remove(0);
+        assert_eq!(created.folder(), root.join("instances/Createrington"));
+        (instances, created)
+    }
+
+    #[tokio::test]
+    async fn the_folder_of_the_created_instance_is_named_after_the_modpack_before_the_install() {
+        let (installers, site, root, _) = installers("installer-name-folder").await;
+        let source = pack(&site);
+        let (instances, created) = created_instance(&root).await;
+        let before = installers.of(&created);
+
+        before.pack_state(&source).await.unwrap();
+
+        let named = instances.find(&created.id).await.unwrap();
+        let folder = root.join("instances/Createrington Pack");
+        assert_eq!(named.folder(), folder);
+        assert_eq!(named.name, "Createrington Pack");
+        assert!(matches!(
+            before.install(&source).await,
+            Err(InstallError::InProgress)
+        ));
+        assert!(matches!(before.claim(), Err(InstallError::InProgress)));
+        assert!(!created.folder().exists());
+
+        let installer = installers.of(&named);
+        assert!(!Arc::ptr_eq(&installer, &before));
+        installer.install(&source).await.unwrap();
+        installer.pack_state(&source).await.unwrap();
+
+        assert!(folder.join("mods/create.jar").is_file());
+        assert_eq!(instances.find(&created.id).await.unwrap(), named);
+        assert_eq!(
+            std::fs::read_dir(root.join("instances")).unwrap().count(),
+            1
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_was_installed_into_keeps_its_name() {
+        let (installers, site, root, _) = installers("installer-name-installed").await;
+        let source = pack(&site);
+        let (instances, created) = created_instance(&root).await;
+        assert!(created.waits_for_its_name());
+        let installer = installers.of(&created);
+
+        installer.install(&source).await.unwrap();
+        installer.pack_state(&source).await.unwrap();
+
+        let installed = instances.find(&created.id).await.unwrap();
+        assert_eq!(installed.name, "Createrington Pack");
+        assert_eq!(installed.folder(), created.folder());
+        assert!(!installed.waits_for_its_name());
+        assert!(created.folder().join("mods/create.jar").is_file());
+        assert!(Arc::ptr_eq(&installer, &installers.of(&installed)));
+        installer.repair(&source).await.unwrap();
+
+        std::fs::remove_file(created.folder().join("pack.json")).unwrap();
+        let started_again = Installers::with(
+            Layout::new(&root),
+            instances.clone(),
+            Downloader::for_tests(),
+            Mojang::default(),
+            LoaderSources::default(),
+            ProjectCache::in_memory().unwrap(),
+            DownloadHistory::in_memory().unwrap(),
+        );
+        let without_record = started_again.of(&installed);
+        without_record.pack_state(&source).await.unwrap();
+
+        let still = instances.find(&created.id).await.unwrap();
+        assert_eq!(still.folder(), created.folder());
+        assert!(created.folder().join("mods/create.jar").is_file());
+        assert!(without_record.claim().is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_folder_is_not_named_while_something_works_in_it() {
+        let (installers, site, root, _) = installers("installer-name-claimed").await;
+        let source = pack(&site);
+        let (instances, created) = created_instance(&root).await;
+        let installer = installers.of(&created);
+        let folder_now = || async {
+            instances
+                .find(&created.id)
+                .await
+                .unwrap()
+                .folder()
+                .to_owned()
+        };
+
+        let running = installer.running.claim().unwrap();
+        installer.pack_state(&source).await.unwrap();
+        assert_eq!(folder_now().await, created.folder());
+        drop(running);
+
+        let staging = created.folder().join("pack.new");
+        std::fs::create_dir_all(&staging).unwrap();
+        installer.pack_state(&source).await.unwrap();
+        assert_eq!(folder_now().await, created.folder());
+        std::fs::remove_dir(&staging).unwrap();
+
+        installer.pack_state(&source).await.unwrap();
+        assert_eq!(
+            folder_now().await,
+            root.join("instances/Createrington Pack")
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2946,6 +3131,7 @@ displayURL = "https://example.com/handmade"
 
         let fresh = Installers::with(
             Layout::new(&root),
+            Instances::new(&root, Channel::Dev),
             Downloader::for_tests(),
             Mojang::default(),
             LoaderSources::default(),
@@ -3401,7 +3587,7 @@ displayURL = "https://example.com/handmade"
         let source = pack(&site);
         let first = first_instance(&root).await;
         let second = another_instance(&root, "Createrington").await;
-        assert_eq!(second.folder(), root.join("instances/dev-createrington"));
+        assert_eq!(second.folder(), root.join("instances/Createrington"));
 
         installers.of(&first).install(&source).await.unwrap();
 
@@ -3555,7 +3741,8 @@ displayURL = "https://example.com/handmade"
             "createdAt": 1_790_000_000,
         });
         std::fs::write(folder.join("instance.json"), newer.to_string()).unwrap();
-        let instance = first_instance(&root).await;
+        let instances = Instances::new(&root, Channel::Dev);
+        let instance = instances.list().await.unwrap().remove(0);
         let installer = installers.of(&instance);
         let requests = site.requests().len();
 

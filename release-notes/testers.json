@@ -1,5 +1,37 @@
 [
   {
+    "version": "0.3.0",
+    "date": "2026-10-11",
+    "summary": "Each channel now keeps its files in its own folder, and instance folders are named after their modpack. You can also open the game folder from the Options page.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Open game folder",
+        "description": "The Options page now has a button that opens the modpack's game folder, so you can get to saves, screenshots, and configs without hunting for them."
+      },
+      {
+        "type": "added",
+        "title": "Folders named after the modpack",
+        "description": "Instance folders are now named after the modpack they hold (for example, \"Createrington Pack\") instead of a channel-prefixed code name. The name keeps the original casing and special characters."
+      },
+      {
+        "type": "changed",
+        "title": "Separate data folder per channel",
+        "description": "Dev, staging, and production builds now store their files in separate folders. Each channel uses its own application identifier, so builds no longer share databases, settings, or instances."
+      },
+      {
+        "type": "fixed",
+        "title": "Folder stays put during install",
+        "description": "An instance folder is now locked in place once an install begins, so a rename cannot move files while they are being written."
+      },
+      {
+        "type": "fixed",
+        "title": "Long folder names on some file systems",
+        "description": "Folder names are now capped by byte length as well as character count, preventing names that are too long for certain file systems."
+      }
+    ]
+  },
+  {
     "version": "0.2.1",
     "date": "2026-10-11",
     "summary": "Discord Rich Presence, a Downloads page with full history, a dialog for blocked CurseForge files, modpack project icons, and several bug fixes.",

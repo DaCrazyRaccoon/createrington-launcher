@@ -14,11 +14,12 @@ import {
   Switch,
 } from "@createrington/ui";
 import { AlertDialogContent } from "./dialog";
-import { ArrowRight, Share2, Trash2, Wrench } from "lucide-react";
+import { ArrowRight, FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
 import type { ContentManagement } from "../hooks/use-content-management";
 import type { LogShare } from "../hooks/use-log-share";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Memory } from "../hooks/use-memory";
+import { openInstanceFolder } from "../lib/instances";
 import { gigabytes } from "../lib/memory";
 import type { Modpack } from "../lib/modpack";
 import { LogShareResult } from "./LogShareResult";
@@ -26,6 +27,7 @@ import { MemorySlider } from "./memory-slider";
 import { SettingRow, SettingsSection, SettingText } from "./setting-rows";
 
 interface OptionsPageProps {
+  instance: string;
   modpack: Modpack;
   action: MainAction;
   management: ContentManagement;
@@ -35,6 +37,7 @@ interface OptionsPageProps {
 }
 
 export function OptionsPage({
+  instance,
   modpack,
   action,
   management,
@@ -124,6 +127,22 @@ export function OptionsPage({
         </SettingsSection>
 
         <SettingsSection title="Files">
+          <SettingRow
+            name="Game folder"
+            hint="Worlds, screenshots, resource packs and shaders"
+          >
+            <Button
+              variant="outline"
+              size="sm"
+              className="mb-1"
+              onClick={() =>
+                openInstanceFolder(instance).catch(() => undefined)
+              }
+            >
+              <FolderOpen />
+              Open folder
+            </Button>
+          </SettingRow>
           <SettingRow
             name="Repair"
             hint="Checks every game file and downloads the damaged ones again"
