@@ -8,6 +8,7 @@ import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import { useLogShare } from "../hooks/use-log-share";
 import { useMainAction, type MainAction } from "../hooks/use-main-action";
 import { useMemory } from "../hooks/use-memory";
+import { useModpack } from "../hooks/use-modpack";
 import { useNavigation } from "../hooks/use-navigation";
 import { useReleaseNotes } from "../hooks/use-release-notes";
 import { useReleases } from "../hooks/use-releases";
@@ -16,7 +17,6 @@ import { useSidebar } from "../hooks/use-sidebar";
 import type { Profile } from "../lib/auth";
 import type { Instance } from "../lib/instances";
 import type { LauncherInfo } from "../lib/launcher";
-import { modpackOf } from "../lib/modpack";
 import { showFinished } from "../lib/toasts";
 import { Downloads } from "./Downloads";
 import { DownloadsPage } from "./DownloadsPage";
@@ -50,7 +50,7 @@ export function MainScreen({
   onInstanceDescribed,
   onReady,
 }: MainScreenProps) {
-  const modpack = modpackOf(instance);
+  const modpack = useModpack(instance);
   const latest = useRef<MainAction | null>(null);
   const action = useMainAction(
     instance.id,

@@ -6,19 +6,28 @@ import type { Instance, Origin } from "./instances";
 export interface Modpack {
   name: string;
   icon: string;
+  fallbackIcon: string;
   picture: string;
   wordmark: string;
 }
 
-const ART: Record<Origin["source"], Omit<Modpack, "name">> = {
+type Art = Pick<Modpack, "icon" | "picture" | "wordmark">;
+
+const ART: Record<Origin["source"], Art> = {
   createrington: { icon, picture, wordmark },
 };
 
 export function modpackOf(instance: Instance): Modpack {
   const art = ART[instance.origin.source];
+  const published = instance.project?.iconUrl;
   return {
     name: instance.name,
     ...art,
-    icon: instance.project?.iconUrl ?? art.icon,
+    icon: published ? published : art.icon,
+    fallbackIcon: art.icon,
   };
+}
+
+export function withFallbackIcon(modpack: Modpack): Modpack {
+  return { ...modpack, icon: modpack.fallbackIcon };
 }
