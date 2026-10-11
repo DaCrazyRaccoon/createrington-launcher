@@ -87,7 +87,7 @@ impl Presence {
             log::info!("Discord shows the presence");
         }
         match state.connection.as_mut() {
-            Some(connection) => connection.set_activity(Some(activity)).await,
+            Some(connection) => connection.set_activity(Some(activity)).await.map(drop),
             None => Ok(()),
         }
     }
@@ -294,7 +294,7 @@ mod tests {
         assert!(presence.state.lock().await.connection.is_none());
     }
 
-    /// Shows "Createrington, In the menu" on the Discord running on this machine for ten seconds. Needs `DISCORD_CLIENT_ID` in the environment: `pnpm exec infisical run --env=dev -- cargo test -p launcher-presence -- --ignored`.
+    /// Shows "Createrington, In the menu" on the Discord running on this machine for half a minute and prints what Discord stored. Needs `DISCORD_CLIENT_ID` in the environment: `pnpm exec infisical run --env=dev -- cargo test -p launcher-presence -- --ignored --nocapture`. `PRESENCE_LIVE_ACTIVITY` (JSON) sends another activity instead, to find out which field Discord hides.
     #[tokio::test]
     #[ignore = "talks to the real Discord: DISCORD_CLIENT_ID set, Discord running"]
     async fn the_real_discord_shows_the_activity() {
@@ -304,8 +304,19 @@ mod tests {
         presence
             .set(Activity::in_menu("Createrington", SystemTime::now()))
             .await;
-        assert!(presence.state.lock().await.connection.is_some());
-        tokio::time::sleep(Duration::from_secs(10)).await;
+        let mut state = presence.state.lock().await;
+        let connection = state.connection.as_mut().expect("connected to Discord");
+        let activity = match std::env::var("PRESENCE_LIVE_ACTIVITY") {
+            Ok(json) => serde_json::from_str(&json).unwrap(),
+            Err(_) => {
+                serde_json::to_value(Activity::in_menu("Createrington", SystemTime::now())).unwrap()
+            }
+        };
+        println!("sending: {activity:#}");
+        let stored = connection.set_activity_json(Some(activity)).await.unwrap();
+        println!("Discord stored: {stored:#}");
+        drop(state);
+        tokio::time::sleep(Duration::from_secs(30)).await;
         presence.clear().await;
         assert!(presence.state.lock().await.connection.is_none());
     }

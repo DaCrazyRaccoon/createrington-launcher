@@ -40,21 +40,30 @@ impl Connection {
         }
     }
 
+    /// Answers with what Discord stored.
     pub(crate) async fn set_activity(
         &mut self,
         activity: Option<&Activity>,
-    ) -> Result<(), PresenceError> {
+    ) -> Result<Value, PresenceError> {
+        let activity = activity.map(serde_json::to_value).transpose()?;
+        self.set_activity_json(activity).await
+    }
+
+    pub(crate) async fn set_activity_json(
+        &mut self,
+        activity: Option<Value>,
+    ) -> Result<Value, PresenceError> {
         self.nonce += 1;
         let mut args = json!({ "pid": std::process::id() });
         if let Some(activity) = activity {
-            args["activity"] = serde_json::to_value(activity)?;
+            args["activity"] = activity;
         }
         let command = json!({
             "cmd": "SET_ACTIVITY",
             "args": args,
             "nonce": self.nonce.to_string(),
         });
-        let answer = self.exchange(FRAME, &command).await?;
+        let mut answer = self.exchange(FRAME, &command).await?;
         match answer["evt"].as_str() {
             Some("ERROR") => Err(PresenceError::Refused(
                 answer["data"]["message"]
@@ -62,7 +71,7 @@ impl Connection {
                     .unwrap_or("no reason given")
                     .to_owned(),
             )),
-            _ => Ok(()),
+            _ => Ok(answer["data"].take()),
         }
     }
 

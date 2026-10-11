@@ -3,7 +3,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 
 const LARGE_IMAGE: &str = "launcher";
-const LARGE_TEXT: &str = "Createrington Launcher";
 const IN_MENU: &str = "In the menu";
 const LINE_MIN: usize = 2;
 const LINE_MAX: usize = 128;
@@ -23,10 +22,10 @@ struct Timestamps {
     start: u64,
 }
 
+/// Only the image's name. A hover text next to an image Discord cannot find hides the whole activity, so none is sent until the art asset is a given.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct Assets {
     large_image: &'static str,
-    large_text: &'static str,
 }
 
 impl Activity {
@@ -42,7 +41,6 @@ impl Activity {
             },
             assets: Assets {
                 large_image: LARGE_IMAGE,
-                large_text: LARGE_TEXT,
             },
         }
     }
@@ -74,7 +72,7 @@ mod tests {
                 "details": "Createrington 1.3",
                 "state": "In the menu",
                 "timestamps": { "start": 1_700_000_000 },
-                "assets": { "large_image": "launcher", "large_text": "Createrington Launcher" }
+                "assets": { "large_image": "launcher" }
             })
         );
     }
