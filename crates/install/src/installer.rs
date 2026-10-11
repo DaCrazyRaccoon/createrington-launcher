@@ -349,6 +349,7 @@ impl Installers {
             projects_failed_at: Mutex::default(),
             modrinth_failed_at: Mutex::default(),
             fingerprints_failed_at: Mutex::default(),
+            describing: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -384,6 +385,8 @@ pub struct Installer {
     pub(crate) modrinth_failed_at: Mutex<Option<Instant>>,
     /// When the app's fingerprint lookup last failed: its own backoff, since that route depends on CurseForge answering and the pack files lookup does not.
     fingerprints_failed_at: Mutex<Option<Instant>>,
+    /// Held while the instance file is rewritten with the pack's project, so a check and a run that learn of it at once do not write the file over each other.
+    describing: tokio::sync::Mutex<()>,
 }
 
 impl Installer {
@@ -505,6 +508,7 @@ impl Installer {
         let Some(project) = &pack.project else {
             return;
         };
+        let _describing = self.describing.lock().await;
         if let Err(error) = self.instance.describe(project).await {
             log::warn!(
                 "the instance could not be named after {}: {error}",
@@ -1746,6 +1750,25 @@ pub(crate) mod tests {
         assert_eq!(entries[0].item.kind, DownloadKind::Modpack);
         assert_eq!(entries[0].item.name, "Createrington Pack");
         assert_eq!(installer.instance.name_now().await, "Createrington Pack");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_check_and_a_run_that_describe_the_instance_at_once_both_end_well() {
+        let (installer, site, root, _) = installer("installer-project-at-once").await;
+        let source = pack(&site);
+
+        let (checked, also_checked, installed) = tokio::join!(
+            installer.pack_state(&source),
+            installer.pack_state(&source),
+            installer.install(&source)
+        );
+
+        checked.unwrap();
+        also_checked.unwrap();
+        installed.unwrap();
+        assert_eq!(instance_file(&root)["name"], "Createrington Pack");
+        assert!(!root.join("instances/dev/instance.json.part").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
