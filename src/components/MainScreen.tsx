@@ -10,13 +10,14 @@ import { useMainAction, type MainAction } from "../hooks/use-main-action";
 import { useMemory } from "../hooks/use-memory";
 import { useModpack } from "../hooks/use-modpack";
 import { useNavigation } from "../hooks/use-navigation";
+import { usePresencePage } from "../hooks/use-presence-page";
 import { useReleaseNotes } from "../hooks/use-release-notes";
 import { useReleases } from "../hooks/use-releases";
 import type { Session } from "../hooks/use-session";
 import { useSidebar } from "../hooks/use-sidebar";
 import type { Profile } from "../lib/auth";
 import type { Instance } from "../lib/instances";
-import { reportPage, type LauncherInfo } from "../lib/launcher";
+import type { LauncherInfo } from "../lib/launcher";
 import { showFinished } from "../lib/toasts";
 import { Downloads } from "./Downloads";
 import { DownloadsPage } from "./DownloadsPage";
@@ -68,9 +69,7 @@ export function MainScreen({
   const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
   const navigation = useNavigation();
-  useEffect(() => {
-    reportPage(instance.id, navigation.page).catch(() => undefined);
-  }, [instance, navigation.page]);
+  usePresencePage(instance, navigation.page);
   const releases = useReleases(
     instance.id,
     navigation.page === "versions",

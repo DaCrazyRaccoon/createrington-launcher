@@ -23,6 +23,18 @@ export function setDiscordPresence(on: boolean): Promise<boolean> {
   return invoke<boolean>("discord_presence_set", { on });
 }
 
+let reported: Promise<unknown> = Promise.resolve();
+
+function inOrder<T>(report: () => Promise<T>): Promise<T> {
+  const sent = reported.then(report);
+  reported = sent.catch(() => undefined);
+  return sent;
+}
+
 export function reportPage(instance: string, page: Page): Promise<void> {
-  return invoke<void>("presence_page", { instance, page });
+  return inOrder(() => invoke<void>("presence_page", { instance, page }));
+}
+
+export function reportNoPage(): Promise<void> {
+  return inOrder(() => invoke<void>("presence_leave"));
 }
