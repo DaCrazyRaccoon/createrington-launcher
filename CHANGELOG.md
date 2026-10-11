@@ -1,3 +1,28 @@
+## v0.3.0 (2026-10-11)
+
+### ui
+
+- [add] Open the game folder of a modpack from its Options page so you can browse saves, screenshots, and configs directly
+
+### core
+
+- [add] Each channel keeps its files in a dedicated data folder identified by the application ID, so dev, staging, and production builds never share state
+- [add] Instance folders are named after the modpack (preserving the original casing and Unicode characters) instead of using channel-prefixed slugs
+- [add] Folder names use spaces as separators, number collisions with parentheses, and cap names at 64 characters or 200 bytes for filesystem safety
+- [fix] Lock an instance folder once an install into it begins so a concurrent rename cannot move files out from under a running download
+- [fix] Cap a folder name by its byte length too, not only by character count, preventing names that exceed filesystem limits on some platforms
+- [refactor] Replace per-channel filename helpers with a single application identifier, making all internal file names channel-agnostic constants
+- [refactor] Remove legacy game-folder adoption so old bare folders without instance metadata are left in place instead of being silently converted
+- [refactor] Share the instance list across installers with an Arc-wrapped mutex so folder lookups are consistent
+
+### shell
+
+- [chore] Pass the channel-specific Tauri config overlay to the staging build so the correct application identifier is compiled in
+
+### docs
+
+- [chore] Document channels, application identifiers, and the data folder layout in the README
+
 ## v0.2.1 (2026-10-11)
 
 ### ui
