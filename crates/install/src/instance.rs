@@ -22,6 +22,7 @@ pub(crate) const INSTANCE_FILE: &str = "instance.json";
 const CREATERINGTON: &str = "Createrington";
 const UNNAMED_FOLDER: &str = "Modpack";
 const FOLDER_NAME_LENGTH: usize = 64;
+const FOLDER_NAME_BYTES: usize = 200;
 const REFUSED_CHARACTERS: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 const DEVICE_NAMES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 const PORT_NAMES: [&str; 2] = ["COM", "LPT"];
@@ -498,7 +499,13 @@ fn folder_name(name: &str) -> String {
             folder.push(' ');
         }
     }
-    let kept: String = folder.chars().take(FOLDER_NAME_LENGTH).collect();
+    let mut kept = String::new();
+    for character in folder.chars().take(FOLDER_NAME_LENGTH) {
+        if kept.len() + character.len_utf8() > FOLDER_NAME_BYTES {
+            break;
+        }
+        kept.push(character);
+    }
     match kept.trim_matches([' ', '.']) {
         "" => UNNAMED_FOLDER.into(),
         folder if is_device_name(folder) => format!("_{folder}"),
@@ -1112,6 +1119,22 @@ pub(crate) mod tests {
 
         let accented = folder_name(&"š".repeat(100));
         assert_eq!(accented.chars().count(), FOLDER_NAME_LENGTH);
+    }
+
+    #[test]
+    fn a_folder_name_fits_a_file_system_that_counts_bytes() {
+        let trains = folder_name(&"🚂".repeat(100));
+
+        assert_eq!(trains.len(), FOLDER_NAME_BYTES);
+        assert_eq!(trains.chars().count(), FOLDER_NAME_BYTES / 4);
+        let previous_log = format!("game-{}.previous.log", numbered(&trains, 99));
+        assert!(previous_log.len() <= 255, "{}", previous_log.len());
+
+        let mixed = folder_name(&format!("{}é", "🚂".repeat(49)));
+        assert_eq!(mixed.len(), 49 * 4 + 2);
+        let cut = folder_name(&format!("{}éé🚂", "🚂".repeat(49)));
+        assert_eq!(cut.len(), FOLDER_NAME_BYTES);
+        assert!(cut.ends_with("éé"));
     }
 
     #[test]
