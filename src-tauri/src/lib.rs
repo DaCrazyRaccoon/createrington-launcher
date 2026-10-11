@@ -276,6 +276,23 @@ async fn instances_list(instances: State<'_, Instances>) -> Result<Vec<Instance>
 }
 
 #[tauri::command]
+async fn instance_folder_open(
+    instance: InstanceId,
+    app: AppHandle,
+    instances: State<'_, Instances>,
+) -> Result<(), InstallFailure> {
+    let instance = instances.find(&instance).await?;
+    let folder = instance.folder();
+    if let Err(error) = app
+        .opener()
+        .open_path(folder.to_string_lossy(), None::<&str>)
+    {
+        log::warn!("could not open {}: {error}", folder.display());
+    }
+    Ok(())
+}
+
+#[tauri::command]
 async fn instance_contents(
     instance: InstanceId,
     refresh: bool,
@@ -1239,6 +1256,7 @@ pub fn run() {
             curseforge_key_set,
             curseforge_key_clear,
             instances_list,
+            instance_folder_open,
             instance_contents,
             install_start,
             install_release,
