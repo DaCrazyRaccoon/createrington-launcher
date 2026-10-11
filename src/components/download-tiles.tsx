@@ -32,7 +32,7 @@ export function DownloadIcon({
         src={packIcon}
         alt=""
         draggable={false}
-        className={cn("size-7 shrink-0", className)}
+        className={cn("size-7 shrink-0 rounded-md object-cover", className)}
       />
     );
   }
