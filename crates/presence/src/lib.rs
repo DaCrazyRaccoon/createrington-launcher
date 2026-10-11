@@ -5,7 +5,7 @@ mod error;
 mod ipc;
 mod pipes;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::SystemTime};
 
 use tokio::sync::Mutex;
 
@@ -14,10 +14,11 @@ pub use error::PresenceError;
 
 use ipc::Connection;
 
-/// The launcher's presence on Discord: the page the player is on, or the game while it runs. Nothing is shown until an activity is set, and a Discord that is not running is no error.
+/// The launcher's presence on Discord: the page the player is on, or the game while it runs, with one counter running since the launcher opened. Nothing is shown until an activity is set, and a Discord that is not running is no error.
 pub struct Presence {
     client_id: Option<String>,
     pipes: Vec<PathBuf>,
+    started: SystemTime,
     state: Mutex<State>,
 }
 
@@ -39,6 +40,7 @@ impl Presence {
         Self {
             client_id: client_id.filter(|id| !id.is_empty()).map(str::to_owned),
             pipes,
+            started: SystemTime::now(),
             state: Mutex::new(State::default()),
         }
     }
@@ -76,7 +78,8 @@ impl Presence {
             .game
             .clone()
             .or_else(|| state.page.clone())
-            .filter(|_| !state.off);
+            .filter(|_| !state.off)
+            .map(|activity| activity.since(self.started));
         let outcome = match shown {
             Some(activity) => self.show(state, &activity).await,
             None => Self::hide(state).await,
@@ -117,7 +120,7 @@ impl Presence {
 mod tests {
     use std::{
         sync::{Arc, Mutex as StdMutex},
-        time::{Duration, SystemTime},
+        time::Duration,
     };
 
     use serde_json::{json, Value};
@@ -245,10 +248,10 @@ mod tests {
     }
 
     fn playing() -> Activity {
-        Activity::playing(&modpack(), SystemTime::UNIX_EPOCH)
+        Activity::playing(&modpack())
     }
 
-    fn args(activity: Option<&Activity>) -> Value {
+    fn args(activity: Option<Activity>) -> Value {
         match activity {
             Some(activity) => json!({ "pid": std::process::id(), "activity": activity }),
             None => json!({ "pid": std::process::id() }),
@@ -259,6 +262,7 @@ mod tests {
     async fn the_page_is_shown_the_game_in_its_place_and_nothing_while_off() {
         let (pipe, received, serving) = fake_discord("flow", 2);
         let presence = Presence::through(Some(CLIENT_ID), vec![pipe]);
+        let started = presence.started;
 
         presence.browse(browsing()).await;
         presence.play(playing()).await;
@@ -282,8 +286,8 @@ mod tests {
         assert_eq!(
             sent,
             [
-                &args(Some(&browsing())),
-                &args(Some(&playing())),
+                &args(Some(browsing().since(started))),
+                &args(Some(playing().since(started))),
                 &args(None)
             ]
         );
@@ -293,7 +297,19 @@ mod tests {
             .iter()
             .map(|(_, frame)| &frame["args"])
             .collect();
-        assert_eq!(sent, [&args(Some(&playing())), &args(Some(&browsing()))]);
+        assert_eq!(
+            sent,
+            [
+                &args(Some(playing().since(started))),
+                &args(Some(browsing().since(started)))
+            ]
+        );
+        let start = &first[1].1["args"]["activity"]["timestamps"]["start"];
+        assert!(start.as_u64().unwrap() > 1_700_000_000);
+        assert_eq!(
+            first[2].1["args"]["activity"]["timestamps"]["start"],
+            *start
+        );
     }
 
     #[tokio::test]
@@ -347,14 +363,14 @@ mod tests {
             icon_url: Some("https://media.forgecdn.net/avatars/thumbnails/1996/103/256/256/639228295180472322.png".into()),
         };
 
-        presence
-            .play(Activity::playing(&pack, SystemTime::now()))
-            .await;
+        presence.play(Activity::playing(&pack)).await;
         let mut state = presence.state.lock().await;
         let connection = state.connection.as_mut().expect("connected to Discord");
         let activity = match std::env::var("PRESENCE_LIVE_ACTIVITY") {
             Ok(json) => serde_json::from_str(&json).unwrap(),
-            Err(_) => serde_json::to_value(Activity::playing(&pack, SystemTime::now())).unwrap(),
+            Err(_) => {
+                serde_json::to_value(Activity::playing(&pack).since(presence.started)).unwrap()
+            }
         };
         println!("sending: {activity:#}");
         let stored = connection.set_activity_json(Some(activity)).await.unwrap();

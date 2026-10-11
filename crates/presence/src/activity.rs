@@ -81,23 +81,31 @@ impl Assets {
 impl Activity {
     /// The player is on this page of the launcher with this modpack.
     pub fn browsing(modpack: &Modpack, page: Page) -> Self {
-        Self::of(modpack, page.line(), None)
+        Self::of(modpack, page.line())
     }
 
-    /// The player has been in the game of this modpack since `started`.
-    pub fn playing(modpack: &Modpack, started: SystemTime) -> Self {
-        Self::of(modpack, PLAYING, Some(started))
+    /// The player is in the game of this modpack.
+    pub fn playing(modpack: &Modpack) -> Self {
+        Self::of(modpack, PLAYING)
     }
 
-    fn of(modpack: &Modpack, state: &'static str, started: Option<SystemTime>) -> Self {
+    /// The same activity with Discord's counter running since `started`.
+    pub(crate) fn since(self, started: SystemTime) -> Self {
         Self {
-            details: line(&modpack.name),
-            state,
-            timestamps: started.map(|started| Timestamps {
+            timestamps: Some(Timestamps {
                 start: started
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |since| since.as_secs()),
             }),
+            ..self
+        }
+    }
+
+    fn of(modpack: &Modpack, state: &'static str) -> Self {
+        Self {
+            details: line(&modpack.name),
+            state,
+            timestamps: None,
             assets: Assets::of(modpack.icon_url.as_deref()),
         }
     }
@@ -133,8 +141,13 @@ mod tests {
             " Createrington 1.3 ",
             Some("https://media.example/pack.png"),
         );
+        let playing = Activity::playing(&pack);
         assert_eq!(
-            serde_json::to_value(Activity::playing(&pack, at(1_700_000_000))).unwrap(),
+            serde_json::to_value(&playing).unwrap().get("timestamps"),
+            None
+        );
+        assert_eq!(
+            serde_json::to_value(playing.since(at(1_700_000_000))).unwrap(),
             json!({
                 "details": "Createrington 1.3",
                 "state": "Playing",
@@ -145,13 +158,14 @@ mod tests {
     }
 
     #[test]
-    fn browsing_names_the_page_without_a_timer() {
+    fn browsing_names_the_page_and_runs_the_same_counter() {
         let pack = modpack("Createrington", None);
         assert_eq!(
-            serde_json::to_value(Activity::browsing(&pack, Page::Contents)).unwrap(),
+            serde_json::to_value(Activity::browsing(&pack, Page::Contents).since(at(5))).unwrap(),
             json!({
                 "details": "Createrington",
                 "state": "Browsing contents",
+                "timestamps": { "start": 5 },
                 "assets": { "large_image": "launcher" }
             })
         );

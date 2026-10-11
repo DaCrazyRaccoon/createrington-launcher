@@ -3,7 +3,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, PoisonError,
     },
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 use launcher_api::{
@@ -815,7 +815,7 @@ async fn game_start(
             minimize_main_window(&app);
             minimized.store(true, Ordering::Relaxed);
             let presence = Arc::clone(&presence);
-            let activity = Activity::playing(&shown_modpack(&instance), SystemTime::now());
+            let activity = Activity::playing(&shown_modpack(&instance));
             let showing = tauri::async_runtime::spawn(async move { presence.play(activity).await });
             *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(showing);
         })
