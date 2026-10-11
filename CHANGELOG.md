@@ -1,3 +1,38 @@
+## v0.2.1 (2026-10-11)
+
+### ui
+
+- [add] Discord Rich Presence toggle in the settings that shows the current page while the launcher is open and the running game while it plays
+- [add] Downloads page listing all past downloads with their status, failure reason, and a forget action
+- [add] Manual download dialog for blocked CurseForge files that shows a browser link, checks whether the file already exists locally, and continues the install once it is found
+- [add] Modpack project icon in the sidebar and instance header, with a fallback to the launcher's own art when the icon does not load
+- [add] Delete modpack-owned content files (not just user-added ones) with a persistent removal flag so re-syncing the pack does not restore them
+- [fix] Serialize content actions per instance so two clicks cannot race on the same modpack folder
+- [fix] Show a project installed from the other site as installed in the add content dialog
+- [fix] Spread table columns over the full width of the window instead of fixed widths
+- [fix] Refresh the shown instance without taking the window down when the list fails to load
+- [fix] Close the downloads panel when the title bar area is pressed
+- [fix] Shorten the update button in the content detail to "Update"
+- [fix] Round the modpack icon in the download rows
+
+### core
+
+- [add] Download history stored in SQLite with schema migration, recording completed, cancelled, and failed downloads
+- [add] Host allowlist restricting downloads to known CDNs so files are never fetched from an unexpected origin
+- [add] Look up a blocked CurseForge file on Modrinth and open the content folder for manual placement
+- [add] Name and describe instances from the modpack's published project metadata (name, icon, summary, page link)
+- [add] Discord Rich Presence via IPC, running from a single background task that recovers a missing or late Discord client
+- [fix] Flip a content switch without locking the page
+- [fix] Describe an instance from one caller at a time to prevent data races
+- [fix] Name a modpack download after the instance as its on-disk record says
+- [fix] Keep only what an instance shows of its project and read a stored project leniently
+- [fix] Read a pack whose project this launcher cannot parse without failing the install
+
+### shell
+
+- [add] Tauri commands for the Discord presence toggle and download history queries
+- [chore] Wire DISCORD_CLIENT_ID through the staging build environment
+
 ## v0.2.0 (2026-10-10)
 
 ### ui
