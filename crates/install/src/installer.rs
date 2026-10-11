@@ -485,7 +485,10 @@ impl Installer {
     pub async fn pack_state(&self, source: &impl PackSource) -> Result<PackState, InstallError> {
         let installed = self.record().await?;
         let latest = match source.latest_pack().await {
-            Ok(pack) => Some(pack),
+            Ok(pack) => {
+                self.describe(&pack).await;
+                Some(pack)
+            }
             Err(error) if is_definite(&error) => return Err(error.into()),
             Err(error) => {
                 log::warn!(
@@ -496,6 +499,18 @@ impl Installer {
             }
         };
         Ok(PackState::of(installed, latest))
+    }
+
+    async fn describe(&self, pack: &Pack) {
+        let Some(project) = &pack.project else {
+            return;
+        };
+        if let Err(error) = self.instance.describe(project).await {
+            log::warn!(
+                "the instance could not be named after {}: {error}",
+                project.name
+            );
+        }
     }
 
     /// The main action for what is installed, without asking the app which release is the newest.
@@ -1073,6 +1088,7 @@ impl Installer {
                 return Err(error.into());
             }
         };
+        self.describe(&latest).await;
         let kept = match wanted {
             Wanted::Newest => None,
             Wanted::Release(version) => Some(version).filter(|version| *version != latest.version),
@@ -1678,6 +1694,43 @@ pub(crate) mod tests {
         source
             .unreachable
             .store(unreachable, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn instance_file(root: &Path) -> serde_json::Value {
+        let file = root.join("instances/dev/instance.json");
+        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_instance_is_named_after_the_project_the_app_answers() {
+        let (installer, site, root, _) = installer("installer-project").await;
+        let source = pack(&site);
+        assert_eq!(instance_file(&root)["name"], "Createrington");
+        assert_eq!(instance_file(&root).get("project"), None);
+
+        installer.pack_state(&source).await.unwrap();
+
+        let described = instance_file(&root);
+        assert_eq!(described["name"], "Createrington Pack");
+        assert_eq!(described["channel"], "dev");
+        assert_eq!(
+            described["project"]["iconUrl"],
+            "https://media.example/pack.png"
+        );
+        let listed = crate::instance::Instances::new(&root, launcher_core::config::Channel::Dev)
+            .list()
+            .await
+            .unwrap();
+        assert_eq!(listed[0].name, "Createrington Pack");
+        assert_eq!(
+            listed[0].project.as_ref().unwrap().url,
+            "https://www.curseforge.com/minecraft/modpacks/createrington-pack"
+        );
+
+        source.pack.lock().unwrap().project = None;
+        installer.install(&source).await.unwrap();
+        assert_eq!(instance_file(&root)["name"], "Createrington Pack");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

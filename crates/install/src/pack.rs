@@ -1363,6 +1363,18 @@ pub(crate) mod tests {
             .collect();
         let source = FakeSource {
             pack: Mutex::new(Pack {
+                project: Some(Project {
+                    source: ProjectSource::Curseforge,
+                    id: "995001".into(),
+                    slug: "createrington-pack".into(),
+                    kind: launcher_api::ContentKind::named("modpack"),
+                    name: "Createrington Pack".into(),
+                    summary: Some("A synthetic test pack".into()),
+                    author: Some("author".into()),
+                    icon_url: Some("https://media.example/pack.png".into()),
+                    url: "https://www.curseforge.com/minecraft/modpacks/createrington-pack".into(),
+                    latest_files: Vec::new(),
+                }),
                 version: "1.3.3".into(),
                 minecraft_version: minecraft.to_owned(),
                 mod_loader: PackLoader {

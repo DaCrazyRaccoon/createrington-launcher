@@ -36,6 +36,7 @@ interface MainScreenProps {
   info: LauncherInfo | null;
   update: LauncherUpdate;
   onInstanceGone: () => Promise<Instance | null>;
+  onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
 }
 
@@ -46,6 +47,7 @@ export function MainScreen({
   info,
   update,
   onInstanceGone,
+  onInstanceDescribed,
   onReady,
 }: MainScreenProps) {
   const modpack = modpackOf(instance);
@@ -60,6 +62,7 @@ export function MainScreen({
         const now = latest.current;
         if (now && !now.busy) now.run();
       }),
+    onInstanceDescribed,
   );
   const memory = useMemory(instance.id, action.removals);
   const management = useContentManagement(instance.id, action.removals);

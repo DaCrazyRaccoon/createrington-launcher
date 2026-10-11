@@ -5,11 +5,19 @@ export interface Origin {
   source: "createrington";
 }
 
+export interface InstanceProject {
+  name: string;
+  summary: string | null;
+  iconUrl: string | null;
+  url: string;
+}
+
 export interface Instance {
   id: string;
   name: string;
   origin: Origin;
   createdAt: number;
+  project: InstanceProject | null;
 }
 
 const goneListeners = new Set<() => void>();

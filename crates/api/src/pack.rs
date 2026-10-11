@@ -19,6 +19,9 @@ const RESOLVE_TIMEOUT: Duration = Duration::from_secs(90);
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pack {
+    /// The modpack itself as its site publishes it: name, icon, summary, page. `None` from an app that does not identify it yet.
+    #[serde(default)]
+    pub project: Option<Project>,
     pub version: String,
     pub minecraft_version: String,
     pub mod_loader: PackLoader,
@@ -344,7 +347,7 @@ mod tests {
         error::ErrorCode,
     };
 
-    const LATEST: &str = r#"{"success":true,"data":{"version":"1.3.3","releasedAt":"2026-09-29T15:57:50.123Z","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"cr-rails-n-sails-1.3.3.zip","url":"https://edge.forgecdn.net/files/9010/443/cr-rails-n-sails-1.3.3.zip","size":4521337,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"}}}"#;
+    const LATEST: &str = r#"{"success":true,"data":{"version":"1.3.3","releasedAt":"2026-09-29T15:57:50.123Z","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"project":{"source":"curseforge","id":"1234567","slug":"createrington","kind":"modpack","name":"Createrington","summary":"Rails and sails","author":"matejhozlar","iconUrl":"https://media.forgecdn.net/avatars/1/2/3.png","url":"https://www.curseforge.com/minecraft/modpacks/createrington"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"cr-rails-n-sails-1.3.3.zip","url":"https://edge.forgecdn.net/files/9010/443/cr-rails-n-sails-1.3.3.zip","size":4521337,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"}}}"#;
     const FILES: &str = r#"{"success":true,"data":{"files":[
         {"projectId":328085,"fileId":6641610,"fileName":"create-1.21.1-6.0.6.jar","size":17654321,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","folder":"mods","source":"curseforge","url":"https://edge.forgecdn.net/files/6641/610/create-1.21.1-6.0.6.jar","pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create/files/6641610","project":{"source":"curseforge","id":"328085","slug":"create","kind":"mod","name":"Create","summary":"Building Tools and Aesthetic Technology","author":"simibubi","iconUrl":"https://media.forgecdn.net/avatars/thumbnails/201/311/64/64/636960535399509114.png","url":"https://www.curseforge.com/minecraft/mc-mods/create"},"file":{"source":"curseforge","projectId":"328085","id":"6641610","fileName":"create-1.21.1-6.0.6.jar","size":17654321,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create/files/6641610","download":{"servedBy":"curseforge","url":"https://edge.forgecdn.net/files/6641/610/create-1.21.1-6.0.6.jar"}}},
         {"projectId":1641004,"fileId":8584761,"fileName":"create-collision-fix-1.0.1.jar","size":4443,"sha1":"e96df283231368b7d7e5ab17d742bfba1647042e","folder":"resourcepacks","source":"manual","url":null,"pageUrl":"https://www.curseforge.com/minecraft/mc-mods/create-collision-fix/files/8584761"},
@@ -358,6 +361,13 @@ mod tests {
         let pack = api.latest_pack("app-token").await.unwrap();
 
         assert_eq!(pack.version, "1.3.3");
+        let project = pack.project.unwrap();
+        assert_eq!(project.name, "Createrington");
+        assert_eq!(project.kind, ContentKind::named("modpack"));
+        assert_eq!(
+            project.icon_url.as_deref(),
+            Some("https://media.forgecdn.net/avatars/1/2/3.png")
+        );
         assert_eq!(pack.minecraft_version, "1.21.1");
         assert_eq!(pack.mod_loader.id, "neoforge-21.1.249");
         assert_eq!(pack.java_major_version, 21);

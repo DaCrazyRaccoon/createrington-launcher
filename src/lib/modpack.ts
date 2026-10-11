@@ -15,5 +15,10 @@ const ART: Record<Origin["source"], Omit<Modpack, "name">> = {
 };
 
 export function modpackOf(instance: Instance): Modpack {
-  return { name: instance.name, ...ART[instance.origin.source] };
+  const art = ART[instance.origin.source];
+  return {
+    name: instance.name,
+    ...art,
+    icon: instance.project?.iconUrl ?? art.icon,
+  };
 }

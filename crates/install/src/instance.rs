@@ -5,6 +5,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use launcher_api::Project;
 use launcher_core::config::Channel;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
@@ -62,6 +63,8 @@ struct Stored {
     channel: Channel,
     origin: Origin,
     created_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project: Option<Project>,
 }
 
 impl Versioned for Stored {
@@ -73,10 +76,13 @@ impl Versioned for Stored {
 #[serde(rename_all = "camelCase")]
 pub struct Instance {
     pub id: InstanceId,
+    /// The modpack's name as its site publishes it once the app has described the pack, until then what the instance was created with.
     pub name: String,
     pub origin: Origin,
     /// In seconds since 1970.
     pub created_at: u64,
+    /// The modpack as its site publishes it: icon, summary, page. `None` until the app has described the pack.
+    pub project: Option<Project>,
     #[serde(skip)]
     folder: PathBuf,
     #[serde(skip)]
@@ -106,6 +112,32 @@ impl Instance {
         }
     }
 
+    /// Names the instance after this project and keeps the project, as the app describes the pack. Answers whether the file changed. An instance of a newer launcher is left as it is.
+    pub(crate) async fn describe(&self, project: &Project) -> io::Result<bool> {
+        if self.newer {
+            return Ok(false);
+        }
+        let file = self.folder.join(INSTANCE_FILE);
+        let Ok(Some(Shared {
+            record,
+            newer: false,
+        })) = marker::read_shared::<Stored>(&file).await
+        else {
+            return Ok(false);
+        };
+        if record.name == project.name && record.project.as_ref() == Some(project) {
+            return Ok(false);
+        }
+        let described = Stored {
+            name: project.name.clone(),
+            project: Some(project.clone()),
+            ..record
+        };
+        marker::write(&file, &described).await?;
+        log::info!("the instance {} is {} now", self.id, project.name);
+        Ok(true)
+    }
+
     fn stored(&self, channel: Channel) -> Stored {
         Stored {
             id: self.id.clone(),
@@ -113,6 +145,7 @@ impl Instance {
             channel,
             origin: self.origin,
             created_at: self.created_at,
+            project: self.project.clone(),
         }
     }
 }
@@ -201,6 +234,7 @@ impl Instances {
             name: record.name,
             origin: record.origin,
             created_at: record.created_at,
+            project: record.project,
             folder,
             newer,
         })
@@ -221,6 +255,7 @@ impl Instances {
             channel: self.channel,
             origin: Origin::Createrington,
             created_at: found.created().map_or_else(|_| now(), seconds),
+            project: None,
         };
         marker::write(&file, &stored).await?;
         log::info!(
@@ -284,6 +319,7 @@ impl Instances {
             name: name.into(),
             origin,
             created_at: now(),
+            project: None,
             folder,
             newer: false,
         };
@@ -364,6 +400,49 @@ pub(crate) mod tests {
             .create(name, Origin::Createrington)
             .await
             .unwrap()
+    }
+
+    fn project(name: &str) -> Project {
+        Project {
+            source: launcher_api::ProjectSource::Curseforge,
+            id: "995001".into(),
+            slug: "createrington-pack".into(),
+            kind: launcher_api::ContentKind::named("modpack"),
+            name: name.into(),
+            summary: Some("A synthetic test pack".into()),
+            author: Some("author".into()),
+            icon_url: Some("https://media.example/pack.png".into()),
+            url: "https://www.curseforge.com/minecraft/modpacks/createrington-pack".into(),
+            latest_files: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_instance_is_named_after_the_project_it_is_described_with() {
+        let root = scratch_dir("instance-describe");
+        let instances = Instances::new(&root, Channel::Dev);
+        let first = instances.list().await.unwrap().remove(0);
+        assert_eq!(first.project, None);
+        assert_eq!(file_of(first.folder()).get("project"), None);
+        let pack = project("Createrington Pack");
+
+        assert!(first.describe(&pack).await.unwrap());
+        assert!(!first.describe(&pack).await.unwrap());
+
+        let described = instances.find(&first.id).await.unwrap();
+        assert_eq!(described.name, "Createrington Pack");
+        assert_eq!(described.project, Some(pack));
+        assert_eq!(described.folder(), first.folder());
+        assert_eq!(file_of(first.folder())["channel"], json!("dev"));
+        assert_eq!(file_of(first.folder())["project"]["kind"], json!("modpack"));
+
+        let renamed = project("Createrington Pack: Reloaded");
+        assert!(described.describe(&renamed).await.unwrap());
+        assert_eq!(
+            instances.find(&first.id).await.unwrap().name,
+            "Createrington Pack: Reloaded"
+        );
+        assert_eq!(instances.list().await.unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -636,6 +715,7 @@ pub(crate) mod tests {
             name: "Createrington".into(),
             origin: Origin::Createrington,
             created_at: 1_790_000_000,
+            project: None,
             folder: PathBuf::from("instances").join("staging"),
             newer: false,
         };
@@ -647,6 +727,7 @@ pub(crate) mod tests {
                 "name": "Createrington",
                 "origin": { "source": "createrington" },
                 "createdAt": 1_790_000_000,
+                "project": null,
             })
         );
     }

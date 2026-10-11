@@ -220,7 +220,7 @@ export function Sidebar({
               src={modpack.icon}
               alt={collapsed ? modpack.name : ""}
               draggable={false}
-              className="size-9 shrink-0"
+              className="size-9 shrink-0 rounded-md object-cover"
             />
             {!collapsed && (
               <span className="min-w-0 leading-tight">
