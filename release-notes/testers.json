@@ -61,7 +61,8 @@
       },
       {
         "type": "fixed",
-        "title": "Downloads panel closes on title bar press"
+        "title": "Downloads panel closes on title bar press",
+        "description": "Clicking the title bar area while the downloads panel is open no longer closes the panel unexpectedly."
       }
     ]
   },
