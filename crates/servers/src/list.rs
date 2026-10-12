@@ -147,12 +147,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_shipped_list_of_the_pack_is_read() {
-        let shipped = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../modpack/overrides/client/servers.dat");
-        let Ok(bytes) = std::fs::read(&shipped) else {
-            return;
-        };
-        let servers = read_server_list(&bytes).unwrap();
+        let servers = read_server_list(include_bytes!("fixtures/servers.dat")).unwrap();
         let addresses: Vec<_> = servers
             .iter()
             .map(|server| server.address.as_str())
