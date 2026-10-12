@@ -160,6 +160,7 @@ impl Servers {
     /// Asks the server with this key how it is doing right now and keeps the answer. A server that does not answer is offline.
     pub async fn check(&self, key: &str) -> Result<ServerStatus, ServersError> {
         let address = ServerAddress::parse(key)?;
+        let key = address.key();
         let (host, port) = self.resolver.target(&address).await;
         let checked_at = store::now().try_into().unwrap_or_default();
         let answer = ping::ping(&address.host, (&host, port), PING_TIMEOUT).await;
@@ -186,10 +187,10 @@ impl Servers {
                 }
             }
         };
-        self.cache.remember_status(key, status.clone()).await?;
+        self.cache.remember_status(&key, status.clone()).await?;
         let players = self.heads_of(&status.sample).await?;
         let kept = self.cache.statuses().await?;
-        let kept = kept.get(key);
+        let kept = kept.get(&key);
         Ok(ServerStatus {
             state: if status.online {
                 ServerState::Online
@@ -206,8 +207,8 @@ impl Servers {
     }
 
     pub async fn star(&self, key: &str, on: bool) -> Result<(), ServersError> {
-        ServerAddress::parse(key)?;
-        Ok(self.store.set_star(key, on).await?)
+        let key = ServerAddress::parse(key)?.key();
+        Ok(self.store.set_star(&key, on).await?)
     }
 
     async fn heads_of(&self, sample: &[SampledPlayer]) -> Result<Vec<SeenPlayer>, ServersError> {
@@ -331,7 +332,10 @@ mod tests {
             ],
         )
         .await;
-        servers.star("mc.createrington.com", true).await.unwrap();
+        servers
+            .star("MC.createrington.com:25565", true)
+            .await
+            .unwrap();
 
         let rows = servers.list(std::slice::from_ref(&instance)).await.unwrap();
         let keys: Vec<_> = rows.iter().map(|row| row.key.as_str()).collect();
