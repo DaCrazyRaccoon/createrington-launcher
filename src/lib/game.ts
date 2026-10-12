@@ -36,8 +36,11 @@ export interface MemorySettings {
   stepMb: number;
 }
 
-export function startGame(instance: string): Promise<GameExit> {
-  return invokeFor<GameExit>("game_start", instance);
+export function startGame(
+  instance: string,
+  server: string | null = null,
+): Promise<GameExit> {
+  return invokeFor<GameExit>("game_start", instance, { server });
 }
 
 export function isGameRunning(instance: string): Promise<boolean> {

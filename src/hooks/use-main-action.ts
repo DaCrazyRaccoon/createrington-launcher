@@ -50,6 +50,7 @@ export interface MainAction {
   removals: number;
   outcome: Outcome | null;
   run: () => void;
+  join: (server: string) => void;
   install: (version: string) => void;
   update: () => void;
   repair: () => void;
@@ -262,7 +263,17 @@ export function useMainAction(
     return () => clearInterval(timer);
   }, [instance, joinedGame]);
 
-  function run() {
+  function play(server: string | null) {
+    setActivity({ status: "playing", joined: false });
+    return startGame(instance, server).then((exit) => {
+      setActivity(IDLE);
+      if (exit.crashed) {
+        setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
+      }
+    });
+  }
+
+  function start(server: string | null) {
     const action = actionOf(pack);
     const report = finished.current;
     setOutcome(null);
@@ -275,32 +286,30 @@ export function useMainAction(
     });
     startInstall(instance)
       .then((outcome) => {
+        const replaced = replacedNames(outcome);
         if (action !== "play") {
           return check().then((state) => {
-            setActivity(IDLE);
             if (state) {
-              report({
-                purpose: action,
-                version: state.installed,
-                replaced: replacedNames(outcome),
-              });
+              report({ purpose: action, version: state.installed, replaced });
             }
+            if (server === null) {
+              setActivity(IDLE);
+              return;
+            }
+            return play(server);
           });
         }
         void check();
-        const replaced = replacedNames(outcome);
         if (replaced.length > 0) {
           report({ purpose: "check", version: null, replaced });
         }
-        setActivity({ status: "playing", joined: false });
-        return startGame(instance).then((exit) => {
-          setActivity(IDLE);
-          if (exit.crashed) {
-            setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
-          }
-        });
+        return play(server);
       })
       .catch((error: unknown) => fail(error, "action"));
+  }
+
+  function run() {
+    start(null);
   }
 
   function pick(version: string | null) {
@@ -425,6 +434,7 @@ export function useMainAction(
     removals,
     outcome,
     run,
+    join: start,
     install: pick,
     update: () => pick(null),
     repair,

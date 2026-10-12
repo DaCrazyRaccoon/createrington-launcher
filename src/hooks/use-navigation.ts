@@ -11,7 +11,7 @@ import {
 
 export type ModpackSection = "overview" | "versions" | "contents" | "options";
 
-export type Page = ModpackSection | "settings" | "downloads";
+export type Page = ModpackSection | "settings" | "downloads" | "servers";
 
 export interface Navigation {
   page: Page;
