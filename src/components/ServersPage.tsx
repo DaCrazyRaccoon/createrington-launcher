@@ -105,23 +105,26 @@ function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
           <Star className="size-3 fill-current" />
         </span>
       )}
-      <Hint text={row.starred ? "Remove the star" : "Star"} side="top">
-        <button
-          type="button"
-          aria-pressed={row.starred}
-          aria-label={row.starred ? `Unstar ${row.name}` : `Star ${row.name}`}
+      <button
+        type="button"
+        aria-pressed={row.starred}
+        aria-label={row.starred ? `Unstar ${row.name}` : `Star ${row.name}`}
+        className={cn(
+          "absolute inset-0 grid place-items-center rounded opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none",
+          row.starred ? "text-primary" : "text-foreground",
+        )}
+        onClick={(event) => {
+          event.stopPropagation();
+          onStar();
+        }}
+      >
+        <Star
           className={cn(
-            "bg-background/75 absolute inset-0 grid place-items-center rounded opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none",
-            row.starred ? "text-primary" : "text-foreground",
+            "size-5 drop-shadow-[0_1px_3px_rgb(0_0_0/0.9)]",
+            row.starred && "fill-current",
           )}
-          onClick={(event) => {
-            event.stopPropagation();
-            onStar();
-          }}
-        >
-          <Star className={cn("size-5", row.starred && "fill-current")} />
-        </button>
-      </Hint>
+        />
+      </button>
     </span>
   );
 }
