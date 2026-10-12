@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listInstances, type Instance } from "../lib/instances";
 import {
   addServer,
   checkServer,
@@ -11,6 +12,7 @@ import {
 
 export interface Servers {
   rows: ServerRow[] | null;
+  instances: Instance[];
   failed: boolean;
   checking: ReadonlySet<string>;
   retry: () => void;
@@ -27,6 +29,7 @@ export function useServers(
   removals: number,
 ): Servers {
   const [rows, setRows] = useState<ServerRow[] | null>(null);
+  const [instances, setInstances] = useState<Instance[]>([]);
   const [failed, setFailed] = useState(false);
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set());
   const [round, setRound] = useState(0);
@@ -83,10 +86,11 @@ export function useServers(
   useEffect(() => {
     if (!active) return;
     const of = ++generation.current;
-    listServers()
-      .then((listed) => {
+    Promise.all([listServers(), listInstances()])
+      .then(([listed, known]) => {
         if (of !== generation.current) return;
         setRows(listed);
+        setInstances(known);
         setFailed(false);
         check(listed.map((row) => row.key));
       })
@@ -108,6 +112,7 @@ export function useServers(
 
   return {
     rows,
+    instances,
     failed,
     checking,
     retry() {

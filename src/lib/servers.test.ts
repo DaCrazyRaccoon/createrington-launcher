@@ -27,7 +27,7 @@ function row(overrides: Partial<ServerRow> = {}): ServerRow {
     name: "Rails 'n Sails",
     address: "mc.createrington.com",
     icon: "data:image/png;base64,aWNvbg==",
-    instance: "a",
+    instances: ["a"],
     origin: "game",
     starred: false,
     status: status(),

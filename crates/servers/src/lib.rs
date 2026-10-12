@@ -93,8 +93,8 @@ pub struct ServerRow {
     pub address: String,
     /// The icon the game's list holds, as a `data:` address.
     pub icon: Option<String>,
-    /// The instance Join starts for it.
-    pub instance: InstanceId,
+    /// The instances that list it, in the order they were given. Join starts one of them.
+    pub instances: Vec<InstanceId>,
     pub origin: ServerOrigin,
     pub starred: bool,
     pub status: ServerStatus,
@@ -123,19 +123,30 @@ impl Servers {
         })
     }
 
-    /// Every server of these instances, in the order of their game lists, then the ones added in the launcher. A server that appears twice is one row: the game's entry wins. Each row carries what the server last said.
+    /// Every server of these instances, in the order of their game lists, then the ones added in the launcher. A server that several instances list is one row that names them all: the first game entry gives the row its name and icon. Each row carries what the server last said.
     pub async fn list(&self, instances: &[Instance]) -> Result<Vec<ServerRow>, ServersError> {
         let stars = self.store.stars().await?;
         let statuses = self.cache.statuses().await?;
         let mut rows: Vec<ServerRow> = Vec::new();
-        let mut seen = HashMap::new();
+        let mut at: HashMap<String, usize> = HashMap::new();
+        let mut also = |rows: &mut Vec<ServerRow>, key: &str, instance: &InstanceId| {
+            let Some(index) = at.get(key) else {
+                at.insert(key.to_owned(), rows.len());
+                return false;
+            };
+            let row = &mut rows[*index];
+            if !row.instances.contains(instance) {
+                row.instances.push(instance.clone());
+            }
+            true
+        };
         for instance in instances {
             for listed in list::load(instance.folder()).await? {
                 let Ok(address) = ServerAddress::parse(&listed.address) else {
                     continue;
                 };
                 let key = address.key();
-                if seen.insert(key.clone(), ()).is_some() {
+                if also(&mut rows, &key, &instance.id) {
                     continue;
                 }
                 rows.push(ServerRow {
@@ -145,21 +156,21 @@ impl Servers {
                     name: listed.name,
                     address: address.to_string(),
                     icon: listed.icon.map(|icon| format!("{PNG_DATA_URL}{icon}")),
-                    instance: instance.id.clone(),
+                    instances: vec![instance.id.clone()],
                     origin: ServerOrigin::Game,
                 });
             }
         }
         for added in self.store.added().await? {
-            if seen.insert(added.key.clone(), ()).is_some() {
-                continue;
-            }
             let Some(instance) = instances
                 .iter()
                 .find(|instance| instance.id.to_string() == added.instance)
             else {
                 continue;
             };
+            if also(&mut rows, &added.key, &instance.id) {
+                continue;
+            }
             rows.push(ServerRow {
                 starred: stars.contains(&added.key),
                 status: status_of(statuses.get(&added.key)),
@@ -167,7 +178,7 @@ impl Servers {
                 key: added.key,
                 name: added.name,
                 icon: None,
-                instance: instance.id.clone(),
+                instances: vec![instance.id.clone()],
                 origin: ServerOrigin::Launcher,
             });
         }
@@ -255,7 +266,7 @@ impl Servers {
             name: added.name,
             address: added.address,
             icon: None,
-            instance: instance.clone(),
+            instances: vec![instance.clone()],
             origin: ServerOrigin::Launcher,
             starred: false,
         })
@@ -420,7 +431,7 @@ mod tests {
             Some("data:image/png;base64,aWNvbg==")
         );
         assert_eq!(rows[1].status, ServerStatus::unknown());
-        assert_eq!(rows[2].instance, instance.id);
+        assert_eq!(rows[2].instances, std::slice::from_ref(&instance.id));
         assert_eq!(rows[2].icon, None);
 
         servers.remove("play.example.org:1234").await.unwrap();
@@ -429,6 +440,54 @@ mod tests {
             Err(ServersError::NotAdded)
         ));
         assert_eq!(servers.list(&instances).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_two_modpacks_list_is_one_row_that_names_both() {
+        let dir = scratch_dir("twice");
+        let servers = servers_in(&dir);
+        let first = instance_with_list(
+            &dir,
+            &[
+                entry("Main", "mc.createrington.com"),
+                entry("Only here", "a.example"),
+            ],
+        )
+        .await;
+        let other_dir = dir.join("other");
+        let instances = Instances::new(&other_dir, Channel::Staging);
+        let second = instances.list().await.unwrap().remove(0);
+        std::fs::create_dir_all(second.folder()).unwrap();
+        std::fs::write(
+            second.folder().join(SERVERS_FILE),
+            file(&[entry("Same server", "MC.createrington.com")]),
+        )
+        .unwrap();
+        servers
+            .add(
+                &[first.clone(), second.clone()],
+                &second.id,
+                "Mine",
+                "b.example",
+            )
+            .await
+            .unwrap();
+
+        let rows = servers
+            .list(&[first.clone(), second.clone()])
+            .await
+            .unwrap();
+        let keys: Vec<_> = rows.iter().map(|row| row.key.as_str()).collect();
+        assert_eq!(keys, ["mc.createrington.com", "a.example", "b.example"]);
+        assert_eq!(rows[0].name, "Main");
+        assert_eq!(rows[0].instances, [first.id.clone(), second.id.clone()]);
+        assert_eq!(rows[1].instances, std::slice::from_ref(&first.id));
+        assert_eq!(rows[2].instances, std::slice::from_ref(&second.id));
+
+        let rows = servers.list(&[second.clone(), first]).await.unwrap();
+        assert_eq!(rows[0].name, "Same server");
+        assert_eq!(rows[0].instances.len(), 2);
+        assert_eq!(rows[0].instances[0], second.id);
     }
 
     #[tokio::test]

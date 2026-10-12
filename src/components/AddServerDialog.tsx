@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   Button,
   Dialog,
@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@createrington/ui";
 import { isFailure } from "../lib/failure";
-import { listInstances, type Instance } from "../lib/instances";
+import type { Instance } from "../lib/instances";
 import { keepOpenOnTitleBar } from "../lib/titleBar";
 import { DialogContent } from "./dialog";
 
@@ -24,6 +24,7 @@ const UNKNOWN_FAILURE = "The server could not be added.";
 interface AddServerDialogProps {
   open: boolean;
   instance: Instance;
+  instances: Instance[];
   onAdd: (instance: string, name: string, address: string) => Promise<void>;
   onClose: () => void;
 }
@@ -31,28 +32,16 @@ interface AddServerDialogProps {
 export function AddServerDialog({
   open,
   instance,
+  instances,
   onAdd,
   onClose,
 }: AddServerDialogProps) {
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [picked, setPicked] = useState(instance.id);
-  const [instances, setInstances] = useState<Instance[]>([instance]);
   const [adding, setAdding] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    let stale = false;
-    listInstances()
-      .then((listed) => {
-        if (!stale && listed.length > 0) setInstances(listed);
-      })
-      .catch(() => undefined);
-    return () => {
-      stale = true;
-    };
-  }, [open]);
+  const choices = instances.length > 0 ? instances : [instance];
 
   function close() {
     setName("");
@@ -115,7 +104,7 @@ export function AddServerDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {instances.map((listed) => (
+                  {choices.map((listed) => (
                     <SelectItem key={listed.id} value={listed.id}>
                       {listed.name}
                     </SelectItem>

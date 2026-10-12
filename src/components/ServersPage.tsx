@@ -12,7 +12,9 @@ import {
 import { Plus, Search, Server, Star, Trash2, X } from "lucide-react";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Servers } from "../hooks/use-servers";
+import { isCutOff } from "../lib/cutOff";
 import type { Instance } from "../lib/instances";
+import { modpackOf } from "../lib/modpack";
 import {
   iconOf,
   inFilter,
@@ -25,12 +27,14 @@ import {
   type ServerState,
 } from "../lib/servers";
 import { AddServerDialog } from "./AddServerDialog";
+import { ContentIcon } from "./content-tiles";
 import {
   DataTable,
   DataTableScroller,
   type DataTableColumn,
 } from "./data-table";
 import { Hint } from "./Hint";
+import { JoinServerDialog } from "./JoinServerDialog";
 import { TitledPage } from "./page-frame";
 import { PlayerHead } from "./PlayerHead";
 
@@ -39,6 +43,7 @@ interface ServersPageProps {
   action: MainAction;
   instance: Instance;
   notice: ReactNode;
+  onJoin: (instance: string, server: string) => void;
 }
 
 const TABS: { id: ServerFilter; label: string }[] = [
@@ -130,6 +135,33 @@ function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
   );
 }
 
+function ModpackCell({ instances }: { instances: Instance[] }) {
+  const names = useRef<HTMLSpanElement>(null);
+  if (instances.length === 0) return null;
+  const label = instances.map((instance) => instance.name).join(", ");
+  return (
+    <Hint text={label} side="top" when={() => isCutOff(names.current)}>
+      <div className="flex items-center gap-2">
+        <span className="flex shrink-0 items-center -space-x-1.5">
+          {instances.map((instance) => {
+            const modpack = modpackOf(instance);
+            return (
+              <ContentIcon
+                key={instance.id}
+                sources={[modpack.icon, modpack.fallbackIcon]}
+                className="ring-card size-6 rounded-sm ring-2"
+              />
+            );
+          })}
+        </span>
+        <span ref={names} className="truncate">
+          {label}
+        </span>
+      </div>
+    </Hint>
+  );
+}
+
 function NameCell({ row, onStar }: { row: ServerRow; onStar: () => void }) {
   return (
     <div className="flex items-center gap-3">
@@ -179,23 +211,14 @@ function PlayersCell({ row }: { row: ServerRow }) {
 
 interface JoinCellProps {
   row: ServerRow;
-  action: MainAction;
-  own: boolean;
+  label: string;
+  reason: string | null;
   onJoin: () => void;
   onRemove?: () => void;
 }
 
-function JoinCell({ row, action, own, onJoin, onRemove }: JoinCellProps) {
-  const reason = action.playing
-    ? PLAYING_HINT
-    : action.busy
-      ? BUSY_HINT
-      : row.status.state === "offline"
-        ? OFFLINE_HINT
-        : !own
-          ? null
-          : null;
-  const joinable = reason === null && own;
+function JoinCell({ row, label, reason, onJoin, onRemove }: JoinCellProps) {
+  const joinable = reason === null;
   return (
     <div className="flex items-center justify-end gap-2">
       <Hint text={reason ?? ""} side="top" when={() => reason !== null}>
@@ -206,7 +229,7 @@ function JoinCell({ row, action, own, onJoin, onRemove }: JoinCellProps) {
           className={cn(!joinable && "opacity-50")}
           onClick={joinable ? onJoin : undefined}
         >
-          {JOIN_LABELS[action.action]}
+          {label}
         </Button>
       </Hint>
       {onRemove && (
@@ -234,14 +257,20 @@ export function ServersPage({
   action,
   instance,
   notice,
+  onJoin,
 }: ServersPageProps) {
   const [tab, setTab] = useState<ServerFilter>("all");
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
+  const [choosing, setChoosing] = useState<ServerRow | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const rows = servers.rows;
   const loading = rows === null && !servers.failed;
+  const known = useMemo(
+    () => new Map(servers.instances.map((listed) => [listed.id, listed])),
+    [servers.instances],
+  );
 
   const counts = TABS.map(
     ({ id }) => rows?.filter((row) => inFilter(row, id)).length ?? 0,
@@ -252,12 +281,24 @@ export function ServersPage({
     ),
   );
 
-  const columns = useMemo<DataTableColumn<ServerRow>[]>(
-    () => [
+  const columns = useMemo<DataTableColumn<ServerRow>[]>(() => {
+    const instancesOf = (row: ServerRow) =>
+      row.instances
+        .map((id) => known.get(id))
+        .filter((listed): listed is Instance => listed !== undefined);
+    const reasonFor = (row: ServerRow) =>
+      action.playing
+        ? PLAYING_HINT
+        : action.busy
+          ? BUSY_HINT
+          : row.status.state === "offline"
+            ? OFFLINE_HINT
+            : null;
+    return [
       {
         key: "server",
         header: "Server",
-        width: 280,
+        width: 240,
         grow: 1,
         render: (row) => (
           <NameCell row={row} onStar={() => servers.star(row.key)} />
@@ -273,9 +314,21 @@ export function ServersPage({
         ),
       },
       {
+        key: "modpack",
+        header: "Modpack",
+        width: 180,
+        render: (row) => <ModpackCell instances={instancesOf(row)} />,
+        skeleton: () => (
+          <div className="flex items-center gap-2">
+            <Skeleton className="size-6 rounded-sm" />
+            <Skeleton className="h-3.5 w-28" />
+          </div>
+        ),
+      },
+      {
         key: "status",
         header: "Status",
-        width: 140,
+        width: 120,
         render: (row) => (
           <Badge
             variant="outline"
@@ -289,7 +342,7 @@ export function ServersPage({
       {
         key: "players",
         header: "Players",
-        width: 240,
+        width: 210,
         render: (row) => <PlayersCell row={row} />,
         skeleton: () => <Skeleton className="h-3.5 w-24" />,
       },
@@ -297,24 +350,31 @@ export function ServersPage({
         key: "join",
         width: 220,
         align: "right",
-        render: (row) => (
-          <JoinCell
-            row={row}
-            action={action}
-            own={row.instance === instance.id}
-            onJoin={() => action.join(row.key)}
-            onRemove={
-              row.origin === "launcher"
-                ? () => servers.remove(row.key)
-                : undefined
-            }
-          />
-        ),
+        render: (row) => {
+          const own =
+            row.instances.length === 1 && row.instances[0] === instance.id;
+          return (
+            <JoinCell
+              row={row}
+              label={own ? JOIN_LABELS[action.action] : "Join"}
+              reason={reasonFor(row)}
+              onJoin={() =>
+                row.instances.length > 1
+                  ? setChoosing(row)
+                  : onJoin(row.instances[0], row.key)
+              }
+              onRemove={
+                row.origin === "launcher"
+                  ? () => servers.remove(row.key)
+                  : undefined
+              }
+            />
+          );
+        },
         skeleton: () => null,
       },
-    ],
-    [action, instance.id, servers],
-  );
+    ];
+  }, [action, instance.id, known, onJoin, servers]);
 
   function changeTab(next: string) {
     setTab(next as ServerFilter);
@@ -439,8 +499,18 @@ export function ServersPage({
       <AddServerDialog
         open={adding}
         instance={instance}
+        instances={servers.instances}
         onAdd={servers.add}
         onClose={() => setAdding(false)}
+      />
+      <JoinServerDialog
+        server={choosing}
+        instances={servers.instances}
+        onPick={(picked, server) => {
+          setChoosing(null);
+          onJoin(picked, server);
+        }}
+        onClose={() => setChoosing(null)}
       />
     </Tabs>
   );

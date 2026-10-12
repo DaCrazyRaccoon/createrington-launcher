@@ -24,7 +24,7 @@ export interface ServerRow {
   name: string;
   address: string;
   icon: string | null;
-  instance: string;
+  instances: string[];
   origin: ServerOrigin;
   starred: boolean;
   status: ServerStatus;

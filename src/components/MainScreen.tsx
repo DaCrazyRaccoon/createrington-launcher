@@ -32,15 +32,23 @@ import { Sidebar } from "./Sidebar";
 import { TitleBar } from "./TitleBar";
 import { Toasts } from "./toasts";
 
+export interface PendingJoin {
+  instance: string;
+  server: string;
+}
+
 interface MainScreenProps {
   instance: Instance;
   profile: Profile;
   session: Session;
   info: LauncherInfo | null;
   update: LauncherUpdate;
+  pendingJoin: PendingJoin | null;
   onInstanceGone: () => Promise<Instance | null>;
   onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
+  onJoinElsewhere: (instance: string, server: string) => void;
+  onJoined: () => void;
 }
 
 export function MainScreen({
@@ -49,9 +57,12 @@ export function MainScreen({
   session,
   info,
   update,
+  pendingJoin,
   onInstanceGone,
   onInstanceDescribed,
   onReady,
+  onJoinElsewhere,
+  onJoined,
 }: MainScreenProps) {
   const modpack = useModpack(instance);
   const latest = useRef<MainAction | null>(null);
@@ -112,6 +123,16 @@ export function MainScreen({
     return () => onReady(false);
   }, [action.ready, onReady]);
 
+  const joinHere =
+    pendingJoin?.instance === instance.id && action.ready && !action.busy
+      ? pendingJoin.server
+      : null;
+  useEffect(() => {
+    if (joinHere === null) return;
+    onJoined();
+    latest.current?.join(joinHere);
+  }, [joinHere, onJoined]);
+
   if (!action.ready) return null;
 
   const notice = (
@@ -170,6 +191,11 @@ export function MainScreen({
               action={action}
               instance={instance}
               notice={notice}
+              onJoin={(of, server) =>
+                of === instance.id
+                  ? action.join(server)
+                  : onJoinElsewhere(of, server)
+              }
             />
           ) : (
             <ModpackPage
