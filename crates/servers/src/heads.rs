@@ -34,9 +34,11 @@ struct Texture {
     url: String,
 }
 
-/// Whether a text is the ID of a Minecraft account, as a server's status sample writes it.
+/// Whether a text is the ID of a Minecraft account, as a server's status sample writes it. The all-zero ID is none: servers put it on the lines of text they show in the sample.
 pub(crate) fn is_uuid(text: &str) -> bool {
-    text.len() == UUID_LENGTH && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+    text.len() == UUID_LENGTH
+        && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && text.bytes().any(|byte| byte != b'0')
 }
 
 /// The address of the skin of the player with this ID, asked from the session server. `None` for a player it does not know or one without a skin.
@@ -102,9 +104,10 @@ mod tests {
     }
 
     #[test]
-    fn only_32_hex_digits_are_an_account_id() {
+    fn only_32_hex_digits_that_are_not_all_zero_are_an_account_id() {
         assert!(is_uuid("069a79f444e94726a5befca90e38aaf5"));
         assert!(!is_uuid("069a79f4-44e9-4726-a5be-fca90e38aaf5"));
+        assert!(!is_uuid("00000000000000000000000000000000"));
         assert!(!is_uuid("anonymous"));
         assert!(!is_uuid(""));
     }

@@ -163,7 +163,12 @@ impl Servers {
         let key = address.key();
         let (host, port) = self.resolver.target(&address).await;
         let checked_at = store::now().try_into().unwrap_or_default();
-        let answer = ping::ping(&address.host, (&host, port), PING_TIMEOUT).await;
+        let answer = ping::ping(
+            (&address.host, address.port_or_default()),
+            (&host, port),
+            PING_TIMEOUT,
+        )
+        .await;
         let status = match answer {
             Ok(status) => CachedStatus {
                 online: true,
@@ -412,18 +417,31 @@ mod tests {
         let dir = scratch_dir("check");
         let servers = servers_in(&dir);
         let port = crate::ping::tests::fake_server(
-            r#"{"players":{"max":20,"online":1,"sample":[{"name":"anon","id":"not-an-id"}]},"favicon":"data:image/png;base64,bmV3","description":"§6Hi"}"#,
+            r#"{"players":{"max":20,"online":1,"sample":[{"name":"matej","id":"069a79f4-44e9-4726-a5be-fca90e38aaf5"},{"name":"§7Hidden","id":"00000000-0000-0000-0000-000000000000"}]},"favicon":"data:image/png;base64,bmV3","description":"§6Hi"}"#,
             "127.0.0.1",
+            None,
         )
         .await;
         let key = format!("127.0.0.1:{port}");
         let instance = instance_with_list(&dir, Channel::Dev, &[entry("Local", &key)]).await;
+        servers
+            .cache
+            .remember_skin(
+                "069a79f444e94726a5befca90e38aaf5",
+                Some("https://textures.minecraft.net/texture/abc".into()),
+            )
+            .await
+            .unwrap();
 
         let status = servers.check(&key).await.unwrap();
         assert_eq!(status.state, ServerState::Online);
         assert_eq!((status.online, status.max), (1, 20));
-        assert_eq!(status.players[0].name, "anon");
-        assert_eq!(status.players[0].skin_url, None);
+        assert_eq!(status.players.len(), 1);
+        assert_eq!(status.players[0].name, "matej");
+        assert_eq!(
+            status.players[0].skin_url.as_deref(),
+            Some("https://textures.minecraft.net/texture/abc")
+        );
         assert_eq!(
             status.favicon.as_deref(),
             Some("data:image/png;base64,bmV3")

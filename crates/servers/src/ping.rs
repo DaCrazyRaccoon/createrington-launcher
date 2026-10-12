@@ -1,12 +1,15 @@
 use std::{io, time::Duration};
 
-use serde::Deserialize;
+use serde_json::Value;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
 };
 
-use crate::motd::{self, StyledText};
+use crate::{
+    heads,
+    motd::{self, StyledText},
+};
 
 /// What the game sends as its protocol version in the handshake. A status request is answered whatever it says.
 const PROTOCOL_VERSION: i32 = 767;
@@ -15,6 +18,9 @@ const STATUS_REQUEST: i32 = 0;
 const NEXT_STATE_STATUS: i32 = 1;
 const MAX_PACKET: usize = 1024 * 1024;
 const MAX_VARINT_BYTES: u32 = 5;
+const PNG_DATA_URL: &str = "data:image/png;base64,";
+/// How many of its players a server may name: the game names at most twelve.
+const MAX_SAMPLE: usize = 12;
 
 /// What a server says about itself when asked without a login, as its multiplayer screen shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -48,58 +54,26 @@ pub enum PingError {
     BadAnswer,
 }
 
-#[derive(Deserialize)]
-struct Answer {
-    #[serde(default)]
-    players: Option<Players>,
-    #[serde(default)]
-    favicon: Option<String>,
-    #[serde(default)]
-    version: Option<Version>,
-    #[serde(default)]
-    description: Option<serde_json::Value>,
-}
-
-#[derive(Deserialize)]
-struct Players {
-    #[serde(default)]
-    online: u32,
-    #[serde(default)]
-    max: u32,
-    #[serde(default)]
-    sample: Vec<Sample>,
-}
-
-#[derive(Deserialize)]
-struct Sample {
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    id: String,
-}
-
-#[derive(Deserialize)]
-struct Version {
-    #[serde(default)]
-    name: Option<String>,
-}
-
-/// Asks the server at `target` for its status, the way the game's multiplayer screen does: a handshake naming `host`, then a status request. The whole exchange has to finish within `timeout`.
-pub async fn ping(host: &str, target: (&str, u16), timeout: Duration) -> Result<Status, PingError> {
-    tokio::time::timeout(timeout, exchange(host, target))
+/// Asks the server at `target` for its status, the way the game's multiplayer screen does: a handshake naming the address the player typed, `named`, then a status request. The whole exchange has to finish within `timeout`.
+pub async fn ping(
+    named: (&str, u16),
+    target: (&str, u16),
+    timeout: Duration,
+) -> Result<Status, PingError> {
+    tokio::time::timeout(timeout, exchange(named, target))
         .await
         .map_err(|_| PingError::Timeout)?
 }
 
-async fn exchange(host: &str, target: (&str, u16)) -> Result<Status, PingError> {
+async fn exchange(named: (&str, u16), target: (&str, u16)) -> Result<Status, PingError> {
     let mut stream = TcpStream::connect(target)
         .await
         .map_err(PingError::Connect)?;
     let mut handshake = Vec::new();
     write_varint(&mut handshake, HANDSHAKE);
     write_varint(&mut handshake, PROTOCOL_VERSION);
-    write_string(&mut handshake, host);
-    handshake.extend(target.1.to_be_bytes());
+    write_string(&mut handshake, named.0);
+    handshake.extend(named.1.to_be_bytes());
     write_varint(&mut handshake, NEXT_STATE_STATUS);
     let mut request = Vec::new();
     write_varint(&mut request, STATUS_REQUEST);
@@ -117,32 +91,62 @@ async fn exchange(host: &str, target: (&str, u16)) -> Result<Status, PingError> 
 }
 
 fn parse(json: &str) -> Result<Status, PingError> {
-    let answer: Answer = serde_json::from_str(json).map_err(|_| PingError::BadAnswer)?;
-    let players = answer.players.unwrap_or(Players {
-        online: 0,
-        max: 0,
-        sample: Vec::new(),
-    });
+    let answer: Value = serde_json::from_str(json).map_err(|_| PingError::BadAnswer)?;
+    if !answer.is_object() {
+        return Err(PingError::BadAnswer);
+    }
+    let players = answer.get("players");
+    let count = |field: &str| {
+        players
+            .and_then(|players| players.get(field))
+            .and_then(Value::as_i64)
+            .and_then(|count| u32::try_from(count).ok())
+            .unwrap_or(0)
+    };
     Ok(Status {
-        online: players.online,
-        max: players.max,
+        online: count("online"),
+        max: count("max"),
         sample: players
-            .sample
-            .into_iter()
-            .filter(|player| !player.name.is_empty())
-            .map(|player| SampledPlayer {
-                name: player.name,
-                uuid: player.id.replace('-', "").to_ascii_lowercase(),
+            .and_then(|players| players.get("sample"))
+            .and_then(Value::as_array)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter_map(sampled)
+                    .take(MAX_SAMPLE)
+                    .collect()
             })
-            .collect(),
-        favicon: answer
-            .favicon
-            .filter(|favicon| favicon.starts_with("data:image/png;base64,")),
-        version: answer.version.and_then(|version| version.name),
-        motd: answer
-            .description
-            .map(|description| motd::lines(motd::parse(&description)))
             .unwrap_or_default(),
+        favicon: answer
+            .get("favicon")
+            .and_then(Value::as_str)
+            .filter(|favicon| favicon.starts_with(PNG_DATA_URL))
+            .map(str::to_owned),
+        version: answer
+            .get("version")
+            .and_then(|version| version.get("name"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        motd: answer
+            .get("description")
+            .map(|description| motd::lines(motd::parse(description)))
+            .unwrap_or_default(),
+    })
+}
+
+fn sampled(entry: &Value) -> Option<SampledPlayer> {
+    let name = entry.get("name")?.as_str()?;
+    let uuid = entry
+        .get("id")?
+        .as_str()?
+        .replace('-', "")
+        .to_ascii_lowercase();
+    if name.is_empty() || !heads::is_uuid(&uuid) {
+        return None;
+    }
+    Some(SampledPlayer {
+        name: name.to_owned(),
+        uuid,
     })
 }
 
@@ -217,11 +221,16 @@ pub(crate) mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+    use crate::address::DEFAULT_PORT;
 
     const TIMEOUT: Duration = Duration::from_secs(5);
 
-    /// A server that answers one status request with `json`, after checking the handshake named `expected_host`.
-    pub(crate) async fn fake_server(json: &'static str, expected_host: &'static str) -> u16 {
+    /// A server that answers one status request with `json`, after checking that the handshake names `expected_host` and `expected_port` (its own port when `None`).
+    pub(crate) async fn fake_server(
+        json: &'static str,
+        expected_host: &'static str,
+        expected_port: Option<u16>,
+    ) -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move {
@@ -232,7 +241,10 @@ pub(crate) mod tests {
             assert_eq!(read_varint(&mut rest).unwrap(), PROTOCOL_VERSION);
             assert_eq!(read_string(&mut rest).unwrap(), expected_host);
             assert_eq!(rest.len(), 3);
-            assert_eq!(u16::from_be_bytes([rest[0], rest[1]]), port);
+            assert_eq!(
+                u16::from_be_bytes([rest[0], rest[1]]),
+                expected_port.unwrap_or(port)
+            );
             assert_eq!(rest[2], NEXT_STATE_STATUS as u8);
             let request = read_packet(&mut stream).await.unwrap();
             assert_eq!(request, [STATUS_REQUEST as u8]);
@@ -249,12 +261,17 @@ pub(crate) mod tests {
         let port = fake_server(
             r#"{"version":{"name":"NeoForge 21.1.249","protocol":767},"players":{"max":40,"online":2,"sample":[{"name":"matej","id":"069a79f4-44e9-4726-a5be-fca90e38aaf5"},{"name":"","id":"x"}]},"description":{"text":"Welcome"},"favicon":"data:image/png;base64,aWNvbg=="}"#,
             "mc.createrington.com",
+            Some(DEFAULT_PORT),
         )
         .await;
 
-        let status = ping("mc.createrington.com", ("127.0.0.1", port), TIMEOUT)
-            .await
-            .unwrap();
+        let status = ping(
+            ("mc.createrington.com", DEFAULT_PORT),
+            ("127.0.0.1", port),
+            TIMEOUT,
+        )
+        .await
+        .unwrap();
 
         assert_eq!(
             status,
@@ -277,8 +294,13 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_status_without_players_or_icon_is_still_a_status() {
-        let port = fake_server(r#"{"description":"hi","favicon":"not-a-png"}"#, "a.example").await;
-        let status = ping("a.example", ("127.0.0.1", port), TIMEOUT)
+        let port = fake_server(
+            r#"{"description":"hi","favicon":"not-a-png"}"#,
+            "a.example",
+            Some(26980),
+        )
+        .await;
+        let status = ping(("a.example", 26980), ("127.0.0.1", port), TIMEOUT)
             .await
             .unwrap();
         assert_eq!(
@@ -299,13 +321,13 @@ pub(crate) mod tests {
         let port = listener.local_addr().unwrap().port();
         drop(listener);
         assert!(matches!(
-            ping("a.example", ("127.0.0.1", port), TIMEOUT).await,
+            ping(("a.example", DEFAULT_PORT), ("127.0.0.1", port), TIMEOUT).await,
             Err(PingError::Connect(_))
         ));
 
-        let port = fake_server("{not json", "a.example").await;
+        let port = fake_server("{not json", "a.example", Some(DEFAULT_PORT)).await;
         assert!(matches!(
-            ping("a.example", ("127.0.0.1", port), TIMEOUT).await,
+            ping(("a.example", DEFAULT_PORT), ("127.0.0.1", port), TIMEOUT).await,
             Err(PingError::BadAnswer)
         ));
 
@@ -317,10 +339,50 @@ pub(crate) mod tests {
             drop(stream);
         });
         assert!(matches!(
-            ping("a.example", ("127.0.0.1", port), Duration::from_millis(200)).await,
+            ping(
+                ("a.example", DEFAULT_PORT),
+                ("127.0.0.1", port),
+                Duration::from_millis(200)
+            )
+            .await,
             Err(PingError::Timeout)
         ));
         keep.abort();
+    }
+
+    #[test]
+    fn counts_and_samples_of_any_shape_are_read_and_only_players_are_kept() {
+        let odd = parse(
+            r#"{"players":{"max":-1,"online":"many","sample":null},"description":null,"version":"x"}"#,
+        )
+        .unwrap();
+        assert_eq!(odd, Status::default());
+
+        let mut entries: Vec<String> = (1..=20)
+            .map(|n| format!(r#"{{"name":"player{n}","id":"{n:032x}"}}"#))
+            .collect();
+        entries.insert(
+            0,
+            r#"{"name":"§7Players are hidden","id":"00000000-0000-0000-0000-000000000000"}"#.into(),
+        );
+        entries.insert(1, r#"{"name":"anonymous","id":"not-an-id"}"#.into());
+        entries.insert(2, r#"{"name":null,"id":null}"#.into());
+        entries.insert(3, r#"{"id":"069a79f444e94726a5befca90e38aaf5"}"#.into());
+        let json = format!(
+            r#"{{"players":{{"online":2,"max":3,"sample":[{}]}}}}"#,
+            entries.join(",")
+        );
+        let status = parse(&json).unwrap();
+        assert_eq!((status.online, status.max), (2, 3));
+        assert_eq!(status.sample.len(), MAX_SAMPLE);
+        assert_eq!(status.sample[0].name, "player1");
+        assert!(status
+            .sample
+            .iter()
+            .all(|player| heads::is_uuid(&player.uuid)));
+
+        assert!(matches!(parse("[1]"), Err(PingError::BadAnswer)));
+        assert!(matches!(parse("{not json"), Err(PingError::BadAnswer)));
     }
 
     #[test]
