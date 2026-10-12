@@ -20,14 +20,23 @@ pub(crate) struct Store {
 }
 
 impl Store {
+    /// Opens the store at `path`, making it when it is missing. A file that cannot be opened is left alone, and the stars live in memory for this run.
     pub(crate) fn open(path: &Path) -> Result<Self, rusqlite::Error> {
         if let Some(folder) = path.parent() {
             let _ = std::fs::create_dir_all(folder);
         }
-        Self::prepared(Connection::open(path)?)
+        match Connection::open(path).and_then(Self::prepared) {
+            Ok(store) => Ok(store),
+            Err(error) => {
+                log::warn!(
+                    "the stars at {} could not be opened and are kept in memory for this run: {error}",
+                    path.display()
+                );
+                Self::in_memory()
+            }
+        }
     }
 
-    #[cfg(test)]
     pub(crate) fn in_memory() -> Result<Self, rusqlite::Error> {
         Self::prepared(Connection::open_in_memory()?)
     }
@@ -120,5 +129,23 @@ mod tests {
         drop(store);
         let again = Store::open(&dir.join("data").join("servers.sqlite")).unwrap();
         assert_eq!(again.stars().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_no_store_is_left_alone_and_the_stars_live_in_memory() {
+        let dir =
+            std::env::temp_dir().join(format!("launcher-servers-badstore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("servers.sqlite");
+        std::fs::write(&path, "this is not a database, and long enough to say so").unwrap();
+        let store = Store::open(&path).unwrap();
+        assert!(store.stars().await.unwrap().is_empty());
+        store.set_star("a.example", true).await.unwrap();
+        assert_eq!(store.stars().await.unwrap().len(), 1);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "this is not a database, and long enough to say so"
+        );
     }
 }
