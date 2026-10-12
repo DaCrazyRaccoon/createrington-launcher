@@ -121,7 +121,7 @@ function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
 function ModpackChip({ instance }: { instance: Instance }) {
   const modpack = modpackOf(instance);
   return (
-    <span className="bg-secondary text-muted-foreground inline-flex h-5 max-w-56 shrink-0 items-center gap-1.5 rounded-full pr-2 pl-1 text-[11px] font-medium">
+    <span className="bg-secondary text-muted-foreground inline-flex h-5 max-w-56 min-w-0 items-center gap-1.5 rounded-full pr-2 pl-1 text-[11px] font-medium">
       <ContentIcon
         sources={[modpack.icon, modpack.fallbackIcon]}
         className="size-3.5 rounded-xs"
@@ -143,7 +143,7 @@ function Details({
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="truncate text-[15px] leading-5 font-semibold">
+        <span className="max-w-[65%] shrink-0 truncate text-[15px] leading-5 font-semibold">
           {row.name}
         </span>
         {instances.map((instance) => (
