@@ -45,7 +45,7 @@ export interface ServersFailure {
   message: string;
 }
 
-export type ServerFilter = "all" | "online" | "offline";
+export type ServerFilter = "all" | "starred" | "online" | "offline";
 
 export const SHOWN_HEADS = 5;
 
@@ -84,6 +84,7 @@ export function serverMatches(row: ServerRow, query: string): boolean {
 
 export function inFilter(row: ServerRow, filter: ServerFilter): boolean {
   if (filter === "all") return true;
+  if (filter === "starred") return row.starred;
   return row.status.state === filter;
 }
 

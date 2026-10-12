@@ -55,6 +55,8 @@ describe("inFilter", () => {
     expect(inFilter(offline, "online")).toBe(false);
     expect(inFilter(offline, "offline")).toBe(true);
     expect(inFilter(unknown, "offline")).toBe(false);
+    expect(inFilter(row({ starred: true }), "starred")).toBe(true);
+    expect(inFilter(offline, "starred")).toBe(false);
   });
 });
 

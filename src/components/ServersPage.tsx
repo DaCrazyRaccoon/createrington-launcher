@@ -43,6 +43,7 @@ interface ServersPageProps {
 
 const TABS: { id: ServerFilter; label: string }[] = [
   { id: "all", label: "All" },
+  { id: "starred", label: "Starred" },
   { id: "online", label: "Online" },
   { id: "offline", label: "Offline" },
 ];
