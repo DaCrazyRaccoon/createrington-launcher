@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 const LAUNCHER_IMAGE: &str = "launcher";
 const LAUNCHER_TEXT: &str = "Createrington Launcher";
+const IMAGE_URL_SCHEME: &str = "https://";
+const IMAGE_MAX: usize = 256;
 const PLAYING: &str = "Playing";
 const LINE_MIN: usize = 2;
 const LINE_MAX: usize = 128;
@@ -57,7 +59,7 @@ struct Timestamps {
 }
 
 /// A hover text next to an image Discord cannot find hides the whole activity, so a text only goes
-/// with the launcher's own asset or with the modpack's icon, which Discord fetches by URL.
+/// with the launcher's own asset or with an icon Discord reads as a URL and fetches itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct Assets {
     large_image: String,
@@ -71,7 +73,7 @@ struct Assets {
 
 impl Assets {
     fn of(modpack: &Modpack) -> Self {
-        match modpack.icon_url.as_deref() {
+        match modpack.icon_url.as_deref().filter(|url| is_image_url(url)) {
             Some(url) => Self {
                 large_image: url.to_owned(),
                 large_text: line(&modpack.name),
@@ -119,6 +121,10 @@ impl Activity {
             assets: Assets::of(modpack),
         }
     }
+}
+
+fn is_image_url(url: &str) -> bool {
+    url.starts_with(IMAGE_URL_SCHEME) && url.len() <= IMAGE_MAX
 }
 
 fn line(text: &str) -> Option<String> {
@@ -208,6 +214,23 @@ mod tests {
             serde_json::from_str::<Page>("\"versions\"").unwrap(),
             Page::Versions
         );
+    }
+
+    #[test]
+    fn an_icon_discord_would_take_for_an_asset_name_is_replaced_by_the_launcher() {
+        let launcher = json!({ "large_image": "launcher", "large_text": "Createrington Launcher" });
+        let long = format!("https://media.example/{}.png", "p".repeat(IMAGE_MAX));
+        for icon in [
+            "",
+            "pack.png",
+            "http://media.example/pack.png",
+            long.as_str(),
+        ] {
+            let shown =
+                serde_json::to_value(Activity::playing(&modpack("Createrington", Some(icon))))
+                    .unwrap();
+            assert_eq!(shown["assets"], launcher, "{icon}");
+        }
     }
 
     #[test]
