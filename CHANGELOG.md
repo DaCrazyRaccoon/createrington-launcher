@@ -1,3 +1,38 @@
+## v0.3.1 (2026-10-12)
+
+### ui
+
+- [add] Servers page in the sidebar listing every server of every installed modpack with its online status, player count, and message of the day rendered with Minecraft formatting
+- [add] Search, filter by modpack, star favourite servers, and hide servers you do not want to see on the Servers page
+- [add] Join button that launches the game directly into a server through quick play, skipping the title screen on versions that support it
+- [add] Modpack choice dialog when joining a server that belongs to more than one installed modpack
+- [add] Starred tab on the Servers page showing only your favourite servers across all modpacks
+- [fix] Show a spinner and a shorter status line while the browser sign-in tab is open instead of a static message
+- [fix] Show a server as offline when its status check fails instead of leaving it in a perpetual checking state
+- [fix] Key player head samples by their position in the row so heads do not flicker when the list updates
+
+### core
+
+- [add] Server status pinging with DNS SRV resolution, reading the typed port and up to twelve real players from any response shape
+- [add] Message of the day parser that reads the JSON chat format and its colour, bold, italic, strikethrough, and obfuscated spans
+- [add] Server list reader with NBT parsing, a depth limit and a size limit for safety, loading the game folder's servers.dat
+- [add] Stars and hidden-server state stored in SQLite, falling back to memory when the database cannot be opened
+- [add] Server address canonicalization so stars and statuses are kept under a single key regardless of how the address was typed
+- [add] Quick play multiplayer launch argument passed to game versions whose profile declares the feature
+- [fix] Keep cached status data intact when a later check fails instead of clearing what was already shown
+- [fix] Skip a modpack whose server list file cannot be read instead of failing the entire server load
+- [fix] Treat a session-server error as transient instead of caching it as "no skin"
+
+### shell
+
+- [add] Tauri commands for listing servers, checking status, toggling stars, hiding, adding custom servers, and starting the game on a chosen server
+- [add] Support data-scheme images in the content security policy so server icons encoded as Base64 can be displayed
+- [fix] Pass the server address to the game start command as a resolved address string
+
+### docs
+
+- [fix] Name both images of the Discord Rich Presence on hover so Discord shows a tooltip instead of a blank pop-up
+
 ## v0.3.0 (2026-10-11)
 
 ### ui
