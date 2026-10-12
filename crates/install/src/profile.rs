@@ -26,6 +26,8 @@ pub struct LaunchProfile {
     pub jvm_arguments: Vec<String>,
     /// Arguments for the game, in order, with the same placeholders.
     pub game_arguments: Vec<String>,
+    /// Game arguments the version only takes when a feature is on, by the feature's name: `is_quick_play_multiplayer` holds the ones that join a server on start. The launch appends the ones it switches on.
+    pub feature_arguments: BTreeMap<String, Vec<String>>,
     /// The placeholder values that the installed files decide: versions, folders and the class path.
     pub values: BTreeMap<&'static str, String>,
     /// The folder the game unpacks its native code into. The launch creates it.
@@ -83,9 +85,16 @@ pub(crate) fn build(
         return Err(InstallError::UnsupportedVersion(id.to_owned()));
     }
     let mut game_arguments = allowed(&version.arguments.game);
+    let mut feature_arguments = features(&version.arguments.game);
     if let Some(loader) = loader {
         jvm_arguments.extend(allowed(&loader.arguments.jvm));
         game_arguments.extend(allowed(&loader.arguments.game));
+        for (feature, arguments) in features(&loader.arguments.game) {
+            feature_arguments
+                .entry(feature)
+                .or_default()
+                .extend(arguments);
+        }
     }
     let started = loader.map_or(&version.main_class, |loader| &loader.main_class);
     let name = loader.map_or(id, |loader| &loader.id);
@@ -94,6 +103,7 @@ pub(crate) fn build(
         main_class: started.clone(),
         jvm_arguments,
         game_arguments,
+        feature_arguments,
         values: BTreeMap::from([
             ("version_name", name.to_owned()),
             ("version_type", version.kind.clone()),
@@ -119,6 +129,23 @@ fn allowed(arguments: &[Argument]) -> Vec<String> {
             Argument::Conditional { .. } => Vec::new(),
         })
         .collect()
+}
+
+fn features(arguments: &[Argument]) -> BTreeMap<String, Vec<String>> {
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for argument in arguments {
+        let Argument::Conditional { rules, value } = argument else {
+            continue;
+        };
+        let Some(feature) = rules::feature_of(rules) else {
+            continue;
+        };
+        found
+            .entry(feature.to_owned())
+            .or_default()
+            .extend(value.clone().into_vec());
+    }
+    found
 }
 
 fn text(path: &Path) -> String {
@@ -194,6 +221,7 @@ mod tests {
                     "${auth_player_name}",
                     {"rules": [{"action": "allow", "features": {"is_demo_user": true}}], "value": "--demo"},
                     {"rules": [{"action": "allow", "features": {"has_custom_resolution": true}}], "value": ["--width", "${resolution_width}"]},
+                    {"rules": [{"action": "allow", "features": {"is_quick_play_multiplayer": true}}], "value": ["--quickPlayMultiplayer", "${quickPlayMultiplayer}"]},
                 ],
             }),
         );
@@ -214,6 +242,23 @@ mod tests {
         assert_eq!(
             profile.game_arguments,
             ["--username", "${auth_player_name}"]
+        );
+        assert_eq!(
+            profile.feature_arguments,
+            BTreeMap::from([
+                ("is_demo_user".to_owned(), vec!["--demo".to_owned()]),
+                (
+                    "has_custom_resolution".to_owned(),
+                    vec!["--width".to_owned(), "${resolution_width}".to_owned()]
+                ),
+                (
+                    "is_quick_play_multiplayer".to_owned(),
+                    vec![
+                        "--quickPlayMultiplayer".to_owned(),
+                        "${quickPlayMultiplayer}".to_owned()
+                    ]
+                ),
+            ])
         );
 
         let separator = if cfg!(windows) { ";" } else { ":" };
