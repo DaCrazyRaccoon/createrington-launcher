@@ -9,12 +9,19 @@ mod ping;
 mod resolve;
 mod store;
 
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{BTreeSet, HashMap},
+    time::Duration,
+};
 
 use launcher_install::{Instance, InstanceId, Layout};
 use serde::Serialize;
 
-use crate::{cache::CachedStatus, resolve::Resolver, store::Store};
+use crate::{
+    cache::{CachedStatus, Kept},
+    resolve::Resolver,
+    store::Store,
+};
 
 pub use address::{InvalidAddress, ServerAddress, DEFAULT_PORT};
 pub use error::{ServersError, ServersFailure};
@@ -192,10 +199,17 @@ impl Servers {
                 }
             }
         };
-        self.cache.remember_status(&key, status.clone()).await?;
-        let players = self.heads_of(&status.sample).await?;
-        let kept = self.cache.statuses().await?;
-        let kept = kept.get(&key);
+        let kept = match self.cache.remember_status(&key, status.clone()).await {
+            Ok(kept) => kept,
+            Err(error) => {
+                log::warn!("what {key} answered could not be kept: {error}");
+                Kept {
+                    favicon: status.favicon.clone(),
+                    motd: status.motd.clone(),
+                }
+            }
+        };
+        let players = self.heads_of(&status.sample).await;
         Ok(ServerStatus {
             state: if status.online {
                 ServerState::Online
@@ -205,8 +219,8 @@ impl Servers {
             online: status.players_online,
             max: status.players_max,
             players,
-            favicon: kept.and_then(|kept| kept.favicon.clone()),
-            motd: kept.map(|kept| kept.motd.clone()).unwrap_or_default(),
+            favicon: kept.favicon,
+            motd: kept.motd,
             checked_at: Some(checked_at),
         })
     }
@@ -216,13 +230,20 @@ impl Servers {
         Ok(self.store.set_star(&key, on).await?)
     }
 
-    async fn heads_of(&self, sample: &[SampledPlayer]) -> Result<Vec<SeenPlayer>, ServersError> {
-        let uuids: Vec<String> = sample
+    async fn heads_of(&self, sample: &[SampledPlayer]) -> Vec<SeenPlayer> {
+        let uuids: BTreeSet<String> = sample
             .iter()
             .filter(|player| heads::is_uuid(&player.uuid))
             .map(|player| player.uuid.clone())
             .collect();
-        let mut skins = self.cache.skins(uuids.clone()).await?;
+        let uuids: Vec<String> = uuids.into_iter().collect();
+        let mut skins = match self.cache.skins(uuids.clone()).await {
+            Ok(skins) => skins,
+            Err(error) => {
+                log::warn!("the skins kept could not be read: {error}");
+                HashMap::new()
+            }
+        };
         let mut lookups = tokio::task::JoinSet::new();
         for uuid in uuids.into_iter().filter(|uuid| !skins.contains_key(uuid)) {
             let client = self.client.clone();
@@ -237,20 +258,22 @@ impl Servers {
             };
             match found {
                 Ok(skin) => {
-                    self.cache.remember_skin(&uuid, skin.clone()).await?;
+                    if let Err(error) = self.cache.remember_skin(&uuid, skin.clone()).await {
+                        log::warn!("the skin of {uuid} could not be kept: {error}");
+                    }
                     skins.insert(uuid, skin);
                 }
                 Err(error) => log::debug!("the skin of {uuid} could not be looked up: {error}"),
             }
         }
-        Ok(sample
+        sample
             .iter()
             .map(|player| SeenPlayer {
                 name: player.name.clone(),
                 uuid: player.uuid.clone(),
                 skin_url: skins.get(&player.uuid).cloned().flatten(),
             })
-            .collect())
+            .collect()
     }
 }
 

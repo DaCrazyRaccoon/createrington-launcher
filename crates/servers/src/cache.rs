@@ -43,6 +43,13 @@ pub(crate) struct CachedStatus {
     pub checked_at: u64,
 }
 
+/// The icon and the message the cache keeps for a server after an answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Kept {
+    pub favicon: Option<String>,
+    pub motd: Vec<Vec<StyledText>>,
+}
+
 /// What servers and players last said, so the page can draw them before asking again. Kept in the cache folder: it can go at any time.
 #[derive(Clone)]
 pub(crate) struct Cache {
@@ -155,12 +162,12 @@ impl Cache {
         .await
     }
 
-    /// Keeps what a server just answered. A server that did not answer keeps the icon and the message it showed before.
+    /// Keeps what a server just answered, and says which icon and message it keeps for it: a server that did not answer keeps the ones it showed before.
     pub(crate) async fn remember_status(
         &self,
         key: &str,
         status: CachedStatus,
-    ) -> Result<(), rusqlite::Error> {
+    ) -> Result<Kept, rusqlite::Error> {
         let key = key.to_owned();
         self.blocking(move |connection| {
             let before = connection
@@ -191,7 +198,10 @@ impl Cache {
                     i64::try_from(status.checked_at).unwrap_or(i64::MAX)
                 ],
             )?;
-            Ok(())
+            Ok(Kept {
+                favicon,
+                motd: serde_json::from_str(&motd).unwrap_or_default(),
+            })
         })
         .await
     }
@@ -287,11 +297,12 @@ mod tests {
     #[tokio::test]
     async fn an_unanswered_check_keeps_the_message_of_the_day() {
         let cache = Cache::in_memory().unwrap();
-        cache
+        let first = cache
             .remember_status("a.example", status(true, None))
             .await
             .unwrap();
-        cache
+        assert_eq!(first.motd, status(true, None).motd);
+        let again = cache
             .remember_status(
                 "a.example",
                 CachedStatus {
@@ -301,6 +312,7 @@ mod tests {
             )
             .await
             .unwrap();
+        assert_eq!(again.motd, status(true, None).motd);
         let kept = cache.statuses().await.unwrap();
         assert_eq!(kept["a.example"].motd, status(true, None).motd);
         assert!(!kept["a.example"].online);
@@ -324,10 +336,14 @@ mod tests {
             status(true, Some("data:image/png;base64,aWNvbg=="))
         );
 
-        cache
+        let again = cache
             .remember_status("a.example", status(false, None))
             .await
             .unwrap();
+        assert_eq!(
+            again.favicon.as_deref(),
+            Some("data:image/png;base64,aWNvbg==")
+        );
         let kept = cache.statuses().await.unwrap();
         assert_eq!(
             kept["a.example"],
