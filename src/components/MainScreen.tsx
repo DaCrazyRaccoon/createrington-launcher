@@ -124,7 +124,7 @@ export function MainScreen({
   }, [action.ready, onReady]);
 
   const joinHere =
-    pendingJoin?.instance === instance.id && action.ready && !action.busy
+    pendingJoin?.instance === instance.id && action.settled && !action.busy
       ? pendingJoin.server
       : null;
   useEffect(() => {

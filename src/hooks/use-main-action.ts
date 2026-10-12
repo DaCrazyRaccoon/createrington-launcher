@@ -35,6 +35,7 @@ import {
 
 export interface MainAction {
   ready: boolean;
+  settled: boolean;
   action: PackAction;
   installed: string | null;
   latest: string | null;
@@ -91,6 +92,7 @@ export function useMainAction(
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [removals, setRemovals] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
+  const [lookedAt, setLookedAt] = useState<string | null>(null);
   const [shown, setShown] = useState(instance);
   const refused = useRef(onRefused);
   const gone = useRef(onGone);
@@ -174,24 +176,27 @@ export function useMainAction(
   const check = useCallback(() => checkOf(instance), [checkOf, instance]);
 
   useEffect(() => {
-    getInstallStatus(instance)
-      .then((current) => {
-        if (current.running) {
-          setActivity({
-            status: "installing",
-            purpose: null,
-            current,
-            joined: true,
-            watchedMs: 0,
-          });
-        }
-      })
-      .catch(() => undefined);
-    isGameRunning(instance)
-      .then((running) => {
-        if (running) setActivity({ status: "playing", joined: true });
-      })
-      .catch(() => undefined);
+    let stale = false;
+    void Promise.all([
+      getInstallStatus(instance).catch(() => null),
+      isGameRunning(instance).catch(() => false),
+    ]).then(([current, running]) => {
+      if (stale) return;
+      if (current?.running) {
+        setActivity({
+          status: "installing",
+          purpose: null,
+          current,
+          joined: true,
+          watchedMs: 0,
+        });
+      }
+      if (running) setActivity({ status: "playing", joined: true });
+      setLookedAt(instance);
+    });
+    return () => {
+      stale = true;
+    };
   }, [instance]);
 
   useEffect(() => {
@@ -416,6 +421,7 @@ export function useMainAction(
 
   return {
     ready,
+    settled: lookedAt === instance,
     action: actionOf(pack),
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,
