@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   iconOf,
   inFilter,
+  motdLines,
   playersLine,
   serverMatches,
   starredFirst,
@@ -16,6 +17,7 @@ function status(overrides: Partial<ServerStatus> = {}): ServerStatus {
     max: 40,
     players: [],
     favicon: null,
+    motd: [],
     checkedAt: 1_790_000_000,
     ...overrides,
   };
@@ -30,6 +32,7 @@ function row(overrides: Partial<ServerRow> = {}): ServerRow {
     instances: ["a"],
     origin: "game",
     starred: false,
+    hidden: false,
     status: status(),
     ...overrides,
   };
@@ -57,6 +60,15 @@ describe("inFilter", () => {
     expect(inFilter(unknown, "offline")).toBe(false);
     expect(inFilter(row({ starred: true }), "starred")).toBe(true);
     expect(inFilter(offline, "starred")).toBe(false);
+  });
+
+  test("a hidden server only shows on the hidden tab", () => {
+    const hidden = row({ hidden: true, starred: true });
+    expect(inFilter(hidden, "all")).toBe(false);
+    expect(inFilter(hidden, "starred")).toBe(false);
+    expect(inFilter(hidden, "online")).toBe(false);
+    expect(inFilter(hidden, "hidden")).toBe(true);
+    expect(inFilter(row(), "hidden")).toBe(false);
   });
 });
 
@@ -91,5 +103,15 @@ describe("iconOf", () => {
       ),
     ).toBe("data:image/png;base64,bmV3");
     expect(iconOf(row({ icon: null }))).toBeNull();
+  });
+});
+
+describe("motdLines", () => {
+  test("shows at most the two lines the game shows", () => {
+    const three = status({
+      motd: [[{ text: "a" }], [{ text: "b" }], [{ text: "c" }]],
+    });
+    expect(motdLines(three).map((line) => line[0].text)).toEqual(["a", "b"]);
+    expect(motdLines(status())).toEqual([]);
   });
 });

@@ -10,12 +10,23 @@ export interface SeenPlayer {
   skinUrl: string | null;
 }
 
+export interface StyledText {
+  text: string;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underlined?: boolean;
+  strikethrough?: boolean;
+  obfuscated?: boolean;
+}
+
 export interface ServerStatus {
   state: ServerState;
   online: number;
   max: number;
   players: SeenPlayer[];
   favicon: string | null;
+  motd: StyledText[][];
   checkedAt: number | null;
 }
 
@@ -27,6 +38,7 @@ export interface ServerRow {
   instances: string[];
   origin: ServerOrigin;
   starred: boolean;
+  hidden: boolean;
   status: ServerStatus;
 }
 
@@ -45,9 +57,10 @@ export interface ServersFailure {
   message: string;
 }
 
-export type ServerFilter = "all" | "starred" | "online" | "offline";
+export type ServerFilter = "all" | "starred" | "online" | "offline" | "hidden";
 
 export const SHOWN_HEADS = 5;
+export const MOTD_LINES = 2;
 
 export function listServers(): Promise<ServerRow[]> {
   return invoke<ServerRow[]>("servers_list");
@@ -59,6 +72,10 @@ export function checkServer(key: string): Promise<ServerStatus> {
 
 export function starServer(key: string, on: boolean): Promise<void> {
   return invoke<void>("server_star", { key, on });
+}
+
+export function hideServer(key: string, on: boolean): Promise<void> {
+  return invoke<void>("server_hide", { key, on });
 }
 
 export function addServer(
@@ -83,6 +100,8 @@ export function serverMatches(row: ServerRow, query: string): boolean {
 }
 
 export function inFilter(row: ServerRow, filter: ServerFilter): boolean {
+  if (filter === "hidden") return row.hidden;
+  if (row.hidden) return false;
   if (filter === "all") return true;
   if (filter === "starred") return row.starred;
   return row.status.state === filter;
@@ -102,4 +121,8 @@ export function playersLine(status: ServerStatus): string {
 
 export function iconOf(row: ServerRow): string | null {
   return row.status.favicon ?? row.icon;
+}
+
+export function motdLines(status: ServerStatus): StyledText[][] {
+  return status.motd.slice(0, MOTD_LINES);
 }

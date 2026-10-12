@@ -9,15 +9,26 @@ import {
   TabsList,
   TabsTrigger,
 } from "@createrington/ui";
-import { Plus, Search, Server, Star, Trash2, X } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Plus,
+  RefreshCw,
+  Search,
+  Server,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { MainAction } from "../hooks/use-main-action";
 import type { Servers } from "../hooks/use-servers";
-import { isCutOff } from "../lib/cutOff";
 import type { Instance } from "../lib/instances";
 import { modpackOf } from "../lib/modpack";
 import {
   iconOf,
   inFilter,
+  MOTD_LINES,
+  motdLines,
   playersLine,
   serverMatches,
   SHOWN_HEADS,
@@ -28,13 +39,10 @@ import {
 } from "../lib/servers";
 import { AddServerDialog } from "./AddServerDialog";
 import { ContentIcon } from "./content-tiles";
-import {
-  DataTable,
-  DataTableScroller,
-  type DataTableColumn,
-} from "./data-table";
+import { DataTableScroller } from "./data-table";
 import { Hint } from "./Hint";
 import { JoinServerDialog } from "./JoinServerDialog";
+import { Motd } from "./Motd";
 import { TitledPage } from "./page-frame";
 import { PlayerHead } from "./PlayerHead";
 
@@ -52,6 +60,11 @@ const TABS: { id: ServerFilter; label: string }[] = [
   { id: "online", label: "Online" },
   { id: "offline", label: "Offline" },
 ];
+
+const HIDDEN_TAB: { id: ServerFilter; label: string } = {
+  id: "hidden",
+  label: "Hidden",
+};
 
 const STATE_LABELS: Record<ServerState, string> = {
   online: "Online",
@@ -75,40 +88,37 @@ const ADDED_HERE = "Added in the launcher";
 const OFFLINE_HINT = "The server is offline";
 const BUSY_HINT = "The launcher is busy";
 const PLAYING_HINT = "The game is running";
-
-const EDGE_PADDING = 24;
-const ROW_HEIGHT = 64;
 const LOADING_ROWS = 4;
 
 const TABS_SLOT =
   "order-2 h-10 basis-full justify-start gap-5 rounded-none bg-transparent p-0 @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
-const HEAD_CELL =
-  "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
+const ROW =
+  "group border-border grid h-22 grid-cols-[56px_minmax(0,1fr)_150px_200px] items-center gap-3.5 border-b px-6";
 
 function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
   const icon = iconOf(row);
   return (
-    <span className="relative block size-10 shrink-0">
+    <span className="relative block size-14 shrink-0">
       {icon ? (
         <img
           src={icon}
           alt=""
           draggable={false}
-          className="size-10 rounded [image-rendering:pixelated]"
+          className="size-14 rounded-md [image-rendering:pixelated]"
         />
       ) : (
-        <span className="bg-muted text-muted-foreground flex size-10 items-center justify-center rounded">
-          <Server className="size-5" />
+        <span className="bg-muted text-muted-foreground flex size-14 items-center justify-center rounded-md">
+          <Server className="size-6" />
         </span>
       )}
       {row.starred && (
         <span
           aria-hidden="true"
-          className="bg-card text-primary absolute -right-1.5 -bottom-1.5 grid size-[18px] place-items-center rounded-full transition-opacity group-hover:opacity-0"
+          className="bg-card text-primary absolute -right-1.5 -bottom-1.5 grid size-5 place-items-center rounded-full transition-opacity group-hover:opacity-0"
         >
-          <Star className="size-3 fill-current" />
+          <Star className="size-[13px] fill-current" />
         </span>
       )}
       <button
@@ -116,17 +126,14 @@ function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
         aria-pressed={row.starred}
         aria-label={row.starred ? `Unstar ${row.name}` : `Star ${row.name}`}
         className={cn(
-          "absolute inset-0 grid place-items-center rounded opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none",
+          "absolute inset-0 grid place-items-center rounded-md opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none",
           row.starred ? "text-primary" : "text-foreground",
         )}
-        onClick={(event) => {
-          event.stopPropagation();
-          onStar();
-        }}
+        onClick={onStar}
       >
         <Star
           className={cn(
-            "size-5 drop-shadow-[0_1px_3px_rgb(0_0_0/0.9)]",
+            "size-6 drop-shadow-[0_1px_3px_rgb(0_0_0/0.9)]",
             row.starred && "fill-current",
           )}
         />
@@ -135,89 +142,110 @@ function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
   );
 }
 
-function ModpackCell({ instances }: { instances: Instance[] }) {
-  const names = useRef<HTMLSpanElement>(null);
-  if (instances.length === 0) return null;
-  const label = instances.map((instance) => instance.name).join(", ");
+function ModpackChip({ instance }: { instance: Instance }) {
+  const modpack = modpackOf(instance);
   return (
-    <Hint text={label} side="top" when={() => isCutOff(names.current)}>
-      <div className="flex items-center gap-2">
-        <span className="flex shrink-0 items-center -space-x-1.5">
-          {instances.map((instance) => {
-            const modpack = modpackOf(instance);
-            return (
-              <ContentIcon
-                key={instance.id}
-                sources={[modpack.icon, modpack.fallbackIcon]}
-                className="ring-card size-6 rounded-sm ring-2"
-              />
-            );
-          })}
-        </span>
-        <span ref={names} className="truncate">
-          {label}
-        </span>
-      </div>
-    </Hint>
+    <span className="bg-secondary text-muted-foreground inline-flex h-5 max-w-56 shrink-0 items-center gap-1.5 rounded-full pr-2 pl-1 text-[11px] font-medium">
+      <ContentIcon
+        sources={[modpack.icon, modpack.fallbackIcon]}
+        className="size-3.5 rounded-xs"
+      />
+      <span className="truncate">{instance.name}</span>
+    </span>
   );
 }
 
-function NameCell({ row, onStar }: { row: ServerRow; onStar: () => void }) {
+interface DetailsProps {
+  row: ServerRow;
+  instances: Instance[];
+}
+
+function Details({ row, instances }: DetailsProps) {
+  const lines = motdLines(row.status);
+  const dimmed = row.status.state !== "online";
   return (
-    <div className="flex items-center gap-3">
-      <ServerIcon row={row} onStar={onStar} />
-      <span className="flex min-w-0 flex-col justify-center">
-        <span className="truncate leading-[18px] font-medium">{row.name}</span>
-        <span className="text-muted-foreground truncate text-xs leading-4">
-          {row.address}
-          {row.origin === "launcher" && ` · ${ADDED_HERE}`}
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="truncate text-[15px] leading-5 font-semibold">
+          {row.name}
         </span>
-      </span>
+        {instances.map((instance) => (
+          <ModpackChip key={instance.id} instance={instance} />
+        ))}
+        {row.origin === "launcher" && (
+          <span className="text-muted-foreground shrink-0 text-[11px]">
+            {ADDED_HERE}
+          </span>
+        )}
+      </div>
+      {lines.length > 0 ? (
+        <Motd
+          lines={lines}
+          rows={MOTD_LINES}
+          className={cn("text-[13px] leading-[18px]", dimmed && "opacity-50")}
+        />
+      ) : (
+        <div className="text-muted-foreground flex h-9 flex-col text-[13px] leading-[18px]">
+          <span className="truncate">{row.address}</span>
+        </div>
+      )}
     </div>
   );
 }
 
-function PlayersCell({ row }: { row: ServerRow }) {
+function StatusCell({ row }: { row: ServerRow }) {
   const { status } = row;
   const shown =
     status.state === "online" ? status.players.slice(0, SHOWN_HEADS) : [];
-  const hidden = status.state === "online" ? status.online - shown.length : 0;
   const line = playersLine(status);
   return (
-    <div className="flex items-center gap-2">
-      {shown.length > 0 && (
-        <span className="flex shrink-0 items-center gap-[3px]">
-          {shown.map((player) => (
-            <Hint key={player.uuid} text={player.name} side="top">
-              <PlayerHead
-                skinUrl={player.skinUrl}
-                className="size-5 rounded-xs"
-              />
-            </Hint>
-          ))}
-          {hidden > 0 && (
-            <span className="bg-secondary text-muted-foreground inline-flex h-5 items-center rounded-xs px-1 text-[11px] font-medium tabular-nums">
-              +{hidden}
-            </span>
-          )}
+    <div className="flex min-w-0 flex-col items-start gap-1.5">
+      <Badge
+        variant="outline"
+        className={cn("shrink-0", STATE_CLASSES[status.state])}
+      >
+        {STATE_LABELS[status.state]}
+      </Badge>
+      <div className="flex h-[18px] min-w-0 items-center gap-1.5">
+        {shown.length > 0 && (
+          <span className="flex shrink-0 items-center gap-[3px]">
+            {shown.map((player) => (
+              <Hint key={player.uuid} text={player.name} side="top">
+                <PlayerHead
+                  skinUrl={player.skinUrl}
+                  className="size-[18px] rounded-xs"
+                />
+              </Hint>
+            ))}
+          </span>
+        )}
+        <span className="text-muted-foreground truncate text-xs tabular-nums">
+          {line}
         </span>
-      )}
-      <span className="text-muted-foreground truncate tabular-nums">
-        {line}
-      </span>
+      </div>
     </div>
   );
 }
 
-interface JoinCellProps {
+interface ActionsProps {
   row: ServerRow;
   label: string;
   reason: string | null;
   onJoin: () => void;
   onRemove?: () => void;
+  onHide?: () => void;
+  onShow?: () => void;
 }
 
-function JoinCell({ row, label, reason, onJoin, onRemove }: JoinCellProps) {
+function Actions({
+  row,
+  label,
+  reason,
+  onJoin,
+  onRemove,
+  onHide,
+  onShow,
+}: ActionsProps) {
   const joinable = reason === null;
   return (
     <div className="flex items-center justify-end gap-2">
@@ -244,12 +272,47 @@ function JoinCell({ row, label, reason, onJoin, onRemove }: JoinCellProps) {
           </Button>
         </Hint>
       )}
+      {onHide && (
+        <Hint text="Hide" side="top">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Hide ${row.name}`}
+            onClick={onHide}
+          >
+            <EyeOff />
+          </Button>
+        </Hint>
+      )}
+      {onShow && (
+        <Hint text="Show again" side="top">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Show ${row.name} again`}
+            onClick={onShow}
+          >
+            <Eye />
+          </Button>
+        </Hint>
+      )}
     </div>
   );
 }
 
-function rowClass() {
-  return "group";
+function LoadingRow() {
+  return (
+    <div className={ROW}>
+      <Skeleton className="size-14 rounded-md" />
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-3 w-64" />
+        <Skeleton className="h-3 w-48" />
+      </div>
+      <Skeleton className="h-5 w-16 rounded-full" />
+      <div />
+    </div>
+  );
 }
 
 export function ServersPage({
@@ -272,7 +335,10 @@ export function ServersPage({
     [servers.instances],
   );
 
-  const counts = TABS.map(
+  const hiddenCount = rows?.filter((row) => row.hidden).length ?? 0;
+  const tabs =
+    hiddenCount > 0 || tab === "hidden" ? [...TABS, HIDDEN_TAB] : TABS;
+  const counts = tabs.map(
     ({ id }) => rows?.filter((row) => inFilter(row, id)).length ?? 0,
   );
   const shown = starredFirst(
@@ -281,100 +347,18 @@ export function ServersPage({
     ),
   );
 
-  const columns = useMemo<DataTableColumn<ServerRow>[]>(() => {
-    const instancesOf = (row: ServerRow) =>
-      row.instances
-        .map((id) => known.get(id))
-        .filter((listed): listed is Instance => listed !== undefined);
-    const reasonFor = (row: ServerRow) =>
-      action.playing
-        ? PLAYING_HINT
-        : action.busy
-          ? BUSY_HINT
-          : row.status.state === "offline"
-            ? OFFLINE_HINT
-            : null;
-    return [
-      {
-        key: "server",
-        header: "Server",
-        width: 240,
-        grow: 1,
-        render: (row) => (
-          <NameCell row={row} onStar={() => servers.star(row.key)} />
-        ),
-        skeleton: () => (
-          <div className="flex items-center gap-3">
-            <Skeleton className="size-10 rounded" />
-            <div className="flex flex-col gap-1.5">
-              <Skeleton className="h-3.5 w-36" />
-              <Skeleton className="h-3 w-48" />
-            </div>
-          </div>
-        ),
-      },
-      {
-        key: "modpack",
-        header: "Modpack",
-        width: 180,
-        render: (row) => <ModpackCell instances={instancesOf(row)} />,
-        skeleton: () => (
-          <div className="flex items-center gap-2">
-            <Skeleton className="size-6 rounded-sm" />
-            <Skeleton className="h-3.5 w-28" />
-          </div>
-        ),
-      },
-      {
-        key: "status",
-        header: "Status",
-        width: 120,
-        render: (row) => (
-          <Badge
-            variant="outline"
-            className={cn("shrink-0", STATE_CLASSES[row.status.state])}
-          >
-            {STATE_LABELS[row.status.state]}
-          </Badge>
-        ),
-        skeleton: () => <Skeleton className="h-5 w-16 rounded-full" />,
-      },
-      {
-        key: "players",
-        header: "Players",
-        width: 210,
-        render: (row) => <PlayersCell row={row} />,
-        skeleton: () => <Skeleton className="h-3.5 w-24" />,
-      },
-      {
-        key: "join",
-        width: 220,
-        align: "right",
-        render: (row) => {
-          const own =
-            row.instances.length === 1 && row.instances[0] === instance.id;
-          return (
-            <JoinCell
-              row={row}
-              label={own ? JOIN_LABELS[action.action] : "Join"}
-              reason={reasonFor(row)}
-              onJoin={() =>
-                row.instances.length > 1
-                  ? setChoosing(row)
-                  : onJoin(row.instances[0], row.key)
-              }
-              onRemove={
-                row.origin === "launcher"
-                  ? () => servers.remove(row.key)
-                  : undefined
-              }
-            />
-          );
-        },
-        skeleton: () => null,
-      },
-    ];
-  }, [action, instance.id, known, onJoin, servers]);
+  const instancesOf = (row: ServerRow) =>
+    row.instances
+      .map((id) => known.get(id))
+      .filter((listed): listed is Instance => listed !== undefined);
+  const reasonFor = (row: ServerRow) =>
+    action.playing
+      ? PLAYING_HINT
+      : action.busy
+        ? BUSY_HINT
+        : row.status.state === "offline"
+          ? OFFLINE_HINT
+          : null;
 
   function changeTab(next: string) {
     setTab(next as ServerFilter);
@@ -394,7 +378,7 @@ export function ServersPage({
           <>
             <h1 className="text-base font-semibold">Servers</h1>
             <TabsList className={TABS_SLOT}>
-              {TABS.map(({ id, label }, index) => (
+              {tabs.map(({ id, label }, index) => (
                 <TabsTrigger
                   key={id}
                   value={id}
@@ -437,6 +421,19 @@ export function ServersPage({
                   </Button>
                 )}
               </div>
+              <Hint text="Refresh" side="bottom">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label="Refresh the servers"
+                  aria-disabled={servers.refreshing || undefined}
+                  onClick={servers.refresh}
+                >
+                  <RefreshCw
+                    className={cn(servers.refreshing && "animate-spin")}
+                  />
+                </Button>
+              </Hint>
               <Button
                 variant="outline"
                 size="sm"
@@ -466,6 +463,10 @@ export function ServersPage({
                     Try again
                   </Button>
                 </div>
+              ) : loading ? (
+                Array.from({ length: LOADING_ROWS }, (_, index) => (
+                  <LoadingRow key={index} />
+                ))
               ) : rows !== null && rows.length === 0 ? (
                 <div className="text-muted-foreground flex flex-col items-center gap-1 px-4 py-8 text-center">
                   <p className="text-foreground font-medium">No servers yet</p>
@@ -474,23 +475,53 @@ export function ServersPage({
                     open this page.
                   </p>
                 </div>
-              ) : rows !== null && shown.length === 0 ? (
+              ) : shown.length === 0 ? (
                 <p className="text-muted-foreground px-4 py-8 text-center">
                   Nothing matches.
                 </p>
               ) : (
-                <DataTable
-                  columns={columns}
-                  rows={shown}
-                  rowKey={(row) => row.key}
-                  rowClassName={rowClass}
-                  rowHeight={ROW_HEIGHT}
-                  edgePadding={EDGE_PADDING}
-                  headerClassName="[&_tr]:border-b-0"
-                  headCellClassName={HEAD_CELL}
-                  loading={loading}
-                  loadingRows={LOADING_ROWS}
-                />
+                <ul>
+                  {shown.map((row) => {
+                    const own =
+                      row.instances.length === 1 &&
+                      row.instances[0] === instance.id;
+                    return (
+                      <li key={row.key} data-row-key={row.key} className={ROW}>
+                        <ServerIcon
+                          row={row}
+                          onStar={() => servers.star(row.key)}
+                        />
+                        <Details row={row} instances={instancesOf(row)} />
+                        <StatusCell row={row} />
+                        <Actions
+                          row={row}
+                          label={own ? JOIN_LABELS[action.action] : "Join"}
+                          reason={reasonFor(row)}
+                          onJoin={() =>
+                            row.instances.length > 1
+                              ? setChoosing(row)
+                              : onJoin(row.instances[0], row.key)
+                          }
+                          onRemove={
+                            row.origin === "launcher"
+                              ? () => servers.remove(row.key)
+                              : undefined
+                          }
+                          onHide={
+                            row.origin === "game" && !row.hidden
+                              ? () => servers.hide(row.key, true)
+                              : undefined
+                          }
+                          onShow={
+                            row.hidden
+                              ? () => servers.hide(row.key, false)
+                              : undefined
+                          }
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </DataTableScroller>
           </div>

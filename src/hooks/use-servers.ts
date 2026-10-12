@@ -3,6 +3,7 @@ import { listInstances, type Instance } from "../lib/instances";
 import {
   addServer,
   checkServer,
+  hideServer,
   listServers,
   removeServer,
   starServer,
@@ -14,9 +15,11 @@ export interface Servers {
   rows: ServerRow[] | null;
   instances: Instance[];
   failed: boolean;
-  checking: ReadonlySet<string>;
+  refreshing: boolean;
   retry: () => void;
+  refresh: () => void;
   star: (key: string) => void;
+  hide: (key: string, on: boolean) => void;
   add: (instance: string, name: string, address: string) => Promise<void>;
   remove: (key: string) => void;
 }
@@ -31,6 +34,7 @@ export function useServers(
   const [rows, setRows] = useState<ServerRow[] | null>(null);
   const [instances, setInstances] = useState<Instance[]>([]);
   const [failed, setFailed] = useState(false);
+  const [listing, setListing] = useState(false);
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set());
   const [round, setRound] = useState(0);
   const generation = useRef(0);
@@ -51,16 +55,21 @@ export function useServers(
     setRound(round + 1);
   }
 
+  const patch = useCallback(
+    (key: string, change: (row: ServerRow) => ServerRow) =>
+      setRows(
+        (now) =>
+          now?.map((row) => (row.key === key ? change(row) : row)) ?? now,
+      ),
+    [],
+  );
+
   const applyStatus = useCallback(
     (key: string, status: ServerStatus, of: number) => {
       if (of !== generation.current) return;
-      setRows(
-        (now) =>
-          now?.map((row) => (row.key === key ? { ...row, status } : row)) ??
-          now,
-      );
+      patch(key, (row) => ({ ...row, status }));
     },
-    [],
+    [patch],
   );
 
   const check = useCallback(
@@ -97,6 +106,9 @@ export function useServers(
       .catch(() => {
         if (of !== generation.current) return;
         setFailed(true);
+      })
+      .finally(() => {
+        if (of === generation.current) setListing(false);
       });
   }, [active, round, check]);
 
@@ -110,27 +122,37 @@ export function useServers(
     return () => clearInterval(timer);
   }, [active, check]);
 
+  const reload = useCallback(() => {
+    setListing(true);
+    setRound((now) => now + 1);
+  }, []);
+
   return {
     rows,
     instances,
     failed,
-    checking,
+    refreshing: listing || checking.size > 0,
     retry() {
       setFailed(false);
-      setRound((now) => now + 1);
+      reload();
+    },
+    refresh() {
+      if (listing || checking.size > 0) return;
+      reload();
     },
     star(key) {
       const was = latestRows.current?.find((row) => row.key === key)?.starred;
       if (was === undefined) return;
-      const flip = (to: boolean) =>
-        setRows(
-          (now) =>
-            now?.map((row) =>
-              row.key === key ? { ...row, starred: to } : row,
-            ) ?? now,
-        );
-      flip(!was);
-      starServer(key, !was).catch(() => flip(was));
+      patch(key, (row) => ({ ...row, starred: !was }));
+      starServer(key, !was).catch(() =>
+        patch(key, (row) => ({ ...row, starred: was })),
+      );
+    },
+    hide(key, on) {
+      patch(key, (row) => ({ ...row, hidden: on }));
+      hideServer(key, on).catch(() =>
+        patch(key, (row) => ({ ...row, hidden: !on })),
+      );
     },
     add(instance, name, address) {
       return addServer(instance, name, address).then((added) => {
@@ -140,7 +162,7 @@ export function useServers(
     },
     remove(key) {
       setRows((now) => now?.filter((row) => row.key !== key) ?? now);
-      removeServer(key).catch(() => setRound((now) => now + 1));
+      removeServer(key).catch(reload);
     },
   };
 }
