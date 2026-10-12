@@ -1,9 +1,13 @@
 use std::{io, path::Path};
 
+use tokio::io::AsyncReadExt;
+
 use crate::nbt::{self, NbtError, Tag};
 
 /// The file the game keeps its server list in, inside the game folder.
 pub const SERVERS_FILE: &str = "servers.dat";
+/// Larger than any list the game writes: an entry with its icon takes a few kilobytes.
+const MAX_FILE_SIZE: u64 = 8 * 1024 * 1024;
 
 /// One entry of the game's server list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,11 +58,20 @@ pub fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, NbtError> {
 /// The server list of the game folder `folder`. A folder without the file has no servers.
 pub async fn load(folder: &Path) -> Result<Vec<ListedServer>, ListError> {
     let path = folder.join(SERVERS_FILE);
-    match tokio::fs::read(&path).await {
-        Ok(bytes) => Ok(read_server_list(&bytes)?),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(ListError::Read(error)),
+    let file = match tokio::fs::File::open(&path).await {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(ListError::Read(error)),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_SIZE + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(ListError::Read)?;
+    if bytes.len() as u64 > MAX_FILE_SIZE {
+        return Err(ListError::TooLarge);
     }
+    Ok(read_server_list(&bytes)?)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -67,6 +80,8 @@ pub enum ListError {
     Read(#[source] io::Error),
     #[error("the server list could not be understood: {0}")]
     Format(#[from] NbtError),
+    #[error("the server list is larger than any the game writes")]
+    TooLarge,
 }
 
 #[cfg(test)]
@@ -179,5 +194,10 @@ pub(crate) mod tests {
             load(&dir).await,
             Err(ListError::Format(NbtError::Compressed))
         ));
+
+        let mut too_large = file(&[entry(&[("ip", "a.example")], None)]);
+        too_large.resize(MAX_FILE_SIZE as usize + 1, 0);
+        std::fs::write(dir.join(SERVERS_FILE), too_large).unwrap();
+        assert!(matches!(load(&dir).await, Err(ListError::TooLarge)));
     }
 }

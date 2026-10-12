@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
 const MAX_LENGTH: usize = 16 * 1024 * 1024;
+/// How deep lists and compounds may nest, as the game limits it.
+const MAX_DEPTH: usize = 512;
 
 /// One value of the game's named binary tag format, enough to read the files the game writes about itself.
 #[derive(Debug, Clone, PartialEq)]
@@ -61,6 +63,8 @@ pub enum NbtError {
     BadLength,
     #[error("the file does not start with a compound")]
     NoRoot,
+    #[error("the file nests deeper than {MAX_DEPTH} levels")]
+    TooDeep,
 }
 
 /// Reads an uncompressed file: its root compound with the name it carries.
@@ -74,7 +78,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<(String, Tag), NbtError> {
         return Err(NbtError::NoRoot);
     }
     let name = reader.string()?;
-    let root = reader.payload(kind)?;
+    let root = reader.payload(kind, 0)?;
     Ok((name, root))
 }
 
@@ -126,7 +130,10 @@ impl Reader<'_> {
         Ok(String::from_utf8_lossy(bytes).into_owned())
     }
 
-    fn payload(&mut self, kind: u8) -> Result<Tag, NbtError> {
+    fn payload(&mut self, kind: u8, depth: usize) -> Result<Tag, NbtError> {
+        if depth >= MAX_DEPTH && (kind == 9 || kind == 10) {
+            return Err(NbtError::TooDeep);
+        }
         Ok(match kind {
             1 => Tag::Byte(self.u8()? as i8),
             2 => Tag::Short(self.i16()?),
@@ -144,7 +151,7 @@ impl Reader<'_> {
                 let length = self.length()?;
                 let mut items = Vec::new();
                 for _ in 0..length {
-                    items.push(self.payload(item_kind)?);
+                    items.push(self.payload(item_kind, depth + 1)?);
                 }
                 Tag::List(items)
             }
@@ -156,7 +163,7 @@ impl Reader<'_> {
                         break;
                     }
                     let name = self.string()?;
-                    entries.insert(name, self.payload(item_kind)?);
+                    entries.insert(name, self.payload(item_kind, depth + 1)?);
                 }
                 Tag::Compound(entries)
             }
@@ -264,5 +271,30 @@ pub(crate) mod tests {
         huge.extend(string(""));
         huge.extend(entry(7, "bytes", &[0x7f, 0xff, 0xff, 0xff]));
         assert_eq!(read(&huge), Err(NbtError::BadLength));
+    }
+
+    #[test]
+    fn a_file_that_nests_without_end_is_refused_before_the_stack_runs_out() {
+        let mut deep = vec![10];
+        deep.extend(string(""));
+        deep.push(9);
+        deep.extend(string("lists"));
+        for _ in 0..MAX_DEPTH + 100 {
+            deep.extend([9, 0, 0, 0, 1]);
+        }
+        deep.extend([1, 0, 0, 0, 0]);
+        deep.push(0);
+        assert_eq!(read(&deep), Err(NbtError::TooDeep));
+
+        let mut fine = vec![10];
+        fine.extend(string(""));
+        fine.push(9);
+        fine.extend(string("lists"));
+        for _ in 0..MAX_DEPTH - 2 {
+            fine.extend([9, 0, 0, 0, 1]);
+        }
+        fine.extend([1, 0, 0, 0, 0]);
+        fine.push(0);
+        assert!(read(&fine).is_ok());
     }
 }
