@@ -116,14 +116,21 @@ impl Servers {
         })
     }
 
-    /// Every server of these instances, in the order of their game lists. A server that several instances list is one row that names them all: the first entry gives the row its name and icon. Each row carries what the server last said.
+    /// Every server of these instances, in the order of their game lists. A server that several instances list is one row that names them all: the first entry gives the row its name and icon. Each row carries what the server last said. An instance whose list cannot be read contributes nothing.
     pub async fn list(&self, instances: &[Instance]) -> Result<Vec<ServerRow>, ServersError> {
         let stars = self.store.stars().await?;
         let statuses = self.cache.statuses().await?;
         let mut rows: Vec<ServerRow> = Vec::new();
         let mut at: HashMap<String, usize> = HashMap::new();
         for instance in instances {
-            for listed in list::load(instance.folder()).await? {
+            let listed = match list::load(instance.folder()).await {
+                Ok(listed) => listed,
+                Err(error) => {
+                    log::warn!("the server list of {} is skipped: {error}", instance.id);
+                    continue;
+                }
+            };
+            for listed in listed {
                 let Ok(address) = ServerAddress::parse(&listed.address) else {
                     continue;
                 };
@@ -376,6 +383,24 @@ mod tests {
         assert_eq!(rows[0].name, "Same server");
         assert_eq!(rows[0].instances.len(), 2);
         assert_eq!(rows[0].instances[0], second.id);
+    }
+
+    #[tokio::test]
+    async fn a_modpack_whose_list_cannot_be_read_is_skipped() {
+        let dir = scratch_dir("skipped");
+        let servers = servers_in(&dir);
+        let broken = instance_with_list(&dir, Channel::Dev, &[]).await;
+        std::fs::write(broken.folder().join(SERVERS_FILE), [0x1f, 0x8b, 0x08]).unwrap();
+        let fine = instance_with_list(
+            &dir.join("other"),
+            Channel::Staging,
+            &[entry("Main", "mc.createrington.com")],
+        )
+        .await;
+
+        let rows = servers.list(&[broken, fine.clone()]).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].instances, std::slice::from_ref(&fine.id));
     }
 
     #[tokio::test]
