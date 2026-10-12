@@ -73,7 +73,14 @@ export function useServers(
       keys.forEach((key) => {
         checkServer(key)
           .then((status) => applyStatus(key, status, of))
-          .catch(() => undefined)
+          .catch(() => {
+            if (of !== generation.current) return;
+            patch(key, (row) =>
+              row.status.state === "unknown"
+                ? { ...row, status: { ...row.status, state: "offline" } }
+                : row,
+            );
+          })
           .finally(() =>
             setChecking((now) => {
               const next = new Set(now);
@@ -83,7 +90,7 @@ export function useServers(
           );
       });
     },
-    [applyStatus],
+    [applyStatus, patch],
   );
 
   useEffect(() => {
