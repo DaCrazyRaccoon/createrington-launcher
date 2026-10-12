@@ -3,6 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 const LAUNCHER_IMAGE: &str = "launcher";
+const LAUNCHER_TEXT: &str = "Createrington Launcher";
 const PLAYING: &str = "Playing";
 const LINE_MIN: usize = 2;
 const LINE_MAX: usize = 128;
@@ -55,24 +56,33 @@ struct Timestamps {
     start: u64,
 }
 
-/// Only image names, no hover texts: a hover text next to an image Discord cannot find hides the whole activity.
+/// A hover text next to an image Discord cannot find hides the whole activity, so a text only goes
+/// with the launcher's own asset or with the modpack's icon, which Discord fetches by URL.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct Assets {
     large_image: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    large_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     small_image: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    small_text: Option<&'static str>,
 }
 
 impl Assets {
-    fn of(icon_url: Option<&str>) -> Self {
-        match icon_url {
+    fn of(modpack: &Modpack) -> Self {
+        match modpack.icon_url.as_deref() {
             Some(url) => Self {
                 large_image: url.to_owned(),
+                large_text: line(&modpack.name),
                 small_image: Some(LAUNCHER_IMAGE),
+                small_text: Some(LAUNCHER_TEXT),
             },
             None => Self {
                 large_image: LAUNCHER_IMAGE.to_owned(),
+                large_text: Some(LAUNCHER_TEXT.to_owned()),
                 small_image: None,
+                small_text: None,
             },
         }
     }
@@ -106,7 +116,7 @@ impl Activity {
             details: line(&modpack.name),
             state,
             timestamps: None,
-            assets: Assets::of(modpack.icon_url.as_deref()),
+            assets: Assets::of(modpack),
         }
     }
 }
@@ -136,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn playing_names_the_modpack_the_start_and_both_images() {
+    fn playing_names_the_modpack_the_start_and_both_images_with_their_texts() {
         let pack = modpack(
             " Createrington 1.3 ",
             Some("https://media.example/pack.png"),
@@ -152,7 +162,12 @@ mod tests {
                 "details": "Createrington 1.3",
                 "state": "Playing",
                 "timestamps": { "start": 1_700_000_000 },
-                "assets": { "large_image": "https://media.example/pack.png", "small_image": "launcher" }
+                "assets": {
+                    "large_image": "https://media.example/pack.png",
+                    "large_text": "Createrington 1.3",
+                    "small_image": "launcher",
+                    "small_text": "Createrington Launcher"
+                }
             })
         );
     }
@@ -166,7 +181,7 @@ mod tests {
                 "details": "Createrington",
                 "state": "Browsing contents",
                 "timestamps": { "start": 5 },
-                "assets": { "large_image": "launcher" }
+                "assets": { "large_image": "launcher", "large_text": "Createrington Launcher" }
             })
         );
         let lines: Vec<&str> = [
@@ -197,13 +212,20 @@ mod tests {
 
     #[test]
     fn a_name_discord_would_refuse_is_left_out_or_cut() {
+        let icon = Some("https://media.example/pack.png");
         let short =
-            serde_json::to_value(Activity::browsing(&modpack("x", None), Page::Overview)).unwrap();
+            serde_json::to_value(Activity::browsing(&modpack("x", icon), Page::Overview)).unwrap();
         assert_eq!(short.get("details"), None);
+        assert_eq!(short["assets"].get("large_text"), None);
+        assert_eq!(short["assets"]["small_text"], "Createrington Launcher");
 
         let long = "n".repeat(200);
-        let cut = serde_json::to_value(Activity::browsing(&modpack(&long, None), Page::Overview))
+        let cut = serde_json::to_value(Activity::browsing(&modpack(&long, icon), Page::Overview))
             .unwrap();
         assert_eq!(cut["details"].as_str().unwrap().len(), LINE_MAX);
+        assert_eq!(
+            cut["assets"]["large_text"].as_str().unwrap().len(),
+            LINE_MAX
+        );
     }
 }
