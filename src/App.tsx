@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MainScreen } from "./components/MainScreen";
+import { MainScreen, type PendingJoin } from "./components/MainScreen";
 import { RequiredUpdateScreen } from "./components/RequiredUpdateScreen";
 import { SignInScreen } from "./components/SignInScreen";
 import { useInstances } from "./hooks/use-instances";
@@ -12,6 +12,7 @@ function App() {
   const info = useLauncherInfo();
   const update = useLauncherUpdate();
   const [mainReady, setMainReady] = useState(false);
+  const [pendingJoin, setPendingJoin] = useState<PendingJoin | null>(null);
   const profile =
     session.view.status === "signed-in" ? session.view.profile : null;
   const instances = useInstances(profile !== null);
@@ -36,6 +37,14 @@ function App() {
           onInstanceGone={instances.reload}
           onInstanceDescribed={instances.refresh}
           onReady={setMainReady}
+          pendingJoin={pendingJoin}
+          onJoinElsewhere={(instance, server) => {
+            setPendingJoin({ instance, server });
+            void instances.pick(instance).then((found) => {
+              if (!found) setPendingJoin(null);
+            });
+          }}
+          onJoined={() => setPendingJoin(null)}
         />
       )}
     </>

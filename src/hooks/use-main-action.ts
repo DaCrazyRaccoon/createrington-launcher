@@ -35,6 +35,7 @@ import {
 
 export interface MainAction {
   ready: boolean;
+  settled: boolean;
   action: PackAction;
   installed: string | null;
   latest: string | null;
@@ -50,6 +51,7 @@ export interface MainAction {
   removals: number;
   outcome: Outcome | null;
   run: () => void;
+  join: (server: string) => void;
   install: (version: string) => void;
   update: () => void;
   repair: () => void;
@@ -90,6 +92,7 @@ export function useMainAction(
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [removals, setRemovals] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
+  const [lookedAt, setLookedAt] = useState<string | null>(null);
   const [shown, setShown] = useState(instance);
   const refused = useRef(onRefused);
   const gone = useRef(onGone);
@@ -173,24 +176,27 @@ export function useMainAction(
   const check = useCallback(() => checkOf(instance), [checkOf, instance]);
 
   useEffect(() => {
-    getInstallStatus(instance)
-      .then((current) => {
-        if (current.running) {
-          setActivity({
-            status: "installing",
-            purpose: null,
-            current,
-            joined: true,
-            watchedMs: 0,
-          });
-        }
-      })
-      .catch(() => undefined);
-    isGameRunning(instance)
-      .then((running) => {
-        if (running) setActivity({ status: "playing", joined: true });
-      })
-      .catch(() => undefined);
+    let stale = false;
+    void Promise.all([
+      getInstallStatus(instance).catch(() => null),
+      isGameRunning(instance).catch(() => false),
+    ]).then(([current, running]) => {
+      if (stale) return;
+      if (current?.running) {
+        setActivity({
+          status: "installing",
+          purpose: null,
+          current,
+          joined: true,
+          watchedMs: 0,
+        });
+      }
+      if (running) setActivity({ status: "playing", joined: true });
+      setLookedAt(instance);
+    });
+    return () => {
+      stale = true;
+    };
   }, [instance]);
 
   useEffect(() => {
@@ -262,6 +268,16 @@ export function useMainAction(
     return () => clearInterval(timer);
   }, [instance, joinedGame]);
 
+  function play(server: string | null) {
+    setActivity({ status: "playing", joined: false });
+    return startGame(instance, server).then((exit) => {
+      setActivity(IDLE);
+      if (exit.crashed) {
+        setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
+      }
+    });
+  }
+
   function run() {
     const action = actionOf(pack);
     const report = finished.current;
@@ -275,32 +291,27 @@ export function useMainAction(
     });
     startInstall(instance)
       .then((outcome) => {
+        const replaced = replacedNames(outcome);
         if (action !== "play") {
           return check().then((state) => {
             setActivity(IDLE);
             if (state) {
-              report({
-                purpose: action,
-                version: state.installed,
-                replaced: replacedNames(outcome),
-              });
+              report({ purpose: action, version: state.installed, replaced });
             }
           });
         }
         void check();
-        const replaced = replacedNames(outcome);
         if (replaced.length > 0) {
           report({ purpose: "check", version: null, replaced });
         }
-        setActivity({ status: "playing", joined: false });
-        return startGame(instance).then((exit) => {
-          setActivity(IDLE);
-          if (exit.crashed) {
-            setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
-          }
-        });
+        return play(null);
       })
       .catch((error: unknown) => fail(error, "action"));
+  }
+
+  function join(server: string) {
+    setOutcome(null);
+    play(server).catch((error: unknown) => fail(error, "action"));
   }
 
   function pick(version: string | null) {
@@ -410,6 +421,7 @@ export function useMainAction(
 
   return {
     ready,
+    settled: lookedAt === instance,
     action: actionOf(pack),
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,
@@ -425,6 +437,7 @@ export function useMainAction(
     removals,
     outcome,
     run,
+    join,
     install: pick,
     update: () => pick(null),
     repair,

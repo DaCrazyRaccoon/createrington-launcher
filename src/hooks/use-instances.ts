@@ -11,6 +11,7 @@ export interface Instances {
   failed: boolean;
   reload: () => Promise<Instance | null>;
   refresh: () => void;
+  pick: (id: string) => Promise<Instance | null>;
 }
 
 export function useInstances(wanted: boolean): Instances {
@@ -33,6 +34,21 @@ export function useInstances(wanted: boolean): Instances {
     [],
   );
 
+  const pick = useCallback(
+    (id: string) =>
+      listInstances()
+        .then((instances) => {
+          const wanted = instances.find((instance) => instance.id === id);
+          if (!wanted) return null;
+          setPicked((shown) =>
+            shown?.id === id ? refreshed(shown, instances) : wanted,
+          );
+          return wanted;
+        })
+        .catch(() => null),
+    [],
+  );
+
   const refresh = useCallback(() => {
     listInstances()
       .then((instances) => setPicked((shown) => refreshed(shown, instances)))
@@ -45,5 +61,5 @@ export function useInstances(wanted: boolean): Instances {
 
   useEffect(() => onInstanceGone(() => void reload()), [reload]);
 
-  return { picked, failed, reload, refresh };
+  return { picked, failed, reload, refresh, pick };
 }

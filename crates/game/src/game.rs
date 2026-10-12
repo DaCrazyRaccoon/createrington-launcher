@@ -30,6 +30,7 @@ const LOG_SUFFIX: &str = "log";
 const PREVIOUS_LOG_SUFFIX: &str = "previous.log";
 const LAUNCHER_NAME: &str = "createrington-launcher";
 const USER_TYPE: &str = "msa";
+const QUICK_PLAY_MULTIPLAYER: &str = "is_quick_play_multiplayer";
 const WINDOW_POLL: Duration = Duration::from_millis(500);
 const WINDOW_WAIT: Duration = Duration::from_secs(300);
 
@@ -194,12 +195,13 @@ impl Game {
         Ok(on)
     }
 
-    /// Starts the game of this instance and returns when it has ended. `on_window` is called once, when the game shows its window.
+    /// Starts the game of this instance and returns when it has ended. With `server`, the game connects to that address instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.
     pub async fn play(
         &self,
         instance: &Instance,
         profile: &LaunchProfile,
         player: Player,
+        server: Option<&str>,
         on_window: impl FnOnce(),
     ) -> Result<GameExit, GameError> {
         let _playing = self.claim(&instance.id).ok_or(GameError::AlreadyRunning)?;
@@ -215,14 +217,20 @@ impl Game {
             .values
             .get("version_name")
             .map_or("", String::as_str);
-        let headline = format!(
-            "Starting Minecraft {version} for {} with {memory_mb} MB",
-            player.name
-        );
+        let headline = match server {
+            Some(server) => format!(
+                "Starting Minecraft {version} for {} with {memory_mb} MB on {server}",
+                player.name
+            ),
+            None => format!(
+                "Starting Minecraft {version} for {} with {memory_mb} MB",
+                player.name
+            ),
+        };
         let (output, errors) = open_log(&log, &headline).await;
 
         let mut game = Command::new(&profile.java)
-            .args(arguments(profile, &player, folder, memory_mb))
+            .args(arguments(profile, &player, folder, memory_mb, server))
             .current_dir(folder)
             .stdin(Stdio::null())
             .stdout(output)
@@ -388,6 +396,7 @@ fn arguments(
     player: &Player,
     game_directory: &Path,
     memory_mb: u64,
+    server: Option<&str>,
 ) -> Vec<String> {
     let mut values: HashMap<&str, &str> = profile
         .values
@@ -406,12 +415,21 @@ fn arguments(
         ("launcher_name", LAUNCHER_NAME),
         ("launcher_version", env!("CARGO_PKG_VERSION")),
     ]);
+    let joining = server.and_then(|server| {
+        let arguments = profile.feature_arguments.get(QUICK_PLAY_MULTIPLAYER);
+        if arguments.is_none() {
+            log::warn!("this version of Minecraft cannot join a server on start, it opens on the title screen");
+        }
+        values.insert("quickPlayMultiplayer", server);
+        arguments
+    });
 
     let fill = |argument: &String| substitute(argument, &values);
     let mut arguments: Vec<String> = profile.jvm_arguments.iter().map(fill).collect();
     arguments.push(format!("-Xmx{memory_mb}M"));
     arguments.push(profile.main_class.clone());
     arguments.extend(profile.game_arguments.iter().map(fill));
+    arguments.extend(joining.into_iter().flatten().map(fill));
     arguments
 }
 
@@ -474,6 +492,13 @@ mod tests {
                 "--quickPlayPath".into(),
                 "${quickPlayPath}".into(),
             ],
+            feature_arguments: BTreeMap::from([(
+                "is_quick_play_multiplayer".to_owned(),
+                vec![
+                    "--quickPlayMultiplayer".to_owned(),
+                    "${quickPlayMultiplayer}".to_owned(),
+                ],
+            )]),
             values: BTreeMap::from([
                 ("version_name", "1.21.1".to_owned()),
                 ("natives_directory", "natives".to_owned()),
@@ -549,7 +574,7 @@ mod tests {
         let profile = profile(PathBuf::from("java"), PathBuf::from("natives"));
         let instance = Path::new("instances").join("staging");
 
-        let arguments = arguments(&profile, &player("matej"), &instance, 6144);
+        let arguments = arguments(&profile, &player("matej"), &instance, 6144, None);
 
         assert_eq!(
             arguments,
@@ -581,6 +606,36 @@ mod tests {
     }
 
     #[test]
+    fn a_server_is_joined_through_the_quick_play_arguments_of_the_version() {
+        let mut profile = profile(PathBuf::from("java"), PathBuf::from("natives"));
+        let instance = Path::new("instances").join("staging");
+
+        let joining = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            Some("mc.createrington.com"),
+        );
+        let title_screen = arguments(&profile, &player("matej"), &instance, 6144, None);
+        assert_eq!(
+            joining[title_screen.len()..],
+            ["--quickPlayMultiplayer", "mc.createrington.com"]
+        );
+        assert_eq!(joining[..title_screen.len()], title_screen[..]);
+
+        profile.feature_arguments.clear();
+        let too_old = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            Some("mc.createrington.com"),
+        );
+        assert_eq!(too_old, title_screen);
+    }
+
+    #[test]
     fn placeholders_are_filled_wherever_they_stand() {
         let values = HashMap::from([("a", "1"), ("b", "2")]);
         assert_eq!(substitute("${a}", &values), "1");
@@ -602,7 +657,7 @@ mod tests {
         let (game, instance, profile, dir) = game("play-ok").await;
 
         let exit = game
-            .play(&instance, &profile, player("matej"), || {})
+            .play(&instance, &profile, player("matej"), None, || {})
             .await
             .unwrap();
 
@@ -628,7 +683,7 @@ mod tests {
         let (game, instance, profile, dir) = game("play-crash").await;
 
         let exit = game
-            .play(&instance, &profile, player("crasher"), || {})
+            .play(&instance, &profile, player("crasher"), None, || {})
             .await
             .unwrap();
 
@@ -648,7 +703,7 @@ mod tests {
         let (game, instance, profile, dir) = game("play-out-of-memory").await;
 
         let exit = game
-            .play(&instance, &profile, player("hungry"), || {})
+            .play(&instance, &profile, player("hungry"), None, || {})
             .await
             .unwrap();
 
@@ -667,10 +722,10 @@ mod tests {
     async fn output_of_the_run_before_is_kept() {
         let (game, instance, profile, dir) = game("play-logs").await;
 
-        game.play(&instance, &profile, player("first"), || {})
+        game.play(&instance, &profile, player("first"), None, || {})
             .await
             .unwrap();
-        game.play(&instance, &profile, player("second"), || {})
+        game.play(&instance, &profile, player("second"), None, || {})
             .await
             .unwrap();
 
@@ -689,7 +744,7 @@ mod tests {
         let profile = profile(fake_java(), dir.join("natives"));
 
         let exit = game
-            .play(&instance, &profile, player("matej"), || {})
+            .play(&instance, &profile, player("matej"), None, || {})
             .await
             .unwrap();
 
@@ -704,11 +759,11 @@ mod tests {
         let logs = dir.join("logs");
 
         for name in ["first", "again"] {
-            game.play(&instance, &profile, player(name), || {})
+            game.play(&instance, &profile, player(name), None, || {})
                 .await
                 .unwrap();
         }
-        game.play(&other, &profile, player("second"), || {})
+        game.play(&other, &profile, player("second"), None, || {})
             .await
             .unwrap();
 
@@ -732,10 +787,10 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
 
         let (game, instance, profile, dir) = game("play-held-log").await;
-        game.play(&instance, &profile, player("first"), || {})
+        game.play(&instance, &profile, player("first"), None, || {})
             .await
             .unwrap();
-        game.play(&instance, &profile, player("second"), || {})
+        game.play(&instance, &profile, player("second"), None, || {})
             .await
             .unwrap();
         let previous = dir.join("logs").join(PREVIOUS_LOG);
@@ -746,7 +801,7 @@ mod tests {
             .unwrap();
 
         let exit = game
-            .play(&instance, &profile, player("third"), || {})
+            .play(&instance, &profile, player("third"), None, || {})
             .await
             .unwrap();
 
@@ -769,7 +824,7 @@ mod tests {
         let first = tokio::spawn({
             let (game, instance, profile) = (game.clone(), instance.clone(), profile.clone());
             async move {
-                game.play(&instance, &profile, player("sleeper"), || {})
+                game.play(&instance, &profile, player("sleeper"), None, || {})
                     .await
             }
         });
@@ -785,7 +840,9 @@ mod tests {
         assert!(game.is_any_running());
 
         for refused in [&instance, &other] {
-            let second = game.play(refused, &profile, player("matej"), || {}).await;
+            let second = game
+                .play(refused, &profile, player("matej"), None, || {})
+                .await;
             assert!(matches!(second, Err(GameError::AlreadyRunning)));
         }
         assert!(game.is_running(&instance.id));
@@ -793,7 +850,9 @@ mod tests {
         assert!(!first.await.unwrap().unwrap().crashed);
         assert!(!game.is_running(&instance.id));
         assert!(!game.is_any_running());
-        let exit = game.play(&other, &profile, player("matej"), || {}).await;
+        let exit = game
+            .play(&other, &profile, player("matej"), None, || {})
+            .await;
         assert!(!exit.unwrap().crashed);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -803,7 +862,9 @@ mod tests {
         let (game, instance, mut profile, dir) = game("play-missing").await;
         profile.java = dir.join("no-such-java");
 
-        let result = game.play(&instance, &profile, player("matej"), || {}).await;
+        let result = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await;
 
         assert!(matches!(result, Err(GameError::Start(_))));
         assert!(!game.is_running(&instance.id));

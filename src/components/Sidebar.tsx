@@ -18,6 +18,7 @@ import {
   LogOut,
   Package,
   Play,
+  Server,
   Settings,
   SlidersHorizontal,
   type LucideIcon,
@@ -265,6 +266,13 @@ export function Sidebar({
         ))}
       </nav>
 
+      <SidebarItem
+        icon={<Server className="size-[18px]" />}
+        label="Servers"
+        current={navigation.page === "servers"}
+        collapsed={collapsed}
+        onClick={() => navigation.go("servers")}
+      />
       <SidebarItem
         icon={<Settings className="size-[18px]" />}
         label="Settings"

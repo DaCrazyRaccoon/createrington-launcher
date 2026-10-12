@@ -27,6 +27,7 @@ pub enum Page {
     Options,
     Settings,
     Downloads,
+    Servers,
 }
 
 impl Page {
@@ -38,6 +39,7 @@ impl Page {
             Self::Options => "In the options",
             Self::Settings => "In the settings",
             Self::Downloads => "Looking at downloads",
+            Self::Servers => "Browsing servers",
         }
     }
 }
@@ -196,6 +198,7 @@ mod tests {
             Page::Options,
             Page::Settings,
             Page::Downloads,
+            Page::Servers,
         ]
         .into_iter()
         .map(Page::line)
@@ -207,7 +210,8 @@ mod tests {
                 "Looking at versions",
                 "In the options",
                 "In the settings",
-                "Looking at downloads"
+                "Looking at downloads",
+                "Browsing servers"
             ]
         );
         assert_eq!(

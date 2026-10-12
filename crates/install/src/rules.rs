@@ -51,6 +51,21 @@ pub(crate) fn allowed(rules: Option<&[Rule]>) -> bool {
         .is_some_and(|rule| rule.action == Action::Allow)
 }
 
+/// The feature these rules switch on: one rule that allows when exactly one feature is true, as Mojang writes the demo, resolution and quick play arguments. `None` for every other rule set.
+pub(crate) fn feature_of(rules: &[Rule]) -> Option<&str> {
+    let [rule] = rules else {
+        return None;
+    };
+    if rule.action != Action::Allow || rule.os.is_some() {
+        return None;
+    }
+    let mut features = rule.features.as_ref()?.iter();
+    match (features.next(), features.next()) {
+        (Some((name, value)), None) if value.as_bool() == Some(true) => Some(name.as_str()),
+        _ => None,
+    }
+}
+
 pub(crate) fn os_name() -> &'static str {
     match std::env::consts::OS {
         "windows" => "windows",
@@ -129,5 +144,24 @@ pub(crate) mod tests {
             {"action": "disallow", "os": {"name": os_name(), "version": "^10\\.5\\.\\d$"}},
         ]));
         assert!(allowed(Some(&all_but_one_system_version)));
+    }
+
+    #[test]
+    fn a_single_allowing_rule_with_one_feature_names_that_feature() {
+        let quick_play =
+            rules(json!([{"action": "allow", "features": {"is_quick_play_multiplayer": true}}]));
+        assert_eq!(feature_of(&quick_play), Some("is_quick_play_multiplayer"));
+
+        let off = rules(json!([{"action": "allow", "features": {"is_demo_user": false}}]));
+        let two = rules(json!([{"action": "allow", "features": {"a": true, "b": true}}]));
+        let disallowed = rules(json!([{"action": "disallow", "features": {"a": true}}]));
+        let with_os =
+            rules(json!([{"action": "allow", "os": {"name": os_name()}, "features": {"a": true}}]));
+        let several =
+            rules(json!([{"action": "allow"}, {"action": "allow", "features": {"a": true}}]));
+        let plain = rules(json!([{"action": "allow", "os": {"name": os_name()}}]));
+        for rules in [&off, &two, &disallowed, &with_os, &several, &plain] {
+            assert_eq!(feature_of(rules), None);
+        }
     }
 }
