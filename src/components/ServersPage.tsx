@@ -184,8 +184,8 @@ function StatusCell({ row }: { row: ServerRow }) {
       <div className="flex h-[18px] min-w-0 items-center gap-1.5">
         {shown.length > 0 && (
           <span className="flex shrink-0 items-center gap-[3px]">
-            {shown.map((player) => (
-              <Hint key={player.uuid} text={player.name} side="top">
+            {shown.map((player, at) => (
+              <Hint key={at} text={player.name} side="top">
                 <PlayerHead
                   skinUrl={player.skinUrl}
                   className="size-[18px] rounded-xs"
