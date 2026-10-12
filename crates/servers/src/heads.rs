@@ -1,7 +1,9 @@
 use base64::Engine;
 use serde::Deserialize;
 
-const SESSION_PROFILE_URL: &str = "https://sessionserver.mojang.com/session/minecraft/profile/";
+/// Where the session server answers about a profile, followed by the account's ID.
+pub(crate) const SESSION_PROFILE_URL: &str =
+    "https://sessionserver.mojang.com/session/minecraft/profile/";
 const TEXTURES_PROPERTY: &str = "textures";
 const UUID_LENGTH: usize = 32;
 
@@ -41,17 +43,20 @@ pub(crate) fn is_uuid(text: &str) -> bool {
         && text.bytes().any(|byte| byte != b'0')
 }
 
-/// The address of the skin of the player with this ID, asked from the session server. `None` for a player it does not know or one without a skin.
+/// The address of the skin of the player with this ID, asked from the session server at `profile_url`. `None` for a player it does not know or one without a skin. An answer that says nothing about the player, such as a rate limit, is an error.
 pub(crate) async fn skin_url(
     client: &reqwest::Client,
+    profile_url: &str,
     uuid: &str,
 ) -> Result<Option<String>, reqwest::Error> {
-    let url = format!("{SESSION_PROFILE_URL}{uuid}");
-    let response = client.get(&url).send().await?;
-    if !response.status().is_success() {
+    let response = client.get(format!("{profile_url}{uuid}")).send().await?;
+    if matches!(
+        response.status(),
+        reqwest::StatusCode::NO_CONTENT | reqwest::StatusCode::NOT_FOUND
+    ) {
         return Ok(None);
     }
-    let text = response.text().await?;
+    let text = response.error_for_status()?.text().await?;
     Ok(skin_in(&text))
 }
 
@@ -110,5 +115,47 @@ mod tests {
         assert!(!is_uuid("00000000000000000000000000000000"));
         assert!(!is_uuid("anonymous"));
         assert!(!is_uuid(""));
+    }
+
+    async fn fake_session_server(status_line: &'static str, body: String) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request).await;
+                let response = format!(
+                    "HTTP/1.1 {status_line}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+            }
+        });
+        format!("http://127.0.0.1:{port}/profile/")
+    }
+
+    #[tokio::test]
+    async fn a_player_without_a_profile_has_no_skin_and_a_server_error_is_no_answer() {
+        let client = reqwest::Client::new();
+        let uuid = "069a79f444e94726a5befca90e38aaf5";
+
+        let profile = profile_with(
+            r#"{"textures":{"SKIN":{"url":"http://textures.minecraft.net/texture/abc"}}}"#,
+        );
+        let known = fake_session_server("200 OK", profile).await;
+        assert_eq!(
+            skin_url(&client, &known, uuid).await.unwrap().as_deref(),
+            Some("https://textures.minecraft.net/texture/abc")
+        );
+
+        let unknown = fake_session_server("204 No Content", String::new()).await;
+        assert_eq!(skin_url(&client, &unknown, uuid).await.unwrap(), None);
+
+        let limited = fake_session_server("429 Too Many Requests", String::new()).await;
+        assert!(skin_url(&client, &limited, uuid).await.is_err());
+
+        let down = fake_session_server("503 Service Unavailable", String::new()).await;
+        assert!(skin_url(&client, &down, uuid).await.is_err());
     }
 }

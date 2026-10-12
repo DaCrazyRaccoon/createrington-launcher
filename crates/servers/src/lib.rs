@@ -227,7 +227,7 @@ impl Servers {
         for uuid in uuids.into_iter().filter(|uuid| !skins.contains_key(uuid)) {
             let client = self.client.clone();
             lookups.spawn(async move {
-                let found = heads::skin_url(&client, &uuid).await;
+                let found = heads::skin_url(&client, heads::SESSION_PROFILE_URL, &uuid).await;
                 (uuid, found)
             });
         }
