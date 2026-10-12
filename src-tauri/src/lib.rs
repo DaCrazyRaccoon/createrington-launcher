@@ -32,7 +32,7 @@ use launcher_install::{
     Installers, Instance, InstanceId, Instances, Layout, PackState, RemovePlan, RunningDownload,
 };
 use launcher_presence::{Activity, Presence};
-use launcher_servers::{ServerRow, ServerStatus, Servers, ServersFailure};
+use launcher_servers::{ServerAddress, ServerRow, ServerStatus, Servers, ServersFailure};
 use serde::Serialize;
 use tauri::{
     http::{header, Request, Response, StatusCode, Uri},
@@ -821,6 +821,13 @@ async fn game_start(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<GameExit, GameFailure> {
+    let server = server
+        .map(|server| ServerAddress::parse(&server).map(|address| address.to_string()))
+        .transpose()
+        .map_err(|error| GameFailure {
+            kind: "address",
+            message: error.to_string(),
+        })?;
     let instance = usable_instance(&instance, &instances).await?;
     let player = signed_in_player(&auth).await?;
     let installer = installers.of(&instance);
