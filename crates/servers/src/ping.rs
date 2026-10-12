@@ -6,6 +6,8 @@ use tokio::{
     net::TcpStream,
 };
 
+use crate::motd::{self, StyledText};
+
 /// What the game sends as its protocol version in the handshake. A status request is answered whatever it says.
 const PROTOCOL_VERSION: i32 = 767;
 const HANDSHAKE: i32 = 0;
@@ -24,6 +26,8 @@ pub struct Status {
     /// The server's icon as a `data:` address of a PNG.
     pub favicon: Option<String>,
     pub version: Option<String>,
+    /// The message of the day, line by line, with the formatting the game draws.
+    pub motd: Vec<Vec<StyledText>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +56,8 @@ struct Answer {
     favicon: Option<String>,
     #[serde(default)]
     version: Option<Version>,
+    #[serde(default)]
+    description: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -133,6 +139,10 @@ fn parse(json: &str) -> Result<Status, PingError> {
             .favicon
             .filter(|favicon| favicon.starts_with("data:image/png;base64,")),
         version: answer.version.and_then(|version| version.name),
+        motd: answer
+            .description
+            .map(|description| motd::lines(motd::parse(&description)))
+            .unwrap_or_default(),
     })
 }
 
@@ -257,6 +267,10 @@ pub(crate) mod tests {
                 }],
                 favicon: Some("data:image/png;base64,aWNvbg==".into()),
                 version: Some("NeoForge 21.1.249".into()),
+                motd: vec![vec![StyledText {
+                    text: "Welcome".into(),
+                    ..StyledText::default()
+                }]],
             }
         );
     }
@@ -267,7 +281,16 @@ pub(crate) mod tests {
         let status = ping("a.example", ("127.0.0.1", port), TIMEOUT)
             .await
             .unwrap();
-        assert_eq!(status, Status::default());
+        assert_eq!(
+            status,
+            Status {
+                motd: vec![vec![StyledText {
+                    text: "hi".into(),
+                    ..StyledText::default()
+                }]],
+                ..Status::default()
+            }
+        );
     }
 
     #[tokio::test]

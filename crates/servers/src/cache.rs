@@ -7,8 +7,10 @@ use std::{
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::{ping::SampledPlayer, store::now};
+use crate::{motd::StyledText, ping::SampledPlayer, store::now};
 
+const SCHEMA_VERSION: i64 = 2;
+const RESET: &str = "DROP TABLE IF EXISTS statuses; DROP TABLE IF EXISTS skins;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS statuses (
     key TEXT PRIMARY KEY,
     online INTEGER NOT NULL,
@@ -16,6 +18,7 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS statuses (
     players_max INTEGER NOT NULL,
     sample TEXT NOT NULL,
     favicon TEXT,
+    motd TEXT NOT NULL,
     checked_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS skins (
@@ -36,6 +39,7 @@ pub(crate) struct CachedStatus {
     pub players_max: u32,
     pub sample: Vec<SampledPlayer>,
     pub favicon: Option<String>,
+    pub motd: Vec<Vec<StyledText>>,
     pub checked_at: u64,
 }
 
@@ -84,6 +88,16 @@ impl Cache {
 
     fn prepared(connection: Connection) -> Result<Self, rusqlite::Error> {
         connection.busy_timeout(BUSY_TIMEOUT)?;
+        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if version != SCHEMA_VERSION {
+            if version != 0 {
+                log::info!(
+                    "the server cache is version {version}, it is emptied for version {SCHEMA_VERSION}"
+                );
+            }
+            connection.execute_batch(RESET)?;
+            connection.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
+        }
         connection.execute_batch(SCHEMA)?;
         let kept_since = |kept_for: Duration| {
             now().saturating_sub(i64::try_from(kept_for.as_secs()).unwrap_or(i64::MAX))
@@ -118,10 +132,11 @@ impl Cache {
     pub(crate) async fn statuses(&self) -> Result<HashMap<String, CachedStatus>, rusqlite::Error> {
         self.blocking(|connection| {
             let mut query = connection.prepare(
-                "SELECT key, online, players_online, players_max, sample, favicon, checked_at FROM statuses",
+                "SELECT key, online, players_online, players_max, sample, favicon, motd, checked_at FROM statuses",
             )?;
             let rows = query.query_map([], |row| {
                 let sample: String = row.get(4)?;
+                let motd: String = row.get(6)?;
                 Ok((
                     row.get::<_, String>(0)?,
                     CachedStatus {
@@ -130,7 +145,8 @@ impl Cache {
                         players_max: row.get::<_, i64>(3)?.try_into().unwrap_or_default(),
                         sample: read_sample(&sample),
                         favicon: row.get(5)?,
-                        checked_at: row.get::<_, i64>(6)?.try_into().unwrap_or_default(),
+                        motd: serde_json::from_str(&motd).unwrap_or_default(),
+                        checked_at: row.get::<_, i64>(7)?.try_into().unwrap_or_default(),
                     },
                 ))
             })?;
@@ -139,7 +155,7 @@ impl Cache {
         .await
     }
 
-    /// Keeps what a server just answered. A server that did not answer keeps the icon it showed before.
+    /// Keeps what a server just answered. A server that did not answer keeps the icon and the message it showed before.
     pub(crate) async fn remember_status(
         &self,
         key: &str,
@@ -147,19 +163,23 @@ impl Cache {
     ) -> Result<(), rusqlite::Error> {
         let key = key.to_owned();
         self.blocking(move |connection| {
-            let favicon = match status.favicon {
-                Some(favicon) => Some(favicon),
-                None => connection
-                    .query_row(
-                        "SELECT favicon FROM statuses WHERE key = ?1",
-                        params![key],
-                        |row| row.get::<_, Option<String>>(0),
-                    )
-                    .optional()?
-                    .flatten(),
+            let before = connection
+                .query_row(
+                    "SELECT favicon, motd FROM statuses WHERE key = ?1",
+                    params![key],
+                    |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()?;
+            let favicon = status
+                .favicon
+                .or_else(|| before.as_ref().and_then(|(favicon, _)| favicon.clone()));
+            let motd = if status.online {
+                serde_json::to_string(&status.motd).unwrap_or_else(|_| "[]".to_owned())
+            } else {
+                before.map_or_else(|| "[]".to_owned(), |(_, motd)| motd)
             };
             connection.execute(
-                "INSERT OR REPLACE INTO statuses (key, online, players_online, players_max, sample, favicon, checked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT OR REPLACE INTO statuses (key, online, players_online, players_max, sample, favicon, motd, checked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     key,
                     i64::from(status.online),
@@ -167,6 +187,7 @@ impl Cache {
                     i64::from(status.players_max),
                     write_sample(&status.sample),
                     favicon,
+                    motd,
                     i64::try_from(status.checked_at).unwrap_or(i64::MAX)
                 ],
             )?;
@@ -253,8 +274,36 @@ mod tests {
                 uuid: "069a79f444e94726a5befca90e38aaf5".into(),
             }],
             favicon: favicon.map(str::to_owned),
+            motd: vec![vec![StyledText {
+                text: "Welcome".into(),
+                color: Some("#ffaa00".into()),
+                bold: true,
+                ..StyledText::default()
+            }]],
             checked_at: 1_700_000_000,
         }
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_check_keeps_the_message_of_the_day() {
+        let cache = Cache::in_memory().unwrap();
+        cache
+            .remember_status("a.example", status(true, None))
+            .await
+            .unwrap();
+        cache
+            .remember_status(
+                "a.example",
+                CachedStatus {
+                    motd: Vec::new(),
+                    ..status(false, None)
+                },
+            )
+            .await
+            .unwrap();
+        let kept = cache.statuses().await.unwrap();
+        assert_eq!(kept["a.example"].motd, status(true, None).motd);
+        assert!(!kept["a.example"].online);
     }
 
     #[tokio::test]

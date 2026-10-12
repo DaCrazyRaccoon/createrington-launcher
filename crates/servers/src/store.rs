@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS added (
     address TEXT NOT NULL,
     instance TEXT NOT NULL,
     added_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hidden (
+    key TEXT PRIMARY KEY,
+    hidden_at INTEGER NOT NULL
 );";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -96,6 +100,32 @@ impl Store {
         .await
     }
 
+    /// The servers the player hid on the page: they stay in the game's list.
+    pub(crate) async fn hidden(&self) -> Result<HashSet<String>, rusqlite::Error> {
+        self.blocking(|connection| {
+            let mut query = connection.prepare("SELECT key FROM hidden")?;
+            let keys = query.query_map([], |row| row.get(0))?;
+            keys.collect()
+        })
+        .await
+    }
+
+    pub(crate) async fn set_hidden(&self, key: &str, on: bool) -> Result<(), rusqlite::Error> {
+        let key = key.to_owned();
+        self.blocking(move |connection| {
+            if on {
+                connection.execute(
+                    "INSERT OR REPLACE INTO hidden (key, hidden_at) VALUES (?1, ?2)",
+                    params![key, now()],
+                )?;
+            } else {
+                connection.execute("DELETE FROM hidden WHERE key = ?1", params![key])?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
     /// Every server added here, the earliest first.
     pub(crate) async fn added(&self) -> Result<Vec<AddedServer>, rusqlite::Error> {
         self.blocking(|connection| {
@@ -139,6 +169,7 @@ impl Store {
         self.blocking(move |connection| {
             let removed = connection.execute("DELETE FROM added WHERE key = ?1", params![key])?;
             connection.execute("DELETE FROM stars WHERE key = ?1", params![key])?;
+            connection.execute("DELETE FROM hidden WHERE key = ?1", params![key])?;
             Ok(removed > 0)
         })
         .await
@@ -202,10 +233,19 @@ mod tests {
         assert_eq!(listed[0], added("a.example", 10));
 
         store.set_star("a.example", true).await.unwrap();
+        store.set_hidden("a.example", true).await.unwrap();
+        store.set_hidden("b.example", true).await.unwrap();
+        assert_eq!(store.hidden().await.unwrap().len(), 2);
         assert!(store.remove("a.example").await.unwrap());
         assert!(!store.remove("a.example").await.unwrap());
         assert_eq!(store.added().await.unwrap().len(), 1);
         assert!(store.stars().await.unwrap().is_empty());
+        assert_eq!(
+            store.hidden().await.unwrap(),
+            HashSet::from(["b.example".to_owned()])
+        );
+        store.set_hidden("b.example", false).await.unwrap();
+        assert!(store.hidden().await.unwrap().is_empty());
     }
 
     #[tokio::test]

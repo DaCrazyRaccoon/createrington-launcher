@@ -3,6 +3,7 @@ mod cache;
 mod error;
 mod heads;
 mod list;
+mod motd;
 mod nbt;
 mod ping;
 mod resolve;
@@ -18,6 +19,7 @@ use crate::{cache::CachedStatus, resolve::Resolver, store::Store};
 pub use address::{InvalidAddress, ServerAddress, DEFAULT_PORT};
 pub use error::{ServersError, ServersFailure};
 pub use list::{read_server_list, ListedServer, SERVERS_FILE};
+pub use motd::StyledText;
 pub use ping::{PingError, SampledPlayer, Status};
 pub use store::AddedServer;
 
@@ -66,6 +68,8 @@ pub struct ServerStatus {
     pub players: Vec<SeenPlayer>,
     /// The icon the server sent, as a `data:` address. Newer than the one in the game's list.
     pub favicon: Option<String>,
+    /// The message of the day the server last sent, line by line. An offline server keeps the one it showed before.
+    pub motd: Vec<Vec<StyledText>>,
     /// In seconds since 1970, `None` until the server was asked once.
     pub checked_at: Option<u64>,
 }
@@ -78,6 +82,7 @@ impl ServerStatus {
             max: 0,
             players: Vec::new(),
             favicon: None,
+            motd: Vec::new(),
             checked_at: None,
         }
     }
@@ -97,6 +102,8 @@ pub struct ServerRow {
     pub instances: Vec<InstanceId>,
     pub origin: ServerOrigin,
     pub starred: bool,
+    /// Hidden on the page by the player. It stays in the game's list.
+    pub hidden: bool,
     pub status: ServerStatus,
 }
 
@@ -126,6 +133,7 @@ impl Servers {
     /// Every server of these instances, in the order of their game lists, then the ones added in the launcher. A server that several instances list is one row that names them all: the first game entry gives the row its name and icon. Each row carries what the server last said.
     pub async fn list(&self, instances: &[Instance]) -> Result<Vec<ServerRow>, ServersError> {
         let stars = self.store.stars().await?;
+        let hidden = self.store.hidden().await?;
         let statuses = self.cache.statuses().await?;
         let mut rows: Vec<ServerRow> = Vec::new();
         let mut at: HashMap<String, usize> = HashMap::new();
@@ -151,6 +159,7 @@ impl Servers {
                 }
                 rows.push(ServerRow {
                     starred: stars.contains(&key),
+                    hidden: hidden.contains(&key),
                     status: status_of(statuses.get(&key)),
                     key,
                     name: listed.name,
@@ -173,6 +182,7 @@ impl Servers {
             }
             rows.push(ServerRow {
                 starred: stars.contains(&added.key),
+                hidden: hidden.contains(&added.key),
                 status: status_of(statuses.get(&added.key)),
                 address: added.address,
                 key: added.key,
@@ -198,6 +208,7 @@ impl Servers {
                 players_max: status.max,
                 sample: status.sample,
                 favicon: status.favicon,
+                motd: status.motd,
                 checked_at,
             },
             Err(error) => {
@@ -208,6 +219,7 @@ impl Servers {
                     players_max: 0,
                     sample: Vec::new(),
                     favicon: None,
+                    motd: Vec::new(),
                     checked_at,
                 }
             }
@@ -224,6 +236,7 @@ impl Servers {
             max: status.players_max,
             players,
             favicon: status.favicon,
+            motd: status.motd,
             checked_at: Some(checked_at),
         })
     }
@@ -231,6 +244,12 @@ impl Servers {
     pub async fn star(&self, key: &str, on: bool) -> Result<(), ServersError> {
         ServerAddress::parse(key)?;
         Ok(self.store.set_star(key, on).await?)
+    }
+
+    /// Hides a server on the page or shows it again. The game's list is not touched.
+    pub async fn hide(&self, key: &str, on: bool) -> Result<(), ServersError> {
+        ServerAddress::parse(key)?;
+        Ok(self.store.set_hidden(key, on).await?)
     }
 
     /// Adds a server to the launcher's own list, for `instance`. Refused when any instance already lists its address.
@@ -269,6 +288,7 @@ impl Servers {
             instances: vec![instance.clone()],
             origin: ServerOrigin::Launcher,
             starred: false,
+            hidden: false,
         })
     }
 
@@ -340,6 +360,7 @@ fn status_of(cached: Option<&CachedStatus>) -> ServerStatus {
             })
             .collect(),
         favicon: cached.favicon.clone(),
+        motd: cached.motd.clone(),
         checked_at: Some(cached.checked_at),
     }
 }

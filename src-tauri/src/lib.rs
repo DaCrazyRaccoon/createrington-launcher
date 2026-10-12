@@ -897,6 +897,15 @@ async fn server_star(
 }
 
 #[tauri::command]
+async fn server_hide(
+    key: String,
+    on: bool,
+    servers: State<'_, Servers>,
+) -> Result<(), ServersFailure> {
+    Ok(servers.hide(&key, on).await?)
+}
+
+#[tauri::command]
 async fn server_add(
     instance: InstanceId,
     name: String,
@@ -1346,6 +1355,7 @@ pub fn run() {
             servers_list,
             server_check,
             server_star,
+            server_hide,
             server_add,
             server_remove
         ])
