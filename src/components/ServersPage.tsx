@@ -71,7 +71,7 @@ const TABS_SLOT =
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
 const ROW =
-  "group border-border grid h-22 grid-cols-[56px_minmax(0,1fr)_150px_120px] items-center gap-3.5 border-b px-6";
+  "group border-border grid h-22 grid-cols-[56px_minmax(0,1fr)_230px_100px] items-center gap-3.5 border-b px-6";
 
 function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
   const icon = iconOf(row);
@@ -171,10 +171,13 @@ function StatusCell({ row }: { row: ServerRow }) {
     status.state === "online" ? status.players.slice(0, SHOWN_HEADS) : [];
   const line = playersLine(status);
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1.5">
+    <div className="flex min-w-0 items-center gap-3">
       <Badge
         variant="outline"
-        className={cn("shrink-0", STATE_CLASSES[status.state])}
+        className={cn(
+          "w-[68px] shrink-0 justify-center",
+          STATE_CLASSES[status.state],
+        )}
       >
         {STATE_LABELS[status.state]}
       </Badge>
@@ -233,7 +236,7 @@ function LoadingRow() {
         <Skeleton className="h-3 w-64" />
         <Skeleton className="h-3 w-48" />
       </div>
-      <Skeleton className="h-5 w-16 rounded-full" />
+      <Skeleton className="h-5 w-[68px] rounded-full" />
       <div />
     </div>
   );
