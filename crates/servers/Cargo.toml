@@ -1,0 +1,19 @@
+[package]
+name = "launcher-servers"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base64 = "0.22"
+hickory-resolver = { version = "0.26", default-features = false, features = ["system-config", "tokio"] }
+launcher-install = { path = "../install" }
+log = "0.4"
+reqwest.workspace = true
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
+
+[dev-dependencies]
+launcher-core = { path = "../core" }

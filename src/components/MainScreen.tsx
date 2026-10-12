@@ -13,6 +13,7 @@ import { useNavigation } from "../hooks/use-navigation";
 import { usePresencePage } from "../hooks/use-presence-page";
 import { useReleaseNotes } from "../hooks/use-release-notes";
 import { useReleases } from "../hooks/use-releases";
+import { useServers } from "../hooks/use-servers";
 import type { Session } from "../hooks/use-session";
 import { useSidebar } from "../hooks/use-sidebar";
 import type { Profile } from "../lib/auth";
@@ -25,10 +26,16 @@ import { MainNotice } from "./MainNotice";
 import { ModpackPage } from "./ModpackPage";
 import { PageFrame } from "./page-frame";
 import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
+import { ServersPage } from "./ServersPage";
 import { SettingsPage } from "./SettingsPage";
 import { Sidebar } from "./Sidebar";
 import { TitleBar } from "./TitleBar";
 import { Toasts } from "./toasts";
+
+export interface PendingJoin {
+  instance: string;
+  server: string;
+}
 
 interface MainScreenProps {
   instance: Instance;
@@ -36,9 +43,12 @@ interface MainScreenProps {
   session: Session;
   info: LauncherInfo | null;
   update: LauncherUpdate;
+  pendingJoin: PendingJoin | null;
   onInstanceGone: () => Promise<Instance | null>;
   onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
+  onJoinElsewhere: (instance: string, server: string) => void;
+  onJoined: () => void;
 }
 
 export function MainScreen({
@@ -47,9 +57,12 @@ export function MainScreen({
   session,
   info,
   update,
+  pendingJoin,
   onInstanceGone,
   onInstanceDescribed,
   onReady,
+  onJoinElsewhere,
+  onJoined,
 }: MainScreenProps) {
   const modpack = useModpack(instance);
   const latest = useRef<MainAction | null>(null);
@@ -92,6 +105,11 @@ export function MainScreen({
     action.joinContent,
   );
   const releaseNotes = useReleaseNotes(action.ready);
+  const servers = useServers(
+    navigation.page === "servers",
+    action.playing,
+    action.removals,
+  );
   const logShare = useLogShare(instance.id, action.playing);
   const downloads = useDownloads(instance.id, modpack.name, action);
 
@@ -104,6 +122,16 @@ export function MainScreen({
     onReady(true);
     return () => onReady(false);
   }, [action.ready, onReady]);
+
+  const joinHere =
+    pendingJoin?.instance === instance.id && action.settled && !action.busy
+      ? pendingJoin.server
+      : null;
+  useEffect(() => {
+    if (joinHere === null) return;
+    onJoined();
+    latest.current?.join(joinHere);
+  }, [joinHere, onJoined]);
 
   if (!action.ready) return null;
 
@@ -156,6 +184,17 @@ export function MainScreen({
               downloads={downloads}
               packIcon={modpack.icon}
               notice={notice}
+            />
+          ) : navigation.page === "servers" ? (
+            <ServersPage
+              servers={servers}
+              action={action}
+              notice={notice}
+              onJoin={(of, server) =>
+                of === instance.id
+                  ? action.join(server)
+                  : onJoinElsewhere(of, server)
+              }
             />
           ) : (
             <ModpackPage

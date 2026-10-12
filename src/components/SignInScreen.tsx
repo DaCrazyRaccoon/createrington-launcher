@@ -1,5 +1,5 @@
 import { Button } from "@createrington/ui";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, LoaderCircle } from "lucide-react";
 import type { LauncherUpdate } from "../hooks/use-launcher-update";
 import type { Session } from "../hooks/use-session";
 import { useSignInStep } from "../hooks/use-sign-in-step";
@@ -10,8 +10,7 @@ import { LoadingBar } from "./LoadingBar";
 
 const SIGN_IN_HINT =
   "Sign in with the Microsoft account you play Minecraft with.";
-const BROWSER_HINT =
-  "Finish signing in in your browser. The launcher continues by itself.";
+const BROWSER_HINT = "Finish signing in in your browser.";
 
 interface SignInScreenProps {
   session: Session;
@@ -45,7 +44,8 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
 
       {view.status === "waiting" && !loading && (
         <>
-          <p className="text-foreground/85 text-[15px] leading-relaxed">
+          <p className="text-foreground/85 flex items-center gap-2.5 text-[15px] leading-relaxed">
+            <LoaderCircle className="size-4 shrink-0 animate-spin" />
             {BROWSER_HINT}
           </p>
           <Button

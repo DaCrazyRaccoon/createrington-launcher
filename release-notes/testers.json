@@ -1,5 +1,47 @@
 [
   {
+    "version": "0.3.1",
+    "date": "2026-10-12",
+    "summary": "A new Servers page lets you see every server across your modpacks, check who is online, and join directly from the launcher.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Servers page",
+        "description": "A new page in the sidebar lists every server of every installed modpack. Each server shows whether it is online, how many players are on, and its message of the day with full Minecraft formatting."
+      },
+      {
+        "type": "added",
+        "title": "Join a server from the launcher",
+        "description": "Press Join on any server to launch the game and connect directly, skipping the title screen. If a server belongs to more than one modpack, you pick which one to start."
+      },
+      {
+        "type": "added",
+        "title": "Search, filter, and star servers",
+        "description": "Search servers by name, filter by modpack, and star your favourites. A Starred tab shows only the servers you marked across all modpacks."
+      },
+      {
+        "type": "added",
+        "title": "Hide servers",
+        "description": "Servers you do not want to see can be hidden from the list. Hidden servers stay hidden until you choose to show them again."
+      },
+      {
+        "type": "fixed",
+        "title": "Discord presence hover text",
+        "description": "Both images of the Discord Rich Presence now show a tooltip when you hover over them, instead of only the large one."
+      },
+      {
+        "type": "fixed",
+        "title": "Sign-in screen shows a spinner",
+        "description": "While the browser sign-in tab is open, the launcher now shows a spinner and a shorter message instead of a static line."
+      },
+      {
+        "type": "fixed",
+        "title": "Offline servers no longer stuck on checking",
+        "description": "A server whose status check fails is now shown as offline right away, instead of staying in a checking state."
+      }
+    ]
+  },
+  {
     "version": "0.3.0",
     "date": "2026-10-11",
     "summary": "Each channel now keeps its files in its own folder, and instance folders are named after their modpack. You can also open the game folder from the Options page.",
