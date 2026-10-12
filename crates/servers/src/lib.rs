@@ -21,7 +21,6 @@ pub use error::{ServersError, ServersFailure};
 pub use list::{read_server_list, ListedServer, SERVERS_FILE};
 pub use motd::StyledText;
 pub use ping::{PingError, SampledPlayer, Status};
-pub use store::AddedServer;
 
 const STORE_FILE: &str = "servers.sqlite";
 const CACHE_FILE: &str = "servers.sqlite";
@@ -29,16 +28,6 @@ const PING_TIMEOUT: Duration = Duration::from_secs(5);
 const SKIN_TIMEOUT: Duration = Duration::from_secs(5);
 const USER_AGENT: &str = concat!("createrington-launcher/", env!("CARGO_PKG_VERSION"));
 const PNG_DATA_URL: &str = "data:image/png;base64,";
-
-/// Where a server in the list comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ServerOrigin {
-    /// The game's own list of the modpack.
-    Game,
-    /// Added in the launcher, never written into the game's list.
-    Launcher,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -98,12 +87,9 @@ pub struct ServerRow {
     pub address: String,
     /// The icon the game's list holds, as a `data:` address.
     pub icon: Option<String>,
-    /// The instances that list it, in the order they were given. Join starts one of them.
+    /// The instances whose game lists hold it, in the order they were given. Join starts one of them.
     pub instances: Vec<InstanceId>,
-    pub origin: ServerOrigin,
     pub starred: bool,
-    /// Hidden on the page by the player. It stays in the game's list.
-    pub hidden: bool,
     pub status: ServerStatus,
 }
 
@@ -130,67 +116,36 @@ impl Servers {
         })
     }
 
-    /// Every server of these instances, in the order of their game lists, then the ones added in the launcher. A server that several instances list is one row that names them all: the first game entry gives the row its name and icon. Each row carries what the server last said.
+    /// Every server of these instances, in the order of their game lists. A server that several instances list is one row that names them all: the first entry gives the row its name and icon. Each row carries what the server last said.
     pub async fn list(&self, instances: &[Instance]) -> Result<Vec<ServerRow>, ServersError> {
         let stars = self.store.stars().await?;
-        let hidden = self.store.hidden().await?;
         let statuses = self.cache.statuses().await?;
         let mut rows: Vec<ServerRow> = Vec::new();
         let mut at: HashMap<String, usize> = HashMap::new();
-        let mut also = |rows: &mut Vec<ServerRow>, key: &str, instance: &InstanceId| {
-            let Some(index) = at.get(key) else {
-                at.insert(key.to_owned(), rows.len());
-                return false;
-            };
-            let row = &mut rows[*index];
-            if !row.instances.contains(instance) {
-                row.instances.push(instance.clone());
-            }
-            true
-        };
         for instance in instances {
             for listed in list::load(instance.folder()).await? {
                 let Ok(address) = ServerAddress::parse(&listed.address) else {
                     continue;
                 };
                 let key = address.key();
-                if also(&mut rows, &key, &instance.id) {
+                if let Some(index) = at.get(&key) {
+                    let row = &mut rows[*index];
+                    if !row.instances.contains(&instance.id) {
+                        row.instances.push(instance.id.clone());
+                    }
                     continue;
                 }
+                at.insert(key.clone(), rows.len());
                 rows.push(ServerRow {
                     starred: stars.contains(&key),
-                    hidden: hidden.contains(&key),
                     status: status_of(statuses.get(&key)),
                     key,
                     name: listed.name,
                     address: address.to_string(),
                     icon: listed.icon.map(|icon| format!("{PNG_DATA_URL}{icon}")),
                     instances: vec![instance.id.clone()],
-                    origin: ServerOrigin::Game,
                 });
             }
-        }
-        for added in self.store.added().await? {
-            let Some(instance) = instances
-                .iter()
-                .find(|instance| instance.id.to_string() == added.instance)
-            else {
-                continue;
-            };
-            if also(&mut rows, &added.key, &instance.id) {
-                continue;
-            }
-            rows.push(ServerRow {
-                starred: stars.contains(&added.key),
-                hidden: hidden.contains(&added.key),
-                status: status_of(statuses.get(&added.key)),
-                address: added.address,
-                key: added.key,
-                name: added.name,
-                icon: None,
-                instances: vec![instance.id.clone()],
-                origin: ServerOrigin::Launcher,
-            });
         }
         Ok(rows)
     }
@@ -226,6 +181,8 @@ impl Servers {
         };
         self.cache.remember_status(key, status.clone()).await?;
         let players = self.heads_of(&status.sample).await?;
+        let kept = self.cache.statuses().await?;
+        let kept = kept.get(key);
         Ok(ServerStatus {
             state: if status.online {
                 ServerState::Online
@@ -235,8 +192,8 @@ impl Servers {
             online: status.players_online,
             max: status.players_max,
             players,
-            favicon: status.favicon,
-            motd: status.motd,
+            favicon: kept.and_then(|kept| kept.favicon.clone()),
+            motd: kept.map(|kept| kept.motd.clone()).unwrap_or_default(),
             checked_at: Some(checked_at),
         })
     }
@@ -244,60 +201,6 @@ impl Servers {
     pub async fn star(&self, key: &str, on: bool) -> Result<(), ServersError> {
         ServerAddress::parse(key)?;
         Ok(self.store.set_star(key, on).await?)
-    }
-
-    /// Hides a server on the page or shows it again. The game's list is not touched.
-    pub async fn hide(&self, key: &str, on: bool) -> Result<(), ServersError> {
-        ServerAddress::parse(key)?;
-        Ok(self.store.set_hidden(key, on).await?)
-    }
-
-    /// Adds a server to the launcher's own list, for `instance`. Refused when any instance already lists its address.
-    pub async fn add(
-        &self,
-        instances: &[Instance],
-        instance: &InstanceId,
-        name: &str,
-        address: &str,
-    ) -> Result<ServerRow, ServersError> {
-        let parsed = ServerAddress::parse(address)?;
-        let key = parsed.key();
-        if self.list(instances).await?.iter().any(|row| row.key == key) {
-            return Err(ServersError::AlreadyListed);
-        }
-        let name = name.trim();
-        let added = AddedServer {
-            key: key.clone(),
-            name: if name.is_empty() {
-                parsed.to_string()
-            } else {
-                name.to_owned()
-            },
-            address: parsed.to_string(),
-            instance: instance.to_string(),
-            added_at: store::now().try_into().unwrap_or_default(),
-        };
-        self.store.add(added.clone()).await?;
-        let statuses = self.cache.statuses().await?;
-        Ok(ServerRow {
-            status: status_of(statuses.get(&key)),
-            key,
-            name: added.name,
-            address: added.address,
-            icon: None,
-            instances: vec![instance.clone()],
-            origin: ServerOrigin::Launcher,
-            starred: false,
-            hidden: false,
-        })
-    }
-
-    /// Forgets a server added in the launcher.
-    pub async fn remove(&self, key: &str) -> Result<(), ServersError> {
-        if !self.store.remove(key).await? {
-            return Err(ServersError::NotAdded);
-        }
-        Ok(())
     }
 
     async fn heads_of(&self, sample: &[SampledPlayer]) -> Result<Vec<SeenPlayer>, ServersError> {
@@ -399,8 +302,8 @@ mod tests {
         bytes
     }
 
-    async fn instance_with_list(dir: &Path, entries: &[Vec<u8>]) -> Instance {
-        let instances = Instances::new(dir, Channel::Dev);
+    async fn instance_with_list(dir: &Path, channel: Channel, entries: &[Vec<u8>]) -> Instance {
+        let instances = Instances::new(dir, channel);
         let instance = instances.list().await.unwrap().remove(0);
         std::fs::create_dir_all(instance.folder()).unwrap();
         std::fs::write(instance.folder().join(SERVERS_FILE), file(entries)).unwrap();
@@ -408,59 +311,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_games_servers_come_first_and_an_added_twin_is_one_row() {
+    async fn the_games_servers_are_listed_in_order_with_their_stars() {
         let dir = scratch_dir("list");
         let servers = servers_in(&dir);
         let instance = instance_with_list(
             &dir,
+            Channel::Dev,
             &[
                 entry("Test Server", "mc-test.createrington.com"),
                 entry("Main", "MC.createrington.com:25565"),
+                entry("Main again", "mc.createrington.com"),
             ],
         )
         .await;
-        let instances = [instance.clone()];
-
-        let twin = servers
-            .add(&instances, &instance.id, "Twin", "mc.createrington.com")
-            .await;
-        assert!(matches!(twin, Err(ServersError::AlreadyListed)));
-        let added = servers
-            .add(&instances, &instance.id, "  ", "Play.Example.org:1234")
-            .await
-            .unwrap();
-        assert_eq!(added.name, "play.example.org:1234");
-        assert_eq!(added.origin, ServerOrigin::Launcher);
         servers.star("mc.createrington.com", true).await.unwrap();
 
-        let rows = servers.list(&instances).await.unwrap();
+        let rows = servers.list(std::slice::from_ref(&instance)).await.unwrap();
         let keys: Vec<_> = rows.iter().map(|row| row.key.as_str()).collect();
-        assert_eq!(
-            keys,
-            [
-                "mc-test.createrington.com",
-                "mc.createrington.com",
-                "play.example.org:1234"
-            ]
-        );
+        assert_eq!(keys, ["mc-test.createrington.com", "mc.createrington.com"]);
         assert_eq!(rows[1].name, "Main");
         assert_eq!(rows[1].address, "mc.createrington.com");
         assert!(rows[1].starred);
-        assert_eq!(rows[1].origin, ServerOrigin::Game);
+        assert!(!rows[0].starred);
         assert_eq!(
             rows[1].icon.as_deref(),
             Some("data:image/png;base64,aWNvbg==")
         );
         assert_eq!(rows[1].status, ServerStatus::unknown());
-        assert_eq!(rows[2].instances, std::slice::from_ref(&instance.id));
-        assert_eq!(rows[2].icon, None);
-
-        servers.remove("play.example.org:1234").await.unwrap();
-        assert!(matches!(
-            servers.remove("mc.createrington.com").await,
-            Err(ServersError::NotAdded)
-        ));
-        assert_eq!(servers.list(&instances).await.unwrap().len(), 2);
+        assert_eq!(rows[1].instances, std::slice::from_ref(&instance.id));
+        assert!(servers.list(&[]).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -469,41 +348,29 @@ mod tests {
         let servers = servers_in(&dir);
         let first = instance_with_list(
             &dir,
+            Channel::Dev,
             &[
                 entry("Main", "mc.createrington.com"),
                 entry("Only here", "a.example"),
             ],
         )
         .await;
-        let other_dir = dir.join("other");
-        let instances = Instances::new(&other_dir, Channel::Staging);
-        let second = instances.list().await.unwrap().remove(0);
-        std::fs::create_dir_all(second.folder()).unwrap();
-        std::fs::write(
-            second.folder().join(SERVERS_FILE),
-            file(&[entry("Same server", "MC.createrington.com")]),
+        let second = instance_with_list(
+            &dir.join("other"),
+            Channel::Staging,
+            &[entry("Same server", "MC.createrington.com")],
         )
-        .unwrap();
-        servers
-            .add(
-                &[first.clone(), second.clone()],
-                &second.id,
-                "Mine",
-                "b.example",
-            )
-            .await
-            .unwrap();
+        .await;
 
         let rows = servers
             .list(&[first.clone(), second.clone()])
             .await
             .unwrap();
         let keys: Vec<_> = rows.iter().map(|row| row.key.as_str()).collect();
-        assert_eq!(keys, ["mc.createrington.com", "a.example", "b.example"]);
+        assert_eq!(keys, ["mc.createrington.com", "a.example"]);
         assert_eq!(rows[0].name, "Main");
         assert_eq!(rows[0].instances, [first.id.clone(), second.id.clone()]);
         assert_eq!(rows[1].instances, std::slice::from_ref(&first.id));
-        assert_eq!(rows[2].instances, std::slice::from_ref(&second.id));
 
         let rows = servers.list(&[second.clone(), first]).await.unwrap();
         assert_eq!(rows[0].name, "Same server");
@@ -512,34 +379,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_added_server_of_an_instance_that_is_gone_is_not_listed() {
-        let dir = scratch_dir("gone");
-        let servers = servers_in(&dir);
-        let instance = instance_with_list(&dir, &[]).await;
-        servers
-            .add(
-                std::slice::from_ref(&instance),
-                &instance.id,
-                "Mine",
-                "a.example",
-            )
-            .await
-            .unwrap();
-        assert_eq!(servers.list(&[instance]).await.unwrap().len(), 1);
-        assert_eq!(servers.list(&[]).await.unwrap().len(), 0);
-    }
-
-    #[tokio::test]
     async fn a_check_remembers_what_the_server_said_for_the_next_list() {
         let dir = scratch_dir("check");
         let servers = servers_in(&dir);
         let port = crate::ping::tests::fake_server(
-            r#"{"players":{"max":20,"online":1,"sample":[{"name":"anon","id":"not-an-id"}]},"favicon":"data:image/png;base64,bmV3"}"#,
+            r#"{"players":{"max":20,"online":1,"sample":[{"name":"anon","id":"not-an-id"}]},"favicon":"data:image/png;base64,bmV3","description":"§6Hi"}"#,
             "127.0.0.1",
         )
         .await;
         let key = format!("127.0.0.1:{port}");
-        let instance = instance_with_list(&dir, &[entry("Local", &key)]).await;
+        let instance = instance_with_list(&dir, Channel::Dev, &[entry("Local", &key)]).await;
 
         let status = servers.check(&key).await.unwrap();
         assert_eq!(status.state, ServerState::Online);
@@ -550,6 +399,8 @@ mod tests {
             status.favicon.as_deref(),
             Some("data:image/png;base64,bmV3")
         );
+        assert_eq!(status.motd[0][0].text, "Hi");
+        assert_eq!(status.motd[0][0].color.as_deref(), Some("#ffaa00"));
 
         let rows = servers.list(std::slice::from_ref(&instance)).await.unwrap();
         assert_eq!(rows[0].status.state, ServerState::Online);
@@ -561,13 +412,14 @@ mod tests {
 
         let offline = servers.check(&key).await.unwrap();
         assert_eq!(offline.state, ServerState::Offline);
-        assert_eq!(offline.favicon, None);
-        let rows = servers.list(&[instance]).await.unwrap();
-        assert_eq!(rows[0].status.state, ServerState::Offline);
         assert_eq!(
-            rows[0].status.favicon.as_deref(),
+            offline.favicon.as_deref(),
             Some("data:image/png;base64,bmV3")
         );
+        assert_eq!(offline.motd[0][0].text, "Hi");
+        let rows = servers.list(&[instance]).await.unwrap();
+        assert_eq!(rows[0].status.state, ServerState::Offline);
+        assert_eq!(rows[0].status.motd[0][0].text, "Hi");
     }
 
     #[tokio::test]

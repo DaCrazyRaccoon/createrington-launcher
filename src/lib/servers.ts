@@ -2,8 +2,6 @@ import { invoke } from "./invoke";
 
 export type ServerState = "online" | "offline" | "unknown";
 
-export type ServerOrigin = "game" | "launcher";
-
 export interface SeenPlayer {
   name: string;
   uuid: string;
@@ -36,28 +34,19 @@ export interface ServerRow {
   address: string;
   icon: string | null;
   instances: string[];
-  origin: ServerOrigin;
   starred: boolean;
-  hidden: boolean;
   status: ServerStatus;
 }
 
 export type ServersFailureKind =
-  | "store"
-  | "client"
-  | "list"
-  | "address"
-  | "already-listed"
-  | "unknown-server"
-  | "not-added"
-  | "unknown-instance";
+  "store" | "client" | "list" | "address" | "unknown-instance";
 
 export interface ServersFailure {
   kind: ServersFailureKind;
   message: string;
 }
 
-export type ServerFilter = "all" | "starred" | "online" | "offline" | "hidden";
+export type ServerFilter = "all" | "starred" | "online" | "offline";
 
 export const SHOWN_HEADS = 5;
 export const MOTD_LINES = 2;
@@ -74,22 +63,6 @@ export function starServer(key: string, on: boolean): Promise<void> {
   return invoke<void>("server_star", { key, on });
 }
 
-export function hideServer(key: string, on: boolean): Promise<void> {
-  return invoke<void>("server_hide", { key, on });
-}
-
-export function addServer(
-  instance: string,
-  name: string,
-  address: string,
-): Promise<ServerRow> {
-  return invoke<ServerRow>("server_add", { instance, name, address });
-}
-
-export function removeServer(key: string): Promise<void> {
-  return invoke<void>("server_remove", { key });
-}
-
 export function serverMatches(row: ServerRow, query: string): boolean {
   const wanted = query.trim().toLowerCase();
   if (wanted === "") return true;
@@ -100,8 +73,6 @@ export function serverMatches(row: ServerRow, query: string): boolean {
 }
 
 export function inFilter(row: ServerRow, filter: ServerFilter): boolean {
-  if (filter === "hidden") return row.hidden;
-  if (row.hidden) return false;
   if (filter === "all") return true;
   if (filter === "starred") return row.starred;
   return row.status.state === filter;

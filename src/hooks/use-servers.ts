@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listInstances, type Instance } from "../lib/instances";
 import {
-  addServer,
   checkServer,
-  hideServer,
   listServers,
-  removeServer,
   starServer,
   type ServerRow,
   type ServerStatus,
@@ -19,9 +16,6 @@ export interface Servers {
   retry: () => void;
   refresh: () => void;
   star: (key: string) => void;
-  hide: (key: string, on: boolean) => void;
-  add: (instance: string, name: string, address: string) => Promise<void>;
-  remove: (key: string) => void;
 }
 
 const CHECK_INTERVAL_MS = 30_000;
@@ -147,22 +141,6 @@ export function useServers(
       starServer(key, !was).catch(() =>
         patch(key, (row) => ({ ...row, starred: was })),
       );
-    },
-    hide(key, on) {
-      patch(key, (row) => ({ ...row, hidden: on }));
-      hideServer(key, on).catch(() =>
-        patch(key, (row) => ({ ...row, hidden: !on })),
-      );
-    },
-    add(instance, name, address) {
-      return addServer(instance, name, address).then((added) => {
-        setRows((now) => [...(now ?? []), added]);
-        check([added.key]);
-      });
-    },
-    remove(key) {
-      setRows((now) => now?.filter((row) => row.key !== key) ?? now);
-      removeServer(key).catch(reload);
     },
   };
 }

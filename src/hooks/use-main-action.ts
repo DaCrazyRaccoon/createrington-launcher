@@ -273,7 +273,7 @@ export function useMainAction(
     });
   }
 
-  function start(server: string | null) {
+  function run() {
     const action = actionOf(pack);
     const report = finished.current;
     setOutcome(null);
@@ -289,27 +289,24 @@ export function useMainAction(
         const replaced = replacedNames(outcome);
         if (action !== "play") {
           return check().then((state) => {
+            setActivity(IDLE);
             if (state) {
               report({ purpose: action, version: state.installed, replaced });
             }
-            if (server === null) {
-              setActivity(IDLE);
-              return;
-            }
-            return play(server);
           });
         }
         void check();
         if (replaced.length > 0) {
           report({ purpose: "check", version: null, replaced });
         }
-        return play(server);
+        return play(null);
       })
       .catch((error: unknown) => fail(error, "action"));
   }
 
-  function run() {
-    start(null);
+  function join(server: string) {
+    setOutcome(null);
+    play(server).catch((error: unknown) => fail(error, "action"));
   }
 
   function pick(version: string | null) {
@@ -434,7 +431,7 @@ export function useMainAction(
     removals,
     outcome,
     run,
-    join: start,
+    join,
     install: pick,
     update: () => pick(null),
     repair,

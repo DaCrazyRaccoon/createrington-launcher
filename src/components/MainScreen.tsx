@@ -189,7 +189,6 @@ export function MainScreen({
             <ServersPage
               servers={servers}
               action={action}
-              instance={instance}
               notice={notice}
               onJoin={(of, server) =>
                 of === instance.id

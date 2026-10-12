@@ -897,33 +897,6 @@ async fn server_star(
 }
 
 #[tauri::command]
-async fn server_hide(
-    key: String,
-    on: bool,
-    servers: State<'_, Servers>,
-) -> Result<(), ServersFailure> {
-    Ok(servers.hide(&key, on).await?)
-}
-
-#[tauri::command]
-async fn server_add(
-    instance: InstanceId,
-    name: String,
-    address: String,
-    instances: State<'_, Instances>,
-    servers: State<'_, Servers>,
-) -> Result<ServerRow, ServersFailure> {
-    let listed = instances.list().await?;
-    instances.find(&instance).await?;
-    Ok(servers.add(&listed, &instance, &name, &address).await?)
-}
-
-#[tauri::command]
-async fn server_remove(key: String, servers: State<'_, Servers>) -> Result<(), ServersFailure> {
-    Ok(servers.remove(&key).await?)
-}
-
-#[tauri::command]
 async fn discord_presence_get(game: State<'_, Game>) -> Result<bool, ()> {
     Ok(game.discord_presence().await)
 }
@@ -1354,10 +1327,7 @@ pub fn run() {
             presence_leave,
             servers_list,
             server_check,
-            server_star,
-            server_hide,
-            server_add,
-            server_remove
+            server_star
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

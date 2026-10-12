@@ -16,12 +16,6 @@ pub enum ServersError {
     Address(#[from] InvalidAddress),
     #[error(transparent)]
     Install(#[from] InstallError),
-    #[error("This server is already in the list.")]
-    AlreadyListed,
-    #[error("This server is not in the list any more.")]
-    UnknownServer,
-    #[error("Only a server added in the launcher can be removed here.")]
-    NotAdded,
 }
 
 impl ServersError {
@@ -32,9 +26,6 @@ impl ServersError {
             Self::List(_) => "list",
             Self::Address(_) => "address",
             Self::Install(error) => error.kind(),
-            Self::AlreadyListed => "already-listed",
-            Self::UnknownServer => "unknown-server",
-            Self::NotAdded => "not-added",
         }
     }
 }

@@ -30,9 +30,7 @@ function row(overrides: Partial<ServerRow> = {}): ServerRow {
     address: "mc.createrington.com",
     icon: "data:image/png;base64,aWNvbg==",
     instances: ["a"],
-    origin: "game",
     starred: false,
-    hidden: false,
     status: status(),
     ...overrides,
   };
@@ -60,15 +58,6 @@ describe("inFilter", () => {
     expect(inFilter(unknown, "offline")).toBe(false);
     expect(inFilter(row({ starred: true }), "starred")).toBe(true);
     expect(inFilter(offline, "starred")).toBe(false);
-  });
-
-  test("a hidden server only shows on the hidden tab", () => {
-    const hidden = row({ hidden: true, starred: true });
-    expect(inFilter(hidden, "all")).toBe(false);
-    expect(inFilter(hidden, "starred")).toBe(false);
-    expect(inFilter(hidden, "online")).toBe(false);
-    expect(inFilter(hidden, "hidden")).toBe(true);
-    expect(inFilter(row(), "hidden")).toBe(false);
   });
 });
 
