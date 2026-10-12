@@ -32,6 +32,7 @@ use launcher_install::{
     Installers, Instance, InstanceId, Instances, Layout, PackState, RemovePlan, RunningDownload,
 };
 use launcher_presence::{Activity, Presence};
+use launcher_servers::{ServerRow, ServerStatus, Servers, ServersFailure};
 use serde::Serialize;
 use tauri::{
     http::{header, Request, Response, StatusCode, Uri},
@@ -813,21 +814,22 @@ async fn usable_instance(id: &InstanceId, instances: &Instances) -> Result<Insta
 #[tauri::command]
 async fn game_start(
     instance: InstanceId,
+    server: Option<String>,
     app: AppHandle,
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
-    presence: State<'_, Presence>,
 ) -> Result<GameExit, GameFailure> {
     let instance = usable_instance(&instance, &instances).await?;
     let player = signed_in_player(&auth).await?;
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
+    let presence = app.state::<Presence>();
     let minimized = AtomicBool::new(false);
     let shown = Mutex::new(None);
     let exit = game
-        .play(&instance, &profile, player, || {
+        .play(&instance, &profile, player, server.as_deref(), || {
             minimize_main_window(&app);
             minimized.store(true, Ordering::Relaxed);
             let playing = presence.play(Activity::playing(&shown_modpack(&instance)));
@@ -866,6 +868,50 @@ async fn presence_page(
 #[tauri::command]
 fn presence_leave(presence: State<'_, Presence>) {
     presence.leave();
+}
+
+#[tauri::command]
+async fn servers_list(
+    instances: State<'_, Instances>,
+    servers: State<'_, Servers>,
+) -> Result<Vec<ServerRow>, ServersFailure> {
+    let listed = instances.list().await?;
+    Ok(servers.list(&listed).await?)
+}
+
+#[tauri::command]
+async fn server_check(
+    key: String,
+    servers: State<'_, Servers>,
+) -> Result<ServerStatus, ServersFailure> {
+    Ok(servers.check(&key).await?)
+}
+
+#[tauri::command]
+async fn server_star(
+    key: String,
+    on: bool,
+    servers: State<'_, Servers>,
+) -> Result<(), ServersFailure> {
+    Ok(servers.star(&key, on).await?)
+}
+
+#[tauri::command]
+async fn server_add(
+    instance: InstanceId,
+    name: String,
+    address: String,
+    instances: State<'_, Instances>,
+    servers: State<'_, Servers>,
+) -> Result<ServerRow, ServersFailure> {
+    let listed = instances.list().await?;
+    instances.find(&instance).await?;
+    Ok(servers.add(&listed, &instance, &name, &address).await?)
+}
+
+#[tauri::command]
+async fn server_remove(key: String, servers: State<'_, Servers>) -> Result<(), ServersFailure> {
+    Ok(servers.remove(&key).await?)
 }
 
 #[tauri::command]
@@ -1209,6 +1255,7 @@ pub fn run() {
             let instances = Instances::new(&root, config::channel());
             app.manage(instances.clone());
             app.manage(Installers::new(root, instances)?);
+            app.manage(Servers::new(&layout)?);
             app.manage(Modrinth::new()?);
             app.manage(Arc::new(CurseforgeKey::new(Arc::new(Keyring(
                 KeyringStore::curseforge_key(),
@@ -1295,7 +1342,12 @@ pub fn run() {
             discord_presence_get,
             discord_presence_set,
             presence_page,
-            presence_leave
+            presence_leave,
+            servers_list,
+            server_check,
+            server_star,
+            server_add,
+            server_remove
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
