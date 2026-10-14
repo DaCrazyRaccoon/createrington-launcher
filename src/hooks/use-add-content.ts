@@ -469,7 +469,7 @@ export function useAddContent(
     installedNow,
     manual: manual?.plan ?? null,
     confirmation,
-    sort: sort ?? (text.trim() ? "relevance" : "downloads"),
+    sort: sort ?? (query || site === "curseforge" ? "relevance" : "downloads"),
     categoryList: categoryLists.get(listKey) ?? null,
     categoriesFailed: categoriesFailed === listKey,
     picked: new Set(categories),
