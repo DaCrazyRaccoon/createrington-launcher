@@ -8,7 +8,7 @@ use launcher_api::{
     ContentAge, ContentCategory, ContentDependency, ContentDownload, ContentEnvironment,
     ContentFile, ContentFiles, ContentKind, ContentLoader, ContentPage, ContentQuery,
     ContentSearch, ContentTarget, PackFileSource, Pagination, Project, ProjectHit, ProjectSource,
-    ReleaseType,
+    ReleaseType, CONTENT_CATEGORIES_MAX,
 };
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -665,7 +665,7 @@ impl ContentSource for Modrinth {
                 facets.push(vec![format!("categories:{}", loader.name())]);
             }
         }
-        for category in &query.filters.categories {
+        for category in query.filters.categories.iter().take(CONTENT_CATEGORIES_MAX) {
             facets.push(vec![format!("categories:{category}")]);
         }
         if query.kind == ContentKind::Mod {
@@ -1148,6 +1148,25 @@ mod tests {
             target.starts_with(r#"GET /search?query=&facets=[["project_type:resourcepack"],["versions:1.21.1"],["license:MIT"],["open_source:true"],["modified_timestamp>="#),
             "{target}"
         );
+    }
+
+    #[tokio::test]
+    async fn no_more_categories_are_sent_than_curseforge_takes() {
+        let site = Site::open().await;
+        site.page("/search", SEARCH);
+        let query = ContentQuery {
+            filters: ContentFilters {
+                categories: (1..=12).map(|id| format!("c{id}")).collect(),
+                ..ContentFilters::default()
+            },
+            ..query("", ContentKind::Shader)
+        };
+
+        modrinth(&site).search(&query).await.unwrap();
+
+        let target = &site.targets()[0];
+        assert!(target.contains(r#"["categories:c10"]"#), "{target}");
+        assert!(!target.contains(r#"["categories:c11"]"#), "{target}");
     }
 
     #[test]
