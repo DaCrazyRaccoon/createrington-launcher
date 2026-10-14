@@ -1,13 +1,14 @@
 use std::{
     collections::HashMap,
     sync::{Mutex, PoisonError},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use launcher_api::{
-    ContentCategory, ContentDependency, ContentDownload, ContentEnvironment, ContentFile,
-    ContentFiles, ContentKind, ContentLoader, ContentPage, ContentQuery, ContentSearch,
-    ContentTarget, PackFileSource, Pagination, Project, ProjectHit, ProjectSource, ReleaseType,
+    ContentAge, ContentCategory, ContentDependency, ContentDownload, ContentEnvironment,
+    ContentFile, ContentFiles, ContentKind, ContentLoader, ContentPage, ContentQuery,
+    ContentSearch, ContentTarget, PackFileSource, Pagination, Project, ProjectHit, ProjectSource,
+    ReleaseType,
 };
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -380,6 +381,14 @@ fn environment_facets(environment: ContentEnvironment) -> [Vec<String>; 2] {
     ]
 }
 
+fn updated_facet(age: ContentAge, now: SystemTime) -> String {
+    let now = now
+        .duration_since(UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or_default();
+    format!("modified_timestamp>={}", now.saturating_sub(age.seconds()))
+}
+
 fn category_name(tag: &str) -> String {
     match tag {
         "worldgen" => "World Generation".to_owned(),
@@ -663,6 +672,15 @@ impl ContentSource for Modrinth {
             if let Some(environment) = query.filters.environment {
                 facets.extend(environment_facets(environment));
             }
+        }
+        if let Some(license) = &query.filters.license {
+            facets.push(vec![format!("license:{license}")]);
+        }
+        if query.filters.open_source {
+            facets.push(vec!["open_source:true".to_owned()]);
+        }
+        if let Some(age) = query.filters.updated_within {
+            facets.push(vec![updated_facet(age, SystemTime::now())]);
         }
         let index = match query.filters.sort {
             Some(sort) => sort.name(),
@@ -1081,6 +1099,7 @@ mod tests {
                 categories: vec!["storage".into(), "utility".into()],
                 sort: Some(ContentSort::Newest),
                 environment: Some(environment),
+                ..ContentFilters::default()
             },
             ..query("chest", kind)
         };
@@ -1105,6 +1124,42 @@ mod tests {
                 r#"GET /search?query=chest&facets=[["project_type:mod"],["versions:1.21.1"],["categories:neoforge"],["categories:storage"],["categories:utility"],["server_side:required","server_side:optional"],["client_side:optional","client_side:unsupported"]]&index=newest&offset=40&limit=20"#,
                 r#"GET /search?query=chest&facets=[["project_type:shader"],["versions:1.21.1"],["categories:storage"],["categories:utility"]]&index=newest&offset=40&limit=20"#,
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_license_open_source_and_an_age_become_facets_for_every_kind() {
+        let site = Site::open().await;
+        site.page("/search", SEARCH);
+        let query = ContentQuery {
+            filters: ContentFilters {
+                license: Some("MIT".into()),
+                open_source: true,
+                updated_within: Some(ContentAge::Week),
+                ..ContentFilters::default()
+            },
+            ..query("", ContentKind::Resourcepack)
+        };
+
+        modrinth(&site).search(&query).await.unwrap();
+
+        let target = &site.targets()[0];
+        assert!(
+            target.starts_with(r#"GET /search?query=&facets=[["project_type:resourcepack"],["versions:1.21.1"],["license:MIT"],["open_source:true"],["modified_timestamp>="#),
+            "{target}"
+        );
+    }
+
+    #[test]
+    fn an_age_counts_back_from_now() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        assert_eq!(
+            updated_facet(ContentAge::Week, now),
+            "modified_timestamp>=1799395200"
+        );
+        assert_eq!(
+            updated_facet(ContentAge::Year, UNIX_EPOCH),
+            "modified_timestamp>=0"
         );
     }
 

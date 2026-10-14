@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CATEGORIES_MAX,
+  activeFilters,
+  countContent,
+  filtersFor,
   getContentCategories,
   installContent,
+  NO_NARROWING,
   planContent,
   planContentFile,
   projectDownloadOf,
@@ -10,15 +13,14 @@ import {
   searchContent,
   updateContent,
   type ContentCategory,
-  type ContentEnvironment,
   type ContentFile,
-  type ContentFilters,
   type ContentHit,
   type ContentHits,
   type ContentKind,
   type ContentPlan,
   type ContentSite,
   type ContentSort,
+  type Narrowing,
 } from "../lib/contents";
 import { isFailure } from "../lib/failure";
 
@@ -50,16 +52,12 @@ export interface AddContent {
   sort: ContentSort;
   categoryList: ContentCategory[] | null;
   categoriesFailed: boolean;
-  picked: ReadonlySet<string>;
-  pickedFull: boolean;
-  environment: ContentEnvironment | null;
-  environmentOn: boolean;
+  narrowing: Narrowing;
   filterCount: number;
   setSort: (sort: ContentSort) => void;
-  toggleCategory: (id: string) => void;
-  setEnvironment: (environment: ContentEnvironment | null) => void;
+  narrow: (narrowing: Narrowing) => void;
+  countWith: (narrowing: Narrowing) => Promise<number>;
   retryCategories: () => void;
-  clearFilters: () => void;
   setKind: (kind: ContentKind) => void;
   setSite: (site: ContentSite) => void;
   setText: (text: string) => void;
@@ -91,7 +89,6 @@ const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
 const NONE_ANSWERED: ReadonlyMap<string, ContentHits> = new Map();
 const NONE_LISTED: ReadonlyMap<string, ContentCategory[]> = new Map();
-const NONE_PICKED: readonly string[] = [];
 
 function messageOf(error: unknown, fallback: string): string {
   return isFailure(error) ? error.message : fallback;
@@ -138,20 +135,13 @@ export function useAddContent(
   const [listed, setListed] = useState(contents);
   const [awaitsList, setAwaitsList] = useState(false);
   const [sort, setSortState] = useState<ContentSort | null>(null);
-  const [categories, setCategories] = useState(NONE_PICKED);
-  const [environment, setEnvironmentState] =
-    useState<ContentEnvironment | null>(null);
+  const [narrowing, setNarrowing] = useState(NO_NARROWING);
   const [categoryLists, setCategoryLists] = useState(NONE_LISTED);
   const [categoriesFailed, setCategoriesFailed] = useState<string | null>(null);
   const plans = useRef(0);
-  const environmentOn = site === "modrinth" && kind === "mod";
-  const filters = useMemo<ContentFilters>(
-    () => ({
-      categories: [...categories],
-      sort,
-      environment: environmentOn ? environment : null,
-    }),
-    [categories, sort, environment, environmentOn],
+  const filters = useMemo(
+    () => filtersFor(narrowing, sort, site, kind),
+    [narrowing, sort, site, kind],
   );
   const key = [site, kind, query, page, JSON.stringify(filters)].join("\n");
   const listKey = `${site}\n${kind}`;
@@ -234,8 +224,7 @@ export function useAddContent(
   }, [site, kind, listKey, categoryLists, categoriesFailed]);
 
   const resetFilters = useCallback(() => {
-    setCategories(NONE_PICKED);
-    setEnvironmentState(null);
+    setNarrowing(NO_NARROWING);
     setCategoriesFailed(null);
   }, []);
 
@@ -264,30 +253,25 @@ export function useAddContent(
     setPage(0);
   }, []);
 
-  const toggleCategory = useCallback((id: string) => {
-    setCategories((now) =>
-      now.includes(id)
-        ? now.filter((picked) => picked !== id)
-        : now.length < CATEGORIES_MAX
-          ? [...now, id]
-          : now,
-    );
+  const narrow = useCallback((next: Narrowing) => {
+    setNarrowing(next);
     setPage(0);
   }, []);
 
-  const setEnvironment = useCallback((next: ContentEnvironment | null) => {
-    setEnvironmentState(next);
-    setPage(0);
-  }, []);
+  const countWith = useCallback(
+    (next: Narrowing) =>
+      countContent(
+        instance,
+        site,
+        kind,
+        query,
+        filtersFor(next, sort, site, kind),
+      ),
+    [instance, site, kind, query, sort],
+  );
 
   const retryCategories = useCallback(() => {
     setCategoriesFailed(null);
-  }, []);
-
-  const clearFilters = useCallback(() => {
-    setCategories(NONE_PICKED);
-    setEnvironmentState(null);
-    setPage(0);
   }, []);
 
   const changeText = useCallback((next: string) => {
@@ -472,17 +456,12 @@ export function useAddContent(
     sort: sort ?? (query || site === "curseforge" ? "relevance" : "downloads"),
     categoryList: categoryLists.get(listKey) ?? null,
     categoriesFailed: categoriesFailed === listKey,
-    picked: new Set(categories),
-    pickedFull: categories.length >= CATEGORIES_MAX,
-    environment: environmentOn ? environment : null,
-    environmentOn,
-    filterCount:
-      categories.length + (environmentOn && environment !== null ? 1 : 0),
+    narrowing,
+    filterCount: activeFilters(filters),
     setSort,
-    toggleCategory,
-    setEnvironment,
+    narrow,
+    countWith,
     retryCategories,
-    clearFilters,
     setKind,
     setSite,
     setText: changeText,

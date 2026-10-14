@@ -334,6 +334,29 @@ pub enum ContentEnvironment {
     Server,
 }
 
+/// How recently a project was last changed. Only Modrinth knows it: CurseForge ignores it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentAge {
+    Week,
+    Month,
+    Quarter,
+    Year,
+}
+
+impl ContentAge {
+    /// How far back the age reaches, in seconds.
+    pub fn seconds(self) -> u64 {
+        const DAY: u64 = 24 * 60 * 60;
+        match self {
+            Self::Week => 7 * DAY,
+            Self::Month => 30 * DAY,
+            Self::Quarter => 91 * DAY,
+            Self::Year => 365 * DAY,
+        }
+    }
+}
+
 /// What narrows a search beyond its text, kind and target. The default narrows nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -343,6 +366,11 @@ pub struct ContentFilters {
     /// `None` is the most relevant first with a text, the most downloaded first without one.
     pub sort: Option<ContentSort>,
     pub environment: Option<ContentEnvironment>,
+    pub updated_within: Option<ContentAge>,
+    /// An SPDX ID, as Modrinth names licenses. Only Modrinth knows it: CurseForge ignores it.
+    pub license: Option<String>,
+    /// Only Modrinth knows it: CurseForge ignores it.
+    pub open_source: bool,
 }
 
 /// A category a site sorts projects of a kind into.
@@ -693,13 +721,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn search_sends_each_category_and_the_sort_but_no_environment() {
+    async fn search_sends_each_category_and_the_sort_but_nothing_only_modrinth_knows() {
         let (api, request) = serve(200, SEARCH).await;
         let query = ContentQuery {
             filters: ContentFilters {
                 categories: (1..=12).map(|id| id.to_string()).collect(),
                 sort: Some(ContentSort::Updated),
                 environment: Some(ContentEnvironment::Client),
+                updated_within: Some(ContentAge::Week),
+                license: Some("MIT".into()),
+                open_source: true,
             },
             ..query()
         };
@@ -757,15 +788,23 @@ mod tests {
             ContentFilters {
                 categories: vec!["412".into()],
                 sort: Some(ContentSort::Newest),
-                environment: None,
+                ..ContentFilters::default()
             }
         );
         assert_eq!(
-            serde_json::from_str::<ContentFilters>(r#"{"environment":"server"}"#)
-                .unwrap()
-                .environment,
-            Some(ContentEnvironment::Server)
+            serde_json::from_str::<ContentFilters>(
+                r#"{"environment":"server","updatedWithin":"quarter","license":"MPL-2.0","openSource":true}"#
+            )
+            .unwrap(),
+            ContentFilters {
+                environment: Some(ContentEnvironment::Server),
+                updated_within: Some(ContentAge::Quarter),
+                license: Some("MPL-2.0".into()),
+                open_source: true,
+                ..ContentFilters::default()
+            }
         );
+        assert_eq!(ContentAge::Week.seconds(), 604_800);
         assert_eq!(
             serde_json::from_str::<ContentFilters>("{}").unwrap(),
             ContentFilters::default()

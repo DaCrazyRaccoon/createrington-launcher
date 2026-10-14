@@ -177,11 +177,34 @@ export type ContentSort = "relevance" | "downloads" | "newest" | "updated";
 
 export type ContentEnvironment = "client" | "server";
 
+export type ContentAge = "week" | "month" | "quarter" | "year";
+
+export interface Narrowing {
+  categories: readonly string[];
+  environment: ContentEnvironment | null;
+  updatedWithin: ContentAge | null;
+  license: string | null;
+  openSource: boolean;
+}
+
 export interface ContentFilters {
   categories: string[];
   sort: ContentSort | null;
   environment: ContentEnvironment | null;
+  updatedWithin: ContentAge | null;
+  license: string | null;
+  openSource: boolean;
 }
+
+export const NO_NARROWING: Narrowing = {
+  categories: [],
+  environment: null,
+  updatedWithin: null,
+  license: null,
+  openSource: false,
+};
+
+export const CURSEFORGE_MOST_RESULTS = 10_000;
 
 export interface ContentCategory {
   id: string;
@@ -206,6 +229,55 @@ export function searchContent(
     filters,
     page,
   });
+}
+
+export function countContent(
+  instance: string,
+  source: ContentSite,
+  kind: ContentKind,
+  text: string,
+  filters: ContentFilters,
+): Promise<number> {
+  return invokeFor<number>("content_count", instance, {
+    source,
+    kind,
+    text,
+    filters,
+  });
+}
+
+export function filtersFor(
+  narrowing: Narrowing,
+  sort: ContentSort | null,
+  site: ContentSite,
+  kind: ContentKind,
+): ContentFilters {
+  const modrinth = site === "modrinth";
+  return {
+    categories: [...narrowing.categories],
+    sort,
+    environment: modrinth && kind === "mod" ? narrowing.environment : null,
+    updatedWithin: modrinth ? narrowing.updatedWithin : null,
+    license: modrinth ? narrowing.license : null,
+    openSource: modrinth && narrowing.openSource,
+  };
+}
+
+export function activeFilters(filters: ContentFilters): number {
+  return (
+    filters.categories.length +
+    Number(filters.environment !== null) +
+    Number(filters.updatedWithin !== null) +
+    Number(filters.license !== null) +
+    Number(filters.openSource)
+  );
+}
+
+export function resultCount(total: number, site: ContentSite): string {
+  const shown = total.toLocaleString("en-US");
+  return site === "curseforge" && total >= CURSEFORGE_MOST_RESULTS
+    ? `${shown}+`
+    : shown;
 }
 
 export function getContentCategories(

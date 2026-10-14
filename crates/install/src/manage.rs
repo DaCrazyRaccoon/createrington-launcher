@@ -446,6 +446,26 @@ impl Installer {
         })
     }
 
+    /// How many projects `content_search` would find with these filters, asked as one page of a single result. CurseForge counts no further than 10,000.
+    pub async fn content_count(
+        &self,
+        source: &impl ContentSource,
+        kind: ContentKind,
+        text: &str,
+        filters: ContentFilters,
+    ) -> Result<u32, InstallError> {
+        let record = self.record().await?.ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&record, &kind)?;
+        let query = ContentQuery {
+            text: text.to_owned(),
+            kind,
+            target,
+            filters,
+            page: ContentPage { page: 0, limit: 1 },
+        };
+        Ok(source.search(&query).await?.pagination.total)
+    }
+
     /// The plan for the newest file of the project with this ID that fits this modpack, as `content_plan` makes it. `ContentUnfit` when the site lists none.
     pub async fn content_plan_newest(
         &self,
@@ -2086,6 +2106,13 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(mods.pagination.total, 6);
+        assert_eq!(
+            installer
+                .content_count(&modrinth, ContentKind::Mod, "", ContentFilters::default())
+                .await
+                .unwrap(),
+            6
+        );
         assert_eq!(mods.target.minecraft_version.as_deref(), Some("1.21.1"));
         assert_eq!(mods.target.loader, Some(ContentLoader::Neoforge));
 

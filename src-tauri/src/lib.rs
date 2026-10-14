@@ -606,6 +606,21 @@ async fn content_search(
 }
 
 #[tauri::command]
+async fn content_count(
+    instance: InstanceId,
+    source: ProjectSource,
+    kind: ContentKind,
+    text: String,
+    filters: ContentFilters,
+    app: AppHandle,
+) -> Result<u32, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_count(&site, kind, &text, filters).await?)
+}
+
+#[tauri::command]
 async fn content_categories(
     source: ProjectSource,
     kind: ContentKind,
@@ -1344,6 +1359,7 @@ pub fn run() {
             content_versions,
             content_changelog,
             content_categories,
+            content_count,
             content_install,
             content_remove_plan,
             content_remove,

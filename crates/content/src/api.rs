@@ -978,7 +978,7 @@ impl ContentSource for CurseforgeApi {
 
 #[cfg(test)]
 mod tests {
-    use launcher_api::{ContentEnvironment, ContentFilters, ContentLoader};
+    use launcher_api::{ContentAge, ContentEnvironment, ContentFilters, ContentLoader};
 
     use super::*;
     use crate::testing::Site;
@@ -1071,7 +1071,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn filters_are_sent_as_categories_and_a_sort_field() {
+    async fn filters_are_sent_as_categories_and_a_sort_field_and_nothing_only_modrinth_knows() {
         let site = Site::open().await;
         site.page(
             "/mods/search",
@@ -1086,6 +1086,9 @@ mod tests {
                 categories: vec!["412".into(), "storage".into(), "420".into()],
                 sort,
                 environment: Some(ContentEnvironment::Client),
+                updated_within: Some(ContentAge::Month),
+                license: Some("MIT".into()),
+                open_source: true,
             },
             page: ContentPage::default(),
         };

@@ -1,25 +1,47 @@
+import { useState, type ReactNode } from "react";
 import {
   Button,
   Checkbox,
   cn,
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  Tabs,
-  TabsList,
-  TabsTrigger,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Switch,
 } from "@createrington/ui";
 import {
   ArrowDownWideNarrow,
   ChevronDown,
+  LoaderCircle,
   SlidersHorizontal,
 } from "lucide-react";
 import type { AddContent } from "../hooks/use-add-content";
-import type { ContentEnvironment, ContentSort } from "../lib/contents";
+import { useResultCount } from "../hooks/use-result-count";
+import {
+  activeFilters,
+  CATEGORIES_MAX,
+  filtersFor,
+  NO_NARROWING,
+  resultCount,
+  SITE_LABELS,
+  targetLabel,
+  type ContentAge,
+  type ContentEnvironment,
+  type ContentKind,
+  type ContentSort,
+  type Narrowing,
+} from "../lib/contents";
+import { keepOpenOnTitleBar } from "../lib/titleBar";
+import { DialogContent } from "./dialog";
 
 const SORTS: { id: ContentSort; label: string }[] = [
   { id: "relevance", label: "Relevance" },
@@ -28,17 +50,43 @@ const SORTS: { id: ContentSort; label: string }[] = [
   { id: "updated", label: "Updated" },
 ];
 
-const ENVIRONMENTS: { id: ContentEnvironment | "any"; label: string }[] = [
-  { id: "any", label: "Any" },
+const ANY = "any";
+
+const ENVIRONMENTS: { id: ContentEnvironment | typeof ANY; label: string }[] = [
+  { id: ANY, label: "Any" },
   { id: "client", label: "Client" },
   { id: "server", label: "Server" },
 ];
 
+const AGES: { id: ContentAge | typeof ANY; label: string }[] = [
+  { id: ANY, label: "Any time" },
+  { id: "week", label: "Past week" },
+  { id: "month", label: "Past month" },
+  { id: "quarter", label: "Past 3 months" },
+  { id: "year", label: "Past year" },
+];
+
+const LICENSES: { id: string; label: string }[] = [
+  { id: ANY, label: "Any license" },
+  { id: "MIT", label: "MIT" },
+  { id: "Apache-2.0", label: "Apache 2.0" },
+  { id: "GPL-3.0-only", label: "GPL 3.0" },
+  { id: "GPL-3.0-or-later", label: "GPL 3.0 or later" },
+  { id: "LGPL-3.0-only", label: "LGPL 3.0" },
+  { id: "LGPL-3.0-or-later", label: "LGPL 3.0 or later" },
+  { id: "MPL-2.0", label: "MPL 2.0" },
+  { id: "CC0-1.0", label: "CC0 1.0" },
+  { id: "LicenseRef-All-Rights-Reserved", label: "All rights reserved" },
+];
+
+const KIND_NAMES: Record<ContentKind, string> = {
+  mod: "Mods",
+  resourcepack: "Resource packs",
+  shader: "Shaders",
+};
+
 const CONTROL =
   "border-input dark:bg-input/30 dark:hover:bg-input/50 dark:data-[state=open]:bg-input/50 flex h-8 shrink-0 items-center gap-[7px] rounded-md border pr-[9px] pl-2.5 text-[13px] whitespace-nowrap shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:shrink-0";
-
-const HEADING =
-  "text-muted-foreground px-2 pt-1.5 pb-1 text-xs font-semibold tracking-wider uppercase";
 
 export function SortMenu({ add }: { add: AddContent }) {
   const label = SORTS.find((sort) => sort.id === add.sort)?.label ?? "";
@@ -71,133 +119,258 @@ export function SortMenu({ add }: { add: AddContent }) {
   );
 }
 
-function CategoryList({ add }: { add: AddContent }) {
-  if (add.categoriesFailed) {
-    return (
-      <p className="text-muted-foreground px-2 py-1.5 text-[13px]">
-        Categories are not available.
-      </p>
-    );
-  }
-  if (!add.categoryList) {
-    return (
-      <p className="text-muted-foreground px-2 py-1.5 text-[13px]">
-        Loading categories
-      </p>
-    );
-  }
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <>
+    <div className="flex flex-col gap-2">
+      <span className="text-[13px] font-medium">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function Choice<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { id: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <Field label={label}>
+      <Select value={value} onValueChange={(next) => onChange(next as T)}>
+        <SelectTrigger size="sm" aria-label={label} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((option) => (
+            <SelectItem key={option.id} value={option.id}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
+  );
+}
+
+function Categories({
+  add,
+  draft,
+  onToggle,
+}: {
+  add: AddContent;
+  draft: Narrowing;
+  onToggle: (id: string) => void;
+}) {
+  if (add.categoriesFailed || !add.categoryList) {
+    return (
+      <p className="text-muted-foreground text-[13px]">
+        {add.categoriesFailed
+          ? "Categories are not available."
+          : "Loading categories"}
+      </p>
+    );
+  }
+  const full = draft.categories.length >= CATEGORIES_MAX;
+  return (
+    <div className="columns-3 gap-x-4">
       {add.categoryList.map((category) => {
-        const checked = add.picked.has(category.id);
-        const full = add.pickedFull && !checked;
+        const checked = draft.categories.includes(category.id);
+        const disabled = full && !checked;
         return (
           <label
             key={category.id}
             className={cn(
-              "flex h-7.5 shrink-0 items-center gap-2.5 rounded-sm pr-2 text-[13px]",
-              category.parentId ? "pl-8.5" : "pl-2",
-              full
+              "flex h-7.5 break-inside-avoid items-center gap-2.5 rounded-sm pr-1.5 text-[13px]",
+              category.parentId ? "pl-8" : "pl-1.5",
+              disabled
                 ? "text-muted-foreground"
                 : "hover:bg-accent/50 cursor-pointer",
             )}
           >
             <Checkbox
               checked={checked}
-              disabled={full}
-              onCheckedChange={() => add.toggleCategory(category.id)}
+              disabled={disabled}
+              onCheckedChange={() => onToggle(category.id)}
             />
             <span className="truncate">{category.name}</span>
           </label>
         );
       })}
-    </>
+    </div>
+  );
+}
+
+function FiltersDialog({
+  add,
+  open,
+  onClose,
+}: {
+  add: AddContent;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState(add.narrowing);
+  const [opened, setOpened] = useState(false);
+  if (open !== opened) {
+    setOpened(open);
+    if (open) setDraft(add.narrowing);
+  }
+  const count = useResultCount(open, draft, add.countWith);
+  const modrinth = add.site === "modrinth";
+  const drafted = activeFilters(filtersFor(draft, null, add.site, add.kind));
+  const target = add.results ? ` for ${targetLabel(add.results.target)}` : "";
+  const edit = (patch: Partial<Narrowing>) =>
+    setDraft((now) => ({ ...now, ...patch }));
+  const toggle = (id: string) =>
+    setDraft((now) => ({
+      ...now,
+      categories: now.categories.includes(id)
+        ? now.categories.filter((picked) => picked !== id)
+        : now.categories.length < CATEGORIES_MAX
+          ? [...now.categories, id]
+          : now.categories,
+    }));
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent
+        className="flex max-h-[calc(100%-6rem)] flex-col gap-0 p-0 text-sm sm:max-w-160"
+        onInteractOutside={keepOpenOnTitleBar}
+      >
+        <DialogHeader className="border-border gap-1 border-b py-4 pr-12 pl-5">
+          <DialogTitle className="text-base">Filters</DialogTitle>
+          <DialogDescription className="text-[13px]">
+            {KIND_NAMES[add.kind]} on {SITE_LABELS[add.site]}
+            {target}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 pt-4 pb-5">
+          {modrinth && (
+            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+              {add.kind === "mod" && (
+                <Choice
+                  label="Environment"
+                  value={draft.environment ?? ANY}
+                  options={ENVIRONMENTS}
+                  onChange={(next) =>
+                    edit({ environment: next === ANY ? null : next })
+                  }
+                />
+              )}
+              <Choice
+                label="Updated within"
+                value={draft.updatedWithin ?? ANY}
+                options={AGES}
+                onChange={(next) =>
+                  edit({ updatedWithin: next === ANY ? null : next })
+                }
+              />
+              <Choice
+                label="License"
+                value={draft.license ?? ANY}
+                options={LICENSES}
+                onChange={(next) =>
+                  edit({ license: next === ANY ? null : next })
+                }
+              />
+              <label className="flex h-8 cursor-pointer items-center gap-2.5 self-end text-[13px]">
+                <Switch
+                  checked={draft.openSource}
+                  onCheckedChange={(on) => edit({ openSource: on })}
+                />
+                Open source only
+              </label>
+            </div>
+          )}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-baseline justify-between">
+              <span className="text-[13px] font-medium">Categories</span>
+              <span className="text-muted-foreground text-xs tabular-nums">
+                {draft.categories.length} of {CATEGORIES_MAX} picked
+              </span>
+            </div>
+            <Categories add={add} draft={draft} onToggle={toggle} />
+          </div>
+        </div>
+        <div className="border-border flex shrink-0 items-center gap-2 border-t px-5 pt-3 pb-4">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mr-auto"
+            disabled={drafted === 0}
+            onClick={() => setDraft(NO_NARROWING)}
+          >
+            Clear all
+          </Button>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            className="w-44 tabular-nums"
+            disabled={count.loading}
+            onClick={() => {
+              add.narrow(draft);
+              onClose();
+            }}
+          >
+            {count.loading ? (
+              <LoaderCircle
+                aria-label="Counting results"
+                className="animate-spin"
+              />
+            ) : (
+              <>
+                Apply
+                {count.total !== null && (
+                  <span>({resultCount(count.total, add.site)})</span>
+                )}
+              </>
+            )}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 export function FiltersButton({ add }: { add: AddContent }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Popover
-      onOpenChange={(open) => {
-        if (open && add.categoriesFailed) add.retryCategories();
-      }}
-    >
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Filters, ${add.filterCount} active`}
-          className={cn(CONTROL, "w-27")}
-        >
-          <SlidersHorizontal className="text-muted-foreground size-[15px]" />
-          <span className="flex-1 text-left">Filters</span>
-          <span
-            aria-hidden="true"
-            className={cn(
-              "grid h-4.5 min-w-4.5 place-items-center rounded-full px-[5px] text-[11px] font-semibold tabular-nums",
-              add.filterCount === 0
-                ? "bg-muted text-muted-foreground"
-                : "bg-primary text-primary-foreground",
-            )}
-          >
-            {add.filterCount}
-          </span>
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        aria-label="Filters"
-        align="end"
-        sideOffset={6}
-        collisionPadding={8}
-        className="flex max-h-105 w-75 flex-col rounded-lg p-0 text-sm"
+    <>
+      <button
+        type="button"
+        aria-label={`Filters, ${add.filterCount} active`}
+        className={cn(CONTROL, "w-27")}
+        onClick={() => {
+          if (add.categoriesFailed) add.retryCategories();
+          setOpen(true);
+        }}
       >
-        <div className="border-border flex h-11 shrink-0 items-center justify-between border-b pr-2 pl-3.5">
-          <p className="font-semibold">Filters</p>
-          <Button
-            variant="ghost"
-            size="sm"
-            className={cn(
-              "text-muted-foreground h-7 px-2 text-[13px]",
-              add.filterCount === 0 && "invisible",
-            )}
-            onClick={add.clearFilters}
-          >
-            Clear
-          </Button>
-        </div>
-        <div className="flex min-h-0 flex-col overflow-y-auto px-1.5 pt-1.5 pb-2">
-          {add.environmentOn && (
-            <>
-              <p className={HEADING}>Environment</p>
-              <Tabs
-                value={add.environment ?? "any"}
-                className="contents"
-                onValueChange={(next) =>
-                  add.setEnvironment(
-                    next === "any" ? null : (next as ContentEnvironment),
-                  )
-                }
-              >
-                <TabsList
-                  aria-label="Environment"
-                  className="mx-2 mb-2 grid h-8 shrink-0 grid-cols-3 p-0.5"
-                >
-                  {ENVIRONMENTS.map((environment) => (
-                    <TabsTrigger
-                      key={environment.id}
-                      value={environment.id}
-                      className="h-7 text-[13px]"
-                    >
-                      {environment.label}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </Tabs>
-            </>
+        <SlidersHorizontal className="text-muted-foreground size-[15px]" />
+        <span className="flex-1 text-left">Filters</span>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "grid h-4.5 min-w-4.5 place-items-center rounded-full px-[5px] text-[11px] font-semibold tabular-nums",
+            add.filterCount === 0
+              ? "bg-muted text-muted-foreground"
+              : "bg-primary text-primary-foreground",
           )}
-          <p className={HEADING}>Categories</p>
-          <CategoryList add={add} />
-        </div>
-      </PopoverContent>
-    </Popover>
+        >
+          {add.filterCount}
+        </span>
+      </button>
+      <FiltersDialog add={add} open={open} onClose={() => setOpen(false)} />
+    </>
   );
 }
