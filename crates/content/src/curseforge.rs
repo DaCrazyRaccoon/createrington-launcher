@@ -417,6 +417,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::Changelogs;
 
     /// Stands in for the app: answers what it was given, refuses with what it was given, and notes what it was asked.
     #[derive(Default)]
@@ -825,6 +826,27 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(odd, ContentError::NotFound { .. }));
+        assert_eq!(
+            *app.asked.lock().unwrap(),
+            ["changelog 328085 6641610", "changelog 328085 1"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_changelog_read_once_is_not_asked_for_again() {
+        let app = FakeApp::default();
+        let curseforge = Curseforge::new(&app);
+        let changelogs = Changelogs::new();
+
+        for _ in 0..2 {
+            let changelog = changelogs
+                .get(&curseforge, "328085", "6641610")
+                .await
+                .unwrap();
+            assert_eq!(changelog.as_deref(), Some("<p>Fixed</p>"));
+            let none = changelogs.get(&curseforge, "328085", "1").await.unwrap();
+            assert_eq!(none, None);
+        }
         assert_eq!(
             *app.asked.lock().unwrap(),
             ["changelog 328085 6641610", "changelog 328085 1"]
