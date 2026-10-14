@@ -8,6 +8,7 @@ export interface ResultCount {
 
 interface Answer {
   draft: Narrowing;
+  countWith: (narrowing: Narrowing) => Promise<number>;
   total: number | null;
 }
 
@@ -26,10 +27,10 @@ export function useResultCount(
     const timer = setTimeout(() => {
       countWith(draft)
         .then((total) => {
-          if (!stale) setAnswer({ draft, total });
+          if (!stale) setAnswer({ draft, countWith, total });
         })
         .catch(() => {
-          if (!stale) setAnswer({ draft, total: null });
+          if (!stale) setAnswer({ draft, countWith, total: null });
         });
     }, SETTLE_MS);
     return () => {
@@ -38,6 +39,7 @@ export function useResultCount(
     };
   }, [open, draft, countWith]);
 
-  const current = answer?.draft === draft ? answer : null;
+  const current =
+    answer?.draft === draft && answer.countWith === countWith ? answer : null;
   return { total: current?.total ?? null, loading: current === null };
 }
