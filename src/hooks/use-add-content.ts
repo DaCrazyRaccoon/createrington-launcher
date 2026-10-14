@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  CATEGORIES_MAX,
+  getContentCategories,
   installContent,
   planContent,
   planContentFile,
@@ -7,12 +9,16 @@ import {
   projectKey,
   searchContent,
   updateContent,
+  type ContentCategory,
+  type ContentEnvironment,
   type ContentFile,
+  type ContentFilters,
   type ContentHit,
   type ContentHits,
   type ContentKind,
   type ContentPlan,
   type ContentSite,
+  type ContentSort,
 } from "../lib/contents";
 import { isFailure } from "../lib/failure";
 
@@ -41,6 +47,18 @@ export interface AddContent {
   installedNow: ReadonlySet<string>;
   manual: ContentPlan | null;
   confirmation: Confirmation | null;
+  sort: ContentSort;
+  categoryList: ContentCategory[] | null;
+  categoriesFailed: boolean;
+  picked: ReadonlySet<string>;
+  pickedFull: boolean;
+  environment: ContentEnvironment | null;
+  environmentOn: boolean;
+  filterCount: number;
+  setSort: (sort: ContentSort) => void;
+  toggleCategory: (id: string) => void;
+  setEnvironment: (environment: ContentEnvironment | null) => void;
+  clearFilters: () => void;
   setKind: (kind: ContentKind) => void;
   setSite: (site: ContentSite) => void;
   setText: (text: string) => void;
@@ -71,6 +89,8 @@ const UNKNOWN_FAILURE = "The site could not be asked.";
 const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
 const NONE_ANSWERED: ReadonlyMap<string, ContentHits> = new Map();
+const NONE_LISTED: ReadonlyMap<string, ContentCategory[]> = new Map();
+const NONE_PICKED: readonly string[] = [];
 
 function messageOf(error: unknown, fallback: string): string {
   return isFailure(error) ? error.message : fallback;
@@ -116,8 +136,24 @@ export function useAddContent(
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [listed, setListed] = useState(contents);
   const [awaitsList, setAwaitsList] = useState(false);
+  const [sort, setSortState] = useState<ContentSort | null>(null);
+  const [categories, setCategories] = useState(NONE_PICKED);
+  const [environment, setEnvironmentState] =
+    useState<ContentEnvironment | null>(null);
+  const [categoryLists, setCategoryLists] = useState(NONE_LISTED);
+  const [categoriesFailed, setCategoriesFailed] = useState<string | null>(null);
   const plans = useRef(0);
-  const key = [site, kind, query, page].join("\n");
+  const environmentOn = site === "modrinth" && kind === "mod";
+  const filters = useMemo<ContentFilters>(
+    () => ({
+      categories: [...categories],
+      sort,
+      environment: environmentOn ? environment : null,
+    }),
+    [categories, sort, environment, environmentOn],
+  );
+  const key = [site, kind, query, page, JSON.stringify(filters)].join("\n");
+  const listKey = `${site}\n${kind}`;
   const shownKey = useRef(key);
 
   if (contents !== listed) {
@@ -149,7 +185,7 @@ export function useAddContent(
     if ((known && outdated !== key) || searchFailure?.key === key) return;
     let stale = false;
     const refreshed = () => setOutdated((now) => (now === key ? null : now));
-    searchContent(instance, site, kind, query, page)
+    searchContent(instance, site, kind, query, filters, page)
       .then((hits) => {
         if (stale) return;
         setAnswered((now) => new Map(now).set(key, hits));
@@ -173,6 +209,7 @@ export function useAddContent(
     site,
     kind,
     query,
+    filters,
     page,
     key,
     answered,
@@ -180,16 +217,72 @@ export function useAddContent(
     searchFailure,
   ]);
 
-  const setKind = useCallback((next: ContentKind) => {
-    setKindState(next);
-    setPage(0);
-    setShown(null);
+  useEffect(() => {
+    if (categoryLists.has(listKey) || categoriesFailed === listKey) return;
+    let stale = false;
+    getContentCategories(site, kind)
+      .then((list) => {
+        if (!stale) setCategoryLists((now) => new Map(now).set(listKey, list));
+      })
+      .catch(() => {
+        if (!stale) setCategoriesFailed(listKey);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [site, kind, listKey, categoryLists, categoriesFailed]);
+
+  const resetFilters = useCallback(() => {
+    setCategories(NONE_PICKED);
+    setEnvironmentState(null);
+    setCategoriesFailed(null);
   }, []);
 
-  const setSite = useCallback((next: ContentSite) => {
-    setSiteState(next);
+  const setKind = useCallback(
+    (next: ContentKind) => {
+      setKindState(next);
+      setPage(0);
+      setShown(null);
+      resetFilters();
+    },
+    [resetFilters],
+  );
+
+  const setSite = useCallback(
+    (next: ContentSite) => {
+      setSiteState(next);
+      setPage(0);
+      setShown(null);
+      resetFilters();
+    },
+    [resetFilters],
+  );
+
+  const setSort = useCallback((next: ContentSort) => {
+    setSortState(next);
     setPage(0);
-    setShown(null);
+  }, []);
+
+  const toggleCategory = useCallback((id: string) => {
+    setCategories((now) =>
+      now.includes(id)
+        ? now.filter((picked) => picked !== id)
+        : now.length < CATEGORIES_MAX
+          ? [...now, id]
+          : now,
+    );
+    setPage(0);
+  }, []);
+
+  const setEnvironment = useCallback((next: ContentEnvironment | null) => {
+    setEnvironmentState(next);
+    setPage(0);
+  }, []);
+
+  const clearFilters = useCallback(() => {
+    setCategories(NONE_PICKED);
+    setEnvironmentState(null);
+    setPage(0);
   }, []);
 
   const changeText = useCallback((next: string) => {
@@ -371,6 +464,19 @@ export function useAddContent(
     installedNow,
     manual: manual?.plan ?? null,
     confirmation,
+    sort: sort ?? (text.trim() ? "relevance" : "downloads"),
+    categoryList: categoryLists.get(listKey) ?? null,
+    categoriesFailed: categoriesFailed === listKey,
+    picked: new Set(categories),
+    pickedFull: categories.length >= CATEGORIES_MAX,
+    environment: environmentOn ? environment : null,
+    environmentOn,
+    filterCount:
+      categories.length + (environmentOn && environment !== null ? 1 : 0),
+    setSort,
+    toggleCategory,
+    setEnvironment,
+    clearFilters,
     setKind,
     setSite,
     setText: changeText,

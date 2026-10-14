@@ -173,19 +173,46 @@ export interface ContentPlan {
   elsewhere: ContentFile | null;
 }
 
+export type ContentSort = "relevance" | "downloads" | "newest" | "updated";
+
+export type ContentEnvironment = "client" | "server";
+
+export interface ContentFilters {
+  categories: string[];
+  sort: ContentSort | null;
+  environment: ContentEnvironment | null;
+}
+
+export interface ContentCategory {
+  id: string;
+  name: string;
+  parentId: string | null;
+}
+
+export const CATEGORIES_MAX = 10;
+
 export function searchContent(
   instance: string,
   source: ContentSite,
   kind: ContentKind,
   text: string,
+  filters: ContentFilters,
   page: number,
 ): Promise<ContentHits> {
   return invokeFor<ContentHits>("content_search", instance, {
     source,
     kind,
     text,
+    filters,
     page,
   });
+}
+
+export function getContentCategories(
+  source: ContentSite,
+  kind: ContentKind,
+): Promise<ContentCategory[]> {
+  return invoke<ContentCategory[]>("content_categories", { source, kind });
 }
 
 export function planContent(

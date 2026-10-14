@@ -53,6 +53,7 @@ import { ContentIcon, PlannedFile, SiteDot } from "./content-tiles";
 import { ContentDetail } from "./ContentDetail";
 import { ManualDownloadDialog } from "./ManualDownloadDialog";
 import { Notice } from "./Notice";
+import { FiltersButton, SortMenu } from "./SearchFilters";
 
 interface AddContentDialogProps {
   instance: string;
@@ -509,9 +510,8 @@ function AddContentSteps({
     );
   }
 
-  const filters = add.results ? targetLabel(add.results.target) : "";
   const footerText = add.results
-    ? `For ${filters}${add.results.pagination.total === 0 ? "" : add.text.trim() ? "" : ", most downloaded first"}`
+    ? `For ${targetLabel(add.results.target)}`
     : "";
 
   return (
@@ -556,7 +556,7 @@ function AddContentSteps({
             ))}
           </TabsList>
         </Tabs>
-        <div className="relative flex-1">
+        <div className="relative min-w-0 flex-1">
           <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
           <Input
             ref={searchInput}
@@ -586,6 +586,8 @@ function AddContentSteps({
             </Button>
           )}
         </div>
+        <SortMenu add={add} />
+        <FiltersButton add={add} />
       </div>
       <div
         ref={list}

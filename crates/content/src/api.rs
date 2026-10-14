@@ -5,9 +5,10 @@ use std::{
 };
 
 use launcher_api::{
-    ContentDependency, ContentDownload, ContentFile, ContentFiles, ContentKind, ContentLoader,
-    ContentPage, ContentQuery, ContentSearch, ContentTarget, LatestFile, PackFileSource, Project,
-    ProjectHit, ProjectSource, ReleaseType, CONTENT_FINGERPRINTS_MAX,
+    ContentCategory, ContentDependency, ContentDownload, ContentFile, ContentFiles, ContentKind,
+    ContentLoader, ContentPage, ContentQuery, ContentSearch, ContentSort, ContentTarget,
+    LatestFile, PackFileSource, Project, ProjectHit, ProjectSource, ReleaseType,
+    CONTENT_CATEGORIES_MAX, CONTENT_FINGERPRINTS_MAX,
 };
 use reqwest::{
     header::{HeaderMap, HeaderValue, ACCEPT},
@@ -43,6 +44,9 @@ const MOST_RESULTS: u64 = 10_000;
 /// The most IDs the batch endpoints take in one request.
 const BATCH: usize = 100;
 const SORT_BY_POPULARITY: u32 = 2;
+const SORT_BY_LAST_UPDATED: u32 = 3;
+const SORT_BY_TOTAL_DOWNLOADS: u32 = 6;
+const SORT_BY_RELEASED_DATE: u32 = 11;
 /// A project is kept this long, so the files, the changelog and the identity of its files do not ask for it again.
 const PROJECT_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
 /// A project CurseForge does not know, or that is no content, is kept this long.
@@ -151,6 +155,16 @@ struct RawCategory {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCategoryEntry {
+    id: u64,
+    name: String,
+    class_id: Option<u64>,
+    parent_category_id: Option<u64>,
+    is_class: Option<bool>,
+}
+
+#[derive(Deserialize)]
 struct RawPicture {
     url: String,
 }
@@ -251,6 +265,15 @@ fn kind_of(class_id: u64) -> Option<(ContentKind, &'static str)> {
         CLASS_RESOURCE_PACKS => Some((ContentKind::Resourcepack, "texture-packs")),
         CLASS_SHADERS => Some((ContentKind::Shader, "shaders")),
         _ => None,
+    }
+}
+
+fn sort_field(sort: Option<ContentSort>) -> u32 {
+    match sort {
+        None | Some(ContentSort::Relevance) => SORT_BY_POPULARITY,
+        Some(ContentSort::Downloads) => SORT_BY_TOTAL_DOWNLOADS,
+        Some(ContentSort::Newest) => SORT_BY_RELEASED_DATE,
+        Some(ContentSort::Updated) => SORT_BY_LAST_UPDATED,
     }
 }
 
@@ -650,7 +673,7 @@ impl ContentSource for CurseforgeApi {
         ProjectSource::Curseforge
     }
 
-    /// Most popular first, as through the app. A kind CurseForge has no class for answers nothing.
+    /// Most popular first without a sort, as through the app. A kind CurseForge has no class for answers nothing.
     async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
         let page = query.page.clamped();
         let nothing = ContentSearch {
@@ -666,13 +689,26 @@ impl ContentSource for CurseforgeApi {
         let mut pairs = vec![
             ("gameId", MINECRAFT.to_string()),
             ("classId", class.to_string()),
-            ("sortField", SORT_BY_POPULARITY.to_string()),
+            ("sortField", sort_field(query.filters.sort).to_string()),
             ("sortOrder", "desc".to_owned()),
             ("index", page.offset().to_string()),
             ("pageSize", page_size_within(page).to_string()),
         ];
         if !query.text.is_empty() {
             pairs.push(("searchFilter", query.text.clone()));
+        }
+        let categories: Vec<u64> = query
+            .filters
+            .categories
+            .iter()
+            .filter_map(|id| id_of(id))
+            .take(CONTENT_CATEGORIES_MAX)
+            .collect();
+        if !categories.is_empty() {
+            pairs.push((
+                "categoryIds",
+                serde_json::to_string(&categories).unwrap_or_default(),
+            ));
         }
         if let Some(version) = &query.target.minecraft_version {
             pairs.push(("gameVersion", version.clone()));
@@ -705,6 +741,38 @@ impl ContentSource for CurseforgeApi {
                 answer.pagination.total_count.min(MOST_RESULTS),
             ),
         })
+    }
+
+    /// A category right under its kind names the class as its parent: it gets none here.
+    async fn categories(&self, kind: &ContentKind) -> Result<Vec<ContentCategory>, ContentError> {
+        let Some(class) = class_of(kind) else {
+            return Ok(Vec::new());
+        };
+        let pairs = [
+            ("gameId", MINECRAFT.to_string()),
+            ("classId", class.to_string()),
+        ];
+        let Some(answer) = self
+            .get::<Data<Vec<RawCategoryEntry>>>("/categories", &pairs)
+            .await?
+        else {
+            return Ok(Vec::new());
+        };
+        Ok(answer
+            .data
+            .into_iter()
+            .filter(|entry| {
+                entry.is_class != Some(true) && entry.class_id.is_none_or(|id| id == class)
+            })
+            .map(|entry| ContentCategory {
+                id: entry.id.to_string(),
+                name: entry.name,
+                parent_id: entry
+                    .parent_category_id
+                    .filter(|parent| *parent != class)
+                    .map(|parent| parent.to_string()),
+            })
+            .collect())
     }
 
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
@@ -910,7 +978,7 @@ impl ContentSource for CurseforgeApi {
 
 #[cfg(test)]
 mod tests {
-    use launcher_api::ContentLoader;
+    use launcher_api::{ContentEnvironment, ContentFilters, ContentLoader};
 
     use super::*;
     use crate::testing::Site;
@@ -1003,6 +1071,98 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn filters_are_sent_as_categories_and_a_sort_field() {
+        let site = Site::open().await;
+        site.page(
+            "/mods/search",
+            r#"{"data":[],"pagination":{"index":0,"pageSize":20,"resultCount":0,"totalCount":0}}"#,
+        );
+        let api = api(&site);
+        let sorted = |sort| ContentQuery {
+            text: String::new(),
+            kind: ContentKind::Mod,
+            target: ContentTarget::default(),
+            filters: ContentFilters {
+                categories: vec!["412".into(), "storage".into(), "420".into()],
+                sort,
+                environment: Some(ContentEnvironment::Client),
+            },
+            page: ContentPage::default(),
+        };
+
+        for sort in [
+            None,
+            Some(ContentSort::Relevance),
+            Some(ContentSort::Downloads),
+            Some(ContentSort::Newest),
+            Some(ContentSort::Updated),
+        ] {
+            api.search(&sorted(sort)).await.unwrap();
+        }
+
+        let asked: Vec<String> = site.targets();
+        let fields: Vec<&str> = asked
+            .iter()
+            .map(|target| {
+                target
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix("sortField="))
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(fields, ["2", "2", "6", "11", "3"]);
+        assert!(
+            asked
+                .iter()
+                .all(|target| target.ends_with("&categoryIds=[412,420]")),
+            "{asked:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn categories_of_a_class_name_their_parent_but_not_the_class() {
+        let site = Site::open().await;
+        site.page(
+            "/categories",
+            r#"{"data":[
+                {"id":6,"gameId":432,"name":"Mods","slug":"mc-mods","classId":null,"parentCategoryId":null,"isClass":true},
+                {"id":412,"gameId":432,"name":"Technology","slug":"technology","classId":6,"parentCategoryId":6},
+                {"id":417,"gameId":432,"name":"Energy","slug":"technology-energy","classId":6,"parentCategoryId":412},
+                {"id":393,"gameId":432,"name":"16x","slug":"16x","classId":12,"parentCategoryId":12}
+            ]}"#,
+        );
+        let api = api(&site);
+
+        let found = api.categories(&ContentKind::Mod).await.unwrap();
+        let other = api
+            .categories(&ContentKind::Other("datapack".into()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found,
+            [
+                ContentCategory {
+                    id: "412".into(),
+                    name: "Technology".into(),
+                    parent_id: None,
+                },
+                ContentCategory {
+                    id: "417".into(),
+                    name: "Energy".into(),
+                    parent_id: Some("412".into()),
+                },
+            ]
+        );
+        assert!(other.is_empty());
+        assert_eq!(
+            site.targets(),
+            ["GET /categories?gameId=432&classId=6"],
+            "a kind without a class is not asked"
+        );
+    }
+
+    #[tokio::test]
     async fn a_search_is_asked_as_the_app_asks_it_and_read_into_the_launcher_shape() {
         let site = Site::open().await;
         site.page(
@@ -1016,6 +1176,7 @@ mod tests {
             text: "create & co".into(),
             kind: ContentKind::Mod,
             target: target(),
+            filters: ContentFilters::default(),
             page: ContentPage { page: 1, limit: 2 },
         };
 
@@ -1062,6 +1223,7 @@ mod tests {
             text: String::new(),
             kind: ContentKind::Shader,
             target: target(),
+            filters: ContentFilters::default(),
             page: ContentPage::default(),
         };
         api.search(&shaders).await.unwrap();
@@ -1462,6 +1624,7 @@ mod tests {
             text: String::new(),
             kind: ContentKind::Mod,
             target: ContentTarget::default(),
+            filters: ContentFilters::default(),
             page,
         };
 
@@ -1541,6 +1704,7 @@ mod tests {
             text: "create".into(),
             kind: ContentKind::Mod,
             target: target(),
+            filters: ContentFilters::default(),
             page: ContentPage::default(),
         };
         let found = api.search(&query).await.unwrap();

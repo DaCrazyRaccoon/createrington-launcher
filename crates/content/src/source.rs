@@ -1,8 +1,8 @@
 use std::future::Future;
 
 use launcher_api::{
-    ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery, ContentSearch,
-    ContentTarget, Project, ProjectSource,
+    ContentCategory, ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery,
+    ContentSearch, ContentTarget, Project, ProjectSource,
 };
 use serde::{Deserialize, Serialize};
 
@@ -107,6 +107,12 @@ pub trait ContentSource: Sync {
         &self,
         query: &ContentQuery,
     ) -> impl Future<Output = Result<ContentSearch, ContentError>> + Send;
+
+    /// The categories a search of this kind can narrow to, as the site lists them. Empty for a kind the site does not have.
+    fn categories(
+        &self,
+        kind: &ContentKind,
+    ) -> impl Future<Output = Result<Vec<ContentCategory>, ContentError>> + Send;
 
     /// The projects with these IDs, in the order asked. One the site does not know, or that is not a mod, a resource pack or a shader, is left out.
     fn projects(

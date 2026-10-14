@@ -5,9 +5,9 @@ use std::{
 };
 
 use launcher_api::{
-    ContentDependency, ContentDownload, ContentFile, ContentFiles, ContentKind, ContentLoader,
-    ContentPage, ContentQuery, ContentSearch, ContentTarget, PackFileSource, Pagination, Project,
-    ProjectHit, ProjectSource, ReleaseType,
+    ContentCategory, ContentDependency, ContentDownload, ContentEnvironment, ContentFile,
+    ContentFiles, ContentKind, ContentLoader, ContentPage, ContentQuery, ContentSearch,
+    ContentTarget, PackFileSource, Pagination, Project, ProjectHit, ProjectSource, ReleaseType,
 };
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -70,6 +70,13 @@ struct Listed {
 struct SearchAnswer {
     hits: Vec<Hit>,
     total_hits: u64,
+}
+
+#[derive(Deserialize)]
+struct CategoryTag {
+    name: String,
+    project_type: String,
+    header: String,
 }
 
 #[derive(Deserialize)]
@@ -362,6 +369,36 @@ fn json_list(items: &[String]) -> String {
     serde_json::to_string(items).unwrap_or_default()
 }
 
+fn environment_facets(environment: ContentEnvironment) -> [Vec<String>; 2] {
+    let (needed, other) = match environment {
+        ContentEnvironment::Client => ("client_side", "server_side"),
+        ContentEnvironment::Server => ("server_side", "client_side"),
+    };
+    [
+        vec![format!("{needed}:required"), format!("{needed}:optional")],
+        vec![format!("{other}:optional"), format!("{other}:unsupported")],
+    ]
+}
+
+fn category_name(tag: &str) -> String {
+    match tag {
+        "worldgen" => "World Generation".to_owned(),
+        "vanilla-like" => "Vanilla-like".to_owned(),
+        "semi-realistic" => "Semi-realistic".to_owned(),
+        _ => tag
+            .split('-')
+            .map(|word| {
+                let mut letters = word.chars();
+                letters
+                    .next()
+                    .map(|first| first.to_uppercase().chain(letters).collect::<String>())
+                    .unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
 fn header_seconds(response: &Response, name: &str) -> Option<u64> {
     response
         .headers()
@@ -619,10 +656,18 @@ impl ContentSource for Modrinth {
                 facets.push(vec![format!("categories:{}", loader.name())]);
             }
         }
-        let index = if query.text.trim().is_empty() {
-            "downloads"
-        } else {
-            "relevance"
+        for category in &query.filters.categories {
+            facets.push(vec![format!("categories:{category}")]);
+        }
+        if query.kind == ContentKind::Mod {
+            if let Some(environment) = query.filters.environment {
+                facets.extend(environment_facets(environment));
+            }
+        }
+        let index = match query.filters.sort {
+            Some(sort) => sort.name(),
+            None if query.text.trim().is_empty() => "downloads",
+            None => "relevance",
         };
         let parameters = [
             ("query", query.text.clone()),
@@ -636,6 +681,20 @@ impl ContentSource for Modrinth {
             projects: answer.hits.into_iter().filter_map(hit_project).collect(),
             pagination: pagination(page.page, page.limit, answer.total_hits),
         })
+    }
+
+    /// Only the tags Modrinth heads "categories": the features, resolutions and performance tags of packs and shaders are left out.
+    async fn categories(&self, kind: &ContentKind) -> Result<Vec<ContentCategory>, ContentError> {
+        let tags: Vec<CategoryTag> = self.get("/tag/category", &[]).await?;
+        Ok(tags
+            .into_iter()
+            .filter(|tag| tag.project_type == kind.name() && tag.header == "categories")
+            .map(|tag| ContentCategory {
+                name: category_name(&tag.name),
+                id: tag.name,
+                parent_id: None,
+            })
+            .collect())
     }
 
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
@@ -891,6 +950,8 @@ impl ContentSource for Modrinth {
 
 #[cfg(test)]
 mod tests {
+    use launcher_api::{ContentFilters, ContentSort};
+
     use super::*;
     use crate::testing::Site;
 
@@ -930,6 +991,7 @@ mod tests {
                 minecraft_version: Some("1.21.1".into()),
                 loader: Some(ContentLoader::Neoforge),
             },
+            filters: ContentFilters::default(),
             page: ContentPage { page: 2, limit: 20 },
         }
     }
@@ -1008,6 +1070,85 @@ mod tests {
                 r#"GET /search?query=&facets=[["project_type:resourcepack"],["versions:1.21.1"]]&index=downloads&offset=40&limit=20"#
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn filters_become_facets_and_the_sort_its_index() {
+        let site = Site::open().await;
+        site.page("/search", SEARCH);
+        let filtered = |kind, environment| ContentQuery {
+            filters: ContentFilters {
+                categories: vec!["storage".into(), "utility".into()],
+                sort: Some(ContentSort::Newest),
+                environment: Some(environment),
+            },
+            ..query("chest", kind)
+        };
+
+        modrinth(&site)
+            .search(&filtered(ContentKind::Mod, ContentEnvironment::Client))
+            .await
+            .unwrap();
+        modrinth(&site)
+            .search(&filtered(ContentKind::Mod, ContentEnvironment::Server))
+            .await
+            .unwrap();
+        modrinth(&site)
+            .search(&filtered(ContentKind::Shader, ContentEnvironment::Client))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            site.targets(),
+            [
+                r#"GET /search?query=chest&facets=[["project_type:mod"],["versions:1.21.1"],["categories:neoforge"],["categories:storage"],["categories:utility"],["client_side:required","client_side:optional"],["server_side:optional","server_side:unsupported"]]&index=newest&offset=40&limit=20"#,
+                r#"GET /search?query=chest&facets=[["project_type:mod"],["versions:1.21.1"],["categories:neoforge"],["categories:storage"],["categories:utility"],["server_side:required","server_side:optional"],["client_side:optional","client_side:unsupported"]]&index=newest&offset=40&limit=20"#,
+                r#"GET /search?query=chest&facets=[["project_type:shader"],["versions:1.21.1"],["categories:storage"],["categories:utility"]]&index=newest&offset=40&limit=20"#,
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn categories_are_the_tags_headed_categories_of_the_kind_with_readable_names() {
+        let site = Site::open().await;
+        site.page(
+            "/tag/category",
+            r#"[
+                {"icon":"<svg></svg>","name":"game-mechanics","project_type":"mod","header":"categories"},
+                {"icon":"<svg></svg>","name":"worldgen","project_type":"mod","header":"categories"},
+                {"icon":"<svg></svg>","name":"vanilla-like","project_type":"resourcepack","header":"categories"},
+                {"icon":"<svg></svg>","name":"128x","project_type":"resourcepack","header":"resolutions"},
+                {"icon":"<svg></svg>","name":"bloom","project_type":"shader","header":"features"}
+            ]"#,
+        );
+        let modrinth = modrinth(&site);
+
+        let mods = modrinth.categories(&ContentKind::Mod).await.unwrap();
+        let packs = modrinth
+            .categories(&ContentKind::Resourcepack)
+            .await
+            .unwrap();
+        let shaders = modrinth.categories(&ContentKind::Shader).await.unwrap();
+
+        let named = |found: &[ContentCategory]| -> Vec<(String, String)> {
+            found
+                .iter()
+                .map(|category| (category.id.clone(), category.name.clone()))
+                .collect()
+        };
+        assert_eq!(
+            named(&mods),
+            [
+                ("game-mechanics".into(), "Game Mechanics".into()),
+                ("worldgen".into(), "World Generation".into()),
+            ]
+        );
+        assert_eq!(
+            named(&packs),
+            [("vanilla-like".into(), "Vanilla-like".into())]
+        );
+        assert!(shaders.is_empty());
+        assert!(mods.iter().all(|category| category.parent_id.is_none()));
     }
 
     #[tokio::test]
@@ -1647,6 +1788,7 @@ mod tests {
                 text: "sodium".into(),
                 kind: ContentKind::Mod,
                 target: target.clone(),
+                filters: ContentFilters::default(),
                 page: ContentPage { page: 0, limit: 5 },
             })
             .await
