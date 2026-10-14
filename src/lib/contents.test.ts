@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import {
+  categoryGroups,
   contentKey,
   pathKey,
   replacedFileOf,
@@ -101,5 +102,36 @@ describe("replacedFileOf", () => {
   test("names nothing when the installed file is the planned one", () => {
     expect(planned("mods/jade-2.jar")).toBeNull();
     expect(planned("mods/jade-2.jar.disabled")).toBeNull();
+  });
+});
+
+describe("categoryGroups", () => {
+  const category = (id: string, parentId: string | null = null) => ({
+    id,
+    name: id,
+    parentId,
+  });
+
+  test("keeps every category with the ones under it", () => {
+    const groups = categoryGroups([
+      category("adventure"),
+      category("technology"),
+      category("energy", "technology"),
+      category("cables", "energy"),
+      category("world"),
+      category("biomes", "world"),
+    ]);
+    expect(groups.map((group) => group.map((found) => found.id))).toEqual([
+      ["adventure"],
+      ["technology", "energy", "cables"],
+      ["world", "biomes"],
+    ]);
+  });
+
+  test("starts a group when the list opens with a nested one", () => {
+    expect(categoryGroups([category("energy", "technology")])).toEqual([
+      [category("energy", "technology")],
+    ]);
+    expect(categoryGroups([])).toEqual([]);
   });
 });

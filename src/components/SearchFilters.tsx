@@ -29,6 +29,7 @@ import { useResultCount } from "../hooks/use-result-count";
 import {
   activeFilters,
   CATEGORIES_MAX,
+  categoryGroups,
   filtersFor,
   NO_NARROWING,
   resultCount,
@@ -178,29 +179,33 @@ function Categories({
   const full = draft.categories.length >= CATEGORIES_MAX;
   return (
     <div className="columns-3 gap-x-4">
-      {add.categoryList.map((category) => {
-        const checked = draft.categories.includes(category.id);
-        const disabled = full && !checked;
-        return (
-          <label
-            key={category.id}
-            className={cn(
-              "flex h-7.5 break-inside-avoid items-center gap-2.5 rounded-sm pr-1.5 text-[13px]",
-              category.parentId ? "pl-8" : "pl-1.5",
-              disabled
-                ? "text-muted-foreground"
-                : "hover:bg-accent/50 cursor-pointer",
-            )}
-          >
-            <Checkbox
-              checked={checked}
-              disabled={disabled}
-              onCheckedChange={() => onToggle(category.id)}
-            />
-            <span className="truncate">{category.name}</span>
-          </label>
-        );
-      })}
+      {categoryGroups(add.categoryList).map((group) => (
+        <div key={group[0].id} className="break-inside-avoid">
+          {group.map((category) => {
+            const checked = draft.categories.includes(category.id);
+            const disabled = full && !checked;
+            return (
+              <label
+                key={category.id}
+                className={cn(
+                  "flex h-7.5 items-center gap-2.5 rounded-sm pr-1.5 text-[13px]",
+                  category.parentId ? "pl-8" : "pl-1.5",
+                  disabled
+                    ? "text-muted-foreground"
+                    : "hover:bg-accent/50 cursor-pointer",
+                )}
+              >
+                <Checkbox
+                  checked={checked}
+                  disabled={disabled}
+                  onCheckedChange={() => onToggle(category.id)}
+                />
+                <span className="truncate">{category.name}</span>
+              </label>
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 }

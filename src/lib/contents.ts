@@ -273,6 +273,18 @@ export function activeFilters(filters: ContentFilters): number {
   );
 }
 
+export function categoryGroups(
+  categories: ContentCategory[],
+): ContentCategory[][] {
+  const groups: ContentCategory[][] = [];
+  for (const category of categories) {
+    const last = groups[groups.length - 1];
+    if (category.parentId === null || !last) groups.push([category]);
+    else last.push(category);
+  }
+  return groups;
+}
+
 export function resultCount(total: number, site: ContentSite): string {
   const shown = total.toLocaleString("en-US");
   return site === "curseforge" && total >= CURSEFORGE_MOST_RESULTS
