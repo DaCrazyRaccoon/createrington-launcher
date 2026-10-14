@@ -15,7 +15,7 @@ use launcher_auth::{
     Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep, TokenStore,
 };
 use launcher_content::{
-    ContentError, ContentSource, Curseforge, CurseforgeKey, HashedFile, IdentifiedFile,
+    Changelogs, ContentError, ContentSource, Curseforge, CurseforgeKey, HashedFile, IdentifiedFile,
     InstalledContent, KeyFailure, KeyStatus, KeyStore, KeyStoreError, Modrinth, NewestFile,
     ProjectDetails,
 };
@@ -676,10 +676,11 @@ async fn content_changelog(
     project_id: String,
     file_id: String,
     app: AppHandle,
+    changelogs: State<'_, Changelogs>,
 ) -> Result<Option<String>, InstallFailure> {
     let site = Site::of(&app, source)?;
-    let changelog = site
-        .changelog(&project_id, &file_id)
+    let changelog = changelogs
+        .get(&site, &project_id, &file_id)
         .await
         .map_err(InstallError::from)?;
     Ok(changelog)
@@ -1246,6 +1247,7 @@ pub fn run() {
             app.manage(Installers::new(root, instances)?);
             app.manage(Servers::new(&layout)?);
             app.manage(Modrinth::new()?);
+            app.manage(Changelogs::new());
             app.manage(Arc::new(CurseforgeKey::new(Arc::new(Keyring(
                 KeyringStore::curseforge_key(),
             )))));

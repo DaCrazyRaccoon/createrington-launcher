@@ -1,4 +1,5 @@
 mod api;
+mod changelogs;
 mod curseforge;
 mod error;
 mod key;
@@ -8,6 +9,7 @@ mod source;
 mod testing;
 
 pub use api::{CurseforgeApi, CURSEFORGE_API};
+pub use changelogs::Changelogs;
 pub use curseforge::Curseforge;
 pub use error::ContentError;
 pub use key::{CurseforgeKey, KeyError, KeyFailure, KeyStatus, KeyStore, KeyStoreError};
