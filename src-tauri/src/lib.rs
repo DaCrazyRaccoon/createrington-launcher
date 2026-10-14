@@ -8,16 +8,17 @@ use std::{
 };
 
 use launcher_api::{
-    ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery, ContentSearch,
-    ContentTarget, PackFolder, Project, ProjectSource, CONTENT_PAGE_SIZE,
+    ContentCategory, ContentFile, ContentFiles, ContentFilters, ContentKind, ContentPage,
+    ContentQuery, ContentSearch, ContentTarget, PackFolder, Project, ProjectSource,
+    CONTENT_PAGE_SIZE,
 };
 use launcher_auth::{
     Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep, TokenStore,
 };
 use launcher_content::{
-    Changelogs, ContentError, ContentSource, Curseforge, CurseforgeKey, HashedFile, IdentifiedFile,
-    InstalledContent, KeyFailure, KeyStatus, KeyStore, KeyStoreError, Modrinth, NewestFile,
-    ProjectDetails,
+    Categories, Changelogs, ContentError, ContentSource, Curseforge, CurseforgeKey, HashedFile,
+    IdentifiedFile, InstalledContent, KeyFailure, KeyStatus, KeyStore, KeyStoreError, Modrinth,
+    NewestFile, ProjectDetails,
 };
 use launcher_core::{
     config::{self, LauncherInfo},
@@ -512,6 +513,13 @@ impl ContentSource for Site<'_> {
         }
     }
 
+    async fn categories(&self, kind: &ContentKind) -> Result<Vec<ContentCategory>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.categories(kind).await,
+            Self::Modrinth(site) => site.categories(kind).await,
+        }
+    }
+
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
         match self {
             Self::Curseforge(site) => site.projects(ids).await,
@@ -581,6 +589,7 @@ async fn content_search(
     source: ProjectSource,
     kind: ContentKind,
     text: String,
+    filters: ContentFilters,
     page: u32,
     app: AppHandle,
 ) -> Result<ContentHits, InstallFailure> {
@@ -591,7 +600,39 @@ async fn content_search(
         page,
         limit: CONTENT_PAGE_SIZE,
     };
-    Ok(installer.content_search(&site, kind, &text, page).await?)
+    Ok(installer
+        .content_search(&site, kind, &text, filters, page)
+        .await?)
+}
+
+#[tauri::command]
+async fn content_count(
+    instance: InstanceId,
+    source: ProjectSource,
+    kind: ContentKind,
+    text: String,
+    filters: ContentFilters,
+    app: AppHandle,
+) -> Result<u32, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_count(&site, kind, &text, filters).await?)
+}
+
+#[tauri::command]
+async fn content_categories(
+    source: ProjectSource,
+    kind: ContentKind,
+    app: AppHandle,
+    categories: State<'_, Categories>,
+) -> Result<Vec<ContentCategory>, InstallFailure> {
+    let site = Site::of(&app, source)?;
+    let found = categories
+        .get(&site, &kind)
+        .await
+        .map_err(InstallError::from)?;
+    Ok(found)
 }
 
 #[tauri::command]
@@ -1248,6 +1289,7 @@ pub fn run() {
             app.manage(Servers::new(&layout)?);
             app.manage(Modrinth::new()?);
             app.manage(Changelogs::new());
+            app.manage(Categories::new());
             app.manage(Arc::new(CurseforgeKey::new(Arc::new(Keyring(
                 KeyringStore::curseforge_key(),
             )))));
@@ -1316,6 +1358,8 @@ pub fn run() {
             content_details,
             content_versions,
             content_changelog,
+            content_categories,
+            content_count,
             content_install,
             content_remove_plan,
             content_remove,

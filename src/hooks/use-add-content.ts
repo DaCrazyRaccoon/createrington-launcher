@@ -1,18 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  activeFilters,
+  countContent,
+  filtersFor,
+  getContentCategories,
   installContent,
+  NO_NARROWING,
   planContent,
   planContentFile,
   projectDownloadOf,
   projectKey,
   searchContent,
   updateContent,
+  type ContentCategory,
   type ContentFile,
   type ContentHit,
   type ContentHits,
   type ContentKind,
   type ContentPlan,
   type ContentSite,
+  type ContentSort,
+  type Narrowing,
 } from "../lib/contents";
 import { isFailure } from "../lib/failure";
 
@@ -41,6 +49,15 @@ export interface AddContent {
   installedNow: ReadonlySet<string>;
   manual: ContentPlan | null;
   confirmation: Confirmation | null;
+  sort: ContentSort;
+  categoryList: ContentCategory[] | null;
+  categoriesFailed: boolean;
+  narrowing: Narrowing;
+  filterCount: number;
+  setSort: (sort: ContentSort) => void;
+  narrow: (narrowing: Narrowing) => void;
+  countWith: (narrowing: Narrowing) => Promise<number>;
+  retryCategories: () => void;
   setKind: (kind: ContentKind) => void;
   setSite: (site: ContentSite) => void;
   setText: (text: string) => void;
@@ -71,6 +88,7 @@ const UNKNOWN_FAILURE = "The site could not be asked.";
 const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
 const NONE_ANSWERED: ReadonlyMap<string, ContentHits> = new Map();
+const NONE_LISTED: ReadonlyMap<string, ContentCategory[]> = new Map();
 
 function messageOf(error: unknown, fallback: string): string {
   return isFailure(error) ? error.message : fallback;
@@ -116,8 +134,17 @@ export function useAddContent(
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [listed, setListed] = useState(contents);
   const [awaitsList, setAwaitsList] = useState(false);
+  const [sort, setSortState] = useState<ContentSort | null>(null);
+  const [narrowing, setNarrowing] = useState(NO_NARROWING);
+  const [categoryLists, setCategoryLists] = useState(NONE_LISTED);
+  const [categoriesFailed, setCategoriesFailed] = useState<string | null>(null);
   const plans = useRef(0);
-  const key = [site, kind, query, page].join("\n");
+  const filters = useMemo(
+    () => filtersFor(narrowing, sort, site, kind),
+    [narrowing, sort, site, kind],
+  );
+  const key = [site, kind, query, page, JSON.stringify(filters)].join("\n");
+  const listKey = `${site}\n${kind}`;
   const shownKey = useRef(key);
 
   if (contents !== listed) {
@@ -149,7 +176,7 @@ export function useAddContent(
     if ((known && outdated !== key) || searchFailure?.key === key) return;
     let stale = false;
     const refreshed = () => setOutdated((now) => (now === key ? null : now));
-    searchContent(instance, site, kind, query, page)
+    searchContent(instance, site, kind, query, filters, page)
       .then((hits) => {
         if (stale) return;
         setAnswered((now) => new Map(now).set(key, hits));
@@ -173,6 +200,7 @@ export function useAddContent(
     site,
     kind,
     query,
+    filters,
     page,
     key,
     answered,
@@ -180,16 +208,70 @@ export function useAddContent(
     searchFailure,
   ]);
 
-  const setKind = useCallback((next: ContentKind) => {
-    setKindState(next);
-    setPage(0);
-    setShown(null);
+  useEffect(() => {
+    if (categoryLists.has(listKey) || categoriesFailed === listKey) return;
+    let stale = false;
+    getContentCategories(site, kind)
+      .then((list) => {
+        if (!stale) setCategoryLists((now) => new Map(now).set(listKey, list));
+      })
+      .catch(() => {
+        if (!stale) setCategoriesFailed(listKey);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [site, kind, listKey, categoryLists, categoriesFailed]);
+
+  const resetFilters = useCallback(() => {
+    setNarrowing(NO_NARROWING);
+    setCategoriesFailed(null);
   }, []);
 
-  const setSite = useCallback((next: ContentSite) => {
-    setSiteState(next);
+  const setKind = useCallback(
+    (next: ContentKind) => {
+      setKindState(next);
+      setPage(0);
+      setShown(null);
+      resetFilters();
+    },
+    [resetFilters],
+  );
+
+  const setSite = useCallback(
+    (next: ContentSite) => {
+      setSiteState(next);
+      setPage(0);
+      setShown(null);
+      resetFilters();
+    },
+    [resetFilters],
+  );
+
+  const setSort = useCallback((next: ContentSort) => {
+    setSortState(next);
     setPage(0);
-    setShown(null);
+  }, []);
+
+  const narrow = useCallback((next: Narrowing) => {
+    setNarrowing(next);
+    setPage(0);
+  }, []);
+
+  const countWith = useCallback(
+    (next: Narrowing) =>
+      countContent(
+        instance,
+        site,
+        kind,
+        query,
+        filtersFor(next, sort, site, kind),
+      ),
+    [instance, site, kind, query, sort],
+  );
+
+  const retryCategories = useCallback(() => {
+    setCategoriesFailed(null);
   }, []);
 
   const changeText = useCallback((next: string) => {
@@ -371,6 +453,15 @@ export function useAddContent(
     installedNow,
     manual: manual?.plan ?? null,
     confirmation,
+    sort: sort ?? (query || site === "curseforge" ? "relevance" : "downloads"),
+    categoryList: categoryLists.get(listKey) ?? null,
+    categoriesFailed: categoriesFailed === listKey,
+    narrowing,
+    filterCount: activeFilters(filters),
+    setSort,
+    narrow,
+    countWith,
+    retryCategories,
     setKind,
     setSite,
     setText: changeText,

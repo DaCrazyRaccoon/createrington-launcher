@@ -1,8 +1,8 @@
 use std::{collections::HashMap, future::Future, sync::Arc};
 
 use launcher_api::{
-    ApiError, AppContent, ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery,
-    ContentSearch, ContentTarget, ErrorCode, LatestFile, Project, ProjectSource,
+    ApiError, AppContent, ContentCategory, ContentFile, ContentFiles, ContentKind, ContentPage,
+    ContentQuery, ContentSearch, ContentTarget, ErrorCode, LatestFile, Project, ProjectSource,
 };
 
 use crate::{
@@ -71,6 +71,13 @@ impl<A: AppContent> Curseforge<A> {
             ..query.clone()
         };
         self.app.search_content(&query).await.map_err(app_error)
+    }
+
+    async fn app_categories(
+        &self,
+        kind: &ContentKind,
+    ) -> Result<Vec<ContentCategory>, ContentError> {
+        self.app.content_categories(kind).await.map_err(app_error)
     }
 
     async fn app_projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
@@ -339,6 +346,14 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
         .await
     }
 
+    async fn categories(&self, kind: &ContentKind) -> Result<Vec<ContentCategory>, ContentError> {
+        self.first(
+            |site| async move { site.categories(kind).await },
+            self.app_categories(kind),
+        )
+        .await
+    }
+
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
         self.first(
             |site| async move { site.projects(ids).await },
@@ -411,9 +426,9 @@ mod tests {
     use std::sync::Mutex;
 
     use launcher_api::{
-        ContentDownload, ContentFingerprints, ContentKind, ContentLinks, ContentLoader,
-        ContentProjectDetails, ContentProjects, FingerprintMatch, LatestFile, PackFileSource,
-        Pagination, ReleaseType,
+        ContentDownload, ContentFilters, ContentFingerprints, ContentKind, ContentLinks,
+        ContentLoader, ContentProjectDetails, ContentProjects, FingerprintMatch, LatestFile,
+        PackFileSource, Pagination, ReleaseType,
     };
 
     use super::*;
@@ -610,6 +625,22 @@ mod tests {
                 matches,
                 unmatched_fingerprints: Vec::new(),
             })
+        }
+
+        async fn content_categories(
+            &self,
+            kind: &ContentKind,
+        ) -> Result<Vec<ContentCategory>, ApiError> {
+            self.refuse()?;
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("categories {}", kind.name()));
+            Ok(vec![ContentCategory {
+                id: "412".into(),
+                name: "Technology".into(),
+                parent_id: None,
+            }])
         }
     }
 
@@ -917,6 +948,7 @@ mod tests {
             text: "x".into(),
             kind: ContentKind::Mod,
             target: ContentTarget::default(),
+            filters: ContentFilters::default(),
             page: ContentPage {
                 page: 0,
                 limit: 500,
@@ -937,6 +969,19 @@ mod tests {
             *app.asked.lock().unwrap(),
             ["search x limit 50", "files 1 page 2 limit 1"]
         );
+    }
+
+    #[tokio::test]
+    async fn categories_are_asked_of_the_app_by_kind() {
+        let app = FakeApp::default();
+
+        let found = Curseforge::new(&app)
+            .categories(&ContentKind::Shader)
+            .await
+            .unwrap();
+
+        assert_eq!(found[0].name, "Technology");
+        assert_eq!(*app.asked.lock().unwrap(), ["categories shader"]);
     }
 
     #[tokio::test]

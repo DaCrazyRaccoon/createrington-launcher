@@ -5,9 +5,10 @@ use std::{
 };
 
 use launcher_api::{
-    ApiClient, ApiError, AppContent, Build, ContentFile, ContentFiles, ContentFingerprints,
-    ContentPage, ContentProjectDetails, ContentProjects, ContentQuery, ContentSearch,
-    ContentTarget, ErrorCode, Pack, PackFiles, PackReleases, PackSource,
+    ApiClient, ApiError, AppContent, Build, ContentCategory, ContentFile, ContentFiles,
+    ContentFingerprints, ContentKind, ContentPage, ContentProjectDetails, ContentProjects,
+    ContentQuery, ContentSearch, ContentTarget, ErrorCode, Pack, PackFiles, PackReleases,
+    PackSource,
 };
 use reqwest::Client;
 use serde::Serialize;
@@ -623,6 +624,14 @@ impl AppContent for Auth {
             |token| async move { self.api.identify_fingerprints(&token, fingerprints).await },
         )
         .await
+    }
+
+    async fn content_categories(
+        &self,
+        kind: &ContentKind,
+    ) -> Result<Vec<ContentCategory>, ApiError> {
+        self.ask_app(|token| async move { self.api.content_categories(&token, kind).await })
+            .await
     }
 }
 

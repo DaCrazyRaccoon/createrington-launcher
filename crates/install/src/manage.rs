@@ -6,8 +6,8 @@ use std::{
 };
 
 use launcher_api::{
-    ContentFile, ContentKind, ContentLoader, ContentPage, ContentQuery, ContentTarget, PackFolder,
-    Pagination, Project, ProjectHit, ProjectSource,
+    ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
+    ContentTarget, PackFolder, Pagination, Project, ProjectHit, ProjectSource,
 };
 use launcher_content::{ContentSource, HashedFile, InstalledContent, NewestFile, ProjectDetails};
 use serde::Serialize;
@@ -403,12 +403,13 @@ impl Installer {
         Ok(())
     }
 
-    /// One page of what `source` lists of a kind for this modpack's Minecraft version and loader (no loader for a resource pack or a shader), the most downloaded first when `text` is empty. Each result is marked with the instance's file of the same project.
+    /// One page of what `source` lists of a kind for this modpack's Minecraft version and loader (no loader for a resource pack or a shader), narrowed by `filters`; without a sort, the most downloaded first when `text` is empty. Each result is marked with the instance's file of the same project.
     pub async fn content_search(
         &self,
         source: &impl ContentSource,
         kind: ContentKind,
         text: &str,
+        filters: ContentFilters,
         page: ContentPage,
     ) -> Result<ContentHits, InstallError> {
         let (record, added) = self.record_and_added().await?;
@@ -418,6 +419,7 @@ impl Installer {
             text: text.to_owned(),
             kind,
             target: target.clone(),
+            filters,
             page,
         };
         let found = source.search(&query).await?;
@@ -442,6 +444,26 @@ impl Installer {
             pagination: found.pagination,
             target,
         })
+    }
+
+    /// How many projects `content_search` would find with these filters, asked as one page of a single result. CurseForge counts no further than 10,000.
+    pub async fn content_count(
+        &self,
+        source: &impl ContentSource,
+        kind: ContentKind,
+        text: &str,
+        filters: ContentFilters,
+    ) -> Result<u32, InstallError> {
+        let record = self.record().await?.ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&record, &kind)?;
+        let query = ContentQuery {
+            text: text.to_owned(),
+            kind,
+            target,
+            filters,
+            page: ContentPage { page: 0, limit: 1 },
+        };
+        Ok(source.search(&query).await?.pagination.total)
     }
 
     /// The plan for the newest file of the project with this ID that fits this modpack, as `content_plan` makes it. `ContentUnfit` when the site lists none.
@@ -1301,8 +1323,8 @@ pub(crate) mod tests {
     use std::sync::Mutex;
 
     use launcher_api::{
-        ContentDependency, ContentDownload, ContentFiles, ContentQuery, ContentSearch,
-        PackFileSource, Pagination, ReleaseType,
+        ContentCategory, ContentDependency, ContentDownload, ContentFiles, ContentQuery,
+        ContentSearch, PackFileSource, Pagination, ReleaseType,
     };
     use launcher_content::{ContentError, HashedFile, IdentifiedFile, ProjectDetails};
 
@@ -1425,8 +1447,13 @@ pub(crate) mod tests {
         }
 
         async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
+            let categories = if query.filters.categories.is_empty() {
+                String::new()
+            } else {
+                format!(" in {:?}", query.filters.categories)
+            };
             self.note(format!(
-                "search {:?} {} for {:?} {:?} page {}",
+                "search {:?} {} for {:?} {:?} page {}{categories}",
                 query.text,
                 query.kind.name(),
                 query.target.minecraft_version,
@@ -1452,6 +1479,14 @@ pub(crate) mod tests {
                     total_pages: 1,
                 },
             })
+        }
+
+        async fn categories(
+            &self,
+            kind: &ContentKind,
+        ) -> Result<Vec<ContentCategory>, ContentError> {
+            self.note(format!("categories {}", kind.name()));
+            Ok(Vec::new())
         }
 
         async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
@@ -2031,7 +2066,13 @@ pub(crate) mod tests {
 
         let page = ContentPage { page: 0, limit: 20 };
         let mods = installer
-            .content_search(&modrinth, ContentKind::Mod, "", page)
+            .content_search(
+                &modrinth,
+                ContentKind::Mod,
+                "",
+                ContentFilters::default(),
+                page,
+            )
             .await
             .unwrap();
 
@@ -2065,18 +2106,34 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(mods.pagination.total, 6);
+        assert_eq!(
+            installer
+                .content_count(&modrinth, ContentKind::Mod, "", ContentFilters::default())
+                .await
+                .unwrap(),
+            6
+        );
         assert_eq!(mods.target.minecraft_version.as_deref(), Some("1.21.1"));
         assert_eq!(mods.target.loader, Some(ContentLoader::Neoforge));
 
         let packs = installer
-            .content_search(&modrinth, ContentKind::Resourcepack, "faith", page)
+            .content_search(
+                &modrinth,
+                ContentKind::Resourcepack,
+                "faith",
+                ContentFilters {
+                    categories: vec!["vanilla-like".into()],
+                    ..ContentFilters::default()
+                },
+                page,
+            )
             .await
             .unwrap();
         assert_eq!(packs.projects.len(), 1);
         assert_eq!(packs.target.loader, None, "only a mod needs the loader");
         assert_eq!(
             modrinth.asked().last().unwrap(),
-            "search \"faith\" resourcepack for Some(\"1.21.1\") None page 0"
+            "search \"faith\" resourcepack for Some(\"1.21.1\") None page 0 in [\"vanilla-like\"]"
         );
 
         let plan = installer

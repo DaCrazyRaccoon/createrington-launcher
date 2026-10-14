@@ -1,13 +1,14 @@
 use std::{
     collections::HashMap,
     sync::{Mutex, PoisonError},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use launcher_api::{
-    ContentDependency, ContentDownload, ContentFile, ContentFiles, ContentKind, ContentLoader,
-    ContentPage, ContentQuery, ContentSearch, ContentTarget, PackFileSource, Pagination, Project,
-    ProjectHit, ProjectSource, ReleaseType,
+    ContentAge, ContentCategory, ContentDependency, ContentDownload, ContentEnvironment,
+    ContentFile, ContentFiles, ContentKind, ContentLoader, ContentPage, ContentQuery,
+    ContentSearch, ContentTarget, PackFileSource, Pagination, Project, ProjectHit, ProjectSource,
+    ReleaseType, CONTENT_CATEGORIES_MAX,
 };
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -70,6 +71,13 @@ struct Listed {
 struct SearchAnswer {
     hits: Vec<Hit>,
     total_hits: u64,
+}
+
+#[derive(Deserialize)]
+struct CategoryTag {
+    name: String,
+    project_type: String,
+    header: String,
 }
 
 #[derive(Deserialize)]
@@ -362,6 +370,44 @@ fn json_list(items: &[String]) -> String {
     serde_json::to_string(items).unwrap_or_default()
 }
 
+fn environment_facets(environment: ContentEnvironment) -> [Vec<String>; 2] {
+    let (needed, other) = match environment {
+        ContentEnvironment::Client => ("client_side", "server_side"),
+        ContentEnvironment::Server => ("server_side", "client_side"),
+    };
+    [
+        vec![format!("{needed}:required"), format!("{needed}:optional")],
+        vec![format!("{other}:optional"), format!("{other}:unsupported")],
+    ]
+}
+
+fn updated_facet(age: ContentAge, now: SystemTime) -> String {
+    let now = now
+        .duration_since(UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or_default();
+    format!("modified_timestamp>={}", now.saturating_sub(age.seconds()))
+}
+
+fn category_name(tag: &str) -> String {
+    match tag {
+        "worldgen" => "World Generation".to_owned(),
+        "vanilla-like" => "Vanilla-like".to_owned(),
+        "semi-realistic" => "Semi-realistic".to_owned(),
+        _ => tag
+            .split('-')
+            .map(|word| {
+                let mut letters = word.chars();
+                letters
+                    .next()
+                    .map(|first| first.to_uppercase().chain(letters).collect::<String>())
+                    .unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
 fn header_seconds(response: &Response, name: &str) -> Option<u64> {
     response
         .headers()
@@ -619,10 +665,27 @@ impl ContentSource for Modrinth {
                 facets.push(vec![format!("categories:{}", loader.name())]);
             }
         }
-        let index = if query.text.trim().is_empty() {
-            "downloads"
-        } else {
-            "relevance"
+        for category in query.filters.categories.iter().take(CONTENT_CATEGORIES_MAX) {
+            facets.push(vec![format!("categories:{category}")]);
+        }
+        if query.kind == ContentKind::Mod {
+            if let Some(environment) = query.filters.environment {
+                facets.extend(environment_facets(environment));
+            }
+        }
+        if let Some(license) = &query.filters.license {
+            facets.push(vec![format!("license:{license}")]);
+        }
+        if query.filters.open_source {
+            facets.push(vec!["open_source:true".to_owned()]);
+        }
+        if let Some(age) = query.filters.updated_within {
+            facets.push(vec![updated_facet(age, SystemTime::now())]);
+        }
+        let index = match query.filters.sort {
+            Some(sort) => sort.name(),
+            None if query.text.trim().is_empty() => "downloads",
+            None => "relevance",
         };
         let parameters = [
             ("query", query.text.clone()),
@@ -636,6 +699,20 @@ impl ContentSource for Modrinth {
             projects: answer.hits.into_iter().filter_map(hit_project).collect(),
             pagination: pagination(page.page, page.limit, answer.total_hits),
         })
+    }
+
+    /// Only the tags Modrinth heads "categories": the features, resolutions and performance tags of packs and shaders are left out.
+    async fn categories(&self, kind: &ContentKind) -> Result<Vec<ContentCategory>, ContentError> {
+        let tags: Vec<CategoryTag> = self.get("/tag/category", &[]).await?;
+        Ok(tags
+            .into_iter()
+            .filter(|tag| tag.project_type == kind.name() && tag.header == "categories")
+            .map(|tag| ContentCategory {
+                name: category_name(&tag.name),
+                id: tag.name,
+                parent_id: None,
+            })
+            .collect())
     }
 
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
@@ -891,6 +968,8 @@ impl ContentSource for Modrinth {
 
 #[cfg(test)]
 mod tests {
+    use launcher_api::{ContentFilters, ContentSort};
+
     use super::*;
     use crate::testing::Site;
 
@@ -930,6 +1009,7 @@ mod tests {
                 minecraft_version: Some("1.21.1".into()),
                 loader: Some(ContentLoader::Neoforge),
             },
+            filters: ContentFilters::default(),
             page: ContentPage { page: 2, limit: 20 },
         }
     }
@@ -1008,6 +1088,141 @@ mod tests {
                 r#"GET /search?query=&facets=[["project_type:resourcepack"],["versions:1.21.1"]]&index=downloads&offset=40&limit=20"#
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn filters_become_facets_and_the_sort_its_index() {
+        let site = Site::open().await;
+        site.page("/search", SEARCH);
+        let filtered = |kind, environment| ContentQuery {
+            filters: ContentFilters {
+                categories: vec!["storage".into(), "utility".into()],
+                sort: Some(ContentSort::Newest),
+                environment: Some(environment),
+                ..ContentFilters::default()
+            },
+            ..query("chest", kind)
+        };
+
+        modrinth(&site)
+            .search(&filtered(ContentKind::Mod, ContentEnvironment::Client))
+            .await
+            .unwrap();
+        modrinth(&site)
+            .search(&filtered(ContentKind::Mod, ContentEnvironment::Server))
+            .await
+            .unwrap();
+        modrinth(&site)
+            .search(&filtered(ContentKind::Shader, ContentEnvironment::Client))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            site.targets(),
+            [
+                r#"GET /search?query=chest&facets=[["project_type:mod"],["versions:1.21.1"],["categories:neoforge"],["categories:storage"],["categories:utility"],["client_side:required","client_side:optional"],["server_side:optional","server_side:unsupported"]]&index=newest&offset=40&limit=20"#,
+                r#"GET /search?query=chest&facets=[["project_type:mod"],["versions:1.21.1"],["categories:neoforge"],["categories:storage"],["categories:utility"],["server_side:required","server_side:optional"],["client_side:optional","client_side:unsupported"]]&index=newest&offset=40&limit=20"#,
+                r#"GET /search?query=chest&facets=[["project_type:shader"],["versions:1.21.1"],["categories:storage"],["categories:utility"]]&index=newest&offset=40&limit=20"#,
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_license_open_source_and_an_age_become_facets_for_every_kind() {
+        let site = Site::open().await;
+        site.page("/search", SEARCH);
+        let query = ContentQuery {
+            filters: ContentFilters {
+                license: Some("MIT".into()),
+                open_source: true,
+                updated_within: Some(ContentAge::Week),
+                ..ContentFilters::default()
+            },
+            ..query("", ContentKind::Resourcepack)
+        };
+
+        modrinth(&site).search(&query).await.unwrap();
+
+        let target = &site.targets()[0];
+        assert!(
+            target.starts_with(r#"GET /search?query=&facets=[["project_type:resourcepack"],["versions:1.21.1"],["license:MIT"],["open_source:true"],["modified_timestamp>="#),
+            "{target}"
+        );
+    }
+
+    #[tokio::test]
+    async fn no_more_categories_are_sent_than_curseforge_takes() {
+        let site = Site::open().await;
+        site.page("/search", SEARCH);
+        let query = ContentQuery {
+            filters: ContentFilters {
+                categories: (1..=12).map(|id| format!("c{id}")).collect(),
+                ..ContentFilters::default()
+            },
+            ..query("", ContentKind::Shader)
+        };
+
+        modrinth(&site).search(&query).await.unwrap();
+
+        let target = &site.targets()[0];
+        assert!(target.contains(r#"["categories:c10"]"#), "{target}");
+        assert!(!target.contains(r#"["categories:c11"]"#), "{target}");
+    }
+
+    #[test]
+    fn an_age_counts_back_from_now() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        assert_eq!(
+            updated_facet(ContentAge::Week, now),
+            "modified_timestamp>=1799395200"
+        );
+        assert_eq!(
+            updated_facet(ContentAge::Year, UNIX_EPOCH),
+            "modified_timestamp>=0"
+        );
+    }
+
+    #[tokio::test]
+    async fn categories_are_the_tags_headed_categories_of_the_kind_with_readable_names() {
+        let site = Site::open().await;
+        site.page(
+            "/tag/category",
+            r#"[
+                {"icon":"<svg></svg>","name":"game-mechanics","project_type":"mod","header":"categories"},
+                {"icon":"<svg></svg>","name":"worldgen","project_type":"mod","header":"categories"},
+                {"icon":"<svg></svg>","name":"vanilla-like","project_type":"resourcepack","header":"categories"},
+                {"icon":"<svg></svg>","name":"128x","project_type":"resourcepack","header":"resolutions"},
+                {"icon":"<svg></svg>","name":"bloom","project_type":"shader","header":"features"}
+            ]"#,
+        );
+        let modrinth = modrinth(&site);
+
+        let mods = modrinth.categories(&ContentKind::Mod).await.unwrap();
+        let packs = modrinth
+            .categories(&ContentKind::Resourcepack)
+            .await
+            .unwrap();
+        let shaders = modrinth.categories(&ContentKind::Shader).await.unwrap();
+
+        let named = |found: &[ContentCategory]| -> Vec<(String, String)> {
+            found
+                .iter()
+                .map(|category| (category.id.clone(), category.name.clone()))
+                .collect()
+        };
+        assert_eq!(
+            named(&mods),
+            [
+                ("game-mechanics".into(), "Game Mechanics".into()),
+                ("worldgen".into(), "World Generation".into()),
+            ]
+        );
+        assert_eq!(
+            named(&packs),
+            [("vanilla-like".into(), "Vanilla-like".into())]
+        );
+        assert!(shaders.is_empty());
+        assert!(mods.iter().all(|category| category.parent_id.is_none()));
     }
 
     #[tokio::test]
@@ -1647,6 +1862,7 @@ mod tests {
                 text: "sodium".into(),
                 kind: ContentKind::Mod,
                 target: target.clone(),
+                filters: ContentFilters::default(),
                 page: ContentPage { page: 0, limit: 5 },
             })
             .await
