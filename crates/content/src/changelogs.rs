@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    sync::{Mutex, PoisonError},
+    sync::{Mutex, MutexGuard, PoisonError},
 };
 
 use launcher_api::ProjectSource;
@@ -36,7 +36,7 @@ impl Changelogs {
         Ok(changelog)
     }
 
-    fn known(&self) -> std::sync::MutexGuard<'_, HashMap<Key, Option<String>>> {
+    fn known(&self) -> MutexGuard<'_, HashMap<Key, Option<String>>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
