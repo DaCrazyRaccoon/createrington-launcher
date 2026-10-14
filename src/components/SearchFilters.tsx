@@ -117,7 +117,11 @@ function CategoryList({ add }: { add: AddContent }) {
 
 export function FiltersButton({ add }: { add: AddContent }) {
   return (
-    <Popover>
+    <Popover
+      onOpenChange={(open) => {
+        if (open && add.categoriesFailed) add.retryCategories();
+      }}
+    >
       <PopoverTrigger asChild>
         <button
           type="button"

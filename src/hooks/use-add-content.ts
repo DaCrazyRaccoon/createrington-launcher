@@ -58,6 +58,7 @@ export interface AddContent {
   setSort: (sort: ContentSort) => void;
   toggleCategory: (id: string) => void;
   setEnvironment: (environment: ContentEnvironment | null) => void;
+  retryCategories: () => void;
   clearFilters: () => void;
   setKind: (kind: ContentKind) => void;
   setSite: (site: ContentSite) => void;
@@ -279,6 +280,10 @@ export function useAddContent(
     setPage(0);
   }, []);
 
+  const retryCategories = useCallback(() => {
+    setCategoriesFailed(null);
+  }, []);
+
   const clearFilters = useCallback(() => {
     setCategories(NONE_PICKED);
     setEnvironmentState(null);
@@ -476,6 +481,7 @@ export function useAddContent(
     setSort,
     toggleCategory,
     setEnvironment,
+    retryCategories,
     clearFilters,
     setKind,
     setSite,
