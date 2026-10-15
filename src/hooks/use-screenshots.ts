@@ -41,8 +41,8 @@ export function useScreenshots(
   }
 
   useEffect(() => {
-    if (!active) return;
     const of = ++generation.current;
+    if (!active) return;
     listScreenshots(instance)
       .then((listed) => {
         if (of !== generation.current) return;
