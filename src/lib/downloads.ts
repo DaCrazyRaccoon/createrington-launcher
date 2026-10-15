@@ -2,6 +2,9 @@ import type { InstallStatus } from "./install";
 import { isInTurn, wasDropped } from "./instances";
 import { invoke } from "./invoke";
 import { statusProgress, type InstallProgress } from "./mainAction";
+import { whenLabel } from "./when";
+
+export { dayOf } from "./when";
 
 export type DownloadKind =
   "modpack" | "mod" | "resourcepack" | "shader" | "other";
@@ -108,10 +111,6 @@ const FAILURE_REASONS: Record<string, string> = {
 const INTERRUPTED_REASON = "Launcher was closed";
 const PREPARING: InstallProgress = { label: "Preparing...", done: 0, total: 0 };
 const QUEUED: InstallProgress = { label: "Queued", done: 0, total: 0 };
-const MS_PER_DAY = 86_400_000;
-const TIME: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
-const DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
-const DAY_AND_YEAR: Intl.DateTimeFormatOptions = { ...DAY, year: "numeric" };
 
 export function getRunningDownloads(): Promise<RunningDownloads> {
   return invoke<RunningDownloads>("downloads_running");
@@ -140,24 +139,8 @@ export function reasonOf(entry: DownloadEntry): string | null {
   return FAILURE_REASONS[entry.failure] ?? null;
 }
 
-export function dayOf(date: Date): number {
-  return new Date(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate(),
-  ).getTime();
-}
-
 export function finishedLabel(finishedAt: number, now: Date): string {
-  const at = new Date(finishedAt * 1000);
-  const time = at.toLocaleTimeString(undefined, TIME);
-  const days = Math.round((dayOf(now) - dayOf(at)) / MS_PER_DAY);
-  if (days === 0) return `Today, ${time}`;
-  if (days === 1) return `Yesterday, ${time}`;
-  if (at.getFullYear() !== now.getFullYear()) {
-    return at.toLocaleDateString(undefined, DAY_AND_YEAR);
-  }
-  return `${at.toLocaleDateString(undefined, DAY)}, ${time}`;
+  return whenLabel(new Date(finishedAt * 1000), now);
 }
 
 let pending: PendingDownload[] = [];
