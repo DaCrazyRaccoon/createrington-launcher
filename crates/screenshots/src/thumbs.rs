@@ -1,7 +1,10 @@
 use std::{
     io::{self, Cursor},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
 };
 
 use image::{codecs::jpeg::JpegEncoder, ImageReader};
@@ -16,6 +19,8 @@ const JPEG_QUALITY: u8 = 85;
 /// Decoding a screenshot of a 4K screen takes tens of megabytes: this many at once and no more.
 const DECODERS: usize = 3;
 const TEMP_SUFFIX: &str = ".part";
+/// Numbers the temporary files, so two writes of one thumbnail never share one.
+static PARTS: AtomicU64 = AtomicU64::new(0);
 
 /// The thumbnails the launcher made, in the cache folder: one JPEG per screenshot, told apart by the file's path, size and modified time, so a changed file gets a new one and the old one is simply never asked for again.
 #[derive(Clone)]
@@ -57,19 +62,20 @@ impl Thumbnails {
         }
     }
 
-    /// The thumbnail of `source` as JPEG bytes: the kept one, or one made now and kept.
+    /// The thumbnail of `source` as JPEG bytes: the kept one, or one made now and kept. A second request for the same thumbnail that waited for a decoder finds the first one's work and decodes nothing.
     pub async fn of(&self, source: &Path, key: Key) -> Result<Vec<u8>, ScreenshotsError> {
         let kept = self.folder.join(key.file_name());
-        match tokio::fs::read(&kept).await {
-            Ok(bytes) => return Ok(bytes),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => log::debug!("the thumbnail {} is made again: {error}", kept.display()),
+        if let Some(bytes) = read_kept(&kept).await {
+            return Ok(bytes);
         }
         let _decoding = self
             .decoders
             .acquire()
             .await
             .map_err(|_| ScreenshotsError::Read(io::Error::other("the launcher is closing")))?;
+        if let Some(bytes) = read_kept(&kept).await {
+            return Ok(bytes);
+        }
         let source = source.to_path_buf();
         let bytes = tokio::task::spawn_blocking(move || make(&source))
             .await
@@ -86,7 +92,10 @@ impl Thumbnails {
     async fn keep(&self, kept: &Path, bytes: &[u8]) -> io::Result<()> {
         tokio::fs::create_dir_all(&self.folder).await?;
         let mut part = kept.as_os_str().to_owned();
-        part.push(TEMP_SUFFIX);
+        part.push(format!(
+            ".{}{TEMP_SUFFIX}",
+            PARTS.fetch_add(1, Ordering::Relaxed)
+        ));
         let part = PathBuf::from(part);
         tokio::fs::write(&part, bytes).await?;
         match tokio::fs::rename(&part, kept).await {
@@ -95,6 +104,17 @@ impl Thumbnails {
                 let _ = tokio::fs::remove_file(&part).await;
                 Err(error)
             }
+        }
+    }
+}
+
+async fn read_kept(kept: &Path) -> Option<Vec<u8>> {
+    match tokio::fs::read(kept).await {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => {
+            log::debug!("the thumbnail {} is made again: {error}", kept.display());
+            None
         }
     }
 }
@@ -176,6 +196,24 @@ mod tests {
 
         std::fs::remove_file(&source).unwrap();
         assert_eq!(thumbs.of(&source, key).await.unwrap(), bytes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn two_requests_at_once_agree_and_leave_one_file() {
+        let dir = scratch("twice");
+        let source = dir.join("shot.png");
+        picture(&source, 1920, 1080);
+        let thumbs = Thumbnails::new(dir.join("cache"));
+        let key = Key::of(&source, 1, 2);
+
+        let (one, other) = tokio::join!(thumbs.of(&source, key), thumbs.of(&source, key));
+        assert_eq!(one.unwrap(), other.unwrap());
+        let left: Vec<String> = std::fs::read_dir(dir.join("cache"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(left, [key.file_name()]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
