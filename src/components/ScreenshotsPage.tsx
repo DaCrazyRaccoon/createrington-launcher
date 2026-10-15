@@ -15,6 +15,11 @@ interface ScreenshotsPageProps {
   notice: ReactNode;
 }
 
+interface Viewing {
+  name: string;
+  index: number;
+}
+
 const LOADING_TILES = 6;
 const GRID =
   "grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-3 gap-y-4 px-6 pt-4 pb-5";
@@ -51,6 +56,15 @@ function Tile({
   );
 }
 
+function shownIndex(
+  viewing: Viewing | null,
+  rows: Screenshot[] | null,
+): number | null {
+  if (viewing === null || rows === null || rows.length === 0) return null;
+  const found = rows.findIndex((row) => row.name === viewing.name);
+  return found >= 0 ? found : Math.min(viewing.index, rows.length - 1);
+}
+
 function LoadingTile() {
   return (
     <div className="flex flex-col gap-1.5">
@@ -65,17 +79,17 @@ export function ScreenshotsPage({
   screenshots,
   notice,
 }: ScreenshotsPageProps) {
-  const [viewing, setViewing] = useState<number | null>(null);
+  const [viewing, setViewing] = useState<Viewing | null>(null);
   const today = useToday();
   const now = new Date(today);
   const rows = screenshots.rows;
   const loading = rows === null && !screenshots.failed;
-  const shown =
-    viewing !== null && rows !== null && rows.length > 0
-      ? Math.min(viewing, rows.length - 1)
-      : null;
+  const shown = shownIndex(viewing, rows);
   const labelOf = (screenshot: Screenshot) =>
     whenLabel(takenAt(screenshot), now);
+  const view = (index: number) => {
+    if (rows?.[index]) setViewing({ name: rows[index].name, index });
+  };
 
   return (
     <>
@@ -138,7 +152,7 @@ export function ScreenshotsPage({
                       <Tile
                         screenshot={screenshot}
                         label={labelOf(screenshot)}
-                        onOpen={() => setViewing(index)}
+                        onOpen={() => view(index)}
                       />
                     </li>
                   ))}
@@ -155,7 +169,7 @@ export function ScreenshotsPage({
           label={labelOf(rows[shown])}
           position={shown + 1}
           count={rows.length}
-          onStep={(to) => setViewing(to)}
+          onStep={view}
           onClose={() => setViewing(null)}
           onCopy={() => screenshots.copy(rows[shown].name)}
           onDelete={() => screenshots.remove(rows[shown].name)}
