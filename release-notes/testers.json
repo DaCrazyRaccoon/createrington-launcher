@@ -1,5 +1,52 @@
 [
   {
+    "version": "0.3.2",
+    "date": "2026-10-15",
+    "summary": "A new Screenshots page lets you browse, view, copy, and delete your in-game screenshots, and content search now supports filtering by category, sort order, and more.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Screenshots page",
+        "description": "A new page in the sidebar shows every screenshot you have taken in the game as a thumbnail grid. Click one to open a full-size viewer where you can step through screenshots with arrow keys, copy to the clipboard, open the file in your file manager, or delete it."
+      },
+      {
+        "type": "added",
+        "title": "Content search filters",
+        "description": "When searching for mods, resource packs, or shaders, a Filters button opens a dialog where you can narrow results by category and choose a sort order. On Modrinth you can also filter by environment (client or server), how recently the project was updated, license, and whether it is open source. A live count shows how many results match before you apply."
+      },
+      {
+        "type": "added",
+        "title": "Pack endpoints by slug",
+        "description": "The launcher now asks the app for a modpack by its slug instead of a fixed address. This prepares for supporting more than one modpack in the future."
+      },
+      {
+        "type": "improved",
+        "title": "Downloads and servers columns scale with the window",
+        "description": "All columns on the Downloads page and the Servers page now grow with the window width, instead of only the name column stretching."
+      },
+      {
+        "type": "improved",
+        "title": "Player heads overlap on the servers page",
+        "description": "Player head icons on the Servers page now overlap slightly and show the player count as online/max, making the row more compact."
+      },
+      {
+        "type": "fixed",
+        "title": "Changelog no longer re-fetched on every view",
+        "description": "Opening a content changelog you already viewed in this session no longer asks the site again. The answer is kept in memory for the rest of the run."
+      },
+      {
+        "type": "fixed",
+        "title": "Missing modpack name in download history",
+        "description": "A download whose modpack was removed or is no longer offered now shows a descriptive label instead of a blank name."
+      },
+      {
+        "type": "fixed",
+        "title": "Result count matched to the current search",
+        "description": "The result count shown in the content search dialog now updates only when the count matches the query you are looking at, preventing a stale number from a previous search."
+      }
+    ]
+  },
+  {
     "version": "0.3.1",
     "date": "2026-10-12",
     "summary": "A new Servers page lets you see every server across your modpacks, check who is online, and join directly from the launcher.",
