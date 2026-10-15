@@ -72,6 +72,8 @@ pub enum InstallError {
     App(#[source] ApiError),
     #[error("There is no modpack release to install yet.")]
     NoPack,
+    #[error("Createrington no longer offers this modpack.")]
+    PackGone,
     #[error("The modpack release is in a form this launcher does not understand. Check for a launcher update.")]
     Pack,
     #[error("Release {0} of the modpack can no longer be downloaded. Install the newest release instead.")]
@@ -172,6 +174,7 @@ impl InstallError {
             Self::AppUnavailable | Self::RepairUnavailable => "app-unavailable",
             Self::App(_) => "app",
             Self::NoPack => "no-pack",
+            Self::PackGone => "pack-gone",
             Self::ReleaseUnavailable(_) => "release-unavailable",
             Self::GameRunning => "game-running",
             Self::Remove(_) => "remove",
@@ -220,6 +223,7 @@ impl From<ApiError> for InstallError {
     fn from(error: ApiError) -> Self {
         match error.code() {
             Some(ErrorCode::PackUnavailable) => Self::NoPack,
+            Some(ErrorCode::PackNotFound) => Self::PackGone,
             Some(ErrorCode::NotAMember) => Self::NotAMember,
             Some(ErrorCode::Banned) => Self::Banned,
             Some(ErrorCode::UpdateRequired) => Self::UpdateRequired,
@@ -347,6 +351,9 @@ mod tests {
             InstallError::from(refused(404, Some(ErrorCode::PackUnavailable))),
             InstallError::NoPack
         ));
+        let gone = InstallError::from(refused(404, Some(ErrorCode::PackNotFound)));
+        assert!(matches!(gone, InstallError::PackGone));
+        assert_eq!(gone.kind(), "pack-gone");
         for code in [ErrorCode::AuthRequired, ErrorCode::TokenExpired] {
             assert!(matches!(
                 InstallError::from(refused(401, Some(code))),

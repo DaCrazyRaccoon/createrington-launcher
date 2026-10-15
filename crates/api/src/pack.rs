@@ -1,5 +1,6 @@
 use std::{future::Future, time::Duration};
 
+use reqwest::Url;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
@@ -8,10 +9,9 @@ use crate::{
     error::ApiError,
 };
 
-const LATEST_PATH: &str = "/api/launcher/pack/latest";
-const RELEASES_PATH: &str = "/api/launcher/pack/releases";
+const PACKS_ADDRESS: &str = "http://app.invalid/api/launcher/packs";
 const RELEASES_MAX_LIMIT: u32 = 25;
-const RESOLVE_PATH: &str = "/api/launcher/pack/files/resolve";
+const RESOLVE_PATH: &str = "/api/launcher/packs/files/resolve";
 const RESOLVE_MAX_FILES: usize = 1000;
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -277,13 +277,14 @@ struct ResolveBody<'a> {
     file_ids: &'a [u64],
 }
 
-/// Answers what the launcher asks the main app about the pack, as the signed-in player.
+/// Answers what the launcher asks the main app about a pack, named by its slug, as the signed-in player.
 pub trait PackSource: Sync {
-    fn latest_pack(&self) -> impl Future<Output = Result<Pack, ApiError>> + Send;
+    fn latest_pack(&self, slug: &str) -> impl Future<Output = Result<Pack, ApiError>> + Send;
 
     /// The release with this version. `None` when the player can no longer install it.
     fn pack_release(
         &self,
+        slug: &str,
         version: &str,
     ) -> impl Future<Output = Result<Option<Pack>, ApiError>> + Send;
 
@@ -294,19 +295,30 @@ pub trait PackSource: Sync {
     ) -> impl Future<Output = Result<PackFiles, ApiError>> + Send;
 }
 
+fn pack_path(slug: &str, endpoint: &str) -> String {
+    let mut url = Url::parse(PACKS_ADDRESS).unwrap_or_else(|_| unreachable!());
+    url.path_segments_mut()
+        .unwrap_or_else(|_| unreachable!())
+        .push(slug)
+        .push(endpoint);
+    url.path().to_owned()
+}
+
 impl ApiClient {
-    pub async fn latest_pack(&self, access_token: &str) -> Result<Pack, ApiError> {
-        self.get_as(LATEST_PATH, access_token).await
+    /// `PackNotFound` when the app offers no pack by this slug, `PackUnavailable` when the pack has no release ready yet.
+    pub async fn latest_pack(&self, access_token: &str, slug: &str) -> Result<Pack, ApiError> {
+        self.get_as(&pack_path(slug, "latest"), access_token).await
     }
 
     /// One page of the installable releases. `page` counts from 0.
     pub async fn pack_releases(
         &self,
         access_token: &str,
+        slug: &str,
         page: u32,
         limit: u32,
     ) -> Result<PackReleases, ApiError> {
-        let path = format!("{RELEASES_PATH}?page={page}&limit={limit}");
+        let path = format!("{}?page={page}&limit={limit}", pack_path(slug, "releases"));
         self.get_as(&path, access_token).await
     }
 
@@ -314,11 +326,13 @@ impl ApiClient {
     pub async fn pack_release(
         &self,
         access_token: &str,
+        slug: &str,
         version: &str,
     ) -> Result<Option<Pack>, ApiError> {
+        let releases = pack_path(slug, "releases");
         let mut page = 0;
         loop {
-            let path = format!("{RELEASES_PATH}?page={page}&limit={RELEASES_MAX_LIMIT}");
+            let path = format!("{releases}?page={page}&limit={RELEASES_MAX_LIMIT}");
             let listed: InstallableReleases = self.get_as(&path, access_token).await?;
             page += 1;
             let last = listed.releases.is_empty() || page >= listed.pagination.total_pages;
@@ -371,7 +385,7 @@ mod tests {
     async fn latest_pack_is_asked_for_as_the_player_and_read() {
         let (api, request) = serve(200, LATEST).await;
 
-        let pack = api.latest_pack("app-token").await.unwrap();
+        let pack = api.latest_pack("app-token", "createrington").await.unwrap();
 
         assert_eq!(pack.version, "1.3.3");
         let project = pack.project.unwrap();
@@ -387,10 +401,25 @@ mod tests {
         assert_eq!(pack.zip.file_id, 9010443);
         assert_eq!(pack.zip.size, 4521337);
         let request = request.await.unwrap();
-        assert!(request.starts_with("GET /api/launcher/pack/latest "));
+        assert!(request.starts_with("GET /api/launcher/packs/createrington/latest "));
         assert!(request
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
+    }
+
+    #[tokio::test]
+    async fn slug_is_asked_for_as_one_part_of_the_path() {
+        let (api, request) = serve(200, LATEST).await;
+
+        api.latest_pack("app-token", "test server/../x?y")
+            .await
+            .unwrap();
+
+        let request = request.await.unwrap();
+        assert!(
+            request.starts_with("GET /api/launcher/packs/test%20server%2F..%2Fx%3Fy/latest "),
+            "{request}"
+        );
     }
 
     #[tokio::test]
@@ -411,7 +440,7 @@ mod tests {
             let answer: &'static str = answer.leak();
             let (api, _request) = serve(200, answer).await;
 
-            let pack = api.latest_pack("app-token").await.unwrap();
+            let pack = api.latest_pack("app-token", "createrington").await.unwrap();
 
             assert_eq!(pack.project, None, "{answer}");
             assert_eq!(pack.version, "1.3.3");
@@ -434,7 +463,10 @@ mod tests {
         ],"pagination":{"page":2,"limit":2,"total":6,"totalPages":3}}}"#;
         let (api, request) = serve(200, body).await;
 
-        let page = api.pack_releases("app-token", 2, 2).await.unwrap();
+        let page = api
+            .pack_releases("app-token", "createrington", 2, 2)
+            .await
+            .unwrap();
 
         assert_eq!(
             page.pagination,
@@ -478,7 +510,9 @@ mod tests {
         assert_eq!(first.changelog.notes, None);
 
         let request = request.await.unwrap();
-        assert!(request.starts_with("GET /api/launcher/pack/releases?page=2&limit=2 "));
+        assert!(
+            request.starts_with("GET /api/launcher/packs/createrington/releases?page=2&limit=2 ")
+        );
         assert!(request
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
@@ -493,7 +527,10 @@ mod tests {
     async fn named_release_is_found_in_the_list_with_its_zip() {
         let (api, request) = serve(200, TWO_RELEASES).await;
 
-        let pack = api.pack_release("app-token", "1.3.3").await.unwrap();
+        let pack = api
+            .pack_release("app-token", "createrington", "1.3.3")
+            .await
+            .unwrap();
 
         let pack = pack.expect("the release is listed");
         assert_eq!(pack.version, "1.3.3");
@@ -501,7 +538,9 @@ mod tests {
         assert_eq!(pack.zip.file_id, 9010443);
         assert_eq!(pack.zip.url, "https://edge.forgecdn.net/a.zip");
         let request = request.await.unwrap();
-        assert!(request.starts_with("GET /api/launcher/pack/releases?page=0&limit=25 "));
+        assert!(
+            request.starts_with("GET /api/launcher/packs/createrington/releases?page=0&limit=25 ")
+        );
         assert!(request
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
@@ -511,7 +550,10 @@ mod tests {
     async fn release_the_list_does_not_hold_is_not_found() {
         let (api, _request) = serve(200, TWO_RELEASES).await;
 
-        let pack = api.pack_release("app-token", "1.3.2").await.unwrap();
+        let pack = api
+            .pack_release("app-token", "createrington", "1.3.2")
+            .await
+            .unwrap();
 
         assert_eq!(pack, None);
     }
@@ -525,15 +567,20 @@ mod tests {
 
     fn asked_for_both_pages(requests: &[String]) -> bool {
         requests.len() == 2
-            && requests[0].starts_with("GET /api/launcher/pack/releases?page=0&limit=25 ")
-            && requests[1].starts_with("GET /api/launcher/pack/releases?page=1&limit=25 ")
+            && requests[0]
+                .starts_with("GET /api/launcher/packs/createrington/releases?page=0&limit=25 ")
+            && requests[1]
+                .starts_with("GET /api/launcher/packs/createrington/releases?page=1&limit=25 ")
     }
 
     #[tokio::test]
     async fn named_release_on_a_later_page_is_found_there() {
         let (api, requests) = serve_all(vec![FIRST_OF_TWO_PAGES, SECOND_OF_TWO_PAGES]).await;
 
-        let pack = api.pack_release("app-token", "1.3.3").await.unwrap();
+        let pack = api
+            .pack_release("app-token", "createrington", "1.3.3")
+            .await
+            .unwrap();
 
         assert_eq!(pack.map(|pack| pack.zip.file_id), Some(9010443));
         assert!(asked_for_both_pages(&requests.await.unwrap()));
@@ -543,7 +590,10 @@ mod tests {
     async fn lookup_of_a_release_on_no_page_ends_with_the_last_page() {
         let (api, requests) = serve_all(vec![FIRST_OF_TWO_PAGES, SECOND_OF_TWO_PAGES]).await;
 
-        let pack = api.pack_release("app-token", "1.3.2").await.unwrap();
+        let pack = api
+            .pack_release("app-token", "createrington", "1.3.2")
+            .await
+            .unwrap();
 
         assert_eq!(pack, None);
         assert!(asked_for_both_pages(&requests.await.unwrap()));
@@ -554,7 +604,7 @@ mod tests {
         let body = r#"{"success":true,"data":{"releases":[{"version":"1.3.3","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"}}]}}"#;
         let (api, _request) = serve(200, body).await;
 
-        let result = api.pack_releases("app-token", 0, 10).await;
+        let result = api.pack_releases("app-token", "createrington", 0, 10).await;
 
         assert!(matches!(result, Err(ApiError::Response(_))));
     }
@@ -599,7 +649,7 @@ mod tests {
         );
 
         let request = request.await.unwrap();
-        assert!(request.starts_with("POST /api/launcher/pack/files/resolve "));
+        assert!(request.starts_with("POST /api/launcher/packs/files/resolve "));
         assert!(request
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
@@ -681,8 +731,21 @@ mod tests {
         let body = r#"{"success":false,"message":"No pack release is ready","error":{"message":"No pack release is ready","statusCode":404,"code":"PACK_UNAVAILABLE"}}"#;
         let (api, _request) = serve(404, body).await;
 
-        let error = api.latest_pack("app-token").await.unwrap_err();
+        let error = api
+            .latest_pack("app-token", "createrington")
+            .await
+            .unwrap_err();
 
         assert_eq!(error.code(), Some(ErrorCode::PackUnavailable));
+    }
+
+    #[tokio::test]
+    async fn pack_the_app_no_longer_offers_keeps_the_code_of_the_app() {
+        let body = r#"{"success":false,"message":"The launcher offers no pack by this name","error":{"message":"The launcher offers no pack by this name","statusCode":404,"code":"PACK_NOT_FOUND"}}"#;
+        let (api, _request) = serve(404, body).await;
+
+        let error = api.latest_pack("app-token", "gone").await.unwrap_err();
+
+        assert_eq!(error.code(), Some(ErrorCode::PackNotFound));
     }
 }

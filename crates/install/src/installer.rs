@@ -503,7 +503,7 @@ impl Installer {
     /// Compares the installed release with the newest one and downloads nothing. When the app cannot be asked, an installed release is offered as it is. An instance that was created before the app said what its modpack is called is named here, and as long as nothing is installed its folder is named with it, once.
     pub async fn pack_state(&self, source: &impl PackSource) -> Result<PackState, InstallError> {
         let installed = self.record().await?;
-        let latest = match source.latest_pack().await {
+        let latest = match source.latest_pack(&self.instance.slug).await {
             Ok(pack) => {
                 self.describe(&pack).await;
                 if installed.is_none() {
@@ -1133,7 +1133,7 @@ impl Installer {
         let instance = self.instance.folder();
         let installed = self.record().await?;
         let follows = matches!(wanted, Wanted::Followed);
-        let latest = match source.latest_pack().await {
+        let latest = match source.latest_pack(&self.instance.slug).await {
             Ok(pack) => pack,
             Err(error) if is_definite(&error) => return Err(error.into()),
             Err(error) => {
@@ -1222,7 +1222,7 @@ impl Installer {
         }
         let pack = match &kept {
             None => latest,
-            Some(version) => match source.pack_release(version).await? {
+            Some(version) => match source.pack_release(&self.instance.slug, version).await? {
                 Some(pack) => pack,
                 None => {
                     log::warn!("release {version} is no longer in the list of the app");
@@ -1426,7 +1426,8 @@ fn is_definite(error: &ApiError) -> bool {
         || matches!(
             error.code(),
             Some(
-                ErrorCode::PackUnavailable
+                ErrorCode::PackNotFound
+                    | ErrorCode::PackUnavailable
                     | ErrorCode::AuthRequired
                     | ErrorCode::TokenExpired
                     | ErrorCode::InvalidToken
@@ -2603,6 +2604,34 @@ pub(crate) mod tests {
         ));
         assert_eq!(site.requests().len(), requests);
         assert!(!root.join("instances/dev/pack.new").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn pack_is_asked_for_by_the_slug_of_its_instance_and_one_no_longer_offered_is_gone() {
+        let (installers, site, root, _) = installers("installer-pack-slug").await;
+        let mut instance = first_instance(&root).await;
+        instance.slug = "test-server".into();
+        let installer = installers.new_for(&instance);
+        let source = pack(&site);
+
+        installer.install(&source).await.unwrap();
+
+        let slugs = source.slugs.lock().unwrap().clone();
+        assert!(!slugs.is_empty());
+        assert!(slugs.iter().all(|slug| slug == "test-server"), "{slugs:?}");
+
+        *source.refusal.lock().unwrap() = Some((404, Some(ErrorCode::PackNotFound)));
+        let requests = site.requests().len();
+        assert!(matches!(
+            installer.pack_state(&source).await,
+            Err(InstallError::PackGone)
+        ));
+        assert!(matches!(
+            installer.install(&source).await,
+            Err(InstallError::PackGone)
+        ));
+        assert_eq!(site.requests().len(), requests);
         let _ = std::fs::remove_dir_all(&root);
     }
 

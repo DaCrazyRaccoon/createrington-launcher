@@ -35,6 +35,7 @@ export type InstallFailureKind =
   | "app-unavailable"
   | "app"
   | "no-pack"
+  | "pack-gone"
   | "release-unavailable"
   | "game-running"
   | "remove"

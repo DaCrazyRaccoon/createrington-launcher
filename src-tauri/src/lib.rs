@@ -815,9 +815,9 @@ async fn pack_releases(
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
 ) -> Result<PackReleases, InstallFailure> {
-    instances.find(&instance).await?;
+    let instance = instances.find(&instance).await?;
     Ok(auth
-        .pack_releases(page, limit)
+        .pack_releases(&instance.slug, page, limit)
         .await
         .map_err(InstallError::from)?)
 }
