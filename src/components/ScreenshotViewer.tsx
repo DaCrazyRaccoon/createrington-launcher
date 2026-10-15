@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, cn } from "@createrington/ui";
 import {
   Check,
@@ -23,9 +23,34 @@ interface ScreenshotViewerProps {
   onReveal: () => void;
 }
 
+interface Keys {
+  previous: (() => void) | null;
+  next: (() => void) | null;
+  close: () => void;
+}
+
 const COPIED_MS = 1500;
+const FOCUSABLE = "button:not([disabled])";
 const STEP_BUTTON =
   "text-muted-foreground hover:text-foreground grid w-12 shrink-0 place-items-center rounded-md transition-colors hover:bg-white/8 disabled:pointer-events-none disabled:opacity-30 [&_svg]:size-7";
+
+function keepTabInside(dialog: HTMLElement, event: KeyboardEvent) {
+  const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+  const inside = active instanceof Node && dialog.contains(active);
+  if (!first || !last) {
+    event.preventDefault();
+    dialog.focus();
+  } else if (event.shiftKey && (!inside || active === first)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (!inside || active === last)) {
+    event.preventDefault();
+    first.focus();
+  }
+}
 
 export function ScreenshotViewer({
   screenshot,
@@ -39,40 +64,61 @@ export function ScreenshotViewer({
   onReveal,
 }: ScreenshotViewerProps) {
   const dialog = useRef<HTMLDivElement>(null);
-  const [copied, setCopied] = useState(false);
+  const keys = useRef<Keys>({ previous: null, next: null, close: onClose });
+  const [copiedOf, setCopiedOf] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const hasPrevious = position > 1;
   const hasNext = position < count;
+  const copied = copiedOf === screenshot.name;
+
+  useEffect(() => {
+    keys.current = {
+      previous: hasPrevious ? () => onStep(position - 2) : null,
+      next: hasNext ? () => onStep(position) : null,
+      close: onClose,
+    };
+  });
 
   useEffect(() => {
     dialog.current?.focus();
+    function onKeyDown(event: KeyboardEvent) {
+      const now = keys.current;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        now.close();
+      } else if (event.key === "ArrowLeft" && now.previous) {
+        event.preventDefault();
+        now.previous();
+      } else if (event.key === "ArrowRight" && now.next) {
+        event.preventDefault();
+        now.next();
+      } else if (event.key === "Tab" && dialog.current) {
+        keepTabInside(dialog.current, event);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [copied, screenshot.name]);
+    const active = document.activeElement;
+    const inside = active instanceof Node && dialog.current?.contains(active);
+    if (!inside) dialog.current?.focus();
+  }, [hasPrevious, hasNext]);
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      onClose();
-    } else if (event.key === "ArrowLeft" && hasPrevious) {
-      event.preventDefault();
-      onStep(position - 2);
-    } else if (event.key === "ArrowRight" && hasNext) {
-      event.preventDefault();
-      onStep(position);
-    }
-  }
+  useEffect(() => {
+    if (copiedOf === null) return;
+    const timer = setTimeout(() => setCopiedOf(null), COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [copiedOf]);
 
   async function copy() {
     if (busy) return;
+    const { name } = screenshot;
     setBusy(true);
     const done = await onCopy();
     setBusy(false);
-    if (done) setCopied(true);
+    if (done) setCopiedOf(name);
   }
 
   async function remove() {
@@ -90,7 +136,6 @@ export function ScreenshotViewer({
       aria-label={`Screenshot from ${label}`}
       tabIndex={-1}
       className="bg-background fixed inset-x-0 top-9 bottom-0 z-50 flex flex-col text-sm outline-none"
-      onKeyDown={onKeyDown}
     >
       <div className="flex h-13 shrink-0 items-center gap-3 pr-3 pl-6">
         <div className="flex min-w-0 flex-1 flex-col">
