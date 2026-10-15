@@ -13,6 +13,7 @@ import { useNavigation } from "../hooks/use-navigation";
 import { usePresencePage } from "../hooks/use-presence-page";
 import { useReleaseNotes } from "../hooks/use-release-notes";
 import { useReleases } from "../hooks/use-releases";
+import { useScreenshots } from "../hooks/use-screenshots";
 import { useServers } from "../hooks/use-servers";
 import type { Session } from "../hooks/use-session";
 import { useSidebar } from "../hooks/use-sidebar";
@@ -109,6 +110,11 @@ export function MainScreen({
     navigation.page === "servers",
     action.playing,
     action.removals,
+  );
+  const screenshots = useScreenshots(
+    instance.id,
+    navigation.page === "screenshots",
+    action.playing,
   );
   const logShare = useLogShare(instance.id, action.playing);
   const downloads = useDownloads(instance.id, modpack.name, action);
@@ -209,6 +215,7 @@ export function MainScreen({
               management={management}
               memory={memory}
               share={logShare}
+              screenshots={screenshots}
               notice={notice}
               onOpenSettings={() => navigation.go("settings")}
             />

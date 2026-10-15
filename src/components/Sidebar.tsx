@@ -14,6 +14,7 @@ import {
   CircleArrowUp,
   Download,
   History,
+  Images,
   LayoutGrid,
   LogOut,
   Package,
@@ -37,6 +38,7 @@ const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: "overview", label: "Overview", icon: LayoutGrid },
   { page: "versions", label: "Versions", icon: History },
   { page: "contents", label: "Contents", icon: Package },
+  { page: "screenshots", label: "Screenshots", icon: Images },
   { page: "options", label: "Options", icon: SlidersHorizontal },
 ];
 
