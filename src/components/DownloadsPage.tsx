@@ -119,7 +119,7 @@ function ActiveTable({ active, packIcon, onCancel }: ActiveTableProps) {
         key: "name",
         header: "Name",
         width: 240,
-        grow: 1,
+        grow: 3,
         render: (item) => (
           <NameCell
             kind={item.kind}
@@ -134,6 +134,7 @@ function ActiveTable({ active, packIcon, onCancel }: ActiveTableProps) {
         key: "type",
         header: "Type",
         width: 124,
+        grow: 1,
         cellClassName: "text-muted-foreground",
         render: (item) => KIND_LABELS[item.kind],
       },
@@ -141,6 +142,7 @@ function ActiveTable({ active, packIcon, onCancel }: ActiveTableProps) {
         key: "progress",
         header: "Progress",
         width: 280,
+        grow: 2,
         render: (item) => <ProgressCell item={item} />,
       },
     ],
@@ -245,7 +247,7 @@ function HistoryTable({
         key: "name",
         header: "Name",
         width: 240,
-        grow: 1,
+        grow: 3,
         cellClassName: "pl-0",
         headClassName: "pl-0",
         render: (entry) => (
@@ -262,6 +264,7 @@ function HistoryTable({
         key: "type",
         header: "Type",
         width: 124,
+        grow: 1,
         cellClassName: "text-muted-foreground",
         render: (entry) => KIND_LABELS[entry.kind],
       },
@@ -269,12 +272,14 @@ function HistoryTable({
         key: "status",
         header: "Status",
         width: 176,
+        grow: 1,
         render: (entry) => <StatusCell entry={entry} />,
       },
       {
         key: "finished",
         header: "Finished",
         width: 172,
+        grow: 1,
         cellClassName: "text-muted-foreground whitespace-nowrap tabular-nums",
         render: (entry) => finishedLabel(entry.finishedAt, now),
       },
