@@ -13,6 +13,8 @@ pub enum ErrorCode {
     Banned,
     InvalidRefreshToken,
     MojangUnavailable,
+    /// The app offers no pack by this slug, or no longer does.
+    PackNotFound,
     PackUnavailable,
     FileSourcesUnavailable,
     UpdateRequired,
@@ -109,6 +111,7 @@ mod tests {
             ("BANNED", ErrorCode::Banned),
             ("INVALID_REFRESH_TOKEN", ErrorCode::InvalidRefreshToken),
             ("MOJANG_UNAVAILABLE", ErrorCode::MojangUnavailable),
+            ("PACK_NOT_FOUND", ErrorCode::PackNotFound),
             ("PACK_UNAVAILABLE", ErrorCode::PackUnavailable),
             (
                 "FILE_SOURCES_UNAVAILABLE",

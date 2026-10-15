@@ -9,6 +9,7 @@ function instance(iconUrl?: string | null): Instance {
     id: "a",
     name: "Createrington Rails 'n Sails",
     origin: { source: "createrington" },
+    slug: "createrington",
     createdAt: 1_790_000_000,
     project:
       iconUrl === undefined

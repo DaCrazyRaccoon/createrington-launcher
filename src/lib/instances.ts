@@ -16,6 +16,7 @@ export interface Instance {
   id: string;
   name: string;
   origin: Origin;
+  slug: string;
   createdAt: number;
   project: InstanceProject | null;
 }
@@ -48,6 +49,7 @@ export function refreshed(
   const same =
     now.name === shown.name &&
     now.origin.source === shown.origin.source &&
+    now.slug === shown.slug &&
     now.createdAt === shown.createdAt &&
     isSameProject(now.project, shown.project);
   return same ? shown : now;

@@ -154,6 +154,7 @@ describe("refreshed", () => {
     id: "a",
     name: "Createrington Rails 'n Sails",
     origin: { source: "createrington" },
+    slug: "createrington",
     createdAt: 1_790_000_000,
     project: {
       name: "Createrington Rails 'n Sails",
@@ -197,6 +198,11 @@ describe("refreshed", () => {
       expect(refreshed(described, [now])).toBe(now);
     }
     expect(refreshed(described, [undescribed])).toBe(undescribed);
+  });
+
+  test("follows a new slug of the pack", () => {
+    const now: Instance = { ...described, slug: "test-server" };
+    expect(refreshed(described, [now])).toBe(now);
   });
 
   test("stays on the shown instance whatever the order of the list", () => {

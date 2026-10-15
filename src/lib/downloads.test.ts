@@ -91,6 +91,10 @@ describe("reasonOf", () => {
   test("says why a download did not complete, in a few words", () => {
     expect(reasonOf(entry("failed", "network"))).toBe("No connection");
     expect(reasonOf(entry("failed", "disk-full"))).toBe("Disk full");
+    expect(reasonOf(entry("failed", "no-pack"))).toBe("No release yet");
+    expect(reasonOf(entry("failed", "pack-gone"))).toBe(
+      "Modpack no longer offered",
+    );
     expect(reasonOf(entry("interrupted", null))).toBe("Launcher was closed");
   });
 
