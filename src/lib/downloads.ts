@@ -96,6 +96,8 @@ const FAILURE_REASONS: Record<string, string> = {
   "signed-out": "Signed out",
   "app-unavailable": "Createrington unreachable",
   app: "Createrington error",
+  "no-pack": "No release yet",
+  "pack-gone": "Modpack no longer offered",
   "release-unavailable": "Release unavailable",
   "manual-files": "Needs manual files",
   "no-runtime": "No Java for this system",
