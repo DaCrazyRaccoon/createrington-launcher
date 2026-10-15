@@ -27,6 +27,7 @@ import {
   type ServerRow,
   type ServerState,
 } from "../lib/servers";
+import { trackWidths } from "../lib/trackWidths";
 import { ContentIcon } from "./content-tiles";
 import { DataTableScroller } from "./data-table";
 import { Hint } from "./Hint";
@@ -70,8 +71,18 @@ const TABS_SLOT =
   "order-2 h-10 basis-full justify-start gap-5 rounded-none bg-transparent p-0 @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
-const ROW =
-  "group border-border grid h-22 grid-cols-[56px_minmax(0,1fr)_230px_100px] items-center gap-3.5 border-b px-6";
+const ROW = "group border-border grid h-22 items-center gap-3.5 border-b px-6";
+const ROW_EDGES = 2 * 24 + 3 * 14;
+const TRACKS = trackWidths(
+  [
+    { width: 56 },
+    { width: 240, grow: 1 },
+    { width: 200, grow: 1 },
+    { width: 100 },
+  ],
+  ROW_EDGES,
+);
+const ROW_STYLE = { gridTemplateColumns: TRACKS.widths.join(" ") };
 
 function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
   const icon = iconOf(row);
@@ -229,7 +240,7 @@ function JoinButton({
 
 function LoadingRow() {
   return (
-    <div className={ROW}>
+    <div className={ROW} style={ROW_STYLE}>
       <Skeleton className="size-14 rounded-md" />
       <div className="flex flex-col gap-2">
         <Skeleton className="h-4 w-40" />
@@ -377,9 +388,14 @@ export function ServersPage({
                   </Button>
                 </div>
               ) : loading ? (
-                Array.from({ length: LOADING_ROWS }, (_, index) => (
-                  <LoadingRow key={index} />
-                ))
+                <div
+                  className="@container"
+                  style={{ minWidth: TRACKS.minWidth }}
+                >
+                  {Array.from({ length: LOADING_ROWS }, (_, index) => (
+                    <LoadingRow key={index} />
+                  ))}
+                </div>
               ) : rows !== null && rows.length === 0 ? (
                 <div className="text-muted-foreground flex flex-col items-center gap-1 px-4 py-8 text-center">
                   <p className="text-foreground font-medium">No servers yet</p>
@@ -393,9 +409,17 @@ export function ServersPage({
                   Nothing matches.
                 </p>
               ) : (
-                <ul>
+                <ul
+                  className="@container"
+                  style={{ minWidth: TRACKS.minWidth }}
+                >
                   {shown.map((row) => (
-                    <li key={row.key} data-row-key={row.key} className={ROW}>
+                    <li
+                      key={row.key}
+                      data-row-key={row.key}
+                      className={ROW}
+                      style={ROW_STYLE}
+                    >
                       <ServerIcon
                         row={row}
                         onStar={() => servers.star(row.key)}
