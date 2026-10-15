@@ -194,13 +194,15 @@ function StatusCell({ row }: { row: ServerRow }) {
       </Badge>
       <div className="flex h-[18px] min-w-0 items-center gap-1.5">
         {shown.length > 0 && (
-          <span className="flex shrink-0 items-center gap-[3px]">
+          <span className="flex shrink-0 items-center -space-x-1.5">
             {shown.map((player, at) => (
               <Hint key={at} text={player.name} side="top">
-                <PlayerHead
-                  skinUrl={player.skinUrl}
-                  className="size-[18px] rounded-xs"
-                />
+                <span className="ring-card relative rounded-xs ring-2">
+                  <PlayerHead
+                    skinUrl={player.skinUrl}
+                    className="size-[18px] rounded-xs"
+                  />
+                </span>
               </Hint>
             ))}
           </span>

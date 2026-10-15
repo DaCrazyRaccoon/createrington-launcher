@@ -87,7 +87,7 @@ export function starredFirst(rows: ServerRow[]): ServerRow[] {
 export function playersLine(status: ServerStatus): string {
   if (status.state !== "online") return "";
   if (status.online === 0) return "Nobody is playing";
-  return `${status.online} of ${status.max}`;
+  return `${status.online}/${status.max}`;
 }
 
 export function iconOf(row: ServerRow): string | null {
