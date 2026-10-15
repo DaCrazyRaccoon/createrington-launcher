@@ -17,6 +17,7 @@ import {
   TableRow,
 } from "@createrington/ui";
 import type { LucideIcon } from "lucide-react";
+import { trackWidths } from "../lib/trackWidths";
 import { Hint } from "./Hint";
 
 const DEFAULT_LOADING_ROWS = 10;
@@ -275,23 +276,18 @@ export function DataTable<T>({
   const actionsStyle = { paddingRight: edgePadding };
   const edgeStyle = (index: number) =>
     edgeStyleOf(index, columns.length, hasActions, edgePadding);
-  const minWidth =
-    columns.reduce((sum, column) => sum + column.width, 0) +
-    (hasActions ? actionsWidth : 0);
-  const growth = columns.reduce((sum, column) => sum + (column.grow ?? 0), 0);
-  const widthOf = (column: DataTableColumn<T>) => {
-    if (!column.grow) return column.width;
-    const share = column.grow / growth;
-    return `calc(${column.width}px + max(0px, 100cqw - ${minWidth}px) * ${share})`;
-  };
+  const { minWidth, widths } = trackWidths(
+    columns,
+    hasActions ? actionsWidth : 0,
+  );
   const cellClasses = (column: DataTableColumn<T>) => cellClassesOf(column);
 
   return (
     <div className="@container" style={{ minWidth }}>
       <table className="w-full table-fixed caption-bottom text-sm">
         <colgroup>
-          {columns.map((column) => (
-            <col key={column.key} style={{ width: widthOf(column) }} />
+          {columns.map((column, index) => (
+            <col key={column.key} style={{ width: widths[index] }} />
           ))}
           {hasActions && <col style={{ width: actionsWidth }} />}
         </colgroup>

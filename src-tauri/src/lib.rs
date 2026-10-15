@@ -8,16 +8,17 @@ use std::{
 };
 
 use launcher_api::{
-    ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery, ContentSearch,
-    ContentTarget, PackFolder, Project, ProjectSource, CONTENT_PAGE_SIZE,
+    ContentCategory, ContentFile, ContentFiles, ContentFilters, ContentKind, ContentPage,
+    ContentQuery, ContentSearch, ContentTarget, PackFolder, Project, ProjectSource,
+    CONTENT_PAGE_SIZE,
 };
 use launcher_auth::{
     Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep, TokenStore,
 };
 use launcher_content::{
-    ContentError, ContentSource, Curseforge, CurseforgeKey, HashedFile, IdentifiedFile,
-    InstalledContent, KeyFailure, KeyStatus, KeyStore, KeyStoreError, Modrinth, NewestFile,
-    ProjectDetails,
+    Categories, Changelogs, ContentError, ContentSource, Curseforge, CurseforgeKey, HashedFile,
+    IdentifiedFile, InstalledContent, KeyFailure, KeyStatus, KeyStore, KeyStoreError, Modrinth,
+    NewestFile, ProjectDetails,
 };
 use launcher_core::{
     config::{self, LauncherInfo},
@@ -32,6 +33,7 @@ use launcher_install::{
     Installers, Instance, InstanceId, Instances, Layout, PackState, RemovePlan, RunningDownload,
 };
 use launcher_presence::{Activity, Presence};
+use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsFailure};
 use launcher_servers::{ServerAddress, ServerRow, ServerStatus, Servers, ServersFailure};
 use serde::Serialize;
 use tauri::{
@@ -55,6 +57,15 @@ const LOGO_BASE_URL: &str = if cfg!(windows) {
     "logo://localhost/"
 };
 const LOGO_CACHE_CONTROL: &str = "private, max-age=3600";
+const SHOT_SCHEME: &str = "shot";
+const SHOT_BASE_URL: &str = if cfg!(windows) {
+    "http://shot.localhost/"
+} else {
+    "shot://localhost/"
+};
+const SHOT_CACHE_CONTROL: &str = "private, max-age=31536000, immutable";
+const SHOT_THUMBNAIL: &str = "thumbnail";
+const SHOT_ORIGINAL: &str = "original";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -150,6 +161,95 @@ async fn logo_bytes(app: &AppHandle, uri: &Uri) -> Result<(Vec<u8>, &'static str
         Err(error) => {
             log::debug!("no logo for {path}: {error}");
             Err(StatusCode::NOT_FOUND)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScreenshotRow {
+    #[serde(flatten)]
+    screenshot: Screenshot,
+    thumbnail_url: String,
+    url: String,
+}
+
+fn shot_url(instance: &InstanceId, screenshot: &Screenshot, size: &str) -> String {
+    let params = [
+        ("instance", instance.to_string()),
+        ("name", screenshot.name.clone()),
+        ("size", size.to_owned()),
+        (
+            "at",
+            format!("{}-{}", screenshot.modified_at, screenshot.bytes),
+        ),
+    ];
+    Url::parse_with_params(SHOT_BASE_URL, &params)
+        .map(String::from)
+        .unwrap_or_default()
+}
+
+fn screenshot_row(instance: &InstanceId, screenshot: Screenshot) -> ScreenshotRow {
+    ScreenshotRow {
+        thumbnail_url: shot_url(instance, &screenshot, SHOT_THUMBNAIL),
+        url: shot_url(instance, &screenshot, SHOT_ORIGINAL),
+        screenshot,
+    }
+}
+
+fn serve_shot(app: AppHandle, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+    tauri::async_runtime::spawn(async move {
+        let response = match shot_bytes(&app, request.uri()).await {
+            Ok((bytes, media_type)) => Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, media_type)
+                .header(header::CACHE_CONTROL, SHOT_CACHE_CONTROL)
+                .body(bytes),
+            Err(status) => Response::builder().status(status).body(Vec::new()),
+        };
+        match response {
+            Ok(response) => responder.respond(response),
+            Err(error) => log::warn!("could not answer a screenshot request: {error}"),
+        }
+    });
+}
+
+async fn shot_bytes(app: &AppHandle, uri: &Uri) -> Result<(Vec<u8>, &'static str), StatusCode> {
+    let url = Url::parse(&uri.to_string()).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let mut instance = None;
+    let mut name = None;
+    let mut size = None;
+    for (key, value) in url.query_pairs() {
+        match &*key {
+            "instance" => instance = Some(value.into_owned()),
+            "name" => name = Some(value.into_owned()),
+            "size" => size = Some(value.into_owned()),
+            _ => {}
+        }
+    }
+    let (Some(instance), Some(name), Some(size)) = (instance, name, size) else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    let id: InstanceId = instance.parse().map_err(|_| StatusCode::BAD_REQUEST)?;
+    let found = app
+        .state::<Instances>()
+        .find(&id)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let screenshots = app.state::<Screenshots>();
+    let picture = match size.as_str() {
+        SHOT_THUMBNAIL => screenshots.thumbnail(&found, &name).await,
+        SHOT_ORIGINAL => screenshots.original(&found, &name).await,
+        _ => return Err(StatusCode::BAD_REQUEST),
+    };
+    match picture {
+        Ok(picture) => Ok((picture.bytes, picture.media_type)),
+        Err(error) => {
+            log::debug!("no {size} of the screenshot {name}: {error}");
+            Err(match error.kind() {
+                "unknown-screenshot" => StatusCode::NOT_FOUND,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            })
         }
     }
 }
@@ -512,6 +612,13 @@ impl ContentSource for Site<'_> {
         }
     }
 
+    async fn categories(&self, kind: &ContentKind) -> Result<Vec<ContentCategory>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.categories(kind).await,
+            Self::Modrinth(site) => site.categories(kind).await,
+        }
+    }
+
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
         match self {
             Self::Curseforge(site) => site.projects(ids).await,
@@ -581,6 +688,7 @@ async fn content_search(
     source: ProjectSource,
     kind: ContentKind,
     text: String,
+    filters: ContentFilters,
     page: u32,
     app: AppHandle,
 ) -> Result<ContentHits, InstallFailure> {
@@ -591,7 +699,39 @@ async fn content_search(
         page,
         limit: CONTENT_PAGE_SIZE,
     };
-    Ok(installer.content_search(&site, kind, &text, page).await?)
+    Ok(installer
+        .content_search(&site, kind, &text, filters, page)
+        .await?)
+}
+
+#[tauri::command]
+async fn content_count(
+    instance: InstanceId,
+    source: ProjectSource,
+    kind: ContentKind,
+    text: String,
+    filters: ContentFilters,
+    app: AppHandle,
+) -> Result<u32, InstallFailure> {
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let site = Site::of(&app, source)?;
+    Ok(installer.content_count(&site, kind, &text, filters).await?)
+}
+
+#[tauri::command]
+async fn content_categories(
+    source: ProjectSource,
+    kind: ContentKind,
+    app: AppHandle,
+    categories: State<'_, Categories>,
+) -> Result<Vec<ContentCategory>, InstallFailure> {
+    let site = Site::of(&app, source)?;
+    let found = categories
+        .get(&site, &kind)
+        .await
+        .map_err(InstallError::from)?;
+    Ok(found)
 }
 
 #[tauri::command]
@@ -676,10 +816,11 @@ async fn content_changelog(
     project_id: String,
     file_id: String,
     app: AppHandle,
+    changelogs: State<'_, Changelogs>,
 ) -> Result<Option<String>, InstallFailure> {
     let site = Site::of(&app, source)?;
-    let changelog = site
-        .changelog(&project_id, &file_id)
+    let changelog = changelogs
+        .get(&site, &project_id, &file_id)
         .await
         .map_err(InstallError::from)?;
     Ok(changelog)
@@ -773,9 +914,9 @@ async fn pack_releases(
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
 ) -> Result<PackReleases, InstallFailure> {
-    instances.find(&instance).await?;
+    let instance = instances.find(&instance).await?;
     Ok(auth
-        .pack_releases(page, limit)
+        .pack_releases(&instance.slug, page, limit)
         .await
         .map_err(InstallError::from)?)
 }
@@ -901,6 +1042,75 @@ async fn server_star(
     servers: State<'_, Servers>,
 ) -> Result<(), ServersFailure> {
     Ok(servers.star(&key, on).await?)
+}
+
+#[tauri::command]
+async fn screenshots_list(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    screenshots: State<'_, Screenshots>,
+) -> Result<Vec<ScreenshotRow>, ScreenshotsFailure> {
+    let found = instances.find(&instance).await?;
+    let listed = screenshots.list(&found).await?;
+    Ok(listed
+        .into_iter()
+        .map(|screenshot| screenshot_row(&instance, screenshot))
+        .collect())
+}
+
+#[tauri::command]
+async fn screenshot_delete(
+    instance: InstanceId,
+    name: String,
+    instances: State<'_, Instances>,
+    screenshots: State<'_, Screenshots>,
+) -> Result<(), ScreenshotsFailure> {
+    let found = instances.find(&instance).await?;
+    Ok(screenshots.delete(&found, &name).await?)
+}
+
+#[tauri::command]
+async fn screenshot_copy(
+    instance: InstanceId,
+    name: String,
+    instances: State<'_, Instances>,
+    screenshots: State<'_, Screenshots>,
+) -> Result<(), ScreenshotsFailure> {
+    let found = instances.find(&instance).await?;
+    Ok(screenshots.copy(&found, &name).await?)
+}
+
+#[tauri::command]
+async fn screenshot_reveal(
+    instance: InstanceId,
+    name: String,
+    app: AppHandle,
+    instances: State<'_, Instances>,
+    screenshots: State<'_, Screenshots>,
+) -> Result<(), ScreenshotsFailure> {
+    let found = instances.find(&instance).await?;
+    let path = screenshots.file(&found, &name).await?;
+    if let Err(error) = app.opener().reveal_item_in_dir(&path) {
+        log::warn!("could not show {}: {error}", path.display());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn screenshots_folder_open(
+    instance: InstanceId,
+    app: AppHandle,
+    instances: State<'_, Instances>,
+) -> Result<(), ScreenshotsFailure> {
+    let found = instances.find(&instance).await?;
+    let folder = Screenshots::folder_made(&found).await?;
+    if let Err(error) = app
+        .opener()
+        .open_path(folder.to_string_lossy(), None::<&str>)
+    {
+        log::warn!("could not open {}: {error}", folder.display());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1224,6 +1434,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .register_asynchronous_uri_scheme_protocol(LOGO_SCHEME, |context, request, responder| {
             serve_logo(context.app_handle().clone(), request, responder)
+        })
+        .register_asynchronous_uri_scheme_protocol(SHOT_SCHEME, |context, request, responder| {
+            serve_shot(context.app_handle().clone(), request, responder)
         });
     if let Some(source) = config::update_source() {
         builder = builder.plugin(
@@ -1245,7 +1458,10 @@ pub fn run() {
             app.manage(instances.clone());
             app.manage(Installers::new(root, instances)?);
             app.manage(Servers::new(&layout)?);
+            app.manage(Screenshots::new(&layout));
             app.manage(Modrinth::new()?);
+            app.manage(Changelogs::new());
+            app.manage(Categories::new());
             app.manage(Arc::new(CurseforgeKey::new(Arc::new(Keyring(
                 KeyringStore::curseforge_key(),
             )))));
@@ -1314,6 +1530,8 @@ pub fn run() {
             content_details,
             content_versions,
             content_changelog,
+            content_categories,
+            content_count,
             content_install,
             content_remove_plan,
             content_remove,
@@ -1334,7 +1552,12 @@ pub fn run() {
             presence_leave,
             servers_list,
             server_check,
-            server_star
+            server_star,
+            screenshots_list,
+            screenshot_delete,
+            screenshot_copy,
+            screenshot_reveal,
+            screenshots_folder_open
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

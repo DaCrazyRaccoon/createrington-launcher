@@ -1,3 +1,34 @@
+## v0.3.2 (2026-10-15)
+
+### ui
+
+- [add] Screenshots page in the sidebar showing a thumbnail grid of every screenshot taken in the game, with a full-size viewer that supports arrow-key navigation, copy to clipboard, reveal in file manager, and delete
+- [add] Content search filter dialog with category checkboxes, sort order menu, and Modrinth-specific filters for environment, age, license, and open-source-only, with a live result count
+- [fix] Grow every column on the downloads page with the window width instead of only the name column
+- [fix] Grow the servers page columns with the window like the contents table, and overlap player heads instead of spacing them apart
+- [fix] Show the result count only for the search it was counted for, not for a stale query
+- [fix] Keep each category together with its subcategories in one column in the filter dialog
+- [fix] Name a missing or withdrawn modpack in the download history instead of leaving it blank
+- [fix] Name the sort order shown when no explicit sort is picked
+
+### core
+
+- [add] Screenshot listing, thumbnail generation, clipboard copy, and trash-based delete for the screenshots of an instance
+- [add] Content categories endpoint fetching the category tree from the app for a given content kind and site
+- [add] Content search accepts filters (categories, sort, environment, age, license, open source) and a result count query
+- [add] Pack endpoints addressed by slug instead of a fixed path, with the slug encoded as a single path component
+- [fix] Keep each changelog read this run in memory instead of asking the site again on every view
+- [fix] Send Modrinth no more categories than the limit instead of silently sending them all
+- [fix] Accept only one plain path component as a screenshot name, rejecting path traversal attempts
+- [refactor] Extract shared column-width calculation into a reusable track-widths helper with tests
+- [refactor] Extract date-label formatting into a shared when helper reused by downloads and screenshots
+
+### shell
+
+- [add] Tauri commands for listing screenshots, serving full images and thumbnails, copying to clipboard, deleting, revealing, and opening the screenshots folder
+- [add] Custom protocol handlers for screenshot images and thumbnails so the window can display them through the content security policy
+- [chore] Test the shared column-width helper and the category grouping logic
+
 ## v0.3.1 (2026-10-12)
 
 ### ui

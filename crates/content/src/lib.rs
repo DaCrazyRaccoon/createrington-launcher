@@ -1,4 +1,6 @@
 mod api;
+mod categories;
+mod changelogs;
 mod curseforge;
 mod error;
 mod key;
@@ -8,6 +10,8 @@ mod source;
 mod testing;
 
 pub use api::{CurseforgeApi, CURSEFORGE_API};
+pub use categories::Categories;
+pub use changelogs::Changelogs;
 pub use curseforge::Curseforge;
 pub use error::ContentError;
 pub use key::{CurseforgeKey, KeyError, KeyFailure, KeyStatus, KeyStore, KeyStoreError};
@@ -20,9 +24,9 @@ pub use source::{
 #[cfg(test)]
 mod tests {
     use launcher_api::{
-        ApiClient, AppContent, Build, ContentFile, ContentFiles, ContentFingerprints, ContentKind,
-        ContentPage, ContentProjectDetails, ContentProjects, ContentQuery, ContentSearch,
-        ContentTarget, PackFileSource, ProjectSource,
+        ApiClient, AppContent, Build, ContentCategory, ContentFile, ContentFiles, ContentFilters,
+        ContentFingerprints, ContentKind, ContentPage, ContentProjectDetails, ContentProjects,
+        ContentQuery, ContentSearch, ContentTarget, PackFileSource, ProjectSource,
     };
 
     use super::*;
@@ -86,6 +90,13 @@ mod tests {
         ) -> Result<ContentFingerprints, launcher_api::ApiError> {
             self.0.identify_fingerprints(APP_TOKEN, fingerprints).await
         }
+
+        async fn content_categories(
+            &self,
+            kind: &ContentKind,
+        ) -> Result<Vec<ContentCategory>, launcher_api::ApiError> {
+            self.0.content_categories(APP_TOKEN, kind).await
+        }
     }
 
     fn app(site: &Site) -> Curseforge<SignedIn> {
@@ -122,6 +133,7 @@ mod tests {
                 minecraft_version: Some("1.21.1".into()),
                 loader: Some(launcher_api::ContentLoader::Neoforge),
             },
+            filters: ContentFilters::default(),
             page: ContentPage::default(),
         };
 

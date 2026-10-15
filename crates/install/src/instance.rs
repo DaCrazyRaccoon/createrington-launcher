@@ -20,6 +20,7 @@ use crate::{
 
 pub(crate) const INSTANCE_FILE: &str = "instance.json";
 const CREATERINGTON: &str = "Createrington";
+const MAIN_PACK_SLUG: &str = "createrington";
 const UNNAMED_FOLDER: &str = "Modpack";
 const FOLDER_NAME_LENGTH: usize = 64;
 const FOLDER_NAME_BYTES: usize = 200;
@@ -89,6 +90,8 @@ struct Stored {
     name: String,
     channel: Channel,
     origin: Origin,
+    #[serde(default = "main_pack_slug")]
+    slug: String,
     created_at: u64,
     #[serde(
         default,
@@ -102,6 +105,10 @@ struct Stored {
 
 impl Versioned for Stored {
     const FORMAT: u32 = 1;
+}
+
+fn main_pack_slug() -> String {
+    MAIN_PACK_SLUG.into()
 }
 
 fn is_false(value: &bool) -> bool {
@@ -123,6 +130,8 @@ pub struct Instance {
     /// The modpack's name as its site publishes it once the app has described the pack, until then what the instance was created with.
     pub name: String,
     pub origin: Origin,
+    /// The pack the app offers under this name. An instance file from before packs had names holds the main pack's.
+    pub slug: String,
     /// In seconds since 1970.
     pub created_at: u64,
     /// The modpack as its site publishes it: icon, summary, page. `None` until the app has described the pack, and when the instance file holds one this launcher cannot read.
@@ -249,6 +258,7 @@ impl Instance {
             name: self.name.clone(),
             channel,
             origin: self.origin,
+            slug: self.slug.clone(),
             created_at: self.created_at,
             project: self.project.clone(),
             unnamed_folder: self.unnamed_folder,
@@ -394,6 +404,7 @@ impl Instances {
             id: record.id,
             name: record.name,
             origin: record.origin,
+            slug: record.slug,
             created_at: record.created_at,
             project: record.project,
             folder,
@@ -456,6 +467,7 @@ impl Instances {
             id: InstanceId::new(),
             name: name.into(),
             origin,
+            slug: MAIN_PACK_SLUG.into(),
             created_at: now(),
             project: None,
             folder,
@@ -566,6 +578,7 @@ pub(crate) mod tests {
             name: CREATERINGTON.into(),
             channel: Channel::Dev,
             origin: Origin::Createrington,
+            slug: MAIN_PACK_SLUG.into(),
             created_at: now(),
             project: None,
             unnamed_folder: false,
@@ -701,6 +714,44 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn an_instance_from_before_packs_had_names_is_the_main_pack() {
+        let root = scratch_dir("instance-slug");
+        let folder = |name: &str| root.join("instances").join(name);
+        for (name, slug) in [("Old", None), ("Test", Some("test-server"))] {
+            std::fs::create_dir_all(folder(name)).unwrap();
+            let mut stored = json!({
+                "format": 1,
+                "id": name,
+                "name": name,
+                "channel": "dev",
+                "origin": { "source": "createrington" },
+                "createdAt": 1_790_000_000,
+            });
+            if let Some(slug) = slug {
+                stored["slug"] = json!(slug);
+            }
+            std::fs::write(
+                folder(name).join(INSTANCE_FILE),
+                serde_json::to_vec(&stored).unwrap(),
+            )
+            .unwrap();
+        }
+        let instances = Instances::new(&root, Channel::Dev);
+
+        let listed = instances.list().await.unwrap();
+
+        let slugs: Vec<&str> = listed.iter().map(|listed| listed.slug.as_str()).collect();
+        assert_eq!(slugs, ["createrington", "test-server"]);
+        let old = &listed[0];
+        assert!(old.describe(&project("Createrington Pack")).await.unwrap());
+        assert_eq!(file_of(old.folder())["slug"], json!("createrington"));
+        assert_eq!(
+            instances.find(&listed[1].id).await.unwrap().slug,
+            "test-server"
+        );
+    }
+
+    #[tokio::test]
     async fn a_channel_without_an_instance_gets_an_empty_one_for_createrington() {
         let root = scratch_dir("instance-first");
         let instances = Instances::new(&root, Channel::Staging);
@@ -714,6 +765,7 @@ pub(crate) mod tests {
         assert_eq!(instance.folder_name(), "Createrington");
         assert_eq!(instance.name, "Createrington");
         assert_eq!(instance.origin, Origin::Createrington);
+        assert_eq!(instance.slug, "createrington");
         assert!(instance.created_at > 0);
         assert!(instance.usable().is_ok());
         assert_eq!(
@@ -724,6 +776,7 @@ pub(crate) mod tests {
                 "name": "Createrington",
                 "channel": "staging",
                 "origin": { "source": "createrington" },
+                "slug": "createrington",
                 "createdAt": instance.created_at,
                 "unnamedFolder": true,
             })
@@ -1151,6 +1204,7 @@ pub(crate) mod tests {
             id: InstanceId("an-id".into()),
             name: "Createrington".into(),
             origin: Origin::Createrington,
+            slug: "createrington".into(),
             created_at: 1_790_000_000,
             project: None,
             folder: PathBuf::from("instances").join("Createrington"),
@@ -1164,6 +1218,7 @@ pub(crate) mod tests {
                 "id": "an-id",
                 "name": "Createrington",
                 "origin": { "source": "createrington" },
+                "slug": "createrington",
                 "createdAt": 1_790_000_000,
                 "project": null,
             })

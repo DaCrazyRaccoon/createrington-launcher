@@ -1164,6 +1164,8 @@ pub(crate) mod tests {
         pub unreachable: AtomicBool,
         pub refusal: Mutex<Option<(u16, Option<ErrorCode>)>>,
         pub asked: AtomicUsize,
+        /// The slug of every pack asked for, in order.
+        pub slugs: Mutex<Vec<String>>,
     }
 
     impl FakeSource {
@@ -1188,12 +1190,14 @@ pub(crate) mod tests {
     }
 
     impl PackSource for FakeSource {
-        async fn latest_pack(&self) -> Result<Pack, ApiError> {
+        async fn latest_pack(&self, slug: &str) -> Result<Pack, ApiError> {
+            self.slugs.lock().unwrap().push(slug.to_owned());
             self.answer()?;
             Ok(self.pack())
         }
 
-        async fn pack_release(&self, version: &str) -> Result<Option<Pack>, ApiError> {
+        async fn pack_release(&self, slug: &str, version: &str) -> Result<Option<Pack>, ApiError> {
+            self.slugs.lock().unwrap().push(slug.to_owned());
             self.answer()?;
             let older = self.older.lock().unwrap().clone();
             let listed = std::iter::once(self.pack()).chain(older);
@@ -1394,6 +1398,7 @@ pub(crate) mod tests {
             unreachable: AtomicBool::new(false),
             refusal: Mutex::new(None),
             asked: AtomicUsize::new(0),
+            slugs: Mutex::default(),
         };
         let zip = zip_of(&manifest_of(minecraft, loader, files), overrides);
         publish_zip(site, &source, &zip);

@@ -8,11 +8,13 @@ import type { MainAction } from "../hooks/use-main-action";
 import type { Memory } from "../hooks/use-memory";
 import type { ModpackSection } from "../hooks/use-navigation";
 import type { Releases } from "../hooks/use-releases";
+import type { Screenshots } from "../hooks/use-screenshots";
 import type { Modpack } from "../lib/modpack";
 import { ActionBar } from "./ActionBar";
 import { ContentsPage } from "./ContentsPage";
 import { OptionsPage } from "./OptionsPage";
 import { TitledPage } from "./page-frame";
+import { ScreenshotsPage } from "./ScreenshotsPage";
 import { VersionsTab } from "./VersionsTab";
 
 interface ModpackPageProps {
@@ -27,12 +29,13 @@ interface ModpackPageProps {
   management: ContentManagement;
   memory: Memory;
   share: LogShare;
+  screenshots: Screenshots;
   notice: ReactNode;
   onOpenSettings: () => void;
 }
 
 const TITLES: Record<
-  Exclude<ModpackSection, "overview" | "contents">,
+  Exclude<ModpackSection, "overview" | "contents" | "screenshots">,
   string
 > = {
   versions: "Versions",
@@ -51,9 +54,19 @@ export function ModpackPage({
   management,
   memory,
   share,
+  screenshots,
   notice,
   onOpenSettings,
 }: ModpackPageProps) {
+  if (page === "screenshots") {
+    return (
+      <ScreenshotsPage
+        instance={instance}
+        screenshots={screenshots}
+        notice={notice}
+      />
+    );
+  }
   if (page === "contents") {
     return (
       <ContentsPage

@@ -5,9 +5,10 @@ use std::{
 };
 
 use launcher_api::{
-    ApiClient, ApiError, AppContent, Build, ContentFile, ContentFiles, ContentFingerprints,
-    ContentPage, ContentProjectDetails, ContentProjects, ContentQuery, ContentSearch,
-    ContentTarget, ErrorCode, Pack, PackFiles, PackReleases, PackSource,
+    ApiClient, ApiError, AppContent, Build, ContentCategory, ContentFile, ContentFiles,
+    ContentFingerprints, ContentKind, ContentPage, ContentProjectDetails, ContentProjects,
+    ContentQuery, ContentSearch, ContentTarget, ErrorCode, Pack, PackFiles, PackReleases,
+    PackSource,
 };
 use reqwest::Client;
 use serde::Serialize;
@@ -270,9 +271,14 @@ impl Auth {
         }
     }
 
-    /// One page of the releases the player can install, newest first. `page` counts from 0.
-    pub async fn pack_releases(&self, page: u32, limit: u32) -> Result<PackReleases, ApiError> {
-        self.ask_app(|token| async move { self.api.pack_releases(&token, page, limit).await })
+    /// One page of the releases of the pack with this slug the player can install, newest first. `page` counts from 0.
+    pub async fn pack_releases(
+        &self,
+        slug: &str,
+        page: u32,
+        limit: u32,
+    ) -> Result<PackReleases, ApiError> {
+        self.ask_app(|token| async move { self.api.pack_releases(&token, slug, page, limit).await })
             .await
     }
 
@@ -551,13 +557,13 @@ fn log_failure(action: &str, error: &AuthError) {
 }
 
 impl PackSource for Auth {
-    async fn latest_pack(&self) -> Result<Pack, ApiError> {
-        self.ask_app(|token| async move { self.api.latest_pack(&token).await })
+    async fn latest_pack(&self, slug: &str) -> Result<Pack, ApiError> {
+        self.ask_app(|token| async move { self.api.latest_pack(&token, slug).await })
             .await
     }
 
-    async fn pack_release(&self, version: &str) -> Result<Option<Pack>, ApiError> {
-        self.ask_app(|token| async move { self.api.pack_release(&token, version).await })
+    async fn pack_release(&self, slug: &str, version: &str) -> Result<Option<Pack>, ApiError> {
+        self.ask_app(|token| async move { self.api.pack_release(&token, slug, version).await })
             .await
     }
 
@@ -623,6 +629,14 @@ impl AppContent for Auth {
             |token| async move { self.api.identify_fingerprints(&token, fingerprints).await },
         )
         .await
+    }
+
+    async fn content_categories(
+        &self,
+        kind: &ContentKind,
+    ) -> Result<Vec<ContentCategory>, ApiError> {
+        self.ask_app(|token| async move { self.api.content_categories(&token, kind).await })
+            .await
     }
 }
 
@@ -996,13 +1010,13 @@ mod tests {
         )
         .await;
 
-        let pack = auth.latest_pack().await.unwrap();
+        let pack = auth.latest_pack("createrington").await.unwrap();
 
         assert_eq!(pack.version, "1.3.3");
         let asked = asked.lock().unwrap().clone();
         assert_eq!(asked.len(), 3, "{asked:?}");
         assert!(
-            asked[0].starts_with("get /api/launcher/pack/latest ")
+            asked[0].starts_with("get /api/launcher/packs/createrington/latest ")
                 && asked[0].ends_with("as app-token")
         );
         assert!(asked[1].starts_with("post /api/launcher/auth/refresh "));
@@ -1025,14 +1039,14 @@ mod tests {
         )
         .await;
 
-        let page = auth.pack_releases(1, 5).await.unwrap();
+        let page = auth.pack_releases("createrington", 1, 5).await.unwrap();
 
         assert!(page.releases.is_empty());
         assert_eq!(page.pagination.page, 1);
         let asked = asked.lock().unwrap().clone();
         assert_eq!(asked.len(), 1, "{asked:?}");
         assert!(
-            asked[0].starts_with("get /api/launcher/pack/releases?page=1&limit=5 ")
+            asked[0].starts_with("get /api/launcher/packs/createrington/releases?page=1&limit=5 ")
                 && asked[0].ends_with("as app-token")
         );
     }
@@ -1045,7 +1059,7 @@ mod tests {
         let app_store = MemoryStore::holding("abc:app-refresh-token");
         let auth = signed_in_at(&app, store.clone(), app_store.clone()).await;
 
-        let error = auth.latest_pack().await.unwrap_err();
+        let error = auth.latest_pack("createrington").await.unwrap_err();
 
         assert_eq!(error.code(), Some(ErrorCode::Banned));
         assert_eq!(asked.lock().unwrap().len(), 1);
@@ -1063,7 +1077,7 @@ mod tests {
         let auth = signed_in_at(&app, MemoryStore::holding("refresh-token"), app_store).await;
         auth.session.write().await.as_mut().unwrap().app = None;
 
-        let error = auth.latest_pack().await.unwrap_err();
+        let error = auth.latest_pack("createrington").await.unwrap_err();
 
         assert!(matches!(
             error,
@@ -1083,7 +1097,7 @@ mod tests {
         let app_store = MemoryStore::holding("abc:app-refresh-token");
         let auth = signed_in_at(&app, store.clone(), app_store.clone()).await;
 
-        let error = auth.latest_pack().await.unwrap_err();
+        let error = auth.latest_pack("createrington").await.unwrap_err();
 
         assert!(matches!(error, ApiError::UpdateRequired));
         let asked = asked.lock().unwrap().clone();
@@ -1101,7 +1115,7 @@ mod tests {
         let auth = signed_in_at(&app, store.clone(), app_store.clone()).await;
         auth.session.write().await.as_mut().unwrap().app = None;
 
-        let error = auth.latest_pack().await.unwrap_err();
+        let error = auth.latest_pack("createrington").await.unwrap_err();
 
         assert!(matches!(error, ApiError::UpdateRequired));
         assert_eq!(auth.profile().await, Some(steve()));
@@ -1116,7 +1130,10 @@ mod tests {
         let auth = signed_in_without_app(store, app_store).await;
         auth.restore().await.unwrap();
 
-        assert!(matches!(auth.latest_pack().await, Err(ApiError::NoSession)));
+        assert!(matches!(
+            auth.latest_pack("createrington").await,
+            Err(ApiError::NoSession)
+        ));
         assert!(matches!(
             auth.resolve_pack_files(&[1]).await,
             Err(ApiError::NoSession)

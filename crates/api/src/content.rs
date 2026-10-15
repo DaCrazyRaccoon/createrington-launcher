@@ -13,6 +13,7 @@ const SEARCH_PATH: &str = "/api/launcher/content/search";
 const PROJECTS_PATH: &str = "/api/launcher/content/projects";
 const FILES_PATH: &str = "/api/launcher/content/files";
 const FINGERPRINTS_PATH: &str = "/api/launcher/content/fingerprints";
+const CATEGORIES_PATH: &str = "/api/launcher/content/categories";
 /// A lookup on CurseForge behind the app can take a while when CurseForge is slow.
 const CONTENT_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -24,6 +25,8 @@ pub const CONTENT_MAX_PAGE_SIZE: u32 = 50;
 pub const CONTENT_PROJECTS_MAX: usize = 100;
 /// The most fingerprints one lookup may ask about.
 pub const CONTENT_FINGERPRINTS_MAX: usize = 1000;
+/// The most categories one search may narrow to, CurseForge's own limit.
+pub const CONTENT_CATEGORIES_MAX: usize = 10;
 
 /// What a project is. A kind this launcher does not know is kept by its name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -299,6 +302,89 @@ impl ContentPage {
     }
 }
 
+/// The order of a search, always the most first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentSort {
+    /// CurseForge has no relevance order and answers its popularity order.
+    Relevance,
+    Downloads,
+    Newest,
+    Updated,
+}
+
+impl ContentSort {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Relevance => "relevance",
+            Self::Downloads => "downloads",
+            Self::Newest => "newest",
+            Self::Updated => "updated",
+        }
+    }
+}
+
+/// The side a mod is for. Only Modrinth knows it: CurseForge ignores it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentEnvironment {
+    /// Mods that work in the game without the server having them.
+    Client,
+    /// Mods that work on a server without the players having them.
+    Server,
+}
+
+/// How recently a project was last changed. Only Modrinth knows it: CurseForge ignores it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentAge {
+    Week,
+    Month,
+    Quarter,
+    Year,
+}
+
+impl ContentAge {
+    /// How far back the age reaches, in seconds.
+    pub fn seconds(self) -> u64 {
+        const DAY: u64 = 24 * 60 * 60;
+        match self {
+            Self::Week => 7 * DAY,
+            Self::Month => 30 * DAY,
+            Self::Quarter => 91 * DAY,
+            Self::Year => 365 * DAY,
+        }
+    }
+}
+
+/// What narrows a search beyond its text, kind and target. The default narrows nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ContentFilters {
+    /// IDs as the asked site's `ContentCategory::id`, at most `CONTENT_CATEGORIES_MAX`.
+    pub categories: Vec<String>,
+    /// `None` is the most relevant first with a text, the most downloaded first without one.
+    pub sort: Option<ContentSort>,
+    pub environment: Option<ContentEnvironment>,
+    pub updated_within: Option<ContentAge>,
+    /// An SPDX ID, as Modrinth names licenses. Only Modrinth knows it: CurseForge ignores it.
+    pub license: Option<String>,
+    /// Only Modrinth knows it: CurseForge ignores it.
+    pub open_source: bool,
+}
+
+/// A category a site sorts projects of a kind into.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentCategory {
+    /// What a search takes: CurseForge's number, Modrinth's name.
+    pub id: String,
+    pub name: String,
+    /// The category this one sits under, `None` for one right under its kind.
+    #[serde(default)]
+    pub parent_id: Option<String>,
+}
+
 /// What to search for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContentQuery {
@@ -306,6 +392,7 @@ pub struct ContentQuery {
     pub text: String,
     pub kind: ContentKind,
     pub target: ContentTarget,
+    pub filters: ContentFilters,
     pub page: ContentPage,
 }
 
@@ -317,6 +404,11 @@ struct FileAnswer {
 #[derive(Deserialize)]
 struct ProjectAnswer {
     project: ContentProjectDetails,
+}
+
+#[derive(Deserialize)]
+struct CategoriesAnswer {
+    categories: Vec<ContentCategory>,
 }
 
 #[derive(Deserialize)]
@@ -381,6 +473,12 @@ pub trait AppContent: Sync {
         &self,
         fingerprints: &[u32],
     ) -> impl Future<Output = Result<ContentFingerprints, ApiError>> + Send;
+
+    /// CurseForge's categories of a kind, in its order, nested ones in the same list. An app without this answers `NotFound`.
+    fn content_categories(
+        &self,
+        kind: &ContentKind,
+    ) -> impl Future<Output = Result<Vec<ContentCategory>, ApiError>> + Send;
 }
 
 impl<A: AppContent + ?Sized> AppContent for &A {
@@ -422,6 +520,13 @@ impl<A: AppContent + ?Sized> AppContent for &A {
         fingerprints: &[u32],
     ) -> Result<ContentFingerprints, ApiError> {
         (**self).identify_fingerprints(fingerprints).await
+    }
+
+    async fn content_categories(
+        &self,
+        kind: &ContentKind,
+    ) -> Result<Vec<ContentCategory>, ApiError> {
+        (**self).content_categories(kind).await
     }
 }
 
@@ -465,6 +570,12 @@ impl ApiClient {
             ("kind", query.kind.name().to_owned()),
         ];
         pairs.extend(target_pairs(&query.target, &query.page));
+        for category in query.filters.categories.iter().take(CONTENT_CATEGORIES_MAX) {
+            pairs.push(("categoryId", category.clone()));
+        }
+        if let Some(sort) = query.filters.sort {
+            pairs.push(("sort", sort.name().to_owned()));
+        }
         let path = with_query(SEARCH_PATH, &borrowed(&pairs));
         self.get_as_within(&path, access_token, CONTENT_TIMEOUT)
             .await
@@ -567,6 +678,18 @@ impl ApiClient {
         }
         Ok(found)
     }
+
+    pub async fn content_categories(
+        &self,
+        access_token: &str,
+        kind: &ContentKind,
+    ) -> Result<Vec<ContentCategory>, ApiError> {
+        let path = with_query(CATEGORIES_PATH, &[("kind", kind.name())]);
+        let answer: CategoriesAnswer = self
+            .get_as_within(&path, access_token, CONTENT_TIMEOUT)
+            .await?;
+        Ok(answer.categories)
+    }
 }
 
 #[cfg(test)]
@@ -592,8 +715,100 @@ mod tests {
                 minecraft_version: Some("1.21.1".into()),
                 loader: Some(ContentLoader::Neoforge),
             },
+            filters: ContentFilters::default(),
             page: ContentPage { page: 1, limit: 2 },
         }
+    }
+
+    #[tokio::test]
+    async fn search_sends_each_category_and_the_sort_but_nothing_only_modrinth_knows() {
+        let (api, request) = serve(200, SEARCH).await;
+        let query = ContentQuery {
+            filters: ContentFilters {
+                categories: (1..=12).map(|id| id.to_string()).collect(),
+                sort: Some(ContentSort::Updated),
+                environment: Some(ContentEnvironment::Client),
+                updated_within: Some(ContentAge::Week),
+                license: Some("MIT".into()),
+                open_source: true,
+            },
+            ..query()
+        };
+
+        api.search_content("app-token", &query).await.unwrap();
+
+        let request = request.await.unwrap();
+        assert!(
+            request.starts_with("GET /api/launcher/content/search?query=create+%26+co&kind=mod&minecraftVersion=1.21.1&loader=neoforge&page=1&limit=2&categoryId=1&categoryId=2&categoryId=3&categoryId=4&categoryId=5&categoryId=6&categoryId=7&categoryId=8&categoryId=9&categoryId=10&sort=updated "),
+            "{request}"
+        );
+    }
+
+    #[tokio::test]
+    async fn categories_are_asked_for_by_kind_and_read() {
+        let body = r#"{"success":true,"data":{"categories":[
+            {"id":"412","name":"Technology","slug":"technology","iconUrl":"https://media.forgecdn.net/technology.png","parentId":null},
+            {"id":"417","name":"Energy","slug":"technology-energy","iconUrl":null,"parentId":"412"}
+        ]}}"#;
+        let (api, request) = serve(200, body).await;
+
+        let categories = api
+            .content_categories("app-token", &ContentKind::Resourcepack)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            categories,
+            [
+                ContentCategory {
+                    id: "412".into(),
+                    name: "Technology".into(),
+                    parent_id: None,
+                },
+                ContentCategory {
+                    id: "417".into(),
+                    name: "Energy".into(),
+                    parent_id: Some("412".into()),
+                },
+            ]
+        );
+        let request = request.await.unwrap();
+        assert!(
+            request.starts_with("GET /api/launcher/content/categories?kind=resourcepack "),
+            "{request}"
+        );
+    }
+
+    #[test]
+    fn filters_come_from_the_window_with_every_key_optional() {
+        let filters: ContentFilters =
+            serde_json::from_str(r#"{"categories":["412"],"sort":"newest"}"#).unwrap();
+        assert_eq!(
+            filters,
+            ContentFilters {
+                categories: vec!["412".into()],
+                sort: Some(ContentSort::Newest),
+                ..ContentFilters::default()
+            }
+        );
+        assert_eq!(
+            serde_json::from_str::<ContentFilters>(
+                r#"{"environment":"server","updatedWithin":"quarter","license":"MPL-2.0","openSource":true}"#
+            )
+            .unwrap(),
+            ContentFilters {
+                environment: Some(ContentEnvironment::Server),
+                updated_within: Some(ContentAge::Quarter),
+                license: Some("MPL-2.0".into()),
+                open_source: true,
+                ..ContentFilters::default()
+            }
+        );
+        assert_eq!(ContentAge::Week.seconds(), 604_800);
+        assert_eq!(
+            serde_json::from_str::<ContentFilters>("{}").unwrap(),
+            ContentFilters::default()
+        );
     }
 
     #[tokio::test]
@@ -631,6 +846,7 @@ mod tests {
             text: String::new(),
             kind: ContentKind::Shader,
             target: ContentTarget::default(),
+            filters: ContentFilters::default(),
             page: ContentPage::default(),
         };
 
