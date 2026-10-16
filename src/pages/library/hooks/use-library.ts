@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { ActiveDownload } from "@/lib/downloads";
 import { getPackState, type PackAction, type PackState } from "@/lib/install";
@@ -122,7 +122,7 @@ export function useLibrary(
 
   const playing = action.playing ? openId : polled === openId ? null : polled;
 
-  const entries = useMemo(() => {
+  function entriesOf(): LibraryEntry[] | null {
     if (instances === null) return null;
     const listed = instances.some((instance) => instance.id === open.id)
       ? instances
@@ -169,7 +169,7 @@ export function useLibrary(
         };
       }),
     );
-  }, [instances, open, action, states, downloads, playing]);
+  }
 
-  return { entries, playing, refresh };
+  return { entries: entriesOf(), playing, refresh };
 }
