@@ -44,8 +44,9 @@ function App() {
           pendingRun={pendingRun}
           onOpenElsewhere={(instance, run) => {
             setPendingRun(run ? instance : null);
-            void instances.pick(instance).then((found) => {
+            return instances.pick(instance).then((found) => {
               if (!found) setPendingRun(null);
+              return found !== null;
             });
           }}
           onRan={clearPendingRun}

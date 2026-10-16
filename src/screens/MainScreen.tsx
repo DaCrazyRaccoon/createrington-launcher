@@ -53,7 +53,7 @@ interface MainScreenProps {
   onInstanceGone: () => Promise<Instance | null>;
   onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
-  onOpenElsewhere: (instance: string, run: boolean) => void;
+  onOpenElsewhere: (instance: string, run: boolean) => Promise<boolean>;
   onJoinElsewhere: (instance: string, server: string) => void;
   onJoined: () => void;
   onRan: () => void;
@@ -160,12 +160,15 @@ export function MainScreen({
   }, [runHere, onRan]);
 
   function openInstance(id: string, run: boolean) {
-    navigation.go("overview");
     if (id !== instance.id) {
-      onOpenElsewhere(id, run);
-    } else if (run && !action.busy) {
-      action.run();
+      void onOpenElsewhere(id, run).then((opened) => {
+        if (opened) navigation.go("overview");
+        else library.refresh();
+      });
+      return;
     }
+    navigation.go("overview");
+    if (run && !action.busy) action.run();
   }
 
   useLayoutEffect(() => {
