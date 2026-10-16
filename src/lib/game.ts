@@ -5,6 +5,7 @@ export type CrashCause = "out-of-memory";
 
 export interface GameExit {
   crashed: boolean;
+  stopped: boolean;
   code: number | null;
   cause: CrashCause | null;
 }
@@ -45,6 +46,10 @@ export function startGame(
 
 export function isGameRunning(instance: string): Promise<boolean> {
   return invokeFor<boolean>("game_status", instance);
+}
+
+export function stopGame(instance: string): Promise<boolean> {
+  return invokeFor<boolean>("game_stop", instance);
 }
 
 export function getMemory(instance: string): Promise<MemorySettings> {

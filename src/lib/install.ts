@@ -3,10 +3,12 @@ import { invokeFor, invokeInTurn, stopWaitingRuns } from "./instances";
 export type InstallStep =
   "verify" | "java" | "minecraft" | "loader" | "pack" | "remove" | "content";
 
+export type InstallWaiting = "modpack" | "launcher";
+
 export interface InstallStatus {
   running: boolean;
   step: InstallStep | null;
-  waiting: boolean;
+  waiting: InstallWaiting | null;
   cancellable: boolean;
   progress: { done: number; total: number };
 }
@@ -38,6 +40,7 @@ export type InstallFailureKind =
   | "pack-gone"
   | "release-unavailable"
   | "game-running"
+  | "repairing"
   | "remove"
   | "manual-files"
   | "newer-launcher"
@@ -88,11 +91,19 @@ export function getInstallStatus(instance: string): Promise<InstallStatus> {
 
 export type PackAction = "install" | "update" | "play";
 
+export type LoaderKind = "neoforge";
+
+export interface ReleaseGame {
+  minecraftVersion: string;
+  loader: LoaderKind | null;
+}
+
 export interface PackState {
   action: PackAction;
   installed: string | null;
   latest: string | null;
   kept: boolean;
+  game: ReleaseGame | null;
 }
 
 export function removePack(instance: string): Promise<void> {

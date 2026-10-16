@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { onUpdateRequired } from "../lib/invoke";
-import { openPage } from "../lib/links";
+import { onUpdateRequired } from "@/lib/invoke";
+import { openPage } from "@/lib/links";
 import {
   checkForUpdate,
   getUpdateProgress,
   installUpdate,
   type UpdateProgress,
-} from "../lib/update";
+} from "@/lib/update";
 
 export interface AvailableUpdate {
   version: string;

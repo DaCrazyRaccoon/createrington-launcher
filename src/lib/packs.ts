@@ -1,0 +1,96 @@
+import type { Instance } from "./instances";
+import type { LoaderKind, ReleaseGame } from "./install";
+import { invoke } from "./invoke";
+
+export interface PackServer {
+  id: number;
+  name: string;
+  identifier: string;
+}
+
+export interface OfferedRelease {
+  version: string;
+  minecraftVersion: string;
+  modLoader: { id: string };
+}
+
+export interface PackOffer {
+  slug: string;
+  source: string;
+  name: string;
+  summary: string | null;
+  iconUrl: string | null;
+  server: PackServer | null;
+  latest: OfferedRelease | null;
+}
+
+export interface FeaturedPack {
+  slug: string;
+  name: string;
+  summary: string | null;
+  iconUrl: string | null;
+  game: ReleaseGame | null;
+  instance: Instance | null;
+}
+
+const LOADERS: Record<string, LoaderKind> = {
+  neoforge: "neoforge",
+};
+
+const OFFERS_FRESH_MS = 10 * 60 * 1000;
+
+let remembered: { at: number; offers: PackOffer[] } | null = null;
+let asking: Promise<PackOffer[]> | null = null;
+let generation = 0;
+
+export function listPacks(now = Date.now()): Promise<PackOffer[]> {
+  if (remembered && now - remembered.at < OFFERS_FRESH_MS) {
+    return Promise.resolve(remembered.offers);
+  }
+  if (asking) return asking;
+  const asked = generation;
+  const answer: Promise<PackOffer[]> = invoke<PackOffer[]>("packs_list")
+    .then((offers) => {
+      if (asked === generation) remembered = { at: now, offers };
+      return offers;
+    })
+    .finally(() => {
+      if (asking === answer) asking = null;
+    });
+  asking = answer;
+  return answer;
+}
+
+export function forgetPacks() {
+  generation += 1;
+  remembered = null;
+  asking = null;
+}
+
+export function instanceOfPack(slug: string): Promise<Instance> {
+  return invoke<Instance>("instance_of_pack", { slug });
+}
+
+export function gameOf(release: OfferedRelease | null): ReleaseGame | null {
+  if (!release) return null;
+  const loader = release.modLoader.id.split("-")[0].toLowerCase();
+  return {
+    minecraftVersion: release.minecraftVersion,
+    loader: LOADERS[loader] ?? null,
+  };
+}
+
+export function featuredOf(
+  offers: PackOffer[],
+  instances: Instance[],
+): FeaturedPack[] {
+  return offers.map((offer) => ({
+    slug: offer.slug,
+    name: offer.name,
+    summary: offer.summary,
+    iconUrl: offer.iconUrl,
+    game: gameOf(offer.latest),
+    instance:
+      instances.find((instance) => instance.slug === offer.slug) ?? null,
+  }));
+}

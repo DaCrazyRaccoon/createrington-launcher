@@ -6,8 +6,9 @@ import {
   signOut,
   type AuthFailure,
   type Profile,
-} from "../lib/auth";
-import { isFailure } from "../lib/failure";
+} from "@/lib/auth";
+import { isFailure } from "@/lib/failure";
+import { forgetPacks } from "@/lib/packs";
 
 export type SessionView =
   | { status: "loading" }
@@ -73,11 +74,13 @@ export function useSession(): Session {
       cancelSignIn().catch(() => setView(signedOut(null)));
     },
     signOut() {
+      forgetPacks();
       signOut()
         .then(() => setView(signedOut(null)))
         .catch((error: unknown) => setView(signedOut(error)));
     },
     refuse(error) {
+      forgetPacks();
       setView({ status: "signed-out", error });
     },
   };

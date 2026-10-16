@@ -53,11 +53,11 @@ impl std::str::FromStr for InstanceId {
     }
 }
 
-/// Where the pack of an instance comes from.
+/// Where the pack of an instance comes from. It does not tell the packs of one origin apart: the slug does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "lowercase")]
 pub enum Origin {
-    /// The modpack the main app announces.
+    /// A pack the main app offers, asked for by the instance's slug.
     Createrington,
 }
 
@@ -291,7 +291,7 @@ impl Instances {
             let mut instances = self.told_apart(self.read().await?).await?;
             if instances.is_empty() {
                 let created = self
-                    .create(CREATERINGTON, Origin::Createrington, true)
+                    .create(CREATERINGTON, MAIN_PACK_SLUG, None, true)
                     .await?;
                 instances.push(created);
             }
@@ -302,6 +302,39 @@ impl Instances {
                 "the instances in {} could not be listed: {error}",
                 self.folder.display()
             );
+            InstallError::Disk(error)
+        })
+    }
+
+    /// The instance of the pack with this slug: the oldest one there is, or else a new one, empty, in a folder named after the pack. `name` is what the app's list calls the pack and `project` the pack's project, when the app described one: its name wins, as in `Instance::describe`. A channel without an instance gets the one for Createrington first, as `list` gives it.
+    pub async fn of_pack(
+        &self,
+        slug: &str,
+        name: &str,
+        project: Option<&Project>,
+    ) -> Result<Instance, InstallError> {
+        let _changing = self.changing.lock().await;
+        let found = async {
+            let mut instances = self.told_apart(self.read().await?).await?;
+            if instances.is_empty() {
+                let created = self
+                    .create(CREATERINGTON, MAIN_PACK_SLUG, None, true)
+                    .await?;
+                instances.push(created);
+            }
+            if let Some(instance) = instances.into_iter().find(|instance| instance.slug == slug) {
+                return Ok(instance);
+            }
+            let project = project.map(InstanceProject::of);
+            let name = match project.as_ref().map(|project| project.name.as_str()) {
+                Some("") | None => name.trim(),
+                Some(named) => named,
+            };
+            let name = name.to_owned();
+            self.create(&name, slug, project, false).await
+        };
+        found.await.map_err(|error| {
+            log::error!("no instance of the pack {slug} could be made: {error}");
             InstallError::Disk(error)
         })
     }
@@ -444,7 +477,8 @@ impl Instances {
     async fn create(
         &self,
         name: &str,
-        origin: Origin,
+        slug: &str,
+        project: Option<InstanceProject>,
         unnamed_folder: bool,
     ) -> io::Result<Instance> {
         fs::create_dir_all(&self.folder).await?;
@@ -466,10 +500,10 @@ impl Instances {
         let instance = Instance {
             id: InstanceId::new(),
             name: name.into(),
-            origin,
-            slug: MAIN_PACK_SLUG.into(),
+            origin: Origin::Createrington,
+            slug: slug.into(),
             created_at: now(),
-            project: None,
+            project,
             folder,
             newer: false,
             unnamed_folder,
@@ -594,7 +628,7 @@ pub(crate) mod tests {
     /// One more instance of the dev channel in `root`.
     pub(crate) async fn another_instance(root: &Path, name: &str) -> Instance {
         Instances::new(root, Channel::Dev)
-            .create(name, Origin::Createrington, false)
+            .create(name, MAIN_PACK_SLUG, None, false)
             .await
             .unwrap()
     }
@@ -748,6 +782,89 @@ pub(crate) mod tests {
         assert_eq!(
             instances.find(&listed[1].id).await.unwrap().slug,
             "test-server"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pack_gets_an_instance_of_its_own_once() {
+        let root = scratch_dir("instance-of-pack");
+        let instances = Instances::new(&root, Channel::Dev);
+        let main = instances.list().await.unwrap().remove(0);
+
+        let test = instances
+            .of_pack("test-server", " Test server ", None)
+            .await
+            .unwrap();
+
+        assert_ne!(test.id, main.id);
+        assert_eq!(test.slug, "test-server");
+        assert_eq!(test.name, "Test server");
+        assert_eq!(test.project, None);
+        assert_eq!(test.folder(), root.join("instances/Test server"));
+        assert!(!test.waits_for_its_name());
+        assert_eq!(file_of(test.folder())["slug"], json!("test-server"));
+        assert_eq!(file_of(test.folder()).get("unnamedFolder"), None);
+        assert_eq!(std::fs::read_dir(test.folder()).unwrap().count(), 1);
+
+        let again = instances
+            .of_pack("test-server", "Renamed", None)
+            .await
+            .unwrap();
+        assert_eq!(again, test);
+        assert_eq!(
+            instances.of_pack("createrington", "x", None).await.unwrap(),
+            main
+        );
+        assert_eq!(instances.list().await.unwrap(), [main, test]);
+        assert_eq!(folders(&root), ["Createrington", "Test server"]);
+    }
+
+    #[tokio::test]
+    async fn a_new_instance_of_a_pack_is_named_after_its_project() {
+        let root = scratch_dir("instance-of-pack-project");
+        let instances = Instances::new(&root, Channel::Dev);
+        let pack = project("Createrington Test: Snapshot");
+
+        let test = instances
+            .of_pack("test-server", "Test server", Some(&pack))
+            .await
+            .unwrap();
+
+        assert_eq!(test.name, "Createrington Test: Snapshot");
+        assert_eq!(
+            test.folder(),
+            root.join("instances/Createrington Test Snapshot")
+        );
+        assert_eq!(test.project, Some(InstanceProject::of(&pack)));
+        assert_eq!(instances.find(&test.id).await.unwrap(), test);
+        assert!(!test.describe(&pack).await.unwrap());
+
+        let nameless = instances
+            .of_pack("nameless", "Nameless", Some(&project(" ")))
+            .await
+            .unwrap();
+        assert_eq!(nameless.name, "Nameless");
+        assert_eq!(nameless.folder(), root.join("instances/Nameless"));
+    }
+
+    #[tokio::test]
+    async fn a_pack_asked_for_first_in_a_new_channel_comes_after_createrington() {
+        let root = scratch_dir("instance-of-pack-first");
+        let instances = Instances::new(&root, Channel::Dev);
+
+        let test = instances
+            .of_pack("test-server", "Test server", None)
+            .await
+            .unwrap();
+
+        let listed = instances.list().await.unwrap();
+        let slugs: Vec<&str> = listed.iter().map(|listed| listed.slug.as_str()).collect();
+        assert_eq!(slugs, ["createrington", "test-server"]);
+        assert!(listed[0].waits_for_its_name());
+        assert_eq!(listed[1], test);
+        assert_eq!(
+            instances.of_pack("createrington", "x", None).await.unwrap(),
+            listed[0]
         );
     }
 

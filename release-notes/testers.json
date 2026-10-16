@@ -1,5 +1,67 @@
 [
   {
+    "version": "0.3.3",
+    "date": "2026-10-16",
+    "summary": "A new Library page for browsing and managing multiple modpack instances, a stop button for ending the game from the launcher, and several fixes.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Library page",
+        "description": "A new Library page shows all your installed modpack instances as cards with their icon, name, Minecraft version, and loader. Use the search bar to find instances quickly."
+      },
+      {
+        "type": "added",
+        "title": "Featured packs",
+        "description": "A Featured tab in the library shows the packs the app offers. Packs you have not installed yet show an Install button, and installed ones show Open."
+      },
+      {
+        "type": "added",
+        "title": "Instance switching",
+        "description": "The sidebar now has a dropdown menu for switching between installed instances or jumping to the library. When you have more than six instances, a search field appears in the menu."
+      },
+      {
+        "type": "added",
+        "title": "Multiple modpack instances",
+        "description": "Each modpack now gets its own instance with separate files. You can install one modpack while another is being played."
+      },
+      {
+        "type": "added",
+        "title": "Stop the game",
+        "description": "While a game is running, the play button turns into a Stop button. Clicking it shows a confirmation before ending the game."
+      },
+      {
+        "type": "added",
+        "title": "Last view remembered",
+        "description": "The launcher reopens where you left off: on the library or on the instance you were looking at."
+      },
+      {
+        "type": "improved",
+        "title": "Install waiting messages",
+        "description": "When an install waits, the progress text now says whether it is waiting for another modpack in this launcher or for a different launcher entirely."
+      },
+      {
+        "type": "improved",
+        "title": "Discord presence for the library",
+        "description": "Discord Rich Presence now shows \"Browsing the library\" when you are on the Library page."
+      },
+      {
+        "type": "fixed",
+        "title": "Repair blocked while playing",
+        "description": "The Repair button is disabled while another modpack is being played, and a hint explains why."
+      },
+      {
+        "type": "fixed",
+        "title": "Tab focus ring restored",
+        "description": "Keyboard focus rings on tabs are visible again after switching focus with the Tab key."
+      },
+      {
+        "type": "fixed",
+        "title": "Stop dialog closes when the game ends",
+        "description": "If the game exits on its own while the stop confirmation is open, the dialog closes automatically."
+      }
+    ]
+  },
+  {
     "version": "0.3.2",
     "date": "2026-10-15",
     "summary": "A new Screenshots page lets you browse, view, copy, and delete your in-game screenshots, and content search now supports filtering by category, sort order, and more.",

@@ -65,6 +65,15 @@ describe("reporting the page", () => {
     await second;
   });
 
+  test("a page of the Library is reported without an instance", async () => {
+    const library = reportPage(null, "library");
+    await settled();
+    expect(asked[0].args).toEqual({ instance: null, page: "library" });
+
+    asked[0].answer();
+    await library;
+  });
+
   test("a report that fails does not hold up the next one", async () => {
     const failed = reportPage("gone", "overview");
     const next = reportNoPage();

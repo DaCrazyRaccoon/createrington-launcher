@@ -17,9 +17,9 @@ import {
   type DownloadEntry,
   type RunningDownload,
   type ShownRun,
-} from "../lib/downloads";
-import { cancelInstall } from "../lib/install";
-import type { MainAction } from "./use-main-action";
+} from "@/lib/downloads";
+import { cancelInstall } from "@/lib/install";
+import type { MainAction } from "@/hooks/use-main-action";
 
 export interface Downloads {
   active: ActiveDownload[];

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AuthFailure } from "../lib/auth";
-import { isFailure } from "../lib/failure";
-import { isGameRunning, startGame, type GameFailure } from "../lib/game";
+import type { AuthFailure } from "@/lib/auth";
+import { isFailure } from "@/lib/failure";
+import { isGameRunning, startGame, type GameFailure } from "@/lib/game";
 import {
   cancelInstall,
   getInstallStatus,
@@ -14,8 +14,9 @@ import {
   type InstallOutcome,
   type PackAction,
   type PackState,
-} from "../lib/install";
-import { isInTurn } from "../lib/instances";
+  type ReleaseGame,
+} from "@/lib/install";
+import { isInTurn } from "@/lib/instances";
 import {
   actionOf,
   buttonLabel,
@@ -31,14 +32,16 @@ import {
   type Outcome,
   type PackLine,
   type Retry,
-} from "../lib/mainAction";
+} from "@/lib/mainAction";
 
 export interface MainAction {
   ready: boolean;
   settled: boolean;
+  checked: boolean;
   action: PackAction;
   installed: string | null;
   latest: string | null;
+  game: ReleaseGame | null;
   label: string;
   summary: string;
   line: PackLine;
@@ -93,6 +96,7 @@ export function useMainAction(
   const [removals, setRemovals] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [lookedAt, setLookedAt] = useState<string | null>(null);
+  const [checkedFor, setCheckedFor] = useState<string | null>(null);
   const [shown, setShown] = useState(instance);
   const refused = useRef(onRefused);
   const gone = useRef(onGone);
@@ -163,6 +167,7 @@ export function useMainAction(
       getPackState(of, appReachable)
         .then((state) => {
           setPack(state);
+          setCheckedFor(of);
           if (state.latest !== null) described.current();
           return state;
         })
@@ -422,9 +427,11 @@ export function useMainAction(
   return {
     ready,
     settled: lookedAt === instance,
+    checked: checkedFor === instance,
     action: actionOf(pack),
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,
+    game: pack?.game ?? null,
     label: buttonLabel(activity, pack),
     summary: summary(activity, pack),
     line: packLine(activity, pack),

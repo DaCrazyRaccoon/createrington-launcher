@@ -3,7 +3,7 @@ use std::{
     fmt, io,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
@@ -13,13 +13,14 @@ use tokio::{
     fs::{self, File},
     io::AsyncWriteExt,
     process::Command,
+    sync::Notify,
 };
 
 use crate::{
     crash::{self, CrashCause},
     error::GameError,
     memory::{self, MemorySettings},
-    settings::{self, InstanceSettings, LauncherSettings},
+    settings::{self, InstanceSettings, LastView, LauncherSettings},
     share::LogShare,
     window,
 };
@@ -56,8 +57,10 @@ impl fmt::Debug for Player {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameExit {
-    /// The game ended with an error code or was killed.
+    /// The game ended with an error code or was killed, and not by the player's Stop.
     pub crashed: bool,
+    /// The player stopped the game through the launcher.
+    pub stopped: bool,
     pub code: Option<i32>,
     /// Why it crashed, when its output says so.
     pub cause: Option<CrashCause>,
@@ -67,11 +70,16 @@ pub struct GameExit {
 pub struct Game {
     settings: PathBuf,
     logs: PathBuf,
-    playing: Mutex<Option<InstanceId>>,
+    playing: Mutex<Option<Running>>,
     saving: tokio::sync::Mutex<()>,
 }
 
-struct Playing<'a>(&'a Mutex<Option<InstanceId>>);
+struct Running {
+    id: InstanceId,
+    stop: Arc<Notify>,
+}
+
+struct Playing<'a>(&'a Mutex<Option<Running>>);
 
 impl Drop for Playing<'_> {
     fn drop(&mut self) {
@@ -92,12 +100,47 @@ impl Game {
 
     /// Whether the game that is running, if any, is the one of the instance with this ID.
     pub fn is_running(&self, id: &InstanceId) -> bool {
-        self.playing().as_ref() == Some(id)
+        self.playing().as_ref().is_some_and(|run| run.id == *id)
     }
 
     /// Whether a game is running, of whichever instance.
     pub fn is_any_running(&self) -> bool {
         self.playing().is_some()
+    }
+
+    /// The instance whose game is running, if one is.
+    pub fn running(&self) -> Option<InstanceId> {
+        self.playing().as_ref().map(|run| run.id.clone())
+    }
+
+    /// Ends the running game when it is the one of this instance. Answers whether there was one to end; `play` then returns with `stopped`.
+    pub fn stop(&self, id: &InstanceId) -> bool {
+        let playing = self.playing();
+        let Some(run) = playing.as_ref().filter(|run| run.id == *id) else {
+            return false;
+        };
+        run.stop.notify_one();
+        true
+    }
+
+    /// What the window showed when the launcher last closed: the Library until an instance was opened.
+    pub async fn last_view(&self) -> LastView {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.last_view
+    }
+
+    /// Stores what the window shows now, for the next start.
+    pub async fn set_last_view(&self, view: LastView) -> Result<(), GameError> {
+        let _saving = self.saving.lock().await;
+        let mut launcher: LauncherSettings = settings::load(&self.settings).await;
+        if launcher.last_view != view {
+            launcher.last_view = view;
+            settings::save(&self.settings, &launcher)
+                .await
+                .map_err(GameError::Settings)?;
+        }
+        Ok(())
     }
 
     /// The launcher's memory setting and this instance's own, when it has one.
@@ -204,7 +247,22 @@ impl Game {
         server: Option<&str>,
         on_window: impl FnOnce(),
     ) -> Result<GameExit, GameError> {
-        let _playing = self.claim(&instance.id).ok_or(GameError::AlreadyRunning)?;
+        self.play_when(instance, profile, player, server, || Ok(()), on_window)
+            .await
+    }
+
+    /// Starts the game as `play` does, once `allowed` lets it. `allowed` is asked after the game counts as running, so whatever it asks about and that checks `is_any_running` before it starts cannot start next to this game.
+    pub async fn play_when(
+        &self,
+        instance: &Instance,
+        profile: &LaunchProfile,
+        player: Player,
+        server: Option<&str>,
+        allowed: impl FnOnce() -> Result<(), GameError>,
+        on_window: impl FnOnce(),
+    ) -> Result<GameExit, GameError> {
+        let (_playing, stop) = self.claim(&instance.id).ok_or(GameError::AlreadyRunning)?;
+        allowed()?;
         let memory_mb = self.memory(instance).await.in_effect_mb();
         let folder = instance.folder();
         let log = self.log_of(instance);
@@ -244,9 +302,17 @@ impl Game {
         let mut on_window = Some(on_window);
         let mut poll = tokio::time::interval(WINDOW_POLL);
         let give_up = tokio::time::Instant::now() + WINDOW_WAIT;
+        let mut stopped = false;
         let status = loop {
             tokio::select! {
                 status = game.wait() => break status.map_err(GameError::Wait)?,
+                _ = stop.notified(), if !stopped => {
+                    on_window = None;
+                    match game.start_kill() {
+                        Ok(()) => stopped = true,
+                        Err(error) => log::warn!("could not end Minecraft: {error}"),
+                    }
+                }
                 _ = poll.tick(), if on_window.is_some() => {
                     let shown = process.is_some_and(window::has_window);
                     if shown || tokio::time::Instant::now() > give_up {
@@ -258,13 +324,14 @@ impl Game {
             }
         };
 
-        let crashed = !status.success();
+        let crashed = !stopped && !status.success();
         let cause = match crashed {
             true => crash::cause(&log).await,
             false => None,
         };
         let exit = GameExit {
             crashed,
+            stopped,
             code: status.code(),
             cause,
         };
@@ -274,6 +341,8 @@ impl Game {
                 exit.code,
                 exit.cause
             );
+        } else if exit.stopped {
+            log::info!("Minecraft was stopped");
         } else {
             log::info!("Minecraft was closed");
         }
@@ -304,16 +373,20 @@ impl Game {
         self.logs.join(name)
     }
 
-    fn claim(&self, id: &InstanceId) -> Option<Playing<'_>> {
+    fn claim(&self, id: &InstanceId) -> Option<(Playing<'_>, Arc<Notify>)> {
         let mut playing = self.playing();
         if playing.is_some() {
             return None;
         }
-        *playing = Some(id.clone());
-        Some(Playing(&self.playing))
+        let stop = Arc::new(Notify::new());
+        *playing = Some(Running {
+            id: id.clone(),
+            stop: stop.clone(),
+        });
+        Some((Playing(&self.playing), stop))
     }
 
-    fn playing(&self) -> MutexGuard<'_, Option<InstanceId>> {
+    fn playing(&self) -> MutexGuard<'_, Option<Running>> {
         self.playing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -457,7 +530,7 @@ mod tests {
     use std::{collections::BTreeMap, sync::OnceLock};
 
     use launcher_core::config::Channel;
-    use launcher_install::Instances;
+    use launcher_install::{InstallError, Instances};
 
     use super::*;
     use crate::testing::scratch_dir;
@@ -665,6 +738,7 @@ mod tests {
             exit,
             GameExit {
                 crashed: false,
+                stopped: false,
                 code: Some(0),
                 cause: None,
             }
@@ -691,6 +765,7 @@ mod tests {
             exit,
             GameExit {
                 crashed: true,
+                stopped: false,
                 code: Some(3),
                 cause: None,
             }
@@ -711,6 +786,7 @@ mod tests {
             exit,
             GameExit {
                 crashed: true,
+                stopped: false,
                 code: Some(1),
                 cause: Some(CrashCause::OutOfMemory),
             }
@@ -858,6 +934,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn game_stopped_by_the_player_ends_and_did_not_crash() {
+        let (game, instance, profile, dir) = game("play-stop").await;
+        let other = other_instance_in(&dir).await;
+        let game = std::sync::Arc::new(game);
+        assert!(!game.stop(&instance.id));
+
+        let run = tokio::spawn({
+            let (game, instance, profile) = (game.clone(), instance.clone(), profile.clone());
+            async move {
+                game.play(&instance, &profile, player("sleeper"), None, || {})
+                    .await
+            }
+        });
+        let started = async {
+            while !game.is_running(&instance.id) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), started)
+            .await
+            .unwrap();
+        assert!(!game.stop(&other.id));
+        assert!(game.is_running(&instance.id));
+        assert!(game.stop(&instance.id));
+
+        let exit = tokio::time::timeout(Duration::from_secs(1), run)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(exit.stopped);
+        assert!(!exit.crashed);
+        assert_eq!(exit.cause, None);
+        assert!(!game.is_any_running());
+        assert!(!game.stop(&instance.id));
+
+        let again = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+        assert!(!again.stopped);
+        assert!(!again.crashed);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn java_that_is_missing_is_reported() {
         let (game, instance, mut profile, dir) = game("play-missing").await;
         profile.java = dir.join("no-such-java");
@@ -868,6 +990,33 @@ mod tests {
 
         assert!(matches!(result, Err(GameError::Start(_))));
         assert!(!game.is_running(&instance.id));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_game_that_is_not_allowed_is_asked_about_while_it_counts_as_running() {
+        let (game, instance, profile, dir) = game("play-not-allowed").await;
+
+        let result = game
+            .play_when(
+                &instance,
+                &profile,
+                player("matej"),
+                None,
+                || {
+                    assert!(game.is_running(&instance.id));
+                    Err(GameError::from(InstallError::Repairing))
+                },
+                || {},
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(GameError::Install(InstallError::Repairing))
+        ));
+        assert!(!game.is_any_running());
+        assert!(!dir.join("logs").join(LOG).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

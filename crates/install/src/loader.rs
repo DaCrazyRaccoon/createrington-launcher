@@ -1,6 +1,6 @@
 use std::{fmt, path::Path};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     download::Downloader,
@@ -32,6 +32,19 @@ impl Loader {
             .map(|version| Self::NeoForge(version.to_owned()))
             .ok_or_else(|| InstallError::UnsupportedLoader(id.to_owned()))
     }
+
+    pub fn kind(&self) -> LoaderKind {
+        match self {
+            Self::NeoForge(_) => LoaderKind::NeoForge,
+        }
+    }
+}
+
+/// Which mod loader a release runs on, without its version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LoaderKind {
+    NeoForge,
 }
 
 impl fmt::Display for Loader {

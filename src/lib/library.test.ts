@@ -1,0 +1,86 @@
+import { describe, expect, test } from "vitest";
+import type { Instance } from "./instances";
+import { byName, gameLine, nameMatches, startView } from "./library";
+
+function instance(id: string, name: string): Instance {
+  return {
+    id,
+    name,
+    origin: { source: "createrington" },
+    slug: id,
+    createdAt: 0,
+    project: null,
+  };
+}
+
+const createrington = instance("a", "Createrington");
+const testPack = instance("b", "Createrington Test");
+const atm = instance("c", "All the Mods 10");
+
+describe("startView", () => {
+  test("opens the instance that was open when the launcher closed", () => {
+    expect(
+      startView([createrington, testPack], { kind: "instance", id: "b" }),
+    ).toEqual({ instance: testPack, library: false });
+  });
+
+  test("opens the Library when that instance is gone", () => {
+    expect(
+      startView([createrington, atm], { kind: "instance", id: "b" }),
+    ).toEqual({ instance: atm, library: true });
+  });
+
+  test("opens the Library on a first start", () => {
+    expect(startView([createrington], { kind: "library" })).toEqual({
+      instance: createrington,
+      library: true,
+    });
+  });
+
+  test("has nothing to open without instances", () => {
+    expect(startView([], { kind: "library" })).toBeNull();
+  });
+});
+
+describe("byName", () => {
+  test("sorts by name without regard to case", () => {
+    const names = byName([
+      testPack,
+      instance("d", "vanilla 1.21.8"),
+      atm,
+      createrington,
+    ]).map((item) => item.name);
+    expect(names).toEqual([
+      "All the Mods 10",
+      "Createrington",
+      "Createrington Test",
+      "vanilla 1.21.8",
+    ]);
+  });
+});
+
+describe("gameLine", () => {
+  test("names the loader and the Minecraft version", () => {
+    expect(gameLine({ minecraftVersion: "1.21.1", loader: "neoforge" })).toBe(
+      "NeoForge 1.21.1",
+    );
+  });
+
+  test("names Minecraft for a loader the launcher does not know", () => {
+    expect(gameLine({ minecraftVersion: "1.21.1", loader: null })).toBe(
+      "Minecraft 1.21.1",
+    );
+  });
+
+  test("is empty while nothing is known", () => {
+    expect(gameLine(null)).toBeNull();
+  });
+});
+
+describe("nameMatches", () => {
+  test("finds a part of the name in any case", () => {
+    expect(nameMatches("Createrington Test", "  test ")).toBe(true);
+    expect(nameMatches("Createrington", "mods")).toBe(false);
+    expect(nameMatches("Createrington", "")).toBe(true);
+  });
+});

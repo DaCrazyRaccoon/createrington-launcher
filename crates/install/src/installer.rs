@@ -4,7 +4,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex, PoisonError,
     },
     time::{Duration, Instant},
@@ -26,7 +26,7 @@ use crate::{
     instance::{Instance, InstanceId, Instances, Named},
     java::{self, JavaPlan},
     layout::Layout,
-    loader::{self, Loader, LoaderPlan, LoaderSources},
+    loader::{self, Loader, LoaderKind, LoaderPlan, LoaderSources},
     lock::SharedLock,
     marker::Recorded,
     minecraft::{self, ClientPlan},
@@ -59,12 +59,22 @@ pub struct InstallStatus {
     pub running: bool,
     /// `None` before the first step of a run has started.
     pub step: Option<Step>,
-    /// Another install is putting Java, Minecraft or the loader in place, in this launcher or in one of another channel, and this one waits for it.
-    pub waiting: bool,
+    /// Another install is putting Java, Minecraft or the loader in place and this one waits for it. `None` while nothing is waited for.
+    pub waiting: Option<Waiting>,
     /// `cancel` would stop the run. No longer the case once the run replaces the installed release.
     pub cancellable: bool,
     /// Counts every step of the run. The total is known before the first step starts.
     pub progress: ProgressSnapshot,
+}
+
+/// Whose install a run waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Waiting {
+    /// The install of another instance of this launcher.
+    Modpack,
+    /// A launcher of another channel, or one this launcher cannot see into.
+    Launcher,
 }
 
 impl InstallStatus {
@@ -72,7 +82,7 @@ impl InstallStatus {
         Self {
             running: false,
             step: None,
-            waiting: false,
+            waiting: None,
             cancellable: false,
             progress: ProgressSnapshot { done: 0, total: 0 },
         }
@@ -98,10 +108,38 @@ pub struct PackState {
     pub latest: Option<String>,
     /// The player picked the installed release, and it stays although it is not the newest.
     pub kept: bool,
+    /// What the installed release runs on, or the newest one while nothing is installed.
+    pub game: Option<ReleaseGame>,
+}
+
+/// The Minecraft version a release runs and the loader it runs on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseGame {
+    pub minecraft_version: String,
+    /// `None` for a loader this launcher does not install.
+    pub loader: Option<LoaderKind>,
+}
+
+impl ReleaseGame {
+    fn of(minecraft_version: &str, loader: &str) -> Self {
+        Self {
+            minecraft_version: minecraft_version.to_owned(),
+            loader: Loader::parse(loader).ok().map(|loader| loader.kind()),
+        }
+    }
 }
 
 impl PackState {
     fn of(installed: Option<PackRecord>, latest: Option<Pack>) -> Self {
+        let game = match (&installed, &latest) {
+            (Some(record), _) => Some(ReleaseGame::of(&record.minecraft_version, &record.loader)),
+            (None, Some(pack)) => Some(ReleaseGame::of(
+                &pack.minecraft_version,
+                &pack.mod_loader.id,
+            )),
+            (None, None) => None,
+        };
         let kept = installed.as_ref().is_some_and(|record| match &latest {
             Some(pack) => record.stays_behind(pack),
             None => record.kept,
@@ -116,6 +154,7 @@ impl PackState {
             kept,
             installed: installed.map(|record| record.version),
             latest: latest.map(|pack| pack.version),
+            game,
         }
     }
 }
@@ -137,7 +176,8 @@ pub struct RunningDownload {
 #[derive(Default)]
 struct State {
     step: Option<Step>,
-    waiting: bool,
+    waiting: Option<Waiting>,
+    repair: bool,
     progress: Progress,
     declared: Option<Declared>,
 }
@@ -230,6 +270,18 @@ pub enum SetupError {
     History(#[from] HistoryError),
 }
 
+/// The lock on the shared folder, counted among the ones this launcher holds for as long as it is held.
+struct Held {
+    _lock: SharedLock,
+    holding: Arc<AtomicUsize>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.holding.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// Hands out the installer of each instance. Every instance has one of its own, so an install into one instance runs next to an install into another.
 pub struct Installers {
     layout: Layout,
@@ -239,6 +291,7 @@ pub struct Installers {
     loaders: Arc<LoaderSources>,
     cache: ProjectCache,
     history: DownloadHistory,
+    holding: Arc<AtomicUsize>,
     installers: Mutex<HashMap<InstanceId, Arc<Installer>>>,
 }
 
@@ -281,8 +334,15 @@ impl Installers {
             loaders: Arc::new(loaders),
             cache,
             history,
+            holding: Arc::default(),
             installers: Mutex::default(),
         }
+    }
+
+    /// Whether a repair of any instance is on. It rewrites what the game runs on, so no game starts meanwhile.
+    pub fn repairing(&self) -> bool {
+        let installers: Vec<Arc<Installer>> = self.installers().values().cloned().collect();
+        installers.iter().any(|installer| installer.repairing())
     }
 
     /// What the installers of every instance downloaded, and how it ended.
@@ -353,6 +413,7 @@ impl Installers {
             ask_free_space: disk::free_space,
             cache: self.cache.clone(),
             history: self.history.clone(),
+            holding: Arc::clone(&self.holding),
             running: Busy::new(),
             state: Mutex::default(),
             stop: watch::Sender::new(Stop::Possible),
@@ -390,6 +451,8 @@ pub struct Installer {
     ask_free_space: fn(&Path) -> io::Result<u64>,
     pub(crate) cache: ProjectCache,
     pub(crate) history: DownloadHistory,
+    /// How many installers of this launcher hold the lock on the shared folder: one at most, since the lock is a file lock that a second claim in this process does not get either.
+    holding: Arc<AtomicUsize>,
     running: Busy,
     state: Mutex<State>,
     stop: watch::Sender<Stop>,
@@ -454,6 +517,11 @@ impl Installer {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         *asked = Some(version.to_owned());
+    }
+
+    fn repairing(&self) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.repair && self.running.is_claimed()
     }
 
     pub fn status(&self) -> InstallStatus {
@@ -619,7 +687,21 @@ impl Installer {
 
     /// Checks every installed file against its hash and installs again whatever is damaged. The files the pack ships next to its mods go back to the pack's version, except the ones that belong to the player.
     pub async fn repair(&self, source: &impl PackSource) -> Result<InstallOutcome, InstallError> {
+        self.repair_when(source, || Ok(())).await
+    }
+
+    /// Repairs as `repair` does, once `allowed` lets it. `allowed` is asked after the repair counts in `Installers::repairing`, so a game that checks `repairing` before it starts cannot start next to this repair.
+    pub async fn repair_when(
+        &self,
+        source: &impl PackSource,
+        allowed: impl FnOnce() -> Result<(), InstallError>,
+    ) -> Result<InstallOutcome, InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
+        self.update(|state| state.repair = true);
+        if let Err(refused) = allowed() {
+            self.update(|state| state.repair = false);
+            return Err(refused);
+        }
         let result = self
             .unless_cancelled(self.run(source, &progress, true, Wanted::Followed))
             .await;
@@ -1010,7 +1092,8 @@ impl Installer {
         }
         self.update(|state| {
             state.step = None;
-            state.waiting = false;
+            state.waiting = None;
+            state.repair = false;
             state.declared = None;
         });
         match &result {
@@ -1315,12 +1398,22 @@ impl Installer {
         Ok(())
     }
 
-    async fn lock(&self, shared: &Path) -> Result<SharedLock, InstallError> {
-        let lock = SharedLock::claim(shared, || self.update(|state| state.waiting = true))
-            .await
-            .map_err(InstallError::Disk)?;
-        self.update(|state| state.waiting = false);
-        Ok(lock)
+    async fn lock(&self, shared: &Path) -> Result<Held, InstallError> {
+        let lock = SharedLock::claim(shared, || {
+            let waiting = match self.holding.load(Ordering::Acquire) {
+                0 => Waiting::Launcher,
+                _ => Waiting::Modpack,
+            };
+            self.update(|state| state.waiting = Some(waiting));
+        })
+        .await
+        .map_err(InstallError::Disk)?;
+        self.holding.fetch_add(1, Ordering::AcqRel);
+        self.update(|state| state.waiting = None);
+        Ok(Held {
+            _lock: lock,
+            holding: Arc::clone(&self.holding),
+        })
     }
 
     async fn execute(
@@ -1543,7 +1636,7 @@ pub(crate) mod tests {
         InstallStatus {
             running: false,
             step: None,
-            waiting: false,
+            waiting: None,
             cancellable: false,
             progress: ProgressSnapshot { done, total },
         }
@@ -1666,13 +1759,13 @@ pub(crate) mod tests {
             let installer = installer.clone();
             async move { installer.install_game("1.21.1", None, None).await }
         });
-        until(|| installer.status().waiting).await;
+        until(|| installer.status().waiting.is_some()).await;
         assert_eq!(
             installer.status(),
             InstallStatus {
                 running: true,
                 step: None,
-                waiting: true,
+                waiting: Some(Waiting::Launcher),
                 cancellable: true,
                 progress: ProgressSnapshot { done: 0, total: 0 },
             }
@@ -1687,6 +1780,73 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn install_that_waits_for_another_modpack_of_this_launcher_says_so() {
+        let (installers, site, root, _) = installers("installer-wait-modpack").await;
+        let first = installers.of(&first_instance(&root).await);
+        let second = installers.of(&another_instance(&root, "Test server").await);
+        site.hold("/all.json");
+
+        let one = tokio::spawn({
+            let first = first.clone();
+            async move { first.install_game("1.21.1", None, None).await }
+        });
+        until(|| site.requests().iter().any(|path| path == "/all.json")).await;
+        let two = tokio::spawn({
+            let second = second.clone();
+            async move { second.install_game("1.21.1", None, None).await }
+        });
+        until(|| second.status().waiting.is_some()).await;
+
+        assert_eq!(second.status().waiting, Some(Waiting::Modpack));
+        assert_eq!(first.status().waiting, None);
+        site.release("/all.json");
+        one.await.unwrap().unwrap();
+        two.await.unwrap().unwrap();
+        assert_eq!(second.status().waiting, None);
+        assert_eq!(installers.holding.load(Ordering::Acquire), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_repair_of_any_instance_is_told_while_it_runs() {
+        let (installers, _site, root, _) = installers("installer-repairing").await;
+        let first = installers.of(&first_instance(&root).await);
+        let second = installers.of(&another_instance(&root, "Test server").await);
+        assert!(!installers.repairing());
+
+        let running = second.begin(Stop::Possible).unwrap();
+        assert!(!installers.repairing());
+        second.update(|state| state.repair = true);
+        assert!(installers.repairing());
+        second.finish(Ok(())).await.unwrap();
+        drop(running);
+
+        assert!(!installers.repairing());
+        assert!(!first.repairing());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_repair_that_is_not_allowed_is_asked_about_while_it_counts_as_repairing() {
+        let (installers, site, root, _) = installers("installer-repair-refused").await;
+        let installer = installers.of(&first_instance(&root).await);
+        let source = pack(&site);
+
+        let result = installer
+            .repair_when(&source, || {
+                assert!(installers.repairing());
+                Err(InstallError::GameRunning)
+            })
+            .await;
+
+        assert!(matches!(result, Err(InstallError::GameRunning)));
+        assert!(!installers.repairing());
+        assert!(!installer.status().running);
+        assert!(site.requests().is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn cancel_ends_an_install_that_waits_for_another_launcher() {
         let (installer, site, root, _) = installer("installer-cancel-wait").await;
         let other = SharedLock::try_claim(&root.join("shared"))
@@ -1696,7 +1856,7 @@ pub(crate) mod tests {
 
         let (result, cancelled) =
             tokio::join!(installer.install_game("1.21.1", None, None), async {
-                until(|| installer.status().waiting).await;
+                until(|| installer.status().waiting.is_some()).await;
                 assert!(installer.status().cancellable);
                 installer.cancel()
             });
@@ -2547,6 +2707,7 @@ pub(crate) mod tests {
             installed: installed.map(str::to_owned),
             latest: latest.map(str::to_owned),
             kept: false,
+            game: installed.or(latest).and(neoforge_game()),
         };
 
         assert_eq!(
@@ -2698,7 +2859,15 @@ pub(crate) mod tests {
             installed: Some(installed.to_owned()),
             latest: latest.map(str::to_owned),
             kept: true,
+            game: neoforge_game(),
         }
+    }
+
+    fn neoforge_game() -> Option<ReleaseGame> {
+        Some(ReleaseGame {
+            minecraft_version: "1.21.1".into(),
+            loader: Some(LoaderKind::NeoForge),
+        })
     }
 
     #[tokio::test]
@@ -2757,6 +2926,7 @@ pub(crate) mod tests {
             installed: Some("1.3.4".into()),
             latest: Some("1.3.4".into()),
             kept: false,
+            game: neoforge_game(),
         };
         assert_eq!(installer.pack_state(&source).await.unwrap(), newest);
         let requests = site.requests().len();
@@ -2843,6 +3013,7 @@ pub(crate) mod tests {
             installed: Some("1.3.3".into()),
             latest: Some(latest.to_owned()),
             kept: false,
+            game: neoforge_game(),
         };
 
         let mut republished = older.clone();
@@ -3679,7 +3850,7 @@ displayURL = "https://example.com/handmade"
                 for id in [&first.id, &second.id] {
                     let status = installers.status(id);
                     assert!(status.running);
-                    assert!(!status.waiting);
+                    assert_eq!(status.waiting, None);
                     assert_eq!(status.step, Some(Step::Pack));
                 }
                 assert!(installers.cancel(&first.id));
@@ -3811,14 +3982,19 @@ displayURL = "https://example.com/handmade"
         let status = InstallStatus {
             running: true,
             step: Some(Step::Minecraft),
-            waiting: true,
+            waiting: Some(Waiting::Modpack),
             cancellable: true,
             progress: ProgressSnapshot { done: 1, total: 2 },
         };
         assert_eq!(
             serde_json::to_string(&status).unwrap(),
-            r#"{"running":true,"step":"minecraft","waiting":true,"cancellable":true,"progress":{"done":1,"total":2}}"#
+            r#"{"running":true,"step":"minecraft","waiting":"modpack","cancellable":true,"progress":{"done":1,"total":2}}"#
         );
+        assert_eq!(
+            serde_json::to_string(&Waiting::Launcher).unwrap(),
+            r#""launcher""#
+        );
+        assert_eq!(serde_json::to_string(&idle(0, 0).waiting).unwrap(), "null");
         assert_eq!(serde_json::to_string(&Step::Loader).unwrap(), r#""loader""#);
         assert_eq!(serde_json::to_string(&Step::Verify).unwrap(), r#""verify""#);
         assert_eq!(serde_json::to_string(&Step::Pack).unwrap(), r#""pack""#);

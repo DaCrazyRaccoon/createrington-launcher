@@ -9,7 +9,7 @@ use std::{
 
 use launcher_api::{
     ContentCategory, ContentFile, ContentFiles, ContentFilters, ContentKind, ContentPage,
-    ContentQuery, ContentSearch, ContentTarget, PackFolder, Project, ProjectSource,
+    ContentQuery, ContentSearch, ContentTarget, PackFolder, PackOffer, Project, ProjectSource,
     CONTENT_PAGE_SIZE,
 };
 use launcher_auth::{
@@ -26,7 +26,9 @@ use launcher_core::{
     link,
     notes::{self, ReleaseNotes},
 };
-use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
+use launcher_game::{
+    Game, GameError, GameExit, GameFailure, LastView, LogShare, MemorySettings, Player,
+};
 use launcher_install::{
     ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
     DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome, InstallStatus,
@@ -422,7 +424,38 @@ async fn instance_contents(
     })
 }
 
+#[tauri::command]
+async fn packs_list(auth: State<'_, Auth>) -> Result<Vec<PackOffer>, InstallFailure> {
+    Ok(auth.packs().await.map_err(InstallError::from)?)
+}
+
+#[tauri::command]
+async fn instance_of_pack(
+    slug: String,
+    auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
+) -> Result<Instance, InstallFailure> {
+    let offers = auth.packs().await.map_err(InstallError::from)?;
+    let offer = offers
+        .into_iter()
+        .find(|offer| offer.slug == slug)
+        .ok_or(InstallError::PackGone)?;
+    let project = offer.latest.as_ref().and_then(|pack| pack.project.as_ref());
+    Ok(instances.of_pack(&offer.slug, &offer.name, project).await?)
+}
+
 async fn instance_at_rest(
+    id: &InstanceId,
+    instances: &Instances,
+    game: &Game,
+) -> Result<Instance, InstallError> {
+    if game.is_running(id) {
+        return Err(InstallError::GameRunning);
+    }
+    instances.find(id).await
+}
+
+async fn all_at_rest(
     id: &InstanceId,
     instances: &Instances,
     game: &Game,
@@ -482,8 +515,15 @@ async fn install_repair(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
-    let instance = instance_at_rest(&instance, &instances, &game).await?;
-    Ok(installers.of(&instance).repair(auth.inner()).await?)
+    let instance = all_at_rest(&instance, &instances, &game).await?;
+    let no_game = || match game.is_any_running() {
+        true => Err(InstallError::GameRunning),
+        false => Ok(()),
+    };
+    Ok(installers
+        .of(&instance)
+        .repair_when(auth.inner(), no_game)
+        .await?)
 }
 
 #[tauri::command]
@@ -970,19 +1010,32 @@ async fn game_start(
             message: error.to_string(),
         })?;
     let instance = usable_instance(&instance, &instances).await?;
+    let no_repair = || match installers.repairing() {
+        true => Err(GameError::from(InstallError::Repairing)),
+        false => Ok(()),
+    };
+    no_repair()?;
     let player = signed_in_player(&auth).await?;
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
     let presence = app.state::<Presence>();
     let minimized = AtomicBool::new(false);
     let shown = Mutex::new(None);
+    let on_window = || {
+        minimize_main_window(&app);
+        minimized.store(true, Ordering::Relaxed);
+        let playing = presence.play(Activity::playing(&shown_modpack(&instance)));
+        *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
+    };
     let exit = game
-        .play(&instance, &profile, player, server.as_deref(), || {
-            minimize_main_window(&app);
-            minimized.store(true, Ordering::Relaxed);
-            let playing = presence.play(Activity::playing(&shown_modpack(&instance)));
-            *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
-        })
+        .play_when(
+            &instance,
+            &profile,
+            player,
+            server.as_deref(),
+            no_repair,
+            on_window,
+        )
         .await;
     drop(shown);
     if minimized.load(Ordering::Relaxed) {
@@ -1003,13 +1056,16 @@ fn shown_modpack(instance: &Instance) -> launcher_presence::Modpack {
 
 #[tauri::command]
 async fn presence_page(
-    instance: InstanceId,
+    instance: Option<InstanceId>,
     page: launcher_presence::Page,
     instances: State<'_, Instances>,
     presence: State<'_, Presence>,
 ) -> Result<(), InstallFailure> {
-    let instance = instances.find(&instance).await?;
-    presence.browse(Activity::browsing(&shown_modpack(&instance), page));
+    let activity = match instance {
+        Some(id) => Activity::browsing(&shown_modpack(&instances.find(&id).await?), page),
+        None => Activity::browsing_launcher(page),
+    };
+    presence.browse(activity);
     Ok(())
 }
 
@@ -1130,6 +1186,26 @@ async fn discord_presence_set(
 #[tauri::command]
 fn game_status(instance: InstanceId, game: State<'_, Game>) -> bool {
     game.is_running(&instance)
+}
+
+#[tauri::command]
+fn game_running(game: State<'_, Game>) -> Option<InstanceId> {
+    game.running()
+}
+
+#[tauri::command]
+fn game_stop(instance: InstanceId, game: State<'_, Game>) -> bool {
+    game.stop(&instance)
+}
+
+#[tauri::command]
+async fn view_last_get(game: State<'_, Game>) -> Result<LastView, ()> {
+    Ok(game.last_view().await)
+}
+
+#[tauri::command]
+async fn view_last_set(view: LastView, game: State<'_, Game>) -> Result<(), GameFailure> {
+    Ok(game.set_last_view(view).await?)
 }
 
 struct Keyring(KeyringStore);
@@ -1508,6 +1584,8 @@ pub fn run() {
             curseforge_key_set,
             curseforge_key_clear,
             instances_list,
+            instance_of_pack,
+            packs_list,
             instance_folder_open,
             instance_contents,
             install_start,
@@ -1540,6 +1618,10 @@ pub fn run() {
             pack_releases,
             game_start,
             game_status,
+            game_running,
+            game_stop,
+            view_last_get,
+            view_last_set,
             log_share,
             memory_get,
             memory_set_launcher,

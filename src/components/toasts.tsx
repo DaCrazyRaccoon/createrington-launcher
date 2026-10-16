@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Toaster } from "@createrington/ui";
-import { holdToasts, releaseToasts } from "../lib/toasts";
+import { holdToasts, releaseToasts } from "@/lib/toasts";
 
 const TITLE_BAR_PX = 36;
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getLauncherInfo, type LauncherInfo } from "../lib/launcher";
+import { getLauncherInfo, type LauncherInfo } from "@/lib/launcher";
 
 export function useLauncherInfo(): LauncherInfo | null {
   const [info, setInfo] = useState<LauncherInfo | null>(null);

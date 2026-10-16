@@ -26,9 +26,9 @@ impl SharedLock {
         }
     }
 
-    /// Waits until no other launcher is installing. `on_wait` is called once when there is something to wait for.
-    pub async fn claim(shared: &Path, on_wait: impl FnOnce()) -> io::Result<Self> {
-        let mut on_wait = Some(on_wait);
+    /// Waits until no other install holds the lock. `on_wait` is called on every try that finds it held, so the one who holds it can be asked again each time.
+    pub async fn claim(shared: &Path, mut on_wait: impl FnMut()) -> io::Result<Self> {
+        let mut waited = false;
         loop {
             let dir = shared.to_owned();
             let claimed = tokio::task::spawn_blocking(move || Self::try_claim(&dir))
@@ -37,10 +37,11 @@ impl SharedLock {
             if let Some(lock) = claimed {
                 return Ok(lock);
             }
-            if let Some(on_wait) = on_wait.take() {
-                log::info!("another launcher is installing, waiting for it");
-                on_wait();
+            if !waited {
+                log::info!("another install holds the shared folder, waiting for it");
+                waited = true;
             }
+            on_wait();
             tokio::time::sleep(WAIT_INTERVAL).await;
         }
     }

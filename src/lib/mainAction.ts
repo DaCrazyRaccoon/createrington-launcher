@@ -2,6 +2,7 @@ import type { Crash } from "./crash";
 import type {
   InstallStatus,
   InstallStep,
+  InstallWaiting,
   PackAction,
   PackState,
 } from "./install";
@@ -52,6 +53,11 @@ const STEP_LABELS: Record<InstallStep, string> = {
   content: "Downloading...",
 };
 
+const WAITING_LABELS: Record<InstallWaiting, string> = {
+  modpack: "Waiting for another modpack to finish",
+  launcher: "Waiting for another launcher to finish",
+};
+
 const ACTION_LABELS: Record<PackAction, string> = {
   install: "Install",
   update: "Update",
@@ -82,13 +88,13 @@ function busyLabel(activity: Extract<Activity, { status: "installing" }>) {
 
 export function buttonLabel(activity: Activity, pack: PackState | null) {
   if (activity.status === "installing") return busyLabel(activity);
-  if (activity.status === "playing") return "Playing";
+  if (activity.status === "playing") return "Stop";
   return ACTION_LABELS[actionOf(pack)];
 }
 
 export function summary(activity: Activity, pack: PackState | null): string {
   if (activity.status === "installing") return busyLabel(activity);
-  if (activity.status === "playing") return "Minecraft is running";
+  if (activity.status === "playing") return "Running";
   if (!pack) return "";
   if (pack.action === "install") return "Not installed";
   if (pack.action === "update") return "Update ready";
@@ -122,11 +128,7 @@ export function installProgress(activity: Activity): InstallProgress | null {
 
 export function statusProgress(current: InstallStatus | null): InstallProgress {
   if (current?.waiting) {
-    return {
-      label: "Waiting for another launcher to finish",
-      done: 0,
-      total: 0,
-    };
+    return { label: WAITING_LABELS[current.waiting], done: 0, total: 0 };
   }
   if (!current?.step) return { label: "Preparing...", done: 0, total: 0 };
   return { label: STEP_LABELS[current.step], ...current.progress };

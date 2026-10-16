@@ -1,11 +1,11 @@
-import { useState } from "react";
-import { MainScreen, type PendingJoin } from "./components/MainScreen";
-import { RequiredUpdateScreen } from "./components/RequiredUpdateScreen";
-import { SignInScreen } from "./components/SignInScreen";
-import { useInstances } from "./hooks/use-instances";
-import { useLauncherInfo } from "./hooks/use-launcher-info";
-import { useLauncherUpdate } from "./hooks/use-launcher-update";
-import { useSession } from "./hooks/use-session";
+import { useCallback, useState } from "react";
+import { MainScreen, type PendingJoin } from "@/screens/MainScreen";
+import { RequiredUpdateScreen } from "@/screens/RequiredUpdateScreen";
+import { SignInScreen } from "@/screens/SignInScreen";
+import { useInstances } from "@/hooks/use-instances";
+import { useLauncherInfo } from "@/hooks/use-launcher-info";
+import { useLauncherUpdate } from "@/hooks/use-launcher-update";
+import { useSession } from "@/hooks/use-session";
 
 function App() {
   const session = useSession();
@@ -13,9 +13,11 @@ function App() {
   const update = useLauncherUpdate();
   const [mainReady, setMainReady] = useState(false);
   const [pendingJoin, setPendingJoin] = useState<PendingJoin | null>(null);
+  const [pendingRun, setPendingRun] = useState<string | null>(null);
   const profile =
     session.view.status === "signed-in" ? session.view.profile : null;
   const instances = useInstances(profile !== null);
+  const clearPendingRun = useCallback(() => setPendingRun(null), []);
 
   if (update.required) {
     return <RequiredUpdateScreen info={info} update={update} />;
@@ -30,6 +32,7 @@ function App() {
       {profile && instances.picked && (
         <MainScreen
           instance={instances.picked}
+          startsInLibrary={instances.startsInLibrary}
           profile={profile}
           session={session}
           info={info}
@@ -38,6 +41,15 @@ function App() {
           onInstanceDescribed={instances.refresh}
           onReady={setMainReady}
           pendingJoin={pendingJoin}
+          pendingRun={pendingRun}
+          onOpenElsewhere={(instance, run) => {
+            setPendingRun(run ? instance : null);
+            return instances.pick(instance).then((found) => {
+              if (!found) setPendingRun(null);
+              return found !== null;
+            });
+          }}
+          onRan={clearPendingRun}
           onJoinElsewhere={(instance, server) => {
             setPendingJoin({ instance, server });
             void instances.pick(instance).then((found) => {

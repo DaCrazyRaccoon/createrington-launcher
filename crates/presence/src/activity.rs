@@ -29,6 +29,7 @@ pub enum Page {
     Downloads,
     Servers,
     Screenshots,
+    Library,
 }
 
 impl Page {
@@ -42,6 +43,7 @@ impl Page {
             Self::Downloads => "Looking at downloads",
             Self::Servers => "Browsing servers",
             Self::Screenshots => "Looking at screenshots",
+            Self::Library => "Browsing the library",
         }
     }
 }
@@ -84,12 +86,16 @@ impl Assets {
                 small_image: Some(LAUNCHER_IMAGE),
                 small_text: Some(LAUNCHER_TEXT),
             },
-            None => Self {
-                large_image: LAUNCHER_IMAGE.to_owned(),
-                large_text: Some(LAUNCHER_TEXT.to_owned()),
-                small_image: None,
-                small_text: None,
-            },
+            None => Self::launcher(),
+        }
+    }
+
+    fn launcher() -> Self {
+        Self {
+            large_image: LAUNCHER_IMAGE.to_owned(),
+            large_text: Some(LAUNCHER_TEXT.to_owned()),
+            small_image: None,
+            small_text: None,
         }
     }
 }
@@ -98,6 +104,16 @@ impl Activity {
     /// The player is on this page of the launcher with this modpack.
     pub fn browsing(modpack: &Modpack, page: Page) -> Self {
         Self::of(modpack, page.line())
+    }
+
+    /// The player is on this page of the launcher with no modpack open: the Library, or a page opened from it.
+    pub fn browsing_launcher(page: Page) -> Self {
+        Self {
+            details: None,
+            state: page.line(),
+            timestamps: None,
+            assets: Assets::launcher(),
+        }
     }
 
     /// The player is in the game of this modpack.
@@ -183,6 +199,17 @@ mod tests {
     }
 
     #[test]
+    fn browsing_without_a_modpack_names_only_the_page_and_the_launcher() {
+        assert_eq!(
+            serde_json::to_value(Activity::browsing_launcher(Page::Library)).unwrap(),
+            json!({
+                "state": "Browsing the library",
+                "assets": { "large_image": "launcher", "large_text": "Createrington Launcher" }
+            })
+        );
+    }
+
+    #[test]
     fn browsing_names_the_page_and_runs_the_same_counter() {
         let pack = modpack("Createrington", None);
         assert_eq!(
@@ -202,6 +229,7 @@ mod tests {
             Page::Downloads,
             Page::Servers,
             Page::Screenshots,
+            Page::Library,
         ]
         .into_iter()
         .map(Page::line)
@@ -215,7 +243,8 @@ mod tests {
                 "In the settings",
                 "Looking at downloads",
                 "Browsing servers",
-                "Looking at screenshots"
+                "Looking at screenshots",
+                "Browsing the library"
             ]
         );
         assert_eq!(

@@ -28,6 +28,16 @@ export function modpackOf(instance: Instance): Modpack {
   };
 }
 
+export function modpackOfOffer(name: string, iconUrl: string | null): Modpack {
+  const art = ART.createrington;
+  return {
+    name,
+    ...art,
+    icon: iconUrl ? iconUrl : art.icon,
+    fallbackIcon: art.icon,
+  };
+}
+
 export function withFallbackIcon(modpack: Modpack): Modpack {
   return { ...modpack, icon: modpack.fallbackIcon };
 }
