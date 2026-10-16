@@ -1,3 +1,53 @@
+## v0.3.3 (2026-10-16)
+
+### ui
+
+- [add] Library page showing all installed modpack instances as cards with icon, name, Minecraft version, loader, and status, with search and alphabetical sorting
+- [add] Featured tab in the library listing the app's offered packs with Install and Open buttons
+- [add] Instance menu in the sidebar head with search (when more than six instances) for switching between instances or opening the library
+- [add] Stop button that replaces the play button while a game is running, with a confirmation dialog warning about unsaved progress
+- [add] Status dot on library cards and sidebar showing whether a game is currently running
+- [add] Instance icon component with a fallback when the icon cannot load
+- [fix] Keep the Install button busy until the new instance is open, and show a reason when it fails
+- [fix] Discard the pack list when the player signs out so stale data does not appear on the next session
+- [fix] Open another instance's overview only once the switch to it has succeeded
+- [fix] Start an instance from its card only once its own pack state is known
+- [fix] Fall back to the first instance by name when the currently open one is removed
+- [fix] Leave the whole-tile click of a featured pack to the mouse so keyboard activation is not doubled
+- [fix] Show the tab focus ring again when focus comes from the keyboard
+- [fix] Close the stop dialog once its game is no longer running
+- [fix] Say that another modpack is being played next to the blocked repair button
+- [refactor] Reorganise the source tree into screens, pages, components, and hooks directories
+- [refactor] Move reusable UI primitives into a components/ui directory
+- [refactor] Extract shared tab components (underline and segment styles) into a single tabs module with centralised keyboard focus ring logic
+- [refactor] Switch all imports from relative paths to the @ path alias
+
+### core
+
+- [add] Per-pack instances so each modpack gets its own isolated folder and state
+- [add] Pack offers endpoint fetching the list of packs the app provides
+- [add] Game stop command that kills the running process and reports the exit as player-initiated
+- [add] Last-view persistence so the launcher reopens the library or the last instance on next launch
+- [add] Minecraft version and loader kind exposed in the pack state for display on cards and tiles
+- [add] Repair and game launch now block each other, preventing file changes while the game runs and vice versa
+- [fix] Give a new channel its default instance also when a different pack is requested first
+- [fix] Claim the game lock before checking for a repair, and the repair lock before checking for a game
+- [fix] Count a stop only once the kill signal has been sent
+- [fix] Leave the modpack out of the Discord presence while the library is open
+
+### shell
+
+- [add] Tauri commands for listing packs, finding an instance by pack, stopping the game, and getting/setting the last view
+- [add] Library page variant in the Discord Rich Presence
+- [chore] Bump @createrington/ui to 0.11.2
+- [chore] Resolve the @ path alias in vitest so tests run with the new import style
+
+### install
+
+- [add] Typed install-waiting status distinguishing between waiting for another modpack in this launcher and waiting for another launcher entirely
+- [fix] Call the shared-lock wait callback on every poll attempt so the waiting reason can update in real time
+- [refactor] Annotate instance origin without using it to identify the pack
+
 ## v0.3.2 (2026-10-15)
 
 ### ui
