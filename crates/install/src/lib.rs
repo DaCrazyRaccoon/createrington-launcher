@@ -47,13 +47,13 @@ pub use history::{
 };
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{
-    Contents, InstallStatus, Installer, Installers, PackAction, PackState, RunningDownload,
-    SetupError, Step,
+    Contents, InstallStatus, Installer, Installers, PackAction, PackState, ReleaseGame,
+    RunningDownload, SetupError, Step,
 };
 pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
 pub use java::JavaRuntime;
 pub use layout::Layout;
-pub use loader::Loader;
+pub use loader::{Loader, LoaderKind};
 pub use lock::SharedLock;
 pub use manage::{
     ContentHit, ContentHits, ContentInstalled, ContentPlan, ContentUpdate, ContentUpdates,
