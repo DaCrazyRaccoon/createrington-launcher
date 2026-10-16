@@ -154,11 +154,15 @@ export function useLibrary(
 
   const playing = action.playing ? openId : polled === openId ? null : polled;
 
+  const listed =
+    instances === null
+      ? null
+      : instances.some((instance) => instance.id === open.id)
+        ? instances
+        : [open, ...instances];
+
   function entriesOf(): LibraryEntry[] | null {
-    if (instances === null) return null;
-    const listed = instances.some((instance) => instance.id === open.id)
-      ? instances
-      : [open, ...instances];
+    if (listed === null) return null;
     return byName(
       listed.map((instance): LibraryEntry => {
         if (instance.id === open.id) {
@@ -208,10 +212,7 @@ export function useLibrary(
   const entries = entriesOf();
 
   function featuredEntries(): FeaturedEntry[] | null {
-    if (offers === null || instances === null) return null;
-    const listed = instances.some((instance) => instance.id === open.id)
-      ? instances
-      : [open, ...instances];
+    if (offers === null || listed === null) return null;
     return featuredOf(offers, listed).map((pack) => ({
       ...pack,
       entry: entries?.find((entry) => entry.id === pack.instance?.id) ?? null,
