@@ -42,7 +42,7 @@ interface OptionsPageProps {
   onOpenSettings: () => void;
 }
 
-const PLAYING_HINT = "The game is running";
+const PLAYING_HINT = "Another modpack is being played";
 
 export function OptionsPage({
   instance,
