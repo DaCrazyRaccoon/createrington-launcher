@@ -292,10 +292,10 @@ impl Game {
             tokio::select! {
                 status = game.wait() => break status.map_err(GameError::Wait)?,
                 _ = stop.notified(), if !stopped => {
-                    stopped = true;
                     on_window = None;
-                    if let Err(error) = game.start_kill() {
-                        log::warn!("could not end Minecraft: {error}");
+                    match game.start_kill() {
+                        Ok(()) => stopped = true,
+                        Err(error) => log::warn!("could not end Minecraft: {error}"),
                     }
                 }
                 _ = poll.tick(), if on_window.is_some() => {
