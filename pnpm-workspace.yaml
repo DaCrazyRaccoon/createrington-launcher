@@ -2,7 +2,7 @@ allowBuilds:
   "@infisical/cli": true
   esbuild: true
 minimumReleaseAgeExclude:
-  - "@createrington/ui@0.10.0 || 0.10.1 || 0.11.0 || 0.11.1"
+  - "@createrington/ui@0.10.0 || 0.10.1 || 0.11.0 || 0.11.1 || 0.11.2"
   - "@radix-ui/react-collection@1.1.16"
   - "@radix-ui/react-direction@1.1.5"
   - "@radix-ui/react-presence@1.1.11"
