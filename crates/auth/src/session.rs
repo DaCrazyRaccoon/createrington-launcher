@@ -7,8 +7,8 @@ use std::{
 use launcher_api::{
     ApiClient, ApiError, AppContent, Build, ContentCategory, ContentFile, ContentFiles,
     ContentFingerprints, ContentKind, ContentPage, ContentProjectDetails, ContentProjects,
-    ContentQuery, ContentSearch, ContentTarget, ErrorCode, Pack, PackFiles, PackReleases,
-    PackSource,
+    ContentQuery, ContentSearch, ContentTarget, ErrorCode, Pack, PackFiles, PackOffer,
+    PackReleases, PackSource,
 };
 use reqwest::Client;
 use serde::Serialize;
@@ -269,6 +269,12 @@ impl Auth {
                 Err(error)
             }
         }
+    }
+
+    /// Every pack the app offers to the player.
+    pub async fn packs(&self) -> Result<Vec<PackOffer>, ApiError> {
+        self.ask_app(|token| async move { self.api.packs(&token).await })
+            .await
     }
 
     /// One page of the releases of the pack with this slug the player can install, newest first. `page` counts from 0.
@@ -1048,6 +1054,29 @@ mod tests {
         assert!(
             asked[0].starts_with("get /api/launcher/packs/createrington/releases?page=1&limit=5 ")
                 && asked[0].ends_with("as app-token")
+        );
+    }
+
+    #[tokio::test]
+    async fn packs_on_offer_are_asked_for_as_the_player() {
+        let packs = r#"{"success":true,"data":{"packs":[{"slug":"test-server","source":"sandbox","name":"Test server","summary":null,"iconUrl":null,"server":null,"latest":null}]}}"#;
+        let (app, asked) = app_answering(vec![(200, packs)]).await;
+        let auth = signed_in_at(
+            &app,
+            MemoryStore::holding("refresh-token"),
+            MemoryStore::holding("abc:app-refresh-token"),
+        )
+        .await;
+
+        let offered = auth.packs().await.unwrap();
+
+        assert_eq!(offered.len(), 1);
+        assert_eq!(offered[0].slug, "test-server");
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(
+            asked[0].starts_with("get /api/launcher/packs ") && asked[0].ends_with("as app-token"),
+            "{asked:?}"
         );
     }
 

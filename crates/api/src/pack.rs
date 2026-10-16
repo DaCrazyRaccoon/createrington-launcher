@@ -16,7 +16,7 @@ const RESOLVE_MAX_FILES: usize = 1000;
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The newest release of the modpack that is ready for the launcher.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pack {
     /// The modpack itself as its site publishes it: name, icon, summary, page. `None` from an app that does not identify it yet, and when the app describes it in a way this launcher cannot read: the project only decorates the pack and never keeps it from being installed.
@@ -43,14 +43,14 @@ fn readable_project<'de, D: Deserializer<'de>>(
         .ok())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackLoader {
     /// The loader as the pack's manifest names it, like `neoforge-21.1.249`.
     pub id: String,
 }
 
 /// The pack zip as CurseForge publishes it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackZip {
     pub file_id: u64,
@@ -199,6 +199,59 @@ pub struct PackFiles {
     pub unresolved_file_ids: Vec<u64>,
 }
 
+/// Where the app takes the releases of a pack from. A kind this launcher does not know yet is kept by its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PackOrigin {
+    /// Releases published on CurseForge.
+    Curseforge,
+    /// Snapshots of the test server, taken on its starts and restarts.
+    Sandbox,
+    #[serde(untagged)]
+    Other(String),
+}
+
+/// The Minecraft server a pack is played on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackServer {
+    pub id: u64,
+    pub name: String,
+    pub identifier: String,
+}
+
+/// A pack the app offers to the player, as its list names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackOffer {
+    /// What the launcher asks for the pack by.
+    pub slug: String,
+    pub source: PackOrigin,
+    pub name: String,
+    pub summary: Option<String>,
+    pub icon_url: Option<String>,
+    pub server: Option<PackServer>,
+    /// `None` while no release is ready, and for one in a form this launcher cannot read.
+    #[serde(default, deserialize_with = "readable_latest")]
+    pub latest: Option<Pack>,
+}
+
+fn readable_latest<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Pack>, D::Error> {
+    let Some(latest) = Option::<serde_json::Value>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Ok(serde_json::from_value(latest)
+        .inspect_err(|error| {
+            log::warn!("the app offers a release in a form this launcher cannot read: {error}")
+        })
+        .ok())
+}
+
+#[derive(Deserialize)]
+struct PackOffers {
+    packs: Vec<PackOffer>,
+}
+
 /// One page of the releases a player can install, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackReleases {
@@ -305,6 +358,13 @@ fn pack_path(slug: &str, endpoint: &str) -> String {
 }
 
 impl ApiClient {
+    /// Every pack the app offers to the player, in the order its owner set.
+    pub async fn packs(&self, access_token: &str) -> Result<Vec<PackOffer>, ApiError> {
+        let path = Url::parse(PACKS_ADDRESS).unwrap_or_else(|_| unreachable!());
+        let offers: PackOffers = self.get_as(path.path(), access_token).await?;
+        Ok(offers.packs)
+    }
+
     /// `PackNotFound` when the app offers no pack by this slug, `PackUnavailable` when the pack has no release ready yet.
     pub async fn latest_pack(&self, access_token: &str, slug: &str) -> Result<Pack, ApiError> {
         self.get_as(&pack_path(slug, "latest"), access_token).await
@@ -402,6 +462,41 @@ mod tests {
         assert_eq!(pack.zip.size, 4521337);
         let request = request.await.unwrap();
         assert!(request.starts_with("GET /api/launcher/packs/createrington/latest "));
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("authorization: bearer app-token"));
+    }
+
+    #[tokio::test]
+    async fn packs_on_offer_are_asked_for_as_the_player_and_read() {
+        let latest = LATEST
+            .strip_prefix(r#"{"success":true,"data":"#)
+            .and_then(|rest| rest.strip_suffix('}'))
+            .unwrap();
+        let body = format!(
+            r#"{{"success":true,"data":{{"packs":[
+                {{"slug":"createrington","source":"curseforge","name":"Createrington","summary":"Rails and sails","iconUrl":"https://media.example/cr.png","server":{{"id":1,"name":"Createrington","identifier":"cr"}},"latest":{latest}}},
+                {{"slug":"test-server","source":"sandbox","name":"Test server","summary":null,"iconUrl":null,"server":null,"latest":null}},
+                {{"slug":"elsewhere","source":"a-new-source","name":"Elsewhere","summary":null,"iconUrl":null,"server":null,"latest":{{"version":7}}}}
+            ]}}}}"#
+        );
+        let (api, request) = serve(200, body.leak()).await;
+
+        let packs = api.packs("app-token").await.unwrap();
+
+        let slugs: Vec<&str> = packs.iter().map(|pack| pack.slug.as_str()).collect();
+        assert_eq!(slugs, ["createrington", "test-server", "elsewhere"]);
+        let main = &packs[0];
+        assert_eq!(main.source, PackOrigin::Curseforge);
+        assert_eq!(main.server.as_ref().unwrap().identifier, "cr");
+        assert_eq!(main.latest.as_ref().unwrap().version, "1.3.3");
+        assert_eq!(packs[1].source, PackOrigin::Sandbox);
+        assert_eq!(packs[1].latest, None);
+        assert_eq!(packs[1].icon_url, None);
+        assert_eq!(packs[2].source, PackOrigin::Other("a-new-source".into()));
+        assert_eq!(packs[2].latest, None);
+        let request = request.await.unwrap();
+        assert!(request.starts_with("GET /api/launcher/packs "), "{request}");
         assert!(request
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
