@@ -82,7 +82,7 @@ const ROW_SIZES = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
 const CONTROLS_WIDTH = 122;
 
 const TABS_SLOT =
-  "order-2 h-10 basis-full justify-start gap-5 rounded-none bg-transparent p-0 @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
+  "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
 
