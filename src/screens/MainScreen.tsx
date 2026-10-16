@@ -94,7 +94,7 @@ export function MainScreen({
   const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
   const navigation = useNavigation(startsInLibrary);
-  usePresencePage(instance, navigation.page);
+  usePresencePage(instance, navigation.page, navigation.inLibrary);
   const releases = useReleases(
     instance.id,
     navigation.page === "versions",

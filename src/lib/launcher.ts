@@ -31,7 +31,7 @@ function inOrder<T>(report: () => Promise<T>): Promise<T> {
   return sent;
 }
 
-export function reportPage(instance: string, page: Page): Promise<void> {
+export function reportPage(instance: string | null, page: Page): Promise<void> {
   return inOrder(() => invoke<void>("presence_page", { instance, page }));
 }
 

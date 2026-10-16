@@ -86,12 +86,16 @@ impl Assets {
                 small_image: Some(LAUNCHER_IMAGE),
                 small_text: Some(LAUNCHER_TEXT),
             },
-            None => Self {
-                large_image: LAUNCHER_IMAGE.to_owned(),
-                large_text: Some(LAUNCHER_TEXT.to_owned()),
-                small_image: None,
-                small_text: None,
-            },
+            None => Self::launcher(),
+        }
+    }
+
+    fn launcher() -> Self {
+        Self {
+            large_image: LAUNCHER_IMAGE.to_owned(),
+            large_text: Some(LAUNCHER_TEXT.to_owned()),
+            small_image: None,
+            small_text: None,
         }
     }
 }
@@ -100,6 +104,16 @@ impl Activity {
     /// The player is on this page of the launcher with this modpack.
     pub fn browsing(modpack: &Modpack, page: Page) -> Self {
         Self::of(modpack, page.line())
+    }
+
+    /// The player is on this page of the launcher with no modpack open: the Library, or a page opened from it.
+    pub fn browsing_launcher(page: Page) -> Self {
+        Self {
+            details: None,
+            state: page.line(),
+            timestamps: None,
+            assets: Assets::launcher(),
+        }
     }
 
     /// The player is in the game of this modpack.
@@ -180,6 +194,17 @@ mod tests {
                     "small_image": "launcher",
                     "small_text": "Createrington Launcher"
                 }
+            })
+        );
+    }
+
+    #[test]
+    fn browsing_without_a_modpack_names_only_the_page_and_the_launcher() {
+        assert_eq!(
+            serde_json::to_value(Activity::browsing_launcher(Page::Library)).unwrap(),
+            json!({
+                "state": "Browsing the library",
+                "assets": { "large_image": "launcher", "large_text": "Createrington Launcher" }
             })
         );
     }

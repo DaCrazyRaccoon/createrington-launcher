@@ -1005,13 +1005,16 @@ fn shown_modpack(instance: &Instance) -> launcher_presence::Modpack {
 
 #[tauri::command]
 async fn presence_page(
-    instance: InstanceId,
+    instance: Option<InstanceId>,
     page: launcher_presence::Page,
     instances: State<'_, Instances>,
     presence: State<'_, Presence>,
 ) -> Result<(), InstallFailure> {
-    let instance = instances.find(&instance).await?;
-    presence.browse(Activity::browsing(&shown_modpack(&instance), page));
+    let activity = match instance {
+        Some(id) => Activity::browsing(&shown_modpack(&instances.find(&id).await?), page),
+        None => Activity::browsing_launcher(page),
+    };
+    presence.browse(activity);
     Ok(())
 }
 
