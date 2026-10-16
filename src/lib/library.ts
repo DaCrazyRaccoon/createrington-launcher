@@ -1,0 +1,68 @@
+import type { Instance } from "./instances";
+import type { LoaderKind, PackAction, ReleaseGame } from "./install";
+import { invoke } from "./invoke";
+
+export type LastView = { kind: "library" } | { kind: "instance"; id: string };
+
+export type StatusTone = "ready" | "missing" | "busy";
+
+export interface StartView {
+  instance: Instance;
+  library: boolean;
+}
+
+const LIBRARY: LastView = { kind: "library" };
+
+const LOADER_NAMES: Record<LoaderKind, string> = {
+  neoforge: "NeoForge",
+};
+
+export function getLastView(): Promise<LastView> {
+  return invoke<LastView>("view_last_get").catch(() => LIBRARY);
+}
+
+export function setLastView(view: LastView): Promise<void> {
+  return invoke<void>("view_last_set", { view });
+}
+
+export function getRunningGame(): Promise<string | null> {
+  return invoke<string | null>("game_running");
+}
+
+export function startView(
+  instances: Instance[],
+  last: LastView,
+): StartView | null {
+  const first = byName(instances)[0];
+  if (!first) return null;
+  const opened =
+    last.kind === "instance"
+      ? instances.find((instance) => instance.id === last.id)
+      : undefined;
+  return opened
+    ? { instance: opened, library: false }
+    : { instance: first, library: true };
+}
+
+export function byName<T extends { name: string }>(items: T[]): T[] {
+  return [...items].sort((one, other) =>
+    one.name.localeCompare(other.name, undefined, { sensitivity: "base" }),
+  );
+}
+
+export function gameLine(game: ReleaseGame | null): string | null {
+  if (!game) return null;
+  const loader = game.loader ? LOADER_NAMES[game.loader] : "Minecraft";
+  return `${loader} ${game.minecraftVersion}`;
+}
+
+export function statusTone(action: PackAction, busy: boolean): StatusTone {
+  if (busy || action === "update") return "busy";
+  if (action === "install") return "missing";
+  return "ready";
+}
+
+export function nameMatches(name: string, search: string): boolean {
+  const wanted = search.trim().toLocaleLowerCase();
+  return wanted === "" || name.toLocaleLowerCase().includes(wanted);
+}

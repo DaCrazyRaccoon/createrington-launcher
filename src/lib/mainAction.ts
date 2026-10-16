@@ -88,7 +88,7 @@ export function buttonLabel(activity: Activity, pack: PackState | null) {
 
 export function summary(activity: Activity, pack: PackState | null): string {
   if (activity.status === "installing") return busyLabel(activity);
-  if (activity.status === "playing") return "Minecraft is running";
+  if (activity.status === "playing") return "Running";
   if (!pack) return "";
   if (pack.action === "install") return "Not installed";
   if (pack.action === "update") return "Update ready";

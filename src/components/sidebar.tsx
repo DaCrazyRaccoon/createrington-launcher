@@ -1,4 +1,4 @@
-import { useRef, type ComponentProps, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
   Button,
   cn,
@@ -16,6 +16,7 @@ import {
   History,
   Images,
   LayoutGrid,
+  LibraryBig,
   LogOut,
   Package,
   Play,
@@ -27,12 +28,16 @@ import {
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Navigation, Page } from "@/hooks/use-navigation";
+import type { Library } from "@/pages/library/hooks/use-library";
 import type { Profile } from "@/lib/auth";
 import { isCutOff } from "@/lib/cutOff";
+import { statusTone } from "@/lib/library";
 import { percent } from "@/lib/mainAction";
 import type { Modpack } from "@/lib/modpack";
 import { Hint } from "@/components/ui/hint";
+import { InstanceMenu } from "@/components/instance-menu";
 import { PlayerHead } from "@/components/player-head";
+import { StatusDot } from "@/components/status-dot";
 
 const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: "overview", label: "Overview", icon: LayoutGrid },
@@ -44,21 +49,26 @@ const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
 
 interface SidebarProps {
   collapsed: boolean;
+  instance: string;
   modpack: Modpack;
   action: MainAction;
+  library: Library;
   navigation: Navigation;
   update: LauncherUpdate;
   profile: Profile;
   version: string | null;
   onToggle: () => void;
+  onOpenInstance: (id: string) => void;
   onSignOut: () => void;
   onReleaseNotes?: () => void;
 }
 
-function statusDot(action: MainAction): string {
-  if (action.busy || action.action === "update") return "bg-primary";
-  if (action.action === "install") return "bg-muted-foreground";
-  return "bg-success";
+const PLAYING_HINT = "The game is running";
+
+function instanceCount(library: Library): string {
+  const count = library.entries?.length;
+  if (count === undefined) return "";
+  return count === 1 ? "1 instance" : `${count} instances`;
 }
 
 interface SidebarItemProps extends ComponentProps<"button"> {
@@ -146,7 +156,8 @@ function SidebarItem({
 function SidebarAction({
   action,
   collapsed,
-}: Pick<SidebarProps, "action" | "collapsed">) {
+  blocked,
+}: Pick<SidebarProps, "action" | "collapsed"> & { blocked: boolean }) {
   if (action.working && action.progress) {
     const done = percent(action.progress);
     return (
@@ -157,12 +168,16 @@ function SidebarAction({
     );
   }
   return (
-    <Hint text={action.label} side="right" when={() => collapsed}>
+    <Hint
+      text={blocked ? PLAYING_HINT : action.label}
+      side="right"
+      when={() => collapsed || blocked}
+    >
       <span className={cn("mb-1 flex flex-col", !collapsed && "mx-1.5")}>
         <Button
           aria-label={collapsed ? action.label : undefined}
           className={cn("h-10 text-lg", collapsed && "px-0")}
-          disabled={action.busy}
+          disabled={action.busy || blocked}
           onClick={action.run}
         >
           {!collapsed && action.label}
@@ -175,18 +190,30 @@ function SidebarAction({
 
 export function Sidebar({
   collapsed,
+  instance,
   modpack,
   action,
+  library,
   navigation,
   update,
   profile,
   version,
   onToggle,
+  onOpenInstance,
   onSignOut,
   onReleaseNotes,
 }: SidebarProps) {
   const offer = update.available;
   const modpackName = useRef<HTMLSpanElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const inLibrary = navigation.inLibrary;
+  const headName = inLibrary ? "Library" : modpack.name;
+  const blocked = library.playing !== null && library.playing !== instance;
+
+  function changeMenu(open: boolean) {
+    setMenuOpen(open);
+    if (open) library.refresh();
+  }
 
   return (
     <aside
@@ -208,65 +235,93 @@ export function Sidebar({
       </button>
 
       <div className="mb-3.5 flex flex-col gap-2">
-        <Hint
-          text={modpack.name}
-          side="right"
-          when={() => collapsed || isCutOff(modpackName.current)}
+        <InstanceMenu
+          entries={library.entries}
+          current={inLibrary ? null : instance}
+          open={menuOpen}
+          hint={headName}
+          showHint={() => collapsed || isCutOff(modpackName.current)}
+          onOpenChange={changeMenu}
+          onOpen={onOpenInstance}
+          onOpenLibrary={() => navigation.go("library")}
         >
-          <div
+          <button
+            type="button"
+            aria-label={collapsed ? headName : undefined}
             className={cn(
-              "flex min-h-11 items-center gap-2.5 px-1.5 pt-0.5",
+              "flex min-h-11 w-full items-center gap-2.5 rounded-md px-1.5 py-1 text-left hover:bg-white/5",
+              menuOpen && "bg-secondary hover:bg-secondary",
               collapsed && "justify-center px-0",
             )}
           >
-            <img
-              src={modpack.icon}
-              alt={collapsed ? modpack.name : ""}
-              draggable={false}
-              className="size-9 shrink-0 rounded-md object-cover"
-            />
-            {!collapsed && (
-              <span className="min-w-0 leading-tight">
-                <span
-                  ref={modpackName}
-                  className="block truncate text-sm font-semibold"
-                >
-                  {modpack.name}
-                </span>
-                {action.summary && (
-                  <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                    <span
-                      className={cn(
-                        "size-1.5 shrink-0 rounded-full",
-                        statusDot(action),
-                      )}
-                    />
-                    {action.summary}
-                  </span>
-                )}
+            {inLibrary ? (
+              <span className="bg-secondary grid size-9 shrink-0 place-items-center rounded-md">
+                <LibraryBig className="size-[18px]" />
               </span>
+            ) : (
+              <img
+                src={modpack.icon}
+                alt=""
+                draggable={false}
+                className="size-9 shrink-0 rounded-md object-cover"
+              />
             )}
-          </div>
-        </Hint>
-        <SidebarAction action={action} collapsed={collapsed} />
+            {!collapsed && (
+              <>
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span
+                    ref={modpackName}
+                    className="block truncate text-sm font-semibold"
+                  >
+                    {headName}
+                  </span>
+                  {inLibrary ? (
+                    <span className="text-muted-foreground block truncate text-xs">
+                      {instanceCount(library)}
+                    </span>
+                  ) : (
+                    action.summary && (
+                      <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                        <StatusDot
+                          tone={statusTone(action.action, action.busy)}
+                        />
+                        <span className="truncate">{action.summary}</span>
+                      </span>
+                    )
+                  )}
+                </span>
+                <ChevronsUpDown className="text-muted-foreground mr-1 size-4 shrink-0" />
+              </>
+            )}
+          </button>
+        </InstanceMenu>
+        {!inLibrary && (
+          <SidebarAction
+            action={action}
+            collapsed={collapsed}
+            blocked={blocked}
+          />
+        )}
       </div>
 
-      <nav
-        aria-label="Sections of this modpack"
-        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
-      >
-        {SECTIONS.map((section) => (
-          <SidebarItem
-            key={section.page}
-            section
-            icon={<section.icon className="size-[18px]" />}
-            label={section.label}
-            current={navigation.page === section.page}
-            collapsed={collapsed}
-            onClick={() => navigation.go(section.page)}
-          />
-        ))}
-      </nav>
+      {!inLibrary && (
+        <nav
+          aria-label="Sections of this modpack"
+          className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
+        >
+          {SECTIONS.map((section) => (
+            <SidebarItem
+              key={section.page}
+              section
+              icon={<section.icon className="size-[18px]" />}
+              label={section.label}
+              current={navigation.page === section.page}
+              collapsed={collapsed}
+              onClick={() => navigation.go(section.page)}
+            />
+          ))}
+        </nav>
+      )}
 
       <SidebarItem
         icon={<Server className="size-[18px]" />}
@@ -305,6 +360,7 @@ export function Sidebar({
           onClick={update.install}
         />
       )}
+      {inLibrary && <div className="flex-1" />}
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

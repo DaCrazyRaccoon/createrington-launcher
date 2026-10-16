@@ -5,9 +5,11 @@ import {
   refreshed,
   type Instance,
 } from "@/lib/instances";
+import { getLastView, startView } from "@/lib/library";
 
 export interface Instances {
   picked: Instance | null;
+  startsInLibrary: boolean;
   failed: boolean;
   reload: () => Promise<Instance | null>;
   refresh: () => void;
@@ -16,7 +18,21 @@ export interface Instances {
 
 export function useInstances(wanted: boolean): Instances {
   const [picked, setPicked] = useState<Instance | null>(null);
+  const [startsInLibrary, setStartsInLibrary] = useState(true);
   const [failed, setFailed] = useState(false);
+
+  const start = useCallback(
+    () =>
+      Promise.all([listInstances(), getLastView()])
+        .then(([instances, last]) => {
+          const view = startView(instances, last);
+          setStartsInLibrary(view?.library ?? true);
+          setPicked(view?.instance ?? null);
+          setFailed(view === null);
+        })
+        .catch(() => setFailed(true)),
+    [],
+  );
 
   const reload = useCallback(
     () =>
@@ -56,10 +72,10 @@ export function useInstances(wanted: boolean): Instances {
   }, []);
 
   useEffect(() => {
-    if (wanted) void reload();
-  }, [wanted, reload]);
+    if (wanted) void start();
+  }, [wanted, start]);
 
   useEffect(() => onInstanceGone(() => void reload()), [reload]);
 
-  return { picked, failed, reload, refresh, pick };
+  return { picked, startsInLibrary, failed, reload, refresh, pick };
 }

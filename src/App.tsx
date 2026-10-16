@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { MainScreen, type PendingJoin } from "@/screens/MainScreen";
 import { RequiredUpdateScreen } from "@/screens/RequiredUpdateScreen";
 import { SignInScreen } from "@/screens/SignInScreen";
@@ -13,9 +13,11 @@ function App() {
   const update = useLauncherUpdate();
   const [mainReady, setMainReady] = useState(false);
   const [pendingJoin, setPendingJoin] = useState<PendingJoin | null>(null);
+  const [pendingRun, setPendingRun] = useState<string | null>(null);
   const profile =
     session.view.status === "signed-in" ? session.view.profile : null;
   const instances = useInstances(profile !== null);
+  const clearPendingRun = useCallback(() => setPendingRun(null), []);
 
   if (update.required) {
     return <RequiredUpdateScreen info={info} update={update} />;
@@ -30,6 +32,7 @@ function App() {
       {profile && instances.picked && (
         <MainScreen
           instance={instances.picked}
+          startsInLibrary={instances.startsInLibrary}
           profile={profile}
           session={session}
           info={info}
@@ -38,6 +41,14 @@ function App() {
           onInstanceDescribed={instances.refresh}
           onReady={setMainReady}
           pendingJoin={pendingJoin}
+          pendingRun={pendingRun}
+          onOpenElsewhere={(instance, run) => {
+            setPendingRun(run ? instance : null);
+            void instances.pick(instance).then((found) => {
+              if (!found) setPendingRun(null);
+            });
+          }}
+          onRan={clearPendingRun}
           onJoinElsewhere={(instance, server) => {
             setPendingJoin({ instance, server });
             void instances.pick(instance).then((found) => {

@@ -11,8 +11,12 @@ export function current<T>(history: History<T>): T {
   return history.entries[history.index];
 }
 
-export function visited<T>(history: History<T>, entry: T): History<T> {
-  if (current(history) === entry) return history;
+export function visited<T>(
+  history: History<T>,
+  entry: T,
+  same: (one: T, other: T) => boolean = Object.is,
+): History<T> {
+  if (same(current(history), entry)) return history;
   return {
     entries: [...history.entries.slice(0, history.index + 1), entry],
     index: history.index + 1,

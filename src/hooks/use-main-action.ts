@@ -14,6 +14,7 @@ import {
   type InstallOutcome,
   type PackAction,
   type PackState,
+  type ReleaseGame,
 } from "@/lib/install";
 import { isInTurn } from "@/lib/instances";
 import {
@@ -39,6 +40,7 @@ export interface MainAction {
   action: PackAction;
   installed: string | null;
   latest: string | null;
+  game: ReleaseGame | null;
   label: string;
   summary: string;
   line: PackLine;
@@ -425,6 +427,7 @@ export function useMainAction(
     action: actionOf(pack),
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,
+    game: pack?.game ?? null,
     label: buttonLabel(activity, pack),
     summary: summary(activity, pack),
     line: packLine(activity, pack),
