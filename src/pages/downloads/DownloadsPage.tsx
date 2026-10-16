@@ -1,12 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  Button,
-  Checkbox,
-  Progress,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from "@createrington/ui";
+import { Button, Checkbox, Progress, Tabs } from "@createrington/ui";
 import { Trash2, X } from "lucide-react";
 import type { Downloads } from "@/hooks/use-downloads";
 import { useRowWindow } from "@/hooks/use-row-window";
@@ -30,6 +23,7 @@ import {
 import { DownloadIcon, StatusBadge } from "@/components/download-tiles";
 import { TitledPage } from "@/components/page-frame";
 import { SelectionBar } from "@/components/ui/selection-bar";
+import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 
 type Tab = "progress" | "completed";
 
@@ -413,22 +407,18 @@ export function DownloadsPage({
         header={
           <>
             <h1 className="text-base font-semibold">Downloads</h1>
-            <TabsList className="ml-7 h-full gap-5 rounded-none bg-transparent p-0">
+            <UnderlineTabsList className="ml-7">
               {TABS.map(({ id, label }) => (
-                <TabsTrigger
-                  key={id}
-                  value={id}
-                  className="hover:text-foreground data-[state=active]:border-primary h-full gap-1.5 rounded-none border-b-2 border-transparent px-0.5 pt-0.5 pb-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none"
-                >
+                <UnderlineTab key={id} value={id}>
                   {label}
                   {counts[id] !== null && (
                     <span className="text-muted-foreground font-normal tabular-nums">
                       ({counts[id]})
                     </span>
                   )}
-                </TabsTrigger>
+                </UnderlineTab>
               ))}
-            </TabsList>
+            </UnderlineTabsList>
           </>
         }
         notice={notice}
