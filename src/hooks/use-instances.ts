@@ -4,7 +4,7 @@ import {
   onInstanceGone,
   refreshed,
   type Instance,
-} from "../lib/instances";
+} from "@/lib/instances";
 
 export interface Instances {
   picked: Instance | null;

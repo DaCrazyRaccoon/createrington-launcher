@@ -4,7 +4,7 @@ import {
   setCustomMemory,
   setLauncherMemory,
   type MemorySettings,
-} from "../lib/game";
+} from "@/lib/game";
 
 export interface Memory {
   settings: MemorySettings | null;

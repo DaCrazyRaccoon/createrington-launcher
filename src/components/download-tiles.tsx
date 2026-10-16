@@ -3,8 +3,8 @@ import {
   STATUS_LABELS,
   type DownloadKind,
   type DownloadStatus,
-} from "../lib/downloads";
-import { ContentIcon } from "./content-tiles";
+} from "@/lib/downloads";
+import { ContentIcon } from "@/components/content-tiles";
 
 const STATUS_CLASSES: Record<DownloadStatus, string> = {
   completed: "border-success/30 bg-success/10 text-success",

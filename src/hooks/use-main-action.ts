@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AuthFailure } from "../lib/auth";
-import { isFailure } from "../lib/failure";
-import { isGameRunning, startGame, type GameFailure } from "../lib/game";
+import type { AuthFailure } from "@/lib/auth";
+import { isFailure } from "@/lib/failure";
+import { isGameRunning, startGame, type GameFailure } from "@/lib/game";
 import {
   cancelInstall,
   getInstallStatus,
@@ -14,8 +14,8 @@ import {
   type InstallOutcome,
   type PackAction,
   type PackState,
-} from "../lib/install";
-import { isInTurn } from "../lib/instances";
+} from "@/lib/install";
+import { isInTurn } from "@/lib/instances";
 import {
   actionOf,
   buttonLabel,
@@ -31,7 +31,7 @@ import {
   type Outcome,
   type PackLine,
   type Retry,
-} from "../lib/mainAction";
+} from "@/lib/mainAction";
 
 export interface MainAction {
   ready: boolean;

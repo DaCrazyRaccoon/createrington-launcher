@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isWindowMaximized } from "../lib/window";
+import { isWindowMaximized } from "@/lib/window";
 
 let lastKnown = false;
 

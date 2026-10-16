@@ -37,7 +37,7 @@ export default defineConfig([
                 "SheetContent",
               ],
               message:
-                "Import it from components/dialog: a dialog takes the focus itself when it opens, never its close button.",
+                "Import it from components/ui/dialog: a dialog takes the focus itself when it opens, never its close button.",
             },
           ],
         },
@@ -45,7 +45,7 @@ export default defineConfig([
     },
   },
   {
-    files: ["src/components/dialog.tsx"],
+    files: ["src/components/ui/dialog.tsx"],
     rules: {
       "no-restricted-imports": "off",
     },

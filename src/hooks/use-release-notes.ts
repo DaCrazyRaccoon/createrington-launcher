@@ -3,7 +3,7 @@ import {
   getReleaseNotes,
   markReleaseNotesSeen,
   type ReleaseNote,
-} from "../lib/notes";
+} from "@/lib/notes";
 
 export interface ReleaseNotesView {
   notes: ReleaseNote[];
