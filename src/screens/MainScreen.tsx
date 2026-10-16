@@ -23,6 +23,7 @@ import { stopGame } from "@/lib/game";
 import type { Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
+import { instanceOfPack } from "@/lib/packs";
 import { showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
@@ -178,6 +179,12 @@ export function MainScreen({
     if (run && !action.busy) action.run();
   }
 
+  function installPack(slug: string) {
+    return instanceOfPack(slug)
+      .then((created) => openInstance(created.id, true))
+      .catch(() => library.refresh());
+  }
+
   function stopInstance(id: string) {
     setStopping(null);
     stopGame(id).catch(() => undefined);
@@ -249,6 +256,7 @@ export function MainScreen({
               onOpen={(id) => openInstance(id, false)}
               onRun={(id) => openInstance(id, true)}
               onStop={(id, name) => setStopping({ id, name })}
+              onInstallPack={installPack}
             />
           ) : navigation.page === "settings" ? (
             <SettingsPage

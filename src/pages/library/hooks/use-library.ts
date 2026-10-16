@@ -18,6 +18,12 @@ import {
   type Activity,
 } from "@/lib/mainAction";
 import { modpackOf, type Modpack } from "@/lib/modpack";
+import {
+  featuredOf,
+  listPacks,
+  type FeaturedPack,
+  type PackOffer,
+} from "@/lib/packs";
 
 export interface LibraryEntry {
   id: string;
@@ -34,8 +40,14 @@ export interface LibraryEntry {
   known: boolean;
 }
 
+export interface FeaturedEntry extends FeaturedPack {
+  entry: LibraryEntry | null;
+}
+
 export interface Library {
   entries: LibraryEntry[] | null;
+  featured: FeaturedEntry[] | null;
+  featuredFailed: boolean;
   playing: string | null;
   refresh: () => void;
 }
@@ -58,6 +70,8 @@ export function useLibrary(
   shown: boolean,
 ): Library {
   const [instances, setInstances] = useState<Instance[] | null>(null);
+  const [offers, setOffers] = useState<PackOffer[] | null>(null);
+  const [offersFailed, setOffersFailed] = useState(false);
   const [states, setStates] = useState<Record<string, PackState>>({});
   const [polled, setPolled] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
@@ -100,6 +114,23 @@ export function useLibrary(
       stale = true;
     };
   }, [openId, shown, asked, appReachable]);
+
+  useEffect(() => {
+    if (!shown) return;
+    let stale = false;
+    listPacks()
+      .then((listed) => {
+        if (stale) return;
+        setOffers(listed);
+        setOffersFailed(false);
+      })
+      .catch(() => {
+        if (!stale) setOffersFailed(true);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [shown, asked, appReachable]);
 
   useEffect(() => {
     let stopped = false;
@@ -174,5 +205,24 @@ export function useLibrary(
     );
   }
 
-  return { entries: entriesOf(), playing, refresh };
+  const entries = entriesOf();
+
+  function featuredEntries(): FeaturedEntry[] | null {
+    if (offers === null || instances === null) return null;
+    const listed = instances.some((instance) => instance.id === open.id)
+      ? instances
+      : [open, ...instances];
+    return featuredOf(offers, listed).map((pack) => ({
+      ...pack,
+      entry: entries?.find((entry) => entry.id === pack.instance?.id) ?? null,
+    }));
+  }
+
+  return {
+    entries,
+    featured: featuredEntries(),
+    featuredFailed: offersFailed && offers === null,
+    playing,
+    refresh,
+  };
 }
