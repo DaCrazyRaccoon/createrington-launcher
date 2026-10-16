@@ -143,6 +143,7 @@ export function MainScreen({
   );
   const inLibrary = navigation.inLibrary;
   const [stopping, setStopping] = useState<StopTarget | null>(null);
+  if (stopping && library.playing !== stopping.id) setStopping(null);
 
   useEffect(() => {
     latest.current = action;
