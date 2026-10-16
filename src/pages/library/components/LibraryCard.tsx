@@ -1,5 +1,5 @@
 import { Button, Progress } from "@createrington/ui";
-import { Download, Play } from "lucide-react";
+import { Download, Play, Square } from "lucide-react";
 import type { LibraryEntry } from "@/pages/library/hooks/use-library";
 import { InstanceIcon } from "@/components/instance-icon";
 import { StatusDot } from "@/components/status-dot";
@@ -10,19 +10,25 @@ interface LibraryCardProps {
   gameRunning: boolean;
   onOpen: () => void;
   onRun: () => void;
+  onStop: () => void;
 }
 
 const PLAYING_HINT = "The game is running";
+
+function actionIcon(entry: LibraryEntry) {
+  if (entry.playing) return <Square />;
+  return entry.action === "play" ? <Play /> : <Download />;
+}
 
 export function LibraryCard({
   entry,
   gameRunning,
   onOpen,
   onRun,
+  onStop,
 }: LibraryCardProps) {
   const blocked = gameRunning && entry.action === "play" && !entry.busy;
-  const disabled = blocked || entry.busy;
-  const ActionIcon = entry.action === "play" ? Play : Download;
+  const disabled = blocked || (entry.busy && !entry.playing);
 
   return (
     <div className="group relative min-w-0">
@@ -39,12 +45,13 @@ export function LibraryCard({
             <span className="absolute inset-x-2.5 bottom-3.5 z-20 flex flex-col opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
               <Button
                 size="sm"
+                variant={entry.playing ? "destructive" : "default"}
                 aria-label={`${entry.label} ${entry.name}`}
                 aria-disabled={disabled || undefined}
                 className="mb-1 aria-disabled:opacity-60 aria-disabled:grayscale-50"
-                onClick={disabled ? undefined : onRun}
+                onClick={disabled ? undefined : entry.playing ? onStop : onRun}
               >
-                <ActionIcon />
+                {actionIcon(entry)}
                 {entry.label}
               </Button>
             </span>
