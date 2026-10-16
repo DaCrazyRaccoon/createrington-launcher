@@ -88,7 +88,7 @@ function busyLabel(activity: Extract<Activity, { status: "installing" }>) {
 
 export function buttonLabel(activity: Activity, pack: PackState | null) {
   if (activity.status === "installing") return busyLabel(activity);
-  if (activity.status === "playing") return "Playing";
+  if (activity.status === "playing") return "Stop";
   return ACTION_LABELS[actionOf(pack)];
 }
 

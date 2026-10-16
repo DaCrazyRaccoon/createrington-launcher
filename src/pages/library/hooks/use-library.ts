@@ -30,6 +30,7 @@ export interface LibraryEntry {
   action: PackAction;
   label: string;
   busy: boolean;
+  playing: boolean;
   known: boolean;
 }
 
@@ -144,6 +145,7 @@ export function useLibrary(
             action: action.action,
             label: action.label,
             busy: action.busy,
+            playing: action.playing,
             known: action.settled && action.checked,
           };
         }
@@ -153,7 +155,7 @@ export function useLibrary(
         );
         const plays = playing === instance.id;
         const busy = run !== undefined || plays;
-        const label = run ? "Installing" : plays ? "Playing" : null;
+        const label = run ? "Installing" : plays ? "Stop" : null;
         return {
           id: instance.id,
           name: instance.name,
@@ -165,6 +167,7 @@ export function useLibrary(
           action: actionOf(pack),
           label: label ?? buttonLabel(IDLE, pack),
           busy,
+          playing: plays,
           known: pack !== null,
         };
       }),

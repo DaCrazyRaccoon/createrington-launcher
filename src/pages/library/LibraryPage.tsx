@@ -11,6 +11,7 @@ interface LibraryPageProps {
   notice: ReactNode;
   onOpen: (id: string) => void;
   onRun: (id: string) => void;
+  onStop: (id: string, name: string) => void;
 }
 
 const GRID =
@@ -21,6 +22,7 @@ export function LibraryPage({
   notice,
   onOpen,
   onRun,
+  onStop,
 }: LibraryPageProps) {
   const [search, setSearch] = useState("");
   const shown = (library.entries ?? []).filter((entry) =>
@@ -54,6 +56,7 @@ export function LibraryPage({
                   gameRunning={library.playing !== null}
                   onOpen={() => onOpen(entry.id)}
                   onRun={() => onRun(entry.id)}
+                  onStop={() => onStop(entry.id, entry.name)}
                 />
               ))}
             </div>

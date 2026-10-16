@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import { useContentManagement } from "@/pages/modpack/hooks/use-content-management";
 import { useContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
@@ -19,6 +19,7 @@ import { useServers } from "@/pages/servers/hooks/use-servers";
 import type { Session } from "@/hooks/use-session";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
 import type { Profile } from "@/lib/auth";
+import { stopGame } from "@/lib/game";
 import type { Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
@@ -33,6 +34,10 @@ import { ReleaseNotesDialog } from "@/components/release-notes-dialog";
 import { ServersPage } from "@/pages/servers/ServersPage";
 import { SettingsPage } from "@/pages/settings/SettingsPage";
 import { Sidebar } from "@/components/sidebar";
+import {
+  StopGameDialog,
+  type StopTarget,
+} from "@/screens/components/StopGameDialog";
 import { TitleBar } from "@/components/title-bar";
 import { Toasts } from "@/components/toasts";
 
@@ -137,6 +142,8 @@ export function MainScreen({
     navigation.page === "library",
   );
   const inLibrary = navigation.inLibrary;
+  const [stopping, setStopping] = useState<StopTarget | null>(null);
+  if (stopping && library.playing !== stopping.id) setStopping(null);
 
   useEffect(() => {
     latest.current = action;
@@ -169,6 +176,11 @@ export function MainScreen({
     }
     navigation.go("overview");
     if (run && !action.busy) action.run();
+  }
+
+  function stopInstance(id: string) {
+    setStopping(null);
+    stopGame(id).catch(() => undefined);
   }
 
   useLayoutEffect(() => {
@@ -220,6 +232,7 @@ export function MainScreen({
           version={info?.version ?? null}
           onToggle={sidebar.toggle}
           onOpenInstance={(id) => openInstance(id, false)}
+          onStop={() => setStopping({ id: instance.id, name: modpack.name })}
           onSignOut={session.signOut}
           onReleaseNotes={
             releaseNotes.notes.length > 0 ? releaseNotes.show : undefined
@@ -235,6 +248,7 @@ export function MainScreen({
               notice={notice}
               onOpen={(id) => openInstance(id, false)}
               onRun={(id) => openInstance(id, true)}
+              onStop={(id, name) => setStopping({ id, name })}
             />
           ) : navigation.page === "settings" ? (
             <SettingsPage
@@ -284,6 +298,11 @@ export function MainScreen({
         </PageFrame>
       </div>
       <ReleaseNotesDialog view={releaseNotes} />
+      <StopGameDialog
+        target={stopping}
+        onClose={() => setStopping(null)}
+        onConfirm={stopInstance}
+      />
       <Toasts />
     </div>
   );

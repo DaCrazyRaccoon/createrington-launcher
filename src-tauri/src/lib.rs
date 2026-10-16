@@ -1194,6 +1194,11 @@ fn game_running(game: State<'_, Game>) -> Option<InstanceId> {
 }
 
 #[tauri::command]
+fn game_stop(instance: InstanceId, game: State<'_, Game>) -> bool {
+    game.stop(&instance)
+}
+
+#[tauri::command]
 async fn view_last_get(game: State<'_, Game>) -> Result<LastView, ()> {
     Ok(game.last_view().await)
 }
@@ -1614,6 +1619,7 @@ pub fn run() {
             game_start,
             game_status,
             game_running,
+            game_stop,
             view_last_get,
             view_last_set,
             log_share,
