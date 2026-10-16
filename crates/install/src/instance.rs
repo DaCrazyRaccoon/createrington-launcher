@@ -306,7 +306,7 @@ impl Instances {
         })
     }
 
-    /// The instance of the pack with this slug: the oldest one there is, or else a new one, empty, in a folder named after the pack. `name` is what the app's list calls the pack and `project` the pack's project, when the app described one: its name wins, as in `Instance::describe`.
+    /// The instance of the pack with this slug: the oldest one there is, or else a new one, empty, in a folder named after the pack. `name` is what the app's list calls the pack and `project` the pack's project, when the app described one: its name wins, as in `Instance::describe`. A channel without an instance gets the one for Createrington first, as `list` gives it.
     pub async fn of_pack(
         &self,
         slug: &str,
@@ -315,7 +315,13 @@ impl Instances {
     ) -> Result<Instance, InstallError> {
         let _changing = self.changing.lock().await;
         let found = async {
-            let instances = self.told_apart(self.read().await?).await?;
+            let mut instances = self.told_apart(self.read().await?).await?;
+            if instances.is_empty() {
+                let created = self
+                    .create(CREATERINGTON, MAIN_PACK_SLUG, None, true)
+                    .await?;
+                instances.push(created);
+            }
             if let Some(instance) = instances.into_iter().find(|instance| instance.slug == slug) {
                 return Ok(instance);
             }
@@ -839,6 +845,27 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(nameless.name, "Nameless");
         assert_eq!(nameless.folder(), root.join("instances/Nameless"));
+    }
+
+    #[tokio::test]
+    async fn a_pack_asked_for_first_in_a_new_channel_comes_after_createrington() {
+        let root = scratch_dir("instance-of-pack-first");
+        let instances = Instances::new(&root, Channel::Dev);
+
+        let test = instances
+            .of_pack("test-server", "Test server", None)
+            .await
+            .unwrap();
+
+        let listed = instances.list().await.unwrap();
+        let slugs: Vec<&str> = listed.iter().map(|listed| listed.slug.as_str()).collect();
+        assert_eq!(slugs, ["createrington", "test-server"]);
+        assert!(listed[0].waits_for_its_name());
+        assert_eq!(listed[1], test);
+        assert_eq!(
+            instances.of_pack("createrington", "x", None).await.unwrap(),
+            listed[0]
+        );
     }
 
     #[tokio::test]
