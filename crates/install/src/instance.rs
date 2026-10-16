@@ -53,11 +53,11 @@ impl std::str::FromStr for InstanceId {
     }
 }
 
-/// Where the pack of an instance comes from.
+/// Where the pack of an instance comes from. It does not tell the packs of one origin apart: the slug does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "lowercase")]
 pub enum Origin {
-    /// The modpack the main app announces.
+    /// A pack the main app offers, asked for by the instance's slug.
     Createrington,
 }
 
