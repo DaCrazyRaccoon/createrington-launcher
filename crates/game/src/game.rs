@@ -19,7 +19,7 @@ use crate::{
     crash::{self, CrashCause},
     error::GameError,
     memory::{self, MemorySettings},
-    settings::{self, InstanceSettings, LauncherSettings},
+    settings::{self, InstanceSettings, LastView, LauncherSettings},
     share::LogShare,
     window,
 };
@@ -98,6 +98,31 @@ impl Game {
     /// Whether a game is running, of whichever instance.
     pub fn is_any_running(&self) -> bool {
         self.playing().is_some()
+    }
+
+    /// The instance whose game is running, if one is.
+    pub fn running(&self) -> Option<InstanceId> {
+        self.playing().clone()
+    }
+
+    /// What the window showed when the launcher last closed: the Library until an instance was opened.
+    pub async fn last_view(&self) -> LastView {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.last_view
+    }
+
+    /// Stores what the window shows now, for the next start.
+    pub async fn set_last_view(&self, view: LastView) -> Result<(), GameError> {
+        let _saving = self.saving.lock().await;
+        let mut launcher: LauncherSettings = settings::load(&self.settings).await;
+        if launcher.last_view != view {
+            launcher.last_view = view;
+            settings::save(&self.settings, &launcher)
+                .await
+                .map_err(GameError::Settings)?;
+        }
+        Ok(())
     }
 
     /// The launcher's memory setting and this instance's own, when it has one.

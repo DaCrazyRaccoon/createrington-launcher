@@ -12,10 +12,17 @@ import {
 export type ModpackSection =
   "overview" | "versions" | "contents" | "screenshots" | "options";
 
-export type Page = ModpackSection | "settings" | "downloads" | "servers";
+export type Page =
+  ModpackSection | "settings" | "downloads" | "servers" | "library";
+
+interface View {
+  page: Page;
+  library: boolean;
+}
 
 export interface Navigation {
   page: Page;
+  inLibrary: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
   go: (page: Page) => void;
@@ -23,17 +30,41 @@ export interface Navigation {
   forward: () => void;
 }
 
-const FIRST_PAGE: Page = "overview";
+const SECTIONS: Page[] = [
+  "overview",
+  "versions",
+  "contents",
+  "screenshots",
+  "options",
+];
 
-export function useNavigation(): Navigation {
-  const [history, setHistory] = useState(() => startedAt(FIRST_PAGE));
+function viewOf(page: Page, from: View): View {
+  if (page === "library") return { page, library: true };
+  if (SECTIONS.includes(page)) return { page, library: false };
+  return { page, library: from.library };
+}
+
+function isSameView(one: View, other: View): boolean {
+  return one.page === other.page && one.library === other.library;
+}
+
+export function useNavigation(startInLibrary: boolean): Navigation {
+  const [history, setHistory] = useState(() =>
+    startedAt<View>(
+      startInLibrary
+        ? { page: "library", library: true }
+        : { page: "overview", library: false },
+    ),
+  );
+  const view = current(history);
 
   return {
-    page: current(history),
+    page: view.page,
+    inLibrary: view.library,
     canGoBack: canGoBack(history),
     canGoForward: canGoForward(history),
     go(page) {
-      setHistory((now) => visited(now, page));
+      setHistory((now) => visited(now, viewOf(page, current(now)), isSameView));
     },
     back() {
       setHistory(wentBack);

@@ -3,6 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use launcher_install::InstanceId;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::fs;
@@ -22,8 +23,35 @@ pub(crate) struct LauncherSettings {
     pub memory_mb: Option<u64>,
     #[serde(skip_serializing_if = "is_on")]
     pub discord_presence: bool,
+    #[serde(
+        skip_serializing_if = "LastView::is_library",
+        deserialize_with = "readable_view"
+    )]
+    pub last_view: LastView,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
+}
+
+/// What the window showed when the launcher closed, so it opens on it again.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum LastView {
+    #[default]
+    Library,
+    Instance {
+        id: InstanceId,
+    },
+}
+
+impl LastView {
+    fn is_library(&self) -> bool {
+        *self == Self::Library
+    }
+}
+
+fn readable_view<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<LastView, D::Error> {
+    let stored = Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(stored).unwrap_or_default())
 }
 
 fn is_on(setting: &bool) -> bool {
@@ -36,6 +64,7 @@ impl Default for LauncherSettings {
             format: FORMAT,
             memory_mb: None,
             discord_presence: true,
+            last_view: LastView::Library,
             unknown: Map::new(),
         }
     }
@@ -152,6 +181,36 @@ mod tests {
 
         assert_eq!(load::<InstanceSettings>(&path).await, chosen);
         assert!(!part_of(&path).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn last_view_is_stored_and_one_this_launcher_cannot_read_is_the_library() {
+        let dir = scratch_dir("settings-view");
+        let path = dir.join("settings.json");
+        let opened = LauncherSettings {
+            last_view: LastView::Instance {
+                id: "a1b2".parse().unwrap(),
+            },
+            ..LauncherSettings::default()
+        };
+        save(&path, &opened).await.unwrap();
+
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            written["lastView"],
+            serde_json::json!({ "kind": "instance", "id": "a1b2" })
+        );
+        assert_eq!(load::<LauncherSettings>(&path).await, opened);
+
+        std::fs::write(
+            &path,
+            br#"{"memoryMb":4096,"lastView":{"kind":"featured"}}"#,
+        )
+        .unwrap();
+        let read: LauncherSettings = load(&path).await;
+        assert_eq!(read.memory_mb, Some(4096));
+        assert_eq!(read.last_view, LastView::Library);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

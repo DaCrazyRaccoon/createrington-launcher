@@ -5,6 +5,7 @@ import { useContentUpdates } from "@/pages/modpack/contents/hooks/use-content-up
 import { useContents } from "@/pages/modpack/contents/hooks/use-contents";
 import { useDownloads } from "@/hooks/use-downloads";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
+import { useLibrary } from "@/pages/library/hooks/use-library";
 import { useLogShare } from "@/hooks/use-log-share";
 import { useMainAction, type MainAction } from "@/hooks/use-main-action";
 import { useMemory } from "@/hooks/use-memory";
@@ -20,9 +21,11 @@ import { useSidebar } from "@/screens/hooks/use-sidebar";
 import type { Profile } from "@/lib/auth";
 import type { Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
+import { setLastView } from "@/lib/library";
 import { showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
+import { LibraryPage } from "@/pages/library/LibraryPage";
 import { MainNotice } from "@/screens/components/MainNotice";
 import { ModpackPage } from "@/pages/modpack/ModpackPage";
 import { PageFrame } from "@/components/page-frame";
@@ -40,30 +43,38 @@ export interface PendingJoin {
 
 interface MainScreenProps {
   instance: Instance;
+  startsInLibrary: boolean;
   profile: Profile;
   session: Session;
   info: LauncherInfo | null;
   update: LauncherUpdate;
   pendingJoin: PendingJoin | null;
+  pendingRun: string | null;
   onInstanceGone: () => Promise<Instance | null>;
   onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
+  onOpenElsewhere: (instance: string, run: boolean) => Promise<boolean>;
   onJoinElsewhere: (instance: string, server: string) => void;
   onJoined: () => void;
+  onRan: () => void;
 }
 
 export function MainScreen({
   instance,
+  startsInLibrary,
   profile,
   session,
   info,
   update,
   pendingJoin,
+  pendingRun,
   onInstanceGone,
   onInstanceDescribed,
   onReady,
+  onOpenElsewhere,
   onJoinElsewhere,
   onJoined,
+  onRan,
 }: MainScreenProps) {
   const modpack = useModpack(instance);
   const latest = useRef<MainAction | null>(null);
@@ -82,8 +93,8 @@ export function MainScreen({
   const memory = useMemory(instance.id, action.removals);
   const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
-  const navigation = useNavigation();
-  usePresencePage(instance, navigation.page);
+  const navigation = useNavigation(startsInLibrary);
+  usePresencePage(instance, navigation.page, navigation.inLibrary);
   const releases = useReleases(
     instance.id,
     navigation.page === "versions",
@@ -118,10 +129,47 @@ export function MainScreen({
   );
   const logShare = useLogShare(instance.id, action.playing);
   const downloads = useDownloads(instance.id, modpack.name, action);
+  const library = useLibrary(
+    instance,
+    action,
+    downloads.active,
+    profile.appReachable,
+    navigation.page === "library",
+  );
+  const inLibrary = navigation.inLibrary;
 
   useEffect(() => {
     latest.current = action;
   });
+
+  useEffect(() => {
+    setLastView(
+      inLibrary ? { kind: "library" } : { kind: "instance", id: instance.id },
+    ).catch(() => undefined);
+  }, [inLibrary, instance.id]);
+
+  const runHere =
+    pendingRun === instance.id &&
+    action.settled &&
+    action.checked &&
+    !action.busy;
+  useEffect(() => {
+    if (!runHere) return;
+    onRan();
+    latest.current?.run();
+  }, [runHere, onRan]);
+
+  function openInstance(id: string, run: boolean) {
+    if (id !== instance.id) {
+      void onOpenElsewhere(id, run).then((opened) => {
+        if (opened) navigation.go("overview");
+        else library.refresh();
+      });
+      return;
+    }
+    navigation.go("overview");
+    if (run && !action.busy) action.run();
+  }
 
   useLayoutEffect(() => {
     if (!action.ready) return;
@@ -162,13 +210,16 @@ export function MainScreen({
       <div className="flex min-h-0 flex-1">
         <Sidebar
           collapsed={sidebar.collapsed}
+          instance={instance.id}
           modpack={modpack}
           action={action}
+          library={library}
           navigation={navigation}
           update={update}
           profile={profile}
           version={info?.version ?? null}
           onToggle={sidebar.toggle}
+          onOpenInstance={(id) => openInstance(id, false)}
           onSignOut={session.signOut}
           onReleaseNotes={
             releaseNotes.notes.length > 0 ? releaseNotes.show : undefined
@@ -178,7 +229,14 @@ export function MainScreen({
           picture={modpack.picture}
           dimmed={navigation.page !== "overview"}
         >
-          {navigation.page === "settings" ? (
+          {navigation.page === "library" ? (
+            <LibraryPage
+              library={library}
+              notice={notice}
+              onOpen={(id) => openInstance(id, false)}
+              onRun={(id) => openInstance(id, true)}
+            />
+          ) : navigation.page === "settings" ? (
             <SettingsPage
               info={info}
               memory={memory}

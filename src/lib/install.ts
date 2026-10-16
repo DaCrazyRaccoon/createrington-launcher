@@ -88,11 +88,19 @@ export function getInstallStatus(instance: string): Promise<InstallStatus> {
 
 export type PackAction = "install" | "update" | "play";
 
+export type LoaderKind = "neoforge";
+
+export interface ReleaseGame {
+  minecraftVersion: string;
+  loader: LoaderKind | null;
+}
+
 export interface PackState {
   action: PackAction;
   installed: string | null;
   latest: string | null;
   kept: boolean;
+  game: ReleaseGame | null;
 }
 
 export function removePack(instance: string): Promise<void> {

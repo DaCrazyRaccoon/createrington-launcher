@@ -26,7 +26,9 @@ use launcher_core::{
     link,
     notes::{self, ReleaseNotes},
 };
-use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, MemorySettings, Player};
+use launcher_game::{
+    Game, GameError, GameExit, GameFailure, LastView, LogShare, MemorySettings, Player,
+};
 use launcher_install::{
     ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
     DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome, InstallStatus,
@@ -1003,13 +1005,16 @@ fn shown_modpack(instance: &Instance) -> launcher_presence::Modpack {
 
 #[tauri::command]
 async fn presence_page(
-    instance: InstanceId,
+    instance: Option<InstanceId>,
     page: launcher_presence::Page,
     instances: State<'_, Instances>,
     presence: State<'_, Presence>,
 ) -> Result<(), InstallFailure> {
-    let instance = instances.find(&instance).await?;
-    presence.browse(Activity::browsing(&shown_modpack(&instance), page));
+    let activity = match instance {
+        Some(id) => Activity::browsing(&shown_modpack(&instances.find(&id).await?), page),
+        None => Activity::browsing_launcher(page),
+    };
+    presence.browse(activity);
     Ok(())
 }
 
@@ -1130,6 +1135,21 @@ async fn discord_presence_set(
 #[tauri::command]
 fn game_status(instance: InstanceId, game: State<'_, Game>) -> bool {
     game.is_running(&instance)
+}
+
+#[tauri::command]
+fn game_running(game: State<'_, Game>) -> Option<InstanceId> {
+    game.running()
+}
+
+#[tauri::command]
+async fn view_last_get(game: State<'_, Game>) -> Result<LastView, ()> {
+    Ok(game.last_view().await)
+}
+
+#[tauri::command]
+async fn view_last_set(view: LastView, game: State<'_, Game>) -> Result<(), GameFailure> {
+    Ok(game.set_last_view(view).await?)
 }
 
 struct Keyring(KeyringStore);
@@ -1540,6 +1560,9 @@ pub fn run() {
             pack_releases,
             game_start,
             game_status,
+            game_running,
+            view_last_get,
+            view_last_set,
             log_share,
             memory_get,
             memory_set_launcher,

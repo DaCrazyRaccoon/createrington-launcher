@@ -26,7 +26,7 @@ use crate::{
     instance::{Instance, InstanceId, Instances, Named},
     java::{self, JavaPlan},
     layout::Layout,
-    loader::{self, Loader, LoaderPlan, LoaderSources},
+    loader::{self, Loader, LoaderKind, LoaderPlan, LoaderSources},
     lock::SharedLock,
     marker::Recorded,
     minecraft::{self, ClientPlan},
@@ -98,10 +98,38 @@ pub struct PackState {
     pub latest: Option<String>,
     /// The player picked the installed release, and it stays although it is not the newest.
     pub kept: bool,
+    /// What the installed release runs on, or the newest one while nothing is installed.
+    pub game: Option<ReleaseGame>,
+}
+
+/// The Minecraft version a release runs and the loader it runs on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseGame {
+    pub minecraft_version: String,
+    /// `None` for a loader this launcher does not install.
+    pub loader: Option<LoaderKind>,
+}
+
+impl ReleaseGame {
+    fn of(minecraft_version: &str, loader: &str) -> Self {
+        Self {
+            minecraft_version: minecraft_version.to_owned(),
+            loader: Loader::parse(loader).ok().map(|loader| loader.kind()),
+        }
+    }
 }
 
 impl PackState {
     fn of(installed: Option<PackRecord>, latest: Option<Pack>) -> Self {
+        let game = match (&installed, &latest) {
+            (Some(record), _) => Some(ReleaseGame::of(&record.minecraft_version, &record.loader)),
+            (None, Some(pack)) => Some(ReleaseGame::of(
+                &pack.minecraft_version,
+                &pack.mod_loader.id,
+            )),
+            (None, None) => None,
+        };
         let kept = installed.as_ref().is_some_and(|record| match &latest {
             Some(pack) => record.stays_behind(pack),
             None => record.kept,
@@ -116,6 +144,7 @@ impl PackState {
             kept,
             installed: installed.map(|record| record.version),
             latest: latest.map(|pack| pack.version),
+            game,
         }
     }
 }
@@ -2547,6 +2576,7 @@ pub(crate) mod tests {
             installed: installed.map(str::to_owned),
             latest: latest.map(str::to_owned),
             kept: false,
+            game: installed.or(latest).and(neoforge_game()),
         };
 
         assert_eq!(
@@ -2698,7 +2728,15 @@ pub(crate) mod tests {
             installed: Some(installed.to_owned()),
             latest: latest.map(str::to_owned),
             kept: true,
+            game: neoforge_game(),
         }
+    }
+
+    fn neoforge_game() -> Option<ReleaseGame> {
+        Some(ReleaseGame {
+            minecraft_version: "1.21.1".into(),
+            loader: Some(LoaderKind::NeoForge),
+        })
     }
 
     #[tokio::test]
@@ -2757,6 +2795,7 @@ pub(crate) mod tests {
             installed: Some("1.3.4".into()),
             latest: Some("1.3.4".into()),
             kept: false,
+            game: neoforge_game(),
         };
         assert_eq!(installer.pack_state(&source).await.unwrap(), newest);
         let requests = site.requests().len();
@@ -2843,6 +2882,7 @@ pub(crate) mod tests {
             installed: Some("1.3.3".into()),
             latest: Some(latest.to_owned()),
             kept: false,
+            game: neoforge_game(),
         };
 
         let mut republished = older.clone();
