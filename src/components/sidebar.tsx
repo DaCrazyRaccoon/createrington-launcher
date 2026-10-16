@@ -23,6 +23,7 @@ import {
   Server,
   Settings,
   SlidersHorizontal,
+  Square,
   type LucideIcon,
 } from "lucide-react";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
@@ -59,11 +60,17 @@ interface SidebarProps {
   version: string | null;
   onToggle: () => void;
   onOpenInstance: (id: string) => void;
+  onStop: () => void;
   onSignOut: () => void;
   onReleaseNotes?: () => void;
 }
 
 const PLAYING_HINT = "The game is running";
+
+function actionIcon(action: MainAction) {
+  if (action.playing) return <Square />;
+  return action.action === "play" ? <Play /> : <Download />;
+}
 
 function instanceCount(library: Library): string {
   const count = library.entries?.length;
@@ -157,7 +164,10 @@ function SidebarAction({
   action,
   collapsed,
   blocked,
-}: Pick<SidebarProps, "action" | "collapsed"> & { blocked: boolean }) {
+  onStop,
+}: Pick<SidebarProps, "action" | "collapsed" | "onStop"> & {
+  blocked: boolean;
+}) {
   if (action.working && action.progress) {
     const done = percent(action.progress);
     return (
@@ -175,13 +185,14 @@ function SidebarAction({
     >
       <span className={cn("mb-1 flex flex-col", !collapsed && "mx-1.5")}>
         <Button
+          variant={action.playing ? "destructive" : "default"}
           aria-label={collapsed ? action.label : undefined}
           className={cn("h-10 text-lg", collapsed && "px-0")}
-          disabled={action.busy || blocked}
-          onClick={action.run}
+          disabled={blocked || (action.busy && !action.playing)}
+          onClick={action.playing ? onStop : action.run}
         >
           {!collapsed && action.label}
-          {collapsed && (action.action === "play" ? <Play /> : <Download />)}
+          {collapsed && actionIcon(action)}
         </Button>
       </span>
     </Hint>
@@ -200,6 +211,7 @@ export function Sidebar({
   version,
   onToggle,
   onOpenInstance,
+  onStop,
   onSignOut,
   onReleaseNotes,
 }: SidebarProps) {
@@ -300,6 +312,7 @@ export function Sidebar({
             action={action}
             collapsed={collapsed}
             blocked={blocked}
+            onStop={onStop}
           />
         )}
       </div>
