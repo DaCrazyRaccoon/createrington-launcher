@@ -62,6 +62,33 @@ describe("listPacks", () => {
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 
+  test("asks once for calls that come while it is asking", async () => {
+    vi.mocked(invoke).mockResolvedValue([]);
+
+    await Promise.all([listPacks(0), listPacks(0)]);
+
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  test("keeps nothing of an answer that arrives after the player signed out", async () => {
+    let answer: (offers: PackOffer[]) => void = () => undefined;
+    vi.mocked(invoke).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    vi.mocked(invoke).mockResolvedValueOnce([offer("createrington", null)]);
+
+    const before = listPacks(0);
+    forgetPacks();
+    answer([offer("test-server", null)]);
+    await before;
+    const after = await listPacks(1);
+
+    expect(after.map((pack) => pack.slug)).toEqual(["createrington"]);
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
   test("asks again after a failure", async () => {
     vi.mocked(invoke).mockRejectedValueOnce({ kind: "network", message: "" });
     vi.mocked(invoke).mockResolvedValueOnce([]);
