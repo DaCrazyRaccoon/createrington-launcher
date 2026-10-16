@@ -6,8 +6,8 @@ import {
   signOut,
   type AuthFailure,
   type Profile,
-} from "../lib/auth";
-import { isFailure } from "../lib/failure";
+} from "@/lib/auth";
+import { isFailure } from "@/lib/failure";
 
 export type SessionView =
   | { status: "loading" }

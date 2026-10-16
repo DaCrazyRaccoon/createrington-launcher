@@ -1,6 +1,6 @@
 import { Button } from "@createrington/ui";
 import { CircleCheck } from "lucide-react";
-import { CloseButton } from "./close-button";
+import { CloseButton } from "@/components/ui/close-button";
 
 interface FinishedToastProps {
   title: string;

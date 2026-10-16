@@ -7,7 +7,7 @@ import {
   visited,
   wentBack,
   wentForward,
-} from "../lib/history";
+} from "@/lib/history";
 
 export type ModpackSection =
   "overview" | "versions" | "contents" | "screenshots" | "options";

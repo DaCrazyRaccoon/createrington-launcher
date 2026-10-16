@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
-import { isFailure, type Failure } from "../lib/failure";
-import { shareGameLog } from "../lib/logs";
-import { isWebLink } from "../lib/webLink";
+import { isFailure, type Failure } from "@/lib/failure";
+import { shareGameLog } from "@/lib/logs";
+import { isWebLink } from "@/lib/webLink";
 
 export type LogShareState =
   | { status: "idle" }

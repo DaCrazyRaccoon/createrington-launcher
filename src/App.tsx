@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { MainScreen, type PendingJoin } from "./components/MainScreen";
-import { RequiredUpdateScreen } from "./components/RequiredUpdateScreen";
-import { SignInScreen } from "./components/SignInScreen";
-import { useInstances } from "./hooks/use-instances";
-import { useLauncherInfo } from "./hooks/use-launcher-info";
-import { useLauncherUpdate } from "./hooks/use-launcher-update";
-import { useSession } from "./hooks/use-session";
+import { MainScreen, type PendingJoin } from "@/screens/MainScreen";
+import { RequiredUpdateScreen } from "@/screens/RequiredUpdateScreen";
+import { SignInScreen } from "@/screens/SignInScreen";
+import { useInstances } from "@/hooks/use-instances";
+import { useLauncherInfo } from "@/hooks/use-launcher-info";
+import { useLauncherUpdate } from "@/hooks/use-launcher-update";
+import { useSession } from "@/hooks/use-session";
 
 function App() {
   const session = useSession();

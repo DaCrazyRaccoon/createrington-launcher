@@ -7,7 +7,7 @@ import {
   type ContentFile,
   type ContentProject,
   type ContentSite,
-} from "../lib/contents";
+} from "@/lib/contents";
 
 const SITE_CLASSES: Record<ContentSite, string> = {
   curseforge: "border-[#f16436]/40 bg-[#f16436]/15 text-[#f16436]",
