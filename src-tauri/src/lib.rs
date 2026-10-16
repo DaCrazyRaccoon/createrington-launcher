@@ -516,7 +516,14 @@ async fn install_repair(
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
     let instance = all_at_rest(&instance, &instances, &game).await?;
-    Ok(installers.of(&instance).repair(auth.inner()).await?)
+    let no_game = || match game.is_any_running() {
+        true => Err(InstallError::GameRunning),
+        false => Ok(()),
+    };
+    Ok(installers
+        .of(&instance)
+        .repair_when(auth.inner(), no_game)
+        .await?)
 }
 
 #[tauri::command]
@@ -1003,22 +1010,32 @@ async fn game_start(
             message: error.to_string(),
         })?;
     let instance = usable_instance(&instance, &instances).await?;
-    if installers.repairing() {
-        return Err(GameError::from(InstallError::Repairing).into());
-    }
+    let no_repair = || match installers.repairing() {
+        true => Err(GameError::from(InstallError::Repairing)),
+        false => Ok(()),
+    };
+    no_repair()?;
     let player = signed_in_player(&auth).await?;
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
     let presence = app.state::<Presence>();
     let minimized = AtomicBool::new(false);
     let shown = Mutex::new(None);
+    let on_window = || {
+        minimize_main_window(&app);
+        minimized.store(true, Ordering::Relaxed);
+        let playing = presence.play(Activity::playing(&shown_modpack(&instance)));
+        *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
+    };
     let exit = game
-        .play(&instance, &profile, player, server.as_deref(), || {
-            minimize_main_window(&app);
-            minimized.store(true, Ordering::Relaxed);
-            let playing = presence.play(Activity::playing(&shown_modpack(&instance)));
-            *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
-        })
+        .play_when(
+            &instance,
+            &profile,
+            player,
+            server.as_deref(),
+            no_repair,
+            on_window,
+        )
         .await;
     drop(shown);
     if minimized.load(Ordering::Relaxed) {

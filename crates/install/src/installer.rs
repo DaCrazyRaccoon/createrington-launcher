@@ -687,8 +687,21 @@ impl Installer {
 
     /// Checks every installed file against its hash and installs again whatever is damaged. The files the pack ships next to its mods go back to the pack's version, except the ones that belong to the player.
     pub async fn repair(&self, source: &impl PackSource) -> Result<InstallOutcome, InstallError> {
+        self.repair_when(source, || Ok(())).await
+    }
+
+    /// Repairs as `repair` does, once `allowed` lets it. `allowed` is asked after the repair counts in `Installers::repairing`, so a game that checks `repairing` before it starts cannot start next to this repair.
+    pub async fn repair_when(
+        &self,
+        source: &impl PackSource,
+        allowed: impl FnOnce() -> Result<(), InstallError>,
+    ) -> Result<InstallOutcome, InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
         self.update(|state| state.repair = true);
+        if let Err(refused) = allowed() {
+            self.update(|state| state.repair = false);
+            return Err(refused);
+        }
         let result = self
             .unless_cancelled(self.run(source, &progress, true, Wanted::Followed))
             .await;
@@ -1810,6 +1823,26 @@ pub(crate) mod tests {
 
         assert!(!installers.repairing());
         assert!(!first.repairing());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_repair_that_is_not_allowed_is_asked_about_while_it_counts_as_repairing() {
+        let (installers, site, root, _) = installers("installer-repair-refused").await;
+        let installer = installers.of(&first_instance(&root).await);
+        let source = pack(&site);
+
+        let result = installer
+            .repair_when(&source, || {
+                assert!(installers.repairing());
+                Err(InstallError::GameRunning)
+            })
+            .await;
+
+        assert!(matches!(result, Err(InstallError::GameRunning)));
+        assert!(!installers.repairing());
+        assert!(!installer.status().running);
+        assert!(site.requests().is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 
