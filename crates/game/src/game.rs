@@ -247,7 +247,22 @@ impl Game {
         server: Option<&str>,
         on_window: impl FnOnce(),
     ) -> Result<GameExit, GameError> {
+        self.play_when(instance, profile, player, server, || Ok(()), on_window)
+            .await
+    }
+
+    /// Starts the game as `play` does, once `allowed` lets it. `allowed` is asked after the game counts as running, so whatever it asks about and that checks `is_any_running` before it starts cannot start next to this game.
+    pub async fn play_when(
+        &self,
+        instance: &Instance,
+        profile: &LaunchProfile,
+        player: Player,
+        server: Option<&str>,
+        allowed: impl FnOnce() -> Result<(), GameError>,
+        on_window: impl FnOnce(),
+    ) -> Result<GameExit, GameError> {
         let (_playing, stop) = self.claim(&instance.id).ok_or(GameError::AlreadyRunning)?;
+        allowed()?;
         let memory_mb = self.memory(instance).await.in_effect_mb();
         let folder = instance.folder();
         let log = self.log_of(instance);
@@ -515,7 +530,7 @@ mod tests {
     use std::{collections::BTreeMap, sync::OnceLock};
 
     use launcher_core::config::Channel;
-    use launcher_install::Instances;
+    use launcher_install::{InstallError, Instances};
 
     use super::*;
     use crate::testing::scratch_dir;
@@ -975,6 +990,33 @@ mod tests {
 
         assert!(matches!(result, Err(GameError::Start(_))));
         assert!(!game.is_running(&instance.id));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_game_that_is_not_allowed_is_asked_about_while_it_counts_as_running() {
+        let (game, instance, profile, dir) = game("play-not-allowed").await;
+
+        let result = game
+            .play_when(
+                &instance,
+                &profile,
+                player("matej"),
+                None,
+                || {
+                    assert!(game.is_running(&instance.id));
+                    Err(GameError::from(InstallError::Repairing))
+                },
+                || {},
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(GameError::Install(InstallError::Repairing))
+        ));
+        assert!(!game.is_any_running());
+        assert!(!dir.join("logs").join(LOG).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

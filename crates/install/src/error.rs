@@ -82,6 +82,8 @@ pub enum InstallError {
     RepairUnavailable,
     #[error("Minecraft is running. Close the game first.")]
     GameRunning,
+    #[error("A repair is checking the game files. Start the game once it is done.")]
+    Repairing,
     #[error("The modpack could not be removed completely. Close programs that use its game folder and try again.")]
     Remove(#[source] io::Error),
     #[error("The modpack needs files this launcher cannot download by itself yet: {}.", .0.join(", "))]
@@ -177,6 +179,7 @@ impl InstallError {
             Self::PackGone => "pack-gone",
             Self::ReleaseUnavailable(_) => "release-unavailable",
             Self::GameRunning => "game-running",
+            Self::Repairing => "repairing",
             Self::Remove(_) => "remove",
             Self::ManualFiles(_) => "manual-files",
             Self::NewerLauncher => "newer-launcher",

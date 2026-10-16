@@ -48,7 +48,7 @@ pub use history::{
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{
     Contents, InstallStatus, Installer, Installers, PackAction, PackState, ReleaseGame,
-    RunningDownload, SetupError, Step,
+    RunningDownload, SetupError, Step, Waiting,
 };
 pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
 pub use java::JavaRuntime;

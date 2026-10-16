@@ -17,6 +17,6 @@ pub use content::{
 pub use error::{ApiError, ErrorCode};
 pub use pack::{
     LatestFile, Pack, PackChange, PackChangelog, PackFile, PackFileSource, PackFiles, PackFolder,
-    PackLoader, PackRelease, PackReleases, PackSource, PackZip, Pagination, Project, ProjectSource,
-    ReleaseLoader,
+    PackLoader, PackOffer, PackOrigin, PackRelease, PackReleases, PackServer, PackSource, PackZip,
+    Pagination, Project, ProjectSource, ReleaseLoader,
 };

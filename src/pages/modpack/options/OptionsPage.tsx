@@ -23,6 +23,7 @@ import { openInstanceFolder } from "@/lib/instances";
 import { gigabytes } from "@/lib/memory";
 import type { Modpack } from "@/lib/modpack";
 import { LogShareResult } from "@/components/log-share-result";
+import { Hint } from "@/components/ui/hint";
 import { MemorySlider } from "@/components/ui/memory-slider";
 import {
   SettingRow,
@@ -37,8 +38,11 @@ interface OptionsPageProps {
   management: ContentManagement;
   memory: Memory;
   share: LogShare;
+  gameElsewhere: boolean;
   onOpenSettings: () => void;
 }
+
+const PLAYING_HINT = "Another modpack is being played";
 
 export function OptionsPage({
   instance,
@@ -47,8 +51,10 @@ export function OptionsPage({
   management,
   memory,
   share,
+  gameElsewhere,
   onOpenSettings,
 }: OptionsPageProps) {
+  const repairBlocked = gameElsewhere && !action.busy;
   const settings = memory.settings;
   const custom = settings?.customMb ?? null;
   const sharing = share.state.status === "sharing";
@@ -151,16 +157,19 @@ export function OptionsPage({
             name="Repair"
             hint="Checks every game file and downloads the damaged ones again"
           >
-            <Button
-              variant="outline"
-              size="sm"
-              className="mb-1"
-              disabled={action.busy}
-              onClick={action.repair}
-            >
-              <Wrench />
-              Repair
-            </Button>
+            <Hint text={PLAYING_HINT} side="top" when={() => repairBlocked}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mb-1 aria-disabled:opacity-50"
+                disabled={action.busy}
+                aria-disabled={repairBlocked || undefined}
+                onClick={repairBlocked ? undefined : action.repair}
+              >
+                <Wrench />
+                Repair
+              </Button>
+            </Hint>
           </SettingRow>
           <SettingRow
             name="Game log"
