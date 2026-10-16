@@ -37,6 +37,7 @@ import {
 export interface MainAction {
   ready: boolean;
   settled: boolean;
+  checked: boolean;
   action: PackAction;
   installed: string | null;
   latest: string | null;
@@ -95,6 +96,7 @@ export function useMainAction(
   const [removals, setRemovals] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [lookedAt, setLookedAt] = useState<string | null>(null);
+  const [checkedFor, setCheckedFor] = useState<string | null>(null);
   const [shown, setShown] = useState(instance);
   const refused = useRef(onRefused);
   const gone = useRef(onGone);
@@ -165,6 +167,7 @@ export function useMainAction(
       getPackState(of, appReachable)
         .then((state) => {
           setPack(state);
+          setCheckedFor(of);
           if (state.latest !== null) described.current();
           return state;
         })
@@ -424,6 +427,7 @@ export function useMainAction(
   return {
     ready,
     settled: lookedAt === instance,
+    checked: checkedFor === instance,
     action: actionOf(pack),
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,

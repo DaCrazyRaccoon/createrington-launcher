@@ -148,7 +148,11 @@ export function MainScreen({
     ).catch(() => undefined);
   }, [inLibrary, instance.id]);
 
-  const runHere = pendingRun === instance.id && action.settled && !action.busy;
+  const runHere =
+    pendingRun === instance.id &&
+    action.settled &&
+    action.checked &&
+    !action.busy;
   useEffect(() => {
     if (!runHere) return;
     onRan();

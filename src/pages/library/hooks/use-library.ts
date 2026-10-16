@@ -144,7 +144,7 @@ export function useLibrary(
             action: action.action,
             label: action.label,
             busy: action.busy,
-            known: action.settled,
+            known: action.settled && action.checked,
           };
         }
         const pack = states[instance.id] ?? null;
