@@ -1,7 +1,21 @@
 import type { ComponentProps } from "react";
 import { cn, TabsList, TabsTrigger } from "@createrington/ui";
 
-const NO_FOCUS_RING = "focus-visible:ring-0 focus-visible:outline-none";
+const POINTER_FOCUS =
+  "[:root:not([data-keyboard])_&]:focus-visible:ring-0 [:root:not([data-keyboard])_&]:focus-visible:outline-none";
+
+function markKeyboard(event: KeyboardEvent) {
+  if (event.key === "Tab" || event.key.startsWith("Arrow")) {
+    document.documentElement.dataset.keyboard = "";
+  }
+}
+
+document.addEventListener("keydown", markKeyboard, true);
+document.addEventListener(
+  "pointerdown",
+  () => delete document.documentElement.dataset.keyboard,
+  true,
+);
 
 export function UnderlineTabsList({
   className,
@@ -23,7 +37,7 @@ export function UnderlineTab({
     <TabsTrigger
       className={cn(
         "hover:text-foreground data-[state=active]:border-primary h-full gap-1.5 rounded-none border-b-2 border-transparent px-0.5 pt-0.5 pb-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none",
-        NO_FOCUS_RING,
+        POINTER_FOCUS,
         className,
       )}
       {...props}
@@ -37,7 +51,7 @@ export function SegmentTab({
 }: ComponentProps<typeof TabsTrigger>) {
   return (
     <TabsTrigger
-      className={cn("h-7 gap-1.5 px-2.5 text-[13px]", NO_FOCUS_RING, className)}
+      className={cn("h-7 gap-1.5 px-2.5 text-[13px]", POINTER_FOCUS, className)}
       {...props}
     />
   );
