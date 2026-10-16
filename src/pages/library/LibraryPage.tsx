@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Tabs } from "@createrington/ui";
 import type { Library } from "@/pages/library/hooks/use-library";
+import { isFailure } from "@/lib/failure";
 import { nameMatches } from "@/lib/library";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { TitledPage } from "@/components/page-frame";
@@ -25,6 +26,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "featured", label: "Featured" },
 ];
 
+const INSTALL_FAILED = "The modpack could not be installed.";
+
 const GRID =
   "grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-x-4 gap-y-5 px-6 pt-4 pb-5";
 const FEATURED_GRID =
@@ -41,6 +44,10 @@ export function LibraryPage({
   const [tab, setTab] = useState<Tab>("installed");
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{
+    slug: string;
+    message: string;
+  } | null>(null);
   const shown = (library.entries ?? []).filter((entry) =>
     nameMatches(entry.name, search),
   );
@@ -54,7 +61,15 @@ export function LibraryPage({
 
   function install(slug: string) {
     setCreating(slug);
-    void onInstallPack(slug).finally(() => setCreating(null));
+    setFailed(null);
+    onInstallPack(slug)
+      .catch((error: unknown) =>
+        setFailed({
+          slug,
+          message: isFailure(error) ? error.message : INSTALL_FAILED,
+        }),
+      )
+      .finally(() => setCreating(null));
   }
 
   return (
@@ -125,6 +140,9 @@ export function LibraryPage({
                         key={pack.slug}
                         pack={pack}
                         creating={creating === pack.slug}
+                        failure={
+                          failed?.slug === pack.slug ? failed.message : null
+                        }
                         onInstall={() => install(pack.slug)}
                         onOpen={onOpen}
                       />

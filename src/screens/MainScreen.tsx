@@ -167,22 +167,25 @@ export function MainScreen({
     latest.current?.run();
   }, [runHere, onRan]);
 
-  function openInstance(id: string, run: boolean) {
+  function openInstance(id: string, run: boolean): Promise<void> {
     if (id !== instance.id) {
-      void onOpenElsewhere(id, run).then((opened) => {
+      return onOpenElsewhere(id, run).then((opened) => {
         if (opened) navigation.go("overview");
         else library.refresh();
       });
-      return;
     }
     navigation.go("overview");
     if (run && !action.busy) action.run();
+    return Promise.resolve();
   }
 
   function installPack(slug: string) {
     return instanceOfPack(slug)
       .then((created) => openInstance(created.id, true))
-      .catch(() => library.refresh());
+      .catch((error: unknown) => {
+        library.refresh();
+        throw error;
+      });
   }
 
   function stopInstance(id: string) {

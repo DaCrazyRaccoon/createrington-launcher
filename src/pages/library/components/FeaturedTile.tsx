@@ -1,4 +1,4 @@
-import { Button } from "@createrington/ui";
+import { Button, cn } from "@createrington/ui";
 import { Download } from "lucide-react";
 import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
 import { gameLine } from "@/lib/library";
@@ -9,6 +9,7 @@ import { StatusDot } from "@/components/status-dot";
 interface FeaturedTileProps {
   pack: FeaturedEntry;
   creating: boolean;
+  failure: string | null;
   onInstall: () => void;
   onOpen: (id: string) => void;
 }
@@ -16,6 +17,7 @@ interface FeaturedTileProps {
 export function FeaturedTile({
   pack,
   creating,
+  failure,
   onInstall,
   onOpen,
 }: FeaturedTileProps) {
@@ -51,7 +53,9 @@ export function FeaturedTile({
           <StatusDot
             tone={pack.entry?.tone ?? (instance ? "ready" : "missing")}
           />
-          <span className="truncate">{line}</span>
+          <span className={cn("truncate", failure && "text-destructive")}>
+            {failure ?? line}
+          </span>
         </div>
       </div>
       <div className="relative z-20 flex w-28 shrink-0 justify-end">
