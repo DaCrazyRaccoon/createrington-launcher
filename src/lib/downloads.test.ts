@@ -49,7 +49,7 @@ function run(instance: string, more: number): RunningDownload {
     more,
     running: true,
     step: "content",
-    waiting: false,
+    waiting: null,
     cancellable: true,
     progress: { done: 40, total: 100 },
   };

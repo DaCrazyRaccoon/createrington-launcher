@@ -2,6 +2,7 @@ import type { Crash } from "./crash";
 import type {
   InstallStatus,
   InstallStep,
+  InstallWaiting,
   PackAction,
   PackState,
 } from "./install";
@@ -50,6 +51,11 @@ const STEP_LABELS: Record<InstallStep, string> = {
   pack: "Downloading...",
   remove: "Removing...",
   content: "Downloading...",
+};
+
+const WAITING_LABELS: Record<InstallWaiting, string> = {
+  modpack: "Waiting for another modpack to finish",
+  launcher: "Waiting for another launcher to finish",
 };
 
 const ACTION_LABELS: Record<PackAction, string> = {
@@ -122,11 +128,7 @@ export function installProgress(activity: Activity): InstallProgress | null {
 
 export function statusProgress(current: InstallStatus | null): InstallProgress {
   if (current?.waiting) {
-    return {
-      label: "Waiting for another launcher to finish",
-      done: 0,
-      total: 0,
-    };
+    return { label: WAITING_LABELS[current.waiting], done: 0, total: 0 };
   }
   if (!current?.step) return { label: "Preparing...", done: 0, total: 0 };
   return { label: STEP_LABELS[current.step], ...current.progress };

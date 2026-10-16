@@ -30,6 +30,7 @@ interface ModpackPageProps {
   memory: Memory;
   share: LogShare;
   screenshots: Screenshots;
+  gameElsewhere: boolean;
   notice: ReactNode;
   onOpenSettings: () => void;
 }
@@ -55,6 +56,7 @@ export function ModpackPage({
   memory,
   share,
   screenshots,
+  gameElsewhere,
   notice,
   onOpenSettings,
 }: ModpackPageProps) {
@@ -122,6 +124,7 @@ export function ModpackPage({
           management={management}
           memory={memory}
           share={share}
+          gameElsewhere={gameElsewhere}
           onOpenSettings={onOpenSettings}
         />
       )}

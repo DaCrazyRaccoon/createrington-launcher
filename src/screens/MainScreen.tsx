@@ -274,6 +274,9 @@ export function MainScreen({
               memory={memory}
               share={logShare}
               screenshots={screenshots}
+              gameElsewhere={
+                library.playing !== null && library.playing !== instance.id
+              }
               notice={notice}
               onOpenSettings={() => navigation.go("settings")}
             />

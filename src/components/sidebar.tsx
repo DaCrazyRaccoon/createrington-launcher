@@ -208,7 +208,10 @@ export function Sidebar({
   const [menuOpen, setMenuOpen] = useState(false);
   const inLibrary = navigation.inLibrary;
   const headName = inLibrary ? "Library" : modpack.name;
-  const blocked = library.playing !== null && library.playing !== instance;
+  const blocked =
+    library.playing !== null &&
+    library.playing !== instance &&
+    action.action === "play";
 
   function changeMenu(open: boolean) {
     setMenuOpen(open);

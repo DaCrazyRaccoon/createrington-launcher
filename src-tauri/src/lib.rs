@@ -9,7 +9,7 @@ use std::{
 
 use launcher_api::{
     ContentCategory, ContentFile, ContentFiles, ContentFilters, ContentKind, ContentPage,
-    ContentQuery, ContentSearch, ContentTarget, PackFolder, Project, ProjectSource,
+    ContentQuery, ContentSearch, ContentTarget, PackFolder, PackOffer, Project, ProjectSource,
     CONTENT_PAGE_SIZE,
 };
 use launcher_auth::{
@@ -424,7 +424,38 @@ async fn instance_contents(
     })
 }
 
+#[tauri::command]
+async fn packs_list(auth: State<'_, Auth>) -> Result<Vec<PackOffer>, InstallFailure> {
+    Ok(auth.packs().await.map_err(InstallError::from)?)
+}
+
+#[tauri::command]
+async fn instance_of_pack(
+    slug: String,
+    auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
+) -> Result<Instance, InstallFailure> {
+    let offers = auth.packs().await.map_err(InstallError::from)?;
+    let offer = offers
+        .into_iter()
+        .find(|offer| offer.slug == slug)
+        .ok_or(InstallError::PackGone)?;
+    let project = offer.latest.as_ref().and_then(|pack| pack.project.as_ref());
+    Ok(instances.of_pack(&offer.slug, &offer.name, project).await?)
+}
+
 async fn instance_at_rest(
+    id: &InstanceId,
+    instances: &Instances,
+    game: &Game,
+) -> Result<Instance, InstallError> {
+    if game.is_running(id) {
+        return Err(InstallError::GameRunning);
+    }
+    instances.find(id).await
+}
+
+async fn all_at_rest(
     id: &InstanceId,
     instances: &Instances,
     game: &Game,
@@ -484,7 +515,7 @@ async fn install_repair(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
-    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    let instance = all_at_rest(&instance, &instances, &game).await?;
     Ok(installers.of(&instance).repair(auth.inner()).await?)
 }
 
@@ -972,6 +1003,9 @@ async fn game_start(
             message: error.to_string(),
         })?;
     let instance = usable_instance(&instance, &instances).await?;
+    if installers.repairing() {
+        return Err(GameError::from(InstallError::Repairing).into());
+    }
     let player = signed_in_player(&auth).await?;
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
@@ -1528,6 +1562,8 @@ pub fn run() {
             curseforge_key_set,
             curseforge_key_clear,
             instances_list,
+            instance_of_pack,
+            packs_list,
             instance_folder_open,
             instance_contents,
             install_start,

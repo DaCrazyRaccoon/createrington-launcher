@@ -3,10 +3,12 @@ import { invokeFor, invokeInTurn, stopWaitingRuns } from "./instances";
 export type InstallStep =
   "verify" | "java" | "minecraft" | "loader" | "pack" | "remove" | "content";
 
+export type InstallWaiting = "modpack" | "launcher";
+
 export interface InstallStatus {
   running: boolean;
   step: InstallStep | null;
-  waiting: boolean;
+  waiting: InstallWaiting | null;
   cancellable: boolean;
   progress: { done: number; total: number };
 }
@@ -38,6 +40,7 @@ export type InstallFailureKind =
   | "pack-gone"
   | "release-unavailable"
   | "game-running"
+  | "repairing"
   | "remove"
   | "manual-files"
   | "newer-launcher"
