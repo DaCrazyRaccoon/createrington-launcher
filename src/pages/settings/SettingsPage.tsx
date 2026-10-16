@@ -1,11 +1,5 @@
 import { useState, type ReactNode } from "react";
-import {
-  Button,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@createrington/ui";
+import { Button, Tabs, TabsContent } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import type { Memory } from "@/hooks/use-memory";
 import type { LauncherInfo } from "@/lib/launcher";
@@ -15,6 +9,7 @@ import { DiscordPresenceRow } from "@/pages/settings/components/DiscordPresenceR
 import { MemorySlider } from "@/components/ui/memory-slider";
 import { TitledPage } from "@/components/page-frame";
 import { SettingRow } from "@/components/ui/setting-rows";
+import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 
 type SettingsTab = "game" | "launcher";
 
@@ -60,17 +55,13 @@ export function SettingsPage({
         header={
           <>
             <h1 className="text-base font-semibold">Settings</h1>
-            <TabsList className="ml-7 h-full gap-5 rounded-none bg-transparent p-0">
+            <UnderlineTabsList className="ml-7">
               {TABS.map(({ id, label }) => (
-                <TabsTrigger
-                  key={id}
-                  value={id}
-                  className="hover:text-foreground data-[state=active]:border-primary h-full rounded-none border-b-2 border-transparent px-0.5 pt-0.5 pb-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none"
-                >
+                <UnderlineTab key={id} value={id}>
                   {label}
-                </TabsTrigger>
+                </UnderlineTab>
               ))}
-            </TabsList>
+            </UnderlineTabsList>
           </>
         }
         notice={notice}

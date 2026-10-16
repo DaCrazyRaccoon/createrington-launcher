@@ -1,14 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  Badge,
-  Button,
-  cn,
-  Input,
-  Skeleton,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from "@createrington/ui";
+import { Badge, Button, cn, Input, Skeleton, Tabs } from "@createrington/ui";
 import { RefreshCw, Search, Server, Star, X } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Servers } from "@/pages/servers/hooks/use-servers";
@@ -35,6 +26,7 @@ import { JoinServerDialog } from "@/pages/servers/components/JoinServerDialog";
 import { Motd } from "@/pages/servers/components/Motd";
 import { TitledPage } from "@/components/page-frame";
 import { PlayerHead } from "@/components/player-head";
+import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 
 interface ServersPageProps {
   servers: Servers;
@@ -68,7 +60,7 @@ const PLAYING_HINT = "The game is running";
 const LOADING_ROWS = 4;
 
 const TABS_SLOT =
-  "order-2 h-10 basis-full justify-start gap-5 rounded-none bg-transparent p-0 @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
+  "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
 const ROW = "group border-border grid h-22 items-center border-b";
@@ -318,22 +310,18 @@ export function ServersPage({
         header={
           <>
             <h1 className="text-base font-semibold">Servers</h1>
-            <TabsList className={TABS_SLOT}>
+            <UnderlineTabsList className={TABS_SLOT}>
               {TABS.map(({ id, label }, index) => (
-                <TabsTrigger
-                  key={id}
-                  value={id}
-                  className="hover:text-foreground data-[state=active]:border-primary h-full gap-1.5 rounded-none border-b-2 border-transparent px-0.5 pt-0.5 pb-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none"
-                >
+                <UnderlineTab key={id} value={id}>
                   {label}
                   {rows !== null && (
                     <span className="text-muted-foreground font-normal tabular-nums">
                       ({counts[index]})
                     </span>
                   )}
-                </TabsTrigger>
+                </UnderlineTab>
               ))}
-            </TabsList>
+            </UnderlineTabsList>
             <div className="hidden flex-1 @min-[830px]:block" />
             <div className={TOOLS_SLOT}>
               <div className="relative flex-1">

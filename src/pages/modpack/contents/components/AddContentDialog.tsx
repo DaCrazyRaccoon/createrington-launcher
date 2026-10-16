@@ -10,9 +10,13 @@ import {
   Skeleton,
   Tabs,
   TabsList,
-  TabsTrigger,
 } from "@createrington/ui";
 import { DialogContent } from "@/components/ui/dialog";
+import {
+  SegmentTab,
+  UnderlineTab,
+  UnderlineTabsList,
+} from "@/components/ui/tabs";
 import {
   Check,
   ChevronLeft,
@@ -47,7 +51,6 @@ import {
   DialogBottom as Footer,
   DialogTop as Header,
   Muted,
-  TAB_TRIGGER as TAB,
 } from "@/pages/modpack/contents/components/content-dialog";
 import { ContentIcon, PlannedFile, SiteDot } from "@/components/content-tiles";
 import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
@@ -531,13 +534,13 @@ function AddContentSteps({
           className="contents"
           onValueChange={(next) => add.setKind(next as ContentKind)}
         >
-          <TabsList className="ml-7 h-full gap-5 rounded-none bg-transparent p-0">
+          <UnderlineTabsList className="ml-7">
             {KINDS.map(({ id, label }) => (
-              <TabsTrigger key={id} value={id} className={TAB}>
+              <UnderlineTab key={id} value={id}>
                 {label}
-              </TabsTrigger>
+              </UnderlineTab>
             ))}
-          </TabsList>
+          </UnderlineTabsList>
         </Tabs>
       </Header>
       <div className="flex shrink-0 items-center gap-3 px-5 py-3">
@@ -548,14 +551,10 @@ function AddContentSteps({
         >
           <TabsList aria-label="Site" className="h-8 p-0.5">
             {SITES.map((id) => (
-              <TabsTrigger
-                key={id}
-                value={id}
-                className="h-7 gap-1.5 px-2.5 text-[13px]"
-              >
+              <SegmentTab key={id} value={id}>
                 <SiteDot site={id} />
                 {SITE_LABELS[id]}
-              </TabsTrigger>
+              </SegmentTab>
             ))}
           </TabsList>
         </Tabs>

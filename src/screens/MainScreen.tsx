@@ -23,6 +23,7 @@ import { stopGame } from "@/lib/game";
 import type { Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
+import { instanceOfPack } from "@/lib/packs";
 import { showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
@@ -166,16 +167,25 @@ export function MainScreen({
     latest.current?.run();
   }, [runHere, onRan]);
 
-  function openInstance(id: string, run: boolean) {
+  function openInstance(id: string, run: boolean): Promise<void> {
     if (id !== instance.id) {
-      void onOpenElsewhere(id, run).then((opened) => {
+      return onOpenElsewhere(id, run).then((opened) => {
         if (opened) navigation.go("overview");
         else library.refresh();
       });
-      return;
     }
     navigation.go("overview");
     if (run && !action.busy) action.run();
+    return Promise.resolve();
+  }
+
+  function installPack(slug: string) {
+    return instanceOfPack(slug)
+      .then((created) => openInstance(created.id, true))
+      .catch((error: unknown) => {
+        library.refresh();
+        throw error;
+      });
   }
 
   function stopInstance(id: string) {
@@ -249,6 +259,7 @@ export function MainScreen({
               onOpen={(id) => openInstance(id, false)}
               onRun={(id) => openInstance(id, true)}
               onStop={(id, name) => setStopping({ id, name })}
+              onInstallPack={installPack}
             />
           ) : navigation.page === "settings" ? (
             <SettingsPage

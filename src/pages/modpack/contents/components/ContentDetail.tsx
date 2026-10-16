@@ -9,8 +9,6 @@ import {
   DialogTitle,
   Skeleton,
   Tabs,
-  TabsList,
-  TabsTrigger,
 } from "@createrington/ui";
 import {
   Check,
@@ -48,10 +46,10 @@ import {
   DialogBottom,
   DialogTop,
   Muted,
-  TAB_TRIGGER,
 } from "@/pages/modpack/contents/components/content-dialog";
 import { ContentIcon, SitePill } from "@/components/content-tiles";
 import { DialogContent } from "@/components/ui/dialog";
+import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { Notice } from "@/components/ui/notice";
 import { RichText } from "@/components/rich-text";
 
@@ -810,13 +808,13 @@ export function ContentDetail({
           className="contents"
           onValueChange={(next) => detail.setTab(next as DetailTab)}
         >
-          <TabsList className="ml-6 h-full shrink-0 gap-5 rounded-none bg-transparent p-0">
+          <UnderlineTabsList className="ml-6 shrink-0">
             {TABS.map(({ id, label }) => (
-              <TabsTrigger key={id} value={id} className={TAB_TRIGGER}>
+              <UnderlineTab key={id} value={id}>
                 {label}
-              </TabsTrigger>
+              </UnderlineTab>
             ))}
-          </TabsList>
+          </UnderlineTabsList>
         </Tabs>
       </DialogTop>
       {detail.tab === "overview" ? (

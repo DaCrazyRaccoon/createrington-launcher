@@ -12,8 +12,6 @@ import {
   Skeleton,
   Switch,
   Tabs,
-  TabsList,
-  TabsTrigger,
 } from "@createrington/ui";
 import {
   ArrowUp,
@@ -56,6 +54,7 @@ import { DeleteContentDialog } from "@/pages/modpack/contents/components/DeleteC
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { Notice } from "@/components/ui/notice";
 import { TitledPage } from "@/components/page-frame";
+import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 
 interface ContentsPageProps {
   instance: string;
@@ -83,7 +82,7 @@ const ROW_SIZES = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
 const CONTROLS_WIDTH = 122;
 
 const TABS_SLOT =
-  "order-2 h-10 basis-full justify-start gap-5 rounded-none bg-transparent p-0 @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
+  "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
 
@@ -419,22 +418,18 @@ export function ContentsPage({
         header={
           <>
             <h1 className="text-base font-semibold">Contents</h1>
-            <TabsList className={TABS_SLOT}>
+            <UnderlineTabsList className={TABS_SLOT}>
               {TABS.map(({ id, label }, index) => (
-                <TabsTrigger
-                  key={id}
-                  value={id}
-                  className="hover:text-foreground data-[state=active]:border-primary h-full gap-1.5 rounded-none border-b-2 border-transparent px-0.5 pt-0.5 pb-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none"
-                >
+                <UnderlineTab key={id} value={id}>
                   {label}
                   {!contents.loading && (
                     <span className="text-muted-foreground font-normal tabular-nums">
                       ({counts[index]})
                     </span>
                   )}
-                </TabsTrigger>
+                </UnderlineTab>
               ))}
-            </TabsList>
+            </UnderlineTabsList>
             <div className="hidden flex-1 @min-[830px]:block" />
             <div className={TOOLS_SLOT}>
               <div className="relative flex-1">
