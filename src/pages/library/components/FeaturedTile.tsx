@@ -36,7 +36,8 @@ export function FeaturedTile({
       {instance && (
         <button
           type="button"
-          aria-label={`Open ${pack.name}`}
+          tabIndex={-1}
+          aria-hidden
           className="absolute inset-0 z-10 rounded-md"
           onClick={() => onOpen(instance.id)}
         />
