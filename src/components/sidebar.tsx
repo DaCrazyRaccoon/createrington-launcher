@@ -339,6 +339,15 @@ export function Sidebar({
         </nav>
       )}
 
+      {inLibrary && (
+        <SidebarItem
+          icon={<LibraryBig className="size-[18px]" />}
+          label="Library"
+          current={navigation.page === "library"}
+          collapsed={collapsed}
+          onClick={() => navigation.go("library")}
+        />
+      )}
       <SidebarItem
         icon={<Server className="size-[18px]" />}
         label="Servers"
