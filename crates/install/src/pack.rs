@@ -588,10 +588,13 @@ fn named(file: &PackFile) -> String {
 }
 
 fn zip_hosts(pack: &Pack) -> Hosts {
+    if let Some(source) = &pack.zip.served_by {
+        return Hosts::of(Some(source));
+    }
     match pack.project.as_ref().map(|project| &project.source) {
         None => {
             log::warn!(
-                "pack {} comes without a project this launcher can read, its zip is only taken from CurseForge's CDN",
+                "pack {} says neither who serves its zip nor a project this launcher can read, its zip is only taken from CurseForge's CDN",
                 pack.version
             );
             Hosts::Curseforge
@@ -1408,6 +1411,7 @@ pub(crate) mod tests {
                     url: site.url("/pack/pack.zip"),
                     size: 0,
                     sha1: String::new(),
+                    served_by: Some(PackFileSource::Curseforge),
                 },
             }),
             older: Mutex::default(),
@@ -2632,8 +2636,12 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&instance);
     }
 
-    fn from_source(source: &FakeSource, project: Option<ProjectSource>) {
-        let mut pack = source.pack.lock().unwrap();
+    fn served_from(
+        pack: &mut Pack,
+        served_by: Option<PackFileSource>,
+        project: Option<ProjectSource>,
+    ) {
+        pack.zip.served_by = served_by;
         match project {
             Some(project) => pack.project.as_mut().unwrap().source = project,
             None => pack.project = None,
@@ -2641,21 +2649,41 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn pack_zip_is_asked_for_on_the_hosts_of_where_the_pack_comes_from() {
+    async fn pack_zip_is_asked_for_on_the_hosts_of_its_source_else_of_where_the_pack_comes_from() {
         let site = Site::open().await;
         let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
-        for (project, hosts) in [
-            (Some(ProjectSource::Curseforge), Hosts::Curseforge),
-            (Some(ProjectSource::Modrinth), Hosts::Modrinth),
+        let app = || Some(ProjectSource::Other("createrington".into()));
+        for (served_by, project, hosts) in [
             (
-                Some(ProjectSource::Other("createrington".into())),
+                Some(PackFileSource::Curseforge),
+                Some(ProjectSource::Curseforge),
+                Hosts::Curseforge,
+            ),
+            (Some(PackFileSource::Storage), app(), Hosts::Sandbox),
+            (Some(PackFileSource::Storage), None, Hosts::Sandbox),
+            (
+                Some(PackFileSource::Storage),
+                Some(ProjectSource::Curseforge),
                 Hosts::Sandbox,
             ),
-            (Some(ProjectSource::Other("gitea".into())), Hosts::Unknown),
-            (None, Hosts::Curseforge),
+            (
+                Some(PackFileSource::Other("mirror".into())),
+                Some(ProjectSource::Curseforge),
+                Hosts::Unknown,
+            ),
+            (None, Some(ProjectSource::Curseforge), Hosts::Curseforge),
+            (None, Some(ProjectSource::Modrinth), Hosts::Modrinth),
+            (None, app(), Hosts::Sandbox),
+            (
+                None,
+                Some(ProjectSource::Other("gitea".into())),
+                Hosts::Unknown,
+            ),
+            (None, None, Hosts::Curseforge),
         ] {
-            from_source(&source, project.clone());
-            assert_eq!(zip_hosts(&source.pack()), hosts, "{project:?}");
+            let mut pack = source.pack();
+            served_from(&mut pack, served_by.clone(), project.clone());
+            assert_eq!(zip_hosts(&pack), hosts, "{served_by:?} {project:?}");
         }
     }
 
@@ -2665,12 +2693,14 @@ pub(crate) mod tests {
         let site = Site::open().await;
         let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
 
-        from_source(&source, Some(ProjectSource::Other("gitea".into())));
+        let unknown = Some(PackFileSource::Other("mirror".into()));
+        served_from(&mut source.pack.lock().unwrap(), unknown, None);
         let refused = install(&instance, &source, &Progress::new()).await;
         assert!(matches!(refused, Err(InstallError::Refused(names)) if names == [ZIP_FILE]));
         assert_eq!(asked_for(&site, "/pack/pack.zip"), 0);
 
-        from_source(&source, Some(ProjectSource::Other("createrington".into())));
+        let storage = Some(PackFileSource::Storage);
+        served_from(&mut source.pack.lock().unwrap(), storage, None);
         install(&instance, &source, &Progress::new()).await.unwrap();
         assert_eq!(asked_for(&site, "/pack/pack.zip"), 1);
         assert!(instance.join("mods/create.jar").is_file());
