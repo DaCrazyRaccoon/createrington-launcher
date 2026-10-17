@@ -1,9 +1,9 @@
 import { isFailure, type Failure } from "./failure";
 import { invoke } from "./invoke";
 
-export interface Origin {
-  source: "createrington";
-}
+export type Origin =
+  | { source: "createrington"; slug: string }
+  | { source: "custom"; minecraftVersion: string; loader: string | null };
 
 export interface InstanceProject {
   name: string;
@@ -16,7 +16,6 @@ export interface Instance {
   id: string;
   name: string;
   origin: Origin;
-  slug: string;
   createdAt: number;
   project: InstanceProject | null;
 }
@@ -25,6 +24,23 @@ const goneListeners = new Set<() => void>();
 
 export function listInstances(): Promise<Instance[]> {
   return invoke<Instance[]>("instances_list");
+}
+
+export function packSlug(instance: Instance): string | null {
+  return instance.origin.source === "createrington"
+    ? instance.origin.slug
+    : null;
+}
+
+function isSameOrigin(one: Origin, other: Origin): boolean {
+  if (one.source === "createrington") {
+    return other.source === "createrington" && one.slug === other.slug;
+  }
+  return (
+    other.source === "custom" &&
+    one.minecraftVersion === other.minecraftVersion &&
+    one.loader === other.loader
+  );
 }
 
 function isSameProject(
@@ -48,8 +64,7 @@ export function refreshed(
   if (!shown || !now) return shown;
   const same =
     now.name === shown.name &&
-    now.origin.source === shown.origin.source &&
-    now.slug === shown.slug &&
+    isSameOrigin(now.origin, shown.origin) &&
     now.createdAt === shown.createdAt &&
     isSameProject(now.project, shown.project);
   return same ? shown : now;

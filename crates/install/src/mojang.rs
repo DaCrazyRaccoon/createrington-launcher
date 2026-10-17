@@ -14,6 +14,9 @@ const VERSION_MANIFEST_URL: &str =
     "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const JAVA_RUNTIMES_URL: &str = "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
 const RESOURCES_URL: &str = "https://resources.download.minecraft.net";
+const RELEASE: &str = "release";
+/// The oldest Minecraft version this launcher installs. From 1.19 on Mojang ships native code inside the libraries, before it as separate files the install would have to unpack.
+pub(crate) const OLDEST_VERSION: &str = "1.19";
 
 pub(crate) struct Mojang {
     pub version_manifest_url: String,
@@ -183,6 +186,29 @@ pub(crate) struct Published {
     pub sha1: Sha1,
 }
 
+/// Mojang's full releases, the newest first. The first `offered` of them are from `OLDEST_VERSION` on: the versions an instance can be made for. None of them when Mojang's list does not name `OLDEST_VERSION`, so nothing older is ever offered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Releases {
+    ids: Vec<String>,
+    offered: usize,
+}
+
+impl Releases {
+    /// The versions an instance can be made for, the newest first.
+    pub(crate) fn offered(&self) -> &[String] {
+        &self.ids[..self.offered]
+    }
+
+    /// Whether an instance can be made for Minecraft `id`: a release before `OLDEST_VERSION` is too old, a version Mojang does not list as a release does not exist.
+    pub(crate) fn check(&self, id: &str) -> Result<(), InstallError> {
+        match self.ids.iter().position(|known| known == id) {
+            Some(at) if at < self.offered => Ok(()),
+            Some(_) => Err(InstallError::UnsupportedVersion(id.to_owned())),
+            None => Err(InstallError::UnknownVersion(id.to_owned())),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct VersionManifest {
     versions: Vec<VersionEntry>,
@@ -191,6 +217,9 @@ struct VersionManifest {
 #[derive(Deserialize)]
 struct VersionEntry {
     id: String,
+    /// `release` or `snapshot`.
+    #[serde(rename = "type", default)]
+    kind: String,
     url: String,
     sha1: Sha1,
 }
@@ -242,6 +271,26 @@ impl Mojang {
         Ok((metadata, bytes))
     }
 
+    /// Mojang's full releases of Minecraft, no snapshots, the newest first, and which of them this launcher installs.
+    pub(crate) async fn releases(&self, downloader: &Downloader) -> Result<Releases, InstallError> {
+        let manifest: VersionManifest =
+            fetch_json(downloader, &self.version_manifest_url, None).await?;
+        let ids: Vec<String> = manifest
+            .versions
+            .into_iter()
+            .filter(|version| version.kind == RELEASE)
+            .map(|version| version.id)
+            .collect();
+        let offered = match ids.iter().position(|id| id == OLDEST_VERSION) {
+            Some(oldest) => oldest + 1,
+            None => {
+                log::warn!("Mojang's list of versions does not name Minecraft {OLDEST_VERSION}");
+                0
+            }
+        };
+        Ok(Releases { ids, offered })
+    }
+
     pub(crate) async fn java_runtime(
         &self,
         downloader: &Downloader,
@@ -283,7 +332,70 @@ fn platform() -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+    use crate::{
+        java::tests::publish_runtime,
+        minecraft::tests::{publish_versions, version},
+        testing::Site,
+    };
+
+    #[tokio::test]
+    async fn releases_are_the_full_releases_from_the_oldest_supported_version_on() {
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, &[]);
+        let mut snapshot = version(&site, "26.4-snapshot-4", &[]);
+        snapshot["type"] = json!("snapshot");
+        publish_versions(
+            &site,
+            &[
+                snapshot,
+                version(&site, "26.3", &[]),
+                version(&site, "1.21.1", &[]),
+                version(&site, "1.19.4", &[]),
+                version(&site, "1.19", &[]),
+                version(&site, "1.18.2", &[]),
+                version(&site, "1.12.2", &[]),
+            ],
+        );
+
+        let releases = mojang.releases(&Downloader::for_tests()).await.unwrap();
+
+        assert_eq!(releases.offered(), ["26.3", "1.21.1", "1.19.4", "1.19"]);
+        assert!(releases.check("26.3").is_ok());
+        assert!(releases.check("1.19").is_ok());
+        assert!(matches!(
+            releases.check("1.18.2"),
+            Err(InstallError::UnsupportedVersion(id)) if id == "1.18.2"
+        ));
+        assert!(matches!(
+            releases.check("26.4-snapshot-4"),
+            Err(InstallError::UnknownVersion(id)) if id == "26.4-snapshot-4"
+        ));
+        assert!(matches!(
+            releases.check("1.99"),
+            Err(InstallError::UnknownVersion(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_list_without_the_oldest_supported_version_offers_nothing() {
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, &[]);
+        publish_versions(
+            &site,
+            &[version(&site, "1.21.1", &[]), version(&site, "1.18.2", &[])],
+        );
+
+        let releases = mojang.releases(&Downloader::for_tests()).await.unwrap();
+
+        assert!(releases.offered().is_empty());
+        assert!(matches!(
+            releases.check("1.21.1"),
+            Err(InstallError::UnsupportedVersion(_))
+        ));
+    }
 
     #[test]
     fn version_metadata_names_the_java_it_needs() {

@@ -14,8 +14,7 @@ function instance(id: string, name: string): Instance {
   return {
     id,
     name,
-    origin: { source: "createrington" },
-    slug: id,
+    origin: { source: "createrington", slug: id },
     createdAt: 0,
     project: null,
   };

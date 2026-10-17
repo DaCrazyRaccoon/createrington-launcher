@@ -153,8 +153,7 @@ describe("refreshed", () => {
   const described: Instance = {
     id: "a",
     name: "Createrington Rails 'n Sails",
-    origin: { source: "createrington" },
-    slug: "createrington",
+    origin: { source: "createrington", slug: "createrington" },
     createdAt: 1_790_000_000,
     project: {
       name: "Createrington Rails 'n Sails",
@@ -201,8 +200,27 @@ describe("refreshed", () => {
   });
 
   test("follows a new slug of the pack", () => {
-    const now: Instance = { ...described, slug: "test-server" };
+    const now: Instance = {
+      ...described,
+      origin: { source: "createrington", slug: "test-server" },
+    };
     expect(refreshed(described, [now])).toBe(now);
+  });
+
+  test("tells a custom instance by its game", () => {
+    const custom: Instance = {
+      ...undescribed,
+      origin: { source: "custom", minecraftVersion: "1.21.1", loader: null },
+    };
+    const same: Instance = { ...custom, origin: { ...custom.origin } };
+    const other: Instance = {
+      ...custom,
+      origin: { source: "custom", minecraftVersion: "1.19", loader: null },
+    };
+    expect(refreshed(custom, [same])).toBe(custom);
+    expect(refreshed(custom, [other])).toBe(other);
+    expect(refreshed(custom, [undescribed])).toBe(undescribed);
+    expect(refreshed(undescribed, [custom])).toBe(custom);
   });
 
   test("stays on the shown instance whatever the order of the list", () => {

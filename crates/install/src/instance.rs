@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::{
     error::InstallError,
     layout::Layout,
+    loader::GameVersion,
     marker::{self, Shared, Versioned},
 };
 
@@ -53,12 +54,71 @@ impl std::str::FromStr for InstanceId {
     }
 }
 
-/// Where the pack of an instance comes from. It does not tell the packs of one origin apart: the slug does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Where an instance comes from: the pack it holds, or what the player made it for when it holds none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "source", rename_all = "lowercase")]
 pub enum Origin {
-    /// A pack the main app offers, asked for by the instance's slug.
+    /// A pack the main app offers under this slug.
+    Createrington { slug: String },
+    /// No pack: Minecraft `minecraft_version`, plain or with `loader` as a pack manifest would name it, like `neoforge-21.1.249`. The player fills the instance through the Contents page.
+    #[serde(rename_all = "camelCase")]
+    Custom {
+        minecraft_version: String,
+        loader: Option<String>,
+    },
+}
+
+impl Origin {
+    /// The slug of the pack the app offers for the instance. `None` for an instance without a pack.
+    pub fn pack_slug(&self) -> Option<&str> {
+        match self {
+            Self::Createrington { slug } => Some(slug),
+            Self::Custom { .. } => None,
+        }
+    }
+
+    fn of_stored(origin: StoredOrigin, slug: Option<String>) -> Self {
+        match origin {
+            StoredOrigin::Createrington => Self::Createrington {
+                slug: slug.unwrap_or_else(main_pack_slug),
+            },
+            StoredOrigin::Custom {
+                minecraft_version,
+                loader,
+            } => Self::Custom {
+                minecraft_version,
+                loader,
+            },
+        }
+    }
+
+    fn stored(&self) -> (StoredOrigin, Option<String>) {
+        match self {
+            Self::Createrington { slug } => (StoredOrigin::Createrington, Some(slug.clone())),
+            Self::Custom {
+                minecraft_version,
+                loader,
+            } => {
+                let origin = StoredOrigin::Custom {
+                    minecraft_version: minecraft_version.clone(),
+                    loader: loader.clone(),
+                };
+                (origin, None)
+            }
+        }
+    }
+}
+
+/// The origin as the instance file holds it. The slug of a Createrington instance sits next to it in the file, where the files from before other origins had it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "source", rename_all = "lowercase")]
+enum StoredOrigin {
     Createrington,
+    #[serde(rename_all = "camelCase")]
+    Custom {
+        minecraft_version: String,
+        loader: Option<String>,
+    },
 }
 
 /// What an instance keeps of its modpack's project, for showing the instance: the name, the summary, the icon and the page as the pack's site publishes them. A shape of its own, so the instance file does not follow what the app answers.
@@ -89,9 +149,9 @@ struct Stored {
     id: InstanceId,
     name: String,
     channel: Channel,
-    origin: Origin,
-    #[serde(default = "main_pack_slug")]
-    slug: String,
+    origin: StoredOrigin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    slug: Option<String>,
     created_at: u64,
     #[serde(
         default,
@@ -105,6 +165,18 @@ struct Stored {
 
 impl Versioned for Stored {
     const FORMAT: u32 = 1;
+}
+
+impl Stored {
+    /// The record with the slug that a file from before packs had names leaves out.
+    fn healed(self) -> Self {
+        let (origin, slug) = Origin::of_stored(self.origin, self.slug).stored();
+        Self {
+            origin,
+            slug,
+            ..self
+        }
+    }
 }
 
 fn main_pack_slug() -> String {
@@ -129,9 +201,8 @@ pub struct Instance {
     pub id: InstanceId,
     /// The modpack's name as its site publishes it once the app has described the pack, until then what the instance was created with.
     pub name: String,
+    /// An instance file from before packs had names is the main pack's.
     pub origin: Origin,
-    /// The pack the app offers under this name. An instance file from before packs had names holds the main pack's.
-    pub slug: String,
     /// In seconds since 1970.
     pub created_at: u64,
     /// The modpack as its site publishes it: icon, summary, page. `None` until the app has described the pack, and when the instance file holds one this launcher cannot read.
@@ -207,7 +278,7 @@ impl Instance {
         let described = Stored {
             name,
             project: Some(shown),
-            ..record
+            ..record.healed()
         };
         marker::write(&file, &described).await?;
         log::info!("the instance {} is {} now", self.id, described.name);
@@ -232,7 +303,7 @@ impl Instance {
         }
         let kept = Stored {
             unnamed_folder: false,
-            ..record
+            ..record.healed()
         };
         marker::write(&file, &kept).await?;
         log::info!(
@@ -252,13 +323,19 @@ impl Instance {
         }
     }
 
+    /// The slug of the pack the app offers for this instance, as `Origin::pack_slug`.
+    pub fn pack_slug(&self) -> Option<&str> {
+        self.origin.pack_slug()
+    }
+
     fn stored(&self, channel: Channel) -> Stored {
+        let (origin, slug) = self.origin.stored();
         Stored {
             id: self.id.clone(),
             name: self.name.clone(),
             channel,
-            origin: self.origin,
-            slug: self.slug.clone(),
+            origin,
+            slug,
             created_at: self.created_at,
             project: self.project.clone(),
             unnamed_folder: self.unnamed_folder,
@@ -290,10 +367,7 @@ impl Instances {
         let listed = async {
             let mut instances = self.told_apart(self.read().await?).await?;
             if instances.is_empty() {
-                let created = self
-                    .create(CREATERINGTON, MAIN_PACK_SLUG, None, true)
-                    .await?;
-                instances.push(created);
+                instances.push(self.create_main_pack().await?);
             }
             Ok(instances)
         };
@@ -317,12 +391,12 @@ impl Instances {
         let found = async {
             let mut instances = self.told_apart(self.read().await?).await?;
             if instances.is_empty() {
-                let created = self
-                    .create(CREATERINGTON, MAIN_PACK_SLUG, None, true)
-                    .await?;
-                instances.push(created);
+                instances.push(self.create_main_pack().await?);
             }
-            if let Some(instance) = instances.into_iter().find(|instance| instance.slug == slug) {
+            let of_pack = instances
+                .into_iter()
+                .find(|instance| instance.pack_slug() == Some(slug));
+            if let Some(instance) = of_pack {
                 return Ok(instance);
             }
             let project = project.map(InstanceProject::of);
@@ -331,12 +405,40 @@ impl Instances {
                 Some(named) => named,
             };
             let name = name.to_owned();
-            self.create(&name, slug, project, false).await
+            let origin = Origin::Createrington {
+                slug: slug.to_owned(),
+            };
+            self.create(&name, origin, project, false).await
         };
         found.await.map_err(|error| {
             log::error!("no instance of the pack {slug} could be made: {error}");
             InstallError::Disk(error)
         })
+    }
+
+    /// A new instance without a pack, in a folder named after `name` that stays: it runs Minecraft `minecraft_version`, plain or with `loader` as a pack manifest names it. A loader this launcher does not install is refused; the version is the caller's to check, as `Installers::create_custom` does. An empty name is the game's.
+    pub(crate) async fn create_custom(
+        &self,
+        name: &str,
+        minecraft_version: &str,
+        loader: Option<&str>,
+    ) -> Result<Instance, InstallError> {
+        let game = GameVersion::parse(minecraft_version, loader)?;
+        let name = match name.trim() {
+            "" => game.to_string(),
+            name => name.to_owned(),
+        };
+        let origin = Origin::Custom {
+            minecraft_version: minecraft_version.to_owned(),
+            loader: loader.map(str::to_owned),
+        };
+        let _changing = self.changing.lock().await;
+        self.create(&name, origin, None, false)
+            .await
+            .map_err(|error| {
+                log::error!("no instance for {game} could be made: {error}");
+                InstallError::Disk(error)
+            })
     }
 
     /// The instance with this ID, as its folder says right now. Changes nothing on disk.
@@ -436,8 +538,7 @@ impl Instances {
         (record.channel == self.channel).then_some(Instance {
             id: record.id,
             name: record.name,
-            origin: record.origin,
-            slug: record.slug,
+            origin: Origin::of_stored(record.origin, record.slug),
             created_at: record.created_at,
             project: record.project,
             folder,
@@ -474,10 +575,17 @@ impl Instances {
         Ok(apart)
     }
 
+    async fn create_main_pack(&self) -> io::Result<Instance> {
+        let origin = Origin::Createrington {
+            slug: main_pack_slug(),
+        };
+        self.create(CREATERINGTON, origin, None, true).await
+    }
+
     async fn create(
         &self,
         name: &str,
-        slug: &str,
+        origin: Origin,
         project: Option<InstanceProject>,
         unnamed_folder: bool,
     ) -> io::Result<Instance> {
@@ -500,8 +608,7 @@ impl Instances {
         let instance = Instance {
             id: InstanceId::new(),
             name: name.into(),
-            origin: Origin::Createrington,
-            slug: slug.into(),
+            origin,
             created_at: now(),
             project,
             folder,
@@ -611,8 +718,8 @@ pub(crate) mod tests {
             id: InstanceId::new(),
             name: CREATERINGTON.into(),
             channel: Channel::Dev,
-            origin: Origin::Createrington,
-            slug: MAIN_PACK_SLUG.into(),
+            origin: StoredOrigin::Createrington,
+            slug: Some(MAIN_PACK_SLUG.into()),
             created_at: now(),
             project: None,
             unnamed_folder: false,
@@ -627,8 +734,11 @@ pub(crate) mod tests {
 
     /// One more instance of the dev channel in `root`.
     pub(crate) async fn another_instance(root: &Path, name: &str) -> Instance {
+        let origin = Origin::Createrington {
+            slug: MAIN_PACK_SLUG.into(),
+        };
         Instances::new(root, Channel::Dev)
-            .create(name, MAIN_PACK_SLUG, None, false)
+            .create(name, origin, None, false)
             .await
             .unwrap()
     }
@@ -774,14 +884,14 @@ pub(crate) mod tests {
 
         let listed = instances.list().await.unwrap();
 
-        let slugs: Vec<&str> = listed.iter().map(|listed| listed.slug.as_str()).collect();
-        assert_eq!(slugs, ["createrington", "test-server"]);
+        let slugs: Vec<_> = listed.iter().map(Instance::pack_slug).collect();
+        assert_eq!(slugs, [Some("createrington"), Some("test-server")]);
         let old = &listed[0];
         assert!(old.describe(&project("Createrington Pack")).await.unwrap());
         assert_eq!(file_of(old.folder())["slug"], json!("createrington"));
         assert_eq!(
-            instances.find(&listed[1].id).await.unwrap().slug,
-            "test-server"
+            instances.find(&listed[1].id).await.unwrap().pack_slug(),
+            Some("test-server")
         );
     }
 
@@ -797,7 +907,7 @@ pub(crate) mod tests {
             .unwrap();
 
         assert_ne!(test.id, main.id);
-        assert_eq!(test.slug, "test-server");
+        assert_eq!(test.pack_slug(), Some("test-server"));
         assert_eq!(test.name, "Test server");
         assert_eq!(test.project, None);
         assert_eq!(test.folder(), root.join("instances/Test server"));
@@ -858,8 +968,8 @@ pub(crate) mod tests {
             .unwrap();
 
         let listed = instances.list().await.unwrap();
-        let slugs: Vec<&str> = listed.iter().map(|listed| listed.slug.as_str()).collect();
-        assert_eq!(slugs, ["createrington", "test-server"]);
+        let slugs: Vec<_> = listed.iter().map(Instance::pack_slug).collect();
+        assert_eq!(slugs, [Some("createrington"), Some("test-server")]);
         assert!(listed[0].waits_for_its_name());
         assert_eq!(listed[1], test);
         assert_eq!(
@@ -881,8 +991,12 @@ pub(crate) mod tests {
         assert_eq!(instance.folder(), folder);
         assert_eq!(instance.folder_name(), "Createrington");
         assert_eq!(instance.name, "Createrington");
-        assert_eq!(instance.origin, Origin::Createrington);
-        assert_eq!(instance.slug, "createrington");
+        assert_eq!(
+            instance.origin,
+            Origin::Createrington {
+                slug: "createrington".into()
+            }
+        );
         assert!(instance.created_at > 0);
         assert!(instance.usable().is_ok());
         assert_eq!(
@@ -1320,8 +1434,9 @@ pub(crate) mod tests {
         let instance = Instance {
             id: InstanceId("an-id".into()),
             name: "Createrington".into(),
-            origin: Origin::Createrington,
-            slug: "createrington".into(),
+            origin: Origin::Createrington {
+                slug: "createrington".into(),
+            },
             created_at: 1_790_000_000,
             project: None,
             folder: PathBuf::from("instances").join("Createrington"),
@@ -1334,11 +1449,127 @@ pub(crate) mod tests {
             json!({
                 "id": "an-id",
                 "name": "Createrington",
-                "origin": { "source": "createrington" },
-                "slug": "createrington",
+                "origin": { "source": "createrington", "slug": "createrington" },
                 "createdAt": 1_790_000_000,
                 "project": null,
             })
         );
+
+        let custom = Instance {
+            origin: Origin::Custom {
+                minecraft_version: "1.21.1".into(),
+                loader: None,
+            },
+            ..instance
+        };
+        assert_eq!(
+            serde_json::to_value(&custom).unwrap()["origin"],
+            json!({ "source": "custom", "minecraftVersion": "1.21.1", "loader": null })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_custom_instance_is_made_for_its_game_and_has_no_pack() {
+        let root = scratch_dir("instance-custom");
+        let instances = Instances::new(&root, Channel::Dev);
+
+        let plain = instances
+            .create_custom(" Vanilla ", "1.21.1", None)
+            .await
+            .unwrap();
+        let with_loader = instances
+            .create_custom("", "1.21.1", Some("neoforge-21.1.249"))
+            .await
+            .unwrap();
+
+        assert_eq!(plain.name, "Vanilla");
+        assert_eq!(plain.pack_slug(), None);
+        assert_eq!(
+            plain.origin,
+            Origin::Custom {
+                minecraft_version: "1.21.1".into(),
+                loader: None,
+            }
+        );
+        assert_eq!(plain.folder(), root.join("instances/Vanilla"));
+        assert!(!plain.waits_for_its_name());
+        assert_eq!(
+            file_of(plain.folder()),
+            json!({
+                "format": 1,
+                "id": plain.id,
+                "name": "Vanilla",
+                "channel": "dev",
+                "origin": { "source": "custom", "minecraftVersion": "1.21.1", "loader": null },
+                "createdAt": plain.created_at,
+            })
+        );
+        assert_eq!(with_loader.name, "Minecraft 1.21.1 with NeoForge 21.1.249");
+        assert_eq!(
+            file_of(with_loader.folder())["origin"],
+            json!({ "source": "custom", "minecraftVersion": "1.21.1", "loader": "neoforge-21.1.249" })
+        );
+
+        let listed = instances.list().await.unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.contains(&plain));
+        assert!(listed.contains(&with_loader));
+        assert_eq!(instances.find(&plain.id).await.unwrap(), plain);
+        let main = instances
+            .of_pack("createrington", "Createrington", None)
+            .await
+            .unwrap();
+        assert_ne!(main.id, plain.id);
+        assert_eq!(main.pack_slug(), Some("createrington"));
+        assert_eq!(instances.list().await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_custom_instance_with_a_loader_this_launcher_does_not_install_is_refused() {
+        let root = scratch_dir("instance-custom-loader");
+        let instances = Instances::new(&root, Channel::Dev);
+
+        let refused = instances
+            .create_custom("Fabric", "1.21.1", Some("fabric-0.16.5"))
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(InstallError::UnsupportedLoader(name)) if name == "fabric-0.16.5"
+        ));
+        assert!(!root.join("instances").exists());
+    }
+
+    #[tokio::test]
+    async fn a_custom_instance_written_by_hand_is_read() {
+        let root = scratch_dir("instance-custom-by-hand");
+        let folder = root.join("instances").join("Vanilla 1.19");
+        std::fs::create_dir_all(&folder).unwrap();
+        let stored = json!({
+            "format": 1,
+            "id": "by-hand",
+            "name": "Vanilla 1.19",
+            "channel": "dev",
+            "origin": { "source": "custom", "minecraftVersion": "1.19", "loader": null },
+            "createdAt": 1_790_000_000,
+        });
+        std::fs::write(
+            folder.join(INSTANCE_FILE),
+            serde_json::to_vec(&stored).unwrap(),
+        )
+        .unwrap();
+
+        let listed = Instances::new(&root, Channel::Dev).list().await.unwrap();
+
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "Vanilla 1.19");
+        assert_eq!(
+            listed[0].origin,
+            Origin::Custom {
+                minecraft_version: "1.19".into(),
+                loader: None,
+            }
+        );
+        assert_eq!(folders(&root), ["Vanilla 1.19"]);
     }
 }
