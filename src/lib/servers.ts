@@ -38,14 +38,6 @@ export interface ServerRow {
   status: ServerStatus;
 }
 
-export type ServersFailureKind =
-  "store" | "client" | "list" | "address" | "unknown-instance";
-
-export interface ServersFailure {
-  kind: ServersFailureKind;
-  message: string;
-}
-
 export type ServerFilter = "all" | "starred" | "online" | "offline";
 
 export const SHOWN_HEADS = 5;
