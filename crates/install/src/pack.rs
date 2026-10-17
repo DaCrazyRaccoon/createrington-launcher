@@ -589,7 +589,14 @@ fn named(file: &PackFile) -> String {
 
 fn zip_hosts(pack: &Pack) -> Hosts {
     match pack.project.as_ref().map(|project| &project.source) {
-        None | Some(ProjectSource::Curseforge) => Hosts::Curseforge,
+        None => {
+            log::warn!(
+                "pack {} comes without a project this launcher can read, its zip is only taken from CurseForge's CDN",
+                pack.version
+            );
+            Hosts::Curseforge
+        }
+        Some(ProjectSource::Curseforge) => Hosts::Curseforge,
         Some(ProjectSource::Modrinth) => Hosts::Modrinth,
         Some(ProjectSource::Other(name)) if name == APP_PROJECT_SOURCE => Hosts::Sandbox,
         Some(ProjectSource::Other(_)) => Hosts::Unknown,

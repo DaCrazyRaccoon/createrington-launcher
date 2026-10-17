@@ -19,7 +19,7 @@ const RESOLVE_TIMEOUT: Duration = Duration::from_secs(90);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pack {
-    /// The modpack itself as its site publishes it: name, icon, summary, page. `None` from an app that does not identify it yet, and when the app describes it in a way this launcher cannot read: the project only decorates the pack and never keeps it from being installed.
+    /// The modpack itself as its site publishes it: name, icon, summary, page. Its source also decides which hosts the zip may come from. `None` from an app that does not identify it yet, and when the app describes it in a way this launcher cannot read: the zip is then only taken from CurseForge's CDN, so a pack served from elsewhere cannot be installed.
     #[serde(default, deserialize_with = "readable_project")]
     pub project: Option<Project>,
     pub version: String,
