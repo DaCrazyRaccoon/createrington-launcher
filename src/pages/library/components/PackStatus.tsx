@@ -8,6 +8,7 @@ interface PackStatusProps {
   progress?: number | null;
   highlight?: boolean;
   failed?: boolean;
+  className?: string;
 }
 
 export function PackStatus({
@@ -16,9 +17,15 @@ export function PackStatus({
   progress = null,
   highlight = false,
   failed = false,
+  className,
 }: PackStatusProps) {
   return (
-    <div className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs tabular-nums">
+    <div
+      className={cn(
+        "text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs tabular-nums",
+        className,
+      )}
+    >
       {progress === null ? (
         <>
           <StatusDot tone={tone} />

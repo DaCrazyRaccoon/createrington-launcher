@@ -46,6 +46,7 @@ export function ContinueBanner({
           text={line}
           progress={entry.progress}
           highlight={entry.action === "update" && !entry.busy}
+          className="w-64"
         />
         <div className="flex gap-2">
           <RunButton
