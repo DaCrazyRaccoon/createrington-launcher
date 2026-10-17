@@ -112,6 +112,8 @@ pub enum InstallError {
     ContentAddedFrom { name: String, site: ProjectSource },
     #[error("No file of {0} fits this modpack's Minecraft version and loader.")]
     ContentUnfit(String),
+    #[error("This instance has no mod loader, so it cannot take mods.")]
+    NoLoader,
     /// `page_url` is where the player downloads the file by hand.
     #[error("{name} cannot be downloaded by the launcher. Download it from its page and drop it into the folder.")]
     ContentManual { name: String, page_url: String },
@@ -194,6 +196,7 @@ impl InstallError {
             Self::ContentInPack(_) => "content-in-pack",
             Self::ContentAddedFrom { .. } => "content-added-from",
             Self::ContentUnfit(_) => "content-unfit",
+            Self::NoLoader => "no-loader",
             Self::ContentManual { .. } => "content-manual",
             Self::ContentNotFound(_) => "content-not-found",
             Self::ContentSite(_) => "content-site",

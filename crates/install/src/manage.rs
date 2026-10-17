@@ -224,13 +224,22 @@ fn target_of(game: &GameVersion) -> ContentTarget {
     }
 }
 
+/// Whether the instance can take content of this kind: a mod needs a loader to load it, plain Minecraft has none.
+fn fits(game: &GameVersion, kind: &ContentKind) -> Result<(), InstallError> {
+    match (kind, &game.loader) {
+        (ContentKind::Mod, None) => Err(InstallError::NoLoader),
+        _ => Ok(()),
+    }
+}
+
 /// The target for content of a kind: a mod must fit the loader too, a resource pack or a shader only the Minecraft version.
-fn target_for(game: &GameVersion, kind: &ContentKind) -> ContentTarget {
+fn target_for(game: &GameVersion, kind: &ContentKind) -> Result<ContentTarget, InstallError> {
+    fits(game, kind)?;
     let mut target = target_of(game);
     if *kind != ContentKind::Mod {
         target.loader = None;
     }
-    target
+    Ok(target)
 }
 
 /// The target as the cache keys answers by it, so an answer given for one release is not served for another.
@@ -415,7 +424,7 @@ impl Installer {
         let game = self
             .game_of(record.as_ref())?
             .ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&game, &kind);
+        let target = target_for(&game, &kind)?;
         let query = ContentQuery {
             text: text.to_owned(),
             kind,
@@ -456,7 +465,7 @@ impl Installer {
         filters: ContentFilters,
     ) -> Result<u32, InstallError> {
         let game = self.game().await?.ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&game, &kind);
+        let target = target_for(&game, &kind)?;
         let query = ContentQuery {
             text: text.to_owned(),
             kind,
@@ -480,7 +489,7 @@ impl Installer {
             .next()
             .ok_or_else(|| InstallError::ContentNotFound(source.site()))?;
         let game = self.game().await?.ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&game, &project.kind);
+        let target = target_for(&game, &project.kind)?;
         let page = ContentPage { page: 0, limit: 1 };
         let file = source
             .files(project_id, &target, page)
@@ -518,6 +527,7 @@ impl Installer {
         let game = self
             .game_of(record.as_ref())?
             .ok_or(InstallError::NotInstalled)?;
+        fits(&game, &project.kind)?;
         let target = target_of(&game);
         let folder = project
             .kind
@@ -1161,7 +1171,7 @@ impl Installer {
         let game = self
             .game_of(record.as_ref())?
             .ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&game, &project.kind);
+        let target = target_for(&game, &project.kind)?;
         let listed = source.files(project_id, &target, page).await?;
         let entries = self.entries(record.as_ref(), &added).await?;
         let wanted = (site, project.id.clone());
@@ -1648,19 +1658,43 @@ pub(crate) mod tests {
                 ContentFilters::default(),
                 page,
             )
+            .await;
+        assert!(
+            matches!(mods, Err(InstallError::NoLoader)),
+            "plain Minecraft loads no mods"
+        );
+        assert!(matches!(
+            installer.content_plan_newest(&modrinth, "sodium").await,
+            Err(InstallError::NoLoader)
+        ));
+        assert!(matches!(
+            installer.content_plan(&modrinth, "sodium-v1").await,
+            Err(InstallError::NoLoader)
+        ));
+        assert!(modrinth
+            .asked()
+            .iter()
+            .all(|asked| !asked.starts_with("search")));
+
+        let packs = installer
+            .content_search(
+                &modrinth,
+                ContentKind::Resourcepack,
+                "",
+                ContentFilters::default(),
+                page,
+            )
             .await
             .unwrap();
-
-        assert_eq!(mods.projects.len(), 1);
+        assert_eq!(packs.projects.len(), 1);
         assert_eq!(
-            mods.target,
+            packs.target,
             ContentTarget {
                 minecraft_version: Some("1.21.1".into()),
                 loader: None,
-            },
-            "plain Minecraft asks for no loader"
+            }
         );
-        assert_eq!(mods.projects[0].installed, None);
+        assert_eq!(packs.projects[0].installed, None);
 
         installer
             .content_install(&modrinth, "faithful-v1", &[])
