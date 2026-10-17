@@ -6,12 +6,15 @@ export type LastView = { kind: "library" } | { kind: "instance"; id: string };
 
 export type StatusTone = "ready" | "missing" | "busy";
 
+export type LibrarySort = "recent" | "name";
+
 export interface StartView {
   instance: Instance;
   library: boolean;
 }
 
 const LIBRARY: LastView = { kind: "library" };
+const MS_PER_SECOND = 1000;
 
 const LOADER_NAMES: Record<LoaderKind, string> = {
   neoforge: "NeoForge",
@@ -27,6 +30,29 @@ export function setLastView(view: LastView): Promise<void> {
 
 export function getRunningGame(): Promise<string | null> {
   return invoke<string | null>("game_running");
+}
+
+export function getLastPlayed(): Promise<Record<string, number>> {
+  return invoke<Record<string, number>>("game_last_played");
+}
+
+export function newestPlays(
+  known: Record<string, number>,
+  listed: Record<string, number>,
+): Record<string, number> {
+  const newest = { ...known };
+  for (const [id, at] of Object.entries(listed)) {
+    newest[id] = Math.max(newest[id] ?? 0, at);
+  }
+  return newest;
+}
+
+export function startedNow(
+  known: Record<string, number>,
+  id: string,
+  nowMs: number,
+): Record<string, number> {
+  return newestPlays(known, { [id]: Math.floor(nowMs / MS_PER_SECOND) });
 }
 
 export function startView(
@@ -48,6 +74,21 @@ export function byName<T extends { name: string }>(items: T[]): T[] {
   return [...items].sort((one, other) =>
     one.name.localeCompare(other.name, undefined, { sensitivity: "base" }),
   );
+}
+
+export function byRecentPlay<
+  T extends { name: string; lastPlayed: number | null },
+>(items: T[]): T[] {
+  return byName(items).sort(
+    (one, other) => (other.lastPlayed ?? -1) - (one.lastPlayed ?? -1),
+  );
+}
+
+export function sorted<T extends { name: string; lastPlayed: number | null }>(
+  items: T[],
+  sort: LibrarySort,
+): T[] {
+  return sort === "recent" ? byRecentPlay(items) : byName(items);
 }
 
 export function gameLine(game: ReleaseGame | null): string | null {

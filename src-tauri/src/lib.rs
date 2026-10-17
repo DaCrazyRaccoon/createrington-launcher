@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     convert::Infallible,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -1199,6 +1200,20 @@ fn game_stop(instance: InstanceId, game: State<'_, Game>) -> bool {
 }
 
 #[tauri::command]
+async fn game_last_played(
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<HashMap<InstanceId, u64>, InstallFailure> {
+    let mut played = HashMap::new();
+    for instance in instances.list().await? {
+        if let Some(at) = game.last_played(&instance).await {
+            played.insert(instance.id, at);
+        }
+    }
+    Ok(played)
+}
+
+#[tauri::command]
 async fn view_last_get(game: State<'_, Game>) -> Result<LastView, ()> {
     Ok(game.last_view().await)
 }
@@ -1620,6 +1635,7 @@ pub fn run() {
             game_status,
             game_running,
             game_stop,
+            game_last_played,
             view_last_get,
             view_last_set,
             log_share,

@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use launcher_install::{Instance, InstanceId, LaunchProfile};
@@ -218,6 +218,29 @@ impl Game {
         Ok(on)
     }
 
+    /// When the game of this instance was last started, in seconds since 1970. `None` until it has been.
+    pub async fn last_played(&self, instance: &Instance) -> Option<u64> {
+        let _saving = self.saving.lock().await;
+        let (_, own) = self.settings(instance).await;
+        own.last_played_at
+    }
+
+    async fn note_played(&self, instance: &Instance) {
+        let _saving = self.saving.lock().await;
+        let Some(own) = settings::load_readable(&settings_of(instance)).await else {
+            log::warn!(
+                "did not note when {} was played: its settings cannot be read",
+                instance.id
+            );
+            return;
+        };
+        let (_, mut own) = self.settings_with(instance, own).await;
+        own.last_played_at = Some(seconds_now());
+        if let Err(error) = save_own(instance, &own).await {
+            log::warn!("could not note when {} was played: {error}", instance.id);
+        }
+    }
+
     /// Whether Discord shows what the player plays. On until it is turned off.
     pub async fn discord_presence(&self) -> bool {
         let _saving = self.saving.lock().await;
@@ -297,6 +320,7 @@ impl Game {
             .map_err(GameError::Start)?;
         drop(player);
         log::info!("{headline}");
+        self.note_played(instance).await;
 
         let process = game.id();
         let mut on_window = Some(on_window);
@@ -391,8 +415,16 @@ impl Game {
     }
 
     async fn settings(&self, instance: &Instance) -> (LauncherSettings, InstanceSettings) {
+        let own = settings::load(&settings_of(instance)).await;
+        self.settings_with(instance, own).await
+    }
+
+    async fn settings_with(
+        &self,
+        instance: &Instance,
+        mut own: InstanceSettings,
+    ) -> (LauncherSettings, InstanceSettings) {
         let mut launcher: LauncherSettings = settings::load(&self.settings).await;
-        let mut own: InstanceSettings = settings::load(&settings_of(instance)).await;
         if let Some(before) = own.memory_before_launcher_settings.take() {
             let moved = self
                 .move_memory(before, &mut launcher, instance, &mut own)
@@ -423,6 +455,12 @@ impl Game {
         }
         save_own(instance, own).await
     }
+}
+
+fn seconds_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 fn settings_of(instance: &Instance) -> PathBuf {
@@ -728,6 +766,8 @@ mod tests {
     #[tokio::test]
     async fn game_that_closes_normally_did_not_crash_and_left_its_output() {
         let (game, instance, profile, dir) = game("play-ok").await;
+        assert_eq!(game.last_played(&instance).await, None);
+        let before = seconds_now();
 
         let exit = game
             .play(&instance, &profile, player("matej"), None, || {})
@@ -749,6 +789,10 @@ mod tests {
         assert!(log.starts_with("Starting Minecraft 1.21.1 for matej with "));
         assert!(log.contains("game output"));
         assert!(!log.contains(TOKEN));
+        let played = game.last_played(&instance).await.unwrap();
+        assert!(played >= before && played <= seconds_now());
+        let other = other_instance_in(&dir).await;
+        assert_eq!(game.last_played(&other).await, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1208,6 +1252,44 @@ mod tests {
             std::fs::read_to_string(&instance_file).unwrap(),
             "{\n  \"format\": 2,\n  \"gameWindow\": \"fullscreen\"\n}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_start_is_noted_next_to_the_settings_the_player_chose() {
+        let (game, instance, profile, dir) = game("play-noted-keeps-settings").await;
+        let instance_file = instance.folder().join("launcher.json");
+        std::fs::write(
+            &instance_file,
+            br#"{"format":1,"customMemoryMb":3072,"contentManagement":true}"#,
+        )
+        .unwrap();
+
+        game.play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+
+        let stored: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&instance_file).unwrap()).unwrap();
+        assert_eq!(stored["customMemoryMb"], 3072);
+        assert_eq!(stored["contentManagement"], true);
+        assert!(stored["lastPlayedAt"].is_u64());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_start_leaves_settings_it_cannot_read_as_they_are() {
+        let (game, instance, profile, dir) = game("play-noted-unreadable").await;
+        let instance_file = instance.folder().join("launcher.json");
+        let broken = br#"{"customMemoryMb":3072,"#;
+        std::fs::write(&instance_file, broken).unwrap();
+
+        game.play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+
+        assert_eq!(std::fs::read(&instance_file).unwrap(), broken);
+        assert_eq!(game.last_played(&instance).await, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
