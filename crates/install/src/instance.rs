@@ -416,8 +416,8 @@ impl Instances {
         })
     }
 
-    /// A new instance without a pack, in a folder named after `name` that stays: it runs Minecraft `minecraft_version`, plain or with `loader` as a pack manifest names it. A loader this launcher does not install is refused. An empty name is the game's.
-    pub async fn create_custom(
+    /// A new instance without a pack, in a folder named after `name` that stays: it runs Minecraft `minecraft_version`, plain or with `loader` as a pack manifest names it. A loader this launcher does not install is refused; the version is the caller's to check, as `Installers::create_custom` does. An empty name is the game's.
+    pub(crate) async fn create_custom(
         &self,
         name: &str,
         minecraft_version: &str,

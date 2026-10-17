@@ -30,7 +30,7 @@ use crate::{
     lock::SharedLock,
     marker::Recorded,
     minecraft::{self, ClientPlan},
-    mojang::Mojang,
+    mojang::{Mojang, Releases},
     pack::{self, InstallOutcome, PackRecord},
     profile::{self, LaunchProfile},
     progress::{Progress, ProgressSnapshot},
@@ -256,6 +256,8 @@ impl Plans {
 }
 
 const LOADER_WORK_BYTES: u64 = 200_000_000;
+/// How long Mojang's list of versions is taken without asking again. A release comes out a few times a year.
+const RELEASES_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
 const SPARE_BYTES: u64 = 100_000_000;
 /// How long the check before the game, and the listing of the contents, wait for the app to place the installed files. Nothing the game needs depends on the answer.
 const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
@@ -313,6 +315,8 @@ pub struct Installers {
     history: DownloadHistory,
     holding: Arc<AtomicUsize>,
     installers: Mutex<HashMap<InstanceId, Arc<Installer>>>,
+    /// Mojang's releases as last read, and when.
+    releases: Mutex<Option<(Instant, Releases)>>,
 }
 
 impl Installers {
@@ -356,12 +360,57 @@ impl Installers {
             history,
             holding: Arc::default(),
             installers: Mutex::default(),
+            releases: Mutex::default(),
         }
     }
 
     /// The versions of Minecraft an instance can be made for, the newest first: Mojang's full releases from 1.19 on.
     pub async fn minecraft_versions(&self) -> Result<Vec<String>, InstallError> {
-        self.mojang.releases(&self.downloader).await
+        Ok(self.releases().await?.offered().to_vec())
+    }
+
+    /// A new instance without a pack, as `Instances::create_custom` makes it, for a version among `minecraft_versions`: an older release is refused as too old, a version Mojang does not list as not existing.
+    pub async fn create_custom(
+        &self,
+        name: &str,
+        minecraft_version: &str,
+        loader: Option<&str>,
+    ) -> Result<Instance, InstallError> {
+        self.releases().await?.check(minecraft_version)?;
+        self.instances
+            .create_custom(name, minecraft_version, loader)
+            .await
+    }
+
+    /// Mojang's releases, read once an hour. When Mojang cannot be reached, the last answer of this run serves.
+    async fn releases(&self) -> Result<Releases, InstallError> {
+        let kept = self
+            .releases
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some((read_at, releases)) = &kept {
+            if read_at.elapsed() < RELEASES_FRESH_FOR {
+                return Ok(releases.clone());
+            }
+        }
+        match self.mojang.releases(&self.downloader).await {
+            Ok(releases) => {
+                let mut cached = self.releases.lock().unwrap_or_else(PoisonError::into_inner);
+                *cached = Some((Instant::now(), releases.clone()));
+                Ok(releases)
+            }
+            Err(error) => match kept {
+                Some((_, releases)) => {
+                    log::warn!(
+                        "Mojang's list of versions could not be read again, the one from before serves: {}",
+                        with_causes(&error)
+                    );
+                    Ok(releases)
+                }
+                None => Err(error),
+            },
+        }
     }
 
     /// Whether a repair of any instance is on. It rewrites what the game runs on, so no game starts meanwhile.
@@ -3995,6 +4044,67 @@ displayURL = "https://example.com/handmade"
         assert!(refused(installer.profile().await.map(|_| ())));
         assert_eq!(asked(&source), 0);
         assert!(site.requests().is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn minecraft_versions_are_read_once_and_a_custom_instance_is_made_for_one_of_them() {
+        let (installers, site, root, _) = installers("installer-versions").await;
+        publish_versions(
+            &site,
+            &[
+                version(&site, "1.21.1", ASSETS),
+                version(&site, "1.19", &[]),
+                version(&site, "1.18.2", &[]),
+            ],
+        );
+        let manifests = || {
+            site.requests()
+                .iter()
+                .filter(|page| page.as_str() == "/version_manifest_v2.json")
+                .count()
+        };
+
+        assert_eq!(
+            installers.minecraft_versions().await.unwrap(),
+            ["1.21.1", "1.19"]
+        );
+        assert_eq!(
+            installers.minecraft_versions().await.unwrap(),
+            ["1.21.1", "1.19"]
+        );
+        assert_eq!(manifests(), 1, "the list is kept for the session");
+
+        assert!(matches!(
+            installers.create_custom("Old", "1.18.2", None).await,
+            Err(InstallError::UnsupportedVersion(id)) if id == "1.18.2"
+        ));
+        assert!(matches!(
+            installers.create_custom("Typo", "1.21.1.1", None).await,
+            Err(InstallError::UnknownVersion(id)) if id == "1.21.1.1"
+        ));
+        assert!(matches!(
+            installers
+                .create_custom("Fabric", "1.21.1", Some("fabric-0.16.5"))
+                .await,
+            Err(InstallError::UnsupportedLoader(_))
+        ));
+        assert!(std::fs::read_dir(root.join("instances"))
+            .map(|folders| folders.count() == 0)
+            .unwrap_or(true));
+
+        let made = installers
+            .create_custom("Vanilla", "1.21.1", None)
+            .await
+            .unwrap();
+        assert_eq!(
+            made.origin,
+            Origin::Custom {
+                minecraft_version: "1.21.1".into(),
+                loader: None,
+            }
+        );
+        assert_eq!(manifests(), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -186,6 +186,29 @@ pub(crate) struct Published {
     pub sha1: Sha1,
 }
 
+/// Mojang's full releases, the newest first. The first `offered` of them are from `OLDEST_VERSION` on: the versions an instance can be made for. None of them when Mojang's list does not name `OLDEST_VERSION`, so nothing older is ever offered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Releases {
+    ids: Vec<String>,
+    offered: usize,
+}
+
+impl Releases {
+    /// The versions an instance can be made for, the newest first.
+    pub(crate) fn offered(&self) -> &[String] {
+        &self.ids[..self.offered]
+    }
+
+    /// Whether an instance can be made for Minecraft `id`: a release before `OLDEST_VERSION` is too old, a version Mojang does not list as a release does not exist.
+    pub(crate) fn check(&self, id: &str) -> Result<(), InstallError> {
+        match self.ids.iter().position(|known| known == id) {
+            Some(at) if at < self.offered => Ok(()),
+            Some(_) => Err(InstallError::UnsupportedVersion(id.to_owned())),
+            None => Err(InstallError::UnknownVersion(id.to_owned())),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct VersionManifest {
     versions: Vec<VersionEntry>,
@@ -248,26 +271,24 @@ impl Mojang {
         Ok((metadata, bytes))
     }
 
-    /// The versions of Minecraft this launcher installs, the newest first: Mojang's full releases from `OLDEST_VERSION` on, no snapshots. Empty when Mojang's list does not name `OLDEST_VERSION`, so nothing older is ever offered.
-    pub(crate) async fn releases(
-        &self,
-        downloader: &Downloader,
-    ) -> Result<Vec<String>, InstallError> {
+    /// Mojang's full releases of Minecraft, no snapshots, the newest first, and which of them this launcher installs.
+    pub(crate) async fn releases(&self, downloader: &Downloader) -> Result<Releases, InstallError> {
         let manifest: VersionManifest =
             fetch_json(downloader, &self.version_manifest_url, None).await?;
-        let mut releases = Vec::new();
-        for version in manifest.versions {
-            if version.kind != RELEASE {
-                continue;
+        let ids: Vec<String> = manifest
+            .versions
+            .into_iter()
+            .filter(|version| version.kind == RELEASE)
+            .map(|version| version.id)
+            .collect();
+        let offered = match ids.iter().position(|id| id == OLDEST_VERSION) {
+            Some(oldest) => oldest + 1,
+            None => {
+                log::warn!("Mojang's list of versions does not name Minecraft {OLDEST_VERSION}");
+                0
             }
-            let oldest = version.id == OLDEST_VERSION;
-            releases.push(version.id);
-            if oldest {
-                return Ok(releases);
-            }
-        }
-        log::warn!("Mojang's list of versions does not name Minecraft {OLDEST_VERSION}");
-        Ok(Vec::new())
+        };
+        Ok(Releases { ids, offered })
     }
 
     pub(crate) async fn java_runtime(
@@ -341,7 +362,21 @@ mod tests {
 
         let releases = mojang.releases(&Downloader::for_tests()).await.unwrap();
 
-        assert_eq!(releases, ["26.3", "1.21.1", "1.19.4", "1.19"]);
+        assert_eq!(releases.offered(), ["26.3", "1.21.1", "1.19.4", "1.19"]);
+        assert!(releases.check("26.3").is_ok());
+        assert!(releases.check("1.19").is_ok());
+        assert!(matches!(
+            releases.check("1.18.2"),
+            Err(InstallError::UnsupportedVersion(id)) if id == "1.18.2"
+        ));
+        assert!(matches!(
+            releases.check("26.4-snapshot-4"),
+            Err(InstallError::UnknownVersion(id)) if id == "26.4-snapshot-4"
+        ));
+        assert!(matches!(
+            releases.check("1.99"),
+            Err(InstallError::UnknownVersion(_))
+        ));
     }
 
     #[tokio::test]
@@ -355,7 +390,11 @@ mod tests {
 
         let releases = mojang.releases(&Downloader::for_tests()).await.unwrap();
 
-        assert!(releases.is_empty());
+        assert!(releases.offered().is_empty());
+        assert!(matches!(
+            releases.check("1.21.1"),
+            Err(InstallError::UnsupportedVersion(_))
+        ));
     }
 
     #[test]
