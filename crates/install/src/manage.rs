@@ -24,7 +24,7 @@ use crate::{
     history::{DownloadAction, DownloadItem},
     inspect,
     installer::{seconds_now, Installer, Settled, Step, Stop, PROJECTS_FRESH_FOR_SECS},
-    loader::Loader,
+    loader::{GameVersion, Loader},
     marker::InstalledFile,
     pack::{self, content_path, key, toggled, PackRecord},
     progress::Progress,
@@ -216,22 +216,21 @@ fn content_loader(loader: &Loader) -> ContentLoader {
     }
 }
 
-/// The Minecraft version and loader the record's release runs on, for asking a site about files that fit.
-fn target_of(record: &PackRecord) -> Result<ContentTarget, InstallError> {
-    let loader = Loader::parse(&record.loader)?;
-    Ok(ContentTarget {
-        minecraft_version: Some(record.minecraft_version.clone()),
-        loader: Some(content_loader(&loader)),
-    })
+/// The Minecraft version and loader the instance runs, for asking a site about files that fit.
+fn target_of(game: &GameVersion) -> ContentTarget {
+    ContentTarget {
+        minecraft_version: Some(game.minecraft.clone()),
+        loader: game.loader.as_ref().map(content_loader),
+    }
 }
 
 /// The target for content of a kind: a mod must fit the loader too, a resource pack or a shader only the Minecraft version.
-fn target_for(record: &PackRecord, kind: &ContentKind) -> Result<ContentTarget, InstallError> {
-    let mut target = target_of(record)?;
+fn target_for(game: &GameVersion, kind: &ContentKind) -> ContentTarget {
+    let mut target = target_of(game);
     if *kind != ContentKind::Mod {
         target.loader = None;
     }
-    Ok(target)
+    target
 }
 
 /// The target as the cache keys answers by it, so an answer given for one release is not served for another.
@@ -413,8 +412,10 @@ impl Installer {
         page: ContentPage,
     ) -> Result<ContentHits, InstallError> {
         let (record, added) = self.record_and_added().await?;
-        let record = record.ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&record, &kind)?;
+        let game = self
+            .game_of(record.as_ref())?
+            .ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&game, &kind);
         let query = ContentQuery {
             text: text.to_owned(),
             kind,
@@ -423,7 +424,7 @@ impl Installer {
             page,
         };
         let found = source.search(&query).await?;
-        let entries = self.entries(Some(&record), &added).await?;
+        let entries = self.entries(record.as_ref(), &added).await?;
         let present = self.present(&entries).await;
         let projects = found
             .projects
@@ -454,8 +455,8 @@ impl Installer {
         text: &str,
         filters: ContentFilters,
     ) -> Result<u32, InstallError> {
-        let record = self.record().await?.ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&record, &kind)?;
+        let game = self.game().await?.ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&game, &kind);
         let query = ContentQuery {
             text: text.to_owned(),
             kind,
@@ -478,8 +479,8 @@ impl Installer {
             .into_iter()
             .next()
             .ok_or_else(|| InstallError::ContentNotFound(source.site()))?;
-        let record = self.record().await?.ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&record, &project.kind)?;
+        let game = self.game().await?.ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&game, &project.kind);
         let page = ContentPage { page: 0, limit: 1 };
         let file = source
             .files(project_id, &target, page)
@@ -514,13 +515,15 @@ impl Installer {
         project: Project,
     ) -> Result<ContentPlan, InstallError> {
         let (record, added) = self.record_and_added().await?;
-        let record = record.ok_or(InstallError::NotInstalled)?;
-        let target = target_of(&record)?;
+        let game = self
+            .game_of(record.as_ref())?
+            .ok_or(InstallError::NotInstalled)?;
+        let target = target_of(&game);
         let folder = project
             .kind
             .folder()
             .ok_or_else(|| InstallError::ContentUnfit(project.name.clone()))?;
-        let entries = self.entries(Some(&record), &added).await?;
+        let entries = self.entries(record.as_ref(), &added).await?;
         let present = self.present(&entries).await;
 
         let replaces = match present.path_of(&project) {
@@ -697,8 +700,9 @@ impl Installer {
     ) -> Result<ContentInstalled, InstallError> {
         self.update_step(Some(Step::Content));
         let (record, mut added) = self.record_and_added().await?;
-        let record = record.ok_or(InstallError::NotInstalled)?;
-        let entries = self.entries(Some(&record), &added).await?;
+        self.game_of(record.as_ref())?
+            .ok_or(InstallError::NotInstalled)?;
+        let entries = self.entries(record.as_ref(), &added).await?;
         let instance = self.instance.folder();
 
         let mut files: Vec<(ContentFile, PackFolder, Option<String>)> =
@@ -1154,10 +1158,12 @@ impl Installer {
                 .ok_or_else(|| InstallError::ContentNotFound(site.clone()))?,
         };
         let (record, added) = self.record_and_added().await?;
-        let record = record.ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&record, &project.kind)?;
+        let game = self
+            .game_of(record.as_ref())?
+            .ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&game, &project.kind);
         let listed = source.files(project_id, &target, page).await?;
-        let entries = self.entries(Some(&record), &added).await?;
+        let entries = self.entries(record.as_ref(), &added).await?;
         let wanted = (site, project.id.clone());
         let installed = entries
             .iter()
@@ -1178,16 +1184,16 @@ impl Installer {
         refresh: bool,
     ) -> Result<ContentUpdates, InstallError> {
         let (record, added) = self.record_and_added().await?;
-        let Some(record) = record else {
+        let Some(game) = self.game_of(record.as_ref())? else {
             return Ok(ContentUpdates::default());
         };
-        let target = target_of(&record)?;
+        let target = target_of(&game);
         let target_key = target_key(&target);
         let site = source.site();
-        let entries = self.entries(Some(&record), &added).await?;
+        let entries = self.entries(record.as_ref(), &added).await?;
         let hashes: HashMap<String, Sha1> = record
-            .files
             .iter()
+            .flat_map(|record| record.files.iter())
             .map(|file| (key(&file.file.path), file.file.sha1))
             .collect();
         let mut installed: Vec<(String, InstalledContent)> = Vec::new();
@@ -1332,7 +1338,7 @@ pub(crate) mod tests {
     use crate::{
         content::UNKNOWN_FOR_SECS,
         hash::Sha1,
-        installer::tests::{installer, pack, pack_of},
+        installer::tests::{custom_installer, installer, pack, pack_of},
         pack::tests::{Listed, MODS},
         testing::{archive_of, Site},
     };
@@ -1608,6 +1614,67 @@ pub(crate) mod tests {
                 })
                 .collect())
         }
+    }
+
+    #[tokio::test]
+    async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pack() {
+        let (installer, site, _root, _) = custom_installer("manage-custom", "1.21.1", None).await;
+        let modrinth = FakeContent::new(ProjectSource::Modrinth)
+            .project("sodium", "sodium", ContentKind::Mod)
+            .project("faithful", "faithful", ContentKind::Resourcepack)
+            .file(
+                &site,
+                "sodium",
+                "sodium-v1",
+                "sodium.jar",
+                Some(b"sodium"),
+                &[],
+            )
+            .file(
+                &site,
+                "faithful",
+                "faithful-v1",
+                "faithful.zip",
+                Some(b"faithful"),
+                &[],
+            );
+        let page = ContentPage { page: 0, limit: 20 };
+
+        let mods = installer
+            .content_search(
+                &modrinth,
+                ContentKind::Mod,
+                "",
+                ContentFilters::default(),
+                page,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(mods.projects.len(), 1);
+        assert_eq!(
+            mods.target,
+            ContentTarget {
+                minecraft_version: Some("1.21.1".into()),
+                loader: None,
+            },
+            "plain Minecraft asks for no loader"
+        );
+        assert_eq!(mods.projects[0].installed, None);
+
+        installer
+            .content_install(&modrinth, "faithful-v1", &[])
+            .await
+            .unwrap();
+        let versions = installer
+            .content_versions(&modrinth, "faithful", page)
+            .await
+            .unwrap();
+        assert_eq!(versions.installed.as_deref(), Some("faithful-v1"));
+        assert_eq!(versions.target.minecraft_version.as_deref(), Some("1.21.1"));
+        let updates = installer.content_updates(&modrinth, false).await.unwrap();
+        assert!(updates.updates.is_empty());
+        assert!(installer.record().await.unwrap().is_none());
     }
 
     #[tokio::test]

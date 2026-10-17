@@ -14,6 +14,9 @@ const VERSION_MANIFEST_URL: &str =
     "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const JAVA_RUNTIMES_URL: &str = "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
 const RESOURCES_URL: &str = "https://resources.download.minecraft.net";
+const RELEASE: &str = "release";
+/// The oldest Minecraft version this launcher installs. From 1.19 on Mojang ships native code inside the libraries, before it as separate files the install would have to unpack.
+pub(crate) const OLDEST_VERSION: &str = "1.19";
 
 pub(crate) struct Mojang {
     pub version_manifest_url: String,
@@ -191,6 +194,9 @@ struct VersionManifest {
 #[derive(Deserialize)]
 struct VersionEntry {
     id: String,
+    /// `release` or `snapshot`.
+    #[serde(rename = "type", default)]
+    kind: String,
     url: String,
     sha1: Sha1,
 }
@@ -242,6 +248,28 @@ impl Mojang {
         Ok((metadata, bytes))
     }
 
+    /// The versions of Minecraft this launcher installs, the newest first: Mojang's full releases from `OLDEST_VERSION` on, no snapshots. Empty when Mojang's list does not name `OLDEST_VERSION`, so nothing older is ever offered.
+    pub(crate) async fn releases(
+        &self,
+        downloader: &Downloader,
+    ) -> Result<Vec<String>, InstallError> {
+        let manifest: VersionManifest =
+            fetch_json(downloader, &self.version_manifest_url, None).await?;
+        let mut releases = Vec::new();
+        for version in manifest.versions {
+            if version.kind != RELEASE {
+                continue;
+            }
+            let oldest = version.id == OLDEST_VERSION;
+            releases.push(version.id);
+            if oldest {
+                return Ok(releases);
+            }
+        }
+        log::warn!("Mojang's list of versions does not name Minecraft {OLDEST_VERSION}");
+        Ok(Vec::new())
+    }
+
     pub(crate) async fn java_runtime(
         &self,
         downloader: &Downloader,
@@ -283,7 +311,52 @@ fn platform() -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+    use crate::{
+        java::tests::publish_runtime,
+        minecraft::tests::{publish_versions, version},
+        testing::Site,
+    };
+
+    #[tokio::test]
+    async fn releases_are_the_full_releases_from_the_oldest_supported_version_on() {
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, &[]);
+        let mut snapshot = version(&site, "26.4-snapshot-4", &[]);
+        snapshot["type"] = json!("snapshot");
+        publish_versions(
+            &site,
+            &[
+                snapshot,
+                version(&site, "26.3", &[]),
+                version(&site, "1.21.1", &[]),
+                version(&site, "1.19.4", &[]),
+                version(&site, "1.19", &[]),
+                version(&site, "1.18.2", &[]),
+                version(&site, "1.12.2", &[]),
+            ],
+        );
+
+        let releases = mojang.releases(&Downloader::for_tests()).await.unwrap();
+
+        assert_eq!(releases, ["26.3", "1.21.1", "1.19.4", "1.19"]);
+    }
+
+    #[tokio::test]
+    async fn a_list_without_the_oldest_supported_version_offers_nothing() {
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, &[]);
+        publish_versions(
+            &site,
+            &[version(&site, "1.21.1", &[]), version(&site, "1.18.2", &[])],
+        );
+
+        let releases = mojang.releases(&Downloader::for_tests()).await.unwrap();
+
+        assert!(releases.is_empty());
+    }
 
     #[test]
     fn version_metadata_names_the_java_it_needs() {

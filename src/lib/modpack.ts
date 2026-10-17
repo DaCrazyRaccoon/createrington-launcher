@@ -15,6 +15,7 @@ type Art = Pick<Modpack, "icon" | "picture" | "wordmark">;
 
 const ART: Record<Origin["source"], Art> = {
   createrington: { icon, picture, wordmark },
+  custom: { icon, picture, wordmark },
 };
 
 export function modpackOf(instance: Instance): Modpack {

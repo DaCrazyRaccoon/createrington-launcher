@@ -22,6 +22,7 @@ use crate::{
     inspect,
     instance::INSTANCE_FILE,
     layout::safe_relative,
+    loader::GameVersion,
     marker::{self, InstalledFile, Versioned},
     progress::Progress,
 };
@@ -155,6 +156,11 @@ impl Versioned for Swap {
 impl PackRecord {
     pub(crate) fn is_release(&self, pack: &Pack) -> bool {
         self.version == pack.version && self.zip_file_id == pack.zip.file_id
+    }
+
+    /// The Minecraft version and loader the release runs on.
+    pub(crate) fn game(&self) -> Result<GameVersion, InstallError> {
+        GameVersion::parse(&self.minecraft_version, Some(&self.loader))
     }
 
     /// Whether the player picked this release over `newest`. A kept release that is the newest one itself is followed like any other.

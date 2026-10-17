@@ -956,10 +956,18 @@ async fn pack_releases(
     instances: State<'_, Instances>,
 ) -> Result<PackReleases, InstallFailure> {
     let instance = instances.find(&instance).await?;
+    let slug = instance.pack_slug().ok_or(InstallError::NoPack)?;
     Ok(auth
-        .pack_releases(&instance.slug, page, limit)
+        .pack_releases(slug, page, limit)
         .await
         .map_err(InstallError::from)?)
+}
+
+#[tauri::command]
+async fn minecraft_versions(
+    installers: State<'_, Installers>,
+) -> Result<Vec<String>, InstallFailure> {
+    Ok(installers.minecraft_versions().await?)
 }
 
 async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
@@ -1601,6 +1609,7 @@ pub fn run() {
             instances_list,
             instance_of_pack,
             packs_list,
+            minecraft_versions,
             instance_folder_open,
             instance_contents,
             install_start,

@@ -40,6 +40,32 @@ impl Loader {
     }
 }
 
+/// What an instance runs: a Minecraft version, plain or with the loader that builds on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GameVersion {
+    pub minecraft: String,
+    pub loader: Option<Loader>,
+}
+
+impl GameVersion {
+    /// `loader` is the name a pack manifest gives the loader, `None` for plain Minecraft.
+    pub(crate) fn parse(minecraft: &str, loader: Option<&str>) -> Result<Self, InstallError> {
+        Ok(Self {
+            minecraft: minecraft.to_owned(),
+            loader: loader.map(Loader::parse).transpose()?,
+        })
+    }
+}
+
+impl fmt::Display for GameVersion {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.loader {
+            Some(loader) => write!(formatter, "Minecraft {} with {loader}", self.minecraft),
+            None => write!(formatter, "Minecraft {}", self.minecraft),
+        }
+    }
+}
+
 /// Which mod loader a release runs on, without its version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
