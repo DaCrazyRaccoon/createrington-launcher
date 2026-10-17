@@ -8,6 +8,8 @@ import {
   gameLine,
   getLastPlayed,
   getRunningGame,
+  newestPlays,
+  startedNow,
   statusTone,
   type StatusTone,
 } from "@/lib/library";
@@ -157,13 +159,21 @@ export function useLibrary(
   }, []);
 
   const playing = action.playing ? openId : polled === openId ? null : polled;
+  const [playingBefore, setPlayingBefore] = useState(playing);
+
+  if (playing !== playingBefore) {
+    setPlayingBefore(playing);
+    if (playing !== null) {
+      setPlayed((now) => startedNow(now, playing, Date.now()));
+    }
+  }
 
   useEffect(() => {
     if (!shown) return;
     let stale = false;
     getLastPlayed()
       .then((listed) => {
-        if (!stale) setPlayed(listed);
+        if (!stale) setPlayed((now) => newestPlays(now, listed));
       })
       .catch(() => undefined);
     return () => {

@@ -1,6 +1,14 @@
 import { describe, expect, test } from "vitest";
 import type { Instance } from "./instances";
-import { byName, gameLine, nameMatches, sorted, startView } from "./library";
+import {
+  byName,
+  gameLine,
+  nameMatches,
+  newestPlays,
+  sorted,
+  startedNow,
+  startView,
+} from "./library";
 
 function instance(id: string, name: string): Instance {
   return {
@@ -83,6 +91,24 @@ describe("sorted", () => {
       "Createrington",
       "Createrington Test",
     ]);
+  });
+});
+
+describe("newestPlays", () => {
+  test("keeps the later start of each instance and the instances only one side knows", () => {
+    expect(newestPlays({ a: 500, b: 100 }, { a: 300, b: 200, c: 50 })).toEqual({
+      a: 500,
+      b: 200,
+      c: 50,
+    });
+  });
+});
+
+describe("startedNow", () => {
+  test("notes a start in whole seconds and never moves a later one back", () => {
+    expect(startedNow({ a: 100 }, "a", 2_500)).toEqual({ a: 100 });
+    expect(startedNow({ a: 1 }, "a", 2_500)).toEqual({ a: 2 });
+    expect(startedNow({}, "b", 7_999)).toEqual({ b: 7 });
   });
 });
 
