@@ -1,6 +1,8 @@
 allowBuilds:
   "@infisical/cli": true
   esbuild: true
+overrides:
+  source-map-js@<1.2.2: ^1.2.2
 minimumReleaseAgeExclude:
   - "@createrington/ui@0.10.0 || 0.10.1 || 0.11.0 || 0.11.1 || 0.11.2"
   - "@radix-ui/react-collection@1.1.16"
