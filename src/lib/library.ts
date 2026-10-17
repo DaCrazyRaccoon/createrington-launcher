@@ -6,6 +6,8 @@ export type LastView = { kind: "library" } | { kind: "instance"; id: string };
 
 export type StatusTone = "ready" | "missing" | "busy";
 
+export type LibrarySort = "recent" | "name";
+
 export interface StartView {
   instance: Instance;
   library: boolean;
@@ -29,6 +31,10 @@ export function getRunningGame(): Promise<string | null> {
   return invoke<string | null>("game_running");
 }
 
+export function getLastPlayed(): Promise<Record<string, number>> {
+  return invoke<Record<string, number>>("game_last_played");
+}
+
 export function startView(
   instances: Instance[],
   last: LastView,
@@ -48,6 +54,21 @@ export function byName<T extends { name: string }>(items: T[]): T[] {
   return [...items].sort((one, other) =>
     one.name.localeCompare(other.name, undefined, { sensitivity: "base" }),
   );
+}
+
+export function byRecentPlay<
+  T extends { name: string; lastPlayed: number | null },
+>(items: T[]): T[] {
+  return byName(items).sort(
+    (one, other) => (other.lastPlayed ?? -1) - (one.lastPlayed ?? -1),
+  );
+}
+
+export function sorted<T extends { name: string; lastPlayed: number | null }>(
+  items: T[],
+  sort: LibrarySort,
+): T[] {
+  return sort === "recent" ? byRecentPlay(items) : byName(items);
 }
 
 export function gameLine(game: ReleaseGame | null): string | null {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Instance } from "./instances";
-import { byName, gameLine, nameMatches, startView } from "./library";
+import { byName, gameLine, nameMatches, sorted, startView } from "./library";
 
 function instance(id: string, name: string): Instance {
   return {
@@ -55,6 +55,33 @@ describe("byName", () => {
       "Createrington",
       "Createrington Test",
       "vanilla 1.21.8",
+    ]);
+  });
+});
+
+describe("sorted", () => {
+  const played = [
+    { name: "Createrington", lastPlayed: 100 },
+    { name: "all the Mods 10", lastPlayed: null },
+    { name: "Createrington Test", lastPlayed: 300 },
+    { name: "Better MC", lastPlayed: null },
+  ];
+
+  test("puts the most recently played first and the never played after, by name", () => {
+    expect(sorted(played, "recent").map((item) => item.name)).toEqual([
+      "Createrington Test",
+      "Createrington",
+      "all the Mods 10",
+      "Better MC",
+    ]);
+  });
+
+  test("sorts by name alone when asked to", () => {
+    expect(sorted(played, "name").map((item) => item.name)).toEqual([
+      "all the Mods 10",
+      "Better MC",
+      "Createrington",
+      "Createrington Test",
     ]);
   });
 });

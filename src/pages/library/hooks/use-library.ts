@@ -6,6 +6,7 @@ import { listInstances, type Instance } from "@/lib/instances";
 import {
   byName,
   gameLine,
+  getLastPlayed,
   getRunningGame,
   statusTone,
   type StatusTone,
@@ -29,7 +30,9 @@ export interface LibraryEntry {
   id: string;
   name: string;
   modpack: Modpack;
+  about: string | null;
   game: string | null;
+  lastPlayed: number | null;
   summary: string;
   tone: StatusTone;
   progress: number | null;
@@ -73,6 +76,7 @@ export function useLibrary(
   const [offers, setOffers] = useState<PackOffer[] | null>(null);
   const [offersFailed, setOffersFailed] = useState(false);
   const [states, setStates] = useState<Record<string, PackState>>({});
+  const [played, setPlayed] = useState<Record<string, number>>({});
   const [polled, setPolled] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
   const working = workingKey(downloads);
@@ -154,6 +158,19 @@ export function useLibrary(
 
   const playing = action.playing ? openId : polled === openId ? null : polled;
 
+  useEffect(() => {
+    if (!shown) return;
+    let stale = false;
+    getLastPlayed()
+      .then((listed) => {
+        if (!stale) setPlayed(listed);
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [shown, asked, playing]);
+
   const listed =
     instances === null
       ? null
@@ -170,7 +187,9 @@ export function useLibrary(
             id: open.id,
             name: open.name,
             modpack: modpackOf(open),
+            about: open.project?.summary ?? null,
             game: gameLine(action.game),
+            lastPlayed: played[open.id] ?? null,
             summary: action.summary,
             tone: statusTone(action.action, action.busy),
             progress:
@@ -195,7 +214,9 @@ export function useLibrary(
           id: instance.id,
           name: instance.name,
           modpack: modpackOf(instance),
+          about: instance.project?.summary ?? null,
           game: gameLine(pack?.game ?? null),
+          lastPlayed: played[instance.id] ?? null,
           summary: run ? "Installing" : plays ? "Running" : summary(IDLE, pack),
           tone: statusTone(actionOf(pack), busy),
           progress: run ? percent(run.progress) : null,
