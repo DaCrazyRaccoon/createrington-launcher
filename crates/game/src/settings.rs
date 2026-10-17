@@ -88,6 +88,8 @@ pub(crate) struct InstanceSettings {
     pub custom_memory_mb: Option<u64>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub content_management: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_played_at: Option<u64>,
     #[serde(rename = "memoryMb", skip_serializing)]
     pub memory_before_launcher_settings: Option<u64>,
     #[serde(flatten)]
@@ -100,6 +102,7 @@ impl Default for InstanceSettings {
             format: FORMAT,
             custom_memory_mb: None,
             content_management: false,
+            last_played_at: None,
             memory_before_launcher_settings: None,
             unknown: Map::new(),
         }

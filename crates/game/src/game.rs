@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use launcher_install::{Instance, InstanceId, LaunchProfile};
@@ -218,6 +218,22 @@ impl Game {
         Ok(on)
     }
 
+    /// When the game of this instance was last started, in seconds since 1970. `None` until it has been.
+    pub async fn last_played(&self, instance: &Instance) -> Option<u64> {
+        let _saving = self.saving.lock().await;
+        let (_, own) = self.settings(instance).await;
+        own.last_played_at
+    }
+
+    async fn note_played(&self, instance: &Instance) {
+        let _saving = self.saving.lock().await;
+        let (_, mut own) = self.settings(instance).await;
+        own.last_played_at = Some(seconds_now());
+        if let Err(error) = save_own(instance, &own).await {
+            log::warn!("could not note when {} was played: {error}", instance.id);
+        }
+    }
+
     /// Whether Discord shows what the player plays. On until it is turned off.
     pub async fn discord_presence(&self) -> bool {
         let _saving = self.saving.lock().await;
@@ -297,6 +313,7 @@ impl Game {
             .map_err(GameError::Start)?;
         drop(player);
         log::info!("{headline}");
+        self.note_played(instance).await;
 
         let process = game.id();
         let mut on_window = Some(on_window);
@@ -423,6 +440,12 @@ impl Game {
         }
         save_own(instance, own).await
     }
+}
+
+fn seconds_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 fn settings_of(instance: &Instance) -> PathBuf {
@@ -728,6 +751,8 @@ mod tests {
     #[tokio::test]
     async fn game_that_closes_normally_did_not_crash_and_left_its_output() {
         let (game, instance, profile, dir) = game("play-ok").await;
+        assert_eq!(game.last_played(&instance).await, None);
+        let before = seconds_now();
 
         let exit = game
             .play(&instance, &profile, player("matej"), None, || {})
@@ -749,6 +774,10 @@ mod tests {
         assert!(log.starts_with("Starting Minecraft 1.21.1 for matej with "));
         assert!(log.contains("game output"));
         assert!(!log.contains(TOKEN));
+        let played = game.last_played(&instance).await.unwrap();
+        assert!(played >= before && played <= seconds_now());
+        let other = other_instance_in(&dir).await;
+        assert_eq!(game.last_played(&other).await, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
