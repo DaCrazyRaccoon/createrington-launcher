@@ -73,6 +73,17 @@ jobs:
       - name: Build UI
         run: pnpm build:web
 
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup
+        uses: ./.gitea/actions/setup
+
+      - name: Audit dependencies
+        run: pnpm audit --audit-level=high
+
   rust-format:
     runs-on: ubuntu-latest
     steps:
