@@ -1,14 +1,37 @@
 import { useState, type ReactNode } from "react";
-import { Tabs } from "@createrington/ui";
-import type { Library } from "@/pages/library/hooks/use-library";
+import { useToday } from "@/hooks/use-today";
+import type {
+  FeaturedEntry,
+  Library,
+  LibraryEntry,
+} from "@/pages/library/hooks/use-library";
+import { useLibraryView } from "@/pages/library/hooks/use-library-view";
 import { isFailure } from "@/lib/failure";
-import { nameMatches } from "@/lib/library";
+import {
+  byName,
+  byRecentPlay,
+  gameLine,
+  nameMatches,
+  sorted,
+  type LibrarySort,
+} from "@/lib/library";
+import { modpackOfOffer } from "@/lib/modpack";
+import { whenLabel } from "@/lib/when";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { TitledPage } from "@/components/page-frame";
 import { SearchField } from "@/components/ui/search-field";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
-import { FeaturedTile } from "@/pages/library/components/FeaturedTile";
-import { LibraryCard } from "@/pages/library/components/LibraryCard";
+import { ContinueBanner } from "@/pages/library/components/ContinueBanner";
+import {
+  LibraryToolbar,
+  type LibraryFilter,
+} from "@/pages/library/components/LibraryToolbar";
+import {
+  InstallButton,
+  RunButton,
+} from "@/pages/library/components/PackActions";
+import { PackStatus } from "@/pages/library/components/PackStatus";
+import type { PackItem } from "@/pages/library/components/PackTile";
+import { Shelf } from "@/pages/library/components/Shelf";
 
 interface LibraryPageProps {
   library: Library;
@@ -19,19 +42,34 @@ interface LibraryPageProps {
   onInstallPack: (slug: string) => Promise<void>;
 }
 
-type Tab = "installed" | "featured";
+type ShelfId = "installed" | "updates" | "available";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "installed", label: "Installed" },
-  { id: "featured", label: "Featured" },
-];
+const SHELVES: Record<LibraryFilter, ShelfId[]> = {
+  all: ["installed", "available"],
+  installed: ["installed"],
+  updates: ["updates"],
+  available: ["available"],
+};
 
+const SHELF_TITLES: Record<ShelfId, string> = {
+  installed: "Installed",
+  updates: "Updates ready",
+  available: "Available from Createrington",
+};
+
+const EMPTY: Record<LibraryFilter, string> = {
+  all: "The library is empty",
+  installed: "Nothing is installed yet",
+  updates: "Every modpack is up to date",
+  available: "Every modpack is installed",
+};
+
+const NO_MATCH = "Nothing in the library matches the search";
+const UNAVAILABLE = "The Createrington modpacks cannot be loaded right now";
+const NOT_PLAYED = "Not played yet";
+const NOT_INSTALLED = "Not installed";
 const INSTALL_FAILED = "The modpack could not be installed.";
-
-const GRID =
-  "grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-x-4 gap-y-5 px-6 pt-4 pb-5";
-const FEATURED_GRID =
-  "grid grid-cols-[repeat(auto-fill,minmax(520px,1fr))] gap-x-4 gap-y-2 px-3 pt-3 pb-5";
+const MS_PER_SECOND = 1000;
 
 export function LibraryPage({
   library,
@@ -41,23 +79,90 @@ export function LibraryPage({
   onStop,
   onInstallPack,
 }: LibraryPageProps) {
-  const [tab, setTab] = useState<Tab>("installed");
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<LibraryFilter>("all");
+  const [sort, setSort] = useState<LibrarySort>("recent");
+  const { view, setView } = useLibraryView();
   const [creating, setCreating] = useState<string | null>(null);
   const [failed, setFailed] = useState<{
     slug: string;
     message: string;
   } | null>(null);
-  const shown = (library.entries ?? []).filter((entry) =>
-    nameMatches(entry.name, search),
+  const today = useToday();
+  const now = new Date(today);
+  const gameRunning = library.playing !== null;
+
+  const entries = library.entries ?? [];
+  const available = byName(
+    (library.featured ?? []).filter((pack) => !pack.instance),
   );
-  const featured = (library.featured ?? []).filter((pack) =>
-    nameMatches(pack.name, search),
-  );
-  const counts: Record<Tab, number | null> = {
-    installed: library.entries?.length ?? null,
-    featured: library.featured?.length ?? null,
+  const updates = entries.filter((entry) => entry.action === "update");
+  const counts: Record<LibraryFilter, number | null> = {
+    all: library.entries === null ? null : entries.length + available.length,
+    installed: library.entries === null ? null : entries.length,
+    updates: library.entries === null ? null : updates.length,
+    available: library.featured === null ? null : available.length,
   };
+
+  function playedLabel(at: number | null): string {
+    return at === null
+      ? NOT_PLAYED
+      : whenLabel(new Date(at * MS_PER_SECOND), now);
+  }
+
+  function installedItem(entry: LibraryEntry): PackItem {
+    return {
+      key: entry.id,
+      name: entry.name,
+      modpack: entry.modpack,
+      about: entry.about,
+      game: entry.game,
+      played: playedLabel(entry.lastPlayed),
+      status: (
+        <PackStatus
+          tone={entry.tone}
+          text={entry.summary}
+          progress={entry.progress}
+          highlight={entry.action === "update" && !entry.busy}
+        />
+      ),
+      action: entry.progress === null && (
+        <RunButton
+          entry={entry}
+          gameRunning={gameRunning}
+          onRun={() => onRun(entry.id)}
+          onStop={() => onStop(entry.id, entry.name)}
+        />
+      ),
+      onOpen: () => onOpen(entry.id),
+    };
+  }
+
+  function availableItem(pack: FeaturedEntry): PackItem {
+    const failure = failed?.slug === pack.slug ? failed.message : null;
+    return {
+      key: pack.slug,
+      name: pack.name,
+      modpack: modpackOfOffer(pack.name, pack.iconUrl),
+      about: pack.summary,
+      game: gameLine(pack.game),
+      played: null,
+      status: (
+        <PackStatus
+          tone="missing"
+          text={failure ?? NOT_INSTALLED}
+          failed={failure !== null}
+        />
+      ),
+      action: (
+        <InstallButton
+          name={pack.name}
+          creating={creating === pack.slug}
+          onInstall={() => install(pack.slug)}
+        />
+      ),
+    };
+  }
 
   function install(slug: string) {
     setCreating(slug);
@@ -72,95 +177,85 @@ export function LibraryPage({
       .finally(() => setCreating(null));
   }
 
+  function matching<T extends { name: string }>(items: T[]): T[] {
+    return items.filter((item) => nameMatches(item.name, search));
+  }
+
+  const items: Record<ShelfId, PackItem[]> = {
+    installed: matching(sorted(entries, sort)).map(installedItem),
+    updates: matching(sorted(updates, sort)).map(installedItem),
+    available: matching(available).map(availableItem),
+  };
+  const unavailable = library.featuredFailed;
+  const shelves = SHELVES[filter].filter(
+    (id) => items[id].length > 0 || (id === "available" && unavailable),
+  );
+  const loaded =
+    library.entries !== null &&
+    (library.featured !== null ||
+      unavailable ||
+      !SHELVES[filter].includes("available"));
+  const searching = search.trim() !== "";
+  const recent =
+    !searching && (filter === "all" || filter === "installed")
+      ? byRecentPlay(entries).find((entry) => entry.lastPlayed !== null)
+      : undefined;
+
   return (
-    <Tabs
-      value={tab}
-      className="contents"
-      onValueChange={(next) => setTab(next as Tab)}
+    <TitledPage
+      header={
+        <>
+          <h1 className="text-base font-semibold">Library</h1>
+          <div className="flex-1" />
+          <SearchField
+            value={search}
+            label="Search the library"
+            className="w-55"
+            onChange={setSearch}
+          />
+        </>
+      }
+      notice={notice}
     >
-      <TitledPage
-        header={
-          <>
-            <h1 className="text-base font-semibold">Library</h1>
-            <UnderlineTabsList className="ml-7">
-              {TABS.map(({ id, label }) => (
-                <UnderlineTab key={id} value={id}>
-                  {label}
-                  {counts[id] !== null && (
-                    <span className="text-muted-foreground font-normal tabular-nums">
-                      ({counts[id]})
-                    </span>
-                  )}
-                </UnderlineTab>
-              ))}
-            </UnderlineTabsList>
-            <div className="flex-1" />
-            <SearchField
-              value={search}
-              label="Search the library"
-              className="w-55"
-              onChange={setSearch}
+      <section aria-label="Library" className="relative flex min-h-0 flex-1">
+        <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
+          <DataTableScroller>
+            {recent && (
+              <ContinueBanner
+                entry={recent}
+                played={playedLabel(recent.lastPlayed)}
+                gameRunning={gameRunning}
+                onOpen={() => onOpen(recent.id)}
+                onRun={() => onRun(recent.id)}
+                onStop={() => onStop(recent.id, recent.name)}
+              />
+            )}
+            <LibraryToolbar
+              filter={filter}
+              counts={counts}
+              sort={sort}
+              view={view}
+              onFilter={setFilter}
+              onSort={setSort}
+              onView={setView}
             />
-          </>
-        }
-        notice={notice}
-      >
-        <section aria-label="Library" className="relative flex min-h-0 flex-1">
-          <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
-            <DataTableScroller>
-              {tab === "installed" ? (
-                <>
-                  <div className={GRID}>
-                    {shown.map((entry) => (
-                      <LibraryCard
-                        key={entry.id}
-                        entry={entry}
-                        gameRunning={library.playing !== null}
-                        onOpen={() => onOpen(entry.id)}
-                        onRun={() => onRun(entry.id)}
-                        onStop={() => onStop(entry.id, entry.name)}
-                      />
-                    ))}
-                  </div>
-                  {library.entries !== null && shown.length === 0 && (
-                    <p className="text-muted-foreground px-6 py-8 text-center">
-                      Nothing in the library matches the search
-                    </p>
-                  )}
-                </>
-              ) : library.featuredFailed ? (
-                <p className="text-muted-foreground px-6 py-8 text-center">
-                  The featured modpacks cannot be loaded right now
-                </p>
-              ) : (
-                <>
-                  <div className={FEATURED_GRID}>
-                    {featured.map((pack) => (
-                      <FeaturedTile
-                        key={pack.slug}
-                        pack={pack}
-                        creating={creating === pack.slug}
-                        failure={
-                          failed?.slug === pack.slug ? failed.message : null
-                        }
-                        onInstall={() => install(pack.slug)}
-                        onOpen={onOpen}
-                      />
-                    ))}
-                  </div>
-                  {library.featured !== null && featured.length === 0 && (
-                    <p className="text-muted-foreground px-6 py-8 text-center">
-                      {library.featured.length === 0
-                        ? "Nothing is featured right now"
-                        : "Nothing featured matches the search"}
-                    </p>
-                  )}
-                </>
-              )}
-            </DataTableScroller>
-          </div>
-        </section>
-      </TitledPage>
-    </Tabs>
+            {shelves.map((id) => (
+              <Shelf
+                key={id}
+                title={SHELF_TITLES[id]}
+                items={items[id]}
+                view={view}
+                failure={id === "available" && unavailable ? UNAVAILABLE : null}
+              />
+            ))}
+            {loaded && shelves.length === 0 && (
+              <p className="text-muted-foreground px-6 py-8 text-center">
+                {searching ? NO_MATCH : EMPTY[filter]}
+              </p>
+            )}
+          </DataTableScroller>
+        </div>
+      </section>
+    </TitledPage>
   );
 }

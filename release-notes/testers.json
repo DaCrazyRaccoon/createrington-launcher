@@ -1,5 +1,57 @@
 [
   {
+    "version": "0.3.4",
+    "date": "2026-10-17",
+    "summary": "The library is now a single collection with filters, sorting, grid and list views, and a banner to continue your last game.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Library filters",
+        "description": "The library replaces its Installed and Featured tabs with All, Installed, Updates, and Not Installed filters. Everything is in one place."
+      },
+      {
+        "type": "added",
+        "title": "Grid and list view",
+        "description": "Switch between a grid of tiles and a detailed list in the library. Your choice is remembered the next time you open the launcher."
+      },
+      {
+        "type": "added",
+        "title": "Sort by recently played",
+        "description": "The library can be sorted by recently played or by name. The most recently started instance appears first when sorting by recent."
+      },
+      {
+        "type": "added",
+        "title": "Continue playing banner",
+        "description": "A banner at the top of the library shows the last modpack you played, with a play button and an open button to jump back in quickly."
+      },
+      {
+        "type": "added",
+        "title": "Last played timestamps",
+        "description": "Each modpack shows when you last played it, both in the list view column and on its tile."
+      },
+      {
+        "type": "fixed",
+        "title": "Pack downloads from non-CurseForge sources",
+        "description": "Packs served from the sandbox or another host now download from the correct address instead of always going through CurseForge."
+      },
+      {
+        "type": "fixed",
+        "title": "Refused download message",
+        "description": "When a download is refused because the address is not allowed, the launcher now explains this clearly instead of suggesting you try again."
+      },
+      {
+        "type": "fixed",
+        "title": "Window background flash",
+        "description": "The launcher window no longer flashes white before the page loads. It starts with the correct background colour."
+      },
+      {
+        "type": "fixed",
+        "title": "Settings preserved on game start",
+        "description": "Starting a game no longer risks overwriting your custom memory or content management settings when recording the play time."
+      }
+    ]
+  },
+  {
     "version": "0.3.3",
     "date": "2026-10-16",
     "summary": "A new Library page for browsing and managing multiple modpack instances, a stop button for ending the game from the launcher, and several fixes.",

@@ -88,6 +88,8 @@ pub(crate) struct InstanceSettings {
     pub custom_memory_mb: Option<u64>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub content_management: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_played_at: Option<u64>,
     #[serde(rename = "memoryMb", skip_serializing)]
     pub memory_before_launcher_settings: Option<u64>,
     #[serde(flatten)]
@@ -100,6 +102,7 @@ impl Default for InstanceSettings {
             format: FORMAT,
             custom_memory_mb: None,
             content_management: false,
+            last_played_at: None,
             memory_before_launcher_settings: None,
             unknown: Map::new(),
         }
@@ -120,12 +123,17 @@ fn part_of(path: &Path) -> PathBuf {
 }
 
 pub(crate) async fn load<T: Stored>(path: &Path) -> T {
+    load_readable(path).await.unwrap_or_default()
+}
+
+/// The settings in this file, the defaults when there is none, and `None` when the file is there but cannot be read or is not valid, so a write nobody asked for does not replace it with the defaults.
+pub(crate) async fn load_readable<T: Stored>(path: &Path) -> Option<T> {
     let json = match fs::read(path).await {
         Ok(json) => json,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return T::default(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(T::default()),
         Err(error) => {
             log::warn!("could not read {}: {error}", path.display());
-            return T::default();
+            return None;
         }
     };
     serde_json::from_slice(&json)
@@ -136,7 +144,7 @@ pub(crate) async fn load<T: Stored>(path: &Path) -> T {
                 path.display()
             )
         })
-        .unwrap_or_default()
+        .ok()
 }
 
 pub(crate) async fn save<T: Serialize>(path: &Path, settings: &T) -> io::Result<()> {

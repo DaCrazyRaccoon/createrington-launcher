@@ -1,3 +1,25 @@
+## v0.3.4 (2026-10-17)
+
+### ui
+
+- [add] Redesign the library as a single collection with All, Installed, Updates, and Not Installed filter tabs replacing the old Installed/Featured tab split
+- [add] Grid and list view toggle for the library, with the choice remembered across sessions
+- [add] Sort the library by recently played or by name
+- [add] "Continue playing" banner at the top of the library showing the most recently played instance with quick play and open buttons
+- [add] "Last played" column in the list view and a relative time label on each pack showing when it was last started
+
+### core
+
+- [fix] Fetch the pack zip from the host its source specifies instead of always assuming CurseForge, so packs served from the sandbox or another origin download correctly
+- [fix] Tell the player a download was refused because its address is not allowed, rather than suggesting they try again
+- [fix] Record when a game starts and preserve existing instance settings (such as custom memory) when writing the timestamp
+- [fix] Paint the window in the launcher's background colour before the page loads so the frame does not flash white on startup
+
+### install
+
+- [fix] Refuse a pack zip from an unknown source before requesting it, instead of failing mid-download
+- [fix] Warn when a pack's zip falls back to CurseForge's CDN because the app did not identify the project
+
 ## v0.3.3 (2026-10-16)
 
 ### ui
