@@ -20,6 +20,7 @@ export type InstallFailureKind =
   | "service"
   | "mismatch"
   | "download"
+  | "refused"
   | "response"
   | "unknown-version"
   | "unsupported-version"

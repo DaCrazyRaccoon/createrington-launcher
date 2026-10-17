@@ -27,6 +27,9 @@ pub enum InstallError {
     Mismatch,
     #[error("Could not download {}. Try again in a moment.", .0.join(", "))]
     Downloads(Vec<String>),
+    /// Files offered from an address outside the hosts of their source: asking again cannot help.
+    #[error("Could not download {}: this launcher does not download from that address. Check for a launcher update.", .0.join(", "))]
+    Refused(Vec<String>),
     #[error("The download servers answered in a form this launcher does not understand. Check for a launcher update.")]
     Response(#[source] serde_json::Error),
     #[error("The download servers sent more data than this launcher accepts. Try again.")]
@@ -154,6 +157,7 @@ impl InstallError {
             Self::Service { .. } => "service",
             Self::Mismatch => "mismatch",
             Self::Downloads(_) => "download",
+            Self::Refused(_) => "refused",
             Self::Response(_)
             | Self::Oversized
             | Self::UnsafePath
@@ -256,12 +260,21 @@ impl From<DownloadError> for InstallError {
     fn from(error: DownloadError) -> Self {
         match error {
             DownloadError::Network { source, .. } => Self::Network(source),
-            DownloadError::Status { name, .. }
-            | DownloadError::Mismatch { name }
-            | DownloadError::Address { name } => Self::Downloads(vec![name]),
+            DownloadError::Status { name, .. } | DownloadError::Mismatch { name } => {
+                Self::Downloads(vec![name])
+            }
+            DownloadError::Address { name } => Self::Refused(vec![name]),
             DownloadError::Files(failed) => {
-                let names = file_names(&failed).into_iter().map(str::to_owned);
-                Self::Downloads(names.collect())
+                let (refused, failed): (Vec<_>, Vec<_>) = failed
+                    .into_iter()
+                    .partition(|error| matches!(error, DownloadError::Address { .. }));
+                let names = |failed: &[DownloadError]| {
+                    file_names(failed).into_iter().map(str::to_owned).collect()
+                };
+                match refused.is_empty() {
+                    true => Self::Downloads(names(&failed)),
+                    false => Self::Refused(names(&refused)),
+                }
             }
             DownloadError::Io { source, .. } => Self::Disk(source),
             DownloadError::Stopped(_) => Self::Stopped,
@@ -324,6 +337,21 @@ mod tests {
             assert_eq!(
                 error.to_string(),
                 format!("Could not download {names}. Try again in a moment.")
+            );
+        }
+
+        let address = || DownloadError::Address {
+            name: "pack.zip".into(),
+        };
+        for failed in [
+            address(),
+            DownloadError::Files(vec![status(), address(), mismatch()]),
+        ] {
+            let error = InstallError::from(failed);
+            assert_eq!(error.kind(), "refused");
+            assert_eq!(
+                error.to_string(),
+                "Could not download pack.zip: this launcher does not download from that address. Check for a launcher update."
             );
         }
 
