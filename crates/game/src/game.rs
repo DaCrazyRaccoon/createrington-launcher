@@ -227,7 +227,14 @@ impl Game {
 
     async fn note_played(&self, instance: &Instance) {
         let _saving = self.saving.lock().await;
-        let (_, mut own) = self.settings(instance).await;
+        let Some(own) = settings::load_readable(&settings_of(instance)).await else {
+            log::warn!(
+                "did not note when {} was played: its settings cannot be read",
+                instance.id
+            );
+            return;
+        };
+        let (_, mut own) = self.settings_with(instance, own).await;
         own.last_played_at = Some(seconds_now());
         if let Err(error) = save_own(instance, &own).await {
             log::warn!("could not note when {} was played: {error}", instance.id);
@@ -408,8 +415,16 @@ impl Game {
     }
 
     async fn settings(&self, instance: &Instance) -> (LauncherSettings, InstanceSettings) {
+        let own = settings::load(&settings_of(instance)).await;
+        self.settings_with(instance, own).await
+    }
+
+    async fn settings_with(
+        &self,
+        instance: &Instance,
+        mut own: InstanceSettings,
+    ) -> (LauncherSettings, InstanceSettings) {
         let mut launcher: LauncherSettings = settings::load(&self.settings).await;
-        let mut own: InstanceSettings = settings::load(&settings_of(instance)).await;
         if let Some(before) = own.memory_before_launcher_settings.take() {
             let moved = self
                 .move_memory(before, &mut launcher, instance, &mut own)
@@ -1237,6 +1252,44 @@ mod tests {
             std::fs::read_to_string(&instance_file).unwrap(),
             "{\n  \"format\": 2,\n  \"gameWindow\": \"fullscreen\"\n}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_start_is_noted_next_to_the_settings_the_player_chose() {
+        let (game, instance, profile, dir) = game("play-noted-keeps-settings").await;
+        let instance_file = instance.folder().join("launcher.json");
+        std::fs::write(
+            &instance_file,
+            br#"{"format":1,"customMemoryMb":3072,"contentManagement":true}"#,
+        )
+        .unwrap();
+
+        game.play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+
+        let stored: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&instance_file).unwrap()).unwrap();
+        assert_eq!(stored["customMemoryMb"], 3072);
+        assert_eq!(stored["contentManagement"], true);
+        assert!(stored["lastPlayedAt"].is_u64());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_start_leaves_settings_it_cannot_read_as_they_are() {
+        let (game, instance, profile, dir) = game("play-noted-unreadable").await;
+        let instance_file = instance.folder().join("launcher.json");
+        let broken = br#"{"customMemoryMb":3072,"#;
+        std::fs::write(&instance_file, broken).unwrap();
+
+        game.play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+
+        assert_eq!(std::fs::read(&instance_file).unwrap(), broken);
+        assert_eq!(game.last_played(&instance).await, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
