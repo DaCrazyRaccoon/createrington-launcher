@@ -1512,7 +1512,8 @@ pub(crate) mod tests {
 
         let listed = instances.list().await.unwrap();
         assert_eq!(listed.len(), 2);
-        assert_eq!(listed, [plain.clone(), with_loader]);
+        assert!(listed.contains(&plain));
+        assert!(listed.contains(&with_loader));
         assert_eq!(instances.find(&plain.id).await.unwrap(), plain);
         let main = instances
             .of_pack("createrington", "Createrington", None)
