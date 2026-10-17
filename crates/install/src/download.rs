@@ -38,11 +38,11 @@ const TEST_HOST: &str = "127.0.0.1";
 /// Which hosts a file may be fetched from, by the source that serves it. A listed host is asked over `https` on its usual port only, and a redirect has to stay with the hosts of the source it started from. Every other address is refused before anything is asked of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hosts {
-    /// CurseForge's CDN: for its own links, the addresses built on it, and the pack zip.
+    /// CurseForge's CDN: for its own links, the addresses built on it, and the zip of a CurseForge pack.
     Curseforge,
     /// Modrinth's CDN.
     Modrinth,
-    /// The sandbox, where the app keeps its own copies.
+    /// The sandbox, where the app keeps its own copies and the zips of the test server's snapshots.
     Sandbox,
     /// Any host of the three above, for a file whose source the app did not say.
     Listed,

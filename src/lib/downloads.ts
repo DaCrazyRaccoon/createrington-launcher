@@ -91,6 +91,7 @@ const FAILURE_REASONS: Record<string, string> = {
   service: "Server error",
   mismatch: "File did not match",
   download: "Download failed",
+  refused: "Download refused",
   response: "Unexpected answer",
   disk: "Could not write files",
   "disk-full": "Disk full",

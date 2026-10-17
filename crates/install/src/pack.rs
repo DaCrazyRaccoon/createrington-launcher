@@ -31,6 +31,7 @@ const ZIP_FILE: &str = "pack.zip";
 const MANIFEST_ENTRY: &str = "manifest.json";
 const MANIFEST_FILE: &str = "manifest.json";
 const DEFAULT_OVERRIDES: &str = "overrides";
+const APP_PROJECT_SOURCE: &str = "createrington";
 pub(crate) const DISABLED_SUFFIX: &str = ".disabled";
 const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
 const SWAP_FILE: &str = "pack.installing.json";
@@ -586,6 +587,25 @@ fn named(file: &PackFile) -> String {
         .unwrap_or_else(|| file.file_name.clone())
 }
 
+fn zip_hosts(pack: &Pack) -> Hosts {
+    if let Some(source) = &pack.zip.served_by {
+        return Hosts::of(Some(source));
+    }
+    match pack.project.as_ref().map(|project| &project.source) {
+        None => {
+            log::warn!(
+                "pack {} says neither who serves its zip nor a project this launcher can read, its zip is only taken from CurseForge's CDN",
+                pack.version
+            );
+            Hosts::Curseforge
+        }
+        Some(ProjectSource::Curseforge) => Hosts::Curseforge,
+        Some(ProjectSource::Modrinth) => Hosts::Modrinth,
+        Some(ProjectSource::Other(name)) if name == APP_PROJECT_SOURCE => Hosts::Sandbox,
+        Some(ProjectSource::Other(_)) => Hosts::Unknown,
+    }
+}
+
 /// Compares the release with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `kept` goes into the record of the release. `repair` is set for a full check: every file is hashed and counted into it, and every override goes back to what the pack ships. What the app says about the projects of the files goes into `cache`.
 pub(crate) async fn plan(
     instance: &Path,
@@ -599,7 +619,7 @@ pub(crate) async fn plan(
     let zip = instance.join(ZIP_FILE);
     let published = Download {
         url: pack.zip.url.clone(),
-        hosts: Hosts::Curseforge,
+        hosts: zip_hosts(pack),
         path: zip.clone(),
         size: pack.zip.size,
         sha1: sha1(&pack.zip.sha1)?,
@@ -1391,6 +1411,7 @@ pub(crate) mod tests {
                     url: site.url("/pack/pack.zip"),
                     size: 0,
                     sha1: String::new(),
+                    served_by: Some(PackFileSource::Curseforge),
                 },
             }),
             older: Mutex::default(),
@@ -2612,6 +2633,77 @@ pub(crate) mod tests {
         install(&instance, &source, &Progress::new()).await.unwrap();
         assert!(!instance.join("mods/optional.jar.disabled").exists());
         assert_eq!(asked_for(&site, "/files/11"), 1);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    fn served_from(
+        pack: &mut Pack,
+        served_by: Option<PackFileSource>,
+        project: Option<ProjectSource>,
+    ) {
+        pack.zip.served_by = served_by;
+        match project {
+            Some(project) => pack.project.as_mut().unwrap().source = project,
+            None => pack.project = None,
+        }
+    }
+
+    #[tokio::test]
+    async fn pack_zip_is_asked_for_on_the_hosts_of_its_source_else_of_where_the_pack_comes_from() {
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+        let app = || Some(ProjectSource::Other("createrington".into()));
+        for (served_by, project, hosts) in [
+            (
+                Some(PackFileSource::Curseforge),
+                Some(ProjectSource::Curseforge),
+                Hosts::Curseforge,
+            ),
+            (Some(PackFileSource::Storage), app(), Hosts::Sandbox),
+            (Some(PackFileSource::Storage), None, Hosts::Sandbox),
+            (
+                Some(PackFileSource::Storage),
+                Some(ProjectSource::Curseforge),
+                Hosts::Sandbox,
+            ),
+            (
+                Some(PackFileSource::Other("mirror".into())),
+                Some(ProjectSource::Curseforge),
+                Hosts::Unknown,
+            ),
+            (None, Some(ProjectSource::Curseforge), Hosts::Curseforge),
+            (None, Some(ProjectSource::Modrinth), Hosts::Modrinth),
+            (None, app(), Hosts::Sandbox),
+            (
+                None,
+                Some(ProjectSource::Other("gitea".into())),
+                Hosts::Unknown,
+            ),
+            (None, None, Hosts::Curseforge),
+        ] {
+            let mut pack = source.pack();
+            served_from(&mut pack, served_by.clone(), project.clone());
+            assert_eq!(zip_hosts(&pack), hosts, "{served_by:?} {project:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn pack_zip_of_a_source_this_launcher_does_not_know_is_refused_before_it_is_asked_for() {
+        let instance = scratch_dir("pack-zip-hosts");
+        let site = Site::open().await;
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+
+        let unknown = Some(PackFileSource::Other("mirror".into()));
+        served_from(&mut source.pack.lock().unwrap(), unknown, None);
+        let refused = install(&instance, &source, &Progress::new()).await;
+        assert!(matches!(refused, Err(InstallError::Refused(names)) if names == [ZIP_FILE]));
+        assert_eq!(asked_for(&site, "/pack/pack.zip"), 0);
+
+        let storage = Some(PackFileSource::Storage);
+        served_from(&mut source.pack.lock().unwrap(), storage, None);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        assert_eq!(asked_for(&site, "/pack/pack.zip"), 1);
+        assert!(instance.join("mods/create.jar").is_file());
         let _ = std::fs::remove_dir_all(&instance);
     }
 
