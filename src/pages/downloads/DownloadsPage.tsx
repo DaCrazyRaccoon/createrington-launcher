@@ -49,13 +49,12 @@ interface NameCellProps {
   iconUrl: string | null;
   name: string;
   detail: string;
-  packIcon: string;
 }
 
-function NameCell({ kind, iconUrl, name, detail, packIcon }: NameCellProps) {
+function NameCell({ kind, iconUrl, name, detail }: NameCellProps) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <DownloadIcon kind={kind} iconUrl={iconUrl} packIcon={packIcon} />
+      <DownloadIcon kind={kind} iconUrl={iconUrl} />
       <div className="flex min-w-0 flex-col">
         <span className="truncate font-medium">{name}</span>
         <span className="text-muted-foreground truncate text-xs leading-4">
@@ -102,11 +101,10 @@ function ProgressCell({ item }: { item: ActiveDownload }) {
 
 interface ActiveTableProps {
   active: ActiveDownload[];
-  packIcon: string;
   onCancel: (instance: string) => void;
 }
 
-function ActiveTable({ active, packIcon, onCancel }: ActiveTableProps) {
+function ActiveTable({ active, onCancel }: ActiveTableProps) {
   const columns = useMemo<DataTableColumn<ActiveDownload>[]>(
     () => [
       {
@@ -120,7 +118,6 @@ function ActiveTable({ active, packIcon, onCancel }: ActiveTableProps) {
             iconUrl={item.iconUrl}
             name={item.name}
             detail={item.detail}
-            packIcon={packIcon}
           />
         ),
       },
@@ -140,7 +137,7 @@ function ActiveTable({ active, packIcon, onCancel }: ActiveTableProps) {
         render: (item) => <ProgressCell item={item} />,
       },
     ],
-    [packIcon],
+    [],
   );
 
   const actions = useCallback(
@@ -183,7 +180,6 @@ function ActiveTable({ active, packIcon, onCancel }: ActiveTableProps) {
 
 interface HistoryTableProps {
   downloads: Downloads;
-  packIcon: string;
   selected: ReadonlySet<number>;
   chosen: number;
   onToggle: (id: number) => void;
@@ -193,7 +189,6 @@ interface HistoryTableProps {
 
 function HistoryTable({
   downloads,
-  packIcon,
   selected,
   chosen,
   onToggle,
@@ -250,7 +245,6 @@ function HistoryTable({
             iconUrl={entry.iconUrl}
             name={entry.name}
             detail={detailOf(entry)}
-            packIcon={packIcon}
           />
         ),
       },
@@ -278,7 +272,7 @@ function HistoryTable({
         render: (entry) => finishedLabel(entry.finishedAt, now),
       },
     ];
-  }, [all, some, selected, packIcon, today, onToggle, onToggleAll]);
+  }, [all, some, selected, today, onToggle, onToggleAll]);
 
   const actions = useCallback(
     (entry: DownloadEntry): DataTableAction[] => [
@@ -344,15 +338,10 @@ function HistoryTable({
 
 interface DownloadsPageProps {
   downloads: Downloads;
-  packIcon: string;
   notice: ReactNode;
 }
 
-export function DownloadsPage({
-  downloads,
-  packIcon,
-  notice,
-}: DownloadsPageProps) {
+export function DownloadsPage({ downloads, notice }: DownloadsPageProps) {
   const [tab, setTab] = useState<Tab>(() =>
     downloads.active.length > 0 ? "progress" : "completed",
   );
@@ -431,13 +420,11 @@ export function DownloadsPage({
             {tab === "progress" ? (
               <ActiveTable
                 active={downloads.active}
-                packIcon={packIcon}
                 onCancel={downloads.cancel}
               />
             ) : (
               <HistoryTable
                 downloads={downloads}
-                packIcon={packIcon}
                 selected={selected}
                 chosen={chosen.length}
                 onToggle={toggle}

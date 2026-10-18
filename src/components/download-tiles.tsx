@@ -1,4 +1,5 @@
 import { Badge, cn } from "@createrington/ui";
+import launcherIcon from "../../src-tauri/icons/icon.png";
 import {
   STATUS_LABELS,
   type DownloadKind,
@@ -16,17 +17,11 @@ const STATUS_CLASSES: Record<DownloadStatus, string> = {
 interface DownloadIconProps {
   kind: DownloadKind;
   iconUrl: string | null;
-  packIcon: string;
   className?: string;
 }
 
-export function DownloadIcon({
-  kind,
-  iconUrl,
-  packIcon,
-  className,
-}: DownloadIconProps) {
-  const sources = kind === "modpack" ? [iconUrl, packIcon] : [iconUrl];
+export function DownloadIcon({ kind, iconUrl, className }: DownloadIconProps) {
+  const sources = kind === "modpack" ? [iconUrl, launcherIcon] : [iconUrl];
   return (
     <ContentIcon
       key={sources.join(" ")}
