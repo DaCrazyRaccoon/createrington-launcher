@@ -1,6 +1,8 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
-    fmt, io, mem,
+    fmt,
+    future::Future,
+    io, mem,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
@@ -297,6 +299,9 @@ pub enum DownloadError {
     },
     #[error("a download stopped before it finished")]
     Stopped(#[source] JoinError),
+    /// The caller gave the batch up. Nothing of the files under way is left.
+    #[error("the download was cancelled")]
+    Cancelled,
 }
 
 /// The client for the app itself: it names the build in every request, carries the player's session, and follows no redirect, so the session never leaves the app.
@@ -439,13 +444,34 @@ impl Downloader {
         downloads: Vec<Download>,
         progress: &Progress,
     ) -> Result<(), DownloadError> {
+        self.fetch_unless(downloads, progress, std::future::pending())
+            .await
+    }
+
+    /// Like `fetch`, and gives up as soon as `stop` completes: the files under way are dropped and their parts removed before the batch ends with `Cancelled`, so nothing of them is left when the caller goes on.
+    pub async fn fetch_unless(
+        &self,
+        downloads: Vec<Download>,
+        progress: &Progress,
+        stop: impl Future<Output = ()>,
+    ) -> Result<(), DownloadError> {
         let batch = Batch::new(downloads);
         progress.expect(batch.size());
-        self.run(batch, progress).await
+        self.run_unless(batch, progress, stop).await
     }
 
     /// Like `fetch`, for a batch whose size the caller has already added to the progress. A file that is refused or does not match is left out and named in the error, and the rest of the batch is still downloaded. Anything else that fails stops the batch, and so do too many such files.
     pub(crate) async fn run(&self, batch: Batch, progress: &Progress) -> Result<(), DownloadError> {
+        self.run_unless(batch, progress, std::future::pending())
+            .await
+    }
+
+    async fn run_unless(
+        &self,
+        batch: Batch,
+        progress: &Progress,
+        stop: impl Future<Output = ()>,
+    ) -> Result<(), DownloadError> {
         let workers = PARALLEL_DOWNLOADS.min(batch.downloads.len());
         let queue = Arc::new(Mutex::new(batch.downloads.into_iter()));
         let failed = Arc::new(Mutex::new(Vec::new()));
@@ -474,7 +500,19 @@ impl Downloader {
             });
         }
 
-        while let Some(finished) = running.join_next().await {
+        tokio::pin!(stop);
+        loop {
+            let finished = tokio::select! {
+                biased;
+                () = &mut stop => {
+                    running.shutdown().await;
+                    return Err(DownloadError::Cancelled);
+                }
+                finished = running.join_next() => finished,
+            };
+            let Some(finished) = finished else {
+                break;
+            };
             let finished = finished.map_err(DownloadError::Stopped);
             if let Err(error) = finished.and_then(|result| result) {
                 running.shutdown().await;
@@ -510,7 +548,11 @@ impl DownloadError {
         match self {
             Self::Network { .. } | Self::Mismatch { .. } => true,
             Self::Status { status, .. } => retry::is_temporary(*status),
-            Self::Address { .. } | Self::Files(_) | Self::Io { .. } | Self::Stopped(_) => false,
+            Self::Address { .. }
+            | Self::Files(_)
+            | Self::Io { .. }
+            | Self::Stopped(_)
+            | Self::Cancelled => false,
         }
     }
 }
@@ -1314,6 +1356,35 @@ mod tests {
 
         until(|| progress.snapshot().done == 0).await;
         assert!(!part.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn stopped_batch_has_cleaned_up_by_the_time_it_ends() {
+        let dir = scratch_dir("download-stop");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            read_head(&mut stream).await;
+            stall_halfway(&mut stream).await;
+        });
+        let download = stalled(address, &dir);
+        let part = part_path(&download.path);
+        let progress = Progress::new();
+        let stop = async {
+            until(|| progress.snapshot().done > 0).await;
+            assert!(part.exists());
+        };
+
+        let result = downloader()
+            .fetch_unless(vec![download.clone()], &progress, stop)
+            .await;
+
+        assert!(matches!(result, Err(DownloadError::Cancelled)));
+        assert!(!part.exists());
+        assert!(!download.path.exists());
+        assert_eq!(progress.snapshot(), snapshot(0, STALLED_SIZE));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

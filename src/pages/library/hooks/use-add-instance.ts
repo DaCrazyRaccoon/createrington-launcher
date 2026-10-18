@@ -12,6 +12,7 @@ import {
   type Narrowing,
 } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
+import type { InstallFailure } from "@/lib/install";
 import type { Instance } from "@/lib/instances";
 import {
   addPackVersion,
@@ -63,6 +64,10 @@ const NONE_ANSWERED: ReadonlyMap<string, PackHits> = new Map();
 
 function messageOf(error: unknown, fallback: string): string {
   return isFailure(error) ? error.message : fallback;
+}
+
+function wasCancelled(error: unknown): boolean {
+  return isFailure<InstallFailure>(error) && error.kind === "cancelled";
 }
 
 export function useAddInstance(
@@ -207,7 +212,7 @@ export function useAddInstance(
         .then((id) => addPackVersion(site, id))
         .then((instance) => onCreated(instance))
         .catch((error: unknown) => {
-          if (mounted.current) {
+          if (mounted.current && !wasCancelled(error)) {
             setInstallFailure({ key, message: messageOf(error, ADD_FAILURE) });
           }
         })
