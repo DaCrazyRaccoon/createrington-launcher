@@ -279,7 +279,9 @@ fn installed_file_id(entry: &ContentEntry, added: &Added) -> Option<String> {
             file_id,
             replaced_by,
             ..
-        } => Some(replaced_by.clone().unwrap_or_else(|| file_id.to_string())),
+        } => replaced_by
+            .clone()
+            .or_else(|| file_id.map(|id| id.to_string())),
         ContentOrigin::Added { .. } => added
             .files
             .iter()
@@ -398,7 +400,7 @@ impl Installer {
             );
         }
         if let ContentOrigin::Pack {
-            file_id,
+            file_id: Some(file_id),
             project_id,
             ..
         } = &entry.origin
@@ -715,6 +717,14 @@ impl Installer {
             .ok_or(InstallError::NotInstalled)?;
         let entries = self.entries(record.as_ref(), &added).await?;
         let instance = self.instance.folder();
+        let replaced = plan
+            .replaces
+            .as_deref()
+            .and_then(|path| Self::entry_at(&entries, path));
+        if let Some(ContentOrigin::Pack { file_id: None, .. }) = replaced.map(|entry| &entry.origin)
+        {
+            return Err(InstallError::PackFile(plan.file.file_name.clone()));
+        }
 
         let mut files: Vec<(ContentFile, PackFolder, Option<String>)> =
             vec![(plan.file.clone(), plan.folder, plan.replaces.clone())];
@@ -883,8 +893,11 @@ impl Installer {
             .await
             .map_err(InstallError::Disk)?;
         match replaced.as_ref().map(|entry| &entry.origin) {
+            Some(ContentOrigin::Pack { file_id: None, .. }) => {
+                return Err(InstallError::PackFile(file.file_name.clone()));
+            }
             Some(ContentOrigin::Pack {
-                file_id,
+                file_id: Some(file_id),
                 project_id,
                 ..
             }) => {
@@ -1064,7 +1077,11 @@ impl Installer {
         let entries = self.entries(record.as_ref(), &added).await?;
         let mut removing = Vec::new();
         for path in paths {
-            removing.push(Self::entry_at(&entries, path).ok_or(InstallError::ContentMissing)?);
+            let entry = Self::entry_at(&entries, path).ok_or(InstallError::ContentMissing)?;
+            if let ContentOrigin::Pack { file_id: None, .. } = &entry.origin {
+                return Err(InstallError::PackFile(entry.name.clone()));
+            }
+            removing.push(entry);
         }
         let instance = self.instance.folder();
         let mut of_pack = Vec::new();
@@ -1084,8 +1101,9 @@ impl Installer {
                 }
             }
             match &entry.origin {
+                ContentOrigin::Pack { file_id: None, .. } => {}
                 ContentOrigin::Pack {
-                    file_id,
+                    file_id: Some(file_id),
                     project_id,
                     ..
                 } => {
@@ -1225,7 +1243,12 @@ impl Installer {
                         .get(&key(&entry.path))
                         .or_else(|| hashes.get(&key(&toggled(&entry.path))))
                         .map(|sha1| sha1.to_string());
-                    let id = replaced_by.clone().unwrap_or_else(|| file_id.to_string());
+                    let Some(id) = replaced_by
+                        .clone()
+                        .or_else(|| file_id.map(|id| id.to_string()))
+                    else {
+                        continue;
+                    };
                     (id, sha1.unwrap_or_default())
                 }
                 ContentOrigin::Added { .. } => {
@@ -1909,11 +1932,11 @@ pub(crate) mod tests {
         assert!(record
             .files
             .iter()
-            .any(|file| file.file_id == 11 && file.file.path == "mods/create.jar.disabled"));
+            .any(|file| file.file_id == Some(11) && file.file.path == "mods/create.jar.disabled"));
         assert!(record
             .files
             .iter()
-            .any(|file| file.file_id == 12 && file.file.path == "mods/optional.jar"));
+            .any(|file| file.file_id == Some(12) && file.file.path == "mods/optional.jar"));
 
         let newer = [
             Listed::new(21, "create-2.jar", b"create mod two"),
@@ -1974,7 +1997,7 @@ pub(crate) mod tests {
         assert!(record
             .files
             .iter()
-            .all(|file| file.file_id != 11 && file.file_id != 14));
+            .all(|file| file.file_id != Some(11) && file.file_id != Some(14)));
         assert!(record.intact(&instance).await);
         let listed = paths_and_origins(&installer).await;
         assert!(listed
@@ -2104,8 +2127,8 @@ pub(crate) mod tests {
         assert!(instance.join("resourcepacks/faithful.zip").exists());
         assert_eq!(names(&mods), ["create-extras.jar"]);
         let record = pack::record(&instance).await.unwrap().unwrap();
-        assert!(record.files.iter().any(|file| file.file_id == 15));
-        assert!(record.files.iter().all(|file| file.file_id != 11));
+        assert!(record.files.iter().any(|file| file.file_id == Some(15)));
+        assert!(record.files.iter().all(|file| file.file_id != Some(11)));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2821,7 +2844,11 @@ pub(crate) mod tests {
             ["create-7.jar.disabled", "optional.jar.disabled"]
         );
         let record = pack::record(&instance).await.unwrap().unwrap();
-        let create = record.files.iter().find(|file| file.file_id == 11).unwrap();
+        let create = record
+            .files
+            .iter()
+            .find(|file| file.file_id == Some(11))
+            .unwrap();
         assert_eq!(create.file.path, "mods/create-7.jar.disabled");
         assert_eq!(create.file.size, 12);
         let added = added_record(&instance).await;

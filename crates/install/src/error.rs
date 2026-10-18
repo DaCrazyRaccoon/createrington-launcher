@@ -79,6 +79,13 @@ pub enum InstallError {
     PackGone,
     #[error("The modpack release is in a form this launcher does not understand. Check for a launcher update.")]
     Pack,
+    #[error("This file is not a Modrinth modpack.")]
+    NotAPack,
+    #[error("The modpack's file is no longer in the game folder. Add the modpack again.")]
+    PackFileGone,
+    /// A file the pack lists by its path and hash alone has no record for a choice about it yet.
+    #[error("{0} belongs to the modpack and cannot be replaced or removed yet.")]
+    PackFile(String),
     #[error("Release {0} of the modpack can no longer be downloaded. Install the newest release instead.")]
     ReleaseUnavailable(String),
     #[error("Createrington cannot be reached right now, so the game files cannot be checked. Try again in a moment.")]
@@ -183,6 +190,9 @@ impl InstallError {
             Self::App(_) => "app",
             Self::NoPack => "no-pack",
             Self::PackGone => "pack-gone",
+            Self::NotAPack => "not-a-pack",
+            Self::PackFileGone => "pack-file-gone",
+            Self::PackFile(_) => "pack-file",
             Self::ReleaseUnavailable(_) => "release-unavailable",
             Self::GameRunning => "game-running",
             Self::Repairing => "repairing",

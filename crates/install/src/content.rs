@@ -230,9 +230,9 @@ impl Added {
     rename_all_fields = "camelCase"
 )]
 pub enum ContentOrigin {
-    /// The installed pack release shipped it. The project and the source are known once the app has been asked about the file. `replaced_by` names the file the player put in the pack's place, by its ID on the project's site.
+    /// The installed pack release shipped it. For a CurseForge file the project and the source are known once the app has been asked about the file; a file of a pack that lists its files by path and hash alone, like a Modrinth pack, has no ID and no project. `replaced_by` names the file the player put in the pack's place, by its ID on the project's site.
     Pack {
-        file_id: u64,
+        file_id: Option<u64>,
         project_id: Option<u64>,
         source: Option<PackFileSource>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -323,7 +323,7 @@ impl ContentEntry {
     /// The CurseForge file ID of a pack file.
     pub fn pack_file_id(&self) -> Option<u64> {
         match self.origin {
-            ContentOrigin::Pack { file_id, .. } => Some(file_id),
+            ContentOrigin::Pack { file_id, .. } => file_id,
             _ => None,
         }
     }
@@ -1026,8 +1026,9 @@ pub(crate) async fn list(
         let project = file
             .project_id
             .map(|id| (ProjectSource::Curseforge, id.to_string()));
-        let replaced_by = added
-            .choice_for(project.as_ref(), file.file_id)
+        let replaced_by = file
+            .file_id
+            .and_then(|file_id| added.choice_for(project.as_ref(), file_id))
             .and_then(|choice| choice.replaced_by.as_ref())
             .map(|replacement| replacement.file_id.clone());
         let origin = ContentOrigin::Pack {
@@ -1405,7 +1406,7 @@ mod tests {
         assert_eq!(
             create.origin,
             ContentOrigin::Pack {
-                file_id: 11,
+                file_id: Some(11),
                 project_id: Some(1011),
                 source: Some(PackFileSource::Curseforge),
                 replaced_by: None,
@@ -1415,7 +1416,10 @@ mod tests {
         assert_eq!(listed[4].name, "optional.jar");
         assert!(matches!(
             listed[4].origin,
-            ContentOrigin::Pack { file_id: 12, .. }
+            ContentOrigin::Pack {
+                file_id: Some(12),
+                ..
+            }
         ));
         assert_eq!(
             listed[5].origin,
@@ -1685,7 +1689,7 @@ mod tests {
         );
 
         let pack = ContentOrigin::Pack {
-            file_id: 11,
+            file_id: Some(11),
             project_id: None,
             source: None,
             replaced_by: None,
@@ -1693,6 +1697,16 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&pack).unwrap(),
             json!({"origin": "pack", "fileId": 11, "projectId": null, "source": null})
+        );
+        let listed = ContentOrigin::Pack {
+            file_id: None,
+            project_id: None,
+            source: None,
+            replaced_by: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&listed).unwrap(),
+            json!({"origin": "pack", "fileId": null, "projectId": null, "source": null})
         );
         assert_eq!(
             serde_json::to_value(ContentOrigin::ByHand).unwrap(),

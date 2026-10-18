@@ -16,8 +16,8 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use crate::{
     error::ContentError,
     source::{
-        ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, ProjectDetails,
-        ProjectLinks,
+        ContentSource, HashedFile, IdentifiedFile, InstalledContent, ModrinthPack, NewestFile,
+        ProjectDetails, ProjectLinks,
     },
 };
 
@@ -44,6 +44,8 @@ const RETRY_AFTER: &str = "retry-after";
 const LISTING_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 /// The longest ID or slug Modrinth gives out.
 const LONGEST_ID: usize = 64;
+const MODPACK_TYPE: &str = "modpack";
+const SHA1_LENGTH: usize = 40;
 
 /// Modrinth, asked directly: it needs no key. The rate limit headers of every answer are respected, so a burst of requests waits for the window instead of being refused.
 pub struct Modrinth {
@@ -630,6 +632,42 @@ impl Modrinth {
             listed_at: Instant::now(),
         };
         *self.listing.lock().unwrap_or_else(PoisonError::into_inner) = Some(listing);
+    }
+
+    /// The modpack whose pack file has this SHA-1, as Modrinth publishes it: the version the file belongs to and its project. `None` when Modrinth does not know the hash, or knows it as a file of something other than a modpack.
+    pub async fn pack_of(&self, sha1: &str) -> Result<Option<ModrinthPack>, ContentError> {
+        let plain = sha1.len() == SHA1_LENGTH && sha1.bytes().all(|byte| byte.is_ascii_hexdigit());
+        if !plain {
+            return Ok(None);
+        }
+        let query = [("algorithm", "sha1".to_owned())];
+        let version: Version = match self.get(&format!("/version_file/{sha1}"), &query).await {
+            Ok(version) => version,
+            Err(ContentError::NotFound { .. }) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if !well_formed(&version.project_id) {
+            return Ok(None);
+        }
+        let project: ProjectAnswer = self
+            .get(&format!("/project/{}", version.project_id), &[])
+            .await?;
+        if project.project_type != MODPACK_TYPE {
+            log::info!(
+                "the pack file is a file of {}, which is a {} on Modrinth, not a modpack",
+                project.title,
+                project.project_type
+            );
+            return Ok(None);
+        }
+        Ok(Some(ModrinthPack {
+            project_id: project.id,
+            version_id: version.id,
+            name: project.title,
+            summary: non_empty(project.description),
+            icon_url: non_empty(project.icon_url),
+            url: format!("{SITE}/{MODPACK_TYPE}/{}", project.slug),
+        }))
     }
 
     /// The projects a search finds by ID, those Modrinth lists. An unlisted project is not among them.
@@ -1845,6 +1883,57 @@ mod tests {
         let error = modrinth.file("x").await.unwrap_err();
 
         assert!(matches!(error, ContentError::Network { .. }));
+    }
+
+    const PACK_VERSION: &str = r#"{"game_versions":["1.21.1"],"loaders":["fabric"],"id":"packVers","project_id":"1KVo5zza","name":"Fabulously Optimized 6.0","version_number":"6.0.0","changelog":null,"date_published":null,"downloads":1,"version_type":"release","files":[{"hashes":{"sha512":"4f53","sha1":"af462fb82fb1f565397aa2709076413382578bc7"},"url":"https://cdn.modrinth.com/data/1KVo5zza/versions/packVers/fo.mrpack","filename":"fo.mrpack","primary":true,"size":7}],"dependencies":[]}"#;
+    const MOD_VERSION_OF_PACK_HASH: &str = r#"{"game_versions":["1.21.1"],"loaders":["neoforge"],"id":"uMOpc5uV","project_id":"AANobbMI","name":"Sodium","version_number":"1","changelog":null,"date_published":null,"downloads":1,"version_type":"release","files":[],"dependencies":[]}"#;
+
+    #[tokio::test]
+    async fn a_pack_file_is_known_by_its_hash_with_the_project_it_belongs_to() {
+        let site = Site::open().await;
+        const PACK: &str = "af462fb82fb1f565397aa2709076413382578bc7";
+        const MOD: &str = "1757289be21ed18db5b0d90703fa3db1b2de5693";
+        site.page(&format!("/version_file/{PACK}"), PACK_VERSION);
+        site.page(&format!("/version_file/{MOD}"), MOD_VERSION_OF_PACK_HASH);
+        site.page("/project/1KVo5zza", MODPACK_PROJECT);
+        site.page("/project/AANobbMI", PROJECT);
+        let modrinth = modrinth(&site);
+
+        let pack = modrinth.pack_of(PACK).await.unwrap().unwrap();
+
+        assert_eq!(
+            pack,
+            ModrinthPack {
+                project_id: "1KVo5zza".into(),
+                version_id: "packVers".into(),
+                name: "Fabulously Optimized".into(),
+                summary: None,
+                icon_url: None,
+                url: "https://modrinth.com/modpack/fabulously-optimized".into(),
+            }
+        );
+        assert_eq!(
+            site.targets()[0],
+            format!("GET /version_file/{PACK}?algorithm=sha1")
+        );
+
+        assert_eq!(modrinth.pack_of(MOD).await.unwrap(), None, "a mod's file");
+        assert_eq!(
+            modrinth
+                .pack_of("0000000000000000000000000000000000000000")
+                .await
+                .unwrap(),
+            None,
+            "a hash Modrinth does not know"
+        );
+        let requests = site.requests().len();
+        assert_eq!(modrinth.pack_of("../project/x").await.unwrap(), None);
+        assert_eq!(modrinth.pack_of("").await.unwrap(), None);
+        assert_eq!(
+            site.requests().len(),
+            requests,
+            "a hash that is not one is not asked about"
+        );
     }
 
     /// Asks the real Modrinth about Sodium. Run by hand with `--ignored` when the API or the mapping is in doubt.

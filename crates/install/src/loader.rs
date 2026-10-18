@@ -42,6 +42,14 @@ impl Loader {
             Self::Fabric(_) => LoaderKind::Fabric,
         }
     }
+
+    /// The name a CurseForge pack manifest gives the loader, which `parse` reads back.
+    pub fn id(&self) -> String {
+        match self {
+            Self::NeoForge(version) => format!("{NEOFORGE_PREFIX}{version}"),
+            Self::Fabric(version) => format!("{FABRIC_PREFIX}{version}"),
+        }
+    }
 }
 
 fn is_version(version: &str) -> bool {
@@ -248,6 +256,9 @@ mod tests {
         );
         assert_eq!(Loader::Fabric("0.16.5".into()).to_string(), "Fabric 0.16.5");
         assert_eq!(Loader::Fabric("0.16.5".into()).kind(), LoaderKind::Fabric);
+        for id in ["neoforge-21.1.249", "fabric-0.16.5"] {
+            assert_eq!(Loader::parse(id).unwrap().id(), id);
+        }
         assert_eq!(
             serde_json::to_string(&LoaderKind::Fabric).unwrap(),
             r#""fabric""#

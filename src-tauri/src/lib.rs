@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     convert::Infallible,
+    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, PoisonError,
@@ -972,6 +973,17 @@ async fn minecraft_versions(
 }
 
 #[tauri::command]
+async fn instance_import_pack_file(
+    path: String,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<Instance, InstallFailure> {
+    Ok(installers
+        .import_pack_file(Path::new(&path), modrinth.inner())
+        .await?)
+}
+
+#[tauri::command]
 async fn fabric_versions(
     installers: State<'_, Installers>,
 ) -> Result<Vec<LoaderVersion>, InstallFailure> {
@@ -1619,6 +1631,7 @@ pub fn run() {
             packs_list,
             minecraft_versions,
             fabric_versions,
+            instance_import_pack_file,
             instance_folder_open,
             instance_contents,
             install_start,

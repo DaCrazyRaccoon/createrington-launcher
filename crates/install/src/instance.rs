@@ -66,6 +66,12 @@ pub enum Origin {
         minecraft_version: String,
         loader: Option<String>,
     },
+    /// A Modrinth modpack, installed from the pack file the instance keeps. The IDs are Modrinth's for the version the file is and its project, when Modrinth knows the file; a pack it does not know, like an export of the player's own, has none.
+    #[serde(rename_all = "camelCase")]
+    Modrinth {
+        project_id: Option<String>,
+        version_id: Option<String>,
+    },
 }
 
 impl Origin {
@@ -73,7 +79,7 @@ impl Origin {
     pub fn pack_slug(&self) -> Option<&str> {
         match self {
             Self::Createrington { slug } => Some(slug),
-            Self::Custom { .. } => None,
+            Self::Custom { .. } | Self::Modrinth { .. } => None,
         }
     }
 
@@ -88,6 +94,13 @@ impl Origin {
             } => Self::Custom {
                 minecraft_version,
                 loader,
+            },
+            StoredOrigin::Modrinth {
+                project_id,
+                version_id,
+            } => Self::Modrinth {
+                project_id,
+                version_id,
             },
         }
     }
@@ -105,6 +118,16 @@ impl Origin {
                 };
                 (origin, None)
             }
+            Self::Modrinth {
+                project_id,
+                version_id,
+            } => {
+                let origin = StoredOrigin::Modrinth {
+                    project_id: project_id.clone(),
+                    version_id: version_id.clone(),
+                };
+                (origin, None)
+            }
         }
     }
 }
@@ -118,6 +141,13 @@ enum StoredOrigin {
     Custom {
         minecraft_version: String,
         loader: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Modrinth {
+        #[serde(default)]
+        project_id: Option<String>,
+        #[serde(default)]
+        version_id: Option<String>,
     },
 }
 
@@ -437,6 +467,22 @@ impl Instances {
             .await
             .map_err(|error| {
                 log::error!("no instance for {game} could be made: {error}");
+                InstallError::Disk(error)
+            })
+    }
+
+    /// A new instance for a Modrinth modpack, in a folder named after `name` that stays, with `origin` and what the pack's project shows of itself. The caller puts the pack file into the folder.
+    pub(crate) async fn create_modrinth(
+        &self,
+        name: &str,
+        origin: Origin,
+        project: Option<InstanceProject>,
+    ) -> Result<Instance, InstallError> {
+        let _changing = self.changing.lock().await;
+        self.create(name, origin, project, false)
+            .await
+            .map_err(|error| {
+                log::error!("no instance for the modpack {name} could be made: {error}");
                 InstallError::Disk(error)
             })
     }
@@ -1465,6 +1511,101 @@ pub(crate) mod tests {
         assert_eq!(
             serde_json::to_value(&custom).unwrap()["origin"],
             json!({ "source": "custom", "minecraftVersion": "1.21.1", "loader": null })
+        );
+
+        let modrinth = Instance {
+            origin: Origin::Modrinth {
+                project_id: Some("1KVo5zza".into()),
+                version_id: None,
+            },
+            ..custom
+        };
+        assert_eq!(
+            serde_json::to_value(&modrinth).unwrap()["origin"],
+            json!({ "source": "modrinth", "projectId": "1KVo5zza", "versionId": null })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_modrinth_instance_keeps_its_ids_and_project_and_is_read_without_them() {
+        let root = scratch_dir("instance-modrinth");
+        let instances = Instances::new(&root, Channel::Dev);
+        let project = InstanceProject {
+            name: "Fabulously Optimized".into(),
+            summary: Some("Fast".into()),
+            icon_url: None,
+            url: "https://modrinth.com/modpack/fabulously-optimized".into(),
+        };
+
+        let known = instances
+            .create_modrinth(
+                "Fabulously Optimized",
+                Origin::Modrinth {
+                    project_id: Some("1KVo5zza".into()),
+                    version_id: Some("packVers".into()),
+                },
+                Some(project.clone()),
+            )
+            .await
+            .unwrap();
+        let unknown = instances
+            .create_modrinth(
+                "My Pack",
+                Origin::Modrinth {
+                    project_id: None,
+                    version_id: None,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(known.pack_slug(), None);
+        assert_eq!(known.folder(), root.join("instances/Fabulously Optimized"));
+        assert!(!known.waits_for_its_name());
+        assert_eq!(known.project, Some(project));
+        assert_eq!(
+            file_of(known.folder())["origin"],
+            json!({ "source": "modrinth", "projectId": "1KVo5zza", "versionId": "packVers" })
+        );
+        assert_eq!(unknown.name, "My Pack");
+        assert_eq!(unknown.project, None);
+        assert_eq!(
+            file_of(unknown.folder())["origin"],
+            json!({ "source": "modrinth", "projectId": null, "versionId": null })
+        );
+
+        let by_hand = root.join("instances").join("By Hand");
+        std::fs::create_dir_all(&by_hand).unwrap();
+        let stored = json!({
+            "format": 1,
+            "id": "by-hand",
+            "name": "By Hand",
+            "channel": "dev",
+            "origin": { "source": "modrinth" },
+            "createdAt": 1_790_000_000,
+        });
+        std::fs::write(
+            by_hand.join(INSTANCE_FILE),
+            serde_json::to_vec(&stored).unwrap(),
+        )
+        .unwrap();
+
+        let listed = instances.list().await.unwrap();
+
+        assert_eq!(listed.len(), 3);
+        assert!(listed.contains(&known));
+        assert!(listed.contains(&unknown));
+        let read = listed
+            .iter()
+            .find(|instance| instance.name == "By Hand")
+            .unwrap();
+        assert_eq!(
+            read.origin,
+            Origin::Modrinth {
+                project_id: None,
+                version_id: None,
+            }
         );
     }
 
