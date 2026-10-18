@@ -323,7 +323,9 @@ function PackDetail({
       project={hit}
       blocked={add.installing !== null}
       installing={add.installing === key}
-      failure={add.failure}
+      failure={
+        add.installFailure?.key === key ? add.installFailure.message : null
+      }
       refreshKey={null}
       wording={PACK_WORDING}
       versionLine={packVersionLine}
@@ -476,13 +478,23 @@ function ModpacksTab({
           <div className={cn(add.loading && "opacity-60")}>
             {add.results.projects.map((hit) => {
               const key = projectKey(hit);
+              const failure =
+                add.installFailure?.key === key ? add.installFailure : null;
               return (
                 <PackRow
                   key={key}
                   iconUrl={hit.iconUrl}
                   name={hit.name}
                   author={hit.author}
-                  summary={hit.summary}
+                  summary={
+                    failure ? (
+                      <span className="text-destructive">
+                        {failure.message}
+                      </span>
+                    ) : (
+                      hit.summary
+                    )
+                  }
                   middle={
                     <>
                       <Download className="size-3.5 shrink-0" />

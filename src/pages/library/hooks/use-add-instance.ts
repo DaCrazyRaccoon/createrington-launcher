@@ -17,8 +17,7 @@ import {
   addPackVersion,
   countPacks,
   getMinecraftVersions,
-  getPackVersions,
-  newestFitting,
+  newestPack,
   searchPacks,
   type PackHit,
   type PackHits,
@@ -36,6 +35,7 @@ export interface AddInstance extends Narrowable {
   resultsKey: string | null;
   loading: boolean;
   failure: string | null;
+  installFailure: Failed | null;
   installing: string | null;
   setPackSite: (site: PackSite) => void;
   setText: (text: string) => void;
@@ -46,7 +46,7 @@ export interface AddInstance extends Narrowable {
   installFile: (hit: PackHit, file: ContentFile) => void;
 }
 
-interface Failed {
+export interface Failed {
   key: string;
   message: string;
 }
@@ -59,7 +59,6 @@ interface Shown {
 const TYPING_PAUSE_MS = 300;
 const UNKNOWN_FAILURE = "The site could not be asked.";
 const ADD_FAILURE = "The modpack could not be added.";
-const NO_FITTING_VERSION = "No version of this modpack runs on this launcher.";
 const NONE_ANSWERED: ReadonlyMap<string, PackHits> = new Map();
 
 function messageOf(error: unknown, fallback: string): string {
@@ -76,7 +75,7 @@ export function useAddInstance(
   const [answered, setAnswered] = useState(NONE_ANSWERED);
   const [shown, setShown] = useState<Shown | null>(null);
   const [searchFailure, setSearchFailure] = useState<Failed | null>(null);
-  const [actionFailure, setActionFailure] = useState<string | null>(null);
+  const [installFailure, setInstallFailure] = useState<Failed | null>(null);
   const [installing, setInstalling] = useState<string | null>(null);
   const [sort, setSortState] = useState<ContentSort | null>(null);
   const [narrowing, setNarrowing] = useState(NO_NARROWING);
@@ -196,19 +195,21 @@ export function useAddInstance(
   const goTo = useCallback((next: number) => setPage(Math.max(0, next)), []);
 
   const dismissFailure = useCallback(() => {
-    setActionFailure(null);
+    setInstallFailure(null);
     setSearchFailure(null);
   }, []);
 
   const add = useCallback(
     (key: string, versionId: Promise<string>) => {
       setInstalling(key);
-      setActionFailure(null);
+      setInstallFailure(null);
       versionId
         .then((id) => addPackVersion(site, id))
         .then((instance) => onCreated(instance))
         .catch((error: unknown) => {
-          if (mounted.current) setActionFailure(messageOf(error, ADD_FAILURE));
+          if (mounted.current) {
+            setInstallFailure({ key, message: messageOf(error, ADD_FAILURE) });
+          }
         })
         .finally(() => {
           if (mounted.current) setInstalling(null);
@@ -219,16 +220,15 @@ export function useAddInstance(
 
   const install = useCallback(
     (hit: PackHit) => {
-      const newest = getPackVersions(site, hit.id, 0).then((versions) => {
-        const fitting = newestFitting(versions);
-        if (!fitting) {
-          throw { kind: "pack-unfit", message: NO_FITTING_VERSION };
-        }
-        return fitting.id;
-      });
+      const newest = newestPack(
+        site,
+        hit.id,
+        narrowing.loader,
+        narrowing.minecraftVersion,
+      ).then((file) => file.id);
       add(projectKey(hit), newest);
     },
-    [site, add],
+    [site, narrowing, add],
   );
 
   const installFile = useCallback(
@@ -251,9 +251,8 @@ export function useAddInstance(
     target: null,
     minecraftVersions,
     loading: searching && !answered.has(key) && searchFailure?.key !== key,
-    failure:
-      actionFailure ??
-      (searchFailure?.key === key ? searchFailure.message : null),
+    failure: searchFailure?.key === key ? searchFailure.message : null,
+    installFailure,
     installing,
     sort: sort ?? (query ? "relevance" : "downloads"),
     categoryList,

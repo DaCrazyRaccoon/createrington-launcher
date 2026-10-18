@@ -73,6 +73,20 @@ export function getPackVersions(
   return invoke<PackVersions>("pack_versions", { source, projectId, page });
 }
 
+export function newestPack(
+  source: ContentSite,
+  projectId: string,
+  loader: string | null,
+  minecraftVersion: string | null,
+): Promise<ContentFile> {
+  return invoke<ContentFile>("pack_newest", {
+    source,
+    projectId,
+    loader,
+    minecraftVersion,
+  });
+}
+
 export function addPackVersion(
   source: ContentSite,
   versionId: string,
@@ -115,10 +129,6 @@ export function versionsOfPacks(versions: PackVersions): ContentVersions {
 
 export function packFits(file: ContentFile): boolean {
   return (file as Partial<PackVersion>).fits !== false;
-}
-
-export function newestFitting(versions: PackVersions): PackVersion | null {
-  return versions.files.find((file) => file.fits) ?? null;
 }
 
 export function packVersionLine(file: ContentFile): string {

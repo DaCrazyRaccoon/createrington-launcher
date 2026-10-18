@@ -2,13 +2,11 @@ import { describe, expect, test, vi } from "vitest";
 import type { ContentFile } from "./contents";
 import {
   isPackFile,
-  newestFitting,
   packFits,
   packGameLine,
   packVersionLine,
   versionsOfPacks,
   type PackVersion,
-  type PackVersions,
 } from "./modpacks";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
@@ -47,30 +45,6 @@ function version(
 }
 
 const PAGINATION = { page: 0, limit: 20, total: 3, totalPages: 1 };
-
-describe("newestFitting", () => {
-  test("is the first version this launcher installs", () => {
-    const versions: PackVersions = {
-      files: [
-        version("quilt", false, ["quilt"]),
-        version("beta", true),
-        version("old", true),
-      ],
-      pagination: PAGINATION,
-      held: null,
-    };
-    expect(newestFitting(versions)?.id).toBe("beta");
-  });
-
-  test("is nothing when no version fits", () => {
-    const versions: PackVersions = {
-      files: [version("quilt", false, ["quilt"])],
-      pagination: PAGINATION,
-      held: null,
-    };
-    expect(newestFitting(versions)).toBeNull();
-  });
-});
 
 describe("versionsOfPacks", () => {
   test("keeps the fit of every version and names the held one as installed", () => {
