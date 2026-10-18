@@ -23,6 +23,7 @@ mod maven;
 mod metadata;
 mod minecraft;
 mod mojang;
+mod mrpack;
 mod neoforge;
 mod pack;
 mod processors;

@@ -3,7 +3,8 @@ import { invoke } from "./invoke";
 
 export type Origin =
   | { source: "createrington"; slug: string }
-  | { source: "custom"; minecraftVersion: string; loader: string | null };
+  | { source: "custom"; minecraftVersion: string; loader: string | null }
+  | { source: "modrinth"; projectId: string | null; versionId: string | null };
 
 export interface InstanceProject {
   name: string;
@@ -33,14 +34,22 @@ export function packSlug(instance: Instance): string | null {
 }
 
 function isSameOrigin(one: Origin, other: Origin): boolean {
-  if (one.source === "createrington") {
-    return other.source === "createrington" && one.slug === other.slug;
+  switch (one.source) {
+    case "createrington":
+      return other.source === "createrington" && one.slug === other.slug;
+    case "custom":
+      return (
+        other.source === "custom" &&
+        one.minecraftVersion === other.minecraftVersion &&
+        one.loader === other.loader
+      );
+    case "modrinth":
+      return (
+        other.source === "modrinth" &&
+        one.projectId === other.projectId &&
+        one.versionId === other.versionId
+      );
   }
-  return (
-    other.source === "custom" &&
-    one.minecraftVersion === other.minecraftVersion &&
-    one.loader === other.loader
-  );
 }
 
 function isSameProject(

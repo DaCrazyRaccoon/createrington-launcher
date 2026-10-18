@@ -51,6 +51,18 @@ pub struct IdentifiedFile {
     pub version: Option<String>,
 }
 
+/// A modpack as Modrinth publishes it, found by the hash of its pack file: the version the file is, and what the project shows of itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModrinthPack {
+    pub project_id: String,
+    pub version_id: String,
+    pub name: String,
+    pub summary: Option<String>,
+    pub icon_url: Option<String>,
+    /// The project's page.
+    pub url: String,
+}
+
 /// Where a project links to beside its own page.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

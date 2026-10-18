@@ -33,6 +33,15 @@ const REDIRECT_LIMIT: usize = 5;
 const CURSEFORGE_HOSTS: [&str; 2] = ["edge.forgecdn.net", "mediafilez.forgecdn.net"];
 const MODRINTH_HOSTS: [&str; 1] = ["cdn.modrinth.com"];
 const SANDBOX_HOSTS: [&str; 1] = ["sandbox.createrington.com"];
+/// The hosts Modrinth's modpack format allows a pack file's downloads from, and the hosts GitHub sends a release download on to.
+const MODRINTH_PACK_HOSTS: [&str; 6] = [
+    "cdn.modrinth.com",
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "raw.githubusercontent.com",
+    "gitlab.com",
+];
 const TEST_HOST: &str = "127.0.0.1";
 
 /// Which hosts a file may be fetched from, by the source that serves it. A listed host is asked over `https` on its usual port only, and a redirect has to stay with the hosts of the source it started from. Every other address is refused before anything is asked of it.
@@ -44,7 +53,9 @@ pub enum Hosts {
     Modrinth,
     /// The sandbox, where the app keeps its own copies and the zips of the test server's snapshots.
     Sandbox,
-    /// Any host of the three above, for a file whose source the app did not say.
+    /// The hosts a Modrinth modpack may list for its files: Modrinth's CDN, GitHub and GitLab.
+    ModrinthPack,
+    /// Any host of Curseforge, Modrinth or the sandbox, for a file whose source the app did not say.
     Listed,
     /// No host at all: a source this launcher does not know.
     Unknown,
@@ -65,9 +76,14 @@ impl Hosts {
     }
 
     fn serving(host: &str) -> Option<Self> {
-        [Self::Curseforge, Self::Modrinth, Self::Sandbox]
-            .into_iter()
-            .find(|hosts| hosts.lists(host))
+        [
+            Self::Curseforge,
+            Self::Modrinth,
+            Self::Sandbox,
+            Self::ModrinthPack,
+        ]
+        .into_iter()
+        .find(|hosts| hosts.lists(host))
     }
 
     fn lists(self, host: &str) -> bool {
@@ -75,7 +91,10 @@ impl Hosts {
             Self::Curseforge => CURSEFORGE_HOSTS.contains(&host),
             Self::Modrinth => MODRINTH_HOSTS.contains(&host),
             Self::Sandbox => SANDBOX_HOSTS.contains(&host),
-            Self::Listed => Self::serving(host).is_some(),
+            Self::ModrinthPack => MODRINTH_PACK_HOSTS.contains(&host),
+            Self::Listed => [Self::Curseforge, Self::Modrinth, Self::Sandbox]
+                .into_iter()
+                .any(|hosts| hosts.lists(host)),
             Self::Unknown => false,
             Self::Any => true,
         }
@@ -313,6 +332,12 @@ impl Downloader {
 
     pub(crate) fn waits(&self) -> Waits {
         self.waits
+    }
+
+    /// Whether a download from `url` would be asked for at all, as a file of a source with `hosts`: the same answer `fetch` gives before it asks, so a plan can refuse an address first.
+    pub(crate) fn admits(&self, hosts: Hosts, url: &str) -> bool {
+        hosts == Hosts::Any
+            || Url::parse(url).is_ok_and(|url| self.clients.guard.allows(hosts, &url))
     }
 
     #[cfg(test)]
@@ -1448,6 +1473,19 @@ mod tests {
             (Hosts::Listed, edge),
             (Hosts::Listed, modrinth),
             (Hosts::Listed, sandbox),
+            (Hosts::ModrinthPack, modrinth),
+            (
+                Hosts::ModrinthPack,
+                "https://github.com/CaffeineMC/sodium/releases/download/v1/a.jar",
+            ),
+            (
+                Hosts::ModrinthPack,
+                "https://raw.githubusercontent.com/a/b/main/a.jar",
+            ),
+            (
+                Hosts::ModrinthPack,
+                "https://gitlab.com/a/b/-/releases/v1/downloads/a.jar",
+            ),
             (Hosts::Any, "http://127.0.0.1:8080/a.jar"),
         ];
         for (hosts, text) in allowed {
@@ -1488,6 +1526,18 @@ mod tests {
             (Hosts::Listed, "https://localhost/a.jar"),
             (Hosts::Listed, "http://127.0.0.1:8080/a.jar"),
             (Hosts::Listed, "ftp://cdn.modrinth.com/a.jar"),
+            (
+                Hosts::Listed,
+                "https://github.com/a/b/releases/download/v1/a.jar",
+            ),
+            (Hosts::ModrinthPack, edge),
+            (Hosts::ModrinthPack, sandbox),
+            (Hosts::ModrinthPack, "https://modrinth.com/a.jar"),
+            (Hosts::ModrinthPack, "https://gist.github.com/a/b/a.jar"),
+            (
+                Hosts::ModrinthPack,
+                "http://github.com/a/b/releases/download/v1/a.jar",
+            ),
             (Hosts::Unknown, edge),
             (Hosts::Unknown, modrinth),
             (Hosts::Unknown, sandbox),
@@ -1495,6 +1545,19 @@ mod tests {
         for (hosts, text) in refused {
             assert!(!guard.allows(hosts, &address(text)), "{hosts:?} {text}");
         }
+        let github = address("https://github.com/a/b/releases/download/v1/a.jar");
+        assert!(guard.follows(
+            &github,
+            &address("https://objects.githubusercontent.com/github-production-release-asset/1?x=y")
+        ));
+        assert!(guard.follows(
+            &github,
+            &address(
+                "https://release-assets.githubusercontent.com/github-production-release-asset/1"
+            )
+        ));
+        assert!(!guard.follows(&github, &address("https://example.com/a.jar")));
+        assert!(!guard.follows(&address(modrinth), &github));
 
         let unreadable = Download {
             url: "edge.forgecdn.net/files/a.jar".into(),

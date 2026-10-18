@@ -223,6 +223,27 @@ describe("refreshed", () => {
     expect(refreshed(undescribed, [custom])).toBe(custom);
   });
 
+  test("tells a Modrinth instance by its pack's ids", () => {
+    const known: Instance = {
+      ...undescribed,
+      origin: { source: "modrinth", projectId: "1KVo5zza", versionId: "v1" },
+    };
+    const same: Instance = { ...known, origin: { ...known.origin } };
+    const newer: Instance = {
+      ...known,
+      origin: { source: "modrinth", projectId: "1KVo5zza", versionId: "v2" },
+    };
+    const unknown: Instance = {
+      ...known,
+      origin: { source: "modrinth", projectId: null, versionId: null },
+    };
+    expect(refreshed(known, [same])).toBe(known);
+    expect(refreshed(known, [newer])).toBe(newer);
+    expect(refreshed(known, [unknown])).toBe(unknown);
+    expect(refreshed(unknown, [{ ...unknown }])).toBe(unknown);
+    expect(refreshed(known, [undescribed])).toBe(undescribed);
+  });
+
   test("stays on the shown instance whatever the order of the list", () => {
     expect(refreshed(undescribed, [other, described])).toBe(described);
     expect(refreshed(undescribed, [other, { ...undescribed }])).toBe(

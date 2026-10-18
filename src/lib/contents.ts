@@ -8,7 +8,7 @@ export type ContentFolder = "mods" | "resourcepacks" | "shaderpacks";
 export type ContentOrigin =
   | {
       origin: "pack";
-      fileId: number;
+      fileId: number | null;
       projectId: number | null;
       source: string | null;
     }
