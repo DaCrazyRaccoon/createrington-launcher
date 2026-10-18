@@ -440,13 +440,17 @@ pub(crate) async fn identify_entries(
                 identified: Some(identified),
                 ..
             }) => {
-                let dependencies = cache
-                    .lookup_dependencies(identified.source.clone(), &identified.file_id)
-                    .await
-                    .unwrap_or_else(|error| {
-                        log::warn!("the project cache did not answer: {error}");
-                        Vec::new()
-                    });
+                let by_hand = hashed.values().any(|hashes| hashes.sha1 == *sha1);
+                let dependencies = match by_hand {
+                    true => cache
+                        .lookup_dependencies(identified.source.clone(), &identified.file_id)
+                        .await
+                        .unwrap_or_else(|error| {
+                            log::warn!("the project cache did not answer: {error}");
+                            Vec::new()
+                        }),
+                    false => Vec::new(),
+                };
                 found.insert(sha1.clone(), (identified.clone(), dependencies));
             }
             other => {
