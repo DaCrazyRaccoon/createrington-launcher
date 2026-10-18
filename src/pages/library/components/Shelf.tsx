@@ -1,6 +1,9 @@
 import type { LibraryView } from "@/pages/library/hooks/use-library-view";
+import { tileColumns } from "@/lib/trackWidths";
 import { PackTable } from "@/pages/library/components/PackTable";
 import { PackTile, type PackItem } from "@/pages/library/components/PackTile";
+
+const TILE_WIDTH = 260;
 
 interface ShelfProps {
   title: string;
@@ -23,7 +26,10 @@ export function Shelf({ title, items, view, failure }: ShelfProps) {
       {failure !== null ? (
         <p className="text-muted-foreground px-6 py-2">{failure}</p>
       ) : view === "grid" ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-x-2 gap-y-0.5 px-4">
+        <div
+          className="grid gap-x-2 gap-y-0.5 px-4"
+          style={tileColumns(TILE_WIDTH)}
+        >
           {items.map((item) => (
             <PackTile key={item.key} item={item} />
           ))}

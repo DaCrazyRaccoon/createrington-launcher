@@ -48,7 +48,6 @@ import {
 import { openPage as open } from "@/lib/links";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import {
-  DIALOG_FRAME,
   DialogBottom as Footer,
   DialogTop as Header,
   Muted,
@@ -672,7 +671,8 @@ export function AddContentDialog({
       }}
     >
       <DialogContent
-        className={DIALOG_FRAME}
+        size="large"
+        className="text-sm"
         onInteractOutside={keepOpenOnTitleBar}
         onOpenAutoFocus={(event) => event.preventDefault()}
       >

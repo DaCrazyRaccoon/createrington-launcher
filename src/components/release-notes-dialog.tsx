@@ -61,7 +61,8 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
       }}
     >
       <DialogContent
-        className="flex h-[clamp(33.75rem,72%,50rem)] max-h-[calc(100%-6rem)] flex-col gap-0 p-0 text-sm outline-none sm:max-w-140"
+        size="reading"
+        className="text-sm sm:max-w-140"
         onInteractOutside={keepOpenOnTitleBar}
       >
         <DialogHeader className="border-border flex-row items-center gap-3 border-b py-3.5 pr-12 pl-5 text-left">
