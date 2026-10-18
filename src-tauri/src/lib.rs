@@ -34,8 +34,8 @@ use launcher_game::{
 use launcher_install::{
     ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
     DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome, InstallStatus,
-    Installers, Instance, InstanceId, Instances, Layout, LoaderVersion, PackState, RemovePlan,
-    RunningDownload,
+    Installers, Instance, InstanceId, Instances, Layout, LoaderVersion, PackFilePreview, PackHits,
+    PackState, PackVersions, RemovePlan, RunningDownload,
 };
 use launcher_presence::{Activity, Presence};
 use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsFailure};
@@ -990,6 +990,98 @@ async fn fabric_versions(
     Ok(installers.fabric_versions().await?)
 }
 
+fn modpacks_on(source: ProjectSource) -> Result<(), InstallError> {
+    match source {
+        ProjectSource::Modrinth => Ok(()),
+        other => Err(InstallError::ContentNotFound(other)),
+    }
+}
+
+#[tauri::command]
+async fn pack_search(
+    source: ProjectSource,
+    text: String,
+    filters: ContentFilters,
+    page: u32,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<PackHits, InstallFailure> {
+    modpacks_on(source)?;
+    let page = ContentPage {
+        page,
+        limit: CONTENT_PAGE_SIZE,
+    };
+    Ok(installers
+        .search_packs(modrinth.inner(), &text, filters, page)
+        .await?)
+}
+
+#[tauri::command]
+async fn pack_count(
+    source: ProjectSource,
+    text: String,
+    filters: ContentFilters,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<u32, InstallFailure> {
+    modpacks_on(source)?;
+    Ok(installers
+        .count_packs(modrinth.inner(), &text, filters)
+        .await?)
+}
+
+#[tauri::command]
+async fn pack_details(
+    source: ProjectSource,
+    project_id: String,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<ProjectDetails, InstallFailure> {
+    modpacks_on(source)?;
+    Ok(installers
+        .pack_details(modrinth.inner(), &project_id)
+        .await?)
+}
+
+#[tauri::command]
+async fn pack_versions(
+    source: ProjectSource,
+    project_id: String,
+    page: u32,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<PackVersions, InstallFailure> {
+    modpacks_on(source)?;
+    let page = ContentPage {
+        page,
+        limit: CONTENT_PAGE_SIZE,
+    };
+    Ok(installers
+        .pack_versions(modrinth.inner(), &project_id, page)
+        .await?)
+}
+
+#[tauri::command]
+async fn instance_add_pack_version(
+    source: ProjectSource,
+    version_id: String,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<Instance, InstallFailure> {
+    modpacks_on(source)?;
+    Ok(installers
+        .add_pack_version(modrinth.inner(), &version_id)
+        .await?)
+}
+
+#[tauri::command]
+async fn pack_file_peek(
+    path: String,
+    installers: State<'_, Installers>,
+) -> Result<PackFilePreview, InstallFailure> {
+    Ok(installers.peek_pack_file(Path::new(&path)).await?)
+}
+
 async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
     if auth.access_token().await.is_none() {
         if let Err(error) = auth.restore().await {
@@ -1551,6 +1643,7 @@ pub fn run() {
         .plugin(log_plugin())
         .plugin(single_instance_plugin())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(LOGO_SCHEME, |context, request, responder| {
             serve_logo(context.app_handle().clone(), request, responder)
         })
@@ -1631,6 +1724,12 @@ pub fn run() {
             packs_list,
             minecraft_versions,
             fabric_versions,
+            pack_search,
+            pack_count,
+            pack_details,
+            pack_versions,
+            instance_add_pack_version,
+            pack_file_peek,
             instance_import_pack_file,
             instance_folder_open,
             instance_contents,

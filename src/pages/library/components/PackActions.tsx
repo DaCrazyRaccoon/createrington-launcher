@@ -11,12 +11,6 @@ interface RunButtonProps {
   onStop: () => void;
 }
 
-interface InstallButtonProps {
-  name: string;
-  creating: boolean;
-  onInstall: () => void;
-}
-
 const PLAYING_HINT = "The game is running";
 const DISABLED = "aria-disabled:opacity-60 aria-disabled:grayscale-50";
 
@@ -51,24 +45,5 @@ export function RunButton({
         {labelled && entry.label}
       </Button>
     </Hint>
-  );
-}
-
-export function InstallButton({
-  name,
-  creating,
-  onInstall,
-}: InstallButtonProps) {
-  return (
-    <Button
-      variant="outline"
-      size="icon-sm"
-      aria-label={`Install ${name}`}
-      aria-disabled={creating || undefined}
-      className={DISABLED}
-      onClick={creating ? undefined : onInstall}
-    >
-      <Download />
-    </Button>
   );
 }

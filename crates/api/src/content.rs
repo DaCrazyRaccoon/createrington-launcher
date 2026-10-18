@@ -35,6 +35,8 @@ pub enum ContentKind {
     Mod,
     Resourcepack,
     Shader,
+    /// A whole pack, which becomes an instance of its own rather than content of one.
+    Modpack,
     #[serde(untagged)]
     Other(String),
 }
@@ -45,6 +47,7 @@ impl ContentKind {
             Self::Mod => "mod",
             Self::Resourcepack => "resourcepack",
             Self::Shader => "shader",
+            Self::Modpack => "modpack",
             Self::Other(name) => name,
         }
     }
@@ -54,18 +57,24 @@ impl ContentKind {
             "mod" => Self::Mod,
             "resourcepack" => Self::Resourcepack,
             "shader" => Self::Shader,
+            "modpack" => Self::Modpack,
             other => Self::Other(other.to_owned()),
         }
     }
 
-    /// The folder of the game that holds content of this kind. `None` for a kind this launcher does not place.
+    /// The folder of the game that holds content of this kind. `None` for a kind this launcher does not place in a folder.
     pub fn folder(&self) -> Option<PackFolder> {
         match self {
             Self::Mod => Some(PackFolder::Mods),
             Self::Resourcepack => Some(PackFolder::Resourcepacks),
             Self::Shader => Some(PackFolder::Shaderpacks),
-            Self::Other(_) => None,
+            Self::Modpack | Self::Other(_) => None,
         }
+    }
+
+    /// Whether a file of this kind is made for one mod loader: a resource pack or a shader runs on any.
+    pub fn has_loader(&self) -> bool {
+        matches!(self, Self::Mod | Self::Modpack)
     }
 }
 
@@ -371,6 +380,10 @@ pub struct ContentFilters {
     pub license: Option<String>,
     /// Only Modrinth knows it: CurseForge ignores it.
     pub open_source: bool,
+    /// Only a modpack search uses it: the loader the packs run on, within those this launcher installs.
+    pub loader: Option<ContentLoader>,
+    /// Only a modpack search uses it: the Minecraft version the packs run on, within those this launcher installs.
+    pub minecraft_version: Option<String>,
 }
 
 /// A category a site sorts projects of a kind into.
@@ -731,6 +744,8 @@ mod tests {
                 updated_within: Some(ContentAge::Week),
                 license: Some("MIT".into()),
                 open_source: true,
+                loader: Some(ContentLoader::Fabric),
+                minecraft_version: Some("1.20.1".into()),
             },
             ..query()
         };
@@ -793,7 +808,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::from_str::<ContentFilters>(
-                r#"{"environment":"server","updatedWithin":"quarter","license":"MPL-2.0","openSource":true}"#
+                r#"{"environment":"server","updatedWithin":"quarter","license":"MPL-2.0","openSource":true,"loader":"fabric","minecraftVersion":"1.21.1"}"#
             )
             .unwrap(),
             ContentFilters {
@@ -801,6 +816,8 @@ mod tests {
                 updated_within: Some(ContentAge::Quarter),
                 license: Some("MPL-2.0".into()),
                 open_source: true,
+                loader: Some(ContentLoader::Fabric),
+                minecraft_version: Some("1.21.1".into()),
                 ..ContentFilters::default()
             }
         );
@@ -1069,10 +1086,19 @@ mod tests {
             (ContentKind::Mod, "mod"),
             (ContentKind::Resourcepack, "resourcepack"),
             (ContentKind::Shader, "shader"),
+            (ContentKind::Modpack, "modpack"),
             (ContentKind::Other("datapack".into()), "datapack"),
         ] {
             assert_eq!(ContentKind::named(name), kind);
             assert_eq!(kind.name(), name);
+            assert_eq!(
+                kind.has_loader(),
+                matches!(kind, ContentKind::Mod | ContentKind::Modpack)
+            );
+            assert_eq!(
+                kind.folder().is_some(),
+                !matches!(kind, ContentKind::Modpack | ContentKind::Other(_))
+            );
             assert_eq!(serde_json::to_string(&kind).unwrap(), format!("\"{name}\""));
             assert_eq!(
                 serde_json::from_str::<ContentKind>(&format!("\"{name}\"")).unwrap(),

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Dialog } from "@createrington/ui";
 import {
   detailProjectOf,
+  detailsOfInstance,
   type ContentFile,
   type ContentItem,
 } from "@/lib/contents";
@@ -39,6 +40,7 @@ export function ContentDetailDialog({
   if (item && item !== last) setLast(item);
   const shown = item ?? last;
   const project = shown ? detailProjectOf(shown) : null;
+  const asked = useMemo(() => detailsOfInstance(instance), [instance]);
 
   return (
     <Dialog
@@ -54,7 +56,7 @@ export function ContentDetailDialog({
         {shown && project && (
           <ContentDetail
             key={`${project.source}:${project.id}`}
-            instance={instance}
+            asked={asked}
             project={project}
             blocked={blocked}
             readOnly={readOnly}
