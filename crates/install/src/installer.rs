@@ -293,6 +293,8 @@ struct Declared {
     run: String,
     items: Vec<DownloadItem>,
     settled: Vec<Option<Settled>>,
+    /// Whether the run enters the history when it ends.
+    recorded: bool,
 }
 
 /// What became of one declared file on its own, whatever its run ends with.
@@ -344,10 +346,6 @@ impl Plans {
 const LOADER_WORK_BYTES: u64 = 200_000_000;
 /// What a pack file whose index names no pack is called.
 const UNNAMED_PACK: &str = "Modpack";
-/// Where a pack file downloaded from Modrinth waits, below the cache, until it is imported.
-const PACK_FILES_DIR: &str = "packs";
-/// Numbers the pack files waiting in the cache, so two adds of one version never share a file.
-static NEXT_PACK_FILE: AtomicUsize = AtomicUsize::new(0);
 /// How long Mojang's list of versions is taken without asking again. A release comes out a few times a year.
 const RELEASES_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
 const SPARE_BYTES: u64 = 100_000_000;
@@ -417,6 +415,14 @@ impl Drop for Held {
     }
 }
 
+/// `name` without the space around it, when anything is left.
+fn named(name: &str) -> Option<String> {
+    match name.trim() {
+        "" => None,
+        name => Some(name.to_owned()),
+    }
+}
+
 /// Hands out the installer of each instance. Every instance has one of its own, so an install into one instance runs next to an install into another.
 pub struct Installers {
     layout: Layout,
@@ -467,6 +473,7 @@ impl Installers {
         cache: ProjectCache,
         history: DownloadHistory,
     ) -> Self {
+        instances.remove_unfinished_adds();
         Self {
             layout,
             instances,
@@ -627,7 +634,7 @@ impl Installers {
         }
     }
 
-    /// A new instance for the Modrinth modpack version with this ID, as `import_pack_file` makes it from a file Modrinth knows: the version's pack file is downloaded into the cache, checked against the hash Modrinth publishes, imported and removed again. `PackUnfit` for a version this launcher does not install.
+    /// A new instance for the Modrinth modpack version with this ID, named and described after its project as `import_pack_file` names one Modrinth knows. The instance is made first and the version's pack file is downloaded straight into it as the instance's run: listed among the downloads with its size and progress and cancellable. The file is checked against the hash Modrinth publishes and read as a pack; a download that fails, is cancelled or brings no pack takes the instance away again, and one the launcher does not see the end of is removed at the next start. `PackUnfit` for a version this launcher does not install.
     pub async fn add_pack_version(
         &self,
         modrinth: &Modrinth,
@@ -643,42 +650,48 @@ impl Installers {
             .into_iter()
             .next()
             .ok_or(InstallError::ContentNotFound(ProjectSource::Modrinth))?;
-        let known = ModrinthPack {
-            project_id: project.id,
-            version_id: file.id.clone(),
-            name: project.name,
+        let name = named(&project.name).unwrap_or_else(|| UNNAMED_PACK.to_owned());
+        let described = InstanceProject {
+            name: name.clone(),
             summary: project.summary,
             icon_url: project.icon_url,
             url: project.url,
         };
-        let folder = self.layout.cache().join(PACK_FILES_DIR);
-        tokio::fs::create_dir_all(&folder)
-            .await
-            .map_err(InstallError::Disk)?;
-        let number = NEXT_PACK_FILE.fetch_add(1, Ordering::Relaxed);
-        let download = Download {
-            path: folder.join(format!("{version_id}-{number}.mrpack")),
-            ..Download::of_content(&file, &folder)
-                .map_err(|error| InstallError::content_download(&file, error))?
+        let origin = Origin::Modrinth {
+            project_id: Some(project.id),
+            version_id: Some(file.id.clone()),
         };
-        let fetched = self
-            .downloader
-            .fetch(vec![download.clone()], &Progress::new())
-            .await;
-        let made = match fetched {
-            Ok(()) => match mrpack::read_index(&download.path).await {
-                Ok(index) => self.import_pack(&download.path, index, Some(known)).await,
-                Err(error) => Err(error),
-            },
-            Err(error) => Err(InstallError::from(error)),
+        let instance = self
+            .instances
+            .create_modrinth(&name, origin, Some(described))
+            .await?;
+        let adding = instance.folder().join(pack::ADDING_FILE);
+        let fetched = match tokio::fs::write(&adding, b"").await {
+            Ok(()) => self.of(&instance).fetch_pack_file(&file).await,
+            Err(error) => Err(InstallError::Disk(error)),
         };
-        if let Err(error) = tokio::fs::remove_file(&download.path).await {
-            log::warn!(
-                "the downloaded pack file {} stays: {error}",
-                download.path.display()
-            );
+        let fetched = fetched.and(
+            tokio::fs::remove_file(&adding)
+                .await
+                .map_err(InstallError::Disk),
+        );
+        if let Err(error) = fetched {
+            if let Err(removal) = self.remove(&instance).await {
+                log::warn!(
+                    "the instance {} that got no pack file stays: {}",
+                    instance.id,
+                    with_causes(&removal)
+                );
+            }
+            return Err(error);
         }
-        made
+        log::info!(
+            "the instance {} holds version {} of {} from Modrinth",
+            instance.id,
+            file.id,
+            name
+        );
+        Ok(instance)
     }
 
     /// What the pack file at `path` holds, read from its index the way `import_pack_file` reads it, with the same refusals.
@@ -724,10 +737,6 @@ impl Installers {
         index: PackIndex,
         known: Option<ModrinthPack>,
     ) -> Result<Instance, InstallError> {
-        let named = |name: &str| match name.trim() {
-            "" => None,
-            name => Some(name.to_owned()),
-        };
         let (name, origin, project) = match known {
             Some(pack) => {
                 let name = named(&pack.name)
@@ -1041,6 +1050,42 @@ impl Installer {
             possible
         });
         *self.stop.borrow() == Stop::Asked
+    }
+
+    /// Downloads the pack file of the Modrinth modpack version `file` into the instance as the run that gives the instance its pack: listed among the downloads with its size and progress and cancellable until the file is in place. It stays out of the history, where the install of the pack that follows is the run worth keeping. The file is read afterwards, so one that is not a pack fails the run. A run that does not end with the file in place leaves nothing behind.
+    pub(crate) async fn fetch_pack_file(&self, file: &ContentFile) -> Result<(), InstallError> {
+        let (_running, progress) = self.begin(Stop::Possible)?;
+        self.declare_shown(
+            vec![DownloadItem {
+                kind: DownloadKind::Modpack,
+                action: DownloadAction::Install,
+                name: self.instance.name.clone(),
+                file: file.file_name.clone(),
+                icon_url: None,
+            }],
+            false,
+        )
+        .await;
+        self.update(|state| state.step = Some(Step::Pack));
+        let kept = self.instance.folder().join(mrpack::PACK_FILE);
+        let fetched = async {
+            let download = Download {
+                path: kept.clone(),
+                ..Download::of_content(file, self.instance.folder())
+                    .map_err(|error| InstallError::content_download(file, error))?
+            };
+            let mut stop = self.stop.subscribe();
+            let stopped = async move {
+                let _ = stop.wait_for(|stop| *stop == Stop::Asked).await;
+            };
+            self.downloader
+                .fetch_unless(vec![download], &progress, stopped)
+                .await?;
+            self.pass_the_last_stop()?;
+            mrpack::read_index(&kept).await.map(drop)
+        }
+        .await;
+        self.finish(fetched).await
     }
 
     /// Compares the installed release with the newest one and downloads nothing. When the app cannot be asked, an installed release is offered as it is. An instance that was created before the app said what its modpack is called is named here, and as long as nothing is installed its folder is named with it, once.
@@ -1564,6 +1609,11 @@ impl Installer {
 
     /// Says what this run downloads. From here on the run is listed as in progress, and when it ends its downloads enter the history. A run that finds everything in place says nothing and leaves no trace.
     pub(crate) async fn declare(&self, items: Vec<DownloadItem>) {
+        self.declare_shown(items, true).await;
+    }
+
+    /// `declare`, with `recorded` saying whether the run enters the history when it ends or is only listed while it is on.
+    async fn declare_shown(&self, items: Vec<DownloadItem>, recorded: bool) {
         if items.is_empty() {
             return;
         }
@@ -1571,9 +1621,12 @@ impl Installer {
             run: uuid::Uuid::new_v4().to_string(),
             settled: vec![None; items.len()],
             items,
+            recorded,
         };
         self.update(|state| state.declared = Some(declared.clone()));
-        self.history.started(&declared.run, &declared.items).await;
+        if recorded {
+            self.history.started(&declared.run, &declared.items).await;
+        }
     }
 
     /// Says what became of the declared file with this name, so the history does not give it the ending of the whole run: a file that is in place stays completed when a later one fails, and one the run left out leaves no entry.
@@ -1596,7 +1649,7 @@ impl Installer {
             let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.declared.clone()
         };
-        if let Some(declared) = declared {
+        if let Some(declared) = declared.filter(|declared| declared.recorded) {
             let of_run = Ending::of(&result);
             let ended = declared
                 .items
@@ -5207,6 +5260,140 @@ displayURL = "https://example.com/handmade"
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[tokio::test]
+    async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_cancelled() {
+        let (installers, site, root, _) = installers("installer-add-pack-run").await;
+        publish_versions(
+            &site,
+            &[
+                version(&site, "1.21.1", ASSETS),
+                version(&site, "1.19", &[]),
+            ],
+        );
+        let picked = root.join("picked");
+        let pack = mrpack::tests::write_pack_file(&site, &picked, "1.0.0");
+        site.page("/files/fo.mrpack", &pack);
+        let fitting = pack_version_on_modrinth(&site, "packVers", "neoforge", "1.21.1", &pack);
+        site.page("/search", PACK_SEARCH_ON_MODRINTH.as_bytes());
+        site.page("/project/1KVo5zza", PACK_PROJECT_ON_MODRINTH.as_bytes());
+        site.page("/version/packVers", &serde_json::to_vec(&fitting).unwrap());
+        let modrinth = Modrinth::at(&site.url("")).unwrap();
+        installers
+            .search_packs(
+                &modrinth,
+                "fab",
+                ContentFilters::default(),
+                ContentPage::default(),
+            )
+            .await
+            .unwrap();
+        let folders = || {
+            std::fs::read_dir(root.join("instances"))
+                .map(|entries| entries.count())
+                .unwrap_or(0)
+        };
+        let history = || async { installers.history().entries().await.unwrap().len() };
+
+        let before = folders();
+        site.hold("/files/fo.mrpack");
+        let (result, seen) =
+            tokio::join!(installers.add_pack_version(&modrinth, "packVers"), async {
+                until(|| {
+                    installers
+                        .running()
+                        .first()
+                        .is_some_and(|run| run.status.progress.total > 0)
+                })
+                .await;
+                let run = installers.running().remove(0);
+                assert!(installers.cancel(&run.instance));
+                site.release("/files/fo.mrpack");
+                run
+            });
+
+        assert!(matches!(result, Err(InstallError::Cancelled)), "{result:?}");
+        assert_eq!(seen.item.kind, DownloadKind::Modpack);
+        assert_eq!(seen.item.action, DownloadAction::Install);
+        assert_eq!(seen.item.name, "Fabulously Optimized");
+        assert_eq!(seen.item.file, "fo.mrpack");
+        assert_eq!(seen.more, 0);
+        assert_eq!(seen.status.step, Some(Step::Pack));
+        assert!(seen.status.cancellable);
+        assert_eq!(seen.status.progress.total, pack.len() as u64);
+        assert_eq!(folders(), before, "a cancelled add leaves no instance");
+        assert!(installers.running().is_empty());
+        assert!(!root.join("cache/packs").exists());
+        assert_eq!(history().await, 0, "the pack file run is not recorded");
+
+        site.hold("/files/fo.mrpack");
+        tokio::select! {
+            biased;
+            () = until(|| !installers.running().is_empty()) => {}
+            _ = installers.add_pack_version(&modrinth, "packVers") => {
+                panic!("the add must still be under way")
+            }
+        }
+        site.release("/files/fo.mrpack");
+        assert_eq!(folders(), before + 1, "the abandoned add left its folder");
+        let left = std::fs::read_dir(root.join("instances"))
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|folder| folder.join("pack.adding").is_file())
+            .expect("the abandoned instance is marked");
+        let fresh = Installers::with(
+            Layout::new(&root),
+            Instances::new(&root, Channel::Dev),
+            Downloader::for_tests(),
+            Mojang::default(),
+            LoaderSources::default(),
+            ProjectCache::in_memory().unwrap(),
+            DownloadHistory::in_memory().unwrap(),
+        );
+        assert!(
+            !left.exists(),
+            "the next start removes the abandoned instance"
+        );
+        assert_eq!(folders(), before);
+        assert!(fresh
+            .instances
+            .list()
+            .await
+            .unwrap()
+            .iter()
+            .all(|instance| !matches!(instance.origin, Origin::Modrinth { .. })));
+
+        let not_a_pack = b"not a pack";
+        site.page("/files/fo.mrpack", not_a_pack);
+        let wrong = pack_version_on_modrinth(&site, "notPack0", "neoforge", "1.21.1", not_a_pack);
+        site.page("/version/notPack0", &serde_json::to_vec(&wrong).unwrap());
+        let result = installers.add_pack_version(&modrinth, "notPack0").await;
+
+        assert!(matches!(result, Err(InstallError::NotAPack)), "{result:?}");
+        assert_eq!(
+            folders(),
+            before,
+            "a file that is no pack leaves no instance"
+        );
+        assert_eq!(history().await, 0);
+
+        site.page("/files/fo.mrpack", &pack);
+        let added = installers
+            .add_pack_version(&modrinth, "packVers")
+            .await
+            .unwrap();
+
+        assert_eq!(folders(), before + 1);
+        assert_eq!(
+            std::fs::read(added.folder().join("pack.mrpack")).unwrap(),
+            pack
+        );
+        assert!(installers.running().is_empty());
+        assert!(!added.folder().join("pack.adding").exists());
+        assert_eq!(history().await, 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     const PACK_SEARCH_ON_MODRINTH: &str = r#"{"hits":[
         {"project_id":"1KVo5zza","project_type":"modpack","slug":"fabulously-optimized","author":"robotkoer","title":"Fabulously Optimized","description":"Fast","categories":["fabric","optimization"],"downloads":5,"icon_url":null},
         {"project_id":"AANobbMI","project_type":"mod","slug":"sodium","author":"jellysquid3","title":"Sodium","description":"","categories":[],"downloads":1,"icon_url":null}
@@ -5363,10 +5550,9 @@ displayURL = "https://example.com/handmade"
             std::fs::read(added.folder().join("pack.mrpack")).unwrap(),
             pack
         );
-        assert_eq!(
-            std::fs::read_dir(root.join("cache/packs")).unwrap().count(),
-            0,
-            "the downloaded file is removed once imported"
+        assert!(
+            !root.join("cache/packs").exists(),
+            "the pack file is downloaded straight into the instance"
         );
         let asked: Vec<String> = site.requests().split_off(before);
         assert!(

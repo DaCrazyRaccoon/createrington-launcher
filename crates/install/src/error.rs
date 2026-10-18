@@ -294,6 +294,7 @@ impl From<DownloadError> for InstallError {
             }
             DownloadError::Io { source, .. } => Self::Disk(source),
             DownloadError::Stopped(_) => Self::Stopped,
+            DownloadError::Cancelled => Self::Cancelled,
         }
     }
 }

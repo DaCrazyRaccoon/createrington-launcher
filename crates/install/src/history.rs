@@ -166,7 +166,7 @@ impl DownloadAction {
 }
 
 /// How a download ended. `Interrupted` is a run the launcher did not see the end of: it was closed, or it crashed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadStatus {
     Completed,
