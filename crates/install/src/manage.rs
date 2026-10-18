@@ -3490,7 +3490,8 @@ pub(crate) mod tests {
             std::env::var("LAUNCHER_LIVE_ROOT").expect("LAUNCHER_LIVE_ROOT is the data root"),
         );
         let instances = crate::Instances::new(&root, launcher_core::config::Channel::Dev);
-        let installers = crate::Installers::new(&root, instances.clone()).unwrap();
+        let installers =
+            crate::Installers::new(&root, instances.clone(), crate::testing::no_app()).unwrap();
         let instance = instances.list().await.unwrap().remove(0);
         (installers, instance)
     }

@@ -1,11 +1,12 @@
 use std::{
     future::Future,
+    pin::Pin,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use launcher_api::{
-    ApiClient, ApiError, AppContent, Build, ContentCategory, ContentFile, ContentFiles,
+    ApiClient, ApiError, AppContent, AppSession, Build, ContentCategory, ContentFile, ContentFiles,
     ContentFingerprints, ContentKind, ContentPage, ContentProjectDetails, ContentProjects,
     ContentQuery, ContentSearch, ContentTarget, ErrorCode, Pack, PackFiles, PackOffer,
     PackReleases, PackSource,
@@ -310,7 +311,7 @@ impl Auth {
         Asked: Future<Output = Result<T, ApiError>> + Send,
     {
         let token = self.app_token_for_a_call().await?;
-        let answer = match ask(token).await {
+        let answer = match ask(token.clone()).await {
             Err(error)
                 if matches!(
                     error.code(),
@@ -319,9 +320,7 @@ impl Auth {
                     )
                 ) =>
             {
-                if let Some(session) = self.session.write().await.as_mut() {
-                    session.app = None;
-                }
+                self.drop_app_token(&token).await;
                 ask(self.app_token_for_a_call().await?).await
             }
             answer => answer,
@@ -347,6 +346,21 @@ impl Auth {
             .and_then(|session| session.app.as_ref())
             .filter(|app| app.is_valid())
             .map(|app| app.access_token.clone())
+    }
+
+    /// Forgets the app session whose access token the app refused, so that the next call renews it. A session renewed since, by another call, stays.
+    async fn drop_app_token(&self, refused: &str) {
+        let mut session = self.session.write().await;
+        let Some(session) = session.as_mut() else {
+            return;
+        };
+        if session
+            .app
+            .as_ref()
+            .is_some_and(|app| app.access_token == refused)
+        {
+            session.app = None;
+        }
     }
 
     async fn derive_session(&self, microsoft_token: &str) -> Result<Session, AuthError> {
@@ -559,6 +573,16 @@ fn log_failure(action: &str, error: &AuthError) {
         log::info!("{action} ended ({})", error.kind());
     } else {
         log::error!("{action} failed ({}): {}", error.kind(), error.detail());
+    }
+}
+
+impl AppSession for Auth {
+    fn bearer(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
+        Box::pin(async move { self.app_access_token().await.ok().flatten() })
+    }
+
+    fn refused<'a>(&'a self, bearer: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        Box::pin(self.drop_app_token(bearer))
     }
 }
 
@@ -1177,6 +1201,20 @@ mod tests {
 
         auth.session.write().await.as_mut().unwrap().app = Some(app_access(30));
         assert!(matches!(auth.app_access_token().await, Ok(None)));
+    }
+
+    #[tokio::test]
+    async fn bearer_the_app_refused_is_dropped_unless_it_was_renewed_already() {
+        let expires_at = Instant::now() + Duration::from_secs(3600);
+        let auth = signed_in(MemoryStore::default(), expires_at).await;
+        assert_eq!(auth.bearer().await.as_deref(), Some("app-token"));
+
+        auth.refused("an-older-token").await;
+        assert_eq!(auth.bearer().await.as_deref(), Some("app-token"));
+
+        auth.refused("app-token").await;
+        assert_eq!(auth.bearer().await, None);
+        assert_eq!(auth.profile().await, Some(steve()));
     }
 
     #[tokio::test]

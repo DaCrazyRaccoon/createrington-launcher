@@ -1,7 +1,9 @@
 use std::{
     collections::HashMap,
     convert::Infallible,
+    future::Future,
     path::Path,
+    pin::Pin,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, PoisonError,
@@ -10,9 +12,9 @@ use std::{
 };
 
 use launcher_api::{
-    ContentCategory, ContentFile, ContentFiles, ContentFilters, ContentKind, ContentLoader,
-    ContentPage, ContentQuery, ContentSearch, ContentTarget, PackFolder, PackOffer, Project,
-    ProjectSource, CONTENT_PAGE_SIZE,
+    AppSession, ContentCategory, ContentFile, ContentFiles, ContentFilters, ContentKind,
+    ContentLoader, ContentPage, ContentQuery, ContentSearch, ContentTarget, PackFolder, PackOffer,
+    Project, ProjectSource, CONTENT_PAGE_SIZE,
 };
 use launcher_auth::{
     Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep, TokenStore,
@@ -32,10 +34,10 @@ use launcher_game::{
     Game, GameError, GameExit, GameFailure, LastView, LogShare, MemorySettings, Player,
 };
 use launcher_install::{
-    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
-    DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome, InstallStatus,
-    Installers, Instance, InstanceId, Instances, Layout, LoaderVersion, PackFilePreview, PackHits,
-    PackState, PackVersions, RemovePlan, RunningDownload,
+    AppHost, ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate,
+    ContentVersions, DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome,
+    InstallStatus, Installers, Instance, InstanceId, Instances, Layout, LoaderVersion,
+    PackFilePreview, PackHits, PackState, PackVersions, RemovePlan, RunningDownload,
 };
 use launcher_presence::{Activity, Presence};
 use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsFailure};
@@ -1358,6 +1360,18 @@ async fn view_last_set(view: LastView, game: State<'_, Game>) -> Result<(), Game
     Ok(game.set_last_view(view).await?)
 }
 
+struct ManagedSession(AppHandle);
+
+impl AppSession for ManagedSession {
+    fn bearer(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
+        Box::pin(async move { self.0.state::<Auth>().bearer().await })
+    }
+
+    fn refused<'a>(&'a self, bearer: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        Box::pin(async move { self.0.state::<Auth>().refused(bearer).await })
+    }
+}
+
 struct Keyring(KeyringStore);
 
 impl KeyStore for Keyring {
@@ -1677,13 +1691,18 @@ pub fn run() {
         .manage(auth)
         .manage(PendingUpdate::default())
         .manage(UpdateProgress::default())
-        .setup(|app| {
+        .setup(move |app| {
             let root = app.path().app_local_data_dir()?;
             let layout = Layout::new(&root);
             app.manage(Game::new(layout.settings(), app.path().app_log_dir()?));
             let instances = Instances::new(&root, config::channel());
             app.manage(instances.clone());
-            app.manage(Installers::new(root, instances)?);
+            let app_host = AppHost {
+                base_url: config::api_base_url().to_owned(),
+                build,
+                session: Arc::new(ManagedSession(app.handle().clone())),
+            };
+            app.manage(Installers::new(root, instances, app_host)?);
             app.manage(Servers::new(&layout)?);
             app.manage(Screenshots::new(&layout));
             app.manage(Modrinth::new()?);

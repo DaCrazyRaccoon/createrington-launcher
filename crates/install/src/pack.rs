@@ -640,7 +640,7 @@ fn zip_hosts(pack: &Pack) -> Hosts {
         }
         Some(ProjectSource::Curseforge) => Hosts::Curseforge,
         Some(ProjectSource::Modrinth) => Hosts::Modrinth,
-        Some(ProjectSource::Other(name)) if name == APP_PROJECT_SOURCE => Hosts::Sandbox,
+        Some(ProjectSource::Other(name)) if name == APP_PROJECT_SOURCE => Hosts::Storage,
         Some(ProjectSource::Other(_)) => Hosts::Unknown,
     }
 }
@@ -2914,12 +2914,12 @@ pub(crate) mod tests {
                 Some(ProjectSource::Curseforge),
                 Hosts::Curseforge,
             ),
-            (Some(PackFileSource::Storage), app(), Hosts::Sandbox),
-            (Some(PackFileSource::Storage), None, Hosts::Sandbox),
+            (Some(PackFileSource::Storage), app(), Hosts::Storage),
+            (Some(PackFileSource::Storage), None, Hosts::Storage),
             (
                 Some(PackFileSource::Storage),
                 Some(ProjectSource::Curseforge),
-                Hosts::Sandbox,
+                Hosts::Storage,
             ),
             (
                 Some(PackFileSource::Other("mirror".into())),
@@ -2928,7 +2928,7 @@ pub(crate) mod tests {
             ),
             (None, Some(ProjectSource::Curseforge), Hosts::Curseforge),
             (None, Some(ProjectSource::Modrinth), Hosts::Modrinth),
-            (None, app(), Hosts::Sandbox),
+            (None, app(), Hosts::Storage),
             (
                 None,
                 Some(ProjectSource::Other("gitea".into())),

@@ -39,7 +39,7 @@ pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
     EntryKind, Replacement,
 };
-pub use download::{ContentDownloadError, Download, DownloadError, Downloader, Hosts};
+pub use download::{AppHost, ContentDownloadError, Download, DownloadError, Downloader, Hosts};
 pub use error::{InstallError, InstallFailure};
 pub use fabric::LoaderVersion;
 pub use hash::curseforge_fingerprint;
@@ -71,19 +71,53 @@ pub use progress::{Progress, ProgressSnapshot};
 pub(crate) mod testing {
     use std::{
         collections::{HashMap, HashSet},
+        future::Future,
         io::Write,
         net::SocketAddr,
         path::{Path, PathBuf},
+        pin::Pin,
         sync::{Arc, Mutex, OnceLock},
         time::Duration,
     };
 
+    use launcher_api::{AppSession, Build};
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
     };
 
+    use crate::download::AppHost;
+
     const HELD_PAGE_CHECK: Duration = Duration::from_millis(5);
+
+    /// Nobody is signed in at the app.
+    pub(crate) struct NoSession;
+
+    impl AppSession for NoSession {
+        fn bearer(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
+            Box::pin(async { None })
+        }
+
+        fn refused<'a>(&'a self, _: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+            Box::pin(async {})
+        }
+    }
+
+    pub(crate) fn build() -> Build {
+        Build {
+            version: "0.2.0".into(),
+            platform: "windows-x86_64".into(),
+        }
+    }
+
+    /// The app of this build, with nobody signed in at it.
+    pub(crate) fn no_app() -> AppHost {
+        AppHost {
+            base_url: launcher_core::config::api_base_url().to_owned(),
+            build: build(),
+            session: Arc::new(NoSession),
+        }
+    }
 
     #[derive(Default)]
     struct Pages {
@@ -91,6 +125,7 @@ pub(crate) mod testing {
         held: HashSet<String>,
         refusals: HashMap<String, Refusal>,
         requests: Vec<String>,
+        heads: Vec<String>,
     }
 
     struct Refusal {
@@ -149,7 +184,11 @@ pub(crate) mod testing {
                         }
                         let request = String::from_utf8_lossy(&request).into_owned();
                         let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
-                        pages.lock().unwrap().requests.push(path.clone());
+                        {
+                            let mut pages = pages.lock().unwrap();
+                            pages.requests.push(path.clone());
+                            pages.heads.push(request.clone());
+                        }
                         while pages.lock().unwrap().held.contains(&path) {
                             tokio::time::sleep(HELD_PAGE_CHECK).await;
                         }
@@ -206,6 +245,16 @@ pub(crate) mod testing {
 
         pub(crate) fn requests(&self) -> Vec<String> {
             self.pages.lock().unwrap().requests.clone()
+        }
+
+        /// The request lines and headers of every request, in order, lowercased.
+        pub(crate) fn heads(&self) -> Vec<String> {
+            let pages = self.pages.lock().unwrap();
+            pages
+                .heads
+                .iter()
+                .map(|head| head.to_ascii_lowercase())
+                .collect()
         }
     }
 

@@ -1,3 +1,5 @@
+use std::{future::Future, pin::Pin};
+
 use serde::{Deserialize, Serialize};
 
 use crate::{client::ApiClient, error::ApiError};
@@ -31,6 +33,15 @@ pub struct SessionData {
 pub struct Player {
     pub minecraft_uuid: String,
     pub minecraft_username: String,
+}
+
+/// The player's session with the app, for a request outside `ApiClient`: a download of a file the app serves itself.
+pub trait AppSession: Send + Sync {
+    /// The bearer for a request to the app, renewed when the last one has run out. `None` while nobody is signed in at the app.
+    fn bearer(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>>;
+
+    /// The app did not take `bearer`. The next one is renewed, unless another call has renewed it already.
+    fn refused<'a>(&'a self, bearer: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 }
 
 #[derive(Serialize)]
