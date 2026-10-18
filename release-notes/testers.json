@@ -1,5 +1,82 @@
 [
   {
+    "version": "0.3.5",
+    "date": "2026-10-18",
+    "summary": "Browse and install Modrinth modpacks, import .mrpack files, and create vanilla or Fabric instances from a new Add Instance dialog in the library.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Add Instance dialog",
+        "description": "The library now has an Add button that opens a dialog with two tabs: Modpacks for browsing and installing from Modrinth or Createrington, and Import for adding a local .mrpack file by dragging it in or picking it from your files."
+      },
+      {
+        "type": "added",
+        "title": "Modrinth modpacks",
+        "description": "Search, filter, and install Modrinth modpacks directly from the launcher. The dialog shows download counts, loader compatibility, and lets you drill into pack details before installing."
+      },
+      {
+        "type": "added",
+        "title": "Fabric loader support",
+        "description": "The launcher can now install and run modpacks that use the Fabric mod loader, in addition to NeoForge."
+      },
+      {
+        "type": "added",
+        "title": "Vanilla Minecraft instances",
+        "description": "Create instances that run plain Minecraft without a modpack. Release versions from 1.19 onward are available."
+      },
+      {
+        "type": "added",
+        "title": "Import .mrpack files",
+        "description": "Drag and drop a Modrinth .mrpack file into the Import tab or use the file picker. The launcher previews the pack before adding it to your library."
+      },
+      {
+        "type": "added",
+        "title": "Play immediately after installing a modpack",
+        "description": "When you add a modpack from the dialog, its files download as a run of the new instance so you can play as soon as the download finishes."
+      },
+      {
+        "type": "improved",
+        "title": "Animated images in content lists",
+        "description": "Animated images (like GIFs) in content rows stay still until you hover over the row, reducing visual noise while browsing."
+      },
+      {
+        "type": "improved",
+        "title": "Modrinth pack file details",
+        "description": "Files included in a Modrinth modpack now show their project name, icon, and author in the contents view by matching each file on Modrinth."
+      },
+      {
+        "type": "improved",
+        "title": "Download icons for modpacks",
+        "description": "Download rows for a modpack now show the modpack's own icon instead of a generic launcher icon."
+      },
+      {
+        "type": "improved",
+        "title": "Authenticated pack file downloads",
+        "description": "Pack files hosted on the app's storage are now downloaded as the signed-in player. If your session expires mid-download, the launcher renews it automatically."
+      },
+      {
+        "type": "fixed",
+        "title": "Incomplete instances after a crash",
+        "description": "If the launcher closes while adding a new instance, the incomplete entry is cleaned up the next time you start the launcher."
+      },
+      {
+        "type": "fixed",
+        "title": "Mods on vanilla instances",
+        "description": "Trying to add mods to a vanilla instance (no loader) now shows a clear message explaining that a mod loader is required."
+      },
+      {
+        "type": "fixed",
+        "title": "Modrinth instance with a deleted pack file",
+        "description": "A Modrinth instance whose original .mrpack was deleted from disk can now start without errors."
+      },
+      {
+        "type": "fixed",
+        "title": "Pack icons from the asset host",
+        "description": "Pack icons served from the app's asset host now load correctly instead of being blocked by the content security policy."
+      }
+    ]
+  },
+  {
     "version": "0.3.4",
     "date": "2026-10-17",
     "summary": "The library is now a single collection with filters, sorting, grid and list views, and a banner to continue your last game.",
