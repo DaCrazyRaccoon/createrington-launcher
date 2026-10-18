@@ -24,13 +24,14 @@ import {
   LoaderCircle,
   SlidersHorizontal,
 } from "lucide-react";
-import type { AddContent } from "@/pages/modpack/contents/hooks/use-add-content";
+import type { Narrowable } from "@/pages/modpack/contents/hooks/use-add-content";
 import { useResultCount } from "@/pages/modpack/contents/hooks/use-result-count";
 import {
   activeFilters,
   CATEGORIES_MAX,
   categoryGroups,
   filtersFor,
+  LOADER_LABELS,
   NO_NARROWING,
   resultCount,
   SITE_LABELS,
@@ -84,12 +85,19 @@ const KIND_NAMES: Record<ContentKind, string> = {
   mod: "Mods",
   resourcepack: "Resource packs",
   shader: "Shaders",
+  modpack: "Modpacks",
 };
+
+const PACK_LOADERS: { id: string; label: string }[] = [
+  { id: ANY, label: "Any" },
+  { id: "neoforge", label: LOADER_LABELS.neoforge },
+  { id: "fabric", label: LOADER_LABELS.fabric },
+];
 
 const CONTROL =
   "border-input dark:bg-input/30 dark:hover:bg-input/50 dark:data-[state=open]:bg-input/50 flex h-8 shrink-0 items-center gap-[7px] rounded-md border pr-[9px] pl-2.5 text-[13px] whitespace-nowrap shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:shrink-0";
 
-export function SortMenu({ add }: { add: AddContent }) {
+export function SortMenu({ add }: { add: Narrowable }) {
   const label = SORTS.find((sort) => sort.id === add.sort)?.label ?? "";
   return (
     <DropdownMenu>
@@ -163,7 +171,7 @@ function Categories({
   draft,
   onToggle,
 }: {
-  add: AddContent;
+  add: Narrowable;
   draft: Narrowing;
   onToggle: (id: string) => void;
 }) {
@@ -215,7 +223,7 @@ function FiltersDialog({
   open,
   onClose,
 }: {
-  add: AddContent;
+  add: Narrowable;
   open: boolean;
   onClose: () => void;
 }) {
@@ -227,8 +235,13 @@ function FiltersDialog({
   }
   const count = useResultCount(open, draft, add.countWith);
   const modrinth = add.site === "modrinth";
+  const modpacks = add.kind === "modpack";
   const drafted = activeFilters(filtersFor(draft, null, add.site, add.kind));
-  const target = add.results ? ` for ${targetLabel(add.results.target)}` : "";
+  const target = add.target ? ` for ${targetLabel(add.target)}` : "";
+  const versions = [
+    { id: ANY, label: "Any" },
+    ...(add.minecraftVersions ?? []).map((id) => ({ id, label: id })),
+  ];
   const edit = (patch: Partial<Narrowing>) =>
     setDraft((now) => ({ ...now, ...patch }));
   const toggle = (id: string) =>
@@ -260,6 +273,26 @@ function FiltersDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 pt-4 pb-5">
+          {modpacks && (
+            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+              <Choice
+                label="Loader"
+                value={draft.loader ?? ANY}
+                options={PACK_LOADERS}
+                onChange={(next) =>
+                  edit({ loader: next === ANY ? null : next })
+                }
+              />
+              <Choice
+                label="Minecraft version"
+                value={draft.minecraftVersion ?? ANY}
+                options={versions}
+                onChange={(next) =>
+                  edit({ minecraftVersion: next === ANY ? null : next })
+                }
+              />
+            </div>
+          )}
           {modrinth && (
             <div className="grid grid-cols-2 gap-x-6 gap-y-4">
               {add.kind === "mod" && (
@@ -348,7 +381,7 @@ function FiltersDialog({
   );
 }
 
-export function FiltersButton({ add }: { add: AddContent }) {
+export function FiltersButton({ add }: { add: Narrowable }) {
   const [open, setOpen] = useState(false);
   return (
     <>

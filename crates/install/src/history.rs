@@ -112,6 +112,7 @@ impl DownloadKind {
             ContentKind::Mod => Self::Mod,
             ContentKind::Resourcepack => Self::Resourcepack,
             ContentKind::Shader => Self::Shader,
+            ContentKind::Modpack => Self::Modpack,
             ContentKind::Other(_) => Self::Other,
         }
     }
@@ -165,7 +166,7 @@ impl DownloadAction {
 }
 
 /// How a download ended. `Interrupted` is a run the launcher did not see the end of: it was closed, or it crashed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadStatus {
     Completed,
@@ -205,7 +206,7 @@ pub struct DownloadItem {
     pub name: String,
     /// The name of the file that is downloaded.
     pub file: String,
-    /// The picture of a project on its site. A modpack has none.
+    /// The picture of a project on its site: for a modpack, the picture of the instance's project, which an instance the app has not described yet lacks.
     pub icon_url: Option<String>,
 }
 

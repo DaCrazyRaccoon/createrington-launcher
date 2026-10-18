@@ -254,7 +254,7 @@ fn class_of(kind: &ContentKind) -> Option<u64> {
         ContentKind::Mod => Some(CLASS_MODS),
         ContentKind::Resourcepack => Some(CLASS_RESOURCE_PACKS),
         ContentKind::Shader => Some(CLASS_SHADERS),
-        ContentKind::Other(_) => None,
+        ContentKind::Modpack | ContentKind::Other(_) => None,
     }
 }
 
@@ -1089,6 +1089,8 @@ mod tests {
                 updated_within: Some(ContentAge::Month),
                 license: Some("MIT".into()),
                 open_source: true,
+                loader: Some(ContentLoader::Fabric),
+                minecraft_version: Some("1.20.1".into()),
             },
             page: ContentPage::default(),
         };

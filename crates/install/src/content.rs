@@ -230,13 +230,15 @@ impl Added {
     rename_all_fields = "camelCase"
 )]
 pub enum ContentOrigin {
-    /// The installed pack release shipped it. The project and the source are known once the app has been asked about the file. `replaced_by` names the file the player put in the pack's place, by its ID on the project's site.
+    /// The installed pack release shipped it. For a CurseForge file the project and the source are known once the app has been asked about the file; a file of a pack that lists its files by path and hash alone, like a Modrinth pack, has no ID and no project, and `matched` names the project a site matched its hash to while the contents are listed. `replaced_by` names the file the player put in the pack's place, by its ID on the project's site.
     Pack {
-        file_id: u64,
+        file_id: Option<u64>,
         project_id: Option<u64>,
         source: Option<PackFileSource>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         replaced_by: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        matched: Option<Identified>,
     },
     /// The player added it through the launcher.
     Added {
@@ -249,8 +251,9 @@ pub enum ContentOrigin {
 }
 
 /// Which project and file a site matched a file to by its hash.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Identified {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Identified {
     pub source: ProjectSource,
     pub project_id: String,
     /// CurseForge's file ID, or Modrinth's version ID.
@@ -308,6 +311,10 @@ impl ContentEntry {
                 project_id: Some(id),
                 ..
             } => Some((ProjectSource::Curseforge, id.to_string())),
+            ContentOrigin::Pack {
+                matched: Some(found),
+                ..
+            } => Some((found.source.clone(), found.project_id.clone())),
             ContentOrigin::Pack { .. } | ContentOrigin::ByHand => None,
             ContentOrigin::Added { source, .. } => Some(match source {
                 AddedSource::Curseforge { project_id, .. } => {
@@ -323,7 +330,7 @@ impl ContentEntry {
     /// The CurseForge file ID of a pack file.
     pub fn pack_file_id(&self) -> Option<u64> {
         match self.origin {
-            ContentOrigin::Pack { file_id, .. } => Some(file_id),
+            ContentOrigin::Pack { file_id, .. } => file_id,
             _ => None,
         }
     }
@@ -347,10 +354,12 @@ pub(crate) struct Matched {
     pub dependencies: Vec<ContentDependency>,
 }
 
-/// What matching the files put there by hand gave: the matches, the projects learned, and which site failed to answer.
+/// What matching the files put there by hand and the pack files listed by hash gave: the matches, the projects learned, and which site failed to answer.
 #[derive(Debug, Default)]
 pub(crate) struct Identification {
     pub matched: Vec<Matched>,
+    /// The pack files a site matched, each by its index among the entries that were given.
+    pub pack_files: Vec<(usize, Identified)>,
     pub projects: Vec<Project>,
     pub modrinth_failed: bool,
     pub app_failed: bool,
@@ -363,18 +372,26 @@ struct Asking {
     unknown_on: Vec<ProjectSource>,
     /// When the first of them said so, kept so their day does not start over.
     since: Option<u64>,
+    /// A file put there by hand has the hash, so CurseForge may be asked about it too: a pack file's hash comes from the record and has no fingerprint.
+    by_hand: bool,
 }
 
 impl Asking {
     fn needs(&self, site: &ProjectSource) -> bool {
         !self.unknown_on.contains(site)
     }
+
+    fn may_ask(&self, site: &ProjectSource) -> bool {
+        self.needs(site) && (*site != ProjectSource::Curseforge || self.by_hand)
+    }
 }
 
-/// Which project and file each file put there by hand is, by its hashes: from the cache for a hash matched before, else from Modrinth first, since it answers for everyone, and CurseForge through the app only for what Modrinth said it does not know, now or within the day, each site only when `ask_modrinth` or `ask_app` allows and both within `IDENTIFY_TIMEOUT` together. A match is kept by hash for good; a site's answer that it does not know a hash is kept for a day, and only that site is spared the question meanwhile. A site that fails or takes too long is logged and nothing is believed about the hashes it was asked about: while Modrinth is not answering, CurseForge is not asked either, so a file Modrinth publishes is never recorded as CurseForge's because of one outage. The hashes themselves are kept per file, so a file is read once until it changes. The entries are left as they are: the caller records the matches.
+/// Which project and file each file put there by hand is, by its hashes: from the cache for a hash matched before, else from Modrinth first, since it answers for everyone, and CurseForge through the app only for what Modrinth said it does not know, now or within the day, each site only when `ask_modrinth` or `ask_app` allows and both within `IDENTIFY_TIMEOUT` together. The files of a pack that lists them by path and hash alone are matched the same way by the SHA-1 in `record`, on Modrinth only, without reading them. A match is kept by hash for good; a site's answer that it does not know a hash is kept for a day, and only that site is spared the question meanwhile. A site that fails or takes too long is logged and nothing is believed about the hashes it was asked about: while Modrinth is not answering, CurseForge is not asked either, so a file Modrinth publishes is never recorded as CurseForge's because of one outage. The hashes themselves are kept per file, so a file is read once until it changes. The entries are left as they are: the caller records the matches.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn identify_entries(
     instance: &Path,
     entries: &[ContentEntry],
+    record: Option<&PackRecord>,
     cache: &ProjectCache,
     modrinth: &impl ContentSource,
     curseforge: &impl ContentSource,
@@ -388,14 +405,19 @@ pub(crate) async fn identify_entries(
         .filter(|(_, entry)| entry.kind == EntryKind::File && entry.origin == ContentOrigin::ByHand)
         .map(|(index, _)| index)
         .collect();
-    if candidates.is_empty() {
+    let pack_files = pack_files_by_hash(entries, record);
+    if candidates.is_empty() && pack_files.is_empty() {
         return identification;
     }
-    let hashed = hash_entries(instance, entries, &candidates, cache).await;
+    let hashed = match candidates.is_empty() {
+        true => HashMap::new(),
+        false => hash_entries(instance, entries, &candidates, cache).await,
+    };
     let mut sha1s: Vec<String> = Vec::new();
-    for hashes in hashed.values() {
-        if !sha1s.contains(&hashes.sha1) {
-            sha1s.push(hashes.sha1.clone());
+    let pack_sha1s = pack_files.iter().map(|(_, sha1)| sha1);
+    for sha1 in hashed.values().map(|hashes| &hashes.sha1).chain(pack_sha1s) {
+        if !sha1s.contains(sha1) {
+            sha1s.push(sha1.clone());
         }
     }
     let known: HashMap<String, CachedIdentity> = match cache.lookup_identities(sha1s.clone()).await
@@ -418,13 +440,17 @@ pub(crate) async fn identify_entries(
                 identified: Some(identified),
                 ..
             }) => {
-                let dependencies = cache
-                    .lookup_dependencies(identified.source.clone(), &identified.file_id)
-                    .await
-                    .unwrap_or_else(|error| {
-                        log::warn!("the project cache did not answer: {error}");
-                        Vec::new()
-                    });
+                let by_hand = hashed.values().any(|hashes| hashes.sha1 == *sha1);
+                let dependencies = match by_hand {
+                    true => cache
+                        .lookup_dependencies(identified.source.clone(), &identified.file_id)
+                        .await
+                        .unwrap_or_else(|error| {
+                            log::warn!("the project cache did not answer: {error}");
+                            Vec::new()
+                        }),
+                    false => Vec::new(),
+                };
                 found.insert(sha1.clone(), (identified.clone(), dependencies));
             }
             other => {
@@ -433,20 +459,18 @@ pub(crate) async fn identify_entries(
                 let unknown_on = fresh
                     .map(|known| known.unknown_on.clone())
                     .unwrap_or_default();
-                let fingerprint = hashed
-                    .values()
-                    .find(|hashes| hashes.sha1 == *sha1)
-                    .map_or(0, |hashes| hashes.fingerprint);
+                let read = hashed.values().find(|hashes| hashes.sha1 == *sha1);
                 let asking = Asking {
                     file: HashedFile {
                         sha1: sha1.clone(),
-                        fingerprint,
+                        fingerprint: read.map_or(0, |hashes| hashes.fingerprint),
                     },
                     unknown_on,
                     since: fresh.map(|known| known.seen_at),
+                    by_hand: read.is_some(),
                 };
-                if asking.needs(&ProjectSource::Modrinth)
-                    || asking.needs(&ProjectSource::Curseforge)
+                if asking.may_ask(&ProjectSource::Modrinth)
+                    || asking.may_ask(&ProjectSource::Curseforge)
                 {
                     to_ask.push(asking);
                 }
@@ -483,7 +507,7 @@ pub(crate) async fn identify_entries(
         let on_curseforge: Vec<HashedFile> = to_ask
             .iter()
             .filter(|asking| {
-                asking.needs(&ProjectSource::Curseforge)
+                asking.may_ask(&ProjectSource::Curseforge)
                     && !found.contains_key(&asking.file.sha1)
                     && modrinth_said(asking)
             })
@@ -518,7 +542,7 @@ pub(crate) async fn identify_entries(
             let mut unknown_on = asking.unknown_on.clone();
             for site in &answered {
                 let asked = *site != ProjectSource::Curseforge || modrinth_said(asking);
-                if asked && asking.needs(site) {
+                if asked && asking.may_ask(site) {
                     unknown_on.push(site.clone());
                 }
             }
@@ -557,7 +581,40 @@ pub(crate) async fn identify_entries(
             dependencies: dependencies.clone(),
         });
     }
+    for (index, sha1) in pack_files {
+        if let Some((identified, _)) = found.get(&sha1) {
+            identification.pack_files.push((index, identified.clone()));
+        }
+    }
     identification
+}
+
+/// The pack files among the entries that the record names by path and hash alone, each by its index with the SHA-1 the record has for it.
+fn pack_files_by_hash(
+    entries: &[ContentEntry],
+    record: Option<&PackRecord>,
+) -> Vec<(usize, String)> {
+    let recorded: HashMap<String, Sha1> = record
+        .map(|record| record.files.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter(|file| file.file_id.is_none())
+        .map(|file| (key(&file.file.path), file.file.sha1))
+        .collect();
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| {
+            entry.kind == EntryKind::File
+                && matches!(entry.origin, ContentOrigin::Pack { file_id: None, .. })
+        })
+        .filter_map(|(index, entry)| {
+            let sha1 = recorded
+                .get(&key(&entry.path))
+                .or_else(|| recorded.get(&key(&toggled(&entry.path))))?;
+            Some((index, sha1.to_string()))
+        })
+        .collect()
 }
 
 /// One site asked until the deadline. `None` when it failed or took too long, which is logged.
@@ -571,7 +628,7 @@ async fn ask_site(
     match tokio::time::timeout(left, site.identify(files)).await {
         Ok(Ok(answers)) => {
             log::debug!(
-                "{} matched {} of {} files put there by hand",
+                "{} matched {} of {} files by their hashes",
                 name.name(),
                 answers.len(),
                 files.len()
@@ -580,7 +637,7 @@ async fn ask_site(
         }
         Ok(Err(error)) => {
             log::warn!(
-                "{} did not say what the files put there by hand are: {}",
+                "{} did not say what the files are by their hashes: {}",
                 name.name(),
                 with_causes(&error)
             );
@@ -588,7 +645,7 @@ async fn ask_site(
         }
         Err(_) => {
             log::warn!(
-                "{} did not say what the files put there by hand are within {} s",
+                "{} did not say what the files are by their hashes within {} s",
                 name.name(),
                 IDENTIFY_TIMEOUT.as_secs()
             );
@@ -1026,8 +1083,9 @@ pub(crate) async fn list(
         let project = file
             .project_id
             .map(|id| (ProjectSource::Curseforge, id.to_string()));
-        let replaced_by = added
-            .choice_for(project.as_ref(), file.file_id)
+        let replaced_by = file
+            .file_id
+            .and_then(|file_id| added.choice_for(project.as_ref(), file_id))
             .and_then(|choice| choice.replaced_by.as_ref())
             .map(|replacement| replacement.file_id.clone());
         let origin = ContentOrigin::Pack {
@@ -1035,6 +1093,7 @@ pub(crate) async fn list(
             project_id: file.project_id,
             source: file.source.clone(),
             replaced_by,
+            matched: None,
         };
         let known_file = Known {
             origin,
@@ -1405,17 +1464,21 @@ mod tests {
         assert_eq!(
             create.origin,
             ContentOrigin::Pack {
-                file_id: 11,
+                file_id: Some(11),
                 project_id: Some(1011),
                 source: Some(PackFileSource::Curseforge),
                 replaced_by: None,
+                matched: None,
             }
         );
         assert_eq!(listed[1].name, "create.jar");
         assert_eq!(listed[4].name, "optional.jar");
         assert!(matches!(
             listed[4].origin,
-            ContentOrigin::Pack { file_id: 12, .. }
+            ContentOrigin::Pack {
+                file_id: Some(12),
+                ..
+            }
         ));
         assert_eq!(
             listed[5].origin,
@@ -1685,14 +1748,47 @@ mod tests {
         );
 
         let pack = ContentOrigin::Pack {
-            file_id: 11,
+            file_id: Some(11),
             project_id: None,
             source: None,
             replaced_by: None,
+            matched: None,
         };
         assert_eq!(
             serde_json::to_value(&pack).unwrap(),
             json!({"origin": "pack", "fileId": 11, "projectId": null, "source": null})
+        );
+        let listed = ContentOrigin::Pack {
+            file_id: None,
+            project_id: None,
+            source: None,
+            replaced_by: None,
+            matched: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&listed).unwrap(),
+            json!({"origin": "pack", "fileId": null, "projectId": null, "source": null})
+        );
+        let matched = ContentOrigin::Pack {
+            file_id: None,
+            project_id: None,
+            source: None,
+            replaced_by: None,
+            matched: Some(Identified {
+                source: ProjectSource::Modrinth,
+                project_id: "AANobbMI".into(),
+                file_id: "mc1.21.1-0.6.0".into(),
+            }),
+        };
+        assert_eq!(
+            serde_json::to_value(&matched).unwrap(),
+            json!({
+                "origin": "pack",
+                "fileId": null,
+                "projectId": null,
+                "source": null,
+                "matched": {"source": "modrinth", "projectId": "AANobbMI", "fileId": "mc1.21.1-0.6.0"}
+            })
         );
         assert_eq!(
             serde_json::to_value(ContentOrigin::ByHand).unwrap(),

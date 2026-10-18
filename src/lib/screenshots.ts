@@ -18,20 +18,6 @@ export interface Screenshot {
   url: string;
 }
 
-export type ScreenshotsFailureKind =
-  | "folder"
-  | "unknown-screenshot"
-  | "read"
-  | "decode"
-  | "delete"
-  | "clipboard"
-  | "unknown-instance";
-
-export interface ScreenshotsFailure {
-  kind: ScreenshotsFailureKind;
-  message: string;
-}
-
 export function listScreenshots(instance: string): Promise<Screenshot[]> {
   return invoke<Screenshot[]>("screenshots_list", { instance });
 }

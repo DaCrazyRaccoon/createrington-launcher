@@ -153,8 +153,7 @@ describe("refreshed", () => {
   const described: Instance = {
     id: "a",
     name: "Createrington Rails 'n Sails",
-    origin: { source: "createrington" },
-    slug: "createrington",
+    origin: { source: "createrington", slug: "createrington" },
     createdAt: 1_790_000_000,
     project: {
       name: "Createrington Rails 'n Sails",
@@ -201,8 +200,48 @@ describe("refreshed", () => {
   });
 
   test("follows a new slug of the pack", () => {
-    const now: Instance = { ...described, slug: "test-server" };
+    const now: Instance = {
+      ...described,
+      origin: { source: "createrington", slug: "test-server" },
+    };
     expect(refreshed(described, [now])).toBe(now);
+  });
+
+  test("tells a custom instance by its game", () => {
+    const custom: Instance = {
+      ...undescribed,
+      origin: { source: "custom", minecraftVersion: "1.21.1", loader: null },
+    };
+    const same: Instance = { ...custom, origin: { ...custom.origin } };
+    const other: Instance = {
+      ...custom,
+      origin: { source: "custom", minecraftVersion: "1.19", loader: null },
+    };
+    expect(refreshed(custom, [same])).toBe(custom);
+    expect(refreshed(custom, [other])).toBe(other);
+    expect(refreshed(custom, [undescribed])).toBe(undescribed);
+    expect(refreshed(undescribed, [custom])).toBe(custom);
+  });
+
+  test("tells a Modrinth instance by its pack's ids", () => {
+    const known: Instance = {
+      ...undescribed,
+      origin: { source: "modrinth", projectId: "1KVo5zza", versionId: "v1" },
+    };
+    const same: Instance = { ...known, origin: { ...known.origin } };
+    const newer: Instance = {
+      ...known,
+      origin: { source: "modrinth", projectId: "1KVo5zza", versionId: "v2" },
+    };
+    const unknown: Instance = {
+      ...known,
+      origin: { source: "modrinth", projectId: null, versionId: null },
+    };
+    expect(refreshed(known, [same])).toBe(known);
+    expect(refreshed(known, [newer])).toBe(newer);
+    expect(refreshed(known, [unknown])).toBe(unknown);
+    expect(refreshed(unknown, [{ ...unknown }])).toBe(unknown);
+    expect(refreshed(known, [undescribed])).toBe(undescribed);
   });
 
   test("stays on the shown instance whatever the order of the list", () => {

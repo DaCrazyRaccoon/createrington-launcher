@@ -4,7 +4,7 @@ mod content;
 mod error;
 mod pack;
 
-pub use auth::{Challenge, Player, SessionData};
+pub use auth::{AppSession, Challenge, Player, SessionData};
 pub use client::{ApiClient, Build};
 pub use content::{
     AppContent, ContentAge, ContentCategory, ContentDependency, ContentDownload,

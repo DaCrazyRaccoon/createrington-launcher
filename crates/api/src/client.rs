@@ -21,6 +21,25 @@ pub struct Build {
     pub platform: String,
 }
 
+impl Build {
+    /// The headers that tell the app which build is calling. A value no header can carry is left out.
+    pub fn headers(&self) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for (name, value) in [
+            (VERSION_HEADER, &self.version),
+            (PLATFORM_HEADER, &self.platform),
+        ] {
+            match HeaderValue::from_str(value) {
+                Ok(value) => {
+                    headers.insert(name, value);
+                }
+                Err(_) => log::warn!("{name} cannot carry {value:?}, the app is not told"),
+            }
+        }
+        headers
+    }
+}
+
 /// Talks to the launcher endpoints of the main app.
 pub struct ApiClient {
     http: Client,
@@ -36,22 +55,10 @@ struct Envelope<T> {
 impl ApiClient {
     /// Every request tells the app which `build` is calling, so the app can turn an outdated one away.
     pub fn new(http: Client, base_url: &str, build: &Build) -> Self {
-        let mut headers = HeaderMap::new();
-        for (name, value) in [
-            (VERSION_HEADER, &build.version),
-            (PLATFORM_HEADER, &build.platform),
-        ] {
-            match HeaderValue::from_str(value) {
-                Ok(value) => {
-                    headers.insert(name, value);
-                }
-                Err(_) => log::warn!("{name} cannot carry {value:?}, the app is not told"),
-            }
-        }
         Self {
             http,
             base_url: base_url.trim_end_matches('/').to_owned(),
-            headers,
+            headers: build.headers(),
         }
     }
 

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import { Package } from "lucide-react";
+import { StillImage } from "@/components/ui/still-image";
 import {
   formatSize,
   SITE_LABELS,
@@ -51,7 +52,7 @@ export function ContentIcon({ sources, className }: ContentIconProps) {
   const src = usable[failed];
   if (!src) return <PackageTile className={className} />;
   return (
-    <img
+    <StillImage
       src={src}
       alt=""
       draggable={false}

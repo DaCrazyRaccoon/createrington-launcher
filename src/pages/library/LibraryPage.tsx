@@ -1,34 +1,27 @@
 import { useState, type ReactNode } from "react";
+import { Button } from "@createrington/ui";
+import { Plus } from "lucide-react";
 import { useToday } from "@/hooks/use-today";
-import type {
-  FeaturedEntry,
-  Library,
-  LibraryEntry,
-} from "@/pages/library/hooks/use-library";
+import type { Library, LibraryEntry } from "@/pages/library/hooks/use-library";
 import { useLibraryView } from "@/pages/library/hooks/use-library-view";
-import { isFailure } from "@/lib/failure";
+import type { Instance } from "@/lib/instances";
 import {
-  byName,
   byRecentPlay,
-  gameLine,
   nameMatches,
   sorted,
   type LibrarySort,
 } from "@/lib/library";
-import { modpackOfOffer } from "@/lib/modpack";
 import { whenLabel } from "@/lib/when";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { TitledPage } from "@/components/page-frame";
 import { SearchField } from "@/components/ui/search-field";
+import { AddInstanceDialog } from "@/pages/library/components/AddInstanceDialog";
 import { ContinueBanner } from "@/pages/library/components/ContinueBanner";
 import {
   LibraryToolbar,
   type LibraryFilter,
 } from "@/pages/library/components/LibraryToolbar";
-import {
-  InstallButton,
-  RunButton,
-} from "@/pages/library/components/PackActions";
+import { RunButton } from "@/pages/library/components/PackActions";
 import { PackStatus } from "@/pages/library/components/PackStatus";
 import type { PackItem } from "@/pages/library/components/PackTile";
 import { Shelf } from "@/pages/library/components/Shelf";
@@ -40,35 +33,28 @@ interface LibraryPageProps {
   onRun: (id: string) => void;
   onStop: (id: string, name: string) => void;
   onInstallPack: (slug: string) => Promise<void>;
+  onCreated: (instance: Instance) => Promise<void>;
 }
 
-type ShelfId = "installed" | "updates" | "available";
+type ShelfId = "installed" | "updates";
 
 const SHELVES: Record<LibraryFilter, ShelfId[]> = {
-  all: ["installed", "available"],
-  installed: ["installed"],
+  all: ["installed"],
   updates: ["updates"],
-  available: ["available"],
 };
 
 const SHELF_TITLES: Record<ShelfId, string> = {
   installed: "Installed",
   updates: "Updates ready",
-  available: "Available from Createrington",
 };
 
 const EMPTY: Record<LibraryFilter, string> = {
   all: "The library is empty",
-  installed: "Nothing is installed yet",
   updates: "Every modpack is up to date",
-  available: "Every modpack is installed",
 };
 
 const NO_MATCH = "Nothing in the library matches the search";
-const UNAVAILABLE = "The Createrington modpacks cannot be loaded right now";
 const NOT_PLAYED = "Not played yet";
-const NOT_INSTALLED = "Not installed";
-const INSTALL_FAILED = "The modpack could not be installed.";
 const MS_PER_SECOND = 1000;
 
 export function LibraryPage({
@@ -78,30 +64,22 @@ export function LibraryPage({
   onRun,
   onStop,
   onInstallPack,
+  onCreated,
 }: LibraryPageProps) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [sort, setSort] = useState<LibrarySort>("recent");
+  const [adding, setAdding] = useState(false);
   const { view, setView } = useLibraryView();
-  const [creating, setCreating] = useState<string | null>(null);
-  const [failed, setFailed] = useState<{
-    slug: string;
-    message: string;
-  } | null>(null);
   const today = useToday();
   const now = new Date(today);
   const gameRunning = library.playing !== null;
 
   const entries = library.entries ?? [];
-  const available = byName(
-    (library.featured ?? []).filter((pack) => !pack.instance),
-  );
   const updates = entries.filter((entry) => entry.action === "update");
   const counts: Record<LibraryFilter, number | null> = {
-    all: library.entries === null ? null : entries.length + available.length,
-    installed: library.entries === null ? null : entries.length,
+    all: library.entries === null ? null : entries.length,
     updates: library.entries === null ? null : updates.length,
-    available: library.featured === null ? null : available.length,
   };
 
   function playedLabel(at: number | null): string {
@@ -138,45 +116,6 @@ export function LibraryPage({
     };
   }
 
-  function availableItem(pack: FeaturedEntry): PackItem {
-    const failure = failed?.slug === pack.slug ? failed.message : null;
-    return {
-      key: pack.slug,
-      name: pack.name,
-      modpack: modpackOfOffer(pack.name, pack.iconUrl),
-      about: pack.summary,
-      game: gameLine(pack.game),
-      played: null,
-      status: (
-        <PackStatus
-          tone="missing"
-          text={failure ?? NOT_INSTALLED}
-          failed={failure !== null}
-        />
-      ),
-      action: (
-        <InstallButton
-          name={pack.name}
-          creating={creating === pack.slug}
-          onInstall={() => install(pack.slug)}
-        />
-      ),
-    };
-  }
-
-  function install(slug: string) {
-    setCreating(slug);
-    setFailed(null);
-    onInstallPack(slug)
-      .catch((error: unknown) =>
-        setFailed({
-          slug,
-          message: isFailure(error) ? error.message : INSTALL_FAILED,
-        }),
-      )
-      .finally(() => setCreating(null));
-  }
-
   function matching<T extends { name: string }>(items: T[]): T[] {
     return items.filter((item) => nameMatches(item.name, search));
   }
@@ -184,22 +123,19 @@ export function LibraryPage({
   const items: Record<ShelfId, PackItem[]> = {
     installed: matching(sorted(entries, sort)).map(installedItem),
     updates: matching(sorted(updates, sort)).map(installedItem),
-    available: matching(available).map(availableItem),
   };
-  const unavailable = library.featuredFailed;
-  const shelves = SHELVES[filter].filter(
-    (id) => items[id].length > 0 || (id === "available" && unavailable),
-  );
-  const loaded =
-    library.entries !== null &&
-    (library.featured !== null ||
-      unavailable ||
-      !SHELVES[filter].includes("available"));
+  const shelves = SHELVES[filter].filter((id) => items[id].length > 0);
+  const loaded = library.entries !== null;
   const searching = search.trim() !== "";
   const recent =
-    !searching && (filter === "all" || filter === "installed")
+    !searching && filter === "all"
       ? byRecentPlay(entries).find((entry) => entry.lastPlayed !== null)
       : undefined;
+
+  function created(instance: Instance) {
+    setAdding(false);
+    return onCreated(instance);
+  }
 
   return (
     <TitledPage
@@ -213,6 +149,15 @@ export function LibraryPage({
             className="w-55"
             onChange={setSearch}
           />
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-2"
+            onClick={() => setAdding(true)}
+          >
+            <Plus />
+            Add
+          </Button>
         </>
       }
       notice={notice}
@@ -245,7 +190,7 @@ export function LibraryPage({
                 title={SHELF_TITLES[id]}
                 items={items[id]}
                 view={view}
-                failure={id === "available" && unavailable ? UNAVAILABLE : null}
+                failure={null}
               />
             ))}
             {loaded && shelves.length === 0 && (
@@ -256,6 +201,14 @@ export function LibraryPage({
           </DataTableScroller>
         </div>
       </section>
+      <AddInstanceDialog
+        open={adding}
+        featured={library.featured}
+        featuredFailed={library.featuredFailed}
+        onInstallPack={onInstallPack}
+        onCreated={created}
+        onClose={() => setAdding(false)}
+      />
     </TitledPage>
   );
 }

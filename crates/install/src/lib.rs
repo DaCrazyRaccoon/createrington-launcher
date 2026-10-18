@@ -5,6 +5,7 @@ mod content;
 mod disk;
 mod download;
 mod error;
+mod fabric;
 mod files;
 mod hash;
 mod history;
@@ -22,6 +23,7 @@ mod maven;
 mod metadata;
 mod minecraft;
 mod mojang;
+mod mrpack;
 mod neoforge;
 mod pack;
 mod processors;
@@ -37,8 +39,9 @@ pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
     EntryKind, Replacement,
 };
-pub use download::{ContentDownloadError, Download, DownloadError, Downloader, Hosts};
+pub use download::{AppHost, ContentDownloadError, Download, DownloadError, Downloader, Hosts};
 pub use error::{InstallError, InstallFailure};
+pub use fabric::LoaderVersion;
 pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
 pub use history::{
@@ -47,8 +50,8 @@ pub use history::{
 };
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{
-    Contents, InstallStatus, Installer, Installers, PackAction, PackState, ReleaseGame,
-    RunningDownload, SetupError, Step, Waiting,
+    Contents, InstallStatus, Installer, Installers, PackAction, PackFilePreview, PackHit, PackHits,
+    PackState, PackVersion, PackVersions, ReleaseGame, RunningDownload, SetupError, Step, Waiting,
 };
 pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
 pub use java::JavaRuntime;
@@ -68,19 +71,53 @@ pub use progress::{Progress, ProgressSnapshot};
 pub(crate) mod testing {
     use std::{
         collections::{HashMap, HashSet},
+        future::Future,
         io::Write,
         net::SocketAddr,
         path::{Path, PathBuf},
+        pin::Pin,
         sync::{Arc, Mutex, OnceLock},
         time::Duration,
     };
 
+    use launcher_api::{AppSession, Build};
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
     };
 
+    use crate::download::AppHost;
+
     const HELD_PAGE_CHECK: Duration = Duration::from_millis(5);
+
+    /// Nobody is signed in at the app.
+    pub(crate) struct NoSession;
+
+    impl AppSession for NoSession {
+        fn bearer(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
+            Box::pin(async { None })
+        }
+
+        fn refused<'a>(&'a self, _: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+            Box::pin(async {})
+        }
+    }
+
+    pub(crate) fn build() -> Build {
+        Build {
+            version: "0.2.0".into(),
+            platform: "windows-x86_64".into(),
+        }
+    }
+
+    /// The app of this build, with nobody signed in at it.
+    pub(crate) fn no_app() -> AppHost {
+        AppHost {
+            base_url: launcher_core::config::api_base_url().to_owned(),
+            build: build(),
+            session: Arc::new(NoSession),
+        }
+    }
 
     #[derive(Default)]
     struct Pages {
@@ -88,6 +125,7 @@ pub(crate) mod testing {
         held: HashSet<String>,
         refusals: HashMap<String, Refusal>,
         requests: Vec<String>,
+        heads: Vec<String>,
     }
 
     struct Refusal {
@@ -105,7 +143,12 @@ pub(crate) mod testing {
                     .map(|seconds| format!("Retry-After: {seconds}\r\n"));
                 return (refusal.status, wait.unwrap_or_default(), Vec::new());
             }
-            match self.bodies.get(path) {
+            let without_query = path.split('?').next().unwrap_or(path);
+            match self
+                .bodies
+                .get(path)
+                .or_else(|| self.bodies.get(without_query))
+            {
                 Some(body) => (200, String::new(), body.clone()),
                 None => (404, String::new(), Vec::new()),
             }
@@ -141,7 +184,11 @@ pub(crate) mod testing {
                         }
                         let request = String::from_utf8_lossy(&request).into_owned();
                         let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
-                        pages.lock().unwrap().requests.push(path.clone());
+                        {
+                            let mut pages = pages.lock().unwrap();
+                            pages.requests.push(path.clone());
+                            pages.heads.push(request.clone());
+                        }
                         while pages.lock().unwrap().held.contains(&path) {
                             tokio::time::sleep(HELD_PAGE_CHECK).await;
                         }
@@ -198,6 +245,16 @@ pub(crate) mod testing {
 
         pub(crate) fn requests(&self) -> Vec<String> {
             self.pages.lock().unwrap().requests.clone()
+        }
+
+        /// The request lines and headers of every request, in order, lowercased.
+        pub(crate) fn heads(&self) -> Vec<String> {
+            let pages = self.pages.lock().unwrap();
+            pages
+                .heads
+                .iter()
+                .map(|head| head.to_ascii_lowercase())
+                .collect()
         }
     }
 

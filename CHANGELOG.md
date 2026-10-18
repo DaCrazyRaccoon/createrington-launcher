@@ -1,3 +1,49 @@
+## v0.3.5 (2026-10-18)
+
+### ui
+
+- [add] Add Instance dialog in the library with a Modpacks tab for browsing and installing Modrinth modpacks and a file Import tab for importing local .mrpack files via drag-and-drop or a file picker
+- [add] Still animated images (GIFs) in content rows and play them only while the row is hovered
+- [fix] Show each file of a Modrinth modpack with its Modrinth project details (name, icon, author) by matching files by their SHA-1 hash
+- [fix] Show the modpack's own icon on its download rows instead of threading a pack icon prop through the component tree
+- [fix] Center the name column of a content row that has no linked project
+- [fix] Disable the install button in the detail view of a pack file that was included by hash and cannot be individually replaced
+- [fix] Install the pack version the search filters narrowed to and preserve the search results after a failed install
+- [refactor] Generalize the ContentDetail component to accept a DetailSource strategy so it works for both instance contents and modpack browsing
+- [refactor] Move the "Available from Createrington" shelf from the library page into the Add Instance dialog and simplify the library filters to All and Updates
+- [remove] Remove unused ScreenshotsFailure, ServersFailure types and the InstallButton component
+
+### core
+
+- [add] Install and start Fabric mod loader instances, with full library and profile installation from meta.fabricmc.net
+- [add] Create vanilla Minecraft instances (no modpack) for release versions 1.19 and newer, with the Mojang version list cached for one hour
+- [add] Install Modrinth modpacks from their .mrpack file, including file environment filtering, client overrides, and safe path validation
+- [add] Download an added pack version as a run of its new instance so the modpack is playable immediately after install
+- [add] Download storage pack files from the app as the signed-in player using bearer authentication, with session renewal on 401 responses
+- [fix] Clean up unfinished instance additions on startup so an interrupted install does not leave a broken entry in the library
+- [fix] Refuse mods for an instance without a loader with a clear NoLoader error instead of a confusing failure
+- [fix] Start an installed Modrinth instance whose original pack file has been deleted from disk
+- [fix] Keep a switched-off pack file off when an update changes it, and keep the pack file of a Modrinth instance out of the pack's own content list
+- [fix] Look up content dependencies only for files the user added by hand, not for files that came from the .mrpack
+- [fix] Handle a pack whose project has been removed from Modrinth without treating it as known
+- [fix] Add a pack version as the file of its known project so existing content records are reused
+- [fix] Keep a Fabric library's published hash and accept a repeated library entry only once
+- [fix] Refuse a redirect response from the app origin only, so redirects from CDNs still work
+- [fix] Log the sign-out that leaves a download without a session instead of silently dropping it
+- [refactor] Replace the single Origin type with a tagged union of Createrington, Custom, and Modrinth variants carrying source-specific metadata
+- [refactor] Use distinct download host allowlists per context (Storage, ModrinthPack) and enforce a no-redirect policy for authenticated app downloads
+
+### shell
+
+- [fix] Allow the window to load pack icons served from the app's asset host by adding it to the content security policy
+
+### chore
+
+- [add] CI jobs for bundle size checking, unused code detection with knip, pnpm dependency auditing, and Rust dependency checking with cargo-deny and cargo-machete
+- [add] cargo-deny configuration (deny.toml) and knip configuration (knip.json)
+- [add] .gitattributes enforcing LF line endings for husky hooks
+- [security] Lift source-map-js to 1.2.2 to resolve a denial-of-service advisory
+
 ## v0.3.4 (2026-10-17)
 
 ### ui

@@ -1,6 +1,9 @@
 use std::{
     collections::HashMap,
     convert::Infallible,
+    future::Future,
+    path::Path,
+    pin::Pin,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, PoisonError,
@@ -9,9 +12,9 @@ use std::{
 };
 
 use launcher_api::{
-    ContentCategory, ContentFile, ContentFiles, ContentFilters, ContentKind, ContentPage,
-    ContentQuery, ContentSearch, ContentTarget, PackFolder, PackOffer, Project, ProjectSource,
-    CONTENT_PAGE_SIZE,
+    AppSession, ContentCategory, ContentFile, ContentFiles, ContentFilters, ContentKind,
+    ContentLoader, ContentPage, ContentQuery, ContentSearch, ContentTarget, PackFolder, PackOffer,
+    Project, ProjectSource, CONTENT_PAGE_SIZE,
 };
 use launcher_auth::{
     Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep, TokenStore,
@@ -31,9 +34,10 @@ use launcher_game::{
     Game, GameError, GameExit, GameFailure, LastView, LogShare, MemorySettings, Player,
 };
 use launcher_install::{
-    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
-    DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome, InstallStatus,
-    Installers, Instance, InstanceId, Instances, Layout, PackState, RemovePlan, RunningDownload,
+    AppHost, ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate,
+    ContentVersions, DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome,
+    InstallStatus, Installers, Instance, InstanceId, Instances, Layout, LoaderVersion,
+    PackFilePreview, PackHits, PackState, PackVersions, RemovePlan, RunningDownload,
 };
 use launcher_presence::{Activity, Presence};
 use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsFailure};
@@ -956,10 +960,143 @@ async fn pack_releases(
     instances: State<'_, Instances>,
 ) -> Result<PackReleases, InstallFailure> {
     let instance = instances.find(&instance).await?;
+    let slug = instance.pack_slug().ok_or(InstallError::NoPack)?;
     Ok(auth
-        .pack_releases(&instance.slug, page, limit)
+        .pack_releases(slug, page, limit)
         .await
         .map_err(InstallError::from)?)
+}
+
+#[tauri::command]
+async fn minecraft_versions(
+    installers: State<'_, Installers>,
+) -> Result<Vec<String>, InstallFailure> {
+    Ok(installers.minecraft_versions().await?)
+}
+
+#[tauri::command]
+async fn instance_import_pack_file(
+    path: String,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<Instance, InstallFailure> {
+    Ok(installers
+        .import_pack_file(Path::new(&path), modrinth.inner())
+        .await?)
+}
+
+#[tauri::command]
+async fn fabric_versions(
+    installers: State<'_, Installers>,
+) -> Result<Vec<LoaderVersion>, InstallFailure> {
+    Ok(installers.fabric_versions().await?)
+}
+
+fn modpacks_on(source: ProjectSource) -> Result<(), InstallError> {
+    match source {
+        ProjectSource::Modrinth => Ok(()),
+        other => Err(InstallError::ContentNotFound(other)),
+    }
+}
+
+#[tauri::command]
+async fn pack_search(
+    source: ProjectSource,
+    text: String,
+    filters: ContentFilters,
+    page: u32,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<PackHits, InstallFailure> {
+    modpacks_on(source)?;
+    let page = ContentPage {
+        page,
+        limit: CONTENT_PAGE_SIZE,
+    };
+    Ok(installers
+        .search_packs(modrinth.inner(), &text, filters, page)
+        .await?)
+}
+
+#[tauri::command]
+async fn pack_count(
+    source: ProjectSource,
+    text: String,
+    filters: ContentFilters,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<u32, InstallFailure> {
+    modpacks_on(source)?;
+    Ok(installers
+        .count_packs(modrinth.inner(), &text, filters)
+        .await?)
+}
+
+#[tauri::command]
+async fn pack_details(
+    source: ProjectSource,
+    project_id: String,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<ProjectDetails, InstallFailure> {
+    modpacks_on(source)?;
+    Ok(installers
+        .pack_details(modrinth.inner(), &project_id)
+        .await?)
+}
+
+#[tauri::command]
+async fn pack_versions(
+    source: ProjectSource,
+    project_id: String,
+    page: u32,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<PackVersions, InstallFailure> {
+    modpacks_on(source)?;
+    let page = ContentPage {
+        page,
+        limit: CONTENT_PAGE_SIZE,
+    };
+    Ok(installers
+        .pack_versions(modrinth.inner(), &project_id, page)
+        .await?)
+}
+
+#[tauri::command]
+async fn pack_newest(
+    source: ProjectSource,
+    project_id: String,
+    loader: Option<ContentLoader>,
+    minecraft_version: Option<String>,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<ContentFile, InstallFailure> {
+    modpacks_on(source)?;
+    Ok(installers
+        .pack_newest(modrinth.inner(), &project_id, loader, minecraft_version)
+        .await?)
+}
+
+#[tauri::command]
+async fn instance_add_pack_version(
+    source: ProjectSource,
+    version_id: String,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<Instance, InstallFailure> {
+    modpacks_on(source)?;
+    Ok(installers
+        .add_pack_version(modrinth.inner(), &version_id)
+        .await?)
+}
+
+#[tauri::command]
+async fn pack_file_peek(
+    path: String,
+    installers: State<'_, Installers>,
+) -> Result<PackFilePreview, InstallFailure> {
+    Ok(installers.peek_pack_file(Path::new(&path)).await?)
 }
 
 async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
@@ -1221,6 +1358,18 @@ async fn view_last_get(game: State<'_, Game>) -> Result<LastView, ()> {
 #[tauri::command]
 async fn view_last_set(view: LastView, game: State<'_, Game>) -> Result<(), GameFailure> {
     Ok(game.set_last_view(view).await?)
+}
+
+struct ManagedSession(AppHandle);
+
+impl AppSession for ManagedSession {
+    fn bearer(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
+        Box::pin(async move { self.0.state::<Auth>().bearer().await })
+    }
+
+    fn refused<'a>(&'a self, bearer: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        Box::pin(async move { self.0.state::<Auth>().refused(bearer).await })
+    }
 }
 
 struct Keyring(KeyringStore);
@@ -1523,6 +1672,7 @@ pub fn run() {
         .plugin(log_plugin())
         .plugin(single_instance_plugin())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(LOGO_SCHEME, |context, request, responder| {
             serve_logo(context.app_handle().clone(), request, responder)
         })
@@ -1541,13 +1691,18 @@ pub fn run() {
         .manage(auth)
         .manage(PendingUpdate::default())
         .manage(UpdateProgress::default())
-        .setup(|app| {
+        .setup(move |app| {
             let root = app.path().app_local_data_dir()?;
             let layout = Layout::new(&root);
             app.manage(Game::new(layout.settings(), app.path().app_log_dir()?));
             let instances = Instances::new(&root, config::channel());
             app.manage(instances.clone());
-            app.manage(Installers::new(root, instances)?);
+            let app_host = AppHost {
+                base_url: config::api_base_url().to_owned(),
+                build,
+                session: Arc::new(ManagedSession(app.handle().clone())),
+            };
+            app.manage(Installers::new(root, instances, app_host)?);
             app.manage(Servers::new(&layout)?);
             app.manage(Screenshots::new(&layout));
             app.manage(Modrinth::new()?);
@@ -1601,6 +1756,16 @@ pub fn run() {
             instances_list,
             instance_of_pack,
             packs_list,
+            minecraft_versions,
+            fabric_versions,
+            pack_search,
+            pack_count,
+            pack_details,
+            pack_versions,
+            pack_newest,
+            instance_add_pack_version,
+            pack_file_peek,
+            instance_import_pack_file,
             instance_folder_open,
             instance_contents,
             install_start,

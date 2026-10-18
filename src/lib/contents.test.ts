@@ -1,12 +1,19 @@
 import { describe, expect, test, vi } from "vitest";
 import {
+  activeFilters,
   categoryGroups,
   contentKey,
+  detailProjectOf,
+  filtersFor,
+  isReplaceable,
+  NO_NARROWING,
   pathKey,
   replacedFileOf,
+  siteOf,
   twinKeys,
   type ContentFile,
   type ContentItem,
+  type ContentOrigin,
 } from "./contents";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
@@ -45,6 +52,30 @@ describe("pathKey", () => {
 
   test.each(PATHS)("%s is %s", (path, key) => {
     expect(pathKey(path)).toBe(key);
+  });
+});
+
+describe("filtersFor", () => {
+  const narrowing = {
+    ...NO_NARROWING,
+    categories: ["optimization"],
+    environment: "client" as const,
+    loader: "fabric",
+    minecraftVersion: "1.21.1",
+  };
+
+  test("sends the loader and the Minecraft version for modpacks only", () => {
+    const packs = filtersFor(narrowing, null, "modrinth", "modpack");
+    expect(packs.loader).toBe("fabric");
+    expect(packs.minecraftVersion).toBe("1.21.1");
+    expect(packs.environment).toBeNull();
+    expect(activeFilters(packs)).toBe(3);
+
+    const mods = filtersFor(narrowing, "newest", "modrinth", "mod");
+    expect(mods.loader).toBeNull();
+    expect(mods.minecraftVersion).toBeNull();
+    expect(mods.environment).toBe("client");
+    expect(activeFilters(mods)).toBe(2);
   });
 });
 
@@ -133,5 +164,58 @@ describe("categoryGroups", () => {
       [category("energy", "technology")],
     ]);
     expect(categoryGroups([])).toEqual([]);
+  });
+});
+
+describe("siteOf and detailProjectOf", () => {
+  const ofPack = (
+    projectId: number | null,
+    matched?: Extract<ContentOrigin, { origin: "pack" }>["matched"],
+  ): ContentItem => ({
+    ...item("mods/sodium.jar"),
+    origin: { origin: "pack", fileId: null, projectId, source: null, matched },
+  });
+
+  test("a pack file the app named is CurseForge's", () => {
+    const shown = ofPack(238222);
+    expect(siteOf(shown)).toBe("curseforge");
+    expect(detailProjectOf(shown)?.id).toBe("238222");
+  });
+
+  test("a pack file listed by hash is the project its hash matched", () => {
+    const shown = ofPack(null, {
+      source: "modrinth",
+      projectId: "AANobbMI",
+      fileId: "mc1.21.1-0.6.0",
+    });
+    expect(siteOf(shown)).toBe("modrinth");
+    expect(detailProjectOf(shown)).toMatchObject({
+      source: "modrinth",
+      id: "AANobbMI",
+    });
+  });
+
+  test("a pack file nobody matched has no project", () => {
+    expect(siteOf(ofPack(null))).toBeNull();
+    expect(detailProjectOf(ofPack(null))).toBeNull();
+  });
+});
+
+describe("isReplaceable", () => {
+  test("a pack file listed by hash cannot be replaced yet", () => {
+    const listed: ContentItem = {
+      ...item("mods/sodium.jar"),
+      origin: { origin: "pack", fileId: null, projectId: null, source: null },
+    };
+    expect(isReplaceable(listed)).toBe(false);
+  });
+
+  test("a pack file with a CurseForge ID and a custom file can", () => {
+    const shipped: ContentItem = {
+      ...item("mods/create.jar"),
+      origin: { origin: "pack", fileId: 11, projectId: 1011, source: null },
+    };
+    expect(isReplaceable(shipped)).toBe(true);
+    expect(isReplaceable(item("mods/own.jar"))).toBe(true);
   });
 });

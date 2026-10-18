@@ -8,9 +8,10 @@ export type ContentFolder = "mods" | "resourcepacks" | "shaderpacks";
 export type ContentOrigin =
   | {
       origin: "pack";
-      fileId: number;
+      fileId: number | null;
       projectId: number | null;
       source: string | null;
+      matched?: { source: ContentSite; projectId: string; fileId: string };
     }
   | {
       origin: "added";
@@ -72,7 +73,7 @@ export interface ContentInstalled {
   skipped: string[];
 }
 
-export type ContentKind = "mod" | "resourcepack" | "shader";
+export type ContentKind = "mod" | "resourcepack" | "shader" | "modpack";
 
 export interface ContentProject {
   source: ContentSite;
@@ -185,6 +186,8 @@ export interface Narrowing {
   updatedWithin: ContentAge | null;
   license: string | null;
   openSource: boolean;
+  loader: string | null;
+  minecraftVersion: string | null;
 }
 
 export interface ContentFilters {
@@ -194,6 +197,8 @@ export interface ContentFilters {
   updatedWithin: ContentAge | null;
   license: string | null;
   openSource: boolean;
+  loader: string | null;
+  minecraftVersion: string | null;
 }
 
 export const NO_NARROWING: Narrowing = {
@@ -202,6 +207,8 @@ export const NO_NARROWING: Narrowing = {
   updatedWithin: null,
   license: null,
   openSource: false,
+  loader: null,
+  minecraftVersion: null,
 };
 
 export const CURSEFORGE_MOST_RESULTS = 10_000;
@@ -253,6 +260,7 @@ export function filtersFor(
   kind: ContentKind,
 ): ContentFilters {
   const modrinth = site === "modrinth";
+  const modpack = kind === "modpack";
   return {
     categories: [...narrowing.categories],
     sort,
@@ -260,6 +268,8 @@ export function filtersFor(
     updatedWithin: modrinth ? narrowing.updatedWithin : null,
     license: modrinth ? narrowing.license : null,
     openSource: modrinth && narrowing.openSource,
+    loader: modpack ? narrowing.loader : null,
+    minecraftVersion: modpack ? narrowing.minecraftVersion : null,
   };
 }
 
@@ -269,7 +279,9 @@ export function activeFilters(filters: ContentFilters): number {
     Number(filters.environment !== null) +
     Number(filters.updatedWithin !== null) +
     Number(filters.license !== null) +
-    Number(filters.openSource)
+    Number(filters.openSource) +
+    Number(filters.loader !== null) +
+    Number(filters.minecraftVersion !== null)
   );
 }
 
@@ -349,6 +361,23 @@ export function getContentVersions(
   });
 }
 
+export interface DetailSource {
+  details: (site: ContentSite, projectId: string) => Promise<ProjectDetails>;
+  versions: (
+    site: ContentSite,
+    projectId: string,
+    page: number,
+  ) => Promise<ContentVersions>;
+}
+
+export function detailsOfInstance(instance: string): DetailSource {
+  return {
+    details: (site, projectId) => getContentDetails(instance, site, projectId),
+    versions: (site, projectId, page) =>
+      getContentVersions(instance, site, projectId, page),
+  };
+}
+
 export function getContentChangelog(
   source: ContentSite,
   projectId: string,
@@ -413,7 +442,7 @@ export const SITE_LABELS: Record<ContentSite, string> = {
   modrinth: "Modrinth",
 };
 
-const LOADER_LABELS: Record<string, string> = {
+export const LOADER_LABELS: Record<string, string> = {
   neoforge: "NeoForge",
   forge: "Forge",
   fabric: "Fabric",
@@ -556,10 +585,11 @@ export const KIND_OF_FOLDER: Record<ContentFolder, ContentKind> = {
 
 export function detailProjectOf(item: ContentItem): DetailProject | null {
   const source = siteOf(item);
-  if (!source || item.origin.origin === "by-hand") return null;
+  const id = projectIdOf(item);
+  if (!source || id === null) return null;
   return {
     source,
-    id: String(item.origin.projectId),
+    id,
     kind: KIND_OF_FOLDER[item.folder],
     name: item.title,
     author: item.author,
@@ -572,7 +602,8 @@ export function detailProjectOf(item: ContentItem): DetailProject | null {
 export function siteOf(item: ContentItem): ContentSite | null {
   switch (item.origin.origin) {
     case "pack":
-      return item.origin.projectId === null ? null : "curseforge";
+      if (item.origin.projectId !== null) return "curseforge";
+      return item.origin.matched?.source ?? null;
     case "added":
       return item.origin.source;
     case "by-hand":
@@ -580,8 +611,24 @@ export function siteOf(item: ContentItem): ContentSite | null {
   }
 }
 
+function projectIdOf(item: ContentItem): string | null {
+  switch (item.origin.origin) {
+    case "pack":
+      if (item.origin.projectId !== null) return String(item.origin.projectId);
+      return item.origin.matched?.projectId ?? null;
+    case "added":
+      return String(item.origin.projectId);
+    case "by-hand":
+      return null;
+  }
+}
+
 export function isCustom(item: ContentItem): boolean {
   return item.origin.origin !== "pack";
+}
+
+export function isReplaceable(item: ContentItem): boolean {
+  return item.origin.origin !== "pack" || item.origin.fileId !== null;
 }
 
 export function displayName(item: ContentItem): string {

@@ -1,12 +1,14 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
-    fmt, io, mem,
+    fmt,
+    future::Future,
+    io, mem,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
-use launcher_api::{ContentFile, PackFileSource};
+use launcher_api::{AppSession, Build, ContentFile, PackFileSource};
 use reqwest::{redirect, Client, Url};
 use sha1::Digest;
 use tokio::{
@@ -32,7 +34,17 @@ const MOVE_WAIT: Duration = Duration::from_millis(200);
 const REDIRECT_LIMIT: usize = 5;
 const CURSEFORGE_HOSTS: [&str; 2] = ["edge.forgecdn.net", "mediafilez.forgecdn.net"];
 const MODRINTH_HOSTS: [&str; 1] = ["cdn.modrinth.com"];
+/// Where the app handed out its storage files before it served them itself. Dropped once no app emits it any more.
 const SANDBOX_HOSTS: [&str; 1] = ["sandbox.createrington.com"];
+/// The hosts Modrinth's modpack format allows a pack file's downloads from, and the hosts GitHub sends a release download on to.
+const MODRINTH_PACK_HOSTS: [&str; 6] = [
+    "cdn.modrinth.com",
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "raw.githubusercontent.com",
+    "gitlab.com",
+];
 const TEST_HOST: &str = "127.0.0.1";
 
 /// Which hosts a file may be fetched from, by the source that serves it. A listed host is asked over `https` on its usual port only, and a redirect has to stay with the hosts of the source it started from. Every other address is refused before anything is asked of it.
@@ -42,9 +54,11 @@ pub enum Hosts {
     Curseforge,
     /// Modrinth's CDN.
     Modrinth,
-    /// The sandbox, where the app keeps its own copies and the zips of the test server's snapshots.
-    Sandbox,
-    /// Any host of the three above, for a file whose source the app did not say.
+    /// The app's own host, where it serves the files it keeps itself (its copies of the jars CurseForge will not serve, the zips of the test server's snapshots) to the signed-in player. Also the sandbox, for as long as the app still hands out its links.
+    Storage,
+    /// The hosts a Modrinth modpack may list for its files: Modrinth's CDN, GitHub and GitLab.
+    ModrinthPack,
+    /// Any host of Curseforge, Modrinth or the storage, for a file whose source the app did not say.
     Listed,
     /// No host at all: a source this launcher does not know.
     Unknown,
@@ -59,55 +73,80 @@ impl Hosts {
             None => Self::Listed,
             Some(PackFileSource::Curseforge | PackFileSource::CurseforgeCdn) => Self::Curseforge,
             Some(PackFileSource::Modrinth) => Self::Modrinth,
-            Some(PackFileSource::Storage) => Self::Sandbox,
+            Some(PackFileSource::Storage) => Self::Storage,
             Some(PackFileSource::Manual | PackFileSource::Other(_)) => Self::Unknown,
         }
     }
 
     fn serving(host: &str) -> Option<Self> {
-        [Self::Curseforge, Self::Modrinth, Self::Sandbox]
-            .into_iter()
-            .find(|hosts| hosts.lists(host))
+        [
+            Self::Curseforge,
+            Self::Modrinth,
+            Self::Storage,
+            Self::ModrinthPack,
+        ]
+        .into_iter()
+        .find(|hosts| hosts.lists(host))
     }
 
     fn lists(self, host: &str) -> bool {
         match self {
             Self::Curseforge => CURSEFORGE_HOSTS.contains(&host),
             Self::Modrinth => MODRINTH_HOSTS.contains(&host),
-            Self::Sandbox => SANDBOX_HOSTS.contains(&host),
-            Self::Listed => Self::serving(host).is_some(),
+            Self::Storage => SANDBOX_HOSTS.contains(&host),
+            Self::ModrinthPack => MODRINTH_PACK_HOSTS.contains(&host),
+            Self::Listed => [Self::Curseforge, Self::Modrinth, Self::Storage]
+                .into_iter()
+                .any(|hosts| hosts.lists(host)),
             Self::Unknown => false,
             Self::Any => true,
         }
     }
+
+    fn takes_the_app(self) -> bool {
+        matches!(self, Self::Storage | Self::Listed)
+    }
 }
 
-/// Decides which addresses are asked. Outside tests there is one answer, the list of `Hosts`; a test downloader also takes the test server on `127.0.0.1` for every known source.
-#[derive(Debug, Clone, Copy, Default)]
+/// Decides which addresses are asked. Outside tests there is one answer: the list of `Hosts`, and the app's own address for its storage files. A test downloader also takes the test server on `127.0.0.1` for every known source.
+#[derive(Debug, Clone, Default)]
 struct Guard {
+    /// Where the app this build talks to answers. A storage file is asked for there over the scheme and port of the app itself, which is `https` without a port outside development.
+    app: Option<Url>,
     test_server: bool,
 }
 
 impl Guard {
-    fn takes_test_server(self, url: &Url) -> bool {
+    fn takes_test_server(&self, url: &Url) -> bool {
         cfg!(test) && self.test_server && url.host_str() == Some(TEST_HOST)
     }
 
-    fn allows(self, hosts: Hosts, url: &Url) -> bool {
+    /// Whether `url` is on the app itself: same scheme, host and port.
+    fn is_app(&self, url: &Url) -> bool {
+        self.app
+            .as_ref()
+            .is_some_and(|app| app.origin() == url.origin())
+    }
+
+    fn allows(&self, hosts: Hosts, url: &Url) -> bool {
         if hosts == Hosts::Any {
             return true;
         }
         if self.takes_test_server(url) {
             return hosts != Hosts::Unknown;
         }
+        if !url.username().is_empty() || url.password().is_some() {
+            return false;
+        }
+        if hosts.takes_the_app() && self.is_app(url) {
+            return true;
+        }
         url.scheme() == "https"
             && url.port().is_none()
-            && url.username().is_empty()
-            && url.password().is_none()
             && url.host_str().is_some_and(|host| hosts.lists(host))
     }
 
-    fn follows(self, first: &Url, next: &Url) -> bool {
+    fn follows(&self, first: &Url, next: &Url) -> bool {
         if self.takes_test_server(first) {
             return self.takes_test_server(next);
         }
@@ -117,10 +156,23 @@ impl Guard {
             .is_some_and(|hosts| self.allows(hosts, next))
     }
 
-    fn admits(self, download: &Download) -> bool {
+    fn admits(&self, download: &Download) -> bool {
         download.hosts == Hosts::Any
             || Url::parse(&download.url).is_ok_and(|url| self.allows(download.hosts, &url))
     }
+
+    /// Whether `download` is a storage file on the app itself, to be asked for as the signed-in player.
+    fn asks_the_app(&self, download: &Download) -> bool {
+        download.hosts.takes_the_app()
+            && Url::parse(&download.url).is_ok_and(|url| self.is_app(&url))
+    }
+}
+
+/// The app this build of the launcher talks to. The files it serves itself are asked for from it as the signed-in player.
+pub struct AppHost {
+    pub base_url: String,
+    pub build: Build,
+    pub session: Arc<dyn AppSession>,
 }
 
 /// One file to bring into place, with what its source publishes about it.
@@ -247,34 +299,61 @@ pub enum DownloadError {
     },
     #[error("a download stopped before it finished")]
     Stopped(#[source] JoinError),
+    /// The caller gave the batch up. Nothing of the files under way is left.
+    #[error("the download was cancelled")]
+    Cancelled,
+}
+
+/// The client for the app itself: it names the build in every request, carries the player's session, and follows no redirect, so the session never leaves the app.
+#[derive(Clone)]
+struct AppClient {
+    http: Client,
+    session: Arc<dyn AppSession>,
 }
 
 #[derive(Clone)]
 struct Clients {
     any: Client,
     listed: Client,
+    app: Option<AppClient>,
     guard: Guard,
 }
 
 impl Clients {
-    fn new(guard: Guard, builder: impl Fn() -> reqwest::ClientBuilder) -> reqwest::Result<Self> {
+    fn new(
+        guard: Guard,
+        app: Option<(Build, Arc<dyn AppSession>)>,
+        builder: impl Fn() -> reqwest::ClientBuilder,
+    ) -> reqwest::Result<Self> {
+        let followed_by = guard.clone();
         let within = move |attempt: redirect::Attempt| {
             let followed = attempt.previous();
             let stays = followed.len() <= REDIRECT_LIMIT
                 && followed
                     .first()
-                    .is_some_and(|first| guard.follows(first, attempt.url()));
+                    .is_some_and(|first| followed_by.follows(first, attempt.url()));
             if stays {
                 attempt.follow()
             } else {
                 attempt.error("the redirect leaves the hosts of the file's source")
             }
         };
+        let app = match app {
+            Some((build, session)) => Some(AppClient {
+                http: builder()
+                    .default_headers(build.headers())
+                    .redirect(redirect::Policy::none())
+                    .build()?,
+                session,
+            }),
+            None => None,
+        };
         Ok(Self {
             any: builder().build()?,
             listed: builder()
                 .redirect(redirect::Policy::custom(within))
                 .build()?,
+            app,
             guard,
         })
     }
@@ -285,6 +364,13 @@ impl Clients {
             _ => &self.listed,
         }
     }
+
+    /// The app's client, for a storage file on the app itself.
+    fn app_for(&self, download: &Download) -> Option<&AppClient> {
+        self.app
+            .as_ref()
+            .filter(|_| self.guard.asks_the_app(download))
+    }
 }
 
 /// Downloads files to disk and lets none into place that does not match its hash. A file of the app or of a content site is only asked for on the hosts of its source, see `Hosts`.
@@ -294,15 +380,27 @@ pub struct Downloader {
 }
 
 impl Downloader {
-    pub fn new() -> Result<Self, reqwest::Error> {
+    /// `app` is where this build's storage files come from. An address of it that cannot be read leaves the storage files to the sandbox alone.
+    pub fn new(app: AppHost) -> Result<Self, reqwest::Error> {
         let builder = || {
             Client::builder()
                 .connect_timeout(CONNECT_TIMEOUT)
                 .read_timeout(READ_TIMEOUT)
                 .user_agent(concat!("CreateringtonLauncher/", env!("CARGO_PKG_VERSION")))
         };
+        let address = Url::parse(&app.base_url)
+            .inspect_err(|error| {
+                log::warn!(
+                    "the app's address cannot be read ({error}), its storage files are only taken from the sandbox"
+                )
+            })
+            .ok();
+        let guard = Guard {
+            app: address,
+            test_server: false,
+        };
         Ok(Self {
-            clients: Clients::new(Guard::default(), builder)?,
+            clients: Clients::new(guard, Some((app.build, app.session)), builder)?,
             waits: Waits::new(),
         })
     }
@@ -315,15 +413,27 @@ impl Downloader {
         self.waits
     }
 
-    #[cfg(test)]
-    pub(crate) fn for_tests() -> Self {
-        Self::guarded_for_tests(Guard { test_server: true })
+    /// Whether a download from `url` would be asked for at all, as a file of a source with `hosts`: the same answer `fetch` gives before it asks, so a plan can refuse an address first.
+    pub(crate) fn admits(&self, hosts: Hosts, url: &str) -> bool {
+        hosts == Hosts::Any
+            || Url::parse(url).is_ok_and(|url| self.clients.guard.allows(hosts, &url))
     }
 
     #[cfg(test)]
-    fn guarded_for_tests(guard: Guard) -> Self {
+    pub(crate) fn for_tests() -> Self {
+        Self::guarded_for_tests(
+            Guard {
+                app: None,
+                test_server: true,
+            },
+            None,
+        )
+    }
+
+    #[cfg(test)]
+    fn guarded_for_tests(guard: Guard, app: Option<(Build, Arc<dyn AppSession>)>) -> Self {
         Self {
-            clients: Clients::new(guard, Client::builder).unwrap(),
+            clients: Clients::new(guard, app, Client::builder).unwrap(),
             waits: Waits::for_tests(),
         }
     }
@@ -334,13 +444,34 @@ impl Downloader {
         downloads: Vec<Download>,
         progress: &Progress,
     ) -> Result<(), DownloadError> {
+        self.fetch_unless(downloads, progress, std::future::pending())
+            .await
+    }
+
+    /// Like `fetch`, and gives up as soon as `stop` completes: the files under way are dropped and their parts removed before the batch ends with `Cancelled`, so nothing of them is left when the caller goes on.
+    pub async fn fetch_unless(
+        &self,
+        downloads: Vec<Download>,
+        progress: &Progress,
+        stop: impl Future<Output = ()>,
+    ) -> Result<(), DownloadError> {
         let batch = Batch::new(downloads);
         progress.expect(batch.size());
-        self.run(batch, progress).await
+        self.run_unless(batch, progress, stop).await
     }
 
     /// Like `fetch`, for a batch whose size the caller has already added to the progress. A file that is refused or does not match is left out and named in the error, and the rest of the batch is still downloaded. Anything else that fails stops the batch, and so do too many such files.
     pub(crate) async fn run(&self, batch: Batch, progress: &Progress) -> Result<(), DownloadError> {
+        self.run_unless(batch, progress, std::future::pending())
+            .await
+    }
+
+    async fn run_unless(
+        &self,
+        batch: Batch,
+        progress: &Progress,
+        stop: impl Future<Output = ()>,
+    ) -> Result<(), DownloadError> {
         let workers = PARALLEL_DOWNLOADS.min(batch.downloads.len());
         let queue = Arc::new(Mutex::new(batch.downloads.into_iter()));
         let failed = Arc::new(Mutex::new(Vec::new()));
@@ -369,7 +500,19 @@ impl Downloader {
             });
         }
 
-        while let Some(finished) = running.join_next().await {
+        tokio::pin!(stop);
+        loop {
+            let finished = tokio::select! {
+                biased;
+                () = &mut stop => {
+                    running.shutdown().await;
+                    return Err(DownloadError::Cancelled);
+                }
+                finished = running.join_next() => finished,
+            };
+            let Some(finished) = finished else {
+                break;
+            };
             let finished = finished.map_err(DownloadError::Stopped);
             if let Err(error) = finished.and_then(|result| result) {
                 running.shutdown().await;
@@ -405,7 +548,11 @@ impl DownloadError {
         match self {
             Self::Network { .. } | Self::Mismatch { .. } => true,
             Self::Status { status, .. } => retry::is_temporary(*status),
-            Self::Address { .. } | Self::Files(_) | Self::Io { .. } | Self::Stopped(_) => false,
+            Self::Address { .. }
+            | Self::Files(_)
+            | Self::Io { .. }
+            | Self::Stopped(_)
+            | Self::Cancelled => false,
         }
     }
 }
@@ -489,13 +636,38 @@ async fn fetch_one(
         });
     }
 
-    let http = clients.of(download);
+    let app = clients.app_for(download);
+    let http = app.map_or_else(|| clients.of(download), |app| &app.http);
     let mut retry = 0;
+    let mut renewed = false;
     loop {
-        let Failed { error, asked } = match attempt(http, download, progress).await {
+        let bearer = match app {
+            Some(app) => app.session.bearer().await,
+            None => None,
+        };
+        let via = Via {
+            http,
+            on_app: app.is_some(),
+            bearer: bearer.as_deref(),
+        };
+        let attempted = attempt(via, download, progress).await;
+        let Failed { error, asked } = match attempted {
             Ok(()) => return Ok(()),
             Err(failed) => failed,
         };
+        if let (Some(app), Some(bearer), DownloadError::Status { status: 401, .. }) =
+            (app, &bearer, &error)
+        {
+            if !renewed {
+                renewed = true;
+                log::info!(
+                    "the app did not take the session for {}, it is renewed once",
+                    download.path.display()
+                );
+                app.session.refused(bearer).await;
+                continue;
+            }
+        }
         if matches!(error, DownloadError::Address { .. }) {
             log::error!(
                 "refused to download {}: a redirect left the hosts of its source ({:?})",
@@ -547,8 +719,17 @@ impl Drop for Attempt<'_> {
     }
 }
 
+/// Which client one request goes through, and as whom.
+#[derive(Clone, Copy)]
+struct Via<'a> {
+    http: &'a Client,
+    /// The request goes to the app itself, which answers no redirect: one that comes anyway is refused.
+    on_app: bool,
+    bearer: Option<&'a str>,
+}
+
 async fn attempt(
-    http: &Client,
+    via: Via<'_>,
     download: &Download,
     progress: &Progress,
 ) -> Result<(), Failed<DownloadError>> {
@@ -558,13 +739,13 @@ async fn attempt(
         received: 0,
         in_place: false,
     };
-    receive(http, download, &mut attempt).await?;
+    receive(via, download, &mut attempt).await?;
     attempt.in_place = true;
     Ok(())
 }
 
 async fn receive(
-    http: &Client,
+    via: Via<'_>,
     download: &Download,
     attempt: &mut Attempt<'_>,
 ) -> Result<(), Failed<DownloadError>> {
@@ -589,8 +770,18 @@ async fn receive(
         name: name_of(download),
     };
 
-    let mut response = http.get(&download.url).send().await.map_err(network)?;
+    let mut request = via.http.get(&download.url);
+    if let Some(bearer) = via.bearer {
+        request = request.bearer_auth(bearer);
+    }
+    let mut response = request.send().await.map_err(network)?;
     let status = response.status();
+    if status.is_redirection() && via.on_app {
+        return Err(DownloadError::Address {
+            name: name_of(download),
+        }
+        .into());
+    }
     if !status.is_success() {
         return Err(Failed {
             error: DownloadError::Status {
@@ -646,7 +837,7 @@ mod tests {
     use super::*;
     use crate::{
         progress::ProgressSnapshot,
-        testing::{scratch_dir, Site},
+        testing::{build, scratch_dir, NoSession, Site},
     };
 
     const SERVER_DELAY: Duration = Duration::from_millis(50);
@@ -1168,6 +1359,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[tokio::test]
+    async fn stopped_batch_has_cleaned_up_by_the_time_it_ends() {
+        let dir = scratch_dir("download-stop");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            read_head(&mut stream).await;
+            stall_halfway(&mut stream).await;
+        });
+        let download = stalled(address, &dir);
+        let part = part_path(&download.path);
+        let progress = Progress::new();
+        let stop = async {
+            until(|| progress.snapshot().done > 0).await;
+            assert!(part.exists());
+        };
+
+        let result = downloader()
+            .fetch_unless(vec![download.clone()], &progress, stop)
+            .await;
+
+        assert!(matches!(result, Err(DownloadError::Cancelled)));
+        assert!(!part.exists());
+        assert!(!download.path.exists());
+        assert_eq!(progress.snapshot(), snapshot(0, STALLED_SIZE));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[cfg(windows)]
     #[tokio::test]
     async fn names_that_differ_only_in_case_are_one_file_on_windows() {
@@ -1412,7 +1632,7 @@ mod tests {
             (Some(PackFileSource::Curseforge), Hosts::Curseforge),
             (Some(PackFileSource::CurseforgeCdn), Hosts::Curseforge),
             (Some(PackFileSource::Modrinth), Hosts::Modrinth),
-            (Some(PackFileSource::Storage), Hosts::Sandbox),
+            (Some(PackFileSource::Storage), Hosts::Storage),
             (Some(PackFileSource::Manual), Hosts::Unknown),
             (Some(PackFileSource::Other("mirror".into())), Hosts::Unknown),
             (None, Hosts::Listed),
@@ -1444,10 +1664,23 @@ mod tests {
             ),
             (Hosts::Curseforge, "https://EDGE.forgecdn.net/files/a.jar"),
             (Hosts::Modrinth, modrinth),
-            (Hosts::Sandbox, sandbox),
+            (Hosts::Storage, sandbox),
             (Hosts::Listed, edge),
             (Hosts::Listed, modrinth),
             (Hosts::Listed, sandbox),
+            (Hosts::ModrinthPack, modrinth),
+            (
+                Hosts::ModrinthPack,
+                "https://github.com/CaffeineMC/sodium/releases/download/v1/a.jar",
+            ),
+            (
+                Hosts::ModrinthPack,
+                "https://raw.githubusercontent.com/a/b/main/a.jar",
+            ),
+            (
+                Hosts::ModrinthPack,
+                "https://gitlab.com/a/b/-/releases/v1/downloads/a.jar",
+            ),
             (Hosts::Any, "http://127.0.0.1:8080/a.jar"),
         ];
         for (hosts, text) in allowed {
@@ -1458,8 +1691,8 @@ mod tests {
             (Hosts::Curseforge, sandbox),
             (Hosts::Modrinth, edge),
             (Hosts::Modrinth, "https://modrinth.com/a.jar"),
-            (Hosts::Sandbox, "https://createrington.com/files/7"),
-            (Hosts::Sandbox, media),
+            (Hosts::Storage, "https://createrington.com/files/7"),
+            (Hosts::Storage, media),
             (Hosts::Curseforge, "http://edge.forgecdn.net/files/a.jar"),
             (
                 Hosts::Curseforge,
@@ -1488,6 +1721,18 @@ mod tests {
             (Hosts::Listed, "https://localhost/a.jar"),
             (Hosts::Listed, "http://127.0.0.1:8080/a.jar"),
             (Hosts::Listed, "ftp://cdn.modrinth.com/a.jar"),
+            (
+                Hosts::Listed,
+                "https://github.com/a/b/releases/download/v1/a.jar",
+            ),
+            (Hosts::ModrinthPack, edge),
+            (Hosts::ModrinthPack, sandbox),
+            (Hosts::ModrinthPack, "https://modrinth.com/a.jar"),
+            (Hosts::ModrinthPack, "https://gist.github.com/a/b/a.jar"),
+            (
+                Hosts::ModrinthPack,
+                "http://github.com/a/b/releases/download/v1/a.jar",
+            ),
             (Hosts::Unknown, edge),
             (Hosts::Unknown, modrinth),
             (Hosts::Unknown, sandbox),
@@ -1495,6 +1740,19 @@ mod tests {
         for (hosts, text) in refused {
             assert!(!guard.allows(hosts, &address(text)), "{hosts:?} {text}");
         }
+        let github = address("https://github.com/a/b/releases/download/v1/a.jar");
+        assert!(guard.follows(
+            &github,
+            &address("https://objects.githubusercontent.com/github-production-release-asset/1?x=y")
+        ));
+        assert!(guard.follows(
+            &github,
+            &address(
+                "https://release-assets.githubusercontent.com/github-production-release-asset/1"
+            )
+        ));
+        assert!(!guard.follows(&github, &address("https://example.com/a.jar")));
+        assert!(!guard.follows(&address(modrinth), &github));
 
         let unreadable = Download {
             url: "edge.forgecdn.net/files/a.jar".into(),
@@ -1544,7 +1802,7 @@ mod tests {
             ..published(&site, &dir, name)
         };
 
-        let strict = Downloader::guarded_for_tests(Guard::default());
+        let strict = Downloader::guarded_for_tests(Guard::default(), None);
         let result = strict
             .fetch(
                 vec![
@@ -1604,6 +1862,292 @@ mod tests {
             .unwrap();
         assert_eq!(site.requests(), ["/a.jar"]);
         assert_eq!(std::fs::read(dir.join("a.jar")).unwrap(), b"a.jar");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn storage_files_are_taken_from_the_app_of_this_build() {
+        let staging = Guard {
+            app: Some(address("https://dev.createrington.com")),
+            test_server: false,
+        };
+        let file = "https://dev.createrington.com/api/launcher/packs/files/7";
+        let snapshot = "https://dev.createrington.com/api/launcher/packs/files/snapshot/3";
+        let sandbox = "https://sandbox.createrington.com/files/7";
+        for (hosts, text) in [
+            (Hosts::Storage, file),
+            (Hosts::Storage, snapshot),
+            (Hosts::Storage, sandbox),
+            (Hosts::Listed, file),
+        ] {
+            assert!(staging.allows(hosts, &address(text)), "{hosts:?} {text}");
+        }
+        let refused = [
+            (
+                Hosts::Storage,
+                "https://createrington.com/api/launcher/packs/files/7",
+            ),
+            (
+                Hosts::Storage,
+                "http://dev.createrington.com/api/launcher/packs/files/7",
+            ),
+            (
+                Hosts::Storage,
+                "https://dev.createrington.com:8443/api/launcher/packs/files/7",
+            ),
+            (
+                Hosts::Storage,
+                "https://user@dev.createrington.com/api/launcher/packs/files/7",
+            ),
+            (
+                Hosts::Storage,
+                "https://dev.createrington.com.example.com/api/launcher/packs/files/7",
+            ),
+            (Hosts::Curseforge, file),
+            (Hosts::Modrinth, file),
+            (Hosts::ModrinthPack, file),
+            (Hosts::Unknown, file),
+        ];
+        for (hosts, text) in refused {
+            assert!(!staging.allows(hosts, &address(text)), "{hosts:?} {text}");
+        }
+        assert!(!staging.follows(&address(file), &address(snapshot)));
+        assert!(staging.follows(&address(sandbox), &address(file)));
+        assert!(!staging.follows(&address(file), &address("https://example.com/7")));
+        assert!(!staging.follows(
+            &address(file),
+            &address("https://cdn.modrinth.com/data/a/versions/b/a.jar")
+        ));
+
+        let storage = |url: &str, hosts| Download {
+            url: url.into(),
+            hosts,
+            path: PathBuf::from("7"),
+            size: 1,
+            sha1: Sha1::of(b"a"),
+        };
+        assert!(staging.asks_the_app(&storage(file, Hosts::Storage)));
+        assert!(staging.asks_the_app(&storage(file, Hosts::Listed)));
+        assert!(!staging.asks_the_app(&storage(sandbox, Hosts::Storage)));
+        assert!(!staging.asks_the_app(&storage(file, Hosts::Curseforge)));
+        assert!(!staging.asks_the_app(&storage(file, Hosts::Any)));
+
+        let development = Guard {
+            app: Some(address("http://localhost:5001")),
+            test_server: false,
+        };
+        let local = "http://localhost:5001/api/launcher/packs/files/7";
+        assert!(development.allows(Hosts::Storage, &address(local)));
+        assert!(development.asks_the_app(&storage(local, Hosts::Storage)));
+        assert!(!development.allows(
+            Hosts::Storage,
+            &address("http://localhost:5002/api/launcher/packs/files/7")
+        ));
+        assert!(!development.allows(
+            Hosts::Storage,
+            &address("https://localhost:5001/api/launcher/packs/files/7")
+        ));
+        assert!(!development.allows(Hosts::Storage, &address(file)));
+
+        let without_app = Guard::default();
+        assert!(!without_app.allows(Hosts::Storage, &address(file)));
+        assert!(without_app.allows(Hosts::Storage, &address(sandbox)));
+    }
+
+    /// A session whose bearer is renewed each time the app refuses the current one.
+    struct Tokens(AtomicUsize);
+
+    impl Tokens {
+        fn current(&self) -> String {
+            format!("token-{}", self.0.load(Ordering::SeqCst))
+        }
+    }
+
+    impl AppSession for Tokens {
+        fn bearer(
+            &self,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send + '_>>
+        {
+            Box::pin(async move { Some(self.current()) })
+        }
+
+        fn refused<'a>(
+            &'a self,
+            bearer: &'a str,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+            Box::pin(async move {
+                if bearer == self.current() {
+                    self.0.fetch_add(1, Ordering::SeqCst);
+                }
+            })
+        }
+    }
+
+    fn app_at(site: &Site) -> Downloader {
+        let guard = Guard {
+            app: Some(address(&site.url(""))),
+            test_server: true,
+        };
+        let session: Arc<dyn AppSession> = Arc::new(Tokens(AtomicUsize::new(1)));
+        Downloader::guarded_for_tests(guard, Some((build(), session)))
+    }
+
+    fn head_of(site: &Site, page: &str) -> Vec<String> {
+        let line = format!("get {page} ");
+        site.heads()
+            .into_iter()
+            .filter(|head| head.starts_with(&line))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn storage_file_on_the_app_is_asked_for_as_the_player_and_a_curseforge_file_is_not() {
+        let dir = scratch_dir("download-app-session");
+        let site = Site::open().await;
+        site.page("/files/7", b"storage.jar");
+        site.page("/a.jar", b"a.jar");
+        let storage = Download {
+            url: site.url("/files/7"),
+            hosts: Hosts::Storage,
+            path: dir.join("storage.jar"),
+            size: 11,
+            sha1: Sha1::of(b"storage.jar"),
+        };
+        let curseforge = Download {
+            hosts: Hosts::Curseforge,
+            ..published(&site, &dir, "a.jar")
+        };
+
+        app_at(&site)
+            .fetch(vec![storage.clone(), curseforge.clone()], &Progress::new())
+            .await
+            .unwrap();
+
+        let [to_app] = head_of(&site, "/files/7").try_into().unwrap();
+        assert!(
+            to_app.contains("\r\nauthorization: bearer token-1\r\n"),
+            "{to_app}"
+        );
+        assert!(
+            to_app.contains("\r\nx-launcher-version: 0.2.0\r\n"),
+            "{to_app}"
+        );
+        assert!(
+            to_app.contains("\r\nx-launcher-platform: windows-x86_64\r\n"),
+            "{to_app}"
+        );
+        let [to_curseforge] = head_of(&site, "/a.jar").try_into().unwrap();
+        assert!(!to_curseforge.contains("authorization:"), "{to_curseforge}");
+        assert!(!to_curseforge.contains("x-launcher-"), "{to_curseforge}");
+        assert_eq!(std::fs::read(&storage.path).unwrap(), b"storage.jar");
+        assert_eq!(std::fs::read(&curseforge.path).unwrap(), b"a.jar");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn session_the_app_refuses_is_renewed_once() {
+        let dir = scratch_dir("download-app-renew");
+        let site = Site::open().await;
+        site.page("/files/7", b"storage.jar");
+        site.refuse("/files/7", 401, 1, None);
+        let storage = Download {
+            url: site.url("/files/7"),
+            hosts: Hosts::Storage,
+            path: dir.join("storage.jar"),
+            size: 11,
+            sha1: Sha1::of(b"storage.jar"),
+        };
+
+        app_at(&site)
+            .fetch(vec![storage.clone()], &Progress::new())
+            .await
+            .unwrap();
+
+        let [first, second] = head_of(&site, "/files/7").try_into().unwrap();
+        assert!(
+            first.contains("\r\nauthorization: bearer token-1\r\n"),
+            "{first}"
+        );
+        assert!(
+            second.contains("\r\nauthorization: bearer token-2\r\n"),
+            "{second}"
+        );
+        assert_eq!(std::fs::read(&storage.path).unwrap(), b"storage.jar");
+
+        site.refuse("/files/7", 401, usize::MAX, None);
+        let again = Download {
+            path: dir.join("again.jar"),
+            ..storage
+        };
+        let result = app_at(&site).fetch(vec![again], &Progress::new()).await;
+
+        assert!(matches!(
+            failed_files(result).as_slice(),
+            [DownloadError::Status { status: 401, .. }]
+        ));
+        assert_eq!(head_of(&site, "/files/7").len(), 4);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn storage_file_without_an_app_session_is_asked_for_once_without_a_bearer() {
+        let dir = scratch_dir("download-app-no-session");
+        let site = Site::open().await;
+        site.page("/files/7", b"storage.jar");
+        site.refuse("/files/7", 401, usize::MAX, None);
+        let guard = Guard {
+            app: Some(address(&site.url(""))),
+            test_server: true,
+        };
+        let downloader = Downloader::guarded_for_tests(guard, Some((build(), Arc::new(NoSession))));
+        let storage = Download {
+            url: site.url("/files/7"),
+            hosts: Hosts::Storage,
+            path: dir.join("storage.jar"),
+            size: 11,
+            sha1: Sha1::of(b"storage.jar"),
+        };
+
+        let result = downloader
+            .fetch(vec![storage.clone()], &Progress::new())
+            .await;
+
+        assert!(matches!(
+            failed_files(result).as_slice(),
+            [DownloadError::Status { status: 401, .. }]
+        ));
+        let [only] = head_of(&site, "/files/7").try_into().unwrap();
+        assert!(!only.contains("authorization:"), "{only}");
+        assert!(only.contains("\r\nx-launcher-version: 0.2.0\r\n"), "{only}");
+        assert!(!storage.path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_redirect_from_the_app_is_not_followed() {
+        let dir = scratch_dir("download-app-redirect");
+        let site = Site::open().await;
+        site.page("/files/7", b"storage.jar");
+        let app = redirecting(site.url("/files/7")).await;
+        let guard = Guard {
+            app: Some(address(&format!("http://{app}"))),
+            test_server: true,
+        };
+        let session: Arc<dyn AppSession> = Arc::new(Tokens(AtomicUsize::new(1)));
+        let downloader = Downloader::guarded_for_tests(guard, Some((build(), session)));
+        let storage = Download {
+            url: format!("http://{app}/files/7"),
+            hosts: Hosts::Storage,
+            path: dir.join("storage.jar"),
+            size: 11,
+            sha1: Sha1::of(b"storage.jar"),
+        };
+
+        let result = downloader.fetch(vec![storage], &Progress::new()).await;
+
+        assert_eq!(refused(result), ["storage.jar"]);
+        assert!(site.requests().is_empty(), "{:?}", site.requests());
+        assert!(!dir.join("storage.jar").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

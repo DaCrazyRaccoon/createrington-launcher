@@ -20,6 +20,7 @@ import {
   type ContentPlan,
   type ContentSite,
   type ContentSort,
+  type ContentTarget,
   type Narrowing,
 } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
@@ -42,6 +43,8 @@ export interface AddContent {
   page: number;
   results: ContentHits | null;
   resultsKey: string | null;
+  target: ContentTarget | null;
+  minecraftVersions: string[] | null;
   loading: boolean;
   failure: string | null;
   planning: string | null;
@@ -72,6 +75,23 @@ export interface AddContent {
   closeManual: () => void;
   installElsewhere: (file: ContentFile) => void;
 }
+
+export type Narrowable = Pick<
+  AddContent,
+  | "kind"
+  | "site"
+  | "sort"
+  | "target"
+  | "minecraftVersions"
+  | "categoryList"
+  | "categoriesFailed"
+  | "narrowing"
+  | "filterCount"
+  | "setSort"
+  | "narrow"
+  | "countWith"
+  | "retryCategories"
+>;
 
 interface Failed {
   key: string;
@@ -437,13 +457,17 @@ export function useAddContent(
     [instance, manual, ask],
   );
 
+  const results = answered.get(key) ?? shown?.hits ?? null;
+
   return {
     kind,
     site,
     text,
     page,
-    results: answered.get(key) ?? shown?.hits ?? null,
+    results,
     resultsKey: answered.has(key) ? key : (shown?.key ?? null),
+    target: results?.target ?? null,
+    minecraftVersions: null,
     loading: !answered.has(key) && searchFailure?.key !== key,
     failure:
       actionFailure ??

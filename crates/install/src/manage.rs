@@ -24,7 +24,7 @@ use crate::{
     history::{DownloadAction, DownloadItem},
     inspect,
     installer::{seconds_now, Installer, Settled, Step, Stop, PROJECTS_FRESH_FOR_SECS},
-    loader::Loader,
+    loader::{GameVersion, Loader},
     marker::InstalledFile,
     pack::{self, content_path, key, toggled, PackRecord},
     progress::Progress,
@@ -213,21 +213,30 @@ fn kind_of(folder: PackFolder) -> ContentKind {
 fn content_loader(loader: &Loader) -> ContentLoader {
     match loader {
         Loader::NeoForge(_) => ContentLoader::Neoforge,
+        Loader::Fabric(_) => ContentLoader::Fabric,
     }
 }
 
-/// The Minecraft version and loader the record's release runs on, for asking a site about files that fit.
-fn target_of(record: &PackRecord) -> Result<ContentTarget, InstallError> {
-    let loader = Loader::parse(&record.loader)?;
-    Ok(ContentTarget {
-        minecraft_version: Some(record.minecraft_version.clone()),
-        loader: Some(content_loader(&loader)),
-    })
+/// The Minecraft version and loader the instance runs, for asking a site about files that fit.
+fn target_of(game: &GameVersion) -> ContentTarget {
+    ContentTarget {
+        minecraft_version: Some(game.minecraft.clone()),
+        loader: game.loader.as_ref().map(content_loader),
+    }
+}
+
+/// Whether the instance can take content of this kind: a mod needs a loader to load it, plain Minecraft has none.
+fn fits(game: &GameVersion, kind: &ContentKind) -> Result<(), InstallError> {
+    match (kind, &game.loader) {
+        (ContentKind::Mod, None) => Err(InstallError::NoLoader),
+        _ => Ok(()),
+    }
 }
 
 /// The target for content of a kind: a mod must fit the loader too, a resource pack or a shader only the Minecraft version.
-fn target_for(record: &PackRecord, kind: &ContentKind) -> Result<ContentTarget, InstallError> {
-    let mut target = target_of(record)?;
+fn target_for(game: &GameVersion, kind: &ContentKind) -> Result<ContentTarget, InstallError> {
+    fits(game, kind)?;
+    let mut target = target_of(game);
     if *kind != ContentKind::Mod {
         target.loader = None;
     }
@@ -270,7 +279,9 @@ fn installed_file_id(entry: &ContentEntry, added: &Added) -> Option<String> {
             file_id,
             replaced_by,
             ..
-        } => Some(replaced_by.clone().unwrap_or_else(|| file_id.to_string())),
+        } => replaced_by
+            .clone()
+            .or_else(|| file_id.map(|id| id.to_string())),
         ContentOrigin::Added { .. } => added
             .files
             .iter()
@@ -389,7 +400,7 @@ impl Installer {
             );
         }
         if let ContentOrigin::Pack {
-            file_id,
+            file_id: Some(file_id),
             project_id,
             ..
         } = &entry.origin
@@ -413,8 +424,10 @@ impl Installer {
         page: ContentPage,
     ) -> Result<ContentHits, InstallError> {
         let (record, added) = self.record_and_added().await?;
-        let record = record.ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&record, &kind)?;
+        let game = self
+            .game_of(record.as_ref())?
+            .ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&game, &kind)?;
         let query = ContentQuery {
             text: text.to_owned(),
             kind,
@@ -423,7 +436,7 @@ impl Installer {
             page,
         };
         let found = source.search(&query).await?;
-        let entries = self.entries(Some(&record), &added).await?;
+        let entries = self.entries(record.as_ref(), &added).await?;
         let present = self.present(&entries).await;
         let projects = found
             .projects
@@ -454,8 +467,8 @@ impl Installer {
         text: &str,
         filters: ContentFilters,
     ) -> Result<u32, InstallError> {
-        let record = self.record().await?.ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&record, &kind)?;
+        let game = self.game().await?.ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&game, &kind)?;
         let query = ContentQuery {
             text: text.to_owned(),
             kind,
@@ -478,8 +491,8 @@ impl Installer {
             .into_iter()
             .next()
             .ok_or_else(|| InstallError::ContentNotFound(source.site()))?;
-        let record = self.record().await?.ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&record, &project.kind)?;
+        let game = self.game().await?.ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&game, &project.kind)?;
         let page = ContentPage { page: 0, limit: 1 };
         let file = source
             .files(project_id, &target, page)
@@ -514,13 +527,16 @@ impl Installer {
         project: Project,
     ) -> Result<ContentPlan, InstallError> {
         let (record, added) = self.record_and_added().await?;
-        let record = record.ok_or(InstallError::NotInstalled)?;
-        let target = target_of(&record)?;
+        let game = self
+            .game_of(record.as_ref())?
+            .ok_or(InstallError::NotInstalled)?;
+        fits(&game, &project.kind)?;
+        let target = target_of(&game);
         let folder = project
             .kind
             .folder()
             .ok_or_else(|| InstallError::ContentUnfit(project.name.clone()))?;
-        let entries = self.entries(Some(&record), &added).await?;
+        let entries = self.entries(record.as_ref(), &added).await?;
         let present = self.present(&entries).await;
 
         let replaces = match present.path_of(&project) {
@@ -697,9 +713,18 @@ impl Installer {
     ) -> Result<ContentInstalled, InstallError> {
         self.update_step(Some(Step::Content));
         let (record, mut added) = self.record_and_added().await?;
-        let record = record.ok_or(InstallError::NotInstalled)?;
-        let entries = self.entries(Some(&record), &added).await?;
+        self.game_of(record.as_ref())?
+            .ok_or(InstallError::NotInstalled)?;
+        let entries = self.entries(record.as_ref(), &added).await?;
         let instance = self.instance.folder();
+        let replaced = plan
+            .replaces
+            .as_deref()
+            .and_then(|path| Self::entry_at(&entries, path));
+        if let Some(ContentOrigin::Pack { file_id: None, .. }) = replaced.map(|entry| &entry.origin)
+        {
+            return Err(InstallError::PackFile(plan.file.file_name.clone()));
+        }
 
         let mut files: Vec<(ContentFile, PackFolder, Option<String>)> =
             vec![(plan.file.clone(), plan.folder, plan.replaces.clone())];
@@ -868,8 +893,11 @@ impl Installer {
             .await
             .map_err(InstallError::Disk)?;
         match replaced.as_ref().map(|entry| &entry.origin) {
+            Some(ContentOrigin::Pack { file_id: None, .. }) => {
+                return Err(InstallError::PackFile(file.file_name.clone()));
+            }
             Some(ContentOrigin::Pack {
-                file_id,
+                file_id: Some(file_id),
                 project_id,
                 ..
             }) => {
@@ -1049,7 +1077,11 @@ impl Installer {
         let entries = self.entries(record.as_ref(), &added).await?;
         let mut removing = Vec::new();
         for path in paths {
-            removing.push(Self::entry_at(&entries, path).ok_or(InstallError::ContentMissing)?);
+            let entry = Self::entry_at(&entries, path).ok_or(InstallError::ContentMissing)?;
+            if let ContentOrigin::Pack { file_id: None, .. } = &entry.origin {
+                return Err(InstallError::PackFile(entry.name.clone()));
+            }
+            removing.push(entry);
         }
         let instance = self.instance.folder();
         let mut of_pack = Vec::new();
@@ -1069,8 +1101,9 @@ impl Installer {
                 }
             }
             match &entry.origin {
+                ContentOrigin::Pack { file_id: None, .. } => {}
                 ContentOrigin::Pack {
-                    file_id,
+                    file_id: Some(file_id),
                     project_id,
                     ..
                 } => {
@@ -1154,10 +1187,12 @@ impl Installer {
                 .ok_or_else(|| InstallError::ContentNotFound(site.clone()))?,
         };
         let (record, added) = self.record_and_added().await?;
-        let record = record.ok_or(InstallError::NotInstalled)?;
-        let target = target_for(&record, &project.kind)?;
+        let game = self
+            .game_of(record.as_ref())?
+            .ok_or(InstallError::NotInstalled)?;
+        let target = target_for(&game, &project.kind)?;
         let listed = source.files(project_id, &target, page).await?;
-        let entries = self.entries(Some(&record), &added).await?;
+        let entries = self.entries(record.as_ref(), &added).await?;
         let wanted = (site, project.id.clone());
         let installed = entries
             .iter()
@@ -1178,16 +1213,16 @@ impl Installer {
         refresh: bool,
     ) -> Result<ContentUpdates, InstallError> {
         let (record, added) = self.record_and_added().await?;
-        let Some(record) = record else {
+        let Some(game) = self.game_of(record.as_ref())? else {
             return Ok(ContentUpdates::default());
         };
-        let target = target_of(&record)?;
+        let target = target_of(&game);
         let target_key = target_key(&target);
         let site = source.site();
-        let entries = self.entries(Some(&record), &added).await?;
+        let entries = self.entries(record.as_ref(), &added).await?;
         let hashes: HashMap<String, Sha1> = record
-            .files
             .iter()
+            .flat_map(|record| record.files.iter())
             .map(|file| (key(&file.file.path), file.file.sha1))
             .collect();
         let mut installed: Vec<(String, InstalledContent)> = Vec::new();
@@ -1208,7 +1243,12 @@ impl Installer {
                         .get(&key(&entry.path))
                         .or_else(|| hashes.get(&key(&toggled(&entry.path))))
                         .map(|sha1| sha1.to_string());
-                    let id = replaced_by.clone().unwrap_or_else(|| file_id.to_string());
+                    let Some(id) = replaced_by
+                        .clone()
+                        .or_else(|| file_id.map(|id| id.to_string()))
+                    else {
+                        continue;
+                    };
                     (id, sha1.unwrap_or_default())
                 }
                 ContentOrigin::Added { .. } => {
@@ -1330,9 +1370,9 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::{
-        content::UNKNOWN_FOR_SECS,
+        content::{ContentItem, Identified, UNKNOWN_FOR_SECS},
         hash::Sha1,
-        installer::tests::{installer, pack, pack_of},
+        installer::tests::{custom_installer, installer, pack, pack_file_installer, pack_of},
         pack::tests::{Listed, MODS},
         testing::{archive_of, Site},
     };
@@ -1611,6 +1651,127 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_fabric_instance_asks_for_fabric_mods() {
+        let (installer, site, _root, _) =
+            custom_installer("manage-custom-fabric", "1.21.1", Some("fabric-0.16.5")).await;
+        let modrinth = FakeContent::new(ProjectSource::Modrinth)
+            .project("sodium", "sodium", ContentKind::Mod)
+            .file(
+                &site,
+                "sodium",
+                "sodium-v1",
+                "sodium.jar",
+                Some(b"sodium"),
+                &[],
+            );
+        let page = ContentPage { page: 0, limit: 20 };
+
+        let mods = installer
+            .content_search(
+                &modrinth,
+                ContentKind::Mod,
+                "",
+                ContentFilters::default(),
+                page,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            mods.target,
+            ContentTarget {
+                minecraft_version: Some("1.21.1".into()),
+                loader: Some(ContentLoader::Fabric),
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pack() {
+        let (installer, site, _root, _) = custom_installer("manage-custom", "1.21.1", None).await;
+        let modrinth = FakeContent::new(ProjectSource::Modrinth)
+            .project("sodium", "sodium", ContentKind::Mod)
+            .project("faithful", "faithful", ContentKind::Resourcepack)
+            .file(
+                &site,
+                "sodium",
+                "sodium-v1",
+                "sodium.jar",
+                Some(b"sodium"),
+                &[],
+            )
+            .file(
+                &site,
+                "faithful",
+                "faithful-v1",
+                "faithful.zip",
+                Some(b"faithful"),
+                &[],
+            );
+        let page = ContentPage { page: 0, limit: 20 };
+
+        let mods = installer
+            .content_search(
+                &modrinth,
+                ContentKind::Mod,
+                "",
+                ContentFilters::default(),
+                page,
+            )
+            .await;
+        assert!(
+            matches!(mods, Err(InstallError::NoLoader)),
+            "plain Minecraft loads no mods"
+        );
+        assert!(matches!(
+            installer.content_plan_newest(&modrinth, "sodium").await,
+            Err(InstallError::NoLoader)
+        ));
+        assert!(matches!(
+            installer.content_plan(&modrinth, "sodium-v1").await,
+            Err(InstallError::NoLoader)
+        ));
+        assert!(modrinth
+            .asked()
+            .iter()
+            .all(|asked| !asked.starts_with("search")));
+
+        let packs = installer
+            .content_search(
+                &modrinth,
+                ContentKind::Resourcepack,
+                "",
+                ContentFilters::default(),
+                page,
+            )
+            .await
+            .unwrap();
+        assert_eq!(packs.projects.len(), 1);
+        assert_eq!(
+            packs.target,
+            ContentTarget {
+                minecraft_version: Some("1.21.1".into()),
+                loader: None,
+            }
+        );
+        assert_eq!(packs.projects[0].installed, None);
+
+        installer
+            .content_install(&modrinth, "faithful-v1", &[])
+            .await
+            .unwrap();
+        let versions = installer
+            .content_versions(&modrinth, "faithful", page)
+            .await
+            .unwrap();
+        assert_eq!(versions.installed.as_deref(), Some("faithful-v1"));
+        assert_eq!(versions.target.minecraft_version.as_deref(), Some("1.21.1"));
+        let updates = installer.content_updates(&modrinth, false).await.unwrap();
+        assert!(updates.updates.is_empty());
+        assert!(installer.record().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
     async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instance_holds() {
         let (installer, site, _root, _) = installer("manage-versions").await;
         let source = pack(&site);
@@ -1771,11 +1932,11 @@ pub(crate) mod tests {
         assert!(record
             .files
             .iter()
-            .any(|file| file.file_id == 11 && file.file.path == "mods/create.jar.disabled"));
+            .any(|file| file.file_id == Some(11) && file.file.path == "mods/create.jar.disabled"));
         assert!(record
             .files
             .iter()
-            .any(|file| file.file_id == 12 && file.file.path == "mods/optional.jar"));
+            .any(|file| file.file_id == Some(12) && file.file.path == "mods/optional.jar"));
 
         let newer = [
             Listed::new(21, "create-2.jar", b"create mod two"),
@@ -1836,7 +1997,7 @@ pub(crate) mod tests {
         assert!(record
             .files
             .iter()
-            .all(|file| file.file_id != 11 && file.file_id != 14));
+            .all(|file| file.file_id != Some(11) && file.file_id != Some(14)));
         assert!(record.intact(&instance).await);
         let listed = paths_and_origins(&installer).await;
         assert!(listed
@@ -1966,8 +2127,8 @@ pub(crate) mod tests {
         assert!(instance.join("resourcepacks/faithful.zip").exists());
         assert_eq!(names(&mods), ["create-extras.jar"]);
         let record = pack::record(&instance).await.unwrap().unwrap();
-        assert!(record.files.iter().any(|file| file.file_id == 15));
-        assert!(record.files.iter().all(|file| file.file_id != 11));
+        assert!(record.files.iter().any(|file| file.file_id == Some(15)));
+        assert!(record.files.iter().all(|file| file.file_id != Some(11)));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2683,7 +2844,11 @@ pub(crate) mod tests {
             ["create-7.jar.disabled", "optional.jar.disabled"]
         );
         let record = pack::record(&instance).await.unwrap().unwrap();
-        let create = record.files.iter().find(|file| file.file_id == 11).unwrap();
+        let create = record
+            .files
+            .iter()
+            .find(|file| file.file_id == Some(11))
+            .unwrap();
         assert_eq!(create.file.path, "mods/create-7.jar.disabled");
         assert_eq!(create.file.size, 12);
         let added = added_record(&instance).await;
@@ -3029,6 +3194,125 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn files_of_a_pack_listed_by_hash_are_matched_on_modrinth_by_the_hash_of_the_record() {
+        let (installer, site, root, _) =
+            pack_file_installer("manage-identify-pack-file", "1.0.0").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = installer.instance.folder().to_owned();
+        std::fs::rename(
+            instance.join("mods/sodium.jar"),
+            instance.join("mods/sodium.jar.disabled"),
+        )
+        .unwrap();
+        let newer = jar("sodium");
+        std::fs::write(instance.join("mods/sodium-newer.jar"), &newer).unwrap();
+        let modrinth = FakeContent::new(ProjectSource::Modrinth)
+            .project("AANobbMI", "sodium", ContentKind::Mod)
+            .file(
+                &site,
+                "AANobbMI",
+                "sodium-v1",
+                "sodium.jar",
+                Some(b"sodium mod"),
+                &[],
+            )
+            .file(
+                &site,
+                "AANobbMI",
+                "sodium-v2",
+                "sodium-newer.jar",
+                Some(&newer),
+                &[],
+            );
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("4000", "faithful", ContentKind::Resourcepack)
+            .file(
+                &site,
+                "4000",
+                "9100",
+                "faithful.zip",
+                Some(b"textures"),
+                &[],
+            );
+
+        let listed = installer
+            .contents(&source, &modrinth, &curseforge, false)
+            .await
+            .unwrap()
+            .items;
+
+        assert_eq!(
+            modrinth.asked(),
+            ["identify 4"],
+            "the pack's files are asked about together with the file put there by hand"
+        );
+        assert!(
+            curseforge.asked().is_empty(),
+            "a pack's file is asked about on Modrinth only"
+        );
+        let item = |items: &[ContentItem], path: &str| {
+            items
+                .iter()
+                .find(|item| item.entry.path == path)
+                .cloned()
+                .unwrap_or_else(|| panic!("{path} is listed"))
+        };
+        let of_pack = |matched| ContentOrigin::Pack {
+            file_id: None,
+            project_id: None,
+            source: None,
+            replaced_by: None,
+            matched,
+        };
+        let sodium = item(&listed, "mods/sodium.jar.disabled");
+        assert_eq!(
+            sodium.entry.origin,
+            of_pack(Some(Identified {
+                source: ProjectSource::Modrinth,
+                project_id: "AANobbMI".into(),
+                file_id: "sodium-v1".into(),
+            })),
+            "a file switched off is matched by the hash the record has for it"
+        );
+        assert_eq!(sodium.title, "Project sodium");
+        assert_eq!(sodium.author.as_deref(), Some("author"));
+        assert_eq!(
+            item(&listed, "mods/lithium.jar").entry.origin,
+            of_pack(None)
+        );
+        assert_eq!(item(&listed, "mods/lithium.jar").title, "lithium");
+        assert_eq!(
+            item(&listed, "resourcepacks/faithful.zip").entry.origin,
+            of_pack(None)
+        );
+        assert_eq!(
+            item(&listed, "mods/sodium-newer.jar").entry.origin,
+            ContentOrigin::ByHand,
+            "a file put there by hand of a project the pack holds is left as it is"
+        );
+        assert!(added_record(&instance).await.files.is_empty());
+
+        let again = installer
+            .contents(&source, &modrinth, &curseforge, false)
+            .await
+            .unwrap()
+            .items;
+
+        assert_eq!(
+            modrinth.asked().len(),
+            1,
+            "the matches and Modrinth's word on the rest are remembered"
+        );
+        assert!(curseforge.asked().is_empty());
+        assert_eq!(
+            item(&again, "mods/sodium.jar.disabled").title,
+            "Project sodium"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn a_site_that_does_not_answer_leaves_the_files_unmatched_until_it_does() {
         let (installer, site, root, _) = installer("manage-identify-failing").await;
         let source = pack(&site);
@@ -3325,7 +3609,8 @@ pub(crate) mod tests {
             std::env::var("LAUNCHER_LIVE_ROOT").expect("LAUNCHER_LIVE_ROOT is the data root"),
         );
         let instances = crate::Instances::new(&root, launcher_core::config::Channel::Dev);
-        let installers = crate::Installers::new(&root, instances.clone()).unwrap();
+        let installers =
+            crate::Installers::new(&root, instances.clone(), crate::testing::no_app()).unwrap();
         let instance = instances.list().await.unwrap().remove(0);
         (installers, instance)
     }

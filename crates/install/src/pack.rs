@@ -22,7 +22,9 @@ use crate::{
     inspect,
     instance::INSTANCE_FILE,
     layout::safe_relative,
+    loader::{GameVersion, Loader},
     marker::{self, InstalledFile, Versioned},
+    mrpack::PACK_FILE,
     progress::Progress,
 };
 
@@ -36,10 +38,14 @@ pub(crate) const DISABLED_SUFFIX: &str = ".disabled";
 const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
 const SWAP_FILE: &str = "pack.installing.json";
 const STAGING_DIR: &str = "pack.new";
-const LAUNCHER_FILES: [&str; 9] = [
+/// Marks an instance whose pack file is still being downloaded. One that carries it at the next start never got its pack and is removed.
+pub(crate) const ADDING_FILE: &str = "pack.adding";
+const LAUNCHER_FILES: [&str; 11] = [
     RECORD_FILE,
     SWAP_FILE,
     ZIP_FILE,
+    PACK_FILE,
+    ADDING_FILE,
     STAGING_DIR,
     CONTENT_STAGING_DIR,
     MANIFEST_FILE,
@@ -106,7 +112,9 @@ fn required_by_default() -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct PackRecord {
     pub version: String,
-    pub zip_file_id: u64,
+    /// The CurseForge ID of the release's zip. `None` for a release that came as a pack file the instance keeps, like a Modrinth pack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zip_file_id: Option<u64>,
     pub minecraft_version: String,
     /// The loader as the pack's manifest names it, like `neoforge-21.1.249`.
     pub loader: String,
@@ -119,10 +127,11 @@ pub(crate) struct PackRecord {
     overrides: Vec<InstalledFile>,
 }
 
-/// One mod, resource pack or shader the pack release shipped. The project and the source are the app's answer at the time they were recorded: for a file this install downloaded, the source that served the bytes; for a record completed later, or a file an update found in place, the source the app would pick now. A record from before the launcher kept them lacks both until the app is asked again.
+/// One mod, resource pack or shader the pack release shipped. The project and the source are the app's answer at the time they were recorded: for a file this install downloaded, the source that served the bytes; for a record completed later, or a file an update found in place, the source the app would pick now. A record from before the launcher kept them lacks both until the app is asked again. A file of a pack that lists its files by path and hash alone, like a Modrinth pack, has no CurseForge ID and no project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct PackFileRecord {
-    pub file_id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -154,7 +163,25 @@ impl Versioned for Swap {
 
 impl PackRecord {
     pub(crate) fn is_release(&self, pack: &Pack) -> bool {
-        self.version == pack.version && self.zip_file_id == pack.zip.file_id
+        self.version == pack.version && self.zip_file_id == Some(pack.zip.file_id)
+    }
+
+    /// The record of a release that came as a pack file, before its files and overrides are known.
+    pub(crate) fn of_pack_file(version: &str, game: &GameVersion) -> Self {
+        Self {
+            version: version.to_owned(),
+            zip_file_id: None,
+            minecraft_version: game.minecraft.clone(),
+            loader: game.loader.as_ref().map(Loader::id).unwrap_or_default(),
+            kept: false,
+            files: Vec::new(),
+            overrides: Vec::new(),
+        }
+    }
+
+    /// The Minecraft version and loader the release runs on.
+    pub(crate) fn game(&self) -> Result<GameVersion, InstallError> {
+        GameVersion::parse(&self.minecraft_version, Some(&self.loader))
     }
 
     /// Whether the player picked this release over `newest`. A kept release that is the newest one itself is followed like any other.
@@ -171,7 +198,15 @@ impl PackRecord {
     fn lists(&self, file_id: u64, path: &str) -> bool {
         self.files
             .iter()
-            .any(|file| file.file_id == file_id && file.file.path == path)
+            .any(|file| file.file_id == Some(file_id) && file.file.path == path)
+    }
+
+    /// Whether the release put a file with this hash at `path`, as a listed file or as an override.
+    fn holds(&self, path: &str, sha1: Sha1) -> bool {
+        let files = self.files.iter().map(|file| &file.file);
+        files
+            .chain(&self.overrides)
+            .any(|file| file.path == path && file.sha1 == sha1)
     }
 
     fn shipped(&self, path: &str) -> Option<Sha1> {
@@ -179,10 +214,11 @@ impl PackRecord {
         Some(file.sha1)
     }
 
-    /// Whether a file of the record is without its project or its source: the record was written before the launcher kept them, or the app could not place the file when it was asked last.
+    /// Whether a CurseForge file of the record is without its project or its source: the record was written before the launcher kept them, or the app could not place the file when it was asked last.
     pub(crate) fn lacks_details(&self) -> bool {
         self.files
             .iter()
+            .filter(|file| file.file_id.is_some())
             .any(|file| file.project_id.is_none() || file.source.is_none())
     }
 }
@@ -198,7 +234,7 @@ pub(crate) async fn complete_details(
         .files
         .iter()
         .filter(|file| file.project_id.is_none() || file.source.is_none())
-        .map(|file| file.file_id)
+        .filter_map(|file| file.file_id)
         .collect();
     let answer = source.resolve_pack_files(&ids).await?;
     cache.remember_files(&answer).await;
@@ -210,7 +246,7 @@ pub(crate) async fn complete_details(
     let mut completed = record.clone();
     let mut filled = 0;
     for file in &mut completed.files {
-        if let Some(answer) = resolved.get(&file.file_id) {
+        if let Some(answer) = file.file_id.and_then(|id| resolved.get(&id)) {
             file.details_from(answer);
             filled += 1;
         }
@@ -244,7 +280,7 @@ pub(crate) async fn replace_file(
     let entry = record
         .files
         .iter_mut()
-        .find(|entry| entry.file_id == file_id)
+        .find(|entry| entry.file_id == Some(file_id))
         .ok_or(InstallError::ContentMissing)?;
     entry.file = file;
     marker::write(&instance.join(RECORD_FILE), &record)
@@ -257,7 +293,7 @@ pub(crate) async fn forget_files(instance: &Path, file_ids: &[u64]) -> Result<()
     let mut record = record(instance).await?.ok_or(InstallError::NotInstalled)?;
     record
         .files
-        .retain(|file| !file_ids.contains(&file.file_id));
+        .retain(|file| !file.file_id.is_some_and(|id| file_ids.contains(&id)));
     marker::write(&instance.join(RECORD_FILE), &record)
         .await
         .map_err(InstallError::Disk)
@@ -426,7 +462,8 @@ pub(crate) struct PackPlan {
     renames: Vec<Rename>,
     removals: Vec<String>,
     overrides: Vec<Override>,
-    manifest: Vec<u8>,
+    /// The CurseForge manifest to put into the game folder, which the pack's menus read. A pack file of another format brings none.
+    manifest: Option<Vec<u8>>,
     manual: Vec<String>,
     swap: Swap,
     /// The player's record as it is after this install, and whether the install changes it.
@@ -459,7 +496,8 @@ fn is_pack_file(path: &str) -> bool {
             .any(|folder| path.split('/').next() == Some(folder.name()))
 }
 
-fn is_launcher_file(path: &str) -> bool {
+/// Whether a path of the instance is one the launcher keeps for itself, which no pack writes.
+pub(crate) fn is_launcher_file(path: &str) -> bool {
     let first = path.split('/').next().unwrap_or_default();
     LAUNCHER_FILES
         .iter()
@@ -483,16 +521,20 @@ async fn has_size(path: &Path, size: u64) -> bool {
         .is_ok_and(|found| found.is_file() && found.len() == size)
 }
 
-async fn before(instance: &Path, pack: &Pack) -> Result<Before, InstallError> {
+/// What the instance holds of releases before `version`: the installed one, and what an interrupted install left. `is_release` says whether a record is of the release that is now installed.
+async fn before(
+    instance: &Path,
+    version: &str,
+    is_release: impl Fn(&PackRecord) -> bool,
+) -> Result<Before, InstallError> {
     let installed = record(instance).await?;
     let unfinished = marker::read::<Swap>(&instance.join(SWAP_FILE)).await?;
     let abandoned = |record: &PackRecord| {
-        let abandoned = !record.is_release(pack);
+        let abandoned = !is_release(record);
         if abandoned {
             log::warn!(
-                "release {} was never completely installed, its files make way for release {}",
-                record.version,
-                pack.version
+                "release {} was never completely installed, its files make way for release {version}",
+                record.version
             );
         }
         abandoned
@@ -601,7 +643,7 @@ fn zip_hosts(pack: &Pack) -> Hosts {
         }
         Some(ProjectSource::Curseforge) => Hosts::Curseforge,
         Some(ProjectSource::Modrinth) => Hosts::Modrinth,
-        Some(ProjectSource::Other(name)) if name == APP_PROJECT_SOURCE => Hosts::Sandbox,
+        Some(ProjectSource::Other(name)) if name == APP_PROJECT_SOURCE => Hosts::Storage,
         Some(ProjectSource::Other(_)) => Hosts::Unknown,
     }
 }
@@ -842,7 +884,7 @@ pub(crate) async fn plan(
         }
     }
 
-    let before = before(instance, pack).await?;
+    let before = before(instance, &pack.version, |record| record.is_release(pack)).await?;
     let staging = instance.join(STAGING_DIR);
     if let Some(checked) = repair {
         checked.expect(wanted.iter().map(|file| file.target.size).sum());
@@ -902,7 +944,7 @@ pub(crate) async fn plan(
             }
         }
         files.push(PackFileRecord {
-            file_id: file.file_id,
+            file_id: Some(file.file_id),
             project_id: Some(file.project_id),
             source: file.source.clone(),
             file: target,
@@ -982,12 +1024,12 @@ pub(crate) async fn plan(
         renames,
         removals,
         overrides,
-        manifest: shipped_manifest,
+        manifest: Some(shipped_manifest),
         manual,
         swap: Swap {
             record: PackRecord {
                 version: pack.version.clone(),
-                zip_file_id: pack.zip.file_id,
+                zip_file_id: Some(pack.zip.file_id),
                 minecraft_version: pack.minecraft_version.clone(),
                 loader: pack.mod_loader.id.clone(),
                 kept,
@@ -1001,6 +1043,215 @@ pub(crate) async fn plan(
         replaced,
         suspected,
     })
+}
+
+/// A file a pack lists by its path and hash, with the one address it is taken from.
+pub(crate) struct ListedFile {
+    pub file: InstalledFile,
+    pub url: String,
+    pub hosts: Hosts,
+}
+
+/// A release of a pack that names its files by path and hash, as a Modrinth pack does, with its overrides read: the paths are the caller's to check, and a path listed twice is taken once.
+pub(crate) struct Listing {
+    /// The record of the release, without its files and overrides.
+    pub record: PackRecord,
+    pub files: Vec<ListedFile>,
+    /// Path and contents of every file the pack ships next to the listed ones.
+    pub overrides: Vec<(String, Vec<u8>)>,
+}
+
+/// Compares a release that names its files by path and hash with what the launcher put into the instance before, as `plan` does for a release the app announces: a file in place with its hash stays, a new one is downloaded, and one that is gone is removed. Nothing in the instance changes yet. A file the player switched off stays off, also when the release changes it, unless `repair` is set, which also hashes every file and counts it into the progress and puts every override back. A file of the player's at a listed path makes way for the pack's and is told in the outcome.
+pub(crate) async fn plan_listed(
+    instance: &Path,
+    listing: Listing,
+    repair: Option<&Progress>,
+) -> Result<PackPlan, InstallError> {
+    let Listing {
+        mut record,
+        files,
+        overrides,
+    } = listing;
+    let mut added = content::added(instance).await?;
+    let mut added_changed = false;
+    let mut replaced = Vec::new();
+    let mut paths = HashSet::new();
+    let mut wanted = Vec::new();
+    for file in files {
+        if !paths.insert(key(&file.file.path)) {
+            log::warn!(
+                "{} is listed more than once, the first one is used",
+                file.file.path
+            );
+            continue;
+        }
+        let taken: Vec<AddedFile> = added
+            .files
+            .iter()
+            .filter(|custom| custom.is_at(&file.file.path))
+            .cloned()
+            .collect();
+        for custom in taken {
+            log::info!(
+                "release {} ships {}, the pack's copy takes the place of the player's {}",
+                record.version,
+                file.file.path,
+                custom.path
+            );
+            replaced.push(Replaced {
+                name: file_name(&file.file.path),
+                path: custom.path.clone(),
+            });
+            added.forget_at(&custom.path);
+            added_changed = true;
+        }
+        wanted.push(file);
+    }
+
+    let version = record.version.clone();
+    let before = before(instance, &version, |installed| {
+        installed.version == version && installed.zip_file_id.is_none()
+    })
+    .await?;
+    let staging = instance.join(STAGING_DIR);
+    if let Some(checked) = repair {
+        checked.expect(wanted.iter().map(|file| file.file.size).sum());
+    }
+    let mut downloads = Vec::new();
+    let mut incoming = Vec::new();
+    let mut renames = Vec::new();
+    for ListedFile { file, url, hosts } in wanted {
+        let (size, sha1) = (file.size, file.sha1);
+        let at = move |folder: &Path, path: &str| Download {
+            url: String::new(),
+            hosts: Hosts::Unknown,
+            path: folder.join(path),
+            size,
+            sha1,
+        };
+        let mut target = file;
+        let live = at(instance, &target.path);
+        let known = before
+            .bases
+            .iter()
+            .any(|base| base.holds(&target.path, target.sha1));
+        let there = if known && repair.is_none() {
+            has_size(&live.path, live.size).await
+        } else {
+            is_in_place(&live).await
+        };
+        if let Some(checked) = repair {
+            checked.advance(target.size);
+        }
+        if !there {
+            let off = toggled(&target.path);
+            let off_free = !paths.contains(&key(&off));
+            let was_off = off_free
+                && repair.is_none()
+                && before
+                    .bases
+                    .iter()
+                    .any(|base| base.files.iter().any(|file| file.file.path == off));
+            let known_off = before.bases.iter().any(|base| base.holds(&off, sha1));
+            let switched_off = off_free
+                && if known_off && repair.is_none() {
+                    has_size(&instance.join(&off), size).await
+                } else {
+                    is_in_place(&at(instance, &off)).await
+                };
+            if switched_off && repair.is_none() {
+                paths.insert(key(&off));
+                target.path = off;
+            } else if switched_off {
+                renames.push(Rename {
+                    from: off,
+                    to: target.path.clone(),
+                });
+            } else {
+                if was_off {
+                    paths.insert(key(&off));
+                    target.path = off;
+                }
+                incoming.push(target.path.clone());
+                downloads.push(Download {
+                    url,
+                    hosts,
+                    ..at(&staging, &target.path)
+                });
+            }
+        }
+        record.files.push(PackFileRecord {
+            file_id: None,
+            project_id: None,
+            source: None,
+            file: target,
+        });
+    }
+
+    let mut shipped = Vec::new();
+    for (path, contents) in overrides {
+        if !paths.insert(key(&path)) {
+            log::warn!("skipping {path} of the pack's overrides: the pack lists that file already");
+            continue;
+        }
+        let sha1 = Sha1::of(&contents);
+        let untouched = repair.is_none()
+            && !before.bases.is_empty()
+            && before
+                .bases
+                .iter()
+                .all(|base| base.shipped(&path) == Some(sha1));
+        record.overrides.push(InstalledFile {
+            path: path.clone(),
+            size: contents.len() as u64,
+            sha1,
+        });
+        shipped.push(Override {
+            path,
+            contents,
+            changed: !untouched,
+        });
+    }
+
+    let files_before = before
+        .bases
+        .iter()
+        .flat_map(|base| base.files.iter().map(|file| &file.file.path))
+        .chain(&before.strays);
+    let overrides_before = before
+        .bases
+        .iter()
+        .flat_map(|base| base.overrides.iter().map(|file| &file.path));
+    let mut removals = Vec::new();
+    for path in files_before.chain(overrides_before) {
+        if is_pack_override(path) && paths.insert(key(path)) {
+            removals.push(path.clone());
+        }
+    }
+
+    Ok(PackPlan {
+        instance: instance.to_owned(),
+        batch: Batch::new(downloads),
+        incoming,
+        renames,
+        removals,
+        overrides: shipped,
+        manifest: None,
+        manual: Vec::new(),
+        swap: Swap {
+            record,
+            replaces: before.bases,
+        },
+        added,
+        added_changed,
+        replaced,
+        suspected: Vec::new(),
+    })
+}
+
+/// The last part of a path with forward slashes.
+pub(crate) fn file_name(path: &str) -> String {
+    path.rsplit('/').next().unwrap_or(path).to_owned()
 }
 
 /// The mod ID inside the jar at `path`, read off the runtime. `None` for anything that is not a jar with one.
@@ -1130,9 +1381,11 @@ impl PackPlan {
             }
             progress.advance(file.contents.len() as u64);
         }
-        write_in_place(&instance.join(MANIFEST_FILE), &self.manifest)
-            .await
-            .map_err(InstallError::Disk)?;
+        if let Some(manifest) = &self.manifest {
+            write_in_place(&instance.join(MANIFEST_FILE), manifest)
+                .await
+                .map_err(InstallError::Disk)?;
+        }
 
         marker::write(&instance.join(RECORD_FILE), record)
             .await
@@ -1522,6 +1775,15 @@ pub(crate) mod tests {
         !instance.join(SWAP_FILE).exists() && !instance.join(STAGING_DIR).exists()
     }
 
+    /// The CurseForge IDs of the record's files, in order.
+    pub(crate) fn file_ids(record: &PackRecord) -> Vec<u64> {
+        record
+            .files
+            .iter()
+            .map(|file| file.file_id.expect("a CurseForge pack file has an ID"))
+            .collect()
+    }
+
     fn shipped_manifest(files: &[Listed]) -> Vec<u8> {
         serde_json::to_vec(&manifest_of("1.21.1", LOADER, files)).unwrap()
     }
@@ -1534,7 +1796,7 @@ pub(crate) mod tests {
         write(RECORD_FILE, include_str!("fixtures/format-1/pack.json")).unwrap();
         let kept = record(&instance).await.unwrap().unwrap();
         assert_eq!(kept.version, "1.3.3");
-        assert_eq!(kept.zip_file_id, 9010443);
+        assert_eq!(kept.zip_file_id, Some(9010443));
         assert_eq!(kept.loader, "neoforge-21.1.249");
         assert!(kept.kept);
         assert!(kept.lists(
@@ -1609,17 +1871,16 @@ pub(crate) mod tests {
 
         let record = record(&instance).await.unwrap().unwrap();
         assert_eq!(record.version, "1.3.3");
-        assert_eq!(record.zip_file_id, 9010443);
+        assert_eq!(record.zip_file_id, Some(9010443));
         assert_eq!(record.minecraft_version, "1.21.1");
         assert_eq!(record.loader, LOADER);
         assert!(record.is_release(&source.pack()));
         assert!(record.intact(&instance).await);
-        let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
-        assert_eq!(ids, [11, 12, 13, 14]);
+        assert_eq!(file_ids(&record), [11, 12, 13, 14]);
         assert_eq!(record.files[1].file.path, "mods/optional.jar.disabled");
         assert!(!record.lacks_details());
         for file in &record.files {
-            assert_eq!(file.project_id, Some(file.file_id + 1000));
+            assert_eq!(file.project_id, Some(file.file_id.unwrap() + 1000));
             assert_eq!(file.source, Some(PackFileSource::Curseforge));
         }
         for file in record.files.iter().map(|file| &file.file) {
@@ -1676,7 +1937,7 @@ pub(crate) mod tests {
         let details: Vec<_> = after
             .files
             .iter()
-            .map(|file| (file.file_id, file.project_id, file.source.clone()))
+            .map(|file| (file.file_id.unwrap(), file.project_id, file.source.clone()))
             .collect();
         assert_eq!(
             details,
@@ -1787,8 +2048,7 @@ pub(crate) mod tests {
         install(&instance, &source, &Progress::new()).await.unwrap();
 
         let record = record(&instance).await.unwrap().unwrap();
-        let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
-        assert_eq!(ids, [11, 21]);
+        assert_eq!(file_ids(&record), [11, 21]);
         assert_eq!(names(&instance.join("mods")), ["blocked.jar", "create.jar"]);
         assert_eq!(asked_for(&site, "/files/11"), 1);
         let _ = std::fs::remove_dir_all(&instance);
@@ -1830,8 +2090,7 @@ pub(crate) mod tests {
         install(&instance, &source, &Progress::new()).await.unwrap();
 
         let record = record(&instance).await.unwrap().unwrap();
-        let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
-        assert_eq!(ids, [11, 21]);
+        assert_eq!(file_ids(&record), [11, 21]);
         assert_eq!(
             names(&instance.join("mods")),
             ["create.jar", "mirrored.jar"]
@@ -1952,8 +2211,7 @@ pub(crate) mod tests {
         assert_eq!(record.version, "1.3.4");
         assert!(record.is_release(&source.pack()));
         assert!(record.intact(&instance).await);
-        let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
-        assert_eq!(ids, [41, 12, 16, 13]);
+        assert_eq!(file_ids(&record), [41, 12, 16, 13]);
         let _ = std::fs::remove_dir_all(&instance);
     }
 
@@ -2659,12 +2917,12 @@ pub(crate) mod tests {
                 Some(ProjectSource::Curseforge),
                 Hosts::Curseforge,
             ),
-            (Some(PackFileSource::Storage), app(), Hosts::Sandbox),
-            (Some(PackFileSource::Storage), None, Hosts::Sandbox),
+            (Some(PackFileSource::Storage), app(), Hosts::Storage),
+            (Some(PackFileSource::Storage), None, Hosts::Storage),
             (
                 Some(PackFileSource::Storage),
                 Some(ProjectSource::Curseforge),
-                Hosts::Sandbox,
+                Hosts::Storage,
             ),
             (
                 Some(PackFileSource::Other("mirror".into())),
@@ -2673,7 +2931,7 @@ pub(crate) mod tests {
             ),
             (None, Some(ProjectSource::Curseforge), Hosts::Curseforge),
             (None, Some(ProjectSource::Modrinth), Hosts::Modrinth),
-            (None, app(), Hosts::Sandbox),
+            (None, app(), Hosts::Storage),
             (
                 None,
                 Some(ProjectSource::Other("gitea".into())),
@@ -2722,8 +2980,7 @@ pub(crate) mod tests {
         install(&instance, &source, &Progress::new()).await.unwrap();
 
         let record = record(&instance).await.unwrap().unwrap();
-        let ids: Vec<_> = record.files.iter().map(|file| file.file_id).collect();
-        assert_eq!(ids, [11]);
+        assert_eq!(file_ids(&record), [11]);
         assert!(record.overrides.is_empty());
         assert_eq!(
             std::fs::read(instance.join("mods/create.jar")).unwrap(),

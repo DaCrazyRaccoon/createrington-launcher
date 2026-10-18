@@ -38,7 +38,11 @@ export type InstallFailureKind =
   | "app-unavailable"
   | "app"
   | "no-pack"
+  | "no-loader"
   | "pack-gone"
+  | "not-a-pack"
+  | "pack-file-gone"
+  | "pack-file"
   | "release-unavailable"
   | "game-running"
   | "repairing"
@@ -92,7 +96,7 @@ export function getInstallStatus(instance: string): Promise<InstallStatus> {
 
 export type PackAction = "install" | "update" | "play";
 
-export type LoaderKind = "neoforge";
+export type LoaderKind = "neoforge" | "fabric";
 
 export interface ReleaseGame {
   minecraftVersion: string;

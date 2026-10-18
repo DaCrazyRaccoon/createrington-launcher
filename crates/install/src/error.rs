@@ -79,6 +79,13 @@ pub enum InstallError {
     PackGone,
     #[error("The modpack release is in a form this launcher does not understand. Check for a launcher update.")]
     Pack,
+    #[error("This file is not a Modrinth modpack.")]
+    NotAPack,
+    #[error("The modpack's file is no longer in the game folder. Add the modpack again.")]
+    PackFileGone,
+    /// A file the pack lists by its path and hash alone has no record for a choice about it yet.
+    #[error("{0} belongs to the modpack and cannot be replaced or removed yet.")]
+    PackFile(String),
     #[error("Release {0} of the modpack can no longer be downloaded. Install the newest release instead.")]
     ReleaseUnavailable(String),
     #[error("Createrington cannot be reached right now, so the game files cannot be checked. Try again in a moment.")]
@@ -112,6 +119,10 @@ pub enum InstallError {
     ContentAddedFrom { name: String, site: ProjectSource },
     #[error("No file of {0} fits this modpack's Minecraft version and loader.")]
     ContentUnfit(String),
+    #[error("This instance has no mod loader, so it cannot take mods.")]
+    NoLoader,
+    #[error("This version of the modpack does not run on this launcher.")]
+    PackUnfit,
     /// `page_url` is where the player downloads the file by hand.
     #[error("{name} cannot be downloaded by the launcher. Download it from its page and drop it into the folder.")]
     ContentManual { name: String, page_url: String },
@@ -181,6 +192,9 @@ impl InstallError {
             Self::App(_) => "app",
             Self::NoPack => "no-pack",
             Self::PackGone => "pack-gone",
+            Self::NotAPack => "not-a-pack",
+            Self::PackFileGone => "pack-file-gone",
+            Self::PackFile(_) => "pack-file",
             Self::ReleaseUnavailable(_) => "release-unavailable",
             Self::GameRunning => "game-running",
             Self::Repairing => "repairing",
@@ -194,6 +208,8 @@ impl InstallError {
             Self::ContentInPack(_) => "content-in-pack",
             Self::ContentAddedFrom { .. } => "content-added-from",
             Self::ContentUnfit(_) => "content-unfit",
+            Self::NoLoader => "no-loader",
+            Self::PackUnfit => "pack-unfit",
             Self::ContentManual { .. } => "content-manual",
             Self::ContentNotFound(_) => "content-not-found",
             Self::ContentSite(_) => "content-site",
@@ -278,6 +294,7 @@ impl From<DownloadError> for InstallError {
             }
             DownloadError::Io { source, .. } => Self::Disk(source),
             DownloadError::Stopped(_) => Self::Stopped,
+            DownloadError::Cancelled => Self::Cancelled,
         }
     }
 }

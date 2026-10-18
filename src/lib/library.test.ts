@@ -14,8 +14,7 @@ function instance(id: string, name: string): Instance {
   return {
     id,
     name,
-    origin: { source: "createrington" },
-    slug: id,
+    origin: { source: "createrington", slug: id },
     createdAt: 0,
     project: null,
   };
@@ -116,6 +115,9 @@ describe("gameLine", () => {
   test("names the loader and the Minecraft version", () => {
     expect(gameLine({ minecraftVersion: "1.21.1", loader: "neoforge" })).toBe(
       "NeoForge 1.21.1",
+    );
+    expect(gameLine({ minecraftVersion: "1.19.4", loader: "fabric" })).toBe(
+      "Fabric 1.19.4",
     );
   });
 

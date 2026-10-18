@@ -4,7 +4,7 @@ import type { LibrarySort } from "@/lib/library";
 import type { LibraryView } from "@/pages/library/hooks/use-library-view";
 import { SegmentTab } from "@/components/ui/tabs";
 
-export type LibraryFilter = "all" | "installed" | "updates" | "available";
+export type LibraryFilter = "all" | "updates";
 
 interface LibraryToolbarProps {
   filter: LibraryFilter;
@@ -18,9 +18,7 @@ interface LibraryToolbarProps {
 
 const FILTERS: { id: LibraryFilter; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "installed", label: "Installed" },
   { id: "updates", label: "Updates" },
-  { id: "available", label: "Not installed" },
 ];
 
 const SORT_LABELS: Record<LibrarySort, string> = {

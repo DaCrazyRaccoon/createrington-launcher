@@ -16,8 +16,8 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use crate::{
     error::ContentError,
     source::{
-        ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, ProjectDetails,
-        ProjectLinks,
+        ContentSource, HashedFile, IdentifiedFile, InstalledContent, ModrinthPack, NewestFile,
+        PackFit, ProjectDetails, ProjectLinks,
     },
 };
 
@@ -44,6 +44,8 @@ const RETRY_AFTER: &str = "retry-after";
 const LISTING_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 /// The longest ID or slug Modrinth gives out.
 const LONGEST_ID: usize = 64;
+const MODPACK_TYPE: &str = "modpack";
+const SHA1_LENGTH: usize = 40;
 
 /// Modrinth, asked directly: it needs no key. The rate limit headers of every answer are respected, so a burst of requests waits for the window instead of being refused.
 pub struct Modrinth {
@@ -216,6 +218,7 @@ fn site_path(kind: &ContentKind) -> Option<&'static str> {
         ContentKind::Mod => Some("mod"),
         ContentKind::Resourcepack => Some("resourcepack"),
         ContentKind::Shader => Some("shader"),
+        ContentKind::Modpack => Some(MODPACK_TYPE),
         ContentKind::Other(_) => None,
     }
 }
@@ -632,39 +635,103 @@ impl Modrinth {
         *self.listing.lock().unwrap_or_else(PoisonError::into_inner) = Some(listing);
     }
 
-    /// The projects a search finds by ID, those Modrinth lists. An unlisted project is not among them.
-    async fn listed(&self, ids: &[&str]) -> Result<HashMap<String, Project>, ContentError> {
-        let facet: Vec<String> = ids.iter().map(|id| format!("project_id:{id}")).collect();
-        let query = [
-            ("facets", format!("[{}]", json_list(&facet))),
-            ("limit", ids.len().to_string()),
-        ];
-        let answer: SearchAnswer = self.get("/search", &query).await?;
-        Ok(answer
-            .hits
-            .into_iter()
-            .filter_map(hit_project)
-            .map(|hit| (hit.project.id.clone(), hit.project))
-            .collect())
-    }
-}
-
-impl ContentSource for Modrinth {
-    fn site(&self) -> ProjectSource {
-        ProjectSource::Modrinth
-    }
-
-    async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
-        let page = query.page.clamped();
-        let mut facets = vec![vec![format!("project_type:{}", query.kind.name())]];
-        if let Some(version) = &query.target.minecraft_version {
-            facets.push(vec![format!("versions:{version}")]);
+    /// The modpack whose pack file has this SHA-1, as Modrinth publishes it: the version the file belongs to and its project. `None` when Modrinth does not know the hash, knows it as a file of something other than a modpack, or no longer has the project.
+    pub async fn pack_of(&self, sha1: &str) -> Result<Option<ModrinthPack>, ContentError> {
+        let plain = sha1.len() == SHA1_LENGTH && sha1.bytes().all(|byte| byte.is_ascii_hexdigit());
+        if !plain {
+            return Ok(None);
         }
-        if query.kind == ContentKind::Mod {
-            if let Some(loader) = &query.target.loader {
-                facets.push(vec![format!("categories:{}", loader.name())]);
+        let query = [("algorithm", "sha1".to_owned())];
+        let version: Version = match self.get(&format!("/version_file/{sha1}"), &query).await {
+            Ok(version) => version,
+            Err(ContentError::NotFound { .. }) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if !well_formed(&version.project_id) {
+            return Ok(None);
+        }
+        let project: ProjectAnswer = match self
+            .get(&format!("/project/{}", version.project_id), &[])
+            .await
+        {
+            Ok(project) => project,
+            Err(ContentError::NotFound { .. }) => {
+                log::info!(
+                    "the pack file is a version of {}, which is gone from Modrinth",
+                    version.project_id
+                );
+                return Ok(None);
             }
+            Err(error) => return Err(error),
+        };
+        if project.project_type != MODPACK_TYPE {
+            log::info!(
+                "the pack file is a file of {}, which is a {} on Modrinth, not a modpack",
+                project.title,
+                project.project_type
+            );
+            return Ok(None);
         }
+        Ok(Some(ModrinthPack {
+            project_id: project.id,
+            version_id: version.id,
+            name: project.title,
+            summary: non_empty(project.description),
+            icon_url: non_empty(project.icon_url),
+            url: format!("{SITE}/{MODPACK_TYPE}/{}", project.slug),
+        }))
+    }
+
+    /// Modpacks on the loaders this launcher installs, narrowed like content: `filters.loader` picks one loader within `fit` (a facet group is an OR on Modrinth, so without it one group names every loader of the fit), and `filters.minecraft_version` picks one version within `fit`. Without a picked version no version facet is sent: a group naming every version of the fit makes Modrinth's search take many seconds, and a pack for older versions only is refused by its detail and at install instead.
+    pub async fn search_packs(
+        &self,
+        query: &ContentQuery,
+        fit: &PackFit,
+    ) -> Result<ContentSearch, ContentError> {
+        let loaders: Vec<String> = fit
+            .loaders
+            .iter()
+            .filter(|loader| {
+                query
+                    .filters
+                    .loader
+                    .as_ref()
+                    .is_none_or(|wanted| wanted == *loader)
+            })
+            .map(|loader| format!("categories:{}", loader.name()))
+            .collect();
+        let version = query
+            .filters
+            .minecraft_version
+            .as_deref()
+            .map(|wanted| fit.minecraft_versions.iter().any(|known| known == wanted));
+        if loaders.is_empty() || version == Some(false) {
+            let page = query.page.clamped();
+            return Ok(ContentSearch {
+                projects: Vec::new(),
+                pagination: pagination(page.page, page.limit, 0),
+            });
+        }
+        let mut facets = vec![loaders];
+        if let Some(wanted) = &query.filters.minecraft_version {
+            facets.push(vec![format!("versions:{wanted}")]);
+        }
+        let query = ContentQuery {
+            kind: ContentKind::Modpack,
+            ..query.clone()
+        };
+        self.search_within(&query, facets).await
+    }
+
+    /// A search of the query's kind, with `facets` in front of the ones the query's filters make. A hit of another kind than asked is left out.
+    async fn search_within(
+        &self,
+        query: &ContentQuery,
+        facets: Vec<Vec<String>>,
+    ) -> Result<ContentSearch, ContentError> {
+        let page = query.page.clamped();
+        let mut facets = facets;
+        facets.insert(0, vec![format!("project_type:{}", query.kind.name())]);
         for category in query.filters.categories.iter().take(CONTENT_CATEGORIES_MAX) {
             facets.push(vec![format!("categories:{category}")]);
         }
@@ -696,9 +763,49 @@ impl ContentSource for Modrinth {
         ];
         let answer: SearchAnswer = self.get("/search", &parameters).await?;
         Ok(ContentSearch {
-            projects: answer.hits.into_iter().filter_map(hit_project).collect(),
+            projects: answer
+                .hits
+                .into_iter()
+                .filter_map(hit_project)
+                .filter(|hit| hit.project.kind == query.kind)
+                .collect(),
             pagination: pagination(page.page, page.limit, answer.total_hits),
         })
+    }
+
+    /// The projects a search finds by ID, those Modrinth lists. An unlisted project is not among them.
+    async fn listed(&self, ids: &[&str]) -> Result<HashMap<String, Project>, ContentError> {
+        let facet: Vec<String> = ids.iter().map(|id| format!("project_id:{id}")).collect();
+        let query = [
+            ("facets", format!("[{}]", json_list(&facet))),
+            ("limit", ids.len().to_string()),
+        ];
+        let answer: SearchAnswer = self.get("/search", &query).await?;
+        Ok(answer
+            .hits
+            .into_iter()
+            .filter_map(hit_project)
+            .map(|hit| (hit.project.id.clone(), hit.project))
+            .collect())
+    }
+}
+
+impl ContentSource for Modrinth {
+    fn site(&self) -> ProjectSource {
+        ProjectSource::Modrinth
+    }
+
+    async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
+        let mut facets = Vec::new();
+        if let Some(version) = &query.target.minecraft_version {
+            facets.push(vec![format!("versions:{version}")]);
+        }
+        if query.kind.has_loader() {
+            if let Some(loader) = &query.target.loader {
+                facets.push(vec![format!("categories:{}", loader.name())]);
+            }
+        }
+        self.search_within(query, facets).await
     }
 
     /// Only the tags Modrinth heads "categories": the features, resolutions and performance tags of packs and shaders are left out.
@@ -810,7 +917,7 @@ impl ContentSource for Modrinth {
         if let Some(version) = &target.minecraft_version {
             query.push(("game_versions", json_list(std::slice::from_ref(version))));
         }
-        if kind == ContentKind::Mod {
+        if kind.has_loader() {
             if let Some(loader) = &target.loader {
                 query.push(("loaders", json_list(&[loader.name().to_owned()])));
             }
@@ -1090,6 +1197,125 @@ mod tests {
         );
     }
 
+    fn fit() -> PackFit {
+        PackFit {
+            loaders: vec![ContentLoader::Neoforge, ContentLoader::Fabric],
+            minecraft_versions: vec!["1.21.1".into(), "1.20.1".into()],
+        }
+    }
+
+    #[tokio::test]
+    async fn pack_search_names_every_loader_of_the_fit_in_one_group_and_no_version() {
+        let site = Site::open().await;
+        site.page("/search", SEARCH);
+        let modrinth = modrinth(&site);
+        let query = ContentQuery {
+            text: "optimized".into(),
+            kind: ContentKind::Mod,
+            target: ContentTarget::default(),
+            filters: ContentFilters {
+                categories: vec!["optimization".into()],
+                ..ContentFilters::default()
+            },
+            page: ContentPage::default(),
+        };
+
+        let found = modrinth.search_packs(&query, &fit()).await.unwrap();
+
+        assert_eq!(found.projects.len(), 1, "the mod is not a pack");
+        assert_eq!(found.projects[0].project.kind, ContentKind::Modpack);
+        assert_eq!(
+            found.projects[0].project.url,
+            "https://modrinth.com/modpack/fabulously-optimized"
+        );
+        assert_eq!(
+            site.targets(),
+            [
+                r#"GET /search?query=optimized&facets=[["project_type:modpack"],["categories:neoforge","categories:fabric"],["categories:optimization"]]&index=relevance&offset=0&limit=20"#
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn pack_search_narrows_to_the_picked_loader_and_version_within_the_fit() {
+        let site = Site::open().await;
+        site.page("/search", SEARCH);
+        let modrinth = modrinth(&site);
+        let query = ContentQuery {
+            text: String::new(),
+            kind: ContentKind::Modpack,
+            target: ContentTarget::default(),
+            filters: ContentFilters {
+                loader: Some(ContentLoader::Fabric),
+                minecraft_version: Some("1.20.1".into()),
+                ..ContentFilters::default()
+            },
+            page: ContentPage::default(),
+        };
+
+        modrinth.search_packs(&query, &fit()).await.unwrap();
+
+        assert_eq!(
+            site.targets(),
+            [
+                r#"GET /search?query=&facets=[["project_type:modpack"],["categories:fabric"],["versions:1.20.1"]]&index=downloads&offset=0&limit=20"#
+            ]
+        );
+
+        for filters in [
+            ContentFilters {
+                loader: Some(ContentLoader::Forge),
+                ..ContentFilters::default()
+            },
+            ContentFilters {
+                minecraft_version: Some("1.18.2".into()),
+                ..ContentFilters::default()
+            },
+        ] {
+            let outside = ContentQuery {
+                filters,
+                ..query.clone()
+            };
+            let found = modrinth.search_packs(&outside, &fit()).await.unwrap();
+            assert!(found.projects.is_empty());
+            assert_eq!(found.pagination.total, 0);
+        }
+        assert_eq!(
+            site.targets().len(),
+            1,
+            "a loader or version outside the fit asks nothing"
+        );
+    }
+
+    #[test]
+    fn a_pack_version_fits_by_one_of_its_loaders_and_one_of_its_versions() {
+        let version: Version = serde_json::from_str(DEPENDENCY_VERSION).unwrap();
+        let mut file = file_of(Version {
+            files: vec![VersionFile {
+                hashes: Hashes {
+                    sha1: Some("1757289be21ed18db5b0d90703fa3db1b2de5693".into()),
+                },
+                url: "https://cdn.modrinth.com/pack.mrpack".into(),
+                filename: "pack.mrpack".into(),
+                primary: true,
+                size: 1,
+            }],
+            ..version
+        })
+        .unwrap()
+        .file;
+        assert!(fit().fits(&file));
+        file.loaders = vec![ContentLoader::Forge, ContentLoader::Fabric];
+        assert!(fit().fits(&file));
+        file.loaders = vec![ContentLoader::Quilt];
+        assert!(!fit().fits(&file));
+        file.loaders = vec![ContentLoader::Fabric];
+        file.game_versions = vec!["1.18.2".into()];
+        assert!(!fit().fits(&file));
+        file.game_versions = vec!["1.18.2".into(), "1.20.1".into()];
+        assert!(fit().fits(&file));
+    }
+
     #[tokio::test]
     async fn filters_become_facets_and_the_sort_its_index() {
         let site = Site::open().await;
@@ -1236,18 +1462,24 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(found.len(), 2);
+        assert_eq!(found.len(), 3);
         assert_eq!(found[0].id, "HVnmMxH1");
         assert_eq!(found[0].kind, ContentKind::Resourcepack);
         assert_eq!(found[0].author, None);
         assert_eq!(found[0].url, "https://modrinth.com/resourcepack/faithful");
         assert_eq!(found[1].id, "AANobbMI");
         assert_eq!(found[1].author.as_deref(), Some("jellysquid3"));
+        assert_eq!(found[2].id, "1KVo5zza");
+        assert_eq!(found[2].kind, ContentKind::Modpack);
+        assert_eq!(
+            found[2].url,
+            "https://modrinth.com/modpack/fabulously-optimized"
+        );
         assert_eq!(
             site.targets(),
             [
                 r#"GET /search?facets=[["project_id:HVnmMxH1","project_id:AANobbMI","project_id:1KVo5zza","project_id:gone0000"]]&limit=4"#,
-                r#"GET /projects?ids=["HVnmMxH1","1KVo5zza","gone0000"]"#
+                r#"GET /projects?ids=["HVnmMxH1","gone0000"]"#
             ]
         );
     }
@@ -1433,13 +1665,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn files_of_a_project_that_is_not_content_are_not_listed() {
+    async fn files_of_a_project_of_an_unknown_kind_are_not_listed_but_a_modpacks_are() {
         let site = Site::open().await;
+        site.page(
+            "/project/plugin00",
+            &MODPACK_PROJECT
+                .replace("1KVo5zza", "plugin00")
+                .replace("\"modpack\"", "\"plugin\""),
+        );
         site.page("/project/1KVo5zza", MODPACK_PROJECT);
+        site.page("/project/1KVo5zza/version", "[]");
 
         let error = modrinth(&site)
             .files(
-                "1KVo5zza",
+                "plugin00",
                 &ContentTarget::default(),
                 ContentPage::default(),
             )
@@ -1448,6 +1687,18 @@ mod tests {
 
         assert!(matches!(error, ContentError::NotFound { .. }));
         assert_eq!(site.requests().len(), 1);
+
+        let listed = modrinth(&site)
+            .files(
+                "1KVo5zza",
+                &ContentTarget::default(),
+                ContentPage::default(),
+            )
+            .await
+            .unwrap();
+
+        assert!(listed.files.is_empty());
+        assert_eq!(site.targets()[2], "GET /project/1KVo5zza/version");
     }
 
     #[tokio::test]
@@ -1845,6 +2096,67 @@ mod tests {
         let error = modrinth.file("x").await.unwrap_err();
 
         assert!(matches!(error, ContentError::Network { .. }));
+    }
+
+    const PACK_VERSION: &str = r#"{"game_versions":["1.21.1"],"loaders":["fabric"],"id":"packVers","project_id":"1KVo5zza","name":"Fabulously Optimized 6.0","version_number":"6.0.0","changelog":null,"date_published":null,"downloads":1,"version_type":"release","files":[{"hashes":{"sha512":"4f53","sha1":"af462fb82fb1f565397aa2709076413382578bc7"},"url":"https://cdn.modrinth.com/data/1KVo5zza/versions/packVers/fo.mrpack","filename":"fo.mrpack","primary":true,"size":7}],"dependencies":[]}"#;
+    const MOD_VERSION_OF_PACK_HASH: &str = r#"{"game_versions":["1.21.1"],"loaders":["neoforge"],"id":"uMOpc5uV","project_id":"AANobbMI","name":"Sodium","version_number":"1","changelog":null,"date_published":null,"downloads":1,"version_type":"release","files":[],"dependencies":[]}"#;
+
+    #[tokio::test]
+    async fn a_pack_file_is_known_by_its_hash_with_the_project_it_belongs_to() {
+        let site = Site::open().await;
+        const PACK: &str = "af462fb82fb1f565397aa2709076413382578bc7";
+        const MOD: &str = "1757289be21ed18db5b0d90703fa3db1b2de5693";
+        site.page(&format!("/version_file/{PACK}"), PACK_VERSION);
+        site.page(&format!("/version_file/{MOD}"), MOD_VERSION_OF_PACK_HASH);
+        site.page("/project/1KVo5zza", MODPACK_PROJECT);
+        site.page("/project/AANobbMI", PROJECT);
+        let modrinth = modrinth(&site);
+
+        let pack = modrinth.pack_of(PACK).await.unwrap().unwrap();
+
+        assert_eq!(
+            pack,
+            ModrinthPack {
+                project_id: "1KVo5zza".into(),
+                version_id: "packVers".into(),
+                name: "Fabulously Optimized".into(),
+                summary: None,
+                icon_url: None,
+                url: "https://modrinth.com/modpack/fabulously-optimized".into(),
+            }
+        );
+        assert_eq!(
+            site.targets()[0],
+            format!("GET /version_file/{PACK}?algorithm=sha1")
+        );
+
+        assert_eq!(modrinth.pack_of(MOD).await.unwrap(), None, "a mod's file");
+        const GONE: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        site.page(
+            &format!("/version_file/{GONE}"),
+            &PACK_VERSION.replace("1KVo5zza", "goneProj"),
+        );
+        assert_eq!(
+            modrinth.pack_of(GONE).await.unwrap(),
+            None,
+            "a version whose project is gone"
+        );
+        assert_eq!(
+            modrinth
+                .pack_of("0000000000000000000000000000000000000000")
+                .await
+                .unwrap(),
+            None,
+            "a hash Modrinth does not know"
+        );
+        let requests = site.requests().len();
+        assert_eq!(modrinth.pack_of("../project/x").await.unwrap(), None);
+        assert_eq!(modrinth.pack_of("").await.unwrap(), None);
+        assert_eq!(
+            site.requests().len(),
+            requests,
+            "a hash that is not one is not asked about"
+        );
     }
 
     /// Asks the real Modrinth about Sodium. Run by hand with `--ignored` when the API or the mapping is in doubt.

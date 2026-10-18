@@ -1,4 +1,4 @@
-import type { Instance } from "./instances";
+import { packSlug, type Instance } from "./instances";
 import type { LoaderKind, ReleaseGame } from "./install";
 import { invoke } from "./invoke";
 
@@ -35,6 +35,7 @@ export interface FeaturedPack {
 
 const LOADERS: Record<string, LoaderKind> = {
   neoforge: "neoforge",
+  fabric: "fabric",
 };
 
 const OFFERS_FRESH_MS = 10 * 60 * 1000;
@@ -91,6 +92,6 @@ export function featuredOf(
     iconUrl: offer.iconUrl,
     game: gameOf(offer.latest),
     instance:
-      instances.find((instance) => instance.slug === offer.slug) ?? null,
+      instances.find((instance) => packSlug(instance) === offer.slug) ?? null,
   }));
 }

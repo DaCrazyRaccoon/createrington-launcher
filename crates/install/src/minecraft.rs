@@ -316,6 +316,7 @@ pub(crate) mod tests {
                     &serde_json::to_vec(version).unwrap(),
                 );
                 entry["id"] = json!(id);
+                entry["type"] = version["type"].clone();
                 entry
             })
             .collect();

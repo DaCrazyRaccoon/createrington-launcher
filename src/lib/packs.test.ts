@@ -17,8 +17,7 @@ function instance(id: string, slug: string): Instance {
   return {
     id,
     name: id,
-    origin: { source: "createrington" },
-    slug,
+    origin: { source: "createrington", slug },
     createdAt: 0,
     project: null,
   };
@@ -107,8 +106,15 @@ describe("gameOf", () => {
     });
   });
 
+  test("knows Fabric too", () => {
+    expect(gameOf(offer("a", "fabric-0.16.5").latest)).toEqual({
+      minecraftVersion: "1.21.1",
+      loader: "fabric",
+    });
+  });
+
   test("keeps the version of a loader it does not know", () => {
-    expect(gameOf(offer("a", "fabric-0.16.0").latest)).toEqual({
+    expect(gameOf(offer("a", "forge-52.0.1").latest)).toEqual({
       minecraftVersion: "1.21.1",
       loader: null,
     });

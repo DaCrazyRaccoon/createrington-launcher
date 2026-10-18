@@ -102,6 +102,7 @@ const FAILURE_REASONS: Record<string, string> = {
   app: "Createrington error",
   "no-pack": "No release yet",
   "pack-gone": "Modpack no longer offered",
+  "pack-file-gone": "Modpack file missing",
   "release-unavailable": "Release unavailable",
   "manual-files": "Needs manual files",
   "no-runtime": "No Java for this system",
