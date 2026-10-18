@@ -148,9 +148,6 @@ impl Guard {
         if self.takes_test_server(first) {
             return self.takes_test_server(next);
         }
-        if self.is_app(first) {
-            return self.allows(Hosts::Storage, next);
-        }
         first
             .host_str()
             .and_then(Hosts::serving)
@@ -606,7 +603,12 @@ async fn fetch_one(
             Some(app) => app.session.bearer().await,
             None => None,
         };
-        let attempted = attempt(http, bearer.as_deref(), download, progress).await;
+        let via = Via {
+            http,
+            on_app: app.is_some(),
+            bearer: bearer.as_deref(),
+        };
+        let attempted = attempt(via, download, progress).await;
         let Failed { error, asked } = match attempted {
             Ok(()) => return Ok(()),
             Err(failed) => failed,
@@ -675,9 +677,17 @@ impl Drop for Attempt<'_> {
     }
 }
 
+/// Which client one request goes through, and as whom.
+#[derive(Clone, Copy)]
+struct Via<'a> {
+    http: &'a Client,
+    /// The request goes to the app itself, which answers no redirect: one that comes anyway is refused.
+    on_app: bool,
+    bearer: Option<&'a str>,
+}
+
 async fn attempt(
-    http: &Client,
-    bearer: Option<&str>,
+    via: Via<'_>,
     download: &Download,
     progress: &Progress,
 ) -> Result<(), Failed<DownloadError>> {
@@ -687,14 +697,13 @@ async fn attempt(
         received: 0,
         in_place: false,
     };
-    receive(http, bearer, download, &mut attempt).await?;
+    receive(via, download, &mut attempt).await?;
     attempt.in_place = true;
     Ok(())
 }
 
 async fn receive(
-    http: &Client,
-    bearer: Option<&str>,
+    via: Via<'_>,
     download: &Download,
     attempt: &mut Attempt<'_>,
 ) -> Result<(), Failed<DownloadError>> {
@@ -719,13 +728,13 @@ async fn receive(
         name: name_of(download),
     };
 
-    let mut request = http.get(&download.url);
-    if let Some(bearer) = bearer {
+    let mut request = via.http.get(&download.url);
+    if let Some(bearer) = via.bearer {
         request = request.bearer_auth(bearer);
     }
     let mut response = request.send().await.map_err(network)?;
     let status = response.status();
-    if status.is_redirection() && download.hosts != Hosts::Any {
+    if status.is_redirection() && via.on_app {
         return Err(DownloadError::Address {
             name: name_of(download),
         }
@@ -786,7 +795,7 @@ mod tests {
     use super::*;
     use crate::{
         progress::ProgressSnapshot,
-        testing::{build, scratch_dir, Site},
+        testing::{build, scratch_dir, NoSession, Site},
     };
 
     const SERVER_DELAY: Duration = Duration::from_millis(50);
@@ -1831,7 +1840,7 @@ mod tests {
         for (hosts, text) in refused {
             assert!(!staging.allows(hosts, &address(text)), "{hosts:?} {text}");
         }
-        assert!(staging.follows(&address(file), &address(snapshot)));
+        assert!(!staging.follows(&address(file), &address(snapshot)));
         assert!(staging.follows(&address(sandbox), &address(file)));
         assert!(!staging.follows(&address(file), &address("https://example.com/7")));
         assert!(!staging.follows(
@@ -2006,6 +2015,40 @@ mod tests {
             [DownloadError::Status { status: 401, .. }]
         ));
         assert_eq!(head_of(&site, "/files/7").len(), 4);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn storage_file_without_an_app_session_is_asked_for_once_without_a_bearer() {
+        let dir = scratch_dir("download-app-no-session");
+        let site = Site::open().await;
+        site.page("/files/7", b"storage.jar");
+        site.refuse("/files/7", 401, usize::MAX, None);
+        let guard = Guard {
+            app: Some(address(&site.url(""))),
+            test_server: true,
+        };
+        let downloader = Downloader::guarded_for_tests(guard, Some((build(), Arc::new(NoSession))));
+        let storage = Download {
+            url: site.url("/files/7"),
+            hosts: Hosts::Storage,
+            path: dir.join("storage.jar"),
+            size: 11,
+            sha1: Sha1::of(b"storage.jar"),
+        };
+
+        let result = downloader
+            .fetch(vec![storage.clone()], &Progress::new())
+            .await;
+
+        assert!(matches!(
+            failed_files(result).as_slice(),
+            [DownloadError::Status { status: 401, .. }]
+        ));
+        let [only] = head_of(&site, "/files/7").try_into().unwrap();
+        assert!(!only.contains("authorization:"), "{only}");
+        assert!(only.contains("\r\nx-launcher-version: 0.2.0\r\n"), "{only}");
+        assert!(!storage.path.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
