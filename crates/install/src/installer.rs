@@ -293,6 +293,8 @@ struct Declared {
     run: String,
     items: Vec<DownloadItem>,
     settled: Vec<Option<Settled>>,
+    /// Whether the run enters the history when it ends.
+    recorded: bool,
 }
 
 /// What became of one declared file on its own, whatever its run ends with.
@@ -471,6 +473,7 @@ impl Installers {
         cache: ProjectCache,
         history: DownloadHistory,
     ) -> Self {
+        instances.remove_unfinished_adds();
         Self {
             layout,
             instances,
@@ -631,7 +634,7 @@ impl Installers {
         }
     }
 
-    /// A new instance for the Modrinth modpack version with this ID, named and described after its project as `import_pack_file` names one Modrinth knows. The instance is made first and the version's pack file is downloaded straight into it as the instance's run: listed among the downloads with its size and progress, cancellable, and entered in the history. The file is checked against the hash Modrinth publishes and read as a pack; a download that fails, is cancelled or brings no pack takes the instance away again. `PackUnfit` for a version this launcher does not install.
+    /// A new instance for the Modrinth modpack version with this ID, named and described after its project as `import_pack_file` names one Modrinth knows. The instance is made first and the version's pack file is downloaded straight into it as the instance's run: listed among the downloads with its size and progress and cancellable. The file is checked against the hash Modrinth publishes and read as a pack; a download that fails, is cancelled or brings no pack takes the instance away again, and one the launcher does not see the end of is removed at the next start. `PackUnfit` for a version this launcher does not install.
     pub async fn add_pack_version(
         &self,
         modrinth: &Modrinth,
@@ -662,7 +665,16 @@ impl Installers {
             .instances
             .create_modrinth(&name, origin, Some(described))
             .await?;
-        let fetched = self.of(&instance).fetch_pack_file(&file).await;
+        let adding = instance.folder().join(pack::ADDING_FILE);
+        let fetched = match tokio::fs::write(&adding, b"").await {
+            Ok(()) => self.of(&instance).fetch_pack_file(&file).await,
+            Err(error) => Err(InstallError::Disk(error)),
+        };
+        let fetched = fetched.and(
+            tokio::fs::remove_file(&adding)
+                .await
+                .map_err(InstallError::Disk),
+        );
         if let Err(error) = fetched {
             if let Err(removal) = self.remove(&instance).await {
                 log::warn!(
@@ -1040,16 +1052,19 @@ impl Installer {
         *self.stop.borrow() == Stop::Asked
     }
 
-    /// Downloads the pack file of the Modrinth modpack version `file` into the instance as the run that gives the instance its pack: listed among the downloads with its size and progress, cancellable until it is done, and entered in the history. The file is read afterwards, so one that is not a pack fails the run. A run that does not end with the file in place leaves nothing behind.
+    /// Downloads the pack file of the Modrinth modpack version `file` into the instance as the run that gives the instance its pack: listed among the downloads with its size and progress and cancellable until the file is in place. It stays out of the history, where the install of the pack that follows is the run worth keeping. The file is read afterwards, so one that is not a pack fails the run. A run that does not end with the file in place leaves nothing behind.
     pub(crate) async fn fetch_pack_file(&self, file: &ContentFile) -> Result<(), InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
-        self.declare(vec![DownloadItem {
-            kind: DownloadKind::Modpack,
-            action: DownloadAction::Install,
-            name: self.instance.name.clone(),
-            file: file.file_name.clone(),
-            icon_url: None,
-        }])
+        self.declare_shown(
+            vec![DownloadItem {
+                kind: DownloadKind::Modpack,
+                action: DownloadAction::Install,
+                name: self.instance.name.clone(),
+                file: file.file_name.clone(),
+                icon_url: None,
+            }],
+            false,
+        )
         .await;
         self.update(|state| state.step = Some(Step::Pack));
         let kept = self.instance.folder().join(mrpack::PACK_FILE);
@@ -1066,6 +1081,7 @@ impl Installer {
             self.downloader
                 .fetch_unless(vec![download], &progress, stopped)
                 .await?;
+            self.pass_the_last_stop()?;
             mrpack::read_index(&kept).await.map(drop)
         }
         .await;
@@ -1593,6 +1609,11 @@ impl Installer {
 
     /// Says what this run downloads. From here on the run is listed as in progress, and when it ends its downloads enter the history. A run that finds everything in place says nothing and leaves no trace.
     pub(crate) async fn declare(&self, items: Vec<DownloadItem>) {
+        self.declare_shown(items, true).await;
+    }
+
+    /// `declare`, with `recorded` saying whether the run enters the history when it ends or is only listed while it is on.
+    async fn declare_shown(&self, items: Vec<DownloadItem>, recorded: bool) {
         if items.is_empty() {
             return;
         }
@@ -1600,9 +1621,12 @@ impl Installer {
             run: uuid::Uuid::new_v4().to_string(),
             settled: vec![None; items.len()],
             items,
+            recorded,
         };
         self.update(|state| state.declared = Some(declared.clone()));
-        self.history.started(&declared.run, &declared.items).await;
+        if recorded {
+            self.history.started(&declared.run, &declared.items).await;
+        }
     }
 
     /// Says what became of the declared file with this name, so the history does not give it the ending of the whole run: a file that is in place stays completed when a later one fails, and one the run left out leaves no entry.
@@ -1625,7 +1649,7 @@ impl Installer {
             let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.declared.clone()
         };
-        if let Some(declared) = declared {
+        if let Some(declared) = declared.filter(|declared| declared.recorded) {
             let of_run = Ending::of(&result);
             let ended = declared
                 .items
@@ -5268,16 +5292,7 @@ displayURL = "https://example.com/handmade"
                 .map(|entries| entries.count())
                 .unwrap_or(0)
         };
-        let history = || async {
-            let mut counted = HashMap::new();
-            for entry in installers.history().entries().await.unwrap() {
-                assert_eq!(entry.item.kind, DownloadKind::Modpack);
-                assert_eq!(entry.item.action, DownloadAction::Install);
-                assert_eq!(entry.item.file, "fo.mrpack");
-                *counted.entry(entry.status).or_insert(0) += 1;
-            }
-            counted
-        };
+        let history = || async { installers.history().entries().await.unwrap().len() };
 
         let before = folders();
         site.hold("/files/fo.mrpack");
@@ -5308,10 +5323,45 @@ displayURL = "https://example.com/handmade"
         assert_eq!(folders(), before, "a cancelled add leaves no instance");
         assert!(installers.running().is_empty());
         assert!(!root.join("cache/packs").exists());
-        assert_eq!(
-            history().await,
-            HashMap::from([(DownloadStatus::Cancelled, 1)])
+        assert_eq!(history().await, 0, "the pack file run is not recorded");
+
+        site.hold("/files/fo.mrpack");
+        tokio::select! {
+            biased;
+            () = until(|| !installers.running().is_empty()) => {}
+            _ = installers.add_pack_version(&modrinth, "packVers") => {
+                panic!("the add must still be under way")
+            }
+        }
+        site.release("/files/fo.mrpack");
+        assert_eq!(folders(), before + 1, "the abandoned add left its folder");
+        let left = std::fs::read_dir(root.join("instances"))
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|folder| folder.join("pack.adding").is_file())
+            .expect("the abandoned instance is marked");
+        let fresh = Installers::with(
+            Layout::new(&root),
+            Instances::new(&root, Channel::Dev),
+            Downloader::for_tests(),
+            Mojang::default(),
+            LoaderSources::default(),
+            ProjectCache::in_memory().unwrap(),
+            DownloadHistory::in_memory().unwrap(),
         );
+        assert!(
+            !left.exists(),
+            "the next start removes the abandoned instance"
+        );
+        assert_eq!(folders(), before);
+        assert!(fresh
+            .instances
+            .list()
+            .await
+            .unwrap()
+            .iter()
+            .all(|instance| !matches!(instance.origin, Origin::Modrinth { .. })));
 
         let not_a_pack = b"not a pack";
         site.page("/files/fo.mrpack", not_a_pack);
@@ -5325,10 +5375,7 @@ displayURL = "https://example.com/handmade"
             before,
             "a file that is no pack leaves no instance"
         );
-        assert_eq!(
-            history().await,
-            HashMap::from([(DownloadStatus::Cancelled, 1), (DownloadStatus::Failed, 1)])
-        );
+        assert_eq!(history().await, 0);
 
         site.page("/files/fo.mrpack", &pack);
         let added = installers
@@ -5342,14 +5389,8 @@ displayURL = "https://example.com/handmade"
             pack
         );
         assert!(installers.running().is_empty());
-        assert_eq!(
-            history().await,
-            HashMap::from([
-                (DownloadStatus::Cancelled, 1),
-                (DownloadStatus::Failed, 1),
-                (DownloadStatus::Completed, 1)
-            ])
-        );
+        assert!(!added.folder().join("pack.adding").exists());
+        assert_eq!(history().await, 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 

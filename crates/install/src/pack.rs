@@ -38,11 +38,14 @@ pub(crate) const DISABLED_SUFFIX: &str = ".disabled";
 const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
 const SWAP_FILE: &str = "pack.installing.json";
 const STAGING_DIR: &str = "pack.new";
-const LAUNCHER_FILES: [&str; 10] = [
+/// Marks an instance whose pack file is still being downloaded. One that carries it at the next start never got its pack and is removed.
+pub(crate) const ADDING_FILE: &str = "pack.adding";
+const LAUNCHER_FILES: [&str; 11] = [
     RECORD_FILE,
     SWAP_FILE,
     ZIP_FILE,
     PACK_FILE,
+    ADDING_FILE,
     STAGING_DIR,
     CONTENT_STAGING_DIR,
     MANIFEST_FILE,

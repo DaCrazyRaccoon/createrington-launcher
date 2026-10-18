@@ -17,6 +17,7 @@ use crate::{
     layout::Layout,
     loader::GameVersion,
     marker::{self, Shared, Versioned},
+    pack::ADDING_FILE,
 };
 
 pub(crate) const INSTANCE_FILE: &str = "instance.json";
@@ -388,6 +389,29 @@ impl Instances {
             folder: Layout::new(root).instances(),
             channel,
             changing: Arc::default(),
+        }
+    }
+
+    /// Removes every instance whose pack file was still being downloaded when the launcher last ran: it is marked as such and holds no pack, so it would only fail. For the start of the launcher, before any add runs.
+    pub(crate) fn remove_unfinished_adds(&self) {
+        let Ok(entries) = std::fs::read_dir(&self.folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let folder = entry.path();
+            if !folder.join(ADDING_FILE).is_file() {
+                continue;
+            }
+            match std::fs::remove_dir_all(&folder) {
+                Ok(()) => log::info!(
+                    "removed {}, whose pack file never finished downloading",
+                    folder.display()
+                ),
+                Err(error) => log::warn!(
+                    "{} never got its pack file and could not be removed: {error}",
+                    folder.display()
+                ),
+            }
         }
     }
 
