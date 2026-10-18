@@ -33,6 +33,7 @@ import {
   detailProjectOf,
   displayName,
   isCustom,
+  isReplaceable,
   KIND_OF_FOLDER,
   matches,
   siteOf,
@@ -95,9 +96,8 @@ function NameCell({ item }: { item: ContentItem }) {
     return (
       <div className="flex min-w-0 items-center gap-3">
         <PackageTile />
-        <div className="flex min-w-0 flex-col">
+        <div className="flex h-9 min-w-0 flex-col justify-center">
           <span className="truncate font-medium">{item.name}</span>
-          <span className="h-4" />
         </div>
       </div>
     );
@@ -551,7 +551,9 @@ export function ContentsPage({
         instance={instance}
         item={shownDetail}
         blocked={blocked}
-        readOnly={!managed}
+        readOnly={
+          !managed || (shownDetail !== null && !isReplaceable(shownDetail))
+        }
         installing={shownDetail !== null && updating.has(rowKeyOf(shownDetail))}
         failure={actions.failure}
         refreshKey={contents.items}

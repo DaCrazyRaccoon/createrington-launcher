@@ -1271,7 +1271,7 @@ impl Installer {
         result
     }
 
-    /// Every mod, resource pack and shader the instance holds, where each came from and what is known about it: the app's word on its project from the cache, else what the file says about itself. The app is asked, once and for `DETAILS_TIMEOUT` at most, about the pack files the cache has never heard of; a file the app knows no project for is remembered as such and not asked about again for a day. Pack files whose answer is older than a day are shown from the cache and reported as stale; with `refresh` the app is asked about them too. When the app does not answer, the files are shown by what they say themselves and it is left alone for a minute. At the same time every file put there by hand is matched to its project by its hash, on `modrinth` first and on `curseforge` for the rest, as `content::identify_entries` says, and a matched file is recorded as if it had been added through the launcher.
+    /// Every mod, resource pack and shader the instance holds, where each came from and what is known about it: the app's word on its project from the cache, else what the file says about itself. The app is asked, once and for `DETAILS_TIMEOUT` at most, about the pack files the cache has never heard of; a file the app knows no project for is remembered as such and not asked about again for a day. Pack files whose answer is older than a day are shown from the cache and reported as stale; with `refresh` the app is asked about them too. When the app does not answer, the files are shown by what they say themselves and it is left alone for a minute. At the same time every file put there by hand is matched to its project by its hash, on `modrinth` first and on `curseforge` for the rest, as `content::identify_entries` says, and a matched file is recorded as if it had been added through the launcher. The files of a pack that lists them by path and hash alone are matched on `modrinth` by the hash the record has, and shown with the project found.
     pub async fn contents(
         &self,
         source: &impl PackSource,
@@ -1319,6 +1319,7 @@ impl Installer {
         let identifying = content::identify_entries(
             instance,
             &entries,
+            record.as_ref(),
             &self.cache,
             modrinth,
             curseforge,
@@ -1347,6 +1348,11 @@ impl Installer {
                 if let Some(project) = &file.project {
                     pack_projects.insert((project.source.clone(), project.id.clone()));
                 }
+            }
+        }
+        for (index, found) in identification.pack_files {
+            if let ContentOrigin::Pack { matched, .. } = &mut entries[index].origin {
+                *matched = Some(found);
             }
         }
         self.record_matched(&mut entries, identification.matched, &pack_projects)
@@ -3843,6 +3849,7 @@ pub(crate) mod tests {
             project_id: Some(project_id),
             source: Some(PackFileSource::Curseforge),
             replaced_by: None,
+            matched: None,
         };
         assert_eq!(
             listed,
@@ -4784,7 +4791,10 @@ displayURL = "https://example.com/handmade"
     }
 
     /// The installer of an instance of a Modrinth modpack, with a pack file of `mrpack::tests::FILES` for Minecraft 1.21.1 with NeoForge as release `version`.
-    async fn pack_file_installer(test: &str, version: &str) -> (Installer, Site, PathBuf, u64) {
+    pub(crate) async fn pack_file_installer(
+        test: &str,
+        version: &str,
+    ) -> (Installer, Site, PathBuf, u64) {
         let (installers, site, root, loader_bytes) = installers(test).await;
         let origin = Origin::Modrinth {
             project_id: Some("1KVo5zza".into()),
@@ -5116,6 +5126,7 @@ displayURL = "https://example.com/handmade"
             project_id: None,
             source: None,
             replaced_by: None,
+            matched: None,
         };
         assert_eq!(
             origins,
