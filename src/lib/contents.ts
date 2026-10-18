@@ -11,6 +11,7 @@ export type ContentOrigin =
       fileId: number | null;
       projectId: number | null;
       source: string | null;
+      matched?: { source: ContentSite; projectId: string; fileId: string };
     }
   | {
       origin: "added";
@@ -584,10 +585,11 @@ export const KIND_OF_FOLDER: Record<ContentFolder, ContentKind> = {
 
 export function detailProjectOf(item: ContentItem): DetailProject | null {
   const source = siteOf(item);
-  if (!source || item.origin.origin === "by-hand") return null;
+  const id = projectIdOf(item);
+  if (!source || id === null) return null;
   return {
     source,
-    id: String(item.origin.projectId),
+    id,
     kind: KIND_OF_FOLDER[item.folder],
     name: item.title,
     author: item.author,
@@ -600,9 +602,22 @@ export function detailProjectOf(item: ContentItem): DetailProject | null {
 export function siteOf(item: ContentItem): ContentSite | null {
   switch (item.origin.origin) {
     case "pack":
-      return item.origin.projectId === null ? null : "curseforge";
+      if (item.origin.projectId !== null) return "curseforge";
+      return item.origin.matched?.source ?? null;
     case "added":
       return item.origin.source;
+    case "by-hand":
+      return null;
+  }
+}
+
+function projectIdOf(item: ContentItem): string | null {
+  switch (item.origin.origin) {
+    case "pack":
+      if (item.origin.projectId !== null) return String(item.origin.projectId);
+      return item.origin.matched?.projectId ?? null;
+    case "added":
+      return String(item.origin.projectId);
     case "by-hand":
       return null;
   }

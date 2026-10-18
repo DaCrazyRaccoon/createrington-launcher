@@ -3,13 +3,16 @@ import {
   activeFilters,
   categoryGroups,
   contentKey,
+  detailProjectOf,
   filtersFor,
   NO_NARROWING,
   pathKey,
   replacedFileOf,
+  siteOf,
   twinKeys,
   type ContentFile,
   type ContentItem,
+  type ContentOrigin,
 } from "./contents";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
@@ -160,5 +163,39 @@ describe("categoryGroups", () => {
       [category("energy", "technology")],
     ]);
     expect(categoryGroups([])).toEqual([]);
+  });
+});
+
+describe("siteOf and detailProjectOf", () => {
+  const ofPack = (
+    projectId: number | null,
+    matched?: Extract<ContentOrigin, { origin: "pack" }>["matched"],
+  ): ContentItem => ({
+    ...item("mods/sodium.jar"),
+    origin: { origin: "pack", fileId: null, projectId, source: null, matched },
+  });
+
+  test("a pack file the app named is CurseForge's", () => {
+    const shown = ofPack(238222);
+    expect(siteOf(shown)).toBe("curseforge");
+    expect(detailProjectOf(shown)?.id).toBe("238222");
+  });
+
+  test("a pack file listed by hash is the project its hash matched", () => {
+    const shown = ofPack(null, {
+      source: "modrinth",
+      projectId: "AANobbMI",
+      fileId: "mc1.21.1-0.6.0",
+    });
+    expect(siteOf(shown)).toBe("modrinth");
+    expect(detailProjectOf(shown)).toMatchObject({
+      source: "modrinth",
+      id: "AANobbMI",
+    });
+  });
+
+  test("a pack file nobody matched has no project", () => {
+    expect(siteOf(ofPack(null))).toBeNull();
+    expect(detailProjectOf(ofPack(null))).toBeNull();
   });
 });

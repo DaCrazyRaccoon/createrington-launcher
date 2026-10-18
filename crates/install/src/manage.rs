@@ -1370,9 +1370,9 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::{
-        content::UNKNOWN_FOR_SECS,
+        content::{ContentItem, Identified, UNKNOWN_FOR_SECS},
         hash::Sha1,
-        installer::tests::{custom_installer, installer, pack, pack_of},
+        installer::tests::{custom_installer, installer, pack, pack_file_installer, pack_of},
         pack::tests::{Listed, MODS},
         testing::{archive_of, Site},
     };
@@ -3189,6 +3189,125 @@ pub(crate) mod tests {
         assert_eq!(
             identifications(curseforge.asked()),
             ["identify 3", "identify 1"]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn files_of_a_pack_listed_by_hash_are_matched_on_modrinth_by_the_hash_of_the_record() {
+        let (installer, site, root, _) =
+            pack_file_installer("manage-identify-pack-file", "1.0.0").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = installer.instance.folder().to_owned();
+        std::fs::rename(
+            instance.join("mods/sodium.jar"),
+            instance.join("mods/sodium.jar.disabled"),
+        )
+        .unwrap();
+        let newer = jar("sodium");
+        std::fs::write(instance.join("mods/sodium-newer.jar"), &newer).unwrap();
+        let modrinth = FakeContent::new(ProjectSource::Modrinth)
+            .project("AANobbMI", "sodium", ContentKind::Mod)
+            .file(
+                &site,
+                "AANobbMI",
+                "sodium-v1",
+                "sodium.jar",
+                Some(b"sodium mod"),
+                &[],
+            )
+            .file(
+                &site,
+                "AANobbMI",
+                "sodium-v2",
+                "sodium-newer.jar",
+                Some(&newer),
+                &[],
+            );
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("4000", "faithful", ContentKind::Resourcepack)
+            .file(
+                &site,
+                "4000",
+                "9100",
+                "faithful.zip",
+                Some(b"textures"),
+                &[],
+            );
+
+        let listed = installer
+            .contents(&source, &modrinth, &curseforge, false)
+            .await
+            .unwrap()
+            .items;
+
+        assert_eq!(
+            modrinth.asked(),
+            ["identify 4"],
+            "the pack's files are asked about together with the file put there by hand"
+        );
+        assert!(
+            curseforge.asked().is_empty(),
+            "a pack's file is asked about on Modrinth only"
+        );
+        let item = |items: &[ContentItem], path: &str| {
+            items
+                .iter()
+                .find(|item| item.entry.path == path)
+                .cloned()
+                .unwrap_or_else(|| panic!("{path} is listed"))
+        };
+        let of_pack = |matched| ContentOrigin::Pack {
+            file_id: None,
+            project_id: None,
+            source: None,
+            replaced_by: None,
+            matched,
+        };
+        let sodium = item(&listed, "mods/sodium.jar.disabled");
+        assert_eq!(
+            sodium.entry.origin,
+            of_pack(Some(Identified {
+                source: ProjectSource::Modrinth,
+                project_id: "AANobbMI".into(),
+                file_id: "sodium-v1".into(),
+            })),
+            "a file switched off is matched by the hash the record has for it"
+        );
+        assert_eq!(sodium.title, "Project sodium");
+        assert_eq!(sodium.author.as_deref(), Some("author"));
+        assert_eq!(
+            item(&listed, "mods/lithium.jar").entry.origin,
+            of_pack(None)
+        );
+        assert_eq!(item(&listed, "mods/lithium.jar").title, "lithium");
+        assert_eq!(
+            item(&listed, "resourcepacks/faithful.zip").entry.origin,
+            of_pack(None)
+        );
+        assert_eq!(
+            item(&listed, "mods/sodium-newer.jar").entry.origin,
+            ContentOrigin::ByHand,
+            "a file put there by hand of a project the pack holds is left as it is"
+        );
+        assert!(added_record(&instance).await.files.is_empty());
+
+        let again = installer
+            .contents(&source, &modrinth, &curseforge, false)
+            .await
+            .unwrap()
+            .items;
+
+        assert_eq!(
+            modrinth.asked().len(),
+            1,
+            "the matches and Modrinth's word on the rest are remembered"
+        );
+        assert!(curseforge.asked().is_empty());
+        assert_eq!(
+            item(&again, "mods/sodium.jar.disabled").title,
+            "Project sodium"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
