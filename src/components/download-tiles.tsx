@@ -26,20 +26,11 @@ export function DownloadIcon({
   packIcon,
   className,
 }: DownloadIconProps) {
-  if (kind === "modpack") {
-    return (
-      <img
-        src={packIcon}
-        alt=""
-        draggable={false}
-        className={cn("size-7 shrink-0 rounded-md object-cover", className)}
-      />
-    );
-  }
+  const sources = kind === "modpack" ? [iconUrl, packIcon] : [iconUrl];
   return (
     <ContentIcon
-      key={iconUrl ?? ""}
-      sources={[iconUrl]}
+      key={sources.join(" ")}
+      sources={sources}
       className={className}
     />
   );

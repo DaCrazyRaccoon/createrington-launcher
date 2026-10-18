@@ -225,7 +225,7 @@ export function MainScreen({
       <TitleBar navigation={navigation}>
         <Downloads
           downloads={downloads}
-          packIcon={modpack.icon}
+          packIcon={modpack.fallbackIcon}
           onShowAll={() => navigation.go("downloads")}
         />
       </TitleBar>
@@ -272,7 +272,7 @@ export function MainScreen({
           ) : navigation.page === "downloads" ? (
             <DownloadsPage
               downloads={downloads}
-              packIcon={modpack.icon}
+              packIcon={modpack.fallbackIcon}
               notice={notice}
             />
           ) : navigation.page === "servers" ? (

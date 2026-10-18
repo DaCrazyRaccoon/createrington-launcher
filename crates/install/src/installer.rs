@@ -1061,7 +1061,7 @@ impl Installer {
                 action: DownloadAction::Install,
                 name: self.instance.name.clone(),
                 file: file.file_name.clone(),
-                icon_url: None,
+                icon_url: self.instance.icon_url(),
             }],
             false,
         )
@@ -1916,12 +1916,13 @@ impl Installer {
             Some(record) if record.version != pack.version => DownloadAction::Update,
             Some(_) => DownloadAction::Repair,
         };
+        let (name, icon_url) = self.instance.shown_now().await;
         self.declare(vec![DownloadItem {
             kind: DownloadKind::Modpack,
             action,
-            name: self.instance.name_now().await,
+            name,
             file: pack.zip.file_name.clone(),
-            icon_url: None,
+            icon_url,
         }])
         .await;
 
@@ -2010,12 +2011,13 @@ impl Installer {
             Some(record) if record.version != index.version => DownloadAction::Update,
             Some(_) => DownloadAction::Repair,
         };
+        let (name, icon_url) = self.instance.shown_now().await;
         self.declare(vec![DownloadItem {
             kind: DownloadKind::Modpack,
             action,
-            name: self.instance.name_now().await,
+            name,
             file: mrpack::download_name(&index),
-            icon_url: None,
+            icon_url,
         }])
         .await;
 
@@ -2691,10 +2693,11 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn the_install_that_names_the_instance_is_listed_under_the_new_name() {
+    async fn the_install_that_names_the_instance_is_listed_under_the_new_name_and_picture() {
         let (installer, site, root, _) = installer("installer-project-download").await;
         let source = pack(&site);
         assert_eq!(installer.instance.name, "Createrington");
+        assert_eq!(installer.instance.icon_url(), None);
 
         installer.install(&source).await.unwrap();
 
@@ -2702,7 +2705,17 @@ pub(crate) mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].item.kind, DownloadKind::Modpack);
         assert_eq!(entries[0].item.name, "Createrington Pack");
-        assert_eq!(installer.instance.name_now().await, "Createrington Pack");
+        assert_eq!(
+            entries[0].item.icon_url.as_deref(),
+            Some("https://media.example/pack.png")
+        );
+        assert_eq!(
+            installer.instance.shown_now().await,
+            (
+                "Createrington Pack".to_owned(),
+                Some("https://media.example/pack.png".to_owned())
+            )
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2893,7 +2906,7 @@ pub(crate) mod tests {
                 action: DownloadAction::Install,
                 name: "Createrington Pack".into(),
                 file: zip,
-                icon_url: None,
+                icon_url: Some("https://media.example/pack.png".into()),
             }
         );
         assert_eq!(entries[0].status, DownloadStatus::Completed);
