@@ -1609,7 +1609,7 @@ impl Installer {
         self.told_when_full(installed.await, progress).await
     }
 
-    /// Installs the release in the pack file the instance keeps and whatever it runs on, without asking anyone which release is the newest: the file's release is. A release that is installed completely is left as it is, unless the file holds another one, which takes its place, or `repair` checks every file.
+    /// Installs the release in the pack file the instance keeps and whatever it runs on, without asking anyone which release is the newest: the file's release is. A release that is installed completely is left as it is, also when the pack file is gone, unless the file holds another one, which takes its place, or `repair` checks every file.
     async fn run_pack_file(
         &self,
         progress: &Progress,
@@ -1619,7 +1619,24 @@ impl Installer {
         let shared = self.layout.shared();
         let instance = self.instance.folder();
         let installed = self.record().await?;
-        let index = mrpack::read_kept_index(instance).await?;
+        let index = match mrpack::read_kept_index(instance).await {
+            Ok(index) => index,
+            Err(InstallError::PackFileGone) => {
+                if let Some(record) = installed.as_ref().filter(|_| !repair) {
+                    if !pack::under_way(instance).await
+                        && is_complete(&shared, instance, record).await?
+                    {
+                        log::warn!(
+                            "the pack file is gone and release {} is installed, it is started as it is",
+                            record.version
+                        );
+                        return Ok(InstallOutcome::default());
+                    }
+                }
+                return Err(InstallError::PackFileGone);
+            }
+            Err(error) => return Err(error),
+        };
         if let Some(record) = installed.as_ref().filter(|_| !repair) {
             if record.version == index.version {
                 if !pack::under_way(instance).await
@@ -4621,11 +4638,12 @@ displayURL = "https://example.com/handmade"
     }
 
     #[tokio::test]
-    async fn pack_file_that_is_gone_is_reported_and_the_instance_still_lists() {
+    async fn pack_file_that_is_gone_is_reported_unless_its_release_is_installed() {
         let (installer, site, root, _) =
             pack_file_installer("installer-pack-file-gone", "1.0.0").await;
         let source = pack(&site);
         let instance = installer.instance.folder().to_owned();
+        let kept = std::fs::read(instance.join("pack.mrpack")).unwrap();
         std::fs::remove_file(instance.join("pack.mrpack")).unwrap();
 
         assert!(matches!(
@@ -4645,6 +4663,27 @@ displayURL = "https://example.com/handmade"
         assert!(matches!(
             installer.profile().await,
             Err(InstallError::NotInstalled)
+        ));
+
+        std::fs::write(instance.join("pack.mrpack"), kept).unwrap();
+        installer.install(&source).await.unwrap();
+        std::fs::remove_file(instance.join("pack.mrpack")).unwrap();
+
+        installer.install(&source).await.unwrap();
+
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            pack_file_state(PackAction::Play, Some("1.0.0"), None)
+        );
+        assert!(installer.profile().await.is_ok());
+        std::fs::remove_file(instance.join("mods/lithium.jar")).unwrap();
+        assert!(matches!(
+            installer.install(&source).await,
+            Err(InstallError::PackFileGone)
+        ));
+        assert!(matches!(
+            installer.repair(&source).await,
+            Err(InstallError::PackFileGone)
         ));
         let _ = std::fs::remove_dir_all(&root);
     }
