@@ -634,7 +634,7 @@ impl Modrinth {
         *self.listing.lock().unwrap_or_else(PoisonError::into_inner) = Some(listing);
     }
 
-    /// The modpack whose pack file has this SHA-1, as Modrinth publishes it: the version the file belongs to and its project. `None` when Modrinth does not know the hash, or knows it as a file of something other than a modpack.
+    /// The modpack whose pack file has this SHA-1, as Modrinth publishes it: the version the file belongs to and its project. `None` when Modrinth does not know the hash, knows it as a file of something other than a modpack, or no longer has the project.
     pub async fn pack_of(&self, sha1: &str) -> Result<Option<ModrinthPack>, ContentError> {
         let plain = sha1.len() == SHA1_LENGTH && sha1.bytes().all(|byte| byte.is_ascii_hexdigit());
         if !plain {
@@ -649,9 +649,20 @@ impl Modrinth {
         if !well_formed(&version.project_id) {
             return Ok(None);
         }
-        let project: ProjectAnswer = self
+        let project: ProjectAnswer = match self
             .get(&format!("/project/{}", version.project_id), &[])
-            .await?;
+            .await
+        {
+            Ok(project) => project,
+            Err(ContentError::NotFound { .. }) => {
+                log::info!(
+                    "the pack file is a version of {}, which is gone from Modrinth",
+                    version.project_id
+                );
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
         if project.project_type != MODPACK_TYPE {
             log::info!(
                 "the pack file is a file of {}, which is a {} on Modrinth, not a modpack",
@@ -1918,6 +1929,16 @@ mod tests {
         );
 
         assert_eq!(modrinth.pack_of(MOD).await.unwrap(), None, "a mod's file");
+        const GONE: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        site.page(
+            &format!("/version_file/{GONE}"),
+            &PACK_VERSION.replace("1KVo5zza", "goneProj"),
+        );
+        assert_eq!(
+            modrinth.pack_of(GONE).await.unwrap(),
+            None,
+            "a version whose project is gone"
+        );
         assert_eq!(
             modrinth
                 .pack_of("0000000000000000000000000000000000000000")
