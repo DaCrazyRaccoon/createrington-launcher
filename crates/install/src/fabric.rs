@@ -200,17 +200,25 @@ pub(crate) async fn plan(
         let base = library.url.as_deref().unwrap_or(MOJANG_LIBRARIES_URL);
         let url = format!("{}/{below}", base.trim_end_matches('/'));
         let path = format!("{LIBRARIES_DIR}/{below}");
+        if files.lists(&path) {
+            log::warn!(
+                "{} is listed more than once, the first one is used",
+                library.name
+            );
+            continue;
+        }
         let (size, sha1) = match (library.size, library.sha1) {
             (Some(size), Some(sha1)) => (size, sha1),
-            _ => fetch_library(downloader, &url, &shared.join(&path), &library.name).await?,
+            (_, published) => {
+                let target = shared.join(&path);
+                fetch_library(downloader, &url, &target, &library.name, published).await?
+            }
         };
         libraries.push(json!({
             "name": library.name,
             "downloads": {"artifact": {"path": below, "url": url, "size": size, "sha1": sha1}},
         }));
-        if !files.lists(&path) {
-            files.add(path, url, size, sha1)?;
-        }
+        files.add(path, url, size, sha1)?;
     }
     json["libraries"] = Value::Array(libraries);
     let stored = serde_json::to_vec(&json).map_err(InstallError::Response)?;
@@ -233,21 +241,18 @@ pub(crate) async fn plan(
     }))
 }
 
-/// The size and hash of a library whose profile entry publishes neither: the hash lies next to the file on its maven, and the file is brought into place right away, which tells its size.
+/// The size and hash of a library whose profile entry publishes no size: the hash is `published` when the entry has one, else the one that lies next to the file on its maven, and the file is brought into place right away, which tells its size.
 async fn fetch_library(
     downloader: &Downloader,
     url: &str,
     target: &Path,
     name: &str,
+    published: Option<Sha1>,
 ) -> Result<(u64, Sha1), InstallError> {
-    let published = fetch_bytes(downloader, &format!("{url}.sha1"), None).await?;
-    let sha1: Sha1 = String::from_utf8_lossy(&published)
-        .trim()
-        .parse()
-        .map_err(|_| {
-            log::error!("the published hash of {name} is not a hash");
-            InstallError::Profile
-        })?;
+    let sha1 = match published {
+        Some(sha1) => sha1,
+        None => hash_next_to(downloader, url, name).await?,
+    };
     if matches!(Sha1::of_file(target).await, Ok(found) if found == sha1) {
         let found = fs::metadata(target).await.map_err(InstallError::Disk)?;
         return Ok((found.len(), sha1));
@@ -257,6 +262,22 @@ async fn fetch_library(
         .await
         .map_err(InstallError::Disk)?;
     Ok((bytes.len() as u64, sha1))
+}
+
+/// The hash a maven publishes next to a file. A maven that answers with something else leaves the file without a hash to match.
+async fn hash_next_to(
+    downloader: &Downloader,
+    url: &str,
+    name: &str,
+) -> Result<Sha1, InstallError> {
+    let published = fetch_bytes(downloader, &format!("{url}.sha1"), None).await?;
+    String::from_utf8_lossy(&published)
+        .trim()
+        .parse()
+        .map_err(|_| {
+            log::error!("the published hash of {name} is not a hash");
+            InstallError::Mismatch
+        })
 }
 
 impl FabricPlan {
@@ -554,7 +575,57 @@ pub(crate) mod tests {
         )
         .unwrap();
         let result = setup.plan(old, MINECRAFT).await.map(|plan| plan.is_some());
-        assert!(matches!(result, Err(InstallError::Profile)));
+        assert!(matches!(result, Err(InstallError::Mismatch)));
+        setup.clean();
+    }
+
+    #[tokio::test]
+    async fn published_hash_without_a_size_is_kept_and_a_library_listed_twice_is_taken_once() {
+        let setup = Setup::new("fabric-half-hashed").await;
+        let old = "0.14.9";
+        let loader = "net.fabricmc:fabric-loader:0.14.9";
+        let mut half = library(&setup.site, loader, b"old loader", true);
+        half.as_object_mut().unwrap().remove("size");
+        let libraries = json!([
+            library(&setup.site, ASM, b"asm", false),
+            half,
+            library(&setup.site, ASM, b"asm", false),
+        ]);
+        publish_profile(
+            &setup.site,
+            old,
+            MINECRAFT,
+            &profile(MINECRAFT, old, libraries),
+        );
+        let jar = "/maven/net/fabricmc/fabric-loader/0.14.9/fabric-loader-0.14.9.jar";
+        let asm = "/maven/org/ow2/asm/asm/9.6/asm-9.6.jar";
+
+        let plan = setup.plan(old, MINECRAFT).await.unwrap().unwrap();
+
+        assert_eq!(plan.size(), (b"asm".len() + b"old loader".len()) as u64);
+        assert_eq!(setup.asked_for(&format!("{jar}.sha1")), 0);
+        assert_eq!(setup.asked_for(jar), 1);
+        assert_eq!(setup.asked_for(&format!("{asm}.sha1")), 1);
+        assert_eq!(setup.asked_for(asm), 1);
+        assert_eq!(plan.record.files.len(), 3, "two libraries and the metadata");
+        let stored: Value = serde_json::from_slice(&plan.metadata).unwrap();
+        let names: Vec<_> = stored["libraries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|library| library["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, [ASM, loader]);
+
+        setup.site.page(jar, b"tampered");
+        std::fs::remove_file(
+            setup
+                .shared
+                .join("libraries/net/fabricmc/fabric-loader/0.14.9/fabric-loader-0.14.9.jar"),
+        )
+        .unwrap();
+        let result = setup.plan(old, MINECRAFT).await.map(|plan| plan.is_some());
+        assert!(matches!(result, Err(InstallError::Mismatch)));
         setup.clean();
     }
 
