@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   getContentChangelog,
-  getContentDetails,
-  getContentVersions,
   type ContentFile,
   type ContentSite,
   type ContentVersions,
+  type DetailSource,
   type ProjectDetails,
 } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
@@ -51,10 +50,11 @@ function messageOf(error: unknown): string {
 }
 
 export function useContentDetail(
-  instance: string,
+  asked: DetailSource,
   source: ContentSite,
   projectId: string,
   refreshKey: unknown,
+  fits: (file: ContentFile) => boolean,
 ): ContentDetail {
   const [details, setDetails] = useState<ProjectDetails | null>(null);
   const [detailsFailure, setDetailsFailure] = useState<string | null>(null);
@@ -76,7 +76,8 @@ export function useContentDetail(
 
   useEffect(() => {
     let stale = false;
-    getContentDetails(instance, source, projectId)
+    asked
+      .details(source, projectId)
       .then((found) => {
         if (!stale) setDetails(found);
       })
@@ -86,14 +87,15 @@ export function useContentDetail(
     return () => {
       stale = true;
     };
-  }, [instance, source, projectId, round]);
+  }, [asked, source, projectId, round]);
 
   const versionsKey = `${round}\n${generation}\n${page}`;
 
   useEffect(() => {
     if (answered.has(page) || versionsFailure?.key === versionsKey) return;
     let stale = false;
-    getContentVersions(instance, source, projectId, page)
+    asked
+      .versions(source, projectId, page)
       .then((found) => {
         if (stale) return;
         setAnswered((now) => new Map(now).set(page, found));
@@ -105,15 +107,7 @@ export function useContentDetail(
     return () => {
       stale = true;
     };
-  }, [
-    instance,
-    source,
-    projectId,
-    page,
-    answered,
-    versionsFailure,
-    versionsKey,
-  ]);
+  }, [asked, source, projectId, page, answered, versionsFailure, versionsKey]);
 
   const goTo = useCallback((next: number) => setPage(Math.max(0, next)), []);
 
@@ -167,7 +161,7 @@ export function useContentDetail(
     versionsLoading: shown === null && versionsFailure?.key !== versionsKey,
     versionsFailure:
       versionsFailure?.key === versionsKey ? versionsFailure.message : null,
-    newest: first?.files[0] ?? null,
+    newest: first?.files.find(fits) ?? null,
     installed: (shown ?? first)?.installed ?? null,
     changelog,
     setTab,

@@ -50,8 +50,8 @@ pub use history::{
 };
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{
-    Contents, InstallStatus, Installer, Installers, PackAction, PackState, ReleaseGame,
-    RunningDownload, SetupError, Step, Waiting,
+    Contents, InstallStatus, Installer, Installers, PackAction, PackFilePreview, PackHit, PackHits,
+    PackState, PackVersion, PackVersions, ReleaseGame, RunningDownload, SetupError, Step, Waiting,
 };
 pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
 pub use java::JavaRuntime;
@@ -108,7 +108,12 @@ pub(crate) mod testing {
                     .map(|seconds| format!("Retry-After: {seconds}\r\n"));
                 return (refusal.status, wait.unwrap_or_default(), Vec::new());
             }
-            match self.bodies.get(path) {
+            let without_query = path.split('?').next().unwrap_or(path);
+            match self
+                .bodies
+                .get(path)
+                .or_else(|| self.bodies.get(without_query))
+            {
                 Some(body) => (200, String::new(), body.clone()),
                 None => (404, String::new(), Vec::new()),
             }

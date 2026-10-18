@@ -32,7 +32,9 @@ import {
   targetLabel,
   type ContentFile,
   type ContentKind,
+  type ContentTarget,
   type DetailProject,
+  type DetailSource,
   type InstalledProject,
   type ProjectDetails,
   type ProjectLinks,
@@ -53,8 +55,20 @@ import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { Notice } from "@/components/ui/notice";
 import { RichText } from "@/components/rich-text";
 
+export interface DetailWording {
+  installed: (version: string | null) => string;
+  update: string;
+  nothing: string;
+  unfit: string;
+}
+
+export interface DetailStat {
+  label: string;
+  value: string;
+}
+
 interface ContentDetailProps {
-  instance: string;
+  asked: DetailSource;
   project: DetailProject;
   blocked: boolean;
   readOnly?: boolean;
@@ -62,6 +76,10 @@ interface ContentDetailProps {
   installing: boolean;
   failure: string | null;
   refreshKey: unknown;
+  wording?: DetailWording;
+  versionLine?: (file: ContentFile) => string;
+  fits?: (file: ContentFile) => boolean;
+  leadStat?: (newest: ContentFile) => DetailStat;
   onBack?: () => void;
   onInstall: (file: ContentFile) => void;
   onDismissFailure: () => void;
@@ -76,7 +94,28 @@ const KIND_LABELS: Record<ContentKind, string> = {
   mod: "Mod",
   resourcepack: "Resource pack",
   shader: "Shader",
+  modpack: "Modpack",
 };
+
+const CONTENT_WORDING: DetailWording = {
+  installed: (version) => (version ? `Installed ${version}` : "Installed"),
+  update: "Update",
+  nothing: "No file fits this modpack.",
+  unfit: "Not available",
+};
+
+function fileNameOf(file: ContentFile): string {
+  return file.fileName;
+}
+
+function always(): boolean {
+  return true;
+}
+
+function versionsFooter(target: ContentTarget): string {
+  const label = targetLabel(target);
+  return label ? `For ${label}, newest first` : "Newest first";
+}
 
 const LINKS: { key: keyof ProjectLinks; label: string }[] = [
   { key: "source", label: "Source" },
@@ -153,6 +192,7 @@ function ProjectAction({
   readOnly,
   elsewhere,
   installing,
+  wording,
   onInstall,
 }: {
   detail: Detail;
@@ -161,12 +201,13 @@ function ProjectAction({
   readOnly: boolean;
   elsewhere: InstalledProject | null;
   installing: boolean;
+  wording: DetailWording;
   onInstall: (file: ContentFile) => void;
 }) {
   if (installing) return <Installing />;
   if (elsewhere) {
     return elsewhere.custom ? (
-      <Installed>Installed</Installed>
+      <Installed>{wording.installed(null)}</Installed>
     ) : (
       <Muted>In modpack</Muted>
     );
@@ -181,20 +222,20 @@ function ProjectAction({
     );
     return (
       <Installed>
-        {installed
-          ? `Installed ${fileVersion(installed, name, target)}`
-          : "Installed"}
+        {wording.installed(
+          installed ? fileVersion(installed, name, target) : null,
+        )}
       </Installed>
     );
   }
   const newest = detail.newest;
   if (!newest) {
     if (detail.versionsLoading) return <Skeleton className="h-8 w-20" />;
-    return <Muted>Not available</Muted>;
+    return <Muted>{wording.unfit}</Muted>;
   }
   const version = fileVersion(newest, name, target);
   if (detail.installed === newest.id) {
-    return <Installed>{`Installed ${version}`}</Installed>;
+    return <Installed>{wording.installed(version)}</Installed>;
   }
   return (
     <Button
@@ -204,7 +245,7 @@ function ProjectAction({
       disabled={blocked}
       onClick={() => onInstall(newest)}
     >
-      {detail.installed === null ? "Install" : "Update"}
+      {detail.installed === null ? "Install" : wording.update}
     </Button>
   );
 }
@@ -233,6 +274,8 @@ function Overview({
   elsewhere,
   installing,
   failure,
+  wording,
+  leadStat,
   onInstall,
   onDismissFailure,
 }: {
@@ -243,10 +286,13 @@ function Overview({
   elsewhere: InstalledProject | null;
   installing: boolean;
   failure: string | null;
+  wording: DetailWording;
+  leadStat?: (newest: ContentFile) => DetailStat;
   onInstall: (file: ContentFile) => void;
   onDismissFailure: () => void;
 }) {
   const details = detail.details;
+  const lead = leadStat && detail.newest ? [leadStat(detail.newest)] : [];
   const [picture, setPicture] = useState<number | null>(null);
   const gallery =
     details?.gallery
@@ -299,13 +345,14 @@ function Overview({
               readOnly={readOnly}
               elsewhere={elsewhere}
               installing={installing}
+              wording={wording}
               onInstall={onInstall}
             />
           </div>
         </div>
         {details ? (
           <div className="flex flex-wrap gap-x-8 gap-y-2 px-0.5">
-            {statsOf(details).map((stat) => (
+            {[...lead, ...statsOf(details)].map((stat) => (
               <div key={stat.label} className="flex flex-col gap-0.5">
                 <span className="text-muted-foreground text-[11px] leading-3.5 font-semibold tracking-wider uppercase">
                   {stat.label}
@@ -493,19 +540,25 @@ function PictureDialog({
 function VersionRow({
   file,
   version,
+  line,
   installed,
+  fits,
   blocked,
   readOnly,
   installing,
+  wording,
   onChangelog,
   onInstall,
 }: {
   file: ContentFile;
   version: string;
+  line: string;
   installed: boolean;
+  fits: boolean;
   blocked: boolean;
   readOnly: boolean;
   installing: boolean;
+  wording: DetailWording;
   onChangelog: (file: ContentFile) => void;
   onInstall: (file: ContentFile) => void;
 }) {
@@ -523,7 +576,7 @@ function VersionRow({
           <TypePill type={file.releaseType} />
         </span>
         <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs leading-4 whitespace-nowrap">
-          <span className="truncate">{file.fileName}</span>
+          <span className="truncate">{line}</span>
           {parts.map((part) => (
             <span key={part} className="flex shrink-0 gap-1.5">
               <span aria-hidden="true">·</span>
@@ -545,8 +598,10 @@ function VersionRow({
         {installing ? (
           <Installing />
         ) : installed ? (
-          <Installed>Installed</Installed>
-        ) : readOnly ? null : (
+          <Installed>{wording.installed(null)}</Installed>
+        ) : readOnly ? null : !fits ? (
+          <Muted>{wording.unfit}</Muted>
+        ) : (
           <Button
             variant="outline"
             size="sm"
@@ -592,6 +647,9 @@ function Versions({
   installing,
   chosen,
   failure,
+  wording,
+  versionLine,
+  fits,
   onInstall,
   onDismissFailure,
 }: {
@@ -602,6 +660,9 @@ function Versions({
   installing: boolean;
   chosen: string | null;
   failure: string | null;
+  wording: DetailWording;
+  versionLine: (file: ContentFile) => string;
+  fits: (file: ContentFile) => boolean;
   onInstall: (file: ContentFile) => void;
   onDismissFailure: () => void;
 }) {
@@ -625,7 +686,7 @@ function Versions({
           <LoadingVersions />
         ) : versions.files.length === 0 ? (
           <p className="text-muted-foreground px-4 py-8 text-center">
-            No file fits this modpack.
+            {wording.nothing}
           </p>
         ) : (
           versions.files.map((file) => (
@@ -633,10 +694,13 @@ function Versions({
               key={file.id}
               file={file}
               version={fileVersion(file, project.name, versions.target)}
+              line={versionLine(file)}
               installed={file.id === detail.installed}
+              fits={fits(file)}
               blocked={blocked || installing}
               readOnly={readOnly}
               installing={installing && file.id === chosen}
+              wording={wording}
               onChangelog={detail.openChangelog}
               onInstall={onInstall}
             />
@@ -646,7 +710,7 @@ function Versions({
       <FailureStrip failure={failure} onDismiss={onDismissFailure} />
       <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs">
-          {versions ? `For ${targetLabel(versions.target)}, newest first` : ""}
+          {versions ? versionsFooter(versions.target) : ""}
         </p>
         <Button
           variant="ghost"
@@ -754,7 +818,7 @@ function ChangelogDialog({
 }
 
 export function ContentDetail({
-  instance,
+  asked,
   project,
   blocked,
   readOnly = false,
@@ -762,15 +826,20 @@ export function ContentDetail({
   installing,
   failure,
   refreshKey,
+  wording = CONTENT_WORDING,
+  versionLine = fileNameOf,
+  fits = always,
+  leadStat,
   onBack,
   onInstall,
   onDismissFailure,
 }: ContentDetailProps) {
   const detail = useContentDetail(
-    instance,
+    asked,
     project.source,
     project.id,
     refreshKey,
+    fits,
   );
   const elsewhere =
     detail.versions !== null && detail.installed === null ? held : null;
@@ -826,6 +895,8 @@ export function ContentDetail({
           elsewhere={elsewhere}
           installing={installing}
           failure={failure}
+          wording={wording}
+          leadStat={leadStat}
           onInstall={install}
           onDismissFailure={onDismissFailure}
         />
@@ -838,6 +909,9 @@ export function ContentDetail({
           installing={installing}
           chosen={chosen}
           failure={failure}
+          wording={wording}
+          versionLine={versionLine}
+          fits={fits}
           onInstall={install}
           onDismissFailure={onDismissFailure}
         />

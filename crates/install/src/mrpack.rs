@@ -80,6 +80,13 @@ pub(crate) struct PackIndex {
     files: Vec<IndexedFile>,
 }
 
+impl PackIndex {
+    /// How many files the game on this computer needs from the pack.
+    pub(crate) fn file_count(&self) -> usize {
+        self.files.len()
+    }
+}
+
 struct IndexedFile {
     file: InstalledFile,
     downloads: Vec<String>,

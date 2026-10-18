@@ -1,7 +1,10 @@
 import { describe, expect, test, vi } from "vitest";
 import {
+  activeFilters,
   categoryGroups,
   contentKey,
+  filtersFor,
+  NO_NARROWING,
   pathKey,
   replacedFileOf,
   twinKeys,
@@ -45,6 +48,30 @@ describe("pathKey", () => {
 
   test.each(PATHS)("%s is %s", (path, key) => {
     expect(pathKey(path)).toBe(key);
+  });
+});
+
+describe("filtersFor", () => {
+  const narrowing = {
+    ...NO_NARROWING,
+    categories: ["optimization"],
+    environment: "client" as const,
+    loader: "fabric",
+    minecraftVersion: "1.21.1",
+  };
+
+  test("sends the loader and the Minecraft version for modpacks only", () => {
+    const packs = filtersFor(narrowing, null, "modrinth", "modpack");
+    expect(packs.loader).toBe("fabric");
+    expect(packs.minecraftVersion).toBe("1.21.1");
+    expect(packs.environment).toBeNull();
+    expect(activeFilters(packs)).toBe(3);
+
+    const mods = filtersFor(narrowing, "newest", "modrinth", "mod");
+    expect(mods.loader).toBeNull();
+    expect(mods.minecraftVersion).toBeNull();
+    expect(mods.environment).toBe("client");
+    expect(activeFilters(mods)).toBe(2);
   });
 });
 

@@ -1,8 +1,8 @@
 use std::future::Future;
 
 use launcher_api::{
-    ContentCategory, ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery,
-    ContentSearch, ContentTarget, Project, ProjectSource,
+    ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLoader, ContentPage,
+    ContentQuery, ContentSearch, ContentTarget, Project, ProjectSource,
 };
 use serde::{Deserialize, Serialize};
 
@@ -61,6 +61,26 @@ pub struct ModrinthPack {
     pub icon_url: Option<String>,
     /// The project's page.
     pub url: String,
+}
+
+/// What a modpack has to run on for this launcher to install it: one of these loaders, on one of these Minecraft versions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackFit {
+    pub loaders: Vec<ContentLoader>,
+    pub minecraft_versions: Vec<String>,
+}
+
+impl PackFit {
+    /// Whether this launcher installs the pack version `file` is: it names a loader and a Minecraft version of the fit.
+    pub fn fits(&self, file: &ContentFile) -> bool {
+        file.loaders
+            .iter()
+            .any(|loader| self.loaders.contains(loader))
+            && file
+                .game_versions
+                .iter()
+                .any(|version| self.minecraft_versions.contains(version))
+    }
 }
 
 /// Where a project links to beside its own page.
@@ -126,7 +146,7 @@ pub trait ContentSource: Sync {
         kind: &ContentKind,
     ) -> impl Future<Output = Result<Vec<ContentCategory>, ContentError>> + Send;
 
-    /// The projects with these IDs, in the order asked. One the site does not know, or that is not a mod, a resource pack or a shader, is left out.
+    /// The projects with these IDs, in the order asked. One the site does not know, or of a kind this launcher does not know, is left out.
     fn projects(
         &self,
         ids: &[&str],

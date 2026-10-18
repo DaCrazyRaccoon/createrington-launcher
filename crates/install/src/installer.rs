@@ -10,8 +10,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use launcher_api::{ApiError, ErrorCode, Pack, PackSource, Project, ProjectSource};
-use launcher_content::{ContentSource, Modrinth};
+use launcher_api::{
+    ApiError, ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
+    ContentTarget, ErrorCode, Pack, PackSource, Pagination, Project, ProjectHit, ProjectSource,
+    CONTENT_MAX_PAGE_SIZE,
+};
+use launcher_content::{ContentSource, Modrinth, ModrinthPack, PackFit, ProjectDetails};
 use launcher_core::busy::{Busy, Claimed};
 use serde::Serialize;
 use tokio::sync::watch;
@@ -20,7 +24,7 @@ use crate::{
     cache::{CacheError, CachedFile, ProjectCache},
     content::{self, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin},
     disk,
-    download::Downloader,
+    download::{Download, Downloader},
     error::{with_causes, InstallError},
     fabric::{self, LoaderVersion},
     hash::Sha1,
@@ -113,6 +117,54 @@ pub struct PackState {
     pub kept: bool,
     /// What the installed release runs on, or the newest one while nothing is installed.
     pub game: Option<ReleaseGame>,
+}
+
+/// One page of the modpacks of a site this launcher can install, each marked with the instance that already holds its pack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackHits {
+    pub projects: Vec<PackHit>,
+    pub pagination: Pagination,
+}
+
+/// A modpack a search found, and the instance made from it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackHit {
+    #[serde(flatten)]
+    pub hit: ProjectHit,
+    /// The first instance made from this pack, when one exists.
+    pub instance: Option<InstanceId>,
+}
+
+/// One page of a modpack's versions, newest first, each marked whether this launcher installs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackVersions {
+    pub files: Vec<PackVersion>,
+    pub pagination: Pagination,
+    /// The version the first instance made from this pack holds, when one exists.
+    pub held: Option<String>,
+}
+
+/// A version of a modpack as its site lists it, and whether this launcher installs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackVersion {
+    #[serde(flatten)]
+    pub file: ContentFile,
+    pub fits: bool,
+}
+
+/// What the index of a pack file says, for the player to see before the file becomes an instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackFilePreview {
+    pub name: String,
+    pub version: String,
+    pub game: ReleaseGame,
+    /// How many files the pack brings for the game on this computer.
+    pub files: usize,
 }
 
 /// The Minecraft version an instance runs and the loader it runs on.
@@ -292,6 +344,10 @@ impl Plans {
 const LOADER_WORK_BYTES: u64 = 200_000_000;
 /// What a pack file whose index names no pack is called.
 const UNNAMED_PACK: &str = "Modpack";
+/// Where a pack file downloaded from Modrinth waits, below the cache, until it is imported.
+const PACK_FILES_DIR: &str = "packs";
+/// Numbers the pack files waiting in the cache, so two adds of one version never share a file.
+static NEXT_PACK_FILE: AtomicUsize = AtomicUsize::new(0);
 /// How long Mojang's list of versions is taken without asking again. A release comes out a few times a year.
 const RELEASES_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
 const SPARE_BYTES: u64 = 100_000_000;
@@ -306,6 +362,27 @@ pub(crate) fn seconds_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
+}
+
+/// A search of Modrinth's modpacks: no target of its own, the fit narrows it.
+fn pack_query(text: &str, filters: ContentFilters, page: ContentPage) -> ContentQuery {
+    ContentQuery {
+        text: text.to_owned(),
+        kind: ContentKind::Modpack,
+        target: ContentTarget::default(),
+        filters,
+        page,
+    }
+}
+
+/// The first instance made from the Modrinth modpack with this project ID.
+fn instance_of_pack<'a>(instances: &'a [Instance], project_id: &str) -> Option<&'a Instance> {
+    instances.iter().find(|instance| {
+        matches!(
+            &instance.origin,
+            Origin::Modrinth { project_id: Some(id), .. } if id == project_id
+        )
+    })
 }
 
 /// What an instance holds, as `Installer::contents` lists it.
@@ -410,6 +487,207 @@ impl Installers {
         fabric::versions(&self.downloader, &self.loaders.fabric_meta_url).await
     }
 
+    /// What a modpack has to run on for this launcher to install it: NeoForge or Fabric, on a version among `minecraft_versions`.
+    pub async fn pack_fit(&self) -> Result<PackFit, InstallError> {
+        Ok(PackFit {
+            loaders: vec![ContentLoader::Neoforge, ContentLoader::Fabric],
+            minecraft_versions: self.minecraft_versions().await?,
+        })
+    }
+
+    /// One page of the modpacks on Modrinth this launcher can install that match `text`, narrowed by `filters`; without a sort, the most downloaded first when `text` is empty. Each is marked with the instance that already holds its pack.
+    pub async fn search_packs(
+        &self,
+        modrinth: &Modrinth,
+        text: &str,
+        filters: ContentFilters,
+        page: ContentPage,
+    ) -> Result<PackHits, InstallError> {
+        let fit = self.pack_fit().await?;
+        let found = modrinth
+            .search_packs(&pack_query(text, filters, page), &fit)
+            .await?;
+        let instances = self.instances.list().await?;
+        let projects = found
+            .projects
+            .into_iter()
+            .map(|hit| {
+                let instance = instance_of_pack(&instances, &hit.project.id)
+                    .map(|instance| instance.id.clone());
+                PackHit { hit, instance }
+            })
+            .collect();
+        Ok(PackHits {
+            projects,
+            pagination: found.pagination,
+        })
+    }
+
+    /// How many modpacks `search_packs` would find, asked as one page of a single result.
+    pub async fn count_packs(
+        &self,
+        modrinth: &Modrinth,
+        text: &str,
+        filters: ContentFilters,
+    ) -> Result<u32, InstallError> {
+        let fit = self.pack_fit().await?;
+        let page = ContentPage { page: 0, limit: 1 };
+        let found = modrinth
+            .search_packs(&pack_query(text, filters, page), &fit)
+            .await?;
+        Ok(found.pagination.total)
+    }
+
+    /// Everything Modrinth tells about the modpack with this ID. `ContentNotFound` for a project that is not a modpack.
+    pub async fn pack_details(
+        &self,
+        modrinth: &Modrinth,
+        project_id: &str,
+    ) -> Result<ProjectDetails, InstallError> {
+        let details = modrinth.project_details(project_id).await?;
+        if details.project.kind != ContentKind::Modpack {
+            return Err(InstallError::ContentNotFound(ProjectSource::Modrinth));
+        }
+        Ok(details)
+    }
+
+    /// One page of the versions of the modpack with this ID, newest first, each marked whether this launcher installs it, naming the version an instance of the pack holds.
+    pub async fn pack_versions(
+        &self,
+        modrinth: &Modrinth,
+        project_id: &str,
+        page: ContentPage,
+    ) -> Result<PackVersions, InstallError> {
+        let fit = self.pack_fit().await?;
+        let listed = modrinth
+            .files(project_id, &ContentTarget::default(), page)
+            .await?;
+        let instances = self.instances.list().await?;
+        let held =
+            instance_of_pack(&instances, project_id).and_then(|instance| match &instance.origin {
+                Origin::Modrinth { version_id, .. } => version_id.clone(),
+                _ => None,
+            });
+        let files = listed
+            .files
+            .into_iter()
+            .map(|file| PackVersion {
+                fits: fit.fits(&file),
+                file,
+            })
+            .collect();
+        Ok(PackVersions {
+            files,
+            pagination: listed.pagination,
+            held,
+        })
+    }
+
+    /// The newest version of the modpack with this ID that this launcher installs, on `loader` and `minecraft_version` when they are given. `PackUnfit` when the pack has none.
+    pub async fn pack_newest(
+        &self,
+        modrinth: &Modrinth,
+        project_id: &str,
+        loader: Option<ContentLoader>,
+        minecraft_version: Option<String>,
+    ) -> Result<ContentFile, InstallError> {
+        let fit = self.pack_fit().await?;
+        let target = ContentTarget {
+            minecraft_version,
+            loader,
+        };
+        let wanted = |file: &ContentFile| {
+            fit.fits(file)
+                && target
+                    .loader
+                    .as_ref()
+                    .is_none_or(|loader| file.loaders.contains(loader))
+                && target
+                    .minecraft_version
+                    .as_ref()
+                    .is_none_or(|version| file.game_versions.contains(version))
+        };
+        let mut page = ContentPage {
+            page: 0,
+            limit: CONTENT_MAX_PAGE_SIZE,
+        };
+        loop {
+            let listed = modrinth.files(project_id, &target, page).await?;
+            if let Some(file) = listed.files.into_iter().find(wanted) {
+                return Ok(file);
+            }
+            page.page += 1;
+            if page.page >= listed.pagination.total_pages {
+                return Err(InstallError::PackUnfit);
+            }
+        }
+    }
+
+    /// A new instance for the Modrinth modpack version with this ID, as `import_pack_file` makes it from a file Modrinth knows: the version's pack file is downloaded into the cache, checked against the hash Modrinth publishes, imported and removed again. `PackUnfit` for a version this launcher does not install.
+    pub async fn add_pack_version(
+        &self,
+        modrinth: &Modrinth,
+        version_id: &str,
+    ) -> Result<Instance, InstallError> {
+        let file = modrinth.file(version_id).await?;
+        if !self.pack_fit().await?.fits(&file) {
+            return Err(InstallError::PackUnfit);
+        }
+        let project = modrinth
+            .projects(&[&file.project_id])
+            .await?
+            .into_iter()
+            .next()
+            .ok_or(InstallError::ContentNotFound(ProjectSource::Modrinth))?;
+        let known = ModrinthPack {
+            project_id: project.id,
+            version_id: file.id.clone(),
+            name: project.name,
+            summary: project.summary,
+            icon_url: project.icon_url,
+            url: project.url,
+        };
+        let folder = self.layout.cache().join(PACK_FILES_DIR);
+        tokio::fs::create_dir_all(&folder)
+            .await
+            .map_err(InstallError::Disk)?;
+        let number = NEXT_PACK_FILE.fetch_add(1, Ordering::Relaxed);
+        let download = Download {
+            path: folder.join(format!("{version_id}-{number}.mrpack")),
+            ..Download::of_content(&file, &folder)
+                .map_err(|error| InstallError::content_download(&file, error))?
+        };
+        let fetched = self
+            .downloader
+            .fetch(vec![download.clone()], &Progress::new())
+            .await;
+        let made = match fetched {
+            Ok(()) => match mrpack::read_index(&download.path).await {
+                Ok(index) => self.import_pack(&download.path, index, Some(known)).await,
+                Err(error) => Err(error),
+            },
+            Err(error) => Err(InstallError::from(error)),
+        };
+        if let Err(error) = tokio::fs::remove_file(&download.path).await {
+            log::warn!(
+                "the downloaded pack file {} stays: {error}",
+                download.path.display()
+            );
+        }
+        made
+    }
+
+    /// What the pack file at `path` holds, read from its index the way `import_pack_file` reads it, with the same refusals.
+    pub async fn peek_pack_file(&self, path: &Path) -> Result<PackFilePreview, InstallError> {
+        let index = mrpack::read_index(path).await?;
+        Ok(PackFilePreview {
+            game: ReleaseGame::of_game(&index.game),
+            files: index.file_count(),
+            name: index.name,
+            version: index.version,
+        })
+    }
+
     /// A new instance without a pack, as `Instances::create_custom` makes it, for a version among `minecraft_versions`: an older release is refused as too old, a version Mojang does not list as not existing.
     pub async fn create_custom(
         &self,
@@ -432,6 +710,16 @@ impl Installers {
         let index = mrpack::read_index(path).await?;
         let sha1 = Sha1::of_file(path).await.map_err(InstallError::Disk)?;
         let known = modrinth.pack_of(&sha1.to_string()).await?;
+        self.import_pack(path, index, known).await
+    }
+
+    /// The instance for the pack file at `path`, whose index was read as `index`: named and described after `known` when Modrinth knows the file, after the index otherwise.
+    async fn import_pack(
+        &self,
+        path: &Path,
+        index: PackIndex,
+        known: Option<ModrinthPack>,
+    ) -> Result<Instance, InstallError> {
         let named = |name: &str| match name.trim() {
             "" => None,
             name => Some(name.to_owned()),
@@ -4912,6 +5200,218 @@ displayURL = "https://example.com/handmade"
             Err(InstallError::ContentSite(_))
         ));
         assert_eq!(folders(), 2, "a refused import makes no instance");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    const PACK_SEARCH_ON_MODRINTH: &str = r#"{"hits":[
+        {"project_id":"1KVo5zza","project_type":"modpack","slug":"fabulously-optimized","author":"robotkoer","title":"Fabulously Optimized","description":"Fast","categories":["fabric","optimization"],"downloads":5,"icon_url":null},
+        {"project_id":"AANobbMI","project_type":"mod","slug":"sodium","author":"jellysquid3","title":"Sodium","description":"","categories":[],"downloads":1,"icon_url":null}
+    ],"offset":0,"limit":20,"total_hits":2}"#;
+
+    fn pack_version_on_modrinth(
+        site: &Site,
+        id: &str,
+        loader: &str,
+        minecraft: &str,
+        pack: &[u8],
+    ) -> serde_json::Value {
+        json!({
+            "game_versions": [minecraft], "loaders": [loader], "id": id, "project_id": "1KVo5zza",
+            "name": format!("FO {id}"), "version_number": id, "changelog": null, "date_published": null,
+            "downloads": 1, "version_type": "release",
+            "files": [{"hashes": {"sha1": Sha1::of(pack).to_string()}, "url": site.url("/files/fo.mrpack"), "filename": "fo.mrpack", "primary": true, "size": pack.len()}],
+            "dependencies": []
+        })
+    }
+
+    #[tokio::test]
+    async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_from_its_downloaded_file(
+    ) {
+        let (installers, site, root, _) = installers("installer-add-pack").await;
+        publish_versions(
+            &site,
+            &[
+                version(&site, "1.21.1", ASSETS),
+                version(&site, "1.19", &[]),
+            ],
+        );
+        let picked = root.join("picked");
+        let pack = mrpack::tests::write_pack_file(&site, &picked, "1.0.0");
+        site.page("/files/fo.mrpack", &pack);
+        let fitting = pack_version_on_modrinth(&site, "packVers", "neoforge", "1.21.1", &pack);
+        let old = pack_version_on_modrinth(&site, "oldVers0", "quilt", "1.18.2", &pack);
+        let fabric = pack_version_on_modrinth(&site, "fabVers0", "fabric", "1.19", &pack);
+        site.page("/search", PACK_SEARCH_ON_MODRINTH.as_bytes());
+        site.page("/project/1KVo5zza", PACK_PROJECT_ON_MODRINTH.as_bytes());
+        site.page(
+            "/project/1KVo5zza/version",
+            &serde_json::to_vec(&json!([fitting, old, fabric])).unwrap(),
+        );
+        site.page("/version/packVers", &serde_json::to_vec(&fitting).unwrap());
+        site.page("/version/oldVers0", &serde_json::to_vec(&old).unwrap());
+        let modrinth = Modrinth::at(&site.url("")).unwrap();
+
+        let found = installers
+            .search_packs(
+                &modrinth,
+                "fab",
+                ContentFilters::default(),
+                ContentPage::default(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(found.projects.len(), 1, "the mod is not a pack");
+        assert_eq!(found.projects[0].hit.project.id, "1KVo5zza");
+        assert_eq!(found.projects[0].hit.project.kind, ContentKind::Modpack);
+        assert_eq!(found.projects[0].instance, None);
+        assert_eq!(found.pagination.total, 2);
+        let searches = || {
+            site.requests()
+                .iter()
+                .filter(|page| page.starts_with("/search?"))
+                .count()
+        };
+        assert_eq!(searches(), 1);
+        assert_eq!(
+            installers
+                .count_packs(&modrinth, "", ContentFilters::default())
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(searches(), 2);
+
+        let details = installers
+            .pack_details(&modrinth, "1KVo5zza")
+            .await
+            .unwrap();
+        assert_eq!(details.project.kind, ContentKind::Modpack);
+        assert_eq!(details.project.name.trim(), "FO on Modrinth");
+        site.page(
+            "/project/AANobbMI",
+            PACK_PROJECT_ON_MODRINTH
+                .replace("1KVo5zza", "AANobbMI")
+                .replace("\"modpack\"", "\"mod\"")
+                .as_bytes(),
+        );
+        assert!(matches!(
+            installers.pack_details(&modrinth, "AANobbMI").await,
+            Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
+        ));
+
+        let versions = installers
+            .pack_versions(&modrinth, "1KVo5zza", ContentPage::default())
+            .await
+            .unwrap();
+        assert_eq!(versions.files.len(), 3);
+        assert_eq!(versions.files[0].file.id, "packVers");
+        assert!(versions.files[0].fits);
+        assert_eq!(versions.files[1].file.id, "oldVers0");
+        assert!(!versions.files[1].fits, "Quilt on 1.18.2 is not installed");
+        assert!(versions.files[2].fits);
+        assert_eq!(versions.held, None);
+
+        let newest = |loader, version: Option<&str>| {
+            installers.pack_newest(&modrinth, "1KVo5zza", loader, version.map(str::to_owned))
+        };
+        assert_eq!(newest(None, None).await.unwrap().id, "packVers");
+        assert_eq!(
+            newest(Some(ContentLoader::Fabric), None).await.unwrap().id,
+            "fabVers0"
+        );
+        assert_eq!(newest(None, Some("1.19")).await.unwrap().id, "fabVers0");
+        assert!(matches!(
+            newest(Some(ContentLoader::Fabric), Some("1.21.1")).await,
+            Err(InstallError::PackUnfit)
+        ));
+        assert!(matches!(
+            newest(Some(ContentLoader::Quilt), None).await,
+            Err(InstallError::PackUnfit)
+        ));
+
+        assert!(matches!(
+            installers.add_pack_version(&modrinth, "oldVers0").await,
+            Err(InstallError::PackUnfit)
+        ));
+        let before = site.requests().len();
+        let added = installers
+            .add_pack_version(&modrinth, "packVers")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            added.name, "Fabulously Optimized",
+            "named as the listing names the project"
+        );
+        assert_eq!(
+            added.origin,
+            Origin::Modrinth {
+                project_id: Some("1KVo5zza".into()),
+                version_id: Some("packVers".into()),
+            }
+        );
+        assert_eq!(
+            added.project.as_ref().map(|project| project.url.as_str()),
+            Some("https://modrinth.com/modpack/fabulously-optimized")
+        );
+        assert_eq!(
+            std::fs::read(added.folder().join("pack.mrpack")).unwrap(),
+            pack
+        );
+        assert_eq!(
+            std::fs::read_dir(root.join("cache/packs")).unwrap().count(),
+            0,
+            "the downloaded file is removed once imported"
+        );
+        let asked: Vec<String> = site.requests().split_off(before);
+        assert!(
+            asked.iter().any(|page| page == "/files/fo.mrpack"),
+            "{asked:?}"
+        );
+        assert!(
+            !asked.iter().any(|page| page.starts_with("/version_file/")),
+            "the version is known, the file's hash is not looked up: {asked:?}"
+        );
+
+        let found = installers
+            .search_packs(
+                &modrinth,
+                "fab",
+                ContentFilters::default(),
+                ContentPage::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(found.projects[0].instance, Some(added.id.clone()));
+        let versions = installers
+            .pack_versions(&modrinth, "1KVo5zza", ContentPage::default())
+            .await
+            .unwrap();
+        assert_eq!(versions.held.as_deref(), Some("packVers"));
+
+        let preview = installers
+            .peek_pack_file(&picked.join("pack.mrpack"))
+            .await
+            .unwrap();
+        assert_eq!(
+            preview,
+            PackFilePreview {
+                name: "Fabulously Optimized".into(),
+                version: "1.0.0".into(),
+                game: ReleaseGame {
+                    minecraft_version: "1.21.1".into(),
+                    loader: Some(LoaderKind::NeoForge),
+                },
+                files: mrpack::tests::FILES.len(),
+            }
+        );
+        let text = picked.join("notes.txt");
+        std::fs::write(&text, b"not a pack").unwrap();
+        assert!(matches!(
+            installers.peek_pack_file(&text).await,
+            Err(InstallError::NotAPack)
+        ));
         let _ = std::fs::remove_dir_all(&root);
     }
 

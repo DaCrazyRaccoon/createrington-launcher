@@ -72,7 +72,7 @@ export interface ContentInstalled {
   skipped: string[];
 }
 
-export type ContentKind = "mod" | "resourcepack" | "shader";
+export type ContentKind = "mod" | "resourcepack" | "shader" | "modpack";
 
 export interface ContentProject {
   source: ContentSite;
@@ -185,6 +185,8 @@ export interface Narrowing {
   updatedWithin: ContentAge | null;
   license: string | null;
   openSource: boolean;
+  loader: string | null;
+  minecraftVersion: string | null;
 }
 
 export interface ContentFilters {
@@ -194,6 +196,8 @@ export interface ContentFilters {
   updatedWithin: ContentAge | null;
   license: string | null;
   openSource: boolean;
+  loader: string | null;
+  minecraftVersion: string | null;
 }
 
 export const NO_NARROWING: Narrowing = {
@@ -202,6 +206,8 @@ export const NO_NARROWING: Narrowing = {
   updatedWithin: null,
   license: null,
   openSource: false,
+  loader: null,
+  minecraftVersion: null,
 };
 
 export const CURSEFORGE_MOST_RESULTS = 10_000;
@@ -253,6 +259,7 @@ export function filtersFor(
   kind: ContentKind,
 ): ContentFilters {
   const modrinth = site === "modrinth";
+  const modpack = kind === "modpack";
   return {
     categories: [...narrowing.categories],
     sort,
@@ -260,6 +267,8 @@ export function filtersFor(
     updatedWithin: modrinth ? narrowing.updatedWithin : null,
     license: modrinth ? narrowing.license : null,
     openSource: modrinth && narrowing.openSource,
+    loader: modpack ? narrowing.loader : null,
+    minecraftVersion: modpack ? narrowing.minecraftVersion : null,
   };
 }
 
@@ -269,7 +278,9 @@ export function activeFilters(filters: ContentFilters): number {
     Number(filters.environment !== null) +
     Number(filters.updatedWithin !== null) +
     Number(filters.license !== null) +
-    Number(filters.openSource)
+    Number(filters.openSource) +
+    Number(filters.loader !== null) +
+    Number(filters.minecraftVersion !== null)
   );
 }
 
@@ -349,6 +360,23 @@ export function getContentVersions(
   });
 }
 
+export interface DetailSource {
+  details: (site: ContentSite, projectId: string) => Promise<ProjectDetails>;
+  versions: (
+    site: ContentSite,
+    projectId: string,
+    page: number,
+  ) => Promise<ContentVersions>;
+}
+
+export function detailsOfInstance(instance: string): DetailSource {
+  return {
+    details: (site, projectId) => getContentDetails(instance, site, projectId),
+    versions: (site, projectId, page) =>
+      getContentVersions(instance, site, projectId, page),
+  };
+}
+
 export function getContentChangelog(
   source: ContentSite,
   projectId: string,
@@ -413,7 +441,7 @@ export const SITE_LABELS: Record<ContentSite, string> = {
   modrinth: "Modrinth",
 };
 
-const LOADER_LABELS: Record<string, string> = {
+export const LOADER_LABELS: Record<string, string> = {
   neoforge: "NeoForge",
   forge: "Forge",
   fabric: "Fabric",

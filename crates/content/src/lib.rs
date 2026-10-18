@@ -17,7 +17,7 @@ pub use error::ContentError;
 pub use key::{CurseforgeKey, KeyError, KeyFailure, KeyStatus, KeyStore, KeyStoreError};
 pub use modrinth::{Modrinth, MODRINTH_API};
 pub use source::{
-    ContentSource, HashedFile, IdentifiedFile, InstalledContent, ModrinthPack, NewestFile,
+    ContentSource, HashedFile, IdentifiedFile, InstalledContent, ModrinthPack, NewestFile, PackFit,
     ProjectDetails, ProjectLinks,
 };
 

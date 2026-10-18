@@ -260,6 +260,7 @@ export function MainScreen({
               onRun={(id) => openInstance(id, true)}
               onStop={(id, name) => setStopping({ id, name })}
               onInstallPack={installPack}
+              onCreated={(created) => openInstance(created.id, true)}
             />
           ) : navigation.page === "settings" ? (
             <SettingsPage

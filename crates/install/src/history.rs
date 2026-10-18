@@ -112,6 +112,7 @@ impl DownloadKind {
             ContentKind::Mod => Self::Mod,
             ContentKind::Resourcepack => Self::Resourcepack,
             ContentKind::Shader => Self::Shader,
+            ContentKind::Modpack => Self::Modpack,
             ContentKind::Other(_) => Self::Other,
         }
     }

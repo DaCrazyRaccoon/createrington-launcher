@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Checkbox,
@@ -33,6 +33,7 @@ import {
   type Confirmation,
 } from "@/pages/modpack/contents/hooks/use-add-content";
 import {
+  detailsOfInstance,
   formatCount,
   formatSize,
   projectKey,
@@ -461,6 +462,7 @@ function AddContentSteps({
   const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const resultsKey = add.resultsKey;
+  const asked = useMemo(() => detailsOfInstance(instance), [instance]);
 
   useEffect(() => {
     list.current?.scrollTo({ top: 0 });
@@ -502,7 +504,7 @@ function AddContentSteps({
     return (
       <ContentDetail
         key={key}
-        instance={instance}
+        asked={asked}
         project={hit}
         held={hit.installed}
         blocked={rowBlocked}
