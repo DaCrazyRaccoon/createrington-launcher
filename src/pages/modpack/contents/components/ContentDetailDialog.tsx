@@ -7,7 +7,6 @@ import {
   type ContentItem,
 } from "@/lib/contents";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { DIALOG_FRAME } from "@/pages/modpack/contents/components/content-dialog";
 import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
 import { DialogContent } from "@/components/ui/dialog";
 
@@ -50,7 +49,8 @@ export function ContentDetailDialog({
       }}
     >
       <DialogContent
-        className={DIALOG_FRAME}
+        size="large"
+        className="text-sm"
         onInteractOutside={keepOpenOnTitleBar}
       >
         {shown && project && (

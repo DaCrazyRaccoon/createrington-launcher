@@ -51,7 +51,6 @@ import {
   type DetailWording,
 } from "@/pages/modpack/contents/components/ContentDetail";
 import {
-  DIALOG_FRAME,
   DialogBottom as Footer,
   DialogTop as Header,
   Muted,
@@ -706,7 +705,8 @@ export function AddInstanceDialog({
       }}
     >
       <DialogContent
-        className={DIALOG_FRAME}
+        size="large"
+        className="text-sm"
         onInteractOutside={keepOpenOnTitleBar}
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
