@@ -95,9 +95,8 @@ function NameCell({ item }: { item: ContentItem }) {
     return (
       <div className="flex min-w-0 items-center gap-3">
         <PackageTile />
-        <div className="flex min-w-0 flex-col">
+        <div className="flex h-9 min-w-0 flex-col justify-center">
           <span className="truncate font-medium">{item.name}</span>
-          <span className="h-4" />
         </div>
       </div>
     );
