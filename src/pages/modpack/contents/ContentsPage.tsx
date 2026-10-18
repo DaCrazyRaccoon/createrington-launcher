@@ -33,6 +33,7 @@ import {
   detailProjectOf,
   displayName,
   isCustom,
+  isReplaceable,
   KIND_OF_FOLDER,
   matches,
   siteOf,
@@ -550,7 +551,9 @@ export function ContentsPage({
         instance={instance}
         item={shownDetail}
         blocked={blocked}
-        readOnly={!managed}
+        readOnly={
+          !managed || (shownDetail !== null && !isReplaceable(shownDetail))
+        }
         installing={shownDetail !== null && updating.has(rowKeyOf(shownDetail))}
         failure={actions.failure}
         refreshKey={contents.items}

@@ -627,6 +627,10 @@ export function isCustom(item: ContentItem): boolean {
   return item.origin.origin !== "pack";
 }
 
+export function isReplaceable(item: ContentItem): boolean {
+  return item.origin.origin !== "pack" || item.origin.fileId !== null;
+}
+
 export function displayName(item: ContentItem): string {
   return siteOf(item) ? item.title : item.name;
 }

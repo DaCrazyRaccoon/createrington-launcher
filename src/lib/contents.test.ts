@@ -5,6 +5,7 @@ import {
   contentKey,
   detailProjectOf,
   filtersFor,
+  isReplaceable,
   NO_NARROWING,
   pathKey,
   replacedFileOf,
@@ -197,5 +198,24 @@ describe("siteOf and detailProjectOf", () => {
   test("a pack file nobody matched has no project", () => {
     expect(siteOf(ofPack(null))).toBeNull();
     expect(detailProjectOf(ofPack(null))).toBeNull();
+  });
+});
+
+describe("isReplaceable", () => {
+  test("a pack file listed by hash cannot be replaced yet", () => {
+    const listed: ContentItem = {
+      ...item("mods/sodium.jar"),
+      origin: { origin: "pack", fileId: null, projectId: null, source: null },
+    };
+    expect(isReplaceable(listed)).toBe(false);
+  });
+
+  test("a pack file with a CurseForge ID and a custom file can", () => {
+    const shipped: ContentItem = {
+      ...item("mods/create.jar"),
+      origin: { origin: "pack", fileId: 11, projectId: 1011, source: null },
+    };
+    expect(isReplaceable(shipped)).toBe(true);
+    expect(isReplaceable(item("mods/own.jar"))).toBe(true);
   });
 });
