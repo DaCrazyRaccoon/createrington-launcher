@@ -4567,8 +4567,13 @@ displayURL = "https://example.com/handmade"
             contents: b"iris mod",
             page: "/pack/iris.jar",
         };
+        let sodium_two = mrpack::tests::Shipped {
+            path: "mods/sodium.jar",
+            contents: b"sodium mod two",
+            page: "/pack/sodium-two.jar",
+        };
         let files = vec![
-            mrpack::tests::file_entry(&site, &mrpack::tests::FILES[0], None),
+            mrpack::tests::file_entry(&site, &sodium_two, None),
             mrpack::tests::file_entry(&site, &iris, None),
         ];
         let dependencies = mrpack::tests::dependencies("1.21.1", Some(("neoforge", "21.1.249")));
@@ -4587,7 +4592,12 @@ displayURL = "https://example.com/handmade"
 
         let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
         assert_eq!(read("mods/iris.jar"), b"iris mod");
-        assert_eq!(read("mods/sodium.jar.disabled"), b"sodium mod");
+        assert_eq!(
+            read("mods/sodium.jar.disabled"),
+            b"sodium mod two",
+            "the changed file stays switched off"
+        );
+        assert!(!instance.join("mods/sodium.jar").exists());
         assert_eq!(read("mods/own.jar"), b"the player's own");
         assert_eq!(read("config/sodium.toml"), b"newer settings");
         assert_eq!(read("options.txt"), b"my options");
@@ -4604,11 +4614,18 @@ displayURL = "https://example.com/handmade"
         assert_eq!(history[0].item.file, "Fabulously Optimized-1.1.0.mrpack");
 
         std::fs::remove_file(instance.join("mods/iris.jar")).unwrap();
+        let requests = site.requests().len();
         installer.install(&source).await.unwrap();
         assert_eq!(read("mods/iris.jar"), b"iris mod");
+        let asked_for: Vec<_> = site.requests().split_off(requests);
+        assert_eq!(
+            asked_for,
+            ["/pack/iris.jar"],
+            "the switched-off file is not asked for again"
+        );
 
         installer.repair(&source).await.unwrap();
-        assert!(instance.join("mods/sodium.jar").is_file());
+        assert_eq!(read("mods/sodium.jar"), b"sodium mod two");
         assert!(!instance.join("mods/sodium.jar.disabled").exists());
         assert_eq!(asked(&source), 0);
         let _ = std::fs::remove_dir_all(&root);

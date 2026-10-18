@@ -1058,7 +1058,7 @@ pub(crate) struct Listing {
     pub overrides: Vec<(String, Vec<u8>)>,
 }
 
-/// Compares a release that names its files by path and hash with what the launcher put into the instance before, as `plan` does for a release the app announces: a file in place with its hash stays, a new one is downloaded, and one that is gone is removed. Nothing in the instance changes yet. A file the player switched off stays off unless `repair` is set, which also hashes every file and counts it into the progress and puts every override back. A file of the player's at a listed path makes way for the pack's and is told in the outcome.
+/// Compares a release that names its files by path and hash with what the launcher put into the instance before, as `plan` does for a release the app announces: a file in place with its hash stays, a new one is downloaded, and one that is gone is removed. Nothing in the instance changes yet. A file the player switched off stays off, also when the release changes it, unless `repair` is set, which also hashes every file and counts it into the progress and puts every override back. A file of the player's at a listed path makes way for the pack's and is told in the outcome.
 pub(crate) async fn plan_listed(
     instance: &Path,
     listing: Listing,
@@ -1142,8 +1142,20 @@ pub(crate) async fn plan_listed(
         }
         if !there {
             let off = toggled(&target.path);
-            let switched_off =
-                !paths.contains(&key(&off)) && is_in_place(&at(instance, &off)).await;
+            let off_free = !paths.contains(&key(&off));
+            let was_off = off_free
+                && repair.is_none()
+                && before
+                    .bases
+                    .iter()
+                    .any(|base| base.files.iter().any(|file| file.file.path == off));
+            let known_off = before.bases.iter().any(|base| base.holds(&off, sha1));
+            let switched_off = off_free
+                && if known_off && repair.is_none() {
+                    has_size(&instance.join(&off), size).await
+                } else {
+                    is_in_place(&at(instance, &off)).await
+                };
             if switched_off && repair.is_none() {
                 paths.insert(key(&off));
                 target.path = off;
@@ -1153,6 +1165,10 @@ pub(crate) async fn plan_listed(
                     to: target.path.clone(),
                 });
             } else {
+                if was_off {
+                    paths.insert(key(&off));
+                    target.path = off;
+                }
                 incoming.push(target.path.clone());
                 downloads.push(Download {
                     url,
