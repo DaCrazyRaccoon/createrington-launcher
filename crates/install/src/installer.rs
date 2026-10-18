@@ -24,7 +24,7 @@ use crate::{
     cache::{CacheError, CachedFile, ProjectCache},
     content::{self, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin},
     disk,
-    download::{Download, Downloader},
+    download::{AppHost, Download, Downloader},
     error::{with_causes, InstallError},
     fabric::{self, LoaderVersion},
     hash::Sha1,
@@ -433,8 +433,12 @@ pub struct Installers {
 }
 
 impl Installers {
-    /// `root` is the launcher's local data folder and `instances` the instances in it. The project cache and the download history are opened in their folders there; one that cannot be opened lives in memory for this run.
-    pub fn new(root: impl Into<PathBuf>, instances: Instances) -> Result<Self, SetupError> {
+    /// `root` is the launcher's local data folder and `instances` the instances in it. The project cache and the download history are opened in their folders there; one that cannot be opened lives in memory for this run. `app` is where the files the app serves itself are downloaded from.
+    pub fn new(
+        root: impl Into<PathBuf>,
+        instances: Instances,
+        app: AppHost,
+    ) -> Result<Self, SetupError> {
         let layout = Layout::new(root);
         for folder in [layout.data(), layout.cache()] {
             if let Err(error) = std::fs::create_dir_all(&folder) {
@@ -446,7 +450,7 @@ impl Installers {
         Ok(Self::with(
             layout,
             instances,
-            Downloader::new()?,
+            Downloader::new(app)?,
             Mojang::default(),
             LoaderSources::default(),
             cache,
