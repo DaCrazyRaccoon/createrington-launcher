@@ -22,6 +22,7 @@ use crate::{
     disk,
     download::Downloader,
     error::{with_causes, InstallError},
+    fabric::{self, LoaderVersion},
     history::{DownloadAction, DownloadHistory, DownloadItem, DownloadKind, Ending, HistoryError},
     instance::{Instance, InstanceId, Instances, Named, Origin},
     java::{self, JavaPlan},
@@ -367,6 +368,11 @@ impl Installers {
     /// The versions of Minecraft an instance can be made for, the newest first: Mojang's full releases from 1.19 on.
     pub async fn minecraft_versions(&self) -> Result<Vec<String>, InstallError> {
         Ok(self.releases().await?.offered().to_vec())
+    }
+
+    /// The versions of the Fabric loader an instance can be made with, the stable ones first and each group the newest first, as Fabric's meta server lists them.
+    pub async fn fabric_versions(&self) -> Result<Vec<LoaderVersion>, InstallError> {
+        fabric::versions(&self.downloader, &self.loaders.fabric_meta_url).await
     }
 
     /// A new instance without a pack, as `Instances::create_custom` makes it, for a version among `minecraft_versions`: an older release is refused as too old, a version Mojang does not list as not existing.
@@ -1529,7 +1535,7 @@ impl Installer {
             parts.extend(minecraft::recorded(shared, &game.minecraft).await?);
         }
         if let Some(loader) = &game.loader {
-            parts.extend(loader::recorded(shared, loader).await?);
+            parts.extend(loader::recorded(shared, loader, &game.minecraft).await?);
         }
         progress.expect(parts.iter().map(Recorded::size).sum());
         for part in parts {
@@ -1737,6 +1743,7 @@ pub(crate) mod tests {
         let maven = publish(&site, VERSION, "1.21.1", json!([]));
         let loaders = LoaderSources {
             neoforge_maven_url: maven.url,
+            fabric_meta_url: site.url("/meta"),
         };
         let installers = Installers::with(
             Layout::new(&root),
@@ -3775,10 +3782,10 @@ displayURL = "https://example.com/handmade"
         ));
         *source.refusal.lock().unwrap() = None;
 
-        source.pack.lock().unwrap().mod_loader.id = "fabric-0.16.5".into();
+        source.pack.lock().unwrap().mod_loader.id = "forge-52.0.1".into();
         let result = installer.install(&source).await;
         assert!(
-            matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "fabric-0.16.5")
+            matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "forge-52.0.1")
         );
         assert!(site.requests().is_empty());
         assert_eq!(installer.status(), idle(0, 0));
@@ -4013,16 +4020,144 @@ displayURL = "https://example.com/handmade"
     }
 
     #[tokio::test]
+    async fn custom_instance_with_fabric_installs_it_without_a_program_and_starts_through_knot() {
+        let (installer, site, root, _) =
+            custom_installer("installer-custom-fabric", "1.21.1", Some("fabric-0.16.5")).await;
+        let meta = fabric::tests::publish(&site, "0.16.5", "1.21.1");
+        let source = pack(&site);
+
+        installer.install(&source).await.unwrap();
+
+        let all = JAVA_BYTES + CLIENT_BYTES + meta.size;
+        assert_eq!(installer.status(), idle(all, all));
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            custom_state(PackAction::Play, Some(LoaderKind::Fabric))
+        );
+        assert!(root.join("shared/fabric/0.16.5-1.21.1.json").is_file());
+        assert!(!root.join("shared/neoforge").exists());
+        assert!(site
+            .requests()
+            .iter()
+            .all(|page| !page.ends_with("installer.jar")));
+        let profile = installer.profile().await.unwrap();
+        assert_eq!(
+            profile.main_class,
+            "net.fabricmc.loader.impl.launch.knot.KnotClient"
+        );
+        assert_eq!(
+            profile.values["version_name"],
+            "fabric-loader-0.16.5-1.21.1"
+        );
+        assert!(profile
+            .jvm_arguments
+            .contains(&"-DFabricMcEmu= net.minecraft.client.main.Main ".to_owned()));
+        assert!(profile.values["classpath"].contains("fabric-loader-0.16.5.jar"));
+        assert!(profile.values["classpath"].contains("intermediary-1.21.1.jar"));
+
+        let requests = site.requests().len();
+        installer.repair(&source).await.unwrap();
+        let checked = installer.status().progress;
+        assert_eq!(checked.done, checked.total);
+        assert!(checked.total >= all, "every file was hashed: {checked:?}");
+        assert_eq!(site.requests().len(), requests, "nothing was downloaded");
+
+        std::fs::remove_file(
+            root.join(
+                "shared/libraries/net/fabricmc/fabric-loader/0.16.5/fabric-loader-0.16.5.jar",
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            installer.installed_state().await.unwrap().action,
+            PackAction::Install
+        );
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+        assert_eq!(installer.status(), idle(meta.size, meta.size));
+        let asked_again: Vec<_> = site.requests().split_off(requests);
+        assert!(
+            asked_again
+                .iter()
+                .all(|page| page.ends_with("profile/json")
+                    || page.ends_with("fabric-loader-0.16.5.jar")),
+            "{asked_again:?}"
+        );
+        assert!(installer.profile().await.is_ok());
+        assert_eq!(asked(&source), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn fabric_made_for_another_minecraft_version_is_refused_by_name() {
+        let (installer, site, root, _) = custom_installer(
+            "installer-custom-fabric-mismatch",
+            "1.21.1",
+            Some("fabric-0.16.5"),
+        )
+        .await;
+        fabric::tests::publish(&site, "0.16.5", "1.21.4");
+        site.page(
+            "/meta/versions/intermediary/1.21.1",
+            &serde_json::to_vec(&json!([])).unwrap(),
+        );
+        let source = pack(&site);
+
+        let result = installer.install(&source).await;
+
+        assert!(matches!(
+            result,
+            Err(InstallError::LoaderMismatch { loader, minecraft })
+                if loader == "Fabric 0.16.5" && minecraft == "1.21.1"
+        ));
+        assert_eq!(
+            installer.installed_state().await.unwrap().action,
+            PackAction::Install
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn fabric_versions_are_listed_from_the_meta_server() {
+        let (installers, site, root, _) = installers("installer-fabric-versions").await;
+        site.page(
+            "/meta/versions/loader",
+            &serde_json::to_vec(&json!([
+                {"version": "0.20.0", "stable": false},
+                {"version": "0.19.5", "stable": true},
+            ]))
+            .unwrap(),
+        );
+
+        let listed = installers.fabric_versions().await.unwrap();
+
+        assert_eq!(
+            listed,
+            [
+                LoaderVersion {
+                    version: "0.19.5".into(),
+                    stable: true
+                },
+                LoaderVersion {
+                    version: "0.20.0".into(),
+                    stable: false
+                },
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn custom_instance_made_for_a_loader_this_launcher_does_not_install_is_reported() {
         let (installers, site, root, _) = installers("installer-custom-unsupported").await;
-        let folder = root.join("instances").join("Fabric");
+        let folder = root.join("instances").join("Forge");
         std::fs::create_dir_all(&folder).unwrap();
         let stored = json!({
             "format": 1,
-            "id": "fabric-by-hand",
-            "name": "Fabric",
+            "id": "forge-by-hand",
+            "name": "Forge",
             "channel": "dev",
-            "origin": { "source": "custom", "minecraftVersion": "1.21.1", "loader": "fabric-0.16.5" },
+            "origin": { "source": "custom", "minecraftVersion": "1.21.1", "loader": "forge-52.0.1" },
             "createdAt": 1_790_000_000,
         });
         std::fs::write(
@@ -4038,7 +4173,7 @@ displayURL = "https://example.com/handmade"
         let installer = installers.new_for(&instance);
         let source = pack(&site);
 
-        let refused = |result: Result<_, InstallError>| matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "fabric-0.16.5");
+        let refused = |result: Result<_, InstallError>| matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "forge-52.0.1");
         assert!(refused(installer.install(&source).await.map(|_| ())));
         assert!(refused(installer.pack_state(&source).await.map(|_| ())));
         assert!(refused(installer.profile().await.map(|_| ())));
@@ -4085,7 +4220,7 @@ displayURL = "https://example.com/handmade"
         ));
         assert!(matches!(
             installers
-                .create_custom("Fabric", "1.21.1", Some("fabric-0.16.5"))
+                .create_custom("Forge", "1.21.1", Some("forge-52.0.1"))
                 .await,
             Err(InstallError::UnsupportedLoader(_))
         ));

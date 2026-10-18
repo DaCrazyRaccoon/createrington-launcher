@@ -18,6 +18,7 @@ const MS_PER_SECOND = 1000;
 
 const LOADER_NAMES: Record<LoaderKind, string> = {
   neoforge: "NeoForge",
+  fabric: "Fabric",
 };
 
 export function getLastView(): Promise<LastView> {

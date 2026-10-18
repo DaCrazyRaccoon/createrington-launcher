@@ -106,8 +106,15 @@ describe("gameOf", () => {
     });
   });
 
+  test("knows Fabric too", () => {
+    expect(gameOf(offer("a", "fabric-0.16.5").latest)).toEqual({
+      minecraftVersion: "1.21.1",
+      loader: "fabric",
+    });
+  });
+
   test("keeps the version of a loader it does not know", () => {
-    expect(gameOf(offer("a", "fabric-0.16.0").latest)).toEqual({
+    expect(gameOf(offer("a", "forge-52.0.1").latest)).toEqual({
       minecraftVersion: "1.21.1",
       loader: null,
     });
