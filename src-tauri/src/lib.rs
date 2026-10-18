@@ -10,9 +10,9 @@ use std::{
 };
 
 use launcher_api::{
-    ContentCategory, ContentFile, ContentFiles, ContentFilters, ContentKind, ContentPage,
-    ContentQuery, ContentSearch, ContentTarget, PackFolder, PackOffer, Project, ProjectSource,
-    CONTENT_PAGE_SIZE,
+    ContentCategory, ContentFile, ContentFiles, ContentFilters, ContentKind, ContentLoader,
+    ContentPage, ContentQuery, ContentSearch, ContentTarget, PackFolder, PackOffer, Project,
+    ProjectSource, CONTENT_PAGE_SIZE,
 };
 use launcher_auth::{
     Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep, TokenStore,
@@ -1062,6 +1062,21 @@ async fn pack_versions(
 }
 
 #[tauri::command]
+async fn pack_newest(
+    source: ProjectSource,
+    project_id: String,
+    loader: Option<ContentLoader>,
+    minecraft_version: Option<String>,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Modrinth>,
+) -> Result<ContentFile, InstallFailure> {
+    modpacks_on(source)?;
+    Ok(installers
+        .pack_newest(modrinth.inner(), &project_id, loader, minecraft_version)
+        .await?)
+}
+
+#[tauri::command]
 async fn instance_add_pack_version(
     source: ProjectSource,
     version_id: String,
@@ -1728,6 +1743,7 @@ pub fn run() {
             pack_count,
             pack_details,
             pack_versions,
+            pack_newest,
             instance_add_pack_version,
             pack_file_peek,
             instance_import_pack_file,

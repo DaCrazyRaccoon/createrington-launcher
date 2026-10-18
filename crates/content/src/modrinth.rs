@@ -917,7 +917,7 @@ impl ContentSource for Modrinth {
         if let Some(version) = &target.minecraft_version {
             query.push(("game_versions", json_list(std::slice::from_ref(version))));
         }
-        if kind == ContentKind::Mod {
+        if kind.has_loader() {
             if let Some(loader) = &target.loader {
                 query.push(("loaders", json_list(&[loader.name().to_owned()])));
             }
