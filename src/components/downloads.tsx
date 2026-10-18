@@ -107,7 +107,7 @@ export function Downloads({ downloads, packIcon, onShowAll }: DownloadsProps) {
         <div className="flex h-25 flex-col justify-center gap-2 px-1.5">
           {first ? (
             <>
-              <div className="flex h-9 items-center gap-2.5">
+              <div className="group/art flex h-9 items-center gap-2.5">
                 <DownloadIcon
                   kind={first.kind}
                   iconUrl={first.iconUrl}
@@ -153,7 +153,7 @@ export function Downloads({ downloads, packIcon, onShowAll }: DownloadsProps) {
           {recent.map((entry) => (
             <li
               key={entry.id}
-              className="flex h-10 shrink-0 items-center gap-2.5 px-1.5"
+              className="group/art flex h-10 shrink-0 items-center gap-2.5 px-1.5"
             >
               <DownloadIcon
                 kind={entry.kind}

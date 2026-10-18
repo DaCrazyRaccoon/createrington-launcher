@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { cn } from "@createrington/ui";
+import { StillImage } from "@/components/ui/still-image";
 import type { Modpack } from "@/lib/modpack";
 
 interface InstanceIconProps {
@@ -12,7 +13,7 @@ export function InstanceIcon({ modpack, className }: InstanceIconProps) {
   const icon = failed === modpack.icon ? modpack.fallbackIcon : modpack.icon;
 
   return (
-    <img
+    <StillImage
       src={icon}
       alt=""
       draggable={false}
