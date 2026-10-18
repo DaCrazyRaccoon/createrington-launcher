@@ -39,6 +39,7 @@ import { Hint } from "@/components/ui/hint";
 import { InstanceMenu } from "@/components/instance-menu";
 import { PlayerHead } from "@/components/player-head";
 import { StatusDot } from "@/components/status-dot";
+import { StillImage } from "@/components/ui/still-image";
 
 const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: "overview", label: "Overview", icon: LayoutGrid },
@@ -264,7 +265,7 @@ export function Sidebar({
             type="button"
             aria-label={collapsed ? headName : undefined}
             className={cn(
-              "flex min-h-11 w-full items-center gap-2.5 rounded-md px-1.5 py-1 text-left hover:bg-white/5",
+              "group/art flex min-h-11 w-full items-center gap-2.5 rounded-md px-1.5 py-1 text-left hover:bg-white/5",
               menuOpen && "bg-secondary hover:bg-secondary",
               collapsed && "justify-center px-0",
             )}
@@ -274,7 +275,7 @@ export function Sidebar({
                 <LibraryBig className="size-[18px]" />
               </span>
             ) : (
-              <img
+              <StillImage
                 src={modpack.icon}
                 alt=""
                 draggable={false}

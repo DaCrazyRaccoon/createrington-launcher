@@ -16,7 +16,7 @@ export interface PackItem {
 
 export function PackTile({ item }: { item: PackItem }) {
   return (
-    <div className="relative flex min-w-0 items-center gap-3 rounded-md p-2 transition-colors hover:bg-white/4">
+    <div className="group/art relative flex min-w-0 items-center gap-3 rounded-md p-2 transition-colors hover:bg-white/4">
       {item.onOpen && (
         <button
           type="button"

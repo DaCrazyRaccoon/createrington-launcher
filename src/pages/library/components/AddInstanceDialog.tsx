@@ -100,7 +100,8 @@ const PACK_WORDING: DetailWording = {
 };
 
 const LOADING_ROWS = 7;
-const ROW = "grid h-14 grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center";
+const ROW =
+  "group/art grid h-14 grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center";
 const INTERACTIVE = "button, a, [role=menuitem]";
 const NOTE = "NeoForge and Fabric modpacks, Minecraft 1.19 and newer";
 const UNAVAILABLE = "The Createrington modpacks cannot be loaded right now";

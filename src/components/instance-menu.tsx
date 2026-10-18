@@ -85,7 +85,7 @@ export function InstanceMenu({
               <button
                 type="button"
                 aria-current={entry.id === current || undefined}
-                className="flex h-11 w-full items-center gap-2.5 rounded-md px-1.5 text-left hover:bg-white/8"
+                className="group/art flex h-11 w-full items-center gap-2.5 rounded-md px-1.5 text-left hover:bg-white/8"
                 onClick={() => choose(entry.id)}
               >
                 <InstanceIcon

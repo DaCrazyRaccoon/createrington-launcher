@@ -345,13 +345,21 @@ impl Instance {
         Ok(true)
     }
 
-    /// The instance's name as its file says right now. `name` is what the file said when this value was read, and `describe` may have renamed the instance since.
-    pub(crate) async fn name_now(&self) -> String {
+    /// The instance's name and the picture of its project as its file says right now. `name` and `project` are what the file said when this value was read, and `describe` may have changed them since.
+    pub(crate) async fn shown_now(&self) -> (String, Option<String>) {
         let file = self.folder.join(INSTANCE_FILE);
         match marker::read_shared::<Stored>(&file).await {
-            Ok(Some(Shared { record, .. })) if record.id == self.id => record.name,
-            _ => self.name.clone(),
+            Ok(Some(Shared { record, .. })) if record.id == self.id => (
+                record.name,
+                record.project.and_then(|project| project.icon_url),
+            ),
+            _ => (self.name.clone(), self.icon_url()),
         }
+    }
+
+    /// The picture of the instance's project, when its site publishes one.
+    pub(crate) fn icon_url(&self) -> Option<String> {
+        self.project.as_ref()?.icon_url.clone()
     }
 
     /// The slug of the pack the app offers for this instance, as `Origin::pack_slug`.

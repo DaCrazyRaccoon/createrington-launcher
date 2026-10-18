@@ -84,7 +84,8 @@ const KINDS: { id: ContentKind; label: string; noun: string }[] = [
 const SITES: ContentSite[] = ["curseforge", "modrinth"];
 
 const LOADING_ROWS = 8;
-const ROW = "grid h-14 grid-cols-[minmax(0,1fr)_5.5rem_8.5rem] items-center";
+const ROW =
+  "group/art grid h-14 grid-cols-[minmax(0,1fr)_5.5rem_8.5rem] items-center";
 const INTERACTIVE = "button, a, [role=menuitem]";
 
 type RowState = "install" | "planning" | "installing" | "pack" | "installed";
@@ -260,7 +261,7 @@ function DependencyRow({
     </span>
   );
   const grid =
-    "grid h-12 grid-cols-[1rem_2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-md pr-3 pl-2";
+    "group/art grid h-12 grid-cols-[1rem_2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-md pr-3 pl-2";
   const line = (text: string) => (
     <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
       <span

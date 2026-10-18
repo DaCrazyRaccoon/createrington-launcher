@@ -206,7 +206,7 @@ pub struct DownloadItem {
     pub name: String,
     /// The name of the file that is downloaded.
     pub file: String,
-    /// The picture of a project on its site. A modpack has none.
+    /// The picture of a project on its site: for a modpack, the picture of the instance's project, which an instance the app has not described yet lacks.
     pub icon_url: Option<String>,
 }
 

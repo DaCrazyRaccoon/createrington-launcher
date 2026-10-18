@@ -16,13 +16,12 @@ import { Hint } from "@/components/ui/hint";
 
 interface DownloadsProps {
   downloads: DownloadsView;
-  packIcon: string;
   onShowAll: () => void;
 }
 
 const RECENT_ENTRIES = 3;
 
-export function Downloads({ downloads, packIcon, onShowAll }: DownloadsProps) {
+export function Downloads({ downloads, onShowAll }: DownloadsProps) {
   const first = downloads.active.find((item) => !item.queued) ?? null;
   const progress = first?.progress ?? null;
   const done = progress ? percent(progress) : 0;
@@ -107,11 +106,10 @@ export function Downloads({ downloads, packIcon, onShowAll }: DownloadsProps) {
         <div className="flex h-25 flex-col justify-center gap-2 px-1.5">
           {first ? (
             <>
-              <div className="flex h-9 items-center gap-2.5">
+              <div className="group/art flex h-9 items-center gap-2.5">
                 <DownloadIcon
                   kind={first.kind}
                   iconUrl={first.iconUrl}
-                  packIcon={packIcon}
                   className="size-8"
                 />
                 <div className="min-w-0 flex-1 leading-tight">
@@ -153,13 +151,9 @@ export function Downloads({ downloads, packIcon, onShowAll }: DownloadsProps) {
           {recent.map((entry) => (
             <li
               key={entry.id}
-              className="flex h-10 shrink-0 items-center gap-2.5 px-1.5"
+              className="group/art flex h-10 shrink-0 items-center gap-2.5 px-1.5"
             >
-              <DownloadIcon
-                kind={entry.kind}
-                iconUrl={entry.iconUrl}
-                packIcon={packIcon}
-              />
+              <DownloadIcon kind={entry.kind} iconUrl={entry.iconUrl} />
               <div className="min-w-0 flex-1 leading-tight">
                 <p className="truncate text-[13px] font-medium">{entry.name}</p>
                 <p className="text-muted-foreground truncate text-xs">
