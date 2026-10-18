@@ -578,7 +578,13 @@ fn log_failure(action: &str, error: &AuthError) {
 
 impl AppSession for Auth {
     fn bearer(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
-        Box::pin(async move { self.app_access_token().await.ok().flatten() })
+        Box::pin(async move {
+            self.app_access_token()
+                .await
+                .inspect_err(|error| log_failure("the app session for a download", error))
+                .ok()
+                .flatten()
+        })
     }
 
     fn refused<'a>(&'a self, bearer: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
