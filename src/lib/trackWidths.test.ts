@@ -3,13 +3,16 @@ import { trackWidths } from "./trackWidths";
 
 describe("trackWidths", () => {
   test("keeps a fixed track at its width", () => {
-    const { widths } = trackWidths([{ width: 52 }, { width: 240, grow: 1 }]);
+    const { widths } = trackWidths([
+      { width: 52, grow: 0 },
+      { width: 240, grow: 1 },
+    ]);
     expect(widths[0]).toBe("52px");
   });
 
   test("counts the reserved width into the minimum width", () => {
     const { minWidth } = trackWidths(
-      [{ width: 56 }, { width: 240, grow: 1 }],
+      [{ width: 56, grow: 0 }, { width: 240 }],
       90,
     );
     expect(minWidth).toBe(386);
@@ -28,8 +31,19 @@ describe("trackWidths", () => {
     ]);
   });
 
-  test("gives fixed widths when no track grows", () => {
+  test("grows a track that names no grow", () => {
     const { widths } = trackWidths([{ width: 124 }, { width: 176 }]);
+    expect(widths).toEqual([
+      `calc(124px + max(0px, 100cqw - 300px) * ${1 / 2})`,
+      `calc(176px + max(0px, 100cqw - 300px) * ${1 / 2})`,
+    ]);
+  });
+
+  test("gives fixed widths when no track grows", () => {
+    const { widths } = trackWidths([
+      { width: 124, grow: 0 },
+      { width: 176, grow: 0 },
+    ]);
     expect(widths).toEqual(["124px", "176px"]);
   });
 });

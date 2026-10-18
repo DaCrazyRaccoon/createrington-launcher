@@ -80,7 +80,7 @@ const EDGE_PADDING = 24;
 const LOADING_ROWS = 8;
 const ROW_HEIGHT = 53;
 const ROW_SIZES = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
-const CONTROLS_WIDTH = 122;
+const CONTROLS_WIDTH = 114;
 
 const TABS_SLOT =
   "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
@@ -332,6 +332,7 @@ export function ContentsPage({
         key: "controls",
         header: <span className="sr-only">Actions</span>,
         width: CONTROLS_WIDTH,
+        grow: 0,
         align: "right",
         cellClassName: "overflow-visible",
         render: (item) => {

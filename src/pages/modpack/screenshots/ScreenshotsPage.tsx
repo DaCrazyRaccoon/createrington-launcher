@@ -4,6 +4,7 @@ import { FolderOpen } from "lucide-react";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useToday } from "@/hooks/use-today";
 import { takenAt, type Screenshot } from "@/lib/screenshots";
+import { tileColumns } from "@/lib/trackWidths";
 import { whenLabel } from "@/lib/when";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { TitledPage } from "@/components/page-frame";
@@ -21,8 +22,8 @@ interface Viewing {
 }
 
 const LOADING_TILES = 6;
-const GRID =
-  "grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-3 gap-y-4 px-6 pt-4 pb-5";
+const GRID = "grid gap-x-3 gap-y-4 px-6 pt-4 pb-5";
+const TILE_COLUMNS = tileColumns(240);
 
 function Tile({
   screenshot,
@@ -130,7 +131,7 @@ export function ScreenshotsPage({
                   </Button>
                 </div>
               ) : loading ? (
-                <div className={GRID}>
+                <div className={GRID} style={TILE_COLUMNS}>
                   {Array.from({ length: LOADING_TILES }, (_, index) => (
                     <LoadingTile key={index} />
                   ))}
@@ -146,7 +147,7 @@ export function ScreenshotsPage({
                   </p>
                 </div>
               ) : (
-                <ul className={GRID}>
+                <ul className={GRID} style={TILE_COLUMNS}>
                   {rows?.map((screenshot, index) => (
                     <li key={screenshot.name} className="min-w-0">
                       <Tile
