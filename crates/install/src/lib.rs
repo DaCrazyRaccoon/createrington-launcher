@@ -5,6 +5,7 @@ mod content;
 mod disk;
 mod download;
 mod error;
+mod fabric;
 mod files;
 mod hash;
 mod history;
@@ -39,6 +40,7 @@ pub use content::{
 };
 pub use download::{ContentDownloadError, Download, DownloadError, Downloader, Hosts};
 pub use error::{InstallError, InstallFailure};
+pub use fabric::LoaderVersion;
 pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
 pub use history::{

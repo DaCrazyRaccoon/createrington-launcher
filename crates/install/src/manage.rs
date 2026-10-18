@@ -213,6 +213,7 @@ fn kind_of(folder: PackFolder) -> ContentKind {
 fn content_loader(loader: &Loader) -> ContentLoader {
     match loader {
         Loader::NeoForge(_) => ContentLoader::Neoforge,
+        Loader::Fabric(_) => ContentLoader::Fabric,
     }
 }
 
@@ -1624,6 +1625,42 @@ pub(crate) mod tests {
                 })
                 .collect())
         }
+    }
+
+    #[tokio::test]
+    async fn a_fabric_instance_asks_for_fabric_mods() {
+        let (installer, site, _root, _) =
+            custom_installer("manage-custom-fabric", "1.21.1", Some("fabric-0.16.5")).await;
+        let modrinth = FakeContent::new(ProjectSource::Modrinth)
+            .project("sodium", "sodium", ContentKind::Mod)
+            .file(
+                &site,
+                "sodium",
+                "sodium-v1",
+                "sodium.jar",
+                Some(b"sodium"),
+                &[],
+            );
+        let page = ContentPage { page: 0, limit: 20 };
+
+        let mods = installer
+            .content_search(
+                &modrinth,
+                ContentKind::Mod,
+                "",
+                ContentFilters::default(),
+                page,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            mods.target,
+            ContentTarget {
+                minecraft_version: Some("1.21.1".into()),
+                loader: Some(ContentLoader::Fabric),
+            }
+        );
     }
 
     #[tokio::test]

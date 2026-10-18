@@ -35,6 +35,7 @@ export interface FeaturedPack {
 
 const LOADERS: Record<string, LoaderKind> = {
   neoforge: "neoforge",
+  fabric: "fabric",
 };
 
 const OFFERS_FRESH_MS = 10 * 60 * 1000;

@@ -33,7 +33,8 @@ use launcher_game::{
 use launcher_install::{
     ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
     DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome, InstallStatus,
-    Installers, Instance, InstanceId, Instances, Layout, PackState, RemovePlan, RunningDownload,
+    Installers, Instance, InstanceId, Instances, Layout, LoaderVersion, PackState, RemovePlan,
+    RunningDownload,
 };
 use launcher_presence::{Activity, Presence};
 use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsFailure};
@@ -970,6 +971,13 @@ async fn minecraft_versions(
     Ok(installers.minecraft_versions().await?)
 }
 
+#[tauri::command]
+async fn fabric_versions(
+    installers: State<'_, Installers>,
+) -> Result<Vec<LoaderVersion>, InstallFailure> {
+    Ok(installers.fabric_versions().await?)
+}
+
 async fn signed_in_player(auth: &Auth) -> Result<Player, GameFailure> {
     if auth.access_token().await.is_none() {
         if let Err(error) = auth.restore().await {
@@ -1610,6 +1618,7 @@ pub fn run() {
             instance_of_pack,
             packs_list,
             minecraft_versions,
+            fabric_versions,
             instance_folder_open,
             instance_contents,
             install_start,

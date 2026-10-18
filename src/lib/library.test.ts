@@ -116,6 +116,9 @@ describe("gameLine", () => {
     expect(gameLine({ minecraftVersion: "1.21.1", loader: "neoforge" })).toBe(
       "NeoForge 1.21.1",
     );
+    expect(gameLine({ minecraftVersion: "1.19.4", loader: "fabric" })).toBe(
+      "Fabric 1.19.4",
+    );
   });
 
   test("names Minecraft for a loader the launcher does not know", () => {

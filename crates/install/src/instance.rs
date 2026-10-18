@@ -1530,12 +1530,12 @@ pub(crate) mod tests {
         let instances = Instances::new(&root, Channel::Dev);
 
         let refused = instances
-            .create_custom("Fabric", "1.21.1", Some("fabric-0.16.5"))
+            .create_custom("Forge", "1.21.1", Some("forge-52.0.1"))
             .await;
 
         assert!(matches!(
             refused,
-            Err(InstallError::UnsupportedLoader(name)) if name == "fabric-0.16.5"
+            Err(InstallError::UnsupportedLoader(name)) if name == "forge-52.0.1"
         ));
         assert!(!root.join("instances").exists());
     }
