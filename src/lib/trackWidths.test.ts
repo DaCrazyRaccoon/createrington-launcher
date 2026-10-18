@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { trackWidths } from "./trackWidths";
+import { tileColumns, trackWidths } from "./trackWidths";
 
 describe("trackWidths", () => {
   test("keeps a fixed track at its width", () => {
@@ -45,5 +45,13 @@ describe("trackWidths", () => {
       { width: 176, grow: 0 },
     ]);
     expect(widths).toEqual(["124px", "176px"]);
+  });
+});
+
+describe("tileColumns", () => {
+  test("never makes a tile wider than its container", () => {
+    expect(tileColumns(260).gridTemplateColumns).toBe(
+      "repeat(auto-fill, minmax(min(260px, 100%), 1fr))",
+    );
   });
 });
