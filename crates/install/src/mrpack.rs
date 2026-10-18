@@ -671,6 +671,47 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn pack_file_of_the_instance_is_not_the_packs_to_write() {
+        let folder = scratch_dir("mrpack-own-file");
+        let site = Site::open().await;
+        let mut taken = listed(
+            PACK_FILE,
+            SHA1,
+            vec!["https://cdn.modrinth.com/x.mrpack"],
+            None,
+        );
+        taken["fileSize"] = json!(7);
+        let index = with_files(vec![file_entry(&site, &FILES[0], None), taken]);
+        let path = folder.join(PACK_FILE);
+        let pack = pack_file(
+            &index,
+            &[
+                ("overrides/pack.mrpack", b"another pack"),
+                ("client-overrides/PACK.MRPACK", b"another pack"),
+            ],
+        );
+        std::fs::write(&path, &pack).unwrap();
+
+        let listing = listing(
+            &path,
+            read_index(&path).await.unwrap(),
+            &Downloader::for_tests(),
+        )
+        .await
+        .unwrap();
+
+        let paths: Vec<_> = listing
+            .files
+            .iter()
+            .map(|file| file.file.path.as_str())
+            .collect();
+        assert_eq!(paths, ["mods/sodium.jar"]);
+        assert!(listing.overrides.is_empty());
+        assert_eq!(std::fs::read(&path).unwrap(), pack);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[tokio::test]
     async fn override_outside_the_game_folder_fails_the_listing() {
         let folder = scratch_dir("mrpack-unsafe-override");
         let site = Site::open().await;

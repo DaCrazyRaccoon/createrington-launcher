@@ -24,6 +24,7 @@ use crate::{
     layout::safe_relative,
     loader::{GameVersion, Loader},
     marker::{self, InstalledFile, Versioned},
+    mrpack::PACK_FILE,
     progress::Progress,
 };
 
@@ -37,10 +38,11 @@ pub(crate) const DISABLED_SUFFIX: &str = ".disabled";
 const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
 const SWAP_FILE: &str = "pack.installing.json";
 const STAGING_DIR: &str = "pack.new";
-const LAUNCHER_FILES: [&str; 9] = [
+const LAUNCHER_FILES: [&str; 10] = [
     RECORD_FILE,
     SWAP_FILE,
     ZIP_FILE,
+    PACK_FILE,
     STAGING_DIR,
     CONTENT_STAGING_DIR,
     MANIFEST_FILE,
