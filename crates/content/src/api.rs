@@ -17,13 +17,13 @@ use reqwest::{
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::{
-    curseforge::{id_of, identified_of, newest_of, Matched},
+    curseforge::{id_of, identified_of, newest_of, nothing_found, Matched},
     error::ContentError,
     key::KeyError,
     modrinth::pagination,
     source::{
-        ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, ProjectDetails,
-        ProjectLinks,
+        ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, PackFit,
+        ProjectDetails, ProjectLinks,
     },
 };
 
@@ -61,6 +61,7 @@ const REMEMBERED_AT_MOST: usize = 2000;
 const CLASS_MODS: u64 = 6;
 const CLASS_RESOURCE_PACKS: u64 = 12;
 const CLASS_SHADERS: u64 = 6552;
+const CLASS_MODPACKS: u64 = 4471;
 const HASH_SHA1: u32 = 1;
 const RELATION_OPTIONAL: u32 = 2;
 const RELATION_REQUIRED: u32 = 3;
@@ -69,7 +70,7 @@ const LOADER_FABRIC: u32 = 4;
 const LOADER_QUILT: u32 = 5;
 const LOADER_NEOFORGE: u32 = 6;
 
-/// CurseForge, asked directly with the player's own key. Answers in the same shape as through the app, with the same rules: only mods, resource packs and shaders of Minecraft, a file the author blocks is manual, and a project is remembered for an hour.
+/// CurseForge, asked directly with the player's own key. Answers in the same shape as through the app, with the same rules: only mods, resource packs, shaders and modpacks of Minecraft, a file the author blocks is manual, and a project is remembered for an hour.
 pub struct CurseforgeApi {
     http: Client,
     base_url: String,
@@ -254,16 +255,18 @@ fn class_of(kind: &ContentKind) -> Option<u64> {
         ContentKind::Mod => Some(CLASS_MODS),
         ContentKind::Resourcepack => Some(CLASS_RESOURCE_PACKS),
         ContentKind::Shader => Some(CLASS_SHADERS),
-        ContentKind::Modpack | ContentKind::Other(_) => None,
+        ContentKind::Modpack => Some(CLASS_MODPACKS),
+        ContentKind::Other(_) => None,
     }
 }
 
-/// The kind of a class and where its projects live on the site. `None` for a class that is no content.
+/// The kind of a class and where its projects live on the site. `None` for a class this launcher does not know.
 fn kind_of(class_id: u64) -> Option<(ContentKind, &'static str)> {
     match class_id {
         CLASS_MODS => Some((ContentKind::Mod, "mc-mods")),
         CLASS_RESOURCE_PACKS => Some((ContentKind::Resourcepack, "texture-packs")),
         CLASS_SHADERS => Some((ContentKind::Shader, "shaders")),
+        CLASS_MODPACKS => Some((ContentKind::Modpack, "modpacks")),
         _ => None,
     }
 }
@@ -713,7 +716,7 @@ impl ContentSource for CurseforgeApi {
         if let Some(version) = &query.target.minecraft_version {
             pairs.push(("gameVersion", version.clone()));
         }
-        if query.kind == ContentKind::Mod {
+        if query.kind.has_loader() {
             if let Some(loader) = query.target.loader.as_ref().and_then(loader_type) {
                 pairs.push(("modLoaderType", loader.to_string()));
             }
@@ -727,6 +730,9 @@ impl ContentSource for CurseforgeApi {
             .filter_map(|raw| {
                 let project = project_of(raw, Some(class))?;
                 self.remember(raw.id, Some(project.clone()));
+                if project.kind != query.kind {
+                    return None;
+                }
                 Some(ProjectHit {
                     project,
                     downloads: raw.download_count.unwrap_or(0),
@@ -741,6 +747,18 @@ impl ContentSource for CurseforgeApi {
                 answer.pagination.total_count.min(MOST_RESULTS),
             ),
         })
+    }
+
+    /// CurseForge narrows a search by one loader and one version, which go as the target.
+    async fn search_packs(
+        &self,
+        query: &ContentQuery,
+        fit: &PackFit,
+    ) -> Result<ContentSearch, ContentError> {
+        match fit.narrowed(query) {
+            Some(query) => self.search(&query).await,
+            None => Ok(nothing_found(query.page)),
+        }
     }
 
     /// A category right under its kind names the class as its parent: it gets none here.
@@ -860,7 +878,7 @@ impl ContentSource for CurseforgeApi {
         if let Some(version) = &target.minecraft_version {
             pairs.push(("gameVersion", version.clone()));
         }
-        if project.kind == ContentKind::Mod {
+        if project.kind.has_loader() {
             if let Some(loader) = target.loader.as_ref().and_then(loader_type) {
                 pairs.push(("modLoaderType", loader.to_string()));
             }
@@ -891,6 +909,44 @@ impl ContentSource for CurseforgeApi {
             .ok_or_else(not_found)?;
         let project = self.project(raw.mod_id).await?.ok_or_else(not_found)?;
         file_of(raw, &project).ok_or_else(not_found)
+    }
+
+    /// The files are asked for in batches, then their projects in batches: every file's page needs its project.
+    async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+        let mut asked: Vec<u64> = Vec::new();
+        for id in ids.iter().filter_map(|id| id_of(id)) {
+            if !asked.contains(&id) {
+                asked.push(id);
+            }
+        }
+        let mut raws: Vec<RawFile> = Vec::new();
+        for chunk in asked.chunks(BATCH) {
+            let answer: Option<Data<Vec<RawFile>>> = self
+                .post("/mods/files", &FileIds { file_ids: chunk })
+                .await?;
+            raws.extend(answer.map(|answer| answer.data).unwrap_or_default());
+        }
+        let mut project_ids: Vec<u64> = Vec::new();
+        for raw in &raws {
+            if !project_ids.contains(&raw.mod_id) {
+                project_ids.push(raw.mod_id);
+            }
+        }
+        let projects = self.projects_by_id(&project_ids).await?;
+        let mut files: Vec<ContentFile> = raws
+            .into_iter()
+            .filter_map(|raw| {
+                let project = projects.get(&raw.mod_id)?;
+                file_of(raw, project)
+            })
+            .collect();
+        let mut ordered = Vec::new();
+        for id in asked {
+            if let Some(index) = files.iter().position(|file| file.id == id.to_string()) {
+                ordered.push(files.swap_remove(index));
+            }
+        }
+        Ok(ordered)
     }
 
     async fn changelog(
@@ -1187,7 +1243,7 @@ mod tests {
 
         let found = api.search(&query).await.unwrap();
 
-        assert_eq!(found.projects.len(), 1, "a modpack is no content");
+        assert_eq!(found.projects.len(), 1, "a hit of another kind is left out");
         let create = &found.projects[0];
         assert_eq!(create.project.id, "328085");
         assert_eq!(create.project.slug, "create");
@@ -1258,8 +1314,9 @@ mod tests {
 
         let found = api.projects(&["1", "328085", "x", "1", "9"]).await.unwrap();
 
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].name, "Create");
+        assert_eq!(found.len(), 2, "in the order asked, a modpack among them");
+        assert_eq!(found[0].name, "A pack");
+        assert_eq!(found[1].name, "Create");
         let requests = site.requests();
         assert_eq!(requests.len(), 1);
         assert!(requests[0].starts_with("POST /mods "));
@@ -1270,7 +1327,7 @@ mod tests {
         );
 
         let again = api.projects(&["328085", "1", "9"]).await.unwrap();
-        assert_eq!(again.len(), 1);
+        assert_eq!(again.len(), 2);
         assert_eq!(
             site.requests().len(),
             1,
@@ -1327,13 +1384,14 @@ mod tests {
             ["GET /mods/328085", "GET /mods/328085/description"]
         );
 
-        let modpack = api.project_details("1").await.unwrap_err();
-        assert!(matches!(modpack, ContentError::NotFound { .. }));
+        let modpack = api.project_details("1").await.unwrap();
+        assert_eq!(modpack.project.kind, ContentKind::Modpack);
+        assert_eq!(modpack.description, None, "a pack without a description");
         let missing = api.project_details("2").await.unwrap_err();
         assert!(matches!(missing, ContentError::NotFound { .. }));
         let odd = api.project_details("AANobbMI").await.unwrap_err();
         assert!(matches!(odd, ContentError::NotFound { .. }));
-        assert_eq!(site.requests().len(), 4);
+        assert_eq!(site.requests().len(), 5);
 
         site.page("/mods/328085/description", r#"{"data":"  "}"#);
         let blank = api.project_details("328085").await.unwrap();
@@ -1488,6 +1546,89 @@ mod tests {
         );
         let wrong_game = api.file("6641610").await.unwrap_err();
         assert!(matches!(wrong_game, ContentError::NotFound { .. }));
+    }
+
+    #[tokio::test]
+    async fn files_are_asked_for_by_their_numbers_in_one_batch_with_their_projects_in_another() {
+        let site = Site::open().await;
+        site.page(
+            "/mods/files",
+            &format!(r#"{{"data":[{BLOCKED_FILE},{CREATE_FILE}]}}"#),
+        );
+        site.page("/mods", &format!(r#"{{"data":[{CREATE}]}}"#));
+        let api = api(&site);
+
+        let files = api
+            .files_by_id(&["6641610", "x", "5", "6641610", "7"])
+            .await
+            .unwrap();
+
+        assert_eq!(files.len(), 2, "answered in the order asked");
+        assert_eq!(files[0].id, "6641610");
+        assert_eq!(files[1].id, "5");
+        assert_eq!(files[1].download.served_by, PackFileSource::Manual);
+        let requests = site.requests();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].ends_with(r#"{"fileIds":[6641610,5,7]}"#));
+        assert!(requests[1].ends_with(r#"{"modIds":[328085]}"#));
+    }
+
+    #[tokio::test]
+    async fn a_modpack_is_content_of_its_own_kind_and_searched_with_a_loader() {
+        let site = Site::open().await;
+        site.page(
+            "/mods/search",
+            &format!(
+                r#"{{"data":[{MODPACK}],"pagination":{{"index":0,"pageSize":20,"resultCount":1,"totalCount":1}}}}"#
+            ),
+        );
+        let api = api(&site);
+        let fit = PackFit {
+            loaders: vec![ContentLoader::Neoforge, ContentLoader::Fabric],
+            minecraft_versions: vec!["1.21.1".into()],
+        };
+        let query = ContentQuery {
+            text: String::new(),
+            kind: ContentKind::Modpack,
+            target: ContentTarget::default(),
+            filters: ContentFilters {
+                loader: Some(ContentLoader::Fabric),
+                minecraft_version: Some("1.21.1".into()),
+                ..ContentFilters::default()
+            },
+            page: ContentPage::default(),
+        };
+
+        let found = api.search_packs(&query, &fit).await.unwrap();
+
+        assert_eq!(found.projects.len(), 1);
+        assert_eq!(found.projects[0].project.kind, ContentKind::Modpack);
+        assert_eq!(
+            found.projects[0].project.url,
+            "https://www.curseforge.com/minecraft/modpacks/a-pack"
+        );
+        assert_eq!(
+            site.targets(),
+            ["GET /mods/search?gameId=432&classId=4471&sortField=2&sortOrder=desc&index=0&pageSize=20&gameVersion=1.21.1&modLoaderType=4"]
+        );
+        let outside = ContentQuery {
+            filters: ContentFilters {
+                loader: Some(ContentLoader::Forge),
+                ..ContentFilters::default()
+            },
+            ..query
+        };
+        assert!(api
+            .search_packs(&outside, &fit)
+            .await
+            .unwrap()
+            .projects
+            .is_empty());
+        assert_eq!(
+            site.requests().len(),
+            1,
+            "a loader outside the fit asks nothing"
+        );
     }
 
     #[tokio::test]

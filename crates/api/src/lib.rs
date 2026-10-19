@@ -8,11 +8,12 @@ pub use auth::{AppSession, Challenge, Player, SessionData};
 pub use client::{ApiClient, Build};
 pub use content::{
     AppContent, ContentAge, ContentCategory, ContentDependency, ContentDownload,
-    ContentEnvironment, ContentFile, ContentFiles, ContentFilters, ContentFingerprints,
-    ContentKind, ContentLinks, ContentLoader, ContentPage, ContentProjectDetails, ContentProjects,
-    ContentQuery, ContentSearch, ContentSort, ContentTarget, FingerprintMatch, ProjectHit,
-    ReleaseType, CONTENT_CATEGORIES_MAX, CONTENT_FINGERPRINTS_MAX, CONTENT_MAX_PAGE_SIZE,
-    CONTENT_PAGE_SIZE, CONTENT_PROJECTS_MAX,
+    ContentEnvironment, ContentFile, ContentFileBatch, ContentFiles, ContentFilters,
+    ContentFingerprints, ContentKind, ContentLinks, ContentLoader, ContentPage,
+    ContentProjectDetails, ContentProjects, ContentQuery, ContentSearch, ContentSort,
+    ContentTarget, FingerprintMatch, ProjectHit, ReleaseType, CONTENT_CATEGORIES_MAX,
+    CONTENT_FILES_MAX, CONTENT_FINGERPRINTS_MAX, CONTENT_MAX_PAGE_SIZE, CONTENT_PAGE_SIZE,
+    CONTENT_PROJECTS_MAX,
 };
 pub use error::{ApiError, ErrorCode};
 pub use pack::{

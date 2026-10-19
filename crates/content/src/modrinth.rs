@@ -46,6 +46,8 @@ const LISTING_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 const LONGEST_ID: usize = 64;
 const MODPACK_TYPE: &str = "modpack";
 const SHA1_LENGTH: usize = 40;
+/// How many versions are asked for by ID at once: Modrinth takes them in the query string, which stays short this way.
+const VERSIONS_BATCH: usize = 100;
 
 /// Modrinth, asked directly: it needs no key. The rate limit headers of every answer are respected, so a burst of requests waits for the window instead of being refused.
 pub struct Modrinth {
@@ -682,47 +684,6 @@ impl Modrinth {
         }))
     }
 
-    /// Modpacks on the loaders this launcher installs, narrowed like content: `filters.loader` picks one loader within `fit` (a facet group is an OR on Modrinth, so without it one group names every loader of the fit), and `filters.minecraft_version` picks one version within `fit`. Without a picked version no version facet is sent: a group naming every version of the fit makes Modrinth's search take many seconds, and a pack for older versions only is refused by its detail and at install instead.
-    pub async fn search_packs(
-        &self,
-        query: &ContentQuery,
-        fit: &PackFit,
-    ) -> Result<ContentSearch, ContentError> {
-        let loaders: Vec<String> = fit
-            .loaders
-            .iter()
-            .filter(|loader| {
-                query
-                    .filters
-                    .loader
-                    .as_ref()
-                    .is_none_or(|wanted| wanted == *loader)
-            })
-            .map(|loader| format!("categories:{}", loader.name()))
-            .collect();
-        let version = query
-            .filters
-            .minecraft_version
-            .as_deref()
-            .map(|wanted| fit.minecraft_versions.iter().any(|known| known == wanted));
-        if loaders.is_empty() || version == Some(false) {
-            let page = query.page.clamped();
-            return Ok(ContentSearch {
-                projects: Vec::new(),
-                pagination: pagination(page.page, page.limit, 0),
-            });
-        }
-        let mut facets = vec![loaders];
-        if let Some(wanted) = &query.filters.minecraft_version {
-            facets.push(vec![format!("versions:{wanted}")]);
-        }
-        let query = ContentQuery {
-            kind: ContentKind::Modpack,
-            ..query.clone()
-        };
-        self.search_within(&query, facets).await
-    }
-
     /// A search of the query's kind, with `facets` in front of the ones the query's filters make. A hit of another kind than asked is left out.
     async fn search_within(
         &self,
@@ -806,6 +767,47 @@ impl ContentSource for Modrinth {
             }
         }
         self.search_within(query, facets).await
+    }
+
+    /// Modpacks on the loaders this launcher installs, narrowed like content: `filters.loader` picks one loader within `fit` (a facet group is an OR on Modrinth, so without it one group names every loader of the fit), and `filters.minecraft_version` picks one version within `fit`. Without a picked version no version facet is sent: a group naming every version of the fit makes Modrinth's search take many seconds, and a pack for older versions only is refused by its detail and at install instead.
+    async fn search_packs(
+        &self,
+        query: &ContentQuery,
+        fit: &PackFit,
+    ) -> Result<ContentSearch, ContentError> {
+        let loaders: Vec<String> = fit
+            .loaders
+            .iter()
+            .filter(|loader| {
+                query
+                    .filters
+                    .loader
+                    .as_ref()
+                    .is_none_or(|wanted| wanted == *loader)
+            })
+            .map(|loader| format!("categories:{}", loader.name()))
+            .collect();
+        let version = query
+            .filters
+            .minecraft_version
+            .as_deref()
+            .map(|wanted| fit.minecraft_versions.iter().any(|known| known == wanted));
+        if loaders.is_empty() || version == Some(false) {
+            let page = query.page.clamped();
+            return Ok(ContentSearch {
+                projects: Vec::new(),
+                pagination: pagination(page.page, page.limit, 0),
+            });
+        }
+        let mut facets = vec![loaders];
+        if let Some(wanted) = &query.filters.minecraft_version {
+            facets.push(vec![format!("versions:{wanted}")]);
+        }
+        let query = ContentQuery {
+            kind: ContentKind::Modpack,
+            ..query.clone()
+        };
+        self.search_within(&query, facets).await
     }
 
     /// Only the tags Modrinth heads "categories": the features, resolutions and performance tags of packs and shaders are left out.
@@ -941,6 +943,30 @@ impl ContentSource for Modrinth {
             .await?
             .pop()
             .ok_or_else(not_found)
+    }
+
+    /// Modrinth answers many versions at once by their IDs, in no set order.
+    async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+        let mut asked: Vec<String> = Vec::new();
+        for id in ids {
+            if well_formed(id) && !asked.iter().any(|known| known == id) {
+                asked.push((*id).to_owned());
+            }
+        }
+        let mut listed = Vec::new();
+        for chunk in asked.chunks(VERSIONS_BATCH) {
+            let versions: Vec<Version> =
+                self.get("/versions", &[("ids", json_list(chunk))]).await?;
+            listed.extend(versions.into_iter().filter_map(file_of));
+        }
+        let mut files = self.with_dependencies(listed).await?;
+        let mut ordered = Vec::new();
+        for id in asked {
+            if let Some(index) = files.iter().position(|file| file.id == id) {
+                ordered.push(files.swap_remove(index));
+            }
+        }
+        Ok(ordered)
     }
 
     /// The version alone, without its dependencies: Modrinth sends the changelog with it.
@@ -1817,6 +1843,34 @@ mod tests {
         assert!(matches!(without_files, ContentError::NotFound { .. }));
         let missing = modrinth(&site).file("zzzzzzzz").await.unwrap_err();
         assert!(matches!(missing, ContentError::NotFound { .. }));
+    }
+
+    #[tokio::test]
+    async fn files_are_read_by_their_version_ids_at_once_and_answered_in_the_order_asked() {
+        let site = Site::open().await;
+        let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+        site.page(
+            "/versions",
+            &serde_json::Value::Array(vec![versions[2].clone(), versions[0].clone()]).to_string(),
+        );
+
+        let files = modrinth(&site)
+            .files_by_id(&["uMOpc5uV", "noFiles0", "uMOpc5uV", "bad id!", "zzzzzzzz"])
+            .await
+            .unwrap();
+
+        assert_eq!(files.len(), 1, "a version without a file is left out");
+        assert_eq!(files[0].id, "uMOpc5uV");
+        assert_eq!(files[0].dependencies.len(), 2);
+        let requests = site.targets();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            requests[0], r#"GET /versions?ids=["uMOpc5uV","noFiles0","zzzzzzzz"]"#,
+            "each ID once, a malformed one never"
+        );
+        assert_eq!(requests[1], "GET /version/someVers");
+        assert!(modrinth(&site).files_by_id(&[]).await.unwrap().is_empty());
+        assert_eq!(site.requests().len(), 2, "nothing is asked for no IDs");
     }
 
     #[tokio::test]
