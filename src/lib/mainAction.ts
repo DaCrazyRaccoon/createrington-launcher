@@ -23,6 +23,12 @@ export type Activity =
 
 export type Retry = "action" | "release" | "repair" | "remove" | "check";
 
+export type OpenIntent = "open" | "run" | "install";
+
+export function runsOn(intent: OpenIntent, action: PackAction): boolean {
+  return intent === "run" || (intent === "install" && action === "install");
+}
+
 export interface Finished {
   purpose: Exclude<Purpose, "play" | "content"> | "check";
   version: string | null;

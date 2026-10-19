@@ -23,6 +23,7 @@ import { stopGame } from "@/lib/game";
 import type { Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
+import { runsOn, type OpenIntent } from "@/lib/mainAction";
 import { instanceOfPack } from "@/lib/packs";
 import { showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
@@ -47,6 +48,11 @@ export interface PendingJoin {
   server: string;
 }
 
+export interface PendingRun {
+  instance: string;
+  intent: Exclude<OpenIntent, "open">;
+}
+
 interface MainScreenProps {
   instance: Instance;
   startsInLibrary: boolean;
@@ -55,11 +61,11 @@ interface MainScreenProps {
   info: LauncherInfo | null;
   update: LauncherUpdate;
   pendingJoin: PendingJoin | null;
-  pendingRun: string | null;
+  pendingRun: PendingRun | null;
   onInstanceGone: () => Promise<Instance | null>;
   onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
-  onOpenElsewhere: (instance: string, run: boolean) => Promise<boolean>;
+  onOpenElsewhere: (instance: string, intent: OpenIntent) => Promise<boolean>;
   onJoinElsewhere: (instance: string, server: string) => void;
   onJoined: () => void;
   onRan: () => void;
@@ -157,31 +163,33 @@ export function MainScreen({
   }, [inLibrary, instance.id]);
 
   const runHere =
-    pendingRun === instance.id &&
+    pendingRun?.instance === instance.id &&
     action.settled &&
     action.checked &&
     !action.busy;
+  const runsNow =
+    runHere && pendingRun !== null && runsOn(pendingRun.intent, action.action);
   useEffect(() => {
     if (!runHere) return;
     onRan();
-    latest.current?.run();
-  }, [runHere, onRan]);
+    if (runsNow) latest.current?.run();
+  }, [runHere, runsNow, onRan]);
 
-  function openInstance(id: string, run: boolean): Promise<void> {
+  function openInstance(id: string, intent: OpenIntent): Promise<void> {
     if (id !== instance.id) {
-      return onOpenElsewhere(id, run).then((opened) => {
+      return onOpenElsewhere(id, intent).then((opened) => {
         if (opened) navigation.go("overview");
         else library.refresh();
       });
     }
     navigation.go("overview");
-    if (run && !action.busy) action.run();
+    if (!action.busy && runsOn(intent, action.action)) action.run();
     return Promise.resolve();
   }
 
   function installPack(slug: string) {
     return instanceOfPack(slug)
-      .then((created) => openInstance(created.id, true))
+      .then((created) => openInstance(created.id, "install"))
       .catch((error: unknown) => {
         library.refresh();
         throw error;
@@ -241,7 +249,7 @@ export function MainScreen({
           profile={profile}
           version={info?.version ?? null}
           onToggle={sidebar.toggle}
-          onOpenInstance={(id) => openInstance(id, false)}
+          onOpenInstance={(id) => openInstance(id, "open")}
           onStop={() => setStopping({ id: instance.id, name: modpack.name })}
           onSignOut={session.signOut}
           onReleaseNotes={
@@ -256,11 +264,11 @@ export function MainScreen({
             <LibraryPage
               library={library}
               notice={notice}
-              onOpen={(id) => openInstance(id, false)}
-              onRun={(id) => openInstance(id, true)}
+              onOpen={(id) => openInstance(id, "open")}
+              onRun={(id) => openInstance(id, "run")}
               onStop={(id, name) => setStopping({ id, name })}
               onInstallPack={installPack}
-              onCreated={(created) => openInstance(created.id, true)}
+              onCreated={(created) => openInstance(created.id, "install")}
             />
           ) : navigation.page === "settings" ? (
             <SettingsPage

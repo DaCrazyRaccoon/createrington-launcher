@@ -10,7 +10,7 @@ use crate::{
     files::Files,
     hash::Sha1,
     layout::safe_relative,
-    loader::LoaderMetadata,
+    loader::{LoaderMetadata, LoaderVersion},
     marker::{self, InstalledFile, Recorded, Versioned},
     maven,
     metadata::{fetch_bytes, fetch_bytes_within, fetch_json},
@@ -55,13 +55,6 @@ impl Family {
             Self::Quilt => "Quilt",
         }
     }
-}
-
-/// One version of the Fabric or Quilt loader, as its meta server lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LoaderVersion {
-    pub version: String,
-    pub stable: bool,
 }
 
 /// Quilt's meta server marks no version stable: a version without a pre-release part, like `0.29.2` and unlike `0.30.2-beta.1`, is.
@@ -179,11 +172,15 @@ pub(crate) async fn recorded(
     }))
 }
 
-/// The loader versions the meta server publishes, the stable ones first and each group the newest first.
+/// The loader versions the meta server publishes for Minecraft `minecraft_version`, the stable ones first and each group the newest first: every version it lists, since a loader version runs on any Minecraft version the server has mappings for, and none when it has no mappings for this one.
 pub(crate) async fn versions(
     downloader: &Downloader,
     meta_url: &str,
+    minecraft_version: &str,
 ) -> Result<Vec<LoaderVersion>, InstallError> {
+    if !has_mappings(downloader, meta_url, minecraft_version).await? {
+        return Ok(Vec::new());
+    }
     let listed: Vec<ListedVersion> =
         fetch_json(downloader, &format!("{meta_url}/versions/loader"), None).await?;
     let mut listed: Vec<LoaderVersion> = listed
@@ -885,7 +882,16 @@ pub(crate) mod tests {
             .unwrap(),
         );
 
-        let listed = versions(&Downloader::for_tests(), &site.url("/meta"))
+        site.page(
+            "/meta/versions/intermediary/1.21.1",
+            &serde_json::to_vec(&json!([{"maven": "net.fabricmc:intermediary:1.21.1", "version": "1.21.1", "stable": true}])).unwrap(),
+        );
+        site.page(
+            "/meta/versions/intermediary/1.99",
+            &serde_json::to_vec(&json!([])).unwrap(),
+        );
+
+        let listed = versions(&Downloader::for_tests(), &site.url("/meta"), "1.21.1")
             .await
             .unwrap();
 
@@ -902,6 +908,10 @@ pub(crate) mod tests {
                 ("0.19.4", false)
             ]
         );
+        let without_mappings = versions(&Downloader::for_tests(), &site.url("/meta"), "1.99")
+            .await
+            .unwrap();
+        assert!(without_mappings.is_empty());
     }
 
     #[tokio::test]
@@ -998,7 +1008,15 @@ pub(crate) mod tests {
             .unwrap(),
         );
 
-        let listed = versions(&Downloader::for_tests(), &site.url("/quilt-meta"))
+        site.page(
+            "/quilt-meta/versions/intermediary/1.21.1",
+            &serde_json::to_vec(
+                &json!([{"maven": "org.quiltmc:hashed:1.21.1", "version": "1.21.1"}]),
+            )
+            .unwrap(),
+        );
+
+        let listed = versions(&Downloader::for_tests(), &site.url("/quilt-meta"), "1.21.1")
             .await
             .unwrap();
 
@@ -1015,5 +1033,9 @@ pub(crate) mod tests {
                 ("0.30.0-beta.1", false)
             ]
         );
+        let without_page = versions(&Downloader::for_tests(), &site.url("/quilt-meta"), "1.99")
+            .await
+            .unwrap();
+        assert!(without_page.is_empty());
     }
 }

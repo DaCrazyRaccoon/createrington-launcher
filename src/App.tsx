@@ -1,5 +1,9 @@
 import { useCallback, useState } from "react";
-import { MainScreen, type PendingJoin } from "@/screens/MainScreen";
+import {
+  MainScreen,
+  type PendingJoin,
+  type PendingRun,
+} from "@/screens/MainScreen";
 import { RequiredUpdateScreen } from "@/screens/RequiredUpdateScreen";
 import { SignInScreen } from "@/screens/SignInScreen";
 import { useInstances } from "@/hooks/use-instances";
@@ -13,7 +17,7 @@ function App() {
   const update = useLauncherUpdate();
   const [mainReady, setMainReady] = useState(false);
   const [pendingJoin, setPendingJoin] = useState<PendingJoin | null>(null);
-  const [pendingRun, setPendingRun] = useState<string | null>(null);
+  const [pendingRun, setPendingRun] = useState<PendingRun | null>(null);
   const profile =
     session.view.status === "signed-in" ? session.view.profile : null;
   const instances = useInstances(profile !== null);
@@ -42,8 +46,8 @@ function App() {
           onReady={setMainReady}
           pendingJoin={pendingJoin}
           pendingRun={pendingRun}
-          onOpenElsewhere={(instance, run) => {
-            setPendingRun(run ? instance : null);
+          onOpenElsewhere={(instance, intent) => {
+            setPendingRun(intent === "open" ? null : { instance, intent });
             return instances.pick(instance).then((found) => {
               if (!found) setPendingRun(null);
               return found !== null;

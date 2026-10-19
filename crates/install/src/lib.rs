@@ -42,7 +42,6 @@ pub use content::{
 };
 pub use download::{AppHost, ContentDownloadError, Download, DownloadError, Downloader, Hosts};
 pub use error::{InstallError, InstallFailure, ManualFile};
-pub use fabric::LoaderVersion;
 pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
 pub use history::{
@@ -58,7 +57,7 @@ pub use installer::{
 pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
 pub use java::JavaRuntime;
 pub use layout::Layout;
-pub use loader::{Loader, LoaderKind};
+pub use loader::{Loader, LoaderKind, LoaderVersion};
 pub use lock::SharedLock;
 pub use manage::{
     ContentHit, ContentHits, ContentInstalled, ContentPlan, ContentUpdate, ContentUpdates,
