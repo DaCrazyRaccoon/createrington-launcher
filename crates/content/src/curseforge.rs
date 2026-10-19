@@ -2,8 +2,7 @@ use std::{collections::HashMap, future::Future, sync::Arc};
 
 use launcher_api::{
     ApiError, AppContent, ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLoader,
-    ContentPage, ContentQuery, ContentSearch, ContentTarget, ErrorCode, LatestFile, Project,
-    ProjectSource,
+    ContentPage, ContentQuery, ContentSearch, ContentTarget, ErrorCode, Project, ProjectSource,
 };
 
 use crate::{
@@ -290,7 +289,7 @@ fn next_loaded(target: &ContentTarget) -> Option<ContentTarget> {
     })
 }
 
-/// For each installed file whose project lists a newer file that fits the target, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one. A mod fits by any loader the target's loader loads.
+/// For each installed file whose project lists a newer file that fits the target, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one. A mod fits by the target's own loader first, like `files` asks: a file for the next loader it loads is taken only when the project lists none for its own.
 pub(crate) fn newest_of(
     projects: &[Project],
     installed: &[InstalledContent],
@@ -305,26 +304,27 @@ pub(crate) fn newest_of(
         let Some(project) = by_id.get(file.project_id.as_str()) else {
             continue;
         };
-        let fits = |latest: &&LatestFile| {
-            let version_fits = target
-                .minecraft_version
-                .as_ref()
-                .is_none_or(|version| latest.game_version == *version);
-            let loader_fits = file.kind != ContentKind::Mod
-                || target.loader.as_ref().is_none_or(|loader| {
-                    latest
-                        .loader
-                        .as_ref()
-                        .is_some_and(|latest| loader.loads().contains(latest))
-                });
-            version_fits && loader_fits
+        let loaders: Vec<Option<ContentLoader>> = match &target.loader {
+            Some(loader) if file.kind == ContentKind::Mod => {
+                loader.loads().into_iter().map(Some).collect()
+            }
+            _ => vec![None],
         };
-        let found = project
-            .latest_files
-            .iter()
-            .filter(fits)
-            .filter_map(|latest| Some((id_of(&latest.file_id)?, latest)))
-            .max_by_key(|(id, _)| *id);
+        let newest_for = |loader: &Option<ContentLoader>| {
+            project
+                .latest_files
+                .iter()
+                .filter(|latest| {
+                    target
+                        .minecraft_version
+                        .as_ref()
+                        .is_none_or(|version| latest.game_version == *version)
+                })
+                .filter(|latest| loader.is_none() || latest.loader == *loader)
+                .filter_map(|latest| Some((id_of(&latest.file_id)?, latest)))
+                .max_by_key(|(id, _)| *id)
+        };
+        let found = loaders.iter().find_map(newest_for);
         let Some((id, latest)) = found else {
             continue;
         };
@@ -1228,8 +1228,13 @@ mod tests {
             latest("70", "1.21.1", Some(ContentLoader::Fabric)),
             latest("75", "1.21.1", Some(ContentLoader::Neoforge)),
         ];
+        let mut eight = project("8");
+        eight.latest_files = vec![
+            latest("81", "1.21.1", Some(ContentLoader::Quilt)),
+            latest("90", "1.21.1", Some(ContentLoader::Fabric)),
+        ];
         let app = FakeApp {
-            projects: vec![seven],
+            projects: vec![seven, eight],
             files: vec![fabric_only, quilt, both],
             ..FakeApp::default()
         };
@@ -1259,24 +1264,26 @@ mod tests {
             .files("8", &target, ContentPage::default())
             .await
             .unwrap();
+        let installed = |project_id: &str| InstalledContent {
+            project_id: project_id.into(),
+            file_id: "60".into(),
+            sha1: String::new(),
+            kind: ContentKind::Mod,
+        };
         let newest = curseforge
-            .newest(
-                &[InstalledContent {
-                    project_id: "7".into(),
-                    file_id: "60".into(),
-                    sha1: String::new(),
-                    kind: ContentKind::Mod,
-                }],
-                &target,
-            )
+            .newest(&[installed("7"), installed("8")], &target)
             .await
             .unwrap();
 
         assert_eq!(of_seven.files[0].id, "70");
         assert_eq!(of_eight.files.len(), 1);
         assert_eq!(of_eight.files[0].id, "81");
-        assert_eq!(newest.len(), 1);
-        assert_eq!(newest[0].file_id, "70");
+        let offered: Vec<_> = newest.iter().map(|file| file.file_id.as_str()).collect();
+        assert_eq!(
+            offered,
+            ["70", "81"],
+            "a project's own Quilt build wins over its newer Fabric one"
+        );
         assert_eq!(
             *app.asked.lock().unwrap(),
             [
@@ -1285,7 +1292,7 @@ mod tests {
                 "files 7 page 0 limit 20 on quilt",
                 "files 7 page 0 limit 20 on fabric",
                 "files 8 page 0 limit 20 on quilt",
-                "projects [7]",
+                "projects [7, 8]",
             ]
         );
     }
