@@ -26,7 +26,7 @@ pub enum Loader {
 }
 
 impl Loader {
-    /// Reads the name a CurseForge pack manifest gives its loader, like `neoforge-21.1.249`, `forge-47.4.10` or `fabric-0.16.5`. A loader this launcher does not install is an error, so it is never taken for a pack without a loader.
+    /// Reads the name a CurseForge pack manifest gives its loader, like `neoforge-21.1.249`, `forge-47.4.10` or `fabric-0.16.5`. A loader this launcher does not install is an error, so it is never taken for a pack without a loader. A Forge name that carries the Minecraft version too, like Forge's Maven name `forge-1.20.1-47.4.10`, is refused rather than read as a version.
     pub fn parse(id: &str) -> Result<Self, InstallError> {
         let (prefix, loader): (&str, fn(String) -> Self) = match id {
             _ if id.starts_with(NEOFORGE_PREFIX) => (NEOFORGE_PREFIX, Self::NeoForge),
@@ -36,6 +36,7 @@ impl Loader {
         };
         id.strip_prefix(prefix)
             .filter(|version| is_version(version))
+            .filter(|version| prefix != FORGE_PREFIX || !version.contains('-'))
             .map(|version| loader(version.to_owned()))
             .ok_or_else(|| InstallError::UnsupportedLoader(id.to_owned()))
     }
@@ -309,7 +310,8 @@ mod tests {
             "fabric-",
             "forge-",
             "quilt-0.26.0",
-            "forge-1.20.1-47.4.10/x",
+            "forge-1.20.1-47.4.10",
+            "forge-47.4.10-beta",
             "forge-../47.4.10",
             "fabric-loader-0.16.5",
             "neoforge-..",
