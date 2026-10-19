@@ -4,6 +4,7 @@ import {
   categoryGroups,
   contentKey,
   detailProjectOf,
+  fileVersion,
   filtersFor,
   isReplaceable,
   NO_NARROWING,
@@ -17,6 +18,73 @@ import {
 } from "./contents";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
+
+function siteFile(
+  fileName: string,
+  displayName: string,
+  version: string | null,
+): ContentFile {
+  return {
+    source: "modrinth",
+    projectId: "aOOJ2mte",
+    id: "bf2aWUzR",
+    fileName,
+    size: 1,
+    pageUrl: "https://modrinth.com/modpack/optimized-fps",
+    download: { url: null },
+    displayName,
+    version,
+    releaseType: "release",
+    publishedAt: null,
+    gameVersions: ["1.20.1"],
+    loaders: ["forge"],
+    downloads: null,
+    changelog: null,
+  };
+}
+
+describe("fileVersion", () => {
+  test("the site's version number comes first", () => {
+    const file = siteFile(
+      "Optimized fps 1.20.1.mrpack",
+      "Optimized fps 1.20.1 2.4.10",
+      "2.4.10",
+    );
+    expect(fileVersion(file, "Optimized fps", null)).toBe("2.4.10");
+  });
+
+  test("a version number with the loader and game in it is cleaned like a file name", () => {
+    const file = siteFile(
+      "sodium-neoforge-0.8.13+mc1.21.1.jar",
+      "Sodium 0.8.13 for NeoForge 1.21.1",
+      "mc1.21.1-0.8.13-neoforge",
+    );
+    expect(
+      fileVersion(file, "Sodium", { minecraftVersion: "1.21.1", loader: null }),
+    ).toBe("0.8.13");
+  });
+
+  test("without a version number the file name is read, then the display name", () => {
+    expect(
+      fileVersion(
+        siteFile(
+          "Optimized fps 1.20.1 2.4.9.mrpack",
+          "Optimized fps 2.4.9",
+          null,
+        ),
+        "Optimized fps",
+        null,
+      ),
+    ).toBe("Optimized fps 2.4.9");
+    expect(
+      fileVersion(
+        siteFile("pack-2.1.0.zip", "Nomads 2.1.0", null),
+        "pack",
+        null,
+      ),
+    ).toBe("2.1.0");
+  });
+});
 
 function item(path: string): ContentItem {
   const enabled = !path.endsWith(".disabled");

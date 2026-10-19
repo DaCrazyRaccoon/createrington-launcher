@@ -181,6 +181,9 @@ pub struct ContentFile {
     pub download: ContentDownload,
     /// What the author called the file.
     pub display_name: String,
+    /// The version's number as the site keeps it apart from the name, like `2.4.10`: Modrinth has one, CurseForge does not.
+    #[serde(default)]
+    pub version: Option<String>,
     pub release_type: ReleaseType,
     /// As an ISO 8601 time.
     pub published_at: Option<String>,

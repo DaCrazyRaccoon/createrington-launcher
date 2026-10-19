@@ -119,6 +119,7 @@ export interface ContentFile {
   pageUrl: string;
   download: { url: string | null };
   displayName: string;
+  version: string | null;
   releaseType: ReleaseType;
   publishedAt: string | null;
   gameVersions: string[];
@@ -425,7 +426,11 @@ export function fileVersion(
   projectName: string,
   target: ContentTarget | null,
 ): string {
+  const numbered = file.version
+    ? (versionFromWords(file.version, projectName, target) ?? file.version)
+    : null;
   return (
+    numbered ??
     versionFromName(file.fileName, projectName, target) ??
     (file.displayName || withoutExtension(file.fileName))
   );
@@ -728,7 +733,15 @@ function versionFromName(
   title: string,
   target: ContentTarget | null = null,
 ): string | null {
-  let rest = withoutExtension(fileName);
+  return versionFromWords(withoutExtension(fileName), title, target);
+}
+
+function versionFromWords(
+  name: string,
+  title: string,
+  target: ContentTarget | null,
+): string | null {
+  let rest = name;
   const words = title.split(WORD_SEPARATORS).filter((word) => word.length >= 2);
   for (const word of words) rest = withoutWord(rest, word);
   const plain = rest.trim().replace(EDGE_SEPARATORS, "");

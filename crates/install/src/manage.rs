@@ -1452,6 +1452,7 @@ pub(crate) mod tests {
                     url: contents.map(|_| site.url(&page)),
                 },
                 display_name: name.into(),
+                version: None,
                 release_type: ReleaseType::Release,
                 published_at: None,
                 game_versions: vec!["1.21.1".into()],

@@ -26,6 +26,7 @@ function file(
     pageUrl: "https://modrinth.com/modpack/fabulously-optimized",
     download: { url: null },
     displayName: id,
+    version: null,
     releaseType: "release",
     publishedAt: null,
     gameVersions,

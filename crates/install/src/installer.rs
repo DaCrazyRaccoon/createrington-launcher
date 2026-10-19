@@ -1640,7 +1640,7 @@ impl Installer {
             if behind && !state.kept && state.action == PackAction::Play {
                 state.action = PackAction::Update;
             }
-            state.latest = Some(newest.display_name);
+            state.latest = Some(newest.version.unwrap_or(newest.display_name));
         }
         Ok(state)
     }
@@ -6767,7 +6767,7 @@ displayURL = "https://example.com/handmade"
         site.page("/version/packVers", &serde_json::to_vec(&held).unwrap());
         let expected = |action: PackAction, installed: &str, kept: bool| PackState {
             kept,
-            ..pack_file_state(action, Some(installed), Some("FO newVers0"))
+            ..pack_file_state(action, Some(installed), Some("newVers0"))
         };
 
         assert_eq!(

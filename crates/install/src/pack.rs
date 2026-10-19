@@ -1605,6 +1605,7 @@ pub(crate) mod tests {
                 url: file.url.clone(),
             },
             display_name: file.file_name.clone(),
+            version: None,
             release_type: ReleaseType::Release,
             published_at: None,
             game_versions: vec!["1.21.1".into()],
