@@ -366,13 +366,14 @@ function ModpacksTab({
   featured,
   featuredFailed,
   onInstallPack,
+  onOpen,
 }: {
   add: AddInstance;
   featured: FeaturedEntry[] | null;
   featuredFailed: boolean;
   onInstallPack: (slug: string) => Promise<void>;
+  onOpen: (hit: PackHit) => void;
 }) {
-  const [detailOf, setDetailOf] = useState<PackHit | null>(null);
   const [creating, setCreating] = useState<string | null>(null);
   const [failed, setFailed] = useState<{
     slug: string;
@@ -385,12 +386,6 @@ function ModpacksTab({
   useEffect(() => {
     list.current?.scrollTo({ top: 0 });
   }, [resultsKey]);
-
-  if (detailOf) {
-    return (
-      <PackDetail hit={detailOf} add={add} onBack={() => setDetailOf(null)} />
-    );
-  }
 
   function installPack(slug: string) {
     setCreating(slug);
@@ -538,7 +533,7 @@ function ModpacksTab({
                       </Button>
                     )
                   }
-                  onOpen={() => setDetailOf(hit)}
+                  onOpen={() => onOpen(hit)}
                 />
               );
             })}
@@ -777,9 +772,16 @@ function AddInstanceBody({
   onClose,
 }: Omit<AddInstanceDialogProps, "open">) {
   const [tab, setTab] = useState<AddTab>("modpacks");
+  const [detailOf, setDetailOf] = useState<PackHit | null>(null);
   const add = useAddInstance(onCreated);
   const file = usePackFile(tab === "import", onCreated);
   const custom = useCustomInstance(tab === "custom", onCreated);
+
+  if (detailOf) {
+    return (
+      <PackDetail hit={detailOf} add={add} onBack={() => setDetailOf(null)} />
+    );
+  }
 
   return (
     <>
@@ -811,6 +813,7 @@ function AddInstanceBody({
           featured={featured}
           featuredFailed={featuredFailed}
           onInstallPack={onInstallPack}
+          onOpen={setDetailOf}
         />
       ) : tab === "import" ? (
         <ImportTab file={file} onClose={onClose} />
