@@ -6,27 +6,31 @@ use crate::{
     download::Downloader,
     error::InstallError,
     fabric::{self, FabricPlan},
+    forge::{self, Build, Family, ForgePlan},
     marker::Recorded,
     mojang::{Arguments, Library, VersionMetadata},
-    neoforge::{self, NeoForgePlan},
     progress::Progress,
 };
 
 const NEOFORGE_PREFIX: &str = "neoforge-";
+const FORGE_PREFIX: &str = "forge-";
 const FABRIC_PREFIX: &str = "fabric-";
 
 /// The mod loader a pack runs on, with its version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Loader {
     NeoForge(String),
+    /// Forge's own version, like `47.4.10`, without the Minecraft version its Maven names a build with.
+    Forge(String),
     Fabric(String),
 }
 
 impl Loader {
-    /// Reads the name a CurseForge pack manifest gives its loader, like `neoforge-21.1.249` or `fabric-0.16.5`. A loader this launcher does not install is an error, so it is never taken for a pack without a loader.
+    /// Reads the name a CurseForge pack manifest gives its loader, like `neoforge-21.1.249`, `forge-47.4.10` or `fabric-0.16.5`. A loader this launcher does not install is an error, so it is never taken for a pack without a loader.
     pub fn parse(id: &str) -> Result<Self, InstallError> {
         let (prefix, loader): (&str, fn(String) -> Self) = match id {
             _ if id.starts_with(NEOFORGE_PREFIX) => (NEOFORGE_PREFIX, Self::NeoForge),
+            _ if id.starts_with(FORGE_PREFIX) => (FORGE_PREFIX, Self::Forge),
             _ if id.starts_with(FABRIC_PREFIX) => (FABRIC_PREFIX, Self::Fabric),
             _ => return Err(InstallError::UnsupportedLoader(id.to_owned())),
         };
@@ -39,6 +43,7 @@ impl Loader {
     pub fn kind(&self) -> LoaderKind {
         match self {
             Self::NeoForge(_) => LoaderKind::NeoForge,
+            Self::Forge(_) => LoaderKind::Forge,
             Self::Fabric(_) => LoaderKind::Fabric,
         }
     }
@@ -47,9 +52,28 @@ impl Loader {
     pub fn id(&self) -> String {
         match self {
             Self::NeoForge(version) => format!("{NEOFORGE_PREFIX}{version}"),
+            Self::Forge(version) => format!("{FORGE_PREFIX}{version}"),
             Self::Fabric(version) => format!("{FABRIC_PREFIX}{version}"),
         }
     }
+}
+
+enum Route<'a> {
+    Installer(Build<'a>),
+    Fabric(&'a str),
+}
+
+fn route<'a>(loader: &'a Loader, minecraft_version: &'a str) -> Route<'a> {
+    let (family, version) = match loader {
+        Loader::NeoForge(version) => (Family::NeoForge, version),
+        Loader::Forge(version) => (Family::Forge, version),
+        Loader::Fabric(version) => return Route::Fabric(version),
+    };
+    Route::Installer(Build {
+        family,
+        version,
+        minecraft_version,
+    })
 }
 
 fn is_version(version: &str) -> bool {
@@ -90,6 +114,7 @@ impl fmt::Display for GameVersion {
 #[serde(rename_all = "lowercase")]
 pub enum LoaderKind {
     NeoForge,
+    Forge,
     Fabric,
 }
 
@@ -97,6 +122,7 @@ impl fmt::Display for Loader {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NeoForge(version) => write!(formatter, "NeoForge {version}"),
+            Self::Forge(version) => write!(formatter, "Forge {version}"),
             Self::Fabric(version) => write!(formatter, "Fabric {version}"),
         }
     }
@@ -104,13 +130,24 @@ impl fmt::Display for Loader {
 
 pub(crate) struct LoaderSources {
     pub neoforge_maven_url: String,
+    pub forge_maven_url: String,
     pub fabric_meta_url: String,
+}
+
+impl LoaderSources {
+    fn maven_url(&self, family: Family) -> &str {
+        match family {
+            Family::NeoForge => &self.neoforge_maven_url,
+            Family::Forge => &self.forge_maven_url,
+        }
+    }
 }
 
 impl Default for LoaderSources {
     fn default() -> Self {
         Self {
-            neoforge_maven_url: neoforge::MAVEN_URL.into(),
+            neoforge_maven_url: forge::NEOFORGE_MAVEN_URL.into(),
+            forge_maven_url: forge::FORGE_MAVEN_URL.into(),
             fabric_meta_url: fabric::META_URL.into(),
         }
     }
@@ -142,9 +179,9 @@ pub(crate) async fn installed(
     loader: &Loader,
     minecraft_version: &str,
 ) -> Result<Option<LoaderMetadata>, InstallError> {
-    let metadata = match loader {
-        Loader::NeoForge(version) => neoforge::installed(shared, version).await?,
-        Loader::Fabric(version) => fabric::installed(shared, version, minecraft_version).await?,
+    let metadata = match route(loader, minecraft_version) {
+        Route::Installer(build) => forge::installed(shared, &build).await?,
+        Route::Fabric(version) => fabric::installed(shared, version, minecraft_version).await?,
     };
     match metadata {
         Some(metadata) if metadata.inherits_from != minecraft_version => {
@@ -159,15 +196,15 @@ pub(crate) async fn recorded(
     loader: &Loader,
     minecraft_version: &str,
 ) -> Result<Option<Recorded>, InstallError> {
-    match loader {
-        Loader::NeoForge(version) => neoforge::recorded(shared, version).await,
-        Loader::Fabric(version) => fabric::recorded(shared, version, minecraft_version).await,
+    match route(loader, minecraft_version) {
+        Route::Installer(build) => forge::recorded(shared, &build).await,
+        Route::Fabric(version) => fabric::recorded(shared, version, minecraft_version).await,
     }
 }
 
 /// Everything a loader still needs, worked out before the first file is downloaded.
 pub(crate) enum LoaderPlan {
-    NeoForge(NeoForgePlan),
+    Installer(ForgePlan),
     Fabric(FabricPlan),
 }
 
@@ -179,22 +216,15 @@ pub(crate) async fn plan(
     minecraft_version: &str,
     minecraft: &VersionMetadata,
 ) -> Result<LoaderPlan, InstallError> {
-    match loader {
-        Loader::NeoForge(version) => {
-            let plan = neoforge::plan(
-                shared,
-                downloader,
-                &sources.neoforge_maven_url,
-                version,
-                minecraft_version,
-                minecraft,
-            )
-            .await?;
-            Ok(LoaderPlan::NeoForge(
+    match route(loader, minecraft_version) {
+        Route::Installer(build) => {
+            let maven_url = sources.maven_url(build.family);
+            let plan = forge::plan(shared, downloader, maven_url, &build, minecraft).await?;
+            Ok(LoaderPlan::Installer(
                 plan.ok_or_else(|| mismatch(loader, minecraft_version))?,
             ))
         }
-        Loader::Fabric(version) => {
+        Route::Fabric(version) => {
             let plan = fabric::plan(
                 shared,
                 downloader,
@@ -213,12 +243,12 @@ pub(crate) async fn plan(
 impl LoaderPlan {
     pub(crate) fn size(&self) -> u64 {
         match self {
-            Self::NeoForge(plan) => plan.size(),
+            Self::Installer(plan) => plan.size(),
             Self::Fabric(plan) => plan.size(),
         }
     }
 
-    /// `java` is the program of the Java runtime the Minecraft version runs on. NeoForge's installer runs on it, Fabric needs no program.
+    /// `java` is the program of the Java runtime the Minecraft version runs on. The installers of Forge and NeoForge run on it, Fabric needs no program.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,
@@ -226,7 +256,7 @@ impl LoaderPlan {
         progress: &Progress,
     ) -> Result<(), InstallError> {
         match self {
-            Self::NeoForge(plan) => plan.install(downloader, java, progress).await,
+            Self::Installer(plan) => plan.install(downloader, java, progress).await,
             Self::Fabric(plan) => plan.install(downloader, progress).await,
         }
     }
@@ -256,7 +286,13 @@ mod tests {
         );
         assert_eq!(Loader::Fabric("0.16.5".into()).to_string(), "Fabric 0.16.5");
         assert_eq!(Loader::Fabric("0.16.5".into()).kind(), LoaderKind::Fabric);
-        for id in ["neoforge-21.1.249", "fabric-0.16.5"] {
+        assert_eq!(
+            Loader::parse("forge-47.4.10").unwrap(),
+            Loader::Forge("47.4.10".into())
+        );
+        assert_eq!(Loader::Forge("47.4.10".into()).to_string(), "Forge 47.4.10");
+        assert_eq!(Loader::Forge("47.4.10".into()).kind(), LoaderKind::Forge);
+        for id in ["neoforge-21.1.249", "forge-47.4.10", "fabric-0.16.5"] {
             assert_eq!(Loader::parse(id).unwrap().id(), id);
         }
         assert_eq!(
@@ -271,8 +307,10 @@ mod tests {
             "",
             "neoforge-",
             "fabric-",
-            "forge-52.0.1",
+            "forge-",
             "quilt-0.26.0",
+            "forge-1.20.1-47.4.10/x",
+            "forge-../47.4.10",
             "fabric-loader-0.16.5",
             "neoforge-..",
             "neoforge-.",

@@ -1755,12 +1755,12 @@ pub(crate) mod tests {
         let instances = Instances::new(&root, Channel::Dev);
 
         let refused = instances
-            .create_custom("Forge", "1.21.1", Some("forge-52.0.1"))
+            .create_custom("Quilt", "1.21.1", Some("quilt-0.26.0"))
             .await;
 
         assert!(matches!(
             refused,
-            Err(InstallError::UnsupportedLoader(name)) if name == "forge-52.0.1"
+            Err(InstallError::UnsupportedLoader(name)) if name == "quilt-0.26.0"
         ));
         assert!(!root.join("instances").exists());
     }

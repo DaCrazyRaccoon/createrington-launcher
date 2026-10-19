@@ -243,12 +243,12 @@ mod tests {
         let forge = folder.join("forge.zip");
         std::fs::write(
             &forge,
-            zip_of(&manifest_of("1.21.1", "forge-52.0.1", &MODS), &[]),
+            zip_of(&manifest_of("1.21.1", "quilt-0.26.0", &MODS), &[]),
         )
         .unwrap();
         assert!(matches!(
             read_manifest(&forge).await,
-            Err(InstallError::UnsupportedLoader(id)) if id == "forge-52.0.1"
+            Err(InstallError::UnsupportedLoader(id)) if id == "quilt-0.26.0"
         ));
         assert!(
             matches!(read_manifest(&folder).await, Err(InstallError::NotAPack)),
