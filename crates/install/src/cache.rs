@@ -1397,6 +1397,7 @@ mod tests {
                 url: None,
             },
             display_name: id.into(),
+            version: None,
             release_type: launcher_api::ReleaseType::Release,
             published_at: None,
             game_versions: Vec::new(),

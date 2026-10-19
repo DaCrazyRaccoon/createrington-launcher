@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
 import { DialogHeader } from "@createrington/ui";
 
-export const DIALOG_FRAME =
-  "flex h-[clamp(37.5rem,80vh,52rem)] max-h-[calc(100%-3rem)] w-[clamp(47.5rem,70vw,68rem)] flex-col gap-0 p-0 text-sm outline-none sm:max-w-[calc(100%-2rem)]";
-
 export function DialogTop({ children }: { children: ReactNode }) {
   return (
     <DialogHeader className="border-border h-13 shrink-0 flex-row items-center gap-0 border-b pr-12 pl-5 text-left">

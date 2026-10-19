@@ -13,6 +13,7 @@ import { useModpack } from "@/screens/hooks/use-modpack";
 import { useNavigation } from "@/hooks/use-navigation";
 import { usePresencePage } from "@/screens/hooks/use-presence-page";
 import { useReleaseNotes } from "@/hooks/use-release-notes";
+import { usePackVersions } from "@/pages/modpack/versions/hooks/use-pack-versions";
 import { useReleases } from "@/pages/modpack/versions/hooks/use-releases";
 import { useScreenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useServers } from "@/pages/servers/hooks/use-servers";
@@ -20,9 +21,10 @@ import type { Session } from "@/hooks/use-session";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
 import type { Profile } from "@/lib/auth";
 import { stopGame } from "@/lib/game";
-import type { Instance } from "@/lib/instances";
+import { onInstanceGone, type Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
+import { runsOn, type OpenIntent } from "@/lib/mainAction";
 import { instanceOfPack } from "@/lib/packs";
 import { showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
@@ -47,6 +49,11 @@ export interface PendingJoin {
   server: string;
 }
 
+export interface PendingRun {
+  instance: string;
+  intent: Exclude<OpenIntent, "open">;
+}
+
 interface MainScreenProps {
   instance: Instance;
   startsInLibrary: boolean;
@@ -55,11 +62,11 @@ interface MainScreenProps {
   info: LauncherInfo | null;
   update: LauncherUpdate;
   pendingJoin: PendingJoin | null;
-  pendingRun: string | null;
-  onInstanceGone: () => Promise<Instance | null>;
+  pendingRun: PendingRun | null;
+  onInstanceRemoved: () => Promise<void>;
   onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
-  onOpenElsewhere: (instance: string, run: boolean) => Promise<boolean>;
+  onOpenElsewhere: (instance: string, intent: OpenIntent) => Promise<boolean>;
   onJoinElsewhere: (instance: string, server: string) => void;
   onJoined: () => void;
   onRan: () => void;
@@ -74,7 +81,7 @@ export function MainScreen({
   update,
   pendingJoin,
   pendingRun,
-  onInstanceGone,
+  onInstanceRemoved,
   onInstanceDescribed,
   onReady,
   onOpenElsewhere,
@@ -84,11 +91,15 @@ export function MainScreen({
 }: MainScreenProps) {
   const modpack = useModpack(instance);
   const latest = useRef<MainAction | null>(null);
+  const navigation = useNavigation(startsInLibrary);
   const action = useMainAction(
     instance.id,
     profile.appReachable,
     session.refuse,
-    () => onInstanceGone().then((next) => next?.id ?? null),
+    () => {
+      navigation.go("library");
+      return onInstanceRemoved();
+    },
     (finished) =>
       showFinished(finished, modpack.name, () => {
         const now = latest.current;
@@ -99,13 +110,20 @@ export function MainScreen({
   const memory = useMemory(instance.id, action.removals);
   const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
-  const navigation = useNavigation(startsInLibrary);
   usePresencePage(instance, navigation.page, navigation.inLibrary);
+  const sitePack =
+    instance.origin.source === "modrinth" ||
+    instance.origin.source === "curseforge";
   const releases = useReleases(
     instance.id,
-    navigation.page === "versions",
+    navigation.page === "versions" && !sitePack,
     action,
     session.refuse,
+  );
+  const packVersions = usePackVersions(
+    instance.id,
+    navigation.page === "versions" && sitePack,
+    action,
   );
   const contents = useContents(
     instance.id,
@@ -143,12 +161,21 @@ export function MainScreen({
     navigation.page === "library",
   );
   const inLibrary = navigation.inLibrary;
+  const go = navigation.go;
   const [stopping, setStopping] = useState<StopTarget | null>(null);
   if (stopping && library.playing !== stopping.id) setStopping(null);
 
   useEffect(() => {
     latest.current = action;
   });
+
+  useEffect(
+    () =>
+      onInstanceGone((gone) => {
+        if (gone === instance.id && !inLibrary) go("library");
+      }),
+    [instance.id, inLibrary, go],
+  );
 
   useEffect(() => {
     setLastView(
@@ -157,31 +184,33 @@ export function MainScreen({
   }, [inLibrary, instance.id]);
 
   const runHere =
-    pendingRun === instance.id &&
+    pendingRun?.instance === instance.id &&
     action.settled &&
     action.checked &&
     !action.busy;
+  const runsNow =
+    runHere && pendingRun !== null && runsOn(pendingRun.intent, action.action);
   useEffect(() => {
     if (!runHere) return;
     onRan();
-    latest.current?.run();
-  }, [runHere, onRan]);
+    if (runsNow) latest.current?.run();
+  }, [runHere, runsNow, onRan]);
 
-  function openInstance(id: string, run: boolean): Promise<void> {
+  function openInstance(id: string, intent: OpenIntent): Promise<void> {
     if (id !== instance.id) {
-      return onOpenElsewhere(id, run).then((opened) => {
+      return onOpenElsewhere(id, intent).then((opened) => {
         if (opened) navigation.go("overview");
         else library.refresh();
       });
     }
     navigation.go("overview");
-    if (run && !action.busy) action.run();
+    if (!action.busy && runsOn(intent, action.action)) action.run();
     return Promise.resolve();
   }
 
   function installPack(slug: string) {
     return instanceOfPack(slug)
-      .then((created) => openInstance(created.id, true))
+      .then((created) => openInstance(created.id, "install"))
       .catch((error: unknown) => {
         library.refresh();
         throw error;
@@ -213,6 +242,7 @@ export function MainScreen({
 
   const notice = (
     <MainNotice
+      instance={instance.id}
       action={action}
       share={logShare}
       session={session}
@@ -240,7 +270,7 @@ export function MainScreen({
           profile={profile}
           version={info?.version ?? null}
           onToggle={sidebar.toggle}
-          onOpenInstance={(id) => openInstance(id, false)}
+          onOpenInstance={(id) => openInstance(id, "open")}
           onStop={() => setStopping({ id: instance.id, name: modpack.name })}
           onSignOut={session.signOut}
           onReleaseNotes={
@@ -255,11 +285,11 @@ export function MainScreen({
             <LibraryPage
               library={library}
               notice={notice}
-              onOpen={(id) => openInstance(id, false)}
-              onRun={(id) => openInstance(id, true)}
+              onOpen={(id) => openInstance(id, "open")}
+              onRun={(id) => openInstance(id, "run")}
               onStop={(id, name) => setStopping({ id, name })}
               onInstallPack={installPack}
-              onCreated={(created) => openInstance(created.id, true)}
+              onCreated={(created) => openInstance(created.id, "install")}
             />
           ) : navigation.page === "settings" ? (
             <SettingsPage
@@ -288,6 +318,7 @@ export function MainScreen({
               page={navigation.page}
               action={action}
               releases={releases}
+              packVersions={sitePack ? packVersions : null}
               contents={contents}
               updates={updates}
               contentActions={contentActions}

@@ -180,7 +180,8 @@ export function ChangelogDialog({
       }}
     >
       <DialogContent
-        className="flex max-h-[calc(100%-6rem)] flex-col gap-0 p-0 text-sm sm:max-w-160"
+        size="reading"
+        className="text-sm sm:max-w-160"
         onInteractOutside={keepOpenOnTitleBar}
       >
         <DialogHeader className="border-border gap-1.5 border-b py-4 pr-12 pl-5">

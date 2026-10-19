@@ -276,8 +276,14 @@ export function DataTable<T>({
   const actionsStyle = { paddingRight: edgePadding };
   const edgeStyle = (index: number) =>
     edgeStyleOf(index, columns.length, hasActions, edgePadding);
+  const edgeExtra = edgePadding - CELL_SIDE_PADDING;
+  const tracks = columns.map((column, index) => {
+    const edges =
+      Number(index === 0) + Number(!hasActions && index === columns.length - 1);
+    return { width: column.width + edges * edgeExtra, grow: column.grow };
+  });
   const { minWidth, widths } = trackWidths(
-    columns,
+    tracks,
     hasActions ? actionsWidth : 0,
   );
   const cellClasses = (column: DataTableColumn<T>) => cellClassesOf(column);

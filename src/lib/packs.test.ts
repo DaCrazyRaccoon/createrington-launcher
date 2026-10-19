@@ -106,15 +106,23 @@ describe("gameOf", () => {
     });
   });
 
-  test("knows Fabric too", () => {
+  test("knows Fabric, Forge and Quilt too", () => {
     expect(gameOf(offer("a", "fabric-0.16.5").latest)).toEqual({
       minecraftVersion: "1.21.1",
       loader: "fabric",
     });
+    expect(gameOf(offer("a", "forge-52.1.0").latest)).toEqual({
+      minecraftVersion: "1.21.1",
+      loader: "forge",
+    });
+    expect(gameOf(offer("a", "quilt-0.29.2").latest)).toEqual({
+      minecraftVersion: "1.21.1",
+      loader: "quilt",
+    });
   });
 
   test("keeps the version of a loader it does not know", () => {
-    expect(gameOf(offer("a", "forge-52.0.1").latest)).toEqual({
+    expect(gameOf(offer("a", "liteloader-1.12.2").latest)).toEqual({
       minecraftVersion: "1.21.1",
       loader: null,
     });

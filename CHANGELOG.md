@@ -1,3 +1,46 @@
+## v0.3.6 (2026-10-19)
+
+### ui
+
+- [add] Create custom instances by picking a Minecraft version and a mod loader without choosing a modpack
+- [add] Show version changelogs on a site pack's versions tab, and make the newest row always install the newest fitting version
+- [add] Pack versions tab for site-hosted packs listing every version available for the instance's game, with the newest marked
+- [fix] Crop the player head by pixels so a 64x32 (legacy) skin shows its face instead of the back of the head
+- [fix] Draw the hat layer of a 64x32 skin only when its hat area is see-through, matching how Minecraft renders legacy skins
+- [fix] Open the Library page after a modpack is removed instead of staying on a blank screen
+- [fix] Keep the open instance visible when another instance is removed or vanishes
+- [fix] Let a modpack detail panel take over the Add Instance dialog header so browsing feels continuous
+- [fix] Keep a featured pack's install state accurate while another tab or a detail panel is open
+- [fix] Show WebP images as mod and resource pack icons
+- [fix] Keep animated WebP icons still until the row is hovered, matching the GIF behavior
+- [fix] Start an animated picture from its first frame on every hover instead of resuming mid-animation
+- [fix] Fit every dialog below the title bar so nothing is hidden behind it
+- [fix] Make every tile grid follow the window width so tiles never overflow their container
+- [chore] Test that a tile grid never overflows and that animated pictures are identified by their address
+
+### core
+
+- [add] Install and start Forge instances, with version discovery from Maven metadata and full library and processor support
+- [add] Install and start Quilt instances, inferring loader stability from version numbers since Quilt's meta does not mark stable builds
+- [add] Install CurseForge modpacks from their zip format, resolving files by ID in batches and falling back to Modrinth for files the author blocked from third-party downloads
+- [add] Search and browse CurseForge modpacks alongside Modrinth ones in the Add Instance dialog
+- [add] Fetch content files by their IDs in batch from both Modrinth and CurseForge
+- [add] Name modpack versions by the version number the site assigns, not just the display name
+- [add] List loader versions per Minecraft version for all four loaders (Fabric, Quilt, Forge, NeoForge) through a single command
+- [fix] Prefer a CurseForge project's own Quilt-tagged file over its Fabric file when checking updates for a Quilt instance
+- [fix] Include Fabric mods in CurseForge and Modrinth search results for Quilt instances, since Quilt loads Fabric mods
+- [fix] Refuse a Forge installer whose name embeds the Minecraft version, preventing a misidentified loader
+- [fix] Tell a pack file's format apart by its internal entries so a CurseForge zip is not mistaken for a Modrinth .mrpack
+- [fix] Refuse a blocked CurseForge pack zip before its instance is created, instead of cleaning up after
+- [fix] Name unplaceable files of a CurseForge pack with their project and file info so the manual-download dialog is useful
+- [fix] Swap the downloaded pack file safely through a .new temporary, and pick up a leftover .new from an interrupted run
+- [fix] List no Fabric or Quilt loader versions for a Minecraft version that has no yarn or hashed mappings
+- [fix] Prevent a new custom instance from starting the game before its install finishes
+- [refactor] Generalize the Forge module to handle both Forge and NeoForge through a family enum
+- [refactor] Generalize the Fabric module to handle both Fabric and Quilt through a family enum
+- [refactor] Move pack search, details, and version listing from Modrinth-only methods to the ContentSource trait so both sites are supported
+- [chore] Test CurseForge pack installation, import, update, blocked-file fallback to Modrinth, and Forge and Quilt installer flows
+
 ## v0.3.5 (2026-10-18)
 
 ### ui

@@ -1,4 +1,5 @@
 use std::{
+    cmp::Reverse,
     io,
     path::{Path, PathBuf},
 };
@@ -13,7 +14,7 @@ use crate::{
     files::Files,
     hash::Sha1,
     layout::safe_relative,
-    loader::LoaderMetadata,
+    loader::{LoaderMetadata, LoaderVersion},
     marker::{self, InstalledFile, Recorded, Versioned},
     metadata::{fetch_bytes, fetch_bytes_within},
     minecraft::{self, CLIENT_FILE, LIBRARIES_DIR},
@@ -23,8 +24,8 @@ use crate::{
     rules,
 };
 
-pub(crate) const MAVEN_URL: &str = "https://maven.neoforged.net/releases";
-const NEOFORGE_DIR: &str = "neoforge";
+pub(crate) const NEOFORGE_MAVEN_URL: &str = "https://maven.neoforged.net/releases";
+pub(crate) const FORGE_MAVEN_URL: &str = "https://maven.minecraftforge.net";
 const METADATA_FILE: &str = "version.json";
 const WORK_DIR: &str = "install";
 const INSTALLER_FILE: &str = "installer.jar";
@@ -33,12 +34,70 @@ const PROFILE_ENTRY: &str = "install_profile.json";
 const VERSION_ENTRY: &str = "version.json";
 const IGNORE_LIST: &str = "-DignoreList=";
 
+/// A loader that ships as an installer whose processors patch Minecraft: Forge, or NeoForge, which forked from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Family {
+    Forge,
+    NeoForge,
+}
+
+impl Family {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Forge => "Forge",
+            Self::NeoForge => "NeoForge",
+        }
+    }
+
+    fn dir(self) -> &'static str {
+        match self {
+            Self::Forge => "forge",
+            Self::NeoForge => "neoforge",
+        }
+    }
+
+    fn group(self) -> &'static str {
+        match self {
+            Self::Forge => "net/minecraftforge",
+            Self::NeoForge => "net/neoforged",
+        }
+    }
+}
+
+/// One version of a loader of the family, installed for one Minecraft version.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Build<'a> {
+    pub family: Family,
+    pub version: &'a str,
+    pub minecraft_version: &'a str,
+}
+
+impl Build<'_> {
+    fn name(&self) -> String {
+        format!("{} {}", self.family.name(), self.version)
+    }
+
+    fn maven_version(&self) -> String {
+        match self.family {
+            Family::Forge => format!("{}-{}", self.minecraft_version, self.version),
+            Family::NeoForge => self.version.to_owned(),
+        }
+    }
+
+    fn unknown(&self) -> InstallError {
+        InstallError::UnknownLoader(match self.family {
+            Family::Forge => format!("{} for Minecraft {}", self.name(), self.minecraft_version),
+            Family::NeoForge => self.name(),
+        })
+    }
+}
+
 #[derive(Serialize, Deserialize)]
-struct NeoForgeRecord {
+struct ForgeRecord {
     files: Vec<InstalledFile>,
 }
 
-impl Versioned for NeoForgeRecord {
+impl Versioned for ForgeRecord {
     const FORMAT: u32 = 1;
 }
 
@@ -49,16 +108,18 @@ struct Place {
     work: PathBuf,
 }
 
-fn place(shared: &Path, version: &str) -> Result<Place, InstallError> {
-    safe_relative(version)
+fn place(shared: &Path, build: &Build) -> Result<Place, InstallError> {
+    let version = build.maven_version();
+    safe_relative(&version)
         .filter(|name| name.components().count() == 1)
         .ok_or(InstallError::UnsafePath)?;
-    let neoforge = shared.join(NEOFORGE_DIR);
-    let folder = neoforge.join(version);
+    let dir = build.family.dir();
+    let family = shared.join(dir);
+    let folder = family.join(&version);
     Ok(Place {
-        name: format!("{NEOFORGE_DIR}/{version}"),
+        name: format!("{dir}/{version}"),
         metadata: folder.join(METADATA_FILE),
-        marker: neoforge.join(format!("{version}.json")),
+        marker: family.join(format!("{version}.json")),
         work: folder.join(WORK_DIR),
     })
 }
@@ -82,14 +143,14 @@ fn ignore_client_jar(jvm_arguments: &mut [Argument]) {
 
 pub(crate) async fn installed(
     shared: &Path,
-    version: &str,
+    build: &Build<'_>,
 ) -> Result<Option<LoaderMetadata>, InstallError> {
-    let place = place(shared, version)?;
-    let Some(found) = marker::read_shared::<NeoForgeRecord>(&place.marker).await? else {
+    let place = place(shared, build)?;
+    let Some(found) = marker::read_shared::<ForgeRecord>(&place.marker).await? else {
         return Ok(None);
     };
     if !marker::files_in_place(shared, found.record.files).await {
-        log::warn!("NeoForge {version} has lost files");
+        log::warn!("{} has lost files", build.name());
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);
     }
@@ -99,7 +160,10 @@ pub(crate) async fn installed(
     match metadata(&stored) {
         Ok(metadata) => Ok(Some(metadata)),
         Err(error) => {
-            log::warn!("the stored metadata of NeoForge {version} is unreadable: {error}");
+            log::warn!(
+                "the stored metadata of {} is unreadable: {error}",
+                build.name()
+            );
             marker::unusable(found.newer)
         }
     }
@@ -107,12 +171,12 @@ pub(crate) async fn installed(
 
 pub(crate) async fn recorded(
     shared: &Path,
-    version: &str,
+    build: &Build<'_>,
 ) -> Result<Option<Recorded>, InstallError> {
-    let place = place(shared, version)?;
-    let found = marker::read_shared::<NeoForgeRecord>(&place.marker).await?;
+    let place = place(shared, build)?;
+    let found = marker::read_shared::<ForgeRecord>(&place.marker).await?;
     Ok(found.map(|found| Recorded {
-        name: format!("NeoForge {version}"),
+        name: build.name(),
         base: shared.to_owned(),
         marker: place.marker,
         files: found.record.files,
@@ -120,9 +184,9 @@ pub(crate) async fn recorded(
     }))
 }
 
-/// Everything a NeoForge version still needs, worked out before the first library is downloaded.
-pub(crate) struct NeoForgePlan {
-    version: String,
+/// Everything a Forge or NeoForge version still needs, worked out before the first library is downloaded.
+pub(crate) struct ForgePlan {
+    name: String,
     shared: PathBuf,
     batch: Batch,
     installer: PathBuf,
@@ -133,30 +197,108 @@ pub(crate) struct NeoForgePlan {
     metadata_path: PathBuf,
     metadata: Vec<u8>,
     marker: PathBuf,
-    record: NeoForgeRecord,
+    record: ForgeRecord,
+}
+
+/// The versions of the loader its Maven publishes for `minecraft_version`, the stable ones first and each group the newest first. NeoForge names a version after the Minecraft version it builds on (`21.1.264` for 1.21.1, `26.3.0.94` for 26.3), Forge puts the Minecraft version in front of its own (`1.21.1-52.1.20`), which is left out here.
+pub(crate) async fn versions(
+    downloader: &Downloader,
+    maven_url: &str,
+    family: Family,
+    minecraft_version: &str,
+) -> Result<Vec<LoaderVersion>, InstallError> {
+    let (group, artifact) = (family.group(), family.dir());
+    let url = format!("{maven_url}/{group}/{artifact}/maven-metadata.xml");
+    let listed = fetch_bytes(downloader, &url, None).await?;
+    Ok(versions_for(
+        &String::from_utf8_lossy(&listed),
+        family,
+        minecraft_version,
+    ))
+}
+
+fn versions_for(metadata: &str, family: Family, minecraft_version: &str) -> Vec<LoaderVersion> {
+    let prefix = match family {
+        Family::Forge => Some(format!("{minecraft_version}-")),
+        Family::NeoForge => neoforge_prefix(minecraft_version),
+    };
+    let Some(prefix) = prefix else {
+        return Vec::new();
+    };
+    let mut found: Vec<LoaderVersion> = metadata
+        .split("<version>")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("</version>"))
+        .map(|(version, _)| version.trim())
+        .filter_map(|version| {
+            let own = version.strip_prefix(&prefix)?;
+            let listed = match family {
+                Family::Forge => own,
+                Family::NeoForge => version,
+            };
+            Some(LoaderVersion {
+                version: listed.to_owned(),
+                stable: !own.contains('-'),
+            })
+        })
+        .collect();
+    found.sort_by_cached_key(|loader| (!loader.stable, Reverse(order(&loader.version))));
+    found
+}
+
+/// NeoForge versions are named after the Minecraft version: `21.1.` for 1.21.1, `21.0.` for 1.21, `26.3.0.` for 26.3 and `26.1.2.` for 26.1.2.
+fn neoforge_prefix(minecraft_version: &str) -> Option<String> {
+    let parts: Vec<&str> = minecraft_version.split('.').collect();
+    let named: Vec<&str> = match parts.as_slice() {
+        ["1", major] => vec![major, "0"],
+        ["1", major, minor] => vec![major, minor],
+        [year, release] => vec![year, release, "0"],
+        [year, release, patch] => vec![year, release, patch],
+        _ => return None,
+    };
+    Some(format!("{}.", named.join(".")))
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    Number(u64),
+    Text(String),
+}
+
+fn order(version: &str) -> Vec<Part> {
+    version
+        .split(['.', '-', '+'])
+        .map(|part| match part.parse() {
+            Ok(number) => Part::Number(number),
+            Err(_) => Part::Text(part.to_owned()),
+        })
+        .collect()
 }
 
 async fn fetch_installer(
     downloader: &Downloader,
     maven_url: &str,
-    version: &str,
+    build: &Build<'_>,
     path: &Path,
 ) -> Result<(), InstallError> {
+    let (group, artifact) = (build.family.group(), build.family.dir());
+    let version = build.maven_version();
     let url =
-        format!("{maven_url}/net/neoforged/neoforge/{version}/neoforge-{version}-installer.jar");
+        format!("{maven_url}/{group}/{artifact}/{version}/{artifact}-{version}-installer.jar");
     let published = fetch_bytes(downloader, &format!("{url}.sha1"), None)
         .await
         .map_err(|error| match error {
-            InstallError::Service { status: 404 } => {
-                InstallError::UnknownLoader(format!("NeoForge {version}"))
-            }
+            InstallError::Service { status: 404 } => build.unknown(),
             other => other,
         })?;
     let sha1: Sha1 = String::from_utf8_lossy(&published)
         .trim()
         .parse()
         .map_err(|_| {
-            log::error!("the published hash of the NeoForge {version} installer is not a hash");
+            log::error!(
+                "the published hash of the {} installer is not a hash",
+                build.name()
+            );
             InstallError::Profile
         })?;
     if matches!(Sha1::of_file(path).await, Ok(found) if found == sha1) {
@@ -168,49 +310,40 @@ async fn fetch_installer(
         .map_err(InstallError::Disk)
 }
 
-/// `None` when this NeoForge version is made for another Minecraft version.
+/// `None` when this version is made for another Minecraft version.
 pub(crate) async fn plan(
     shared: &Path,
     downloader: &Downloader,
     maven_url: &str,
-    version: &str,
-    minecraft_version: &str,
+    build: &Build<'_>,
     minecraft: &VersionMetadata,
-) -> Result<Option<NeoForgePlan>, InstallError> {
-    let place = place(shared, version)?;
+) -> Result<Option<ForgePlan>, InstallError> {
+    let place = place(shared, build)?;
     let installer = place.work.join(INSTALLER_FILE);
-    fetch_installer(downloader, maven_url, version, &installer).await?;
+    fetch_installer(downloader, maven_url, build, &installer).await?;
 
     let work = place.work.clone();
-    let planned = plan_from(
-        shared,
-        version,
-        minecraft_version,
-        minecraft,
-        place,
-        installer,
-    )
-    .await;
+    let planned = plan_from(shared, build, minecraft, place, installer).await;
     if !matches!(planned, Ok(Some(_))) {
-        remove_work(&work, version).await;
+        remove_work(&work, &build.name()).await;
     }
     planned
 }
 
-async fn remove_work(work: &Path, version: &str) {
+async fn remove_work(work: &Path, name: &str) {
     if let Err(error) = fs::remove_dir_all(work).await {
-        log::warn!("could not remove the installer of NeoForge {version}: {error}");
+        log::warn!("could not remove the installer of {name}: {error}");
     }
 }
 
 async fn plan_from(
     shared: &Path,
-    version: &str,
-    minecraft_version: &str,
+    build: &Build<'_>,
     minecraft: &VersionMetadata,
     place: Place,
     installer: PathBuf,
-) -> Result<Option<NeoForgePlan>, InstallError> {
+) -> Result<Option<ForgePlan>, InstallError> {
+    let minecraft_version = build.minecraft_version;
     let mut entries = archive::read(&installer, &[PROFILE_ENTRY, VERSION_ENTRY]).await?;
     let (stored, profile) = (entries.remove(1), entries.remove(0));
     let profile: InstallProfile =
@@ -221,6 +354,7 @@ async fn plan_from(
     }
 
     let mut files = Files::new(shared);
+    let mut produced = Vec::new();
     for library in profile.libraries.iter().chain(&loader.libraries) {
         if !rules::allowed(library.rules.as_deref()) {
             continue;
@@ -228,17 +362,15 @@ async fn plan_from(
         let artifact = library
             .downloads
             .as_ref()
-            .and_then(|found| found.artifact.as_ref())
-            .filter(|artifact| !artifact.url.is_empty());
+            .and_then(|found| found.artifact.as_ref());
         let Some(artifact) = artifact else {
-            log::error!(
-                "library {} of NeoForge {version} names no download",
-                library.name
-            );
+            log::error!("library {} of {} names no file", library.name, build.name());
             return Err(InstallError::Profile);
         };
         let path = format!("{LIBRARIES_DIR}/{}", artifact.path);
-        if !files.lists(&path) {
+        if artifact.url.is_empty() {
+            produced.push((&library.name, path));
+        } else if !files.lists(&path) {
             files.add(path, artifact.url.clone(), artifact.size, artifact.sha1)?;
         }
     }
@@ -257,6 +389,16 @@ async fn plan_from(
         let source = download.source;
         files.add(download.path, source.url, source.size, source.sha1)?;
     }
+    if let Some((library, _)) = produced
+        .iter()
+        .find(|(_, path)| !prepared.outputs.contains(path))
+    {
+        log::error!(
+            "library {library} of {} names no download and no processor writes it",
+            build.name()
+        );
+        return Err(InstallError::Profile);
+    }
     let mut outputs = prepared.outputs;
     outputs.retain(|path| !files.lists(path));
 
@@ -265,8 +407,8 @@ async fn plan_from(
         size: stored.len() as u64,
         sha1: Sha1::of(&stored),
     });
-    Ok(Some(NeoForgePlan {
-        version: version.to_owned(),
+    Ok(Some(ForgePlan {
+        name: build.name(),
         shared: shared.to_owned(),
         batch: Batch::new(files.downloads),
         installer,
@@ -277,13 +419,13 @@ async fn plan_from(
         metadata_path: place.metadata,
         metadata: stored,
         marker: place.marker,
-        record: NeoForgeRecord {
+        record: ForgeRecord {
             files: files.installed,
         },
     }))
 }
 
-impl NeoForgePlan {
+impl ForgePlan {
     pub(crate) fn size(&self) -> u64 {
         self.batch.size()
     }
@@ -317,10 +459,7 @@ impl NeoForgePlan {
                 .filter(|found| found.is_file() && found.len() > 0)
                 .map(|found| found.len());
             let Some(size) = size else {
-                log::error!(
-                    "the processors of NeoForge {} did not write {path}",
-                    self.version
-                );
+                log::error!("the processors of {} did not write {path}", self.name);
                 return Err(InstallError::Processor(io::Error::other(
                     "a processor left no output",
                 )));
@@ -335,8 +474,8 @@ impl NeoForgePlan {
         marker::write(&self.marker, &record)
             .await
             .map_err(InstallError::Disk)?;
-        remove_work(&self.work, &self.version).await;
-        log::info!("installed NeoForge {}", self.version);
+        remove_work(&self.work, &self.name).await;
+        log::info!("installed {}", self.name);
         Ok(())
     }
 }
@@ -355,6 +494,55 @@ pub(crate) mod tests {
     };
 
     pub(crate) const VERSION: &str = "21.1.249";
+    pub(crate) const FORGE_VERSION: &str = "52.1.0";
+    const NEOFORGE_METADATA: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<metadata>\n  <groupId>net.neoforged</groupId>\n  <artifactId>neoforge</artifactId>\n  <versioning>\n    <latest>26.3.0.94</latest>\n    <versions>\n      <version>21.0.167</version>\n      <version>21.1.0-beta</version>\n      <version>21.1.9</version>\n      <version>21.1.100</version>\n      <version>21.10.64</version>\n      <version>26.1.0.0-alpha.1+snapshot-1</version>\n      <version>26.1.2.122</version>\n      <version>26.3.0.0-beta</version>\n      <version>26.3.0.94</version>\n      <version>21.1.99</version>\n    </versions>\n  </versioning>\n</metadata>\n";
+    const FORGE_METADATA: &str = "<metadata><versioning><versions><version>1.21-51.0.33</version><version>1.21.1-52.1.2</version><version>1.21.10-60.1.18</version><version>1.21.1-52.1.20</version><version>26.3-66.0.13</version></versions></versioning></metadata>";
+
+    fn listed(found: &[LoaderVersion]) -> Vec<(&str, bool)> {
+        found
+            .iter()
+            .map(|loader| (loader.version.as_str(), loader.stable))
+            .collect()
+    }
+
+    #[test]
+    fn neoforge_versions_of_a_minecraft_version_are_told_apart_by_name_and_ordered_newest_first() {
+        let of = |minecraft| versions_for(NEOFORGE_METADATA, Family::NeoForge, minecraft);
+
+        assert_eq!(
+            listed(&of("1.21.1")),
+            [
+                ("21.1.100", true),
+                ("21.1.99", true),
+                ("21.1.9", true),
+                ("21.1.0-beta", false),
+            ]
+        );
+        assert_eq!(listed(&of("1.21")), [("21.0.167", true)]);
+        assert_eq!(listed(&of("1.21.10")), [("21.10.64", true)]);
+        assert_eq!(
+            listed(&of("26.3")),
+            [("26.3.0.94", true), ("26.3.0.0-beta", false)]
+        );
+        assert_eq!(listed(&of("26.1.2")), [("26.1.2.122", true)]);
+        assert_eq!(
+            listed(&of("26.1")),
+            [("26.1.0.0-alpha.1+snapshot-1", false)]
+        );
+        assert!(of("1.20.1").is_empty());
+        assert!(of("1").is_empty());
+        assert!(of("1.21.1.1").is_empty());
+    }
+
+    #[test]
+    fn forge_versions_of_a_minecraft_version_lose_its_name_and_are_ordered_newest_first() {
+        let of = |minecraft| versions_for(FORGE_METADATA, Family::Forge, minecraft);
+
+        assert_eq!(listed(&of("1.21.1")), [("52.1.20", true), ("52.1.2", true)]);
+        assert_eq!(listed(&of("1.21")), [("51.0.33", true)]);
+        assert_eq!(listed(&of("26.3")), [("66.0.13", true)]);
+        assert!(of("1.20.1").is_empty());
+    }
     const UNIVERSAL: &str = "net.neoforged:neoforge:21.1.249:universal";
     const LOADER: &str = "net.neoforged.fancymodloader:loader:4.0.44";
     const PATCHED: &str = "libraries/net/neoforged/neoforge/21.1.249/neoforge-21.1.249-client.jar";
@@ -438,6 +626,103 @@ pub(crate) mod tests {
         }
     }
 
+    fn neoforge(version: &str) -> Build<'_> {
+        Build {
+            family: Family::NeoForge,
+            version,
+            minecraft_version: "1.21.1",
+        }
+    }
+
+    fn forge(version: &str) -> Build<'_> {
+        Build {
+            family: Family::Forge,
+            version,
+            minecraft_version: "1.21.1",
+        }
+    }
+
+    fn forge_patched(minecraft_version: &str) -> String {
+        let build = format!("{minecraft_version}-{FORGE_VERSION}");
+        format!("net/minecraftforge/forge/{build}/forge-{build}-client.jar")
+    }
+
+    /// A Forge installer shaped like the ones from Minecraft 1.21.1 on: its version lists the patched client as a library without a download, which a processor writes, and its mappings are sanitised by a processor.
+    pub(crate) fn publish_forge(site: &Site, minecraft_version: &str) -> Maven {
+        let (profile, version, size) = forge_parts(site, minecraft_version);
+        publish_forge_installer(site, minecraft_version, &profile, &version);
+        Maven {
+            url: site.url("/maven"),
+            size,
+        }
+    }
+
+    pub(crate) fn forge_parts(site: &Site, minecraft_version: &str) -> (Value, Value, u64) {
+        let tool = tool_jar();
+        let build = format!("{minecraft_version}-{FORGE_VERSION}");
+        let universal = library(
+            site,
+            &format!("net.minecraftforge:forge:{build}:universal"),
+            b"forge universal",
+        );
+        let profile = json!({
+            "minecraft": minecraft_version,
+            "data": {
+                "MOJMAPS": {"client": format!("[net.minecraft:client:{minecraft_version}:mappings@tsrg]")},
+                "MOJMAPS_SHA": {"client": "'2a8064cf9359dd03125bc6f4aa99715dbbf50492'"},
+                "PATCHED": {"client": format!("[net.minecraftforge:forge:{build}:client]")},
+                "BINPATCH": {"client": "/data/client.lzma"},
+            },
+            "processors": [
+                {"jar": TOOL, "classpath": [TOOL], "args": [
+                    "--task", "DOWNLOAD_MOJMAPS", "--sanitize", "--version", minecraft_version, "--side", "{SIDE}", "--output", "{MOJMAPS}",
+                ]},
+                {"sides": ["client"], "jar": TOOL, "classpath": [TOOL], "args": [
+                    "--clean", "{MINECRAFT_JAR}", "--names", "{MOJMAPS}", "--apply", "{BINPATCH}", "--output", "{PATCHED}",
+                ]},
+            ],
+            "libraries": [library(site, TOOL, &tool)],
+        });
+        let patched = forge_patched(minecraft_version);
+        let version = json!({
+            "id": format!("{minecraft_version}-forge-{FORGE_VERSION}"),
+            "inheritsFrom": minecraft_version,
+            "mainClass": "net.minecraftforge.bootstrap.ForgeBootstrap",
+            "arguments": {"game": ["--launchTarget", "forge_client"]},
+            "libraries": [
+                universal,
+                {"name": format!("net.minecraftforge:forge:{build}:client"), "downloads": {"artifact": {
+                    "path": patched,
+                    "url": "",
+                    "size": 28054104,
+                    "sha1": Sha1::of(b"made elsewhere").to_string(),
+                }}},
+            ],
+        });
+        let size = (tool.len() + b"forge universal".len()) as u64;
+        (profile, version, size)
+    }
+
+    pub(crate) fn publish_forge_installer(
+        site: &Site,
+        minecraft_version: &str,
+        profile: &Value,
+        metadata: &Value,
+    ) {
+        let installer = archive_of(&[
+            (PROFILE_ENTRY, &serde_json::to_vec(profile).unwrap()),
+            (VERSION_ENTRY, &serde_json::to_vec(metadata).unwrap()),
+            ("data/client.lzma", b"patches"),
+        ]);
+        let build = format!("{minecraft_version}-{FORGE_VERSION}");
+        let page = format!("/maven/net/minecraftforge/forge/{build}/forge-{build}-installer.jar");
+        site.page(&page, &installer);
+        site.page(
+            &format!("{page}.sha1"),
+            Sha1::of(&installer).to_string().as_bytes(),
+        );
+    }
+
     fn processors() -> Value {
         json!([
             {"jar": TOOL, "classpath": [TOOL], "args": [
@@ -494,13 +779,16 @@ pub(crate) mod tests {
             }
         }
 
-        async fn plan(&self, version: &str) -> Result<Option<NeoForgePlan>, InstallError> {
+        async fn plan(&self, version: &str) -> Result<Option<ForgePlan>, InstallError> {
+            self.plan_of(&neoforge(version)).await
+        }
+
+        async fn plan_of(&self, build: &Build<'_>) -> Result<Option<ForgePlan>, InstallError> {
             plan(
                 &self.shared,
                 &self.downloader,
                 &self.maven.url,
-                version,
-                "1.21.1",
+                build,
                 &self.minecraft,
             )
             .await
@@ -536,10 +824,7 @@ pub(crate) mod tests {
         let path = dir.join("21.1.249.json");
         std::fs::write(&path, include_str!("fixtures/format-1/neoforge.json")).unwrap();
 
-        let record = marker::read::<NeoForgeRecord>(&path)
-            .await
-            .unwrap()
-            .unwrap();
+        let record = marker::read::<ForgeRecord>(&path).await.unwrap().unwrap();
 
         assert_eq!(record.files.len(), 2);
         assert_eq!(record.files[1].size, 505708);
@@ -551,7 +836,10 @@ pub(crate) mod tests {
         let setup = Setup::new("neoforge-install", processors()).await;
         let progress = Progress::new();
 
-        assert!(installed(&setup.shared, VERSION).await.unwrap().is_none());
+        assert!(installed(&setup.shared, &neoforge(VERSION))
+            .await
+            .unwrap()
+            .is_none());
         setup.install(&progress).await.unwrap();
 
         let read = |path: &str| std::fs::read(setup.shared.join(path)).unwrap();
@@ -573,8 +861,7 @@ pub(crate) mod tests {
         assert_eq!(snapshot.done, snapshot.total);
         assert_eq!(snapshot.total, setup.maven.size + b"mappings".len() as u64);
 
-        let record: NeoForgeRecord =
-            serde_json::from_slice(&read("neoforge/21.1.249.json")).unwrap();
+        let record: ForgeRecord = serde_json::from_slice(&read("neoforge/21.1.249.json")).unwrap();
         let recorded: Vec<_> = record.files.iter().map(|file| file.path.as_str()).collect();
         assert_eq!(recorded.len(), 6, "{recorded:?}");
         for path in [PATCHED, MAPPINGS, "neoforge/21.1.249/version.json"] {
@@ -587,7 +874,10 @@ pub(crate) mod tests {
         }
         assert!(!setup.shared.join("neoforge/21.1.249/install").exists());
 
-        let loader = installed(&setup.shared, VERSION).await.unwrap().unwrap();
+        let loader = installed(&setup.shared, &neoforge(VERSION))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(loader.id, "neoforge-21.1.249");
         assert_eq!(loader.inherits_from, "1.21.1");
         assert_eq!(loader.libraries.len(), 1);
@@ -606,14 +896,20 @@ pub(crate) mod tests {
         let failed = setup.install(&Progress::new()).await;
         assert!(matches!(failed, Err(InstallError::Processor(_))));
         assert!(!setup.marker().exists());
-        assert!(installed(&setup.shared, VERSION).await.unwrap().is_none());
+        assert!(installed(&setup.shared, &neoforge(VERSION))
+            .await
+            .unwrap()
+            .is_none());
 
         std::fs::remove_file(setup.shared.join("stop")).unwrap();
         let progress = Progress::new();
         setup.install(&progress).await.unwrap();
 
         assert!(setup.marker().is_file());
-        assert!(installed(&setup.shared, VERSION).await.unwrap().is_some());
+        assert!(installed(&setup.shared, &neoforge(VERSION))
+            .await
+            .unwrap()
+            .is_some());
         assert_eq!(setup.calls().len(), 2);
         assert_eq!(progress.snapshot().done, progress.snapshot().total);
         assert_eq!(setup.asked_for(&format!("/maven/{TOOL_PATH}")), 1);
@@ -688,12 +984,18 @@ pub(crate) mod tests {
         setup.install(&Progress::new()).await.unwrap();
 
         std::fs::remove_file(setup.shared.join(PATCHED)).unwrap();
-        assert!(installed(&setup.shared, VERSION).await.unwrap().is_none());
+        assert!(installed(&setup.shared, &neoforge(VERSION))
+            .await
+            .unwrap()
+            .is_none());
         assert!(!setup.marker().exists());
 
         setup.install(&Progress::new()).await.unwrap();
         assert!(setup.shared.join(PATCHED).is_file());
-        assert!(installed(&setup.shared, VERSION).await.unwrap().is_some());
+        assert!(installed(&setup.shared, &neoforge(VERSION))
+            .await
+            .unwrap()
+            .is_some());
         assert_eq!(setup.asked_for(&format!("/maven/{TOOL_PATH}")), 1);
         setup.clean();
     }
@@ -734,7 +1036,7 @@ pub(crate) mod tests {
 
         for version in ["../21.1.249", "a/b", ""] {
             assert!(matches!(
-                installed(&setup.shared, version).await,
+                installed(&setup.shared, &neoforge(version)).await,
                 Err(InstallError::UnsafePath)
             ));
             let result = setup.plan(version).await.map(|plan| plan.is_some());
@@ -790,6 +1092,76 @@ pub(crate) mod tests {
         publish_installer(&setup.site, VERSION, &profile, &version);
         let result = setup.plan(VERSION).await.map(|plan| plan.is_some());
         assert!(matches!(result, Err(InstallError::Profile)));
+        setup.clean();
+    }
+
+    #[tokio::test]
+    async fn forge_is_installed_from_its_maven_with_the_client_its_processors_write() {
+        let setup = Setup::new("forge-install", processors()).await;
+        let maven = publish_forge(&setup.site, "1.21.1");
+        let build = forge(FORGE_VERSION);
+        let progress = Progress::new();
+
+        let plan = setup.plan_of(&build).await.unwrap().unwrap();
+        progress.expect(plan.size());
+        plan.install(&setup.downloader, &setup.java, &progress)
+            .await
+            .unwrap();
+
+        let snapshot = progress.snapshot();
+        assert_eq!(snapshot.done, snapshot.total);
+        assert_eq!(snapshot.total, maven.size);
+        assert_eq!(setup.asked_for(MAPPINGS_PAGE), 0);
+        let calls = calls(&setup.shared.join("forge/1.21.1-52.1.0"));
+        assert_eq!(calls.len(), 2, "{calls:?}");
+        assert!(calls[0].contains("--sanitize"), "{}", calls[0]);
+        let patched = format!("libraries/{}", forge_patched("1.21.1"));
+        assert!(std::fs::read(setup.shared.join(&patched))
+            .unwrap()
+            .starts_with(b"made"));
+        assert!(setup.shared.join("forge/1.21.1-52.1.0.json").is_file());
+        assert!(!setup.shared.join("forge/1.21.1-52.1.0/install").exists());
+
+        let loader = installed(&setup.shared, &build).await.unwrap().unwrap();
+        assert_eq!(loader.id, "1.21.1-forge-52.1.0");
+        assert_eq!(loader.inherits_from, "1.21.1");
+        assert_eq!(
+            loader.main_class,
+            "net.minecraftforge.bootstrap.ForgeBootstrap"
+        );
+        let recorded = recorded(&setup.shared, &build).await.unwrap().unwrap();
+        assert_eq!(recorded.name, "Forge 52.1.0");
+        assert!(recorded.files.iter().any(|file| file.path == patched));
+        assert!(installed(&setup.shared, &neoforge(VERSION))
+            .await
+            .unwrap()
+            .is_none());
+        setup.clean();
+    }
+
+    #[tokio::test]
+    async fn forge_build_that_was_never_published_for_the_minecraft_version_is_reported() {
+        let setup = Setup::new("forge-unknown", processors()).await;
+        publish_forge(&setup.site, "1.21.1");
+        let elsewhere = Build {
+            minecraft_version: "1.21.4",
+            ..forge(FORGE_VERSION)
+        };
+
+        let result = setup.plan_of(&elsewhere).await.map(|plan| plan.is_some());
+
+        assert!(matches!(
+            result,
+            Err(InstallError::UnknownLoader(name)) if name == "Forge 52.1.0 for Minecraft 1.21.4"
+        ));
+        let escape = Build {
+            minecraft_version: "../1.21.1",
+            ..forge(FORGE_VERSION)
+        };
+        assert!(matches!(
+            setup.plan_of(&escape).await,
+            Err(InstallError::UnsafePath)
+        ));
         setup.clean();
     }
 }

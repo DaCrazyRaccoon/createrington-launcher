@@ -91,7 +91,9 @@ const KIND_NAMES: Record<ContentKind, string> = {
 const PACK_LOADERS: { id: string; label: string }[] = [
   { id: ANY, label: "Any" },
   { id: "neoforge", label: LOADER_LABELS.neoforge },
+  { id: "forge", label: LOADER_LABELS.forge },
   { id: "fabric", label: LOADER_LABELS.fabric },
+  { id: "quilt", label: LOADER_LABELS.quilt },
 ];
 
 const CONTROL =
@@ -128,7 +130,13 @@ export function SortMenu({ add }: { add: Narrowable }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
     <div className="flex flex-col gap-2">
       <span className="text-[13px] font-medium">{label}</span>
@@ -137,22 +145,30 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Choice<T extends string>({
+export function Choice<T extends string>({
   label,
   value,
   options,
+  placeholder,
+  disabled,
   onChange,
 }: {
   label: string;
   value: T;
   options: { id: T; label: string }[];
+  placeholder?: string;
+  disabled?: boolean;
   onChange: (value: T) => void;
 }) {
   return (
     <Field label={label}>
-      <Select value={value} onValueChange={(next) => onChange(next as T)}>
+      <Select
+        value={value}
+        disabled={disabled}
+        onValueChange={(next) => onChange(next as T)}
+      >
         <SelectTrigger size="sm" aria-label={label} className="w-full">
-          <SelectValue />
+          <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
           {options.map((option) => (
@@ -262,7 +278,7 @@ function FiltersDialog({
       }}
     >
       <DialogContent
-        className="flex max-h-[calc(100%-6rem)] flex-col gap-0 p-0 text-sm sm:max-w-160"
+        className="flex flex-col gap-0 p-0 text-sm sm:max-w-160"
         onInteractOutside={keepOpenOnTitleBar}
       >
         <DialogHeader className="border-border gap-1 border-b py-4 pr-12 pl-5">

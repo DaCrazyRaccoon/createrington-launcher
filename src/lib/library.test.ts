@@ -5,6 +5,7 @@ import {
   gameLine,
   nameMatches,
   newestPlays,
+  shownAfter,
   sorted,
   startedNow,
   startView,
@@ -46,6 +47,29 @@ describe("startView", () => {
 
   test("has nothing to open without instances", () => {
     expect(startView([], { kind: "library" })).toBeNull();
+  });
+});
+
+describe("shownAfter", () => {
+  test("keeps the shown instance while it is still listed", () => {
+    expect(shownAfter(testPack, [atm, createrington, testPack])).toBe(testPack);
+  });
+
+  test("follows the listed description of the shown instance", () => {
+    const described = {
+      ...testPack,
+      project: { name: "Test", summary: null, iconUrl: null, url: "x" },
+    };
+    expect(shownAfter(testPack, [createrington, described])).toBe(described);
+  });
+
+  test("takes the first by name once the shown instance is gone", () => {
+    expect(shownAfter(testPack, [createrington, atm])).toBe(atm);
+    expect(shownAfter(null, [createrington, atm])).toBe(atm);
+  });
+
+  test("has nothing to show without instances", () => {
+    expect(shownAfter(testPack, [])).toBeNull();
   });
 });
 
@@ -118,6 +142,12 @@ describe("gameLine", () => {
     );
     expect(gameLine({ minecraftVersion: "1.19.4", loader: "fabric" })).toBe(
       "Fabric 1.19.4",
+    );
+    expect(gameLine({ minecraftVersion: "1.20.1", loader: "forge" })).toBe(
+      "Forge 1.20.1",
+    );
+    expect(gameLine({ minecraftVersion: "1.20.1", loader: "quilt" })).toBe(
+      "Quilt 1.20.1",
     );
   });
 

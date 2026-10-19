@@ -10,7 +10,7 @@ import {
   type ProjectDetails,
 } from "./contents";
 import type { ReleaseGame } from "./install";
-import type { Instance } from "./instances";
+import { invokeFor, type Instance } from "./instances";
 import { invoke } from "./invoke";
 import type { Pagination } from "./releases";
 
@@ -32,14 +32,18 @@ export interface PackVersions {
   files: PackVersion[];
   pagination: Pagination;
   held: string | null;
+  newest: string | null;
 }
 
 export interface PackFilePreview {
+  site: ContentSite;
   name: string;
   version: string;
   game: ReleaseGame;
   files: number;
 }
+
+const PACK_FILE_EXTENSIONS = ["mrpack", "zip"];
 
 export function searchPacks(
   source: ContentSite,
@@ -71,6 +75,13 @@ export function getPackVersions(
   page: number,
 ): Promise<PackVersions> {
   return invoke<PackVersions>("pack_versions", { source, projectId, page });
+}
+
+export function getInstancePackVersions(
+  instance: string,
+  page: number,
+): Promise<PackVersions> {
+  return invokeFor<PackVersions>("instance_pack_versions", instance, { page });
 }
 
 export function newestPack(
@@ -110,12 +121,15 @@ export function choosePackFile(): Promise<string | null> {
   return open({
     multiple: false,
     directory: false,
-    filters: [{ name: "Modrinth modpack", extensions: ["mrpack"] }],
+    filters: [{ name: "Modpack", extensions: PACK_FILE_EXTENSIONS }],
   });
 }
 
 export function isPackFile(path: string): boolean {
-  return path.toLowerCase().endsWith(".mrpack");
+  const lower = path.toLowerCase();
+  return PACK_FILE_EXTENSIONS.some((extension) =>
+    lower.endsWith(`.${extension}`),
+  );
 }
 
 export function versionsOfPacks(versions: PackVersions): ContentVersions {

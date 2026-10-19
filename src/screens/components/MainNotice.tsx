@@ -1,24 +1,80 @@
 import { Button } from "@createrington/ui";
-import { FolderOpen, Share2, Wrench } from "lucide-react";
+import { ExternalLink, FolderOpen, Share2, Wrench } from "lucide-react";
 import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Session } from "@/hooks/use-session";
+import { openContentFolder } from "@/lib/contents";
 import { crashText } from "@/lib/crash";
+import type { ManualFile } from "@/lib/install";
+import { openPage } from "@/lib/links";
 import { openLogFolder } from "@/lib/logs";
 import { LogShareResult } from "@/components/log-share-result";
 import { Notice } from "@/components/ui/notice";
 
 const SHARE_NOTE =
   "Share log uploads the game log to mclo.gs, where anyone with the link can read it.";
+const MANUAL_TEXT =
+  "Their authors do not allow launchers to download them. Download each file from its page into the folder named, then try again.";
 
 interface MainNoticeProps {
+  instance: string;
   action: MainAction;
   share: LogShare;
   session: Session;
   appReachable: boolean;
 }
 
+function ManualFiles({
+  instance,
+  files,
+}: {
+  instance: string;
+  files: ManualFile[];
+}) {
+  return (
+    <ul className="flex max-h-44 flex-col gap-1 overflow-y-auto text-[13px]">
+      {files.map((file) => (
+        <li
+          key={`${file.folder}/${file.name}`}
+          className="grid h-8 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2"
+        >
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span className="truncate font-medium">{file.name}</span>
+            <span className="text-muted-foreground shrink-0 text-xs">
+              {file.folder}/
+            </span>
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Open the page of ${file.name}`}
+            disabled={file.pageUrl === null}
+            onClick={() => {
+              if (file.pageUrl) openPage(file.pageUrl);
+            }}
+          >
+            <ExternalLink />
+            Page
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Open the ${file.folder} folder`}
+            onClick={() => {
+              openContentFolder(instance, file.folder).catch(() => undefined);
+            }}
+          >
+            <FolderOpen />
+            Folder
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function MainNotice({
+  instance,
   action,
   share,
   session,
@@ -62,6 +118,20 @@ export function MainNotice({
     );
   }
   if (action.outcome?.kind === "failed") {
+    const manual = action.outcome.manual;
+    if (manual.length > 0) {
+      return (
+        <Notice
+          title="Some files need a manual download"
+          text={MANUAL_TEXT}
+          detail={<ManualFiles instance={instance} files={manual} />}
+        >
+          <Button variant="outline" size="sm" onClick={action.retry}>
+            Try again
+          </Button>
+        </Notice>
+      );
+    }
     return (
       <Notice title={action.outcome.message}>
         <Button variant="outline" size="sm" onClick={action.retry}>

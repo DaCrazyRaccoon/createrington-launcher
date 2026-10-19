@@ -1,12 +1,14 @@
 mod abandon;
 mod archive;
 mod cache;
+mod cfpack;
 mod content;
 mod disk;
 mod download;
 mod error;
 mod fabric;
 mod files;
+mod forge;
 mod hash;
 mod history;
 mod inspect;
@@ -24,7 +26,6 @@ mod metadata;
 mod minecraft;
 mod mojang;
 mod mrpack;
-mod neoforge;
 mod pack;
 mod processors;
 mod profile;
@@ -40,8 +41,7 @@ pub use content::{
     EntryKind, Replacement,
 };
 pub use download::{AppHost, ContentDownloadError, Download, DownloadError, Downloader, Hosts};
-pub use error::{InstallError, InstallFailure};
-pub use fabric::LoaderVersion;
+pub use error::{InstallError, InstallFailure, ManualFile};
 pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
 pub use history::{
@@ -51,12 +51,13 @@ pub use history::{
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{
     Contents, InstallStatus, Installer, Installers, PackAction, PackFilePreview, PackHit, PackHits,
-    PackState, PackVersion, PackVersions, ReleaseGame, RunningDownload, SetupError, Step, Waiting,
+    PackSites, PackState, PackVersion, PackVersions, ReleaseGame, RunningDownload, SetupError,
+    Step, Waiting,
 };
 pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
 pub use java::JavaRuntime;
 pub use layout::Layout;
-pub use loader::{Loader, LoaderKind};
+pub use loader::{Loader, LoaderKind, LoaderVersion};
 pub use lock::SharedLock;
 pub use manage::{
     ContentHit, ContentHits, ContentInstalled, ContentPlan, ContentUpdate, ContentUpdates,

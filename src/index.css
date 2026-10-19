@@ -5,6 +5,10 @@
 
 @source "../node_modules/@createrington/ui/dist";
 
+:root {
+  --title-bar-height: 2.25rem;
+}
+
 html,
 body,
 #root {

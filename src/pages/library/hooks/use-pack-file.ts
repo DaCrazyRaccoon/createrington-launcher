@@ -25,7 +25,7 @@ export interface PackFile {
 
 const READ_FAILURE = "The file could not be read.";
 const ADD_FAILURE = "The modpack could not be added.";
-const NOT_A_PACK = "This file is not a Modrinth modpack.";
+const NOT_A_PACK = "This file is not a modpack.";
 
 function messageOf(error: unknown, fallback: string): string {
   return isFailure(error) ? error.message : fallback;

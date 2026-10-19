@@ -50,7 +50,8 @@ const COLUMNS: DataTableColumn<PackItem>[] = [
   {
     key: "action",
     header: <span className="sr-only">Actions</span>,
-    width: 48,
+    width: 64,
+    grow: 0,
     align: "right",
     cellClassName: "overflow-visible",
     render: (item) => <div className="flex justify-end">{item.action}</div>,

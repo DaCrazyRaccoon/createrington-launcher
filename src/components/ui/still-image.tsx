@@ -1,7 +1,6 @@
 import { useRef, type ImgHTMLAttributes, type SyntheticEvent } from "react";
 import { cn } from "@createrington/ui";
-
-const ANIMATED = /\.gif(?:$|[?#])/i;
+import { mayMove } from "@/lib/images";
 
 interface StillImageProps extends ImgHTMLAttributes<HTMLImageElement> {
   src: string;
@@ -15,7 +14,7 @@ export function StillImage({
 }: StillImageProps) {
   const still = useRef<HTMLCanvasElement>(null);
 
-  if (!ANIMATED.test(src)) {
+  if (!mayMove(src, window.location.href)) {
     return <img src={src} className={className} onLoad={onLoad} {...props} />;
   }
 

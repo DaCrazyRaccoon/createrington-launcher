@@ -1,17 +1,18 @@
 use std::{collections::HashMap, future::Future, sync::Arc};
 
 use launcher_api::{
-    ApiError, AppContent, ContentCategory, ContentFile, ContentFiles, ContentKind, ContentPage,
-    ContentQuery, ContentSearch, ContentTarget, ErrorCode, LatestFile, Project, ProjectSource,
+    ApiError, AppContent, ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLoader,
+    ContentPage, ContentQuery, ContentSearch, ContentTarget, ErrorCode, Project, ProjectSource,
 };
 
 use crate::{
     api::CurseforgeApi,
     error::ContentError,
     key::CurseforgeKey,
+    modrinth::pagination,
     source::{
-        ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, ProjectDetails,
-        ProjectLinks,
+        ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, PackFit,
+        ProjectDetails, ProjectLinks,
     },
 };
 
@@ -143,6 +144,45 @@ impl<A: AppContent> Curseforge<A> {
         self.app.content_file(id).await.map_err(app_error)
     }
 
+    /// The app answers every file at once, in the order asked.
+    async fn app_files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+        let mut asked: Vec<u64> = Vec::new();
+        for id in ids.iter().filter_map(|id| id_of(id)) {
+            if !asked.contains(&id) {
+                asked.push(id);
+            }
+        }
+        if asked.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = self
+            .app
+            .content_files_by_id(&asked)
+            .await
+            .map_err(app_error)?;
+        let mut by_id: HashMap<String, ContentFile> = found
+            .files
+            .into_iter()
+            .map(|file| (file.id.clone(), file))
+            .collect();
+        Ok(asked
+            .iter()
+            .filter_map(|id| by_id.remove(&id.to_string()))
+            .collect())
+    }
+
+    /// CurseForge narrows a search by one loader and one version, which the app takes as the target.
+    async fn app_search_packs(
+        &self,
+        query: &ContentQuery,
+        fit: &PackFit,
+    ) -> Result<ContentSearch, ContentError> {
+        match fit.narrowed(query) {
+            Some(query) => self.app_search(&query).await,
+            None => Ok(nothing_found(query.page)),
+        }
+    }
+
     async fn app_changelog(
         &self,
         project_id: &str,
@@ -209,6 +249,15 @@ pub(crate) fn id_of(id: &str) -> Option<u64> {
     id.parse().ok().filter(|id| *id > 0)
 }
 
+/// An empty page of a search that asks the site nothing.
+pub(crate) fn nothing_found(page: ContentPage) -> ContentSearch {
+    let page = page.clamped();
+    ContentSearch {
+        projects: Vec::new(),
+        pagination: pagination(page.page, page.limit, 0),
+    }
+}
+
 fn not_found() -> ContentError {
     ContentError::NotFound {
         site: ProjectSource::Curseforge,
@@ -222,7 +271,25 @@ pub(crate) struct Matched {
     pub(crate) file: ContentFile,
 }
 
-/// For each installed file whose project lists a newer file that fits the target, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one.
+/// CurseForge narrows by one loader. A search for mods on Quilt asks for Fabric's: far more projects name Fabric, and Quilt loads them.
+fn searched(query: &ContentQuery) -> ContentQuery {
+    let mut query = query.clone();
+    if query.kind == ContentKind::Mod && query.target.loader == Some(ContentLoader::Quilt) {
+        query.target.loader = Some(ContentLoader::Fabric);
+    }
+    query
+}
+
+/// The target for the files of a project that has none for the target's loader: the next loader that one loads, Fabric's for Quilt. A project with its own Quilt files keeps them.
+fn next_loaded(target: &ContentTarget) -> Option<ContentTarget> {
+    let next = target.loader.as_ref()?.loads().into_iter().nth(1)?;
+    Some(ContentTarget {
+        loader: Some(next),
+        ..target.clone()
+    })
+}
+
+/// For each installed file whose project lists a newer file that fits the target, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one. A mod fits by the target's own loader first, like `files` asks: a file for the next loader it loads is taken only when the project lists none for its own.
 pub(crate) fn newest_of(
     projects: &[Project],
     installed: &[InstalledContent],
@@ -237,24 +304,27 @@ pub(crate) fn newest_of(
         let Some(project) = by_id.get(file.project_id.as_str()) else {
             continue;
         };
-        let fits = |latest: &&LatestFile| {
-            let version_fits = target
-                .minecraft_version
-                .as_ref()
-                .is_none_or(|version| latest.game_version == *version);
-            let loader_fits = file.kind != ContentKind::Mod
-                || target
-                    .loader
-                    .as_ref()
-                    .is_none_or(|loader| latest.loader.as_ref() == Some(loader));
-            version_fits && loader_fits
+        let loaders: Vec<Option<ContentLoader>> = match &target.loader {
+            Some(loader) if file.kind == ContentKind::Mod => {
+                loader.loads().into_iter().map(Some).collect()
+            }
+            _ => vec![None],
         };
-        let found = project
-            .latest_files
-            .iter()
-            .filter(fits)
-            .filter_map(|latest| Some((id_of(&latest.file_id)?, latest)))
-            .max_by_key(|(id, _)| *id);
+        let newest_for = |loader: &Option<ContentLoader>| {
+            project
+                .latest_files
+                .iter()
+                .filter(|latest| {
+                    target
+                        .minecraft_version
+                        .as_ref()
+                        .is_none_or(|version| latest.game_version == *version)
+                })
+                .filter(|latest| loader.is_none() || latest.loader == *loader)
+                .filter_map(|latest| Some((id_of(&latest.file_id)?, latest)))
+                .max_by_key(|(id, _)| *id)
+        };
+        let found = loaders.iter().find_map(newest_for);
         let Some((id, latest)) = found else {
             continue;
         };
@@ -339,9 +409,22 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
     }
 
     async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
+        let query = &searched(query);
         self.first(
             |site| async move { site.search(query).await },
             self.app_search(query),
+        )
+        .await
+    }
+
+    async fn search_packs(
+        &self,
+        query: &ContentQuery,
+        fit: &PackFit,
+    ) -> Result<ContentSearch, ContentError> {
+        self.first(
+            |site| async move { site.search_packs(query, fit).await },
+            self.app_search_packs(query, fit),
         )
         .await
     }
@@ -376,9 +459,19 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
         target: &ContentTarget,
         page: ContentPage,
     ) -> Result<ContentFiles, ContentError> {
+        let listed = self
+            .first(
+                |site| async move { site.files(project_id, target, page).await },
+                self.app_files(project_id, target, page),
+            )
+            .await?;
+        let Some(next) = next_loaded(target).filter(|_| listed.pagination.total == 0) else {
+            return Ok(listed);
+        };
+        let next = &next;
         self.first(
-            |site| async move { site.files(project_id, target, page).await },
-            self.app_files(project_id, target, page),
+            |site| async move { site.files(project_id, next, page).await },
+            self.app_files(project_id, next, page),
         )
         .await
     }
@@ -386,6 +479,14 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
     async fn file(&self, id: &str) -> Result<ContentFile, ContentError> {
         self.first(|site| async move { site.file(id).await }, self.app_file(id))
             .await
+    }
+
+    async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+        self.first(
+            |site| async move { site.files_by_id(ids).await },
+            self.app_files_by_id(ids),
+        )
+        .await
     }
 
     async fn changelog(
@@ -426,9 +527,9 @@ mod tests {
     use std::sync::Mutex;
 
     use launcher_api::{
-        ContentDownload, ContentFilters, ContentFingerprints, ContentKind, ContentLinks,
-        ContentLoader, ContentProjectDetails, ContentProjects, FingerprintMatch, LatestFile,
-        PackFileSource, Pagination, ReleaseType,
+        ContentDownload, ContentFileBatch, ContentFilters, ContentFingerprints, ContentKind,
+        ContentLinks, ContentLoader, ContentProjectDetails, ContentProjects, FingerprintMatch,
+        LatestFile, PackFileSource, Pagination, ReleaseType,
     };
 
     use super::*;
@@ -438,6 +539,7 @@ mod tests {
     #[derive(Default)]
     struct FakeApp {
         projects: Vec<Project>,
+        files: Vec<ContentFile>,
         refusal: Option<(u16, Option<ErrorCode>)>,
         asked: Mutex<Vec<String>>,
     }
@@ -458,10 +560,20 @@ mod tests {
     impl AppContent for FakeApp {
         async fn search_content(&self, query: &ContentQuery) -> Result<ContentSearch, ApiError> {
             self.refuse()?;
-            self.asked
-                .lock()
-                .unwrap()
-                .push(format!("search {} limit {}", query.text, query.page.limit));
+            let target = match (&query.target.minecraft_version, &query.target.loader) {
+                (None, None) => String::new(),
+                (version, loader) => format!(
+                    " for {} on {}",
+                    version.as_deref().unwrap_or("any version"),
+                    loader.as_ref().map_or("any loader", ContentLoader::name)
+                ),
+            };
+            self.asked.lock().unwrap().push(format!(
+                "search {} {} limit {}{target}",
+                query.text,
+                query.kind.name(),
+                query.page.limit
+            ));
             Ok(ContentSearch {
                 projects: Vec::new(),
                 pagination: Pagination {
@@ -497,21 +609,39 @@ mod tests {
         async fn content_files(
             &self,
             project_id: u64,
-            _target: &ContentTarget,
+            target: &ContentTarget,
             page: ContentPage,
         ) -> Result<ContentFiles, ApiError> {
             self.refuse()?;
+            let loader = target
+                .loader
+                .as_ref()
+                .map(|loader| format!(" on {}", loader.name()))
+                .unwrap_or_default();
             self.asked.lock().unwrap().push(format!(
-                "files {project_id} page {} limit {}",
+                "files {project_id} page {} limit {}{loader}",
                 page.page, page.limit
             ));
+            let files: Vec<ContentFile> = self
+                .files
+                .iter()
+                .filter(|file| file.project_id == project_id.to_string())
+                .filter(|file| {
+                    target
+                        .loader
+                        .as_ref()
+                        .is_none_or(|loader| file.loaders.contains(loader))
+                })
+                .cloned()
+                .collect();
+            let total = files.len() as u32;
             Ok(ContentFiles {
-                files: Vec::new(),
+                files,
                 pagination: Pagination {
                     page: page.page,
                     limit: page.limit,
-                    total: 0,
-                    total_pages: 0,
+                    total,
+                    total_pages: total.min(1),
                 },
             })
         }
@@ -524,6 +654,25 @@ mod tests {
                 code: Some(ErrorCode::FileNotFound),
                 message: "no such file".into(),
             })
+        }
+
+        async fn content_files_by_id(
+            &self,
+            file_ids: &[u64],
+        ) -> Result<ContentFileBatch, ApiError> {
+            self.refuse()?;
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("files by id {file_ids:?}"));
+            let mut batch = ContentFileBatch::default();
+            for id in file_ids {
+                match self.files.iter().find(|file| file.id == id.to_string()) {
+                    Some(file) => batch.files.push(file.clone()),
+                    None => batch.unknown_file_ids.push(id.to_string()),
+                }
+            }
+            Ok(batch)
         }
 
         async fn content_project(
@@ -611,6 +760,7 @@ mod tests {
                             url: None,
                         },
                         display_name: "Create 6.0.6".into(),
+                        version: None,
                         release_type: ReleaseType::Release,
                         published_at: None,
                         game_versions: Vec::new(),
@@ -656,6 +806,35 @@ mod tests {
             icon_url: None,
             url: format!("https://www.curseforge.com/minecraft/mc-mods/p{id}"),
             latest_files: Vec::new(),
+        }
+    }
+
+    fn file(id: &str, project_id: &str) -> ContentFile {
+        ContentFile {
+            source: ProjectSource::Curseforge,
+            project_id: project_id.into(),
+            id: id.into(),
+            file_name: format!("file-{id}.jar"),
+            size: 1,
+            sha1: "a9993e364706816aba3e25717850c26c9cd0d89d".into(),
+            page_url: format!(
+                "https://www.curseforge.com/minecraft/mc-mods/p{project_id}/files/{id}"
+            ),
+            download: ContentDownload {
+                served_by: PackFileSource::Curseforge,
+                url: Some(format!(
+                    "https://edge.forgecdn.net/files/{id}/file-{id}.jar"
+                )),
+            },
+            display_name: format!("File {id}"),
+            version: None,
+            release_type: ReleaseType::Release,
+            published_at: None,
+            game_versions: vec!["1.21.1".into()],
+            loaders: vec![ContentLoader::Neoforge],
+            dependencies: Vec::new(),
+            downloads: None,
+            changelog: None,
         }
     }
 
@@ -967,8 +1146,182 @@ mod tests {
 
         assert_eq!(
             *app.asked.lock().unwrap(),
-            ["search x limit 50", "files 1 page 2 limit 1"]
+            ["search x mod limit 50", "files 1 page 2 limit 1"]
         );
+    }
+
+    #[tokio::test]
+    async fn a_pack_search_takes_the_picked_loader_and_version_as_its_target_within_the_fit() {
+        let app = FakeApp::default();
+        let curseforge = Curseforge::new(&app);
+        let fit = PackFit {
+            loaders: vec![ContentLoader::Neoforge, ContentLoader::Fabric],
+            minecraft_versions: vec!["1.21.1".into(), "1.20.1".into()],
+        };
+        let query = ContentQuery {
+            text: "sky".into(),
+            kind: ContentKind::Modpack,
+            target: ContentTarget::default(),
+            filters: ContentFilters::default(),
+            page: ContentPage::default(),
+        };
+        let picked = ContentQuery {
+            filters: ContentFilters {
+                loader: Some(ContentLoader::Fabric),
+                minecraft_version: Some("1.20.1".into()),
+                ..ContentFilters::default()
+            },
+            ..query.clone()
+        };
+
+        curseforge.search_packs(&query, &fit).await.unwrap();
+        curseforge.search_packs(&picked, &fit).await.unwrap();
+
+        assert_eq!(
+            *app.asked.lock().unwrap(),
+            [
+                "search sky modpack limit 20",
+                "search sky modpack limit 20 for 1.20.1 on fabric"
+            ],
+            "without a pick the search is not narrowed: CurseForge cannot be asked for two loaders at once"
+        );
+
+        for filters in [
+            ContentFilters {
+                loader: Some(ContentLoader::Forge),
+                ..ContentFilters::default()
+            },
+            ContentFilters {
+                minecraft_version: Some("1.18.2".into()),
+                ..ContentFilters::default()
+            },
+        ] {
+            let outside = ContentQuery {
+                filters,
+                ..query.clone()
+            };
+            let found = curseforge.search_packs(&outside, &fit).await.unwrap();
+            assert!(found.projects.is_empty());
+            assert_eq!(found.pagination.total, 0);
+        }
+        assert_eq!(
+            app.asked.lock().unwrap().len(),
+            2,
+            "a pick outside the fit asks nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_quilt_instance_finds_fabric_mods_and_keeps_a_projects_own_quilt_files() {
+        let fabric_only = ContentFile {
+            loaders: vec![ContentLoader::Fabric],
+            ..file("70", "7")
+        };
+        let quilt = ContentFile {
+            loaders: vec![ContentLoader::Quilt],
+            ..file("81", "8")
+        };
+        let both = ContentFile {
+            loaders: vec![ContentLoader::Fabric],
+            ..file("80", "8")
+        };
+        let mut seven = project("7");
+        seven.latest_files = vec![
+            latest("70", "1.21.1", Some(ContentLoader::Fabric)),
+            latest("75", "1.21.1", Some(ContentLoader::Neoforge)),
+        ];
+        let mut eight = project("8");
+        eight.latest_files = vec![
+            latest("81", "1.21.1", Some(ContentLoader::Quilt)),
+            latest("90", "1.21.1", Some(ContentLoader::Fabric)),
+        ];
+        let app = FakeApp {
+            projects: vec![seven, eight],
+            files: vec![fabric_only, quilt, both],
+            ..FakeApp::default()
+        };
+        let curseforge = Curseforge::new(&app);
+        let target = ContentTarget {
+            minecraft_version: Some("1.21.1".into()),
+            loader: Some(ContentLoader::Quilt),
+        };
+        let search = |kind: ContentKind| ContentQuery {
+            text: "x".into(),
+            kind,
+            target: target.clone(),
+            filters: ContentFilters::default(),
+            page: ContentPage::default(),
+        };
+
+        curseforge.search(&search(ContentKind::Mod)).await.unwrap();
+        curseforge
+            .search(&search(ContentKind::Modpack))
+            .await
+            .unwrap();
+        let of_seven = curseforge
+            .files("7", &target, ContentPage::default())
+            .await
+            .unwrap();
+        let of_eight = curseforge
+            .files("8", &target, ContentPage::default())
+            .await
+            .unwrap();
+        let installed = |project_id: &str| InstalledContent {
+            project_id: project_id.into(),
+            file_id: "60".into(),
+            sha1: String::new(),
+            kind: ContentKind::Mod,
+        };
+        let newest = curseforge
+            .newest(&[installed("7"), installed("8")], &target)
+            .await
+            .unwrap();
+
+        assert_eq!(of_seven.files[0].id, "70");
+        assert_eq!(of_eight.files.len(), 1);
+        assert_eq!(of_eight.files[0].id, "81");
+        let offered: Vec<_> = newest.iter().map(|file| file.file_id.as_str()).collect();
+        assert_eq!(
+            offered,
+            ["70", "81"],
+            "a project's own Quilt build wins over its newer Fabric one"
+        );
+        assert_eq!(
+            *app.asked.lock().unwrap(),
+            [
+                "search x mod limit 20 for 1.21.1 on fabric",
+                "search x modpack limit 20 for 1.21.1 on quilt",
+                "files 7 page 0 limit 20 on quilt",
+                "files 7 page 0 limit 20 on fabric",
+                "files 8 page 0 limit 20 on quilt",
+                "projects [7, 8]",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn files_are_asked_for_by_their_ids_at_once_and_answered_in_the_order_asked() {
+        let app = FakeApp {
+            files: vec![file("5", "328085"), file("9", "7")],
+            ..FakeApp::default()
+        };
+        let curseforge = Curseforge::new(&app);
+
+        let found = curseforge
+            .files_by_id(&["9", "x", "5", "9", "0", "2"])
+            .await
+            .unwrap();
+
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].id, "9");
+        assert_eq!(found[1].id, "5");
+        assert_eq!(
+            *app.asked.lock().unwrap(),
+            ["files by id [9, 5, 2]"],
+            "each number once, what is no number never"
+        );
+        assert!(curseforge.files_by_id(&["x"]).await.unwrap().is_empty());
+        assert_eq!(app.asked.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

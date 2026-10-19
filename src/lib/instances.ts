@@ -4,7 +4,8 @@ import { invoke } from "./invoke";
 export type Origin =
   | { source: "createrington"; slug: string }
   | { source: "custom"; minecraftVersion: string; loader: string | null }
-  | { source: "modrinth"; projectId: string | null; versionId: string | null };
+  | { source: "modrinth"; projectId: string | null; versionId: string | null }
+  | { source: "curseforge"; projectId: string | null; fileId: string | null };
 
 export interface InstanceProject {
   name: string;
@@ -21,7 +22,7 @@ export interface Instance {
   project: InstanceProject | null;
 }
 
-const goneListeners = new Set<() => void>();
+const goneListeners = new Set<(instance: string) => void>();
 
 export function listInstances(): Promise<Instance[]> {
   return invoke<Instance[]>("instances_list");
@@ -48,6 +49,12 @@ function isSameOrigin(one: Origin, other: Origin): boolean {
         other.source === "modrinth" &&
         one.projectId === other.projectId &&
         one.versionId === other.versionId
+      );
+    case "curseforge":
+      return (
+        other.source === "curseforge" &&
+        one.projectId === other.projectId &&
+        one.fileId === other.fileId
       );
   }
 }
@@ -79,7 +86,9 @@ export function refreshed(
   return same ? shown : now;
 }
 
-export function onInstanceGone(listener: () => void): () => void {
+export function onInstanceGone(
+  listener: (instance: string) => void,
+): () => void {
   goneListeners.add(listener);
   return () => {
     goneListeners.delete(listener);
@@ -93,7 +102,7 @@ export function invokeFor<T>(
 ): Promise<T> {
   return invoke<T>(command, { ...args, instance }).catch((error: unknown) => {
     if (isFailure(error) && error.kind === "unknown-instance") {
-      goneListeners.forEach((listener) => listener());
+      goneListeners.forEach((listener) => listener(instance));
     }
     throw error;
   });

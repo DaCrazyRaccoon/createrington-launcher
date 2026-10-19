@@ -1,5 +1,77 @@
 [
   {
+    "version": "0.3.6",
+    "date": "2026-10-19",
+    "summary": "Forge, Quilt, and CurseForge modpack support, custom instances without a modpack, and several UI fixes.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Forge loader support",
+        "description": "The launcher can now install and run modpacks that use the Forge mod loader, in addition to NeoForge and Fabric."
+      },
+      {
+        "type": "added",
+        "title": "Quilt loader support",
+        "description": "The launcher can now install and run modpacks that use the Quilt mod loader. Quilt instances also find and install Fabric mods, since Quilt is compatible with them."
+      },
+      {
+        "type": "added",
+        "title": "CurseForge modpacks",
+        "description": "Search, browse, and install CurseForge modpacks from the Add Instance dialog. Files that CurseForge blocks from third-party downloads are looked up on Modrinth automatically."
+      },
+      {
+        "type": "added",
+        "title": "Custom instances",
+        "description": "Create an instance by picking a Minecraft version and a mod loader without choosing a modpack. Useful for building your own setup from scratch."
+      },
+      {
+        "type": "added",
+        "title": "Pack version browsing",
+        "description": "Site-hosted packs now show a versions tab listing every release available for your Minecraft version and loader, with the newest one marked."
+      },
+      {
+        "type": "added",
+        "title": "Version changelogs",
+        "description": "Each version of a site-hosted pack can show its changelog directly in the launcher."
+      },
+      {
+        "type": "improved",
+        "title": "Newest version always installs",
+        "description": "The top row on a site pack's versions tab always installs the newest fitting version, so you do not have to scroll through the list."
+      },
+      {
+        "type": "fixed",
+        "title": "Legacy skin player heads",
+        "description": "Player heads for older 64x32 skins now show the face correctly instead of the back of the head. The hat layer is only drawn when it is actually transparent, matching how Minecraft handles these skins."
+      },
+      {
+        "type": "fixed",
+        "title": "Library opens after removing a modpack",
+        "description": "Removing a modpack now takes you back to the Library instead of leaving you on a blank screen."
+      },
+      {
+        "type": "fixed",
+        "title": "WebP icons for mods and resource packs",
+        "description": "Mods and resource packs with WebP icons now display them correctly. Animated WebP icons stay still until you hover over the row."
+      },
+      {
+        "type": "fixed",
+        "title": "Dialogs and grids follow the window",
+        "description": "All dialogs now fit below the title bar, and tile grids resize with the window so nothing overflows or gets hidden."
+      },
+      {
+        "type": "fixed",
+        "title": "Open instance stays visible",
+        "description": "The instance you are looking at no longer disappears when a different instance is removed."
+      },
+      {
+        "type": "fixed",
+        "title": "Modpack detail in the Add Instance dialog",
+        "description": "Opening a modpack's details from the Add Instance dialog now works smoothly, with the detail panel taking over the dialog header."
+      }
+    ]
+  },
+  {
     "version": "0.3.5",
     "date": "2026-10-18",
     "summary": "Browse and install Modrinth modpacks, import .mrpack files, and create vanilla or Fabric instances from a new Add Instance dialog in the library.",

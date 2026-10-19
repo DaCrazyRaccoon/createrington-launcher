@@ -1,4 +1,4 @@
-import type { Instance } from "./instances";
+import { refreshed, type Instance } from "./instances";
 import type { LoaderKind, PackAction, ReleaseGame } from "./install";
 import { invoke } from "./invoke";
 
@@ -18,7 +18,9 @@ const MS_PER_SECOND = 1000;
 
 const LOADER_NAMES: Record<LoaderKind, string> = {
   neoforge: "NeoForge",
+  forge: "Forge",
   fabric: "Fabric",
+  quilt: "Quilt",
 };
 
 export function getLastView(): Promise<LastView> {
@@ -69,6 +71,14 @@ export function startView(
   return opened
     ? { instance: opened, library: false }
     : { instance: first, library: true };
+}
+
+export function shownAfter(
+  shown: Instance | null,
+  listed: Instance[],
+): Instance | null {
+  const still = listed.some((instance) => instance.id === shown?.id);
+  return still ? refreshed(shown, listed) : (byName(listed)[0] ?? null);
 }
 
 export function byName<T extends { name: string }>(items: T[]): T[] {

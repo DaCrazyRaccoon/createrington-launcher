@@ -3,13 +3,23 @@ export interface GrowingTrack {
   grow?: number;
 }
 
+function growOf(track: GrowingTrack) {
+  return track.grow ?? 1;
+}
+
 export function trackWidths(tracks: GrowingTrack[], reserved = 0) {
   const minWidth = tracks.reduce((sum, track) => sum + track.width, reserved);
-  const growth = tracks.reduce((sum, track) => sum + (track.grow ?? 0), 0);
+  const growth = tracks.reduce((sum, track) => sum + growOf(track), 0);
   const widths = tracks.map((track) =>
-    track.grow
-      ? `calc(${track.width}px + max(0px, 100cqw - ${minWidth}px) * ${track.grow / growth})`
+    growOf(track) > 0
+      ? `calc(${track.width}px + max(0px, 100cqw - ${minWidth}px) * ${growOf(track) / growth})`
       : `${track.width}px`,
   );
   return { minWidth, widths };
+}
+
+export function tileColumns(minWidth: number) {
+  return {
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(${minWidth}px, 100%), 1fr))`,
+  };
 }

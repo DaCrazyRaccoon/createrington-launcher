@@ -105,6 +105,7 @@ const FAILURE_REASONS: Record<string, string> = {
   "pack-file-gone": "Modpack file missing",
   "release-unavailable": "Release unavailable",
   "manual-files": "Needs manual files",
+  "pack-files-unresolved": "Files cannot be placed",
   "no-runtime": "No Java for this system",
   "content-conflict": "File already exists",
   "content-site": "Site unreachable",

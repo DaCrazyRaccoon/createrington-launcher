@@ -213,12 +213,14 @@ fn kind_of(folder: PackFolder) -> ContentKind {
 fn content_loader(loader: &Loader) -> ContentLoader {
     match loader {
         Loader::NeoForge(_) => ContentLoader::Neoforge,
+        Loader::Forge(_) => ContentLoader::Forge,
         Loader::Fabric(_) => ContentLoader::Fabric,
+        Loader::Quilt(_) => ContentLoader::Quilt,
     }
 }
 
 /// The Minecraft version and loader the instance runs, for asking a site about files that fit.
-fn target_of(game: &GameVersion) -> ContentTarget {
+pub(crate) fn target_of(game: &GameVersion) -> ContentTarget {
     ContentTarget {
         minecraft_version: Some(game.minecraft.clone()),
         loader: game.loader.as_ref().map(content_loader),
@@ -1366,7 +1368,7 @@ pub(crate) mod tests {
         ContentCategory, ContentDependency, ContentDownload, ContentFiles, ContentQuery,
         ContentSearch, PackFileSource, Pagination, ReleaseType,
     };
-    use launcher_content::{ContentError, HashedFile, IdentifiedFile, ProjectDetails};
+    use launcher_content::{ContentError, HashedFile, IdentifiedFile, PackFit, ProjectDetails};
 
     use super::*;
     use crate::{
@@ -1398,12 +1400,12 @@ pub(crate) mod tests {
         }
 
         /// A site that answers nothing but a server error.
-        fn down(mut self) -> Self {
+        pub(crate) fn down(mut self) -> Self {
             self.down = true;
             self
         }
 
-        fn project(mut self, id: &str, slug: &str, kind: ContentKind) -> Self {
+        pub(crate) fn project(mut self, id: &str, slug: &str, kind: ContentKind) -> Self {
             self.projects.push(Project {
                 source: self.site.clone(),
                 id: id.into(),
@@ -1420,7 +1422,7 @@ pub(crate) mod tests {
         }
 
         /// A file served by `site` at `/content/<name>`, or by nobody when `contents` is `None`.
-        fn file(
+        pub(crate) fn file(
             mut self,
             site: &Site,
             project_id: &str,
@@ -1450,6 +1452,7 @@ pub(crate) mod tests {
                     url: contents.map(|_| site.url(&page)),
                 },
                 display_name: name.into(),
+                version: None,
                 release_type: ReleaseType::Release,
                 published_at: None,
                 game_versions: vec!["1.21.1".into()],
@@ -1468,7 +1471,7 @@ pub(crate) mod tests {
             self
         }
 
-        fn asked(&self) -> Vec<String> {
+        pub(crate) fn asked(&self) -> Vec<String> {
             self.asked.lock().unwrap().clone()
         }
 
@@ -1519,6 +1522,19 @@ pub(crate) mod tests {
                     total_pages: 1,
                 },
             })
+        }
+
+        async fn search_packs(
+            &self,
+            query: &ContentQuery,
+            fit: &PackFit,
+        ) -> Result<ContentSearch, ContentError> {
+            self.note(format!("search packs on {} loaders", fit.loaders.len()));
+            let query = ContentQuery {
+                kind: ContentKind::Modpack,
+                ..query.clone()
+            };
+            self.search(&query).await
         }
 
         async fn categories(
@@ -1581,6 +1597,21 @@ pub(crate) mod tests {
                 .find(|file| file.id == id)
                 .cloned()
                 .ok_or_else(|| not_found(&self.site))
+        }
+
+        async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+            self.note(format!("files by id {ids:?}"));
+            if self.down {
+                return Err(ContentError::Unavailable {
+                    site: self.site.clone(),
+                    status: 503,
+                });
+            }
+            Ok(ids
+                .iter()
+                .filter_map(|id| self.files.iter().find(|file| file.id == *id))
+                .cloned()
+                .collect())
         }
 
         async fn changelog(
@@ -1651,39 +1682,47 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_fabric_instance_asks_for_fabric_mods() {
-        let (installer, site, _root, _) =
-            custom_installer("manage-custom-fabric", "1.21.1", Some("fabric-0.16.5")).await;
-        let modrinth = FakeContent::new(ProjectSource::Modrinth)
-            .project("sodium", "sodium", ContentKind::Mod)
-            .file(
-                &site,
-                "sodium",
-                "sodium-v1",
-                "sodium.jar",
-                Some(b"sodium"),
-                &[],
+    async fn fabric_and_quilt_instances_ask_for_mods_of_their_loader() {
+        for (test, loader, asked) in [
+            (
+                "manage-custom-fabric",
+                "fabric-0.16.5",
+                ContentLoader::Fabric,
+            ),
+            ("manage-custom-quilt", "quilt-0.29.2", ContentLoader::Quilt),
+        ] {
+            let (installer, site, _root, _) = custom_installer(test, "1.21.1", Some(loader)).await;
+            let modrinth = FakeContent::new(ProjectSource::Modrinth)
+                .project("sodium", "sodium", ContentKind::Mod)
+                .file(
+                    &site,
+                    "sodium",
+                    "sodium-v1",
+                    "sodium.jar",
+                    Some(b"sodium"),
+                    &[],
+                );
+            let page = ContentPage { page: 0, limit: 20 };
+
+            let mods = installer
+                .content_search(
+                    &modrinth,
+                    ContentKind::Mod,
+                    "",
+                    ContentFilters::default(),
+                    page,
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(
+                mods.target,
+                ContentTarget {
+                    minecraft_version: Some("1.21.1".into()),
+                    loader: Some(asked),
+                }
             );
-        let page = ContentPage { page: 0, limit: 20 };
-
-        let mods = installer
-            .content_search(
-                &modrinth,
-                ContentKind::Mod,
-                "",
-                ContentFilters::default(),
-                page,
-            )
-            .await
-            .unwrap();
-
-        assert_eq!(
-            mods.target,
-            ContentTarget {
-                minecraft_version: Some("1.21.1".into()),
-                loader: Some(ContentLoader::Fabric),
-            }
-        );
+        }
     }
 
     #[tokio::test]
@@ -3609,8 +3648,13 @@ pub(crate) mod tests {
             std::env::var("LAUNCHER_LIVE_ROOT").expect("LAUNCHER_LIVE_ROOT is the data root"),
         );
         let instances = crate::Instances::new(&root, launcher_core::config::Channel::Dev);
-        let installers =
-            crate::Installers::new(&root, instances.clone(), crate::testing::no_app()).unwrap();
+        let installers = crate::Installers::new(
+            &root,
+            instances.clone(),
+            crate::testing::no_app(),
+            crate::installer::tests::test_sites(),
+        )
+        .unwrap();
         let instance = instances.list().await.unwrap().remove(0);
         (installers, instance)
     }

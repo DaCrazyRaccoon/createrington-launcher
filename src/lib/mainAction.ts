@@ -3,6 +3,7 @@ import type {
   InstallStatus,
   InstallStep,
   InstallWaiting,
+  ManualFile,
   PackAction,
   PackState,
 } from "./install";
@@ -22,6 +23,12 @@ export type Activity =
 
 export type Retry = "action" | "release" | "repair" | "remove" | "check";
 
+export type OpenIntent = "open" | "run" | "install";
+
+export function runsOn(intent: OpenIntent, action: PackAction): boolean {
+  return intent === "run" || (intent === "install" && action === "install");
+}
+
 export interface Finished {
   purpose: Exclude<Purpose, "play" | "content"> | "check";
   version: string | null;
@@ -30,7 +37,7 @@ export interface Finished {
 
 export type Outcome =
   | ({ kind: "crashed" } & Crash)
-  | { kind: "failed"; message: string; retry: Retry };
+  | { kind: "failed"; message: string; retry: Retry; manual: ManualFile[] };
 
 export interface InstallProgress {
   label: string;

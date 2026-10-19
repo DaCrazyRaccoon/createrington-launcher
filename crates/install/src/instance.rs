@@ -6,7 +6,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use launcher_api::Project;
+use launcher_api::{Project, ProjectSource};
 use launcher_core::config::Channel;
 use serde::{Deserialize, Deserializer, Serialize};
 use tokio::fs;
@@ -73,6 +73,12 @@ pub enum Origin {
         project_id: Option<String>,
         version_id: Option<String>,
     },
+    /// A CurseForge modpack that is not the app's, installed from the pack zip the instance keeps. The IDs are CurseForge's for the file the zip is and its project, when CurseForge knows the zip; one it does not know, like an export of the player's own, has none.
+    #[serde(rename_all = "camelCase")]
+    Curseforge {
+        project_id: Option<String>,
+        file_id: Option<String>,
+    },
 }
 
 impl Origin {
@@ -80,7 +86,44 @@ impl Origin {
     pub fn pack_slug(&self) -> Option<&str> {
         match self {
             Self::Createrington { slug } => Some(slug),
-            Self::Custom { .. } | Self::Modrinth { .. } => None,
+            Self::Custom { .. } | Self::Modrinth { .. } | Self::Curseforge { .. } => None,
+        }
+    }
+
+    /// The site of the modpack an instance installs from the pack file it keeps, and the project's ID there when the site knows the file. `None` for every other instance.
+    pub fn pack_site(&self) -> Option<(ProjectSource, Option<&str>)> {
+        match self {
+            Self::Modrinth { project_id, .. } => {
+                Some((ProjectSource::Modrinth, project_id.as_deref()))
+            }
+            Self::Curseforge { project_id, .. } => {
+                Some((ProjectSource::Curseforge, project_id.as_deref()))
+            }
+            Self::Createrington { .. } | Self::Custom { .. } => None,
+        }
+    }
+
+    /// The ID of the pack file's version on its site, as `pack_site` names the site. `None` when the site does not know the file, and for every other instance.
+    pub fn pack_version_id(&self) -> Option<&str> {
+        match self {
+            Self::Modrinth { version_id, .. } => version_id.as_deref(),
+            Self::Curseforge { file_id, .. } => file_id.as_deref(),
+            Self::Createrington { .. } | Self::Custom { .. } => None,
+        }
+    }
+
+    /// The same origin holding the pack file of this version, for an instance that installs from a pack file. Any other origin stays as it is.
+    pub(crate) fn holding(&self, version_id: &str) -> Self {
+        match self {
+            Self::Modrinth { project_id, .. } => Self::Modrinth {
+                project_id: project_id.clone(),
+                version_id: Some(version_id.to_owned()),
+            },
+            Self::Curseforge { project_id, .. } => Self::Curseforge {
+                project_id: project_id.clone(),
+                file_id: Some(version_id.to_owned()),
+            },
+            other @ (Self::Createrington { .. } | Self::Custom { .. }) => other.clone(),
         }
     }
 
@@ -102,6 +145,13 @@ impl Origin {
             } => Self::Modrinth {
                 project_id,
                 version_id,
+            },
+            StoredOrigin::Curseforge {
+                project_id,
+                file_id,
+            } => Self::Curseforge {
+                project_id,
+                file_id,
             },
         }
     }
@@ -129,6 +179,16 @@ impl Origin {
                 };
                 (origin, None)
             }
+            Self::Curseforge {
+                project_id,
+                file_id,
+            } => {
+                let origin = StoredOrigin::Curseforge {
+                    project_id: project_id.clone(),
+                    file_id: file_id.clone(),
+                };
+                (origin, None)
+            }
         }
     }
 }
@@ -149,6 +209,13 @@ enum StoredOrigin {
         project_id: Option<String>,
         #[serde(default)]
         version_id: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Curseforge {
+        #[serde(default)]
+        project_id: Option<String>,
+        #[serde(default)]
+        file_id: Option<String>,
     },
 }
 
@@ -313,6 +380,38 @@ impl Instance {
         };
         marker::write(&file, &described).await?;
         log::info!("the instance {} is {} now", self.id, described.name);
+        Ok(true)
+    }
+
+    /// Notes that the pack file in the folder is the one of this version on its site now, as `Origin::holding` says. Answers whether the file changed. An instance of a newer launcher, and one that installs from no pack file, is left as it is. The file is read and written as `describe` does it, and the caller keeps the two apart.
+    pub(crate) async fn hold_pack_version(&self, version_id: &str) -> io::Result<bool> {
+        if self.newer || self.origin.pack_site().is_none() {
+            return Ok(false);
+        }
+        let file = self.folder.join(INSTANCE_FILE);
+        let Ok(Some(Shared {
+            record,
+            newer: false,
+        })) = marker::read_shared::<Stored>(&file).await
+        else {
+            return Ok(false);
+        };
+        let (origin, slug) = Origin::of_stored(record.origin.clone(), record.slug.clone())
+            .holding(version_id)
+            .stored();
+        if record.origin == origin {
+            return Ok(false);
+        }
+        let held = Stored {
+            origin,
+            slug,
+            ..record
+        };
+        marker::write(&file, &held).await?;
+        log::info!(
+            "the instance {} holds version {version_id} of its modpack now",
+            self.id
+        );
         Ok(true)
     }
 
@@ -503,8 +602,8 @@ impl Instances {
             })
     }
 
-    /// A new instance for a Modrinth modpack, in a folder named after `name` that stays, with `origin` and what the pack's project shows of itself. The caller puts the pack file into the folder.
-    pub(crate) async fn create_modrinth(
+    /// A new instance for a modpack of a content site, in a folder named after `name` that stays, with `origin` and what the pack's project shows of itself. The caller puts the pack file into the folder.
+    pub(crate) async fn create_pack(
         &self,
         name: &str,
         origin: Origin,
@@ -1570,7 +1669,7 @@ pub(crate) mod tests {
         };
 
         let known = instances
-            .create_modrinth(
+            .create_pack(
                 "Fabulously Optimized",
                 Origin::Modrinth {
                     project_id: Some("1KVo5zza".into()),
@@ -1581,7 +1680,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let unknown = instances
-            .create_modrinth(
+            .create_pack(
                 "My Pack",
                 Origin::Modrinth {
                     project_id: None,
@@ -1703,12 +1802,12 @@ pub(crate) mod tests {
         let instances = Instances::new(&root, Channel::Dev);
 
         let refused = instances
-            .create_custom("Forge", "1.21.1", Some("forge-52.0.1"))
+            .create_custom("LiteLoader", "1.21.1", Some("liteloader-1.12.2"))
             .await;
 
         assert!(matches!(
             refused,
-            Err(InstallError::UnsupportedLoader(name)) if name == "forge-52.0.1"
+            Err(InstallError::UnsupportedLoader(name)) if name == "liteloader-1.12.2"
         ));
         assert!(!root.join("instances").exists());
     }

@@ -24,9 +24,9 @@ pub use source::{
 #[cfg(test)]
 mod tests {
     use launcher_api::{
-        ApiClient, AppContent, Build, ContentCategory, ContentFile, ContentFiles, ContentFilters,
-        ContentFingerprints, ContentKind, ContentPage, ContentProjectDetails, ContentProjects,
-        ContentQuery, ContentSearch, ContentTarget, PackFileSource, ProjectSource,
+        ApiClient, AppContent, Build, ContentCategory, ContentFile, ContentFileBatch, ContentFiles,
+        ContentFilters, ContentFingerprints, ContentKind, ContentPage, ContentProjectDetails,
+        ContentProjects, ContentQuery, ContentSearch, ContentTarget, PackFileSource, ProjectSource,
     };
 
     use super::*;
@@ -65,6 +65,13 @@ mod tests {
 
         async fn content_file(&self, file_id: u64) -> Result<ContentFile, launcher_api::ApiError> {
             self.0.content_file(APP_TOKEN, file_id).await
+        }
+
+        async fn content_files_by_id(
+            &self,
+            file_ids: &[u64],
+        ) -> Result<ContentFileBatch, launcher_api::ApiError> {
+            self.0.content_files_by_id(APP_TOKEN, file_ids).await
         }
 
         async fn content_project(

@@ -221,7 +221,8 @@ function HistoryTable({
             onCheckedChange={onToggleAll}
           />
         ),
-        width: 52,
+        width: 44,
+        grow: 0,
         cellClassName: "pr-3",
         headClassName: "pr-3",
         render: (entry) => (

@@ -11,7 +11,9 @@ import {
   removePack,
   repairInstall,
   startInstall,
+  type InstallFailure,
   type InstallOutcome,
+  type ManualFile,
   type PackAction,
   type PackState,
   type ReleaseGame,
@@ -73,6 +75,12 @@ function replacedNames(outcome: InstallOutcome): string[] {
   return outcome.replaced.map((replaced) => replaced.name);
 }
 
+function manualFilesOf(error: unknown): ManualFile[] {
+  return isFailure<InstallFailure>(error) && error.kind === "manual-files"
+    ? (error.manual ?? [])
+    : [];
+}
+
 const UNKNOWN_FAILURES: Record<Retry, string> = {
   action: "The game could not be started.",
   release: "The release could not be installed.",
@@ -85,7 +93,7 @@ export function useMainAction(
   instance: string,
   appReachable: boolean,
   onRefused: (error: AuthFailure) => void,
-  onGone: () => Promise<string | null>,
+  onGone: () => Promise<void>,
   onFinished: (finished: Finished) => void,
   onDescribed: () => void,
 ): MainAction {
@@ -127,6 +135,7 @@ export function useMainAction(
         kind: "failed",
         message: UNKNOWN_FAILURES[retry],
         retry: again,
+        manual: [],
       });
       return;
     }
@@ -158,7 +167,12 @@ export function useMainAction(
     } else if (error.kind === "signed-out") {
       refused.current({ kind: "session-expired", message: error.message });
     } else {
-      setOutcome({ kind: "failed", message: error.message, retry: again });
+      setOutcome({
+        kind: "failed",
+        message: error.message,
+        retry: again,
+        manual: manualFilesOf(error),
+      });
     }
   }, []);
 
@@ -388,10 +402,9 @@ export function useMainAction(
     });
     removePack(instance)
       .then(() => gone.current())
-      .then((next) => (next === null ? null : checkOf(next)))
-      .then((state) => {
+      .then(() => {
         setActivity(IDLE);
-        if (state) report({ purpose: "remove", version: null, replaced: [] });
+        report({ purpose: "remove", version: null, replaced: [] });
       })
       .catch((error: unknown) => check().then(() => fail(error, "remove")))
       .finally(() => setRemovals((count) => count + 1));
