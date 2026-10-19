@@ -1,16 +1,25 @@
-import type { CSSProperties } from "react";
 import { cn } from "@createrington/ui";
 
-const FACE_POSITION = "14.2857% 14.2857%";
-const HAT_POSITION = "71.4286% 14.2857%";
+const FACE = "top-[-100%] left-[-100%]";
+const HAT = "top-[-100%] left-[-500%]";
 
-function layer(skinUrl: string, position: string): CSSProperties {
-  return {
-    backgroundImage: `url("${skinUrl}")`,
-    backgroundSize: "800% auto",
-    backgroundPosition: position,
-    imageRendering: "pixelated",
-  };
+interface LayerProps {
+  skinUrl: string;
+  className: string;
+}
+
+function Layer({ skinUrl, className }: LayerProps) {
+  return (
+    <img
+      src={skinUrl}
+      alt=""
+      draggable={false}
+      className={cn(
+        "pointer-events-none absolute h-auto w-[800%] max-w-none [image-rendering:pixelated]",
+        className,
+      )}
+    />
+  );
 }
 
 interface PlayerHeadProps {
@@ -28,14 +37,8 @@ export function PlayerHead({ skinUrl, className }: PlayerHeadProps) {
     >
       {skinUrl && (
         <>
-          <div
-            className="absolute inset-0"
-            style={layer(skinUrl, FACE_POSITION)}
-          />
-          <div
-            className="absolute inset-0"
-            style={layer(skinUrl, HAT_POSITION)}
-          />
+          <Layer skinUrl={skinUrl} className={FACE} />
+          <Layer skinUrl={skinUrl} className={HAT} />
         </>
       )}
     </div>
