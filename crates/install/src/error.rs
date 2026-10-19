@@ -2,7 +2,7 @@ use std::{error::Error, io};
 
 use serde::Serialize;
 
-use launcher_api::{ApiError, ContentFile, ErrorCode, ProjectSource};
+use launcher_api::{ApiError, ContentFile, ErrorCode, PackFolder, ProjectSource};
 use launcher_content::ContentError;
 
 use crate::{
@@ -79,7 +79,7 @@ pub enum InstallError {
     PackGone,
     #[error("The modpack release is in a form this launcher does not understand. Check for a launcher update.")]
     Pack,
-    #[error("This file is not a Modrinth modpack.")]
+    #[error("This file is not a modpack.")]
     NotAPack,
     #[error("The modpack's file is no longer in the game folder. Add the modpack again.")]
     PackFileGone,
@@ -96,8 +96,9 @@ pub enum InstallError {
     Repairing,
     #[error("The modpack could not be removed completely. Close programs that use its game folder and try again.")]
     Remove(#[source] io::Error),
-    #[error("The modpack needs files this launcher cannot download by itself yet: {}.", .0.join(", "))]
-    ManualFiles(Vec<String>),
+    /// The install stopped before these files, which their authors do not let a launcher download: the player fetches them from their pages into the folders named, and installs again.
+    #[error("The modpack needs files this launcher cannot download by itself: {}.", manual_names(.0))]
+    ManualFiles(Vec<ManualFile>),
     #[error(
         "This was installed by a newer version of the launcher. Update the launcher to continue."
     )]
@@ -130,6 +131,22 @@ pub enum InstallError {
     ContentNotFound(ProjectSource),
     #[error("{} cannot be reached right now. Try again in a moment.", site_name(.0.site()))]
     ContentSite(#[source] ContentError),
+}
+
+/// A file of a pack that the player downloads by hand: its author does not let a launcher do it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualFile {
+    pub name: String,
+    /// The file's page on its site, where the player downloads it. `None` when the site did not say.
+    pub page_url: Option<String>,
+    /// The folder of the game the file goes into.
+    pub folder: PackFolder,
+}
+
+pub(crate) fn manual_names(files: &[ManualFile]) -> String {
+    let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
+    names.join(", ")
 }
 
 fn site_name(site: &ProjectSource) -> &'static str {
@@ -299,18 +316,27 @@ impl From<DownloadError> for InstallError {
     }
 }
 
-/// What the UI receives when an install fails. Carries no address and no path.
+/// What the UI receives when an install fails. Carries no download address and no path of this computer; the pages of files the player fetches by hand go along for a `manual-files` failure.
 #[derive(Debug, Clone, Serialize)]
 pub struct InstallFailure {
     pub kind: &'static str,
     pub message: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub manual: Vec<ManualFile>,
 }
 
 impl From<InstallError> for InstallFailure {
     fn from(error: InstallError) -> Self {
+        let kind = error.kind();
+        let message = error.to_string();
+        let manual = match error {
+            InstallError::ManualFiles(files) => files,
+            _ => Vec::new(),
+        };
         Self {
-            kind: error.kind(),
-            message: error.to_string(),
+            kind,
+            message,
+            manual,
         }
     }
 }
@@ -437,9 +463,27 @@ mod tests {
         assert!(matches!(outdated, InstallError::UpdateRequired));
         assert_eq!(outdated.kind(), "update-required");
 
-        let manual = InstallError::ManualFiles(vec!["a.jar".into(), "b.jar".into()]);
-        assert!(manual.to_string().ends_with("yet: a.jar, b.jar."));
+        let by_hand = |name: &str| ManualFile {
+            name: name.into(),
+            page_url: Some(format!("https://www.curseforge.com/files/{name}")),
+            folder: PackFolder::Mods,
+        };
+        let manual = InstallError::ManualFiles(vec![by_hand("a.jar"), by_hand("b.jar")]);
+        assert!(manual.to_string().ends_with("by itself: a.jar, b.jar."));
         assert_eq!(manual.kind(), "manual-files");
+        let failure = InstallFailure::from(manual);
+        assert_eq!(failure.kind, "manual-files");
+        assert_eq!(failure.manual.len(), 2);
+        assert_eq!(
+            serde_json::to_value(&failure).unwrap()["manual"][1],
+            serde_json::json!({
+                "name": "b.jar",
+                "pageUrl": "https://www.curseforge.com/files/b.jar",
+                "folder": "mods",
+            })
+        );
+        let plain = serde_json::to_value(InstallFailure::from(InstallError::NoPack)).unwrap();
+        assert!(plain.get("manual").is_none(), "no empty list travels");
     }
 
     #[test]

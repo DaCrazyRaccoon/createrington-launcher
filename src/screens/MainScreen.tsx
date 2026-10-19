@@ -213,6 +213,7 @@ export function MainScreen({
 
   const notice = (
     <MainNotice
+      instance={instance.id}
       action={action}
       share={logShare}
       session={session}

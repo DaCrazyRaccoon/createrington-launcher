@@ -96,7 +96,8 @@ describe("isPackFile", () => {
       true,
     );
     expect(isPackFile("/home/matej/pack.MRPACK")).toBe(true);
-    expect(isPackFile("pack.zip")).toBe(false);
+    expect(isPackFile("Createrington-1.3.3.zip")).toBe(true);
     expect(isPackFile("notes.txt")).toBe(false);
+    expect(isPackFile("archive.7z")).toBe(false);
   });
 });

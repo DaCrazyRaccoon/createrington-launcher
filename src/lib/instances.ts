@@ -4,7 +4,8 @@ import { invoke } from "./invoke";
 export type Origin =
   | { source: "createrington"; slug: string }
   | { source: "custom"; minecraftVersion: string; loader: string | null }
-  | { source: "modrinth"; projectId: string | null; versionId: string | null };
+  | { source: "modrinth"; projectId: string | null; versionId: string | null }
+  | { source: "curseforge"; projectId: string | null; fileId: string | null };
 
 export interface InstanceProject {
   name: string;
@@ -48,6 +49,12 @@ function isSameOrigin(one: Origin, other: Origin): boolean {
         other.source === "modrinth" &&
         one.projectId === other.projectId &&
         one.versionId === other.versionId
+      );
+    case "curseforge":
+      return (
+        other.source === "curseforge" &&
+        one.projectId === other.projectId &&
+        one.fileId === other.fileId
       );
   }
 }

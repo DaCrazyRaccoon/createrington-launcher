@@ -1,6 +1,7 @@
 mod abandon;
 mod archive;
 mod cache;
+mod cfpack;
 mod content;
 mod disk;
 mod download;
@@ -40,7 +41,7 @@ pub use content::{
     EntryKind, Replacement,
 };
 pub use download::{AppHost, ContentDownloadError, Download, DownloadError, Downloader, Hosts};
-pub use error::{InstallError, InstallFailure};
+pub use error::{InstallError, InstallFailure, ManualFile};
 pub use fabric::LoaderVersion;
 pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
@@ -51,7 +52,8 @@ pub use history::{
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{
     Contents, InstallStatus, Installer, Installers, PackAction, PackFilePreview, PackHit, PackHits,
-    PackState, PackVersion, PackVersions, ReleaseGame, RunningDownload, SetupError, Step, Waiting,
+    PackSites, PackState, PackVersion, PackVersions, ReleaseGame, RunningDownload, SetupError,
+    Step, Waiting,
 };
 pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
 pub use java::JavaRuntime;
