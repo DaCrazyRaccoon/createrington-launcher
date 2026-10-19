@@ -127,6 +127,8 @@ pub enum InstallError {
     NoLoader,
     #[error("This version of the modpack does not run on this launcher.")]
     PackUnfit,
+    #[error("This version of the modpack is for another Minecraft version or loader.")]
+    PackForAnotherGame,
     /// `page_url` is where the player downloads the file by hand.
     #[error("{name} cannot be downloaded by the launcher. Download it from its page and drop it into the folder.")]
     ContentManual { name: String, page_url: String },
@@ -231,6 +233,7 @@ impl InstallError {
             Self::ContentUnfit(_) => "content-unfit",
             Self::NoLoader => "no-loader",
             Self::PackUnfit => "pack-unfit",
+            Self::PackForAnotherGame => "pack-for-another-game",
             Self::ContentManual { .. } => "content-manual",
             Self::ContentNotFound(_) => "content-not-found",
             Self::ContentSite(_) => "content-site",

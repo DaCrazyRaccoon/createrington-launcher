@@ -1393,27 +1393,30 @@ impl Installer {
             if *self.stop.borrow() == Stop::Asked {
                 return Err(InstallError::Cancelled);
             }
-            KeptPack::read(&incoming).await?;
-            self.instance
-                .hold_pack_version(&file.id)
-                .await
-                .map_err(InstallError::Disk)?;
-            tokio::fs::rename(&incoming, &kept)
-                .await
-                .map_err(InstallError::Disk)
+            KeptPack::read(&incoming).await.map(drop)
         };
-        let fetched = fetched.await;
-        if fetched.is_err() {
-            if let Err(error) = tokio::fs::remove_file(&incoming).await {
-                if error.kind() != io::ErrorKind::NotFound {
+        if let Err(error) = fetched.await {
+            if let Err(removal) = tokio::fs::remove_file(&incoming).await {
+                if removal.kind() != io::ErrorKind::NotFound {
                     log::warn!(
-                        "the pack file that was not taken stays at {}: {error}",
+                        "the pack file that was not taken stays at {}: {removal}",
                         incoming.display()
                     );
                 }
             }
+            return Err(error);
         }
-        fetched
+        self.instance
+            .hold_pack_version(&file.id)
+            .await
+            .map_err(InstallError::Disk)?;
+        tokio::fs::rename(&incoming, &kept).await.map_err(|error| {
+            log::warn!(
+                "the pack file stays at {} until the next run takes it: {error}",
+                incoming.display()
+            );
+            InstallError::Disk(error)
+        })
     }
 
     /// Takes a downloaded pack file that an earlier run did not get to put in the kept one's place: one that reads as a pack takes its place, one that does not is removed. Answers whether the kept file changed.
@@ -2486,22 +2489,23 @@ impl Installer {
             }
             Err(error) => return Err(error),
         };
-        let (keeps, swapped) = match repair {
+        let (keeps, downloaded) = match repair {
             true => (installed.as_ref().is_some_and(|record| record.kept), false),
             false => {
                 let game = match &installed {
                     Some(record) => record.game()?,
                     None => kept.game().clone(),
                 };
-                let (keeps, swapped) = self
+                let (keeps, downloaded) = self
                     .follow_pack_version(app, installed.as_ref(), &game, progress, wanted)
                     .await?;
-                if swapped {
+                if downloaded {
                     kept = read_kept().await?.ok_or(InstallError::Pack)?;
                 }
-                (keeps, swapped || finished)
+                (keeps, downloaded)
             }
         };
+        let swapped = downloaded || finished;
         if let Some(record) = installed.as_ref().filter(|_| !repair) {
             if record.version == kept.version() && !swapped && record.kept == keeps {
                 if !pack::under_way(instance).await
@@ -2518,7 +2522,7 @@ impl Installer {
             }
         }
         let game = kept.game().clone();
-        if !swapped {
+        if !downloaded {
             let action = match &installed {
                 _ if repair => DownloadAction::Repair,
                 None => DownloadAction::Install,
@@ -2615,7 +2619,13 @@ impl Installer {
                 }
             },
             Wanted::Newest => (false, self.newest_pack_version(app, game).await?),
-            Wanted::Release(version_id) => (true, Some(self.pack_version(app, version_id).await?)),
+            Wanted::Release(version_id) => {
+                let file = self.pack_version(app, version_id).await?;
+                if installed.is_some() && !fits_target(&file, &manage::target_of(game)) {
+                    return Err(InstallError::PackForAnotherGame);
+                }
+                (true, Some(file))
+            }
         };
         let Some(file) = file.filter(|file| file.id != held) else {
             return Ok((keeps, false));
@@ -6936,6 +6946,11 @@ displayURL = "https://example.com/handmade"
         assert!(matches!(
             installer.install_release(&source, "oldVers0").await,
             Err(InstallError::PackUnfit)
+        ));
+        site.page("/version/fabVers0", &serde_json::to_vec(&fabric).unwrap());
+        assert!(matches!(
+            installer.install_release(&source, "fabVers0").await,
+            Err(InstallError::PackForAnotherGame)
         ));
         assert_eq!(read("pack.mrpack"), same);
 
