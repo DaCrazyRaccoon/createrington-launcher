@@ -158,7 +158,7 @@ pub(crate) fn inspect(path: &Path, folder: PackFolder, kind: EntryKind) -> Optio
     }
 }
 
-/// The logo a file names, for the window: its bytes and media type when it is a PNG, JPEG or GIF of at most `MAX_LOGO_BYTES`. `None` when there is no such entry or it is not one of those pictures. Blocking.
+/// The logo a file names, for the window: its bytes and media type when it is a PNG, JPEG, GIF or WebP of at most `MAX_LOGO_BYTES`. `None` when there is no such entry or it is not one of those pictures. Blocking.
 pub(crate) fn logo(
     path: &Path,
     kind: EntryKind,
@@ -193,6 +193,8 @@ fn picture_type(bytes: &[u8]) -> Option<&'static str> {
         Some("image/jpeg")
     } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         Some("image/gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
     } else {
         None
     }
@@ -672,7 +674,9 @@ mandatory = false
         assert_eq!(picture_type(b"\xff\xd8\xff\xe0JFIF"), Some("image/jpeg"));
         assert_eq!(picture_type(b"GIF89a..."), Some("image/gif"));
         assert_eq!(picture_type(b"<svg xmlns"), None);
-        assert_eq!(picture_type(b"RIFF....WEBP"), None);
+        assert_eq!(picture_type(b"RIFF....WEBPVP8X"), Some("image/webp"));
+        assert_eq!(picture_type(b"RIFF....WAVEfmt "), None);
+        assert_eq!(picture_type(b"RIFF....WEB"), None);
         assert_eq!(picture_type(b""), None);
     }
 }
