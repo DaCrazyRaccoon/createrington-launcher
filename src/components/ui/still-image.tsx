@@ -1,18 +1,6 @@
 import { useRef, type ImgHTMLAttributes, type SyntheticEvent } from "react";
 import { cn } from "@createrington/ui";
-
-const ANIMATED = /\.(?:gif|webp)$/i;
-
-function mayMove(src: string) {
-  try {
-    const url = new URL(src, window.location.href);
-    return [url.pathname, url.searchParams.get("entry") ?? ""].some((name) =>
-      ANIMATED.test(name),
-    );
-  } catch {
-    return false;
-  }
-}
+import { mayMove } from "@/lib/images";
 
 interface StillImageProps extends ImgHTMLAttributes<HTMLImageElement> {
   src: string;
@@ -26,7 +14,7 @@ export function StillImage({
 }: StillImageProps) {
   const still = useRef<HTMLCanvasElement>(null);
 
-  if (!mayMove(src)) {
+  if (!mayMove(src, window.location.href)) {
     return <img src={src} className={className} onLoad={onLoad} {...props} />;
   }
 
