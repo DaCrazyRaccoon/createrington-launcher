@@ -1571,6 +1571,14 @@ mod tests {
         assert_eq!(requests.len(), 2);
         assert!(requests[0].ends_with(r#"{"fileIds":[6641610,5,7]}"#));
         assert!(requests[1].ends_with(r#"{"modIds":[328085]}"#));
+
+        let projects = api.projects(&["328085"]).await.unwrap();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(
+            site.requests().len(),
+            2,
+            "the projects of the files are remembered: asking for them again costs nothing"
+        );
     }
 
     #[tokio::test]
