@@ -2,10 +2,30 @@ import { describe, expect, test } from "vitest";
 import type { InstallStatus } from "./install";
 import {
   locksContent,
+  runsOn,
   statusProgress,
   type Activity,
   type Purpose,
 } from "./mainAction";
+
+describe("runsOn", () => {
+  test("opening runs nothing", () => {
+    expect(runsOn("open", "install")).toBe(false);
+    expect(runsOn("open", "play")).toBe(false);
+  });
+
+  test("running takes the main action whatever it is", () => {
+    expect(runsOn("run", "install")).toBe(true);
+    expect(runsOn("run", "update")).toBe(true);
+    expect(runsOn("run", "play")).toBe(true);
+  });
+
+  test("a new instance installs but never starts the game", () => {
+    expect(runsOn("install", "install")).toBe(true);
+    expect(runsOn("install", "update")).toBe(false);
+    expect(runsOn("install", "play")).toBe(false);
+  });
+});
 
 function installing(purpose: Purpose | null): Activity {
   return {
