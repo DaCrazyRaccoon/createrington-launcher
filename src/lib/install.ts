@@ -49,6 +49,7 @@ export type InstallFailureKind =
   | "repairing"
   | "remove"
   | "manual-files"
+  | "pack-files-unresolved"
   | "newer-launcher"
   | "unknown-instance"
   | "update-required";

@@ -779,6 +779,7 @@ pub(crate) async fn plan_zip(
     }
     let mut paths = HashSet::new();
     let mut wanted = Vec::new();
+    let mut missing = Vec::new();
     for listed in &manifest.files {
         let Some(file) = resolved.get(&listed.file_id) else {
             if listed.required {
@@ -787,12 +788,13 @@ pub(crate) async fn plan_zip(
                     listed.file_id,
                     release.version
                 );
-                return Err(InstallError::Pack);
+                missing.push(listed.file_id);
+            } else {
+                log::warn!(
+                    "skipping file {}, which ships disabled and which nobody could place",
+                    listed.file_id
+                );
             }
-            log::warn!(
-                "skipping file {}, which ships disabled and which the app could not place",
-                listed.file_id
-            );
             continue;
         };
         let project = (ProjectSource::Curseforge, file.project_id.to_string());
@@ -869,6 +871,15 @@ pub(crate) async fn plan_zip(
             file,
             required: enabled,
             target,
+        });
+    }
+
+    if !missing.is_empty() {
+        return Err(match release.zip_file_id {
+            Some(_) => InstallError::Pack,
+            None => InstallError::PackFilesUnresolved(
+                missing.iter().map(|id| format!("file {id}")).collect(),
+            ),
         });
     }
 

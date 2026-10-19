@@ -5667,6 +5667,47 @@ displayURL = "https://example.com/handmade"
     }
 
     #[tokio::test]
+    async fn curseforge_pack_zip_that_lists_a_file_nobody_places_names_it_and_installs_nothing() {
+        let (installers, site, root, _) = installers("installer-cf-pack-gone").await;
+        let served = [Listed::new(11, "create.jar", b"create mod")];
+        let source = publish_pack(
+            &site,
+            "1.21.1",
+            &format!("neoforge-{VERSION}"),
+            &served,
+            OVERRIDES,
+        );
+        let origin = Origin::Curseforge {
+            project_id: None,
+            file_id: None,
+        };
+        let instance = Instances::new(&root, Channel::Dev)
+            .create_pack("Old Export", origin, None)
+            .await
+            .unwrap();
+        let listed = [
+            served[0],
+            Listed::new(99, "gone.jar", b"removed from curseforge"),
+            Listed {
+                required: false,
+                ..Listed::new(98, "gone-optional.jar", b"removed too")
+            },
+        ];
+        write_pack_zip(instance.folder(), "1.0.0", &listed);
+        let installer = installers.new_for(&instance);
+
+        let refused = installer.install(&source).await;
+
+        assert!(
+            matches!(&refused, Err(InstallError::PackFilesUnresolved(ids)) if ids == &["file 99"]),
+            "{refused:?}"
+        );
+        assert!(!instance.folder().join("mods").exists());
+        assert_eq!(pack::record(instance.folder()).await.unwrap(), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn file_curseforge_blocks_comes_from_modrinth_when_it_has_the_same_bytes() {
         let files = [
             Listed::new(11, "create.jar", b"create mod"),

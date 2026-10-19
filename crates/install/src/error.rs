@@ -99,6 +99,9 @@ pub enum InstallError {
     /// The install stopped before these files, which their authors do not let a launcher download: the player fetches them from their pages into the folders named, and installs again.
     #[error("The modpack needs files this launcher cannot download by itself: {}.", manual_names(.0))]
     ManualFiles(Vec<ManualFile>),
+    /// A pack that is not the app's lists required files its site no longer hands out, or of a kind this launcher places nowhere. Named by their IDs in the manifest: nobody told their names.
+    #[error("The modpack lists files that cannot be placed: {}. They may have been removed from CurseForge, or be of a kind this launcher does not install.", .0.join(", "))]
+    PackFilesUnresolved(Vec<String>),
     #[error(
         "This was installed by a newer version of the launcher. Update the launcher to continue."
     )]
@@ -217,6 +220,7 @@ impl InstallError {
             Self::Repairing => "repairing",
             Self::Remove(_) => "remove",
             Self::ManualFiles(_) => "manual-files",
+            Self::PackFilesUnresolved(_) => "pack-files-unresolved",
             Self::NewerLauncher => "newer-launcher",
             Self::UnknownInstance => "unknown-instance",
             Self::UpdateRequired => "update-required",
