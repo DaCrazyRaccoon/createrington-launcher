@@ -689,7 +689,7 @@ dependencies = [
 
 [[package]]
 name = "createrington-launcher"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "launcher-api",
  "launcher-auth",
@@ -2443,7 +2443,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-api"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "log",
  "reqwest",
@@ -2455,7 +2455,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-auth"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -2474,7 +2474,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-content"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "launcher-api",
  "log",
@@ -2487,7 +2487,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-core"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "log",
  "serde",
@@ -2496,7 +2496,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-game"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "launcher-core",
  "launcher-install",
@@ -2511,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-install"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "launcher-api",
  "launcher-content",
@@ -2533,7 +2533,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-presence"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "log",
  "serde",
@@ -2544,7 +2544,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-screenshots"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "arboard",
  "image",
@@ -2560,7 +2560,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-servers"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "base64 0.22.1",
  "hickory-resolver",
