@@ -653,10 +653,14 @@ impl Installers {
         fabric::versions(&self.downloader, &self.loaders.fabric_meta_url).await
     }
 
-    /// What a modpack has to run on for this launcher to install it: NeoForge or Fabric, on a version among `minecraft_versions`.
+    /// What a modpack has to run on for this launcher to install it: NeoForge, Forge or Fabric, on a version among `minecraft_versions`.
     pub async fn pack_fit(&self) -> Result<PackFit, InstallError> {
         Ok(PackFit {
-            loaders: vec![ContentLoader::Neoforge, ContentLoader::Fabric],
+            loaders: vec![
+                ContentLoader::Neoforge,
+                ContentLoader::Forge,
+                ContentLoader::Fabric,
+            ],
             minecraft_versions: self.minecraft_versions().await?,
         })
     }
@@ -2511,6 +2515,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::{
         error::manual_names,
+        forge::tests::{forge_parts, publish, publish_forge_installer, FORGE_VERSION, VERSION},
         history::DownloadStatus,
         instance::{
             tests::{another_instance, first_instance},
@@ -2520,7 +2525,6 @@ pub(crate) mod tests {
         manage::tests::FakeContent,
         marker,
         minecraft::tests::{publish_versions, version, ASSETS},
-        neoforge::tests::{publish, VERSION},
         pack::tests::{
             listed_with, publish_pack, released_as, set_aside, FakeSource, Listed, MODS,
             MODS_BYTES, OVERRIDES, OVERRIDES_BYTES,
@@ -2546,6 +2550,7 @@ pub(crate) mod tests {
         publish_versions(&site, &[version(&site, "1.21.1", ASSETS)]);
         let maven = publish(&site, VERSION, "1.21.1", json!([]));
         let loaders = LoaderSources {
+            forge_maven_url: maven.url.clone(),
             neoforge_maven_url: maven.url,
             fabric_meta_url: site.url("/meta"),
         };
@@ -4605,10 +4610,10 @@ displayURL = "https://example.com/handmade"
         ));
         *source.refusal.lock().unwrap() = None;
 
-        source.pack.lock().unwrap().mod_loader.id = "forge-52.0.1".into();
+        source.pack.lock().unwrap().mod_loader.id = "quilt-0.26.0".into();
         let result = installer.install(&source).await;
         assert!(
-            matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "forge-52.0.1")
+            matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "quilt-0.26.0")
         );
         assert!(site.requests().is_empty());
         assert_eq!(installer.status(), idle(0, 0));
@@ -4843,6 +4848,39 @@ displayURL = "https://example.com/handmade"
     }
 
     #[tokio::test]
+    async fn custom_instance_with_forge_installs_it_beside_neoforge_and_starts_through_its_bootstrap(
+    ) {
+        let loader = format!("forge-{FORGE_VERSION}");
+        let (installer, site, root, _) =
+            custom_installer("installer-custom-forge", "1.21.1", Some(&loader)).await;
+        let (mut profile, mut version, size) = forge_parts(&site, "1.21.1");
+        profile["processors"] = json!([]);
+        version["libraries"].as_array_mut().unwrap().truncate(1);
+        publish_forge_installer(&site, "1.21.1", &profile, &version);
+        let source = pack(&site);
+
+        installer.install(&source).await.unwrap();
+
+        let all = JAVA_BYTES + CLIENT_BYTES + size;
+        assert_eq!(installer.status(), idle(all, all));
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            custom_state(PackAction::Play, Some(LoaderKind::Forge))
+        );
+        assert!(root.join("shared/forge/1.21.1-52.1.0.json").is_file());
+        assert!(!root.join("shared/neoforge").exists());
+        let profile = installer.profile().await.unwrap();
+        assert_eq!(
+            profile.main_class,
+            "net.minecraftforge.bootstrap.ForgeBootstrap"
+        );
+        assert_eq!(profile.values["version_name"], "1.21.1-forge-52.1.0");
+        assert!(profile.values["classpath"].contains("forge-1.21.1-52.1.0-universal.jar"));
+        assert_eq!(asked(&source), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn custom_instance_with_fabric_installs_it_without_a_program_and_starts_through_knot() {
         let (installer, site, root, _) =
             custom_installer("installer-custom-fabric", "1.21.1", Some("fabric-0.16.5")).await;
@@ -4973,14 +5011,14 @@ displayURL = "https://example.com/handmade"
     #[tokio::test]
     async fn custom_instance_made_for_a_loader_this_launcher_does_not_install_is_reported() {
         let (installers, site, root, _) = installers("installer-custom-unsupported").await;
-        let folder = root.join("instances").join("Forge");
+        let folder = root.join("instances").join("Quilt");
         std::fs::create_dir_all(&folder).unwrap();
         let stored = json!({
             "format": 1,
-            "id": "forge-by-hand",
-            "name": "Forge",
+            "id": "quilt-by-hand",
+            "name": "Quilt",
             "channel": "dev",
-            "origin": { "source": "custom", "minecraftVersion": "1.21.1", "loader": "forge-52.0.1" },
+            "origin": { "source": "custom", "minecraftVersion": "1.21.1", "loader": "quilt-0.26.0" },
             "createdAt": 1_790_000_000,
         });
         std::fs::write(
@@ -4996,7 +5034,7 @@ displayURL = "https://example.com/handmade"
         let installer = installers.new_for(&instance);
         let source = pack(&site);
 
-        let refused = |result: Result<_, InstallError>| matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "forge-52.0.1");
+        let refused = |result: Result<_, InstallError>| matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "quilt-0.26.0");
         assert!(refused(installer.install(&source).await.map(|_| ())));
         assert!(refused(installer.pack_state(&source).await.map(|_| ())));
         assert!(refused(installer.profile().await.map(|_| ())));
@@ -5043,7 +5081,7 @@ displayURL = "https://example.com/handmade"
         ));
         assert!(matches!(
             installers
-                .create_custom("Forge", "1.21.1", Some("forge-52.0.1"))
+                .create_custom("Quilt", "1.21.1", Some("quilt-0.26.0"))
                 .await,
             Err(InstallError::UnsupportedLoader(_))
         ));
@@ -5526,21 +5564,21 @@ displayURL = "https://example.com/handmade"
                 .await,
             Err(InstallError::NotAPack)
         ));
-        let forge = mrpack::tests::pack_file(
+        let quilt = mrpack::tests::pack_file(
             &mrpack::tests::index_json(
                 "1",
-                mrpack::tests::dependencies("1.21.1", Some(("forge", "52.0.1"))),
+                mrpack::tests::dependencies("1.21.1", Some(("quilt-loader", "0.26.0"))),
                 vec![],
             ),
             &[],
         );
-        let forge_path = picked.join("forge.mrpack");
-        std::fs::write(&forge_path, forge).unwrap();
+        let quilt_path = picked.join("quilt.mrpack");
+        std::fs::write(&quilt_path, quilt).unwrap();
         assert!(matches!(
             installers
-                .import_pack_file(&forge_path, &modrinth, &no_site())
+                .import_pack_file(&quilt_path, &modrinth, &no_site())
                 .await,
-            Err(InstallError::UnsupportedLoader(id)) if id == "forge-52.0.1"
+            Err(InstallError::UnsupportedLoader(id)) if id == "quilt-0.26.0"
         ));
         let unreachable = Modrinth::at("http://127.0.0.1:1").unwrap();
         assert!(matches!(

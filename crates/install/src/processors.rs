@@ -24,7 +24,10 @@ const PROCESSOR_TIMEOUT: Duration = Duration::from_secs(600);
 const OUTPUT_LINES_LOGGED: usize = 40;
 const TASK_FLAG: &str = "--task";
 const OUTPUT_FLAG: &str = "--output";
+const SIDE_FLAG: &str = "--side";
+const VERSION_FLAG: &str = "--version";
 const MAPPINGS_TASK: &str = "DOWNLOAD_MOJMAPS";
+const MAPPINGS_FLAGS: [&str; 4] = [TASK_FLAG, VERSION_FLAG, SIDE_FLAG, OUTPUT_FLAG];
 
 /// The part of a loader installer's `install_profile.json` a client install reads.
 #[derive(Debug, Deserialize)]
@@ -160,7 +163,7 @@ fn fill(argument: &str, tokens: &Tokens) -> Result<String, InstallError> {
     Ok(filled)
 }
 
-/// Works out what the client processors of a profile run with. `mappings` is what Mojang publishes as the client mappings of the Minecraft version: with it, the launcher downloads them itself and the processor that would is left out.
+/// Works out what the client processors of a profile run with. `mappings` is what Mojang publishes as the client mappings of the Minecraft version: with it, the launcher downloads them itself and the processor that would is left out, unless the processor is asked to change them on the way (Forge's `--sanitize`).
 pub(crate) fn prepare(
     profile: &InstallProfile,
     places: &Places,
@@ -269,7 +272,14 @@ fn own_download(
             .position(|argument| argument == flag)?;
         processor.args.get(position + 1)
     };
-    let downloads_mappings = after(TASK_FLAG).is_some_and(|task| task == MAPPINGS_TASK);
+    let only_mapping_flags = processor.args.len() == 2 * MAPPINGS_FLAGS.len()
+        && processor
+            .args
+            .iter()
+            .step_by(2)
+            .all(|flag| MAPPINGS_FLAGS.contains(&flag.as_str()));
+    let downloads_mappings =
+        only_mapping_flags && after(TASK_FLAG).is_some_and(|task| task == MAPPINGS_TASK);
     let (true, Some(mappings), Some(output)) = (downloads_mappings, mappings, after(OUTPUT_FLAG))
     else {
         return Ok(None);
@@ -277,7 +287,7 @@ fn own_download(
     let Some(path) = tokens.library(output) else {
         return Ok(None);
     };
-    for (flag, expected) in [("--side", SIDE), ("--version", places.minecraft_version)] {
+    for (flag, expected) in [(SIDE_FLAG, SIDE), (VERSION_FLAG, places.minecraft_version)] {
         let value = after(flag).map(|value| fill(value, tokens)).transpose()?;
         if value.as_deref() != Some(expected) {
             return Ok(None);
@@ -540,6 +550,23 @@ pub(crate) mod tests {
             assert_eq!(prepared.runs.len(), 1, "{version} {side} {output}");
             assert!(prepared.downloads.is_empty());
         }
+    }
+
+    #[test]
+    fn mappings_the_processor_changes_on_the_way_are_left_to_it() {
+        let shared = Path::new("shared");
+        let profile = profile(json!([{"jar": TOOL, "args": [
+            "--task", "DOWNLOAD_MOJMAPS", "--sanitize", "--version", "1.21.1", "--side", "{SIDE}", "--output", "{MOJMAPS}",
+        ]}]));
+
+        let prepared = prepare_in(shared, &profile, Some(&mappings())).unwrap();
+
+        assert_eq!(prepared.runs.len(), 1);
+        assert!(prepared.runs[0]
+            .arguments
+            .contains(&"--sanitize".to_owned()));
+        assert!(prepared.downloads.is_empty());
+        assert_eq!(prepared.outputs, [MOJMAPS]);
     }
 
     #[test]

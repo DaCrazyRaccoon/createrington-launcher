@@ -105,7 +105,7 @@ export function getInstallStatus(instance: string): Promise<InstallStatus> {
 
 export type PackAction = "install" | "update" | "play";
 
-export type LoaderKind = "neoforge" | "fabric";
+export type LoaderKind = "neoforge" | "forge" | "fabric";
 
 export interface ReleaseGame {
   minecraftVersion: string;

@@ -213,6 +213,7 @@ fn kind_of(folder: PackFolder) -> ContentKind {
 fn content_loader(loader: &Loader) -> ContentLoader {
     match loader {
         Loader::NeoForge(_) => ContentLoader::Neoforge,
+        Loader::Forge(_) => ContentLoader::Forge,
         Loader::Fabric(_) => ContentLoader::Fabric,
     }
 }

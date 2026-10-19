@@ -35,6 +35,7 @@ export interface FeaturedPack {
 
 const LOADERS: Record<string, LoaderKind> = {
   neoforge: "neoforge",
+  forge: "forge",
   fabric: "fabric",
 };
 
