@@ -40,11 +40,15 @@ const SWAP_FILE: &str = "pack.installing.json";
 const STAGING_DIR: &str = "pack.new";
 /// Marks an instance whose pack file is still being downloaded. One that carries it at the next start never got its pack and is removed.
 pub(crate) const ADDING_FILE: &str = "pack.adding";
-const LAUNCHER_FILES: [&str; 11] = [
+/// What a downloaded pack file is called next to the kept one until it takes the kept one's place.
+const INCOMING_SUFFIX: &str = ".new";
+const LAUNCHER_FILES: [&str; 13] = [
     RECORD_FILE,
     SWAP_FILE,
     ZIP_FILE,
     PACK_FILE,
+    "pack.zip.new",
+    "pack.mrpack.new",
     ADDING_FILE,
     STAGING_DIR,
     CONTENT_STAGING_DIR,
@@ -53,6 +57,13 @@ const LAUNCHER_FILES: [&str; 11] = [
     ADDED_FILE,
     "launcher.json",
 ];
+
+/// Where a pack file downloaded over the kept one at `kept` lands until it is read as a pack and takes the kept one's place.
+pub(crate) fn incoming_pack_file(kept: &Path) -> PathBuf {
+    let mut name = kept.file_name().unwrap_or_default().to_os_string();
+    name.push(INCOMING_SUFFIX);
+    kept.with_file_name(name)
+}
 
 /// Content of the player's that a pack install replaced with the pack's own copy, for the player to be told.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1494,7 +1505,8 @@ pub(crate) mod tests {
         ApiError, AppContent, ContentCategory, ContentDownload, ContentFile, ContentFileBatch,
         ContentFiles, ContentFingerprints, ContentKind, ContentLoader, ContentPage,
         ContentProjectDetails, ContentProjects, ContentQuery, ContentSearch, ContentTarget,
-        ErrorCode, PackFolder, PackLoader, PackZip, Project, ProjectSource, ReleaseType,
+        ErrorCode, PackFolder, PackLoader, PackZip, Pagination, Project, ProjectSource,
+        ReleaseType,
     };
     use serde_json::json;
 
@@ -1510,6 +1522,8 @@ pub(crate) mod tests {
         /// The releases that can still be installed next to the newest one.
         pub older: Mutex<Vec<Pack>>,
         pub files: Vec<PackFile>,
+        /// The files of a CurseForge modpack project that is not the app's, as `content_files` lists them for any project, the newest first. Nothing is listed while empty.
+        pub versions: Mutex<Vec<PackFile>>,
         pub unreachable: AtomicBool,
         pub refusal: Mutex<Option<(u16, Option<ErrorCode>)>>,
         pub asked: AtomicUsize,
@@ -1591,6 +1605,7 @@ pub(crate) mod tests {
                 url: file.url.clone(),
             },
             display_name: file.file_name.clone(),
+            version: None,
             release_type: ReleaseType::Release,
             published_at: None,
             game_versions: vec!["1.21.1".into()],
@@ -1636,15 +1651,30 @@ pub(crate) mod tests {
             &self,
             _project_id: u64,
             _target: &ContentTarget,
-            _page: ContentPage,
+            page: ContentPage,
         ) -> Result<ContentFiles, ApiError> {
-            Err(not_answered())
+            let versions = self.versions.lock().unwrap();
+            if versions.is_empty() {
+                return Err(not_answered());
+            }
+            self.answer()?;
+            Ok(ContentFiles {
+                files: versions.iter().map(content_file_of).collect(),
+                pagination: Pagination {
+                    page: page.page,
+                    limit: page.limit,
+                    total: versions.len() as u32,
+                    total_pages: 1,
+                },
+            })
         }
 
         async fn content_file(&self, file_id: u64) -> Result<ContentFile, ApiError> {
             self.answer()?;
+            let versions = self.versions.lock().unwrap();
             self.files
                 .iter()
+                .chain(versions.iter())
                 .find(|file| file.file_id == file_id)
                 .map(content_file_of)
                 .ok_or_else(not_answered)
@@ -1871,6 +1901,7 @@ pub(crate) mod tests {
             }),
             older: Mutex::default(),
             files: resolved,
+            versions: Mutex::default(),
             unreachable: AtomicBool::new(false),
             refusal: Mutex::new(None),
             asked: AtomicUsize::new(0),

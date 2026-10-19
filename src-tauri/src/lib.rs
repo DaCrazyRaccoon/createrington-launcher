@@ -995,6 +995,24 @@ async fn pack_releases(
 }
 
 #[tauri::command]
+async fn instance_pack_versions(
+    instance: InstanceId,
+    page: u32,
+    auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+) -> Result<PackVersions, InstallFailure> {
+    let instance = instances.find(&instance).await?;
+    let page = ContentPage {
+        page,
+        limit: CONTENT_PAGE_SIZE,
+    };
+    Ok(installers
+        .instance_pack_versions(&instance, auth.inner(), page)
+        .await?)
+}
+
+#[tauri::command]
 async fn minecraft_versions(
     installers: State<'_, Installers>,
 ) -> Result<Vec<String>, InstallFailure> {
@@ -1797,6 +1815,7 @@ pub fn run() {
             pack_count,
             pack_details,
             pack_versions,
+            instance_pack_versions,
             pack_newest,
             instance_add_pack_version,
             pack_file_peek,

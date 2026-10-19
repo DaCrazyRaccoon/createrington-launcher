@@ -119,6 +119,7 @@ export interface ContentFile {
   pageUrl: string;
   download: { url: string | null };
   displayName: string;
+  version: string | null;
   releaseType: ReleaseType;
   publishedAt: string | null;
   gameVersions: string[];
@@ -396,6 +397,18 @@ export const RELEASE_TYPE_LABELS: Record<string, string> = {
   alpha: "Alpha",
 };
 
+const RELEASE_TYPE_CLASSES: Record<string, string> = {
+  release: "border-success/30 bg-success/10 text-success",
+  beta: "border-primary/30 bg-primary/15 text-primary",
+  alpha: "border-destructive/30 bg-destructive/12 text-destructive",
+};
+const OTHER_RELEASE_TYPE_CLASSES =
+  "border-border bg-muted text-muted-foreground";
+
+export function releaseTypeClasses(type: ReleaseType): string {
+  return RELEASE_TYPE_CLASSES[type] ?? OTHER_RELEASE_TYPE_CLASSES;
+}
+
 export function releaseTypeLabel(type: ReleaseType): string {
   return (
     RELEASE_TYPE_LABELS[type] ?? type.charAt(0).toUpperCase() + type.slice(1)
@@ -413,7 +426,11 @@ export function fileVersion(
   projectName: string,
   target: ContentTarget | null,
 ): string {
+  const numbered = file.version
+    ? (versionFromWords(file.version, projectName, target) ?? file.version)
+    : null;
   return (
+    numbered ??
     versionFromName(file.fileName, projectName, target) ??
     (file.displayName || withoutExtension(file.fileName))
   );
@@ -716,7 +733,15 @@ function versionFromName(
   title: string,
   target: ContentTarget | null = null,
 ): string | null {
-  let rest = withoutExtension(fileName);
+  return versionFromWords(withoutExtension(fileName), title, target);
+}
+
+function versionFromWords(
+  name: string,
+  title: string,
+  target: ContentTarget | null,
+): string | null {
+  let rest = name;
   const words = title.split(WORD_SEPARATORS).filter((word) => word.length >= 2);
   for (const word of words) rest = withoutWord(rest, word);
   const plain = rest.trim().replace(EDGE_SEPARATORS, "");

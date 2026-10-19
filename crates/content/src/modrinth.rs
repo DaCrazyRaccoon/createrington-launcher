@@ -331,6 +331,7 @@ fn listed_of(version: Version, file: VersionFile) -> Option<Listed> {
             url: Some(file.url.clone()),
         },
         display_name: version.name,
+        version: non_empty(version.version_number),
         release_type: ReleaseType::named(&version.version_type),
         published_at: version.date_published,
         game_versions: version.game_versions,

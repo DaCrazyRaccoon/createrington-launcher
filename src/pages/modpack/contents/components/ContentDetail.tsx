@@ -5,7 +5,6 @@ import {
   cn,
   Dialog,
   DialogDescription,
-  DialogHeader,
   DialogTitle,
   Skeleton,
   Tabs,
@@ -27,6 +26,7 @@ import {
   formatCount,
   formatDate,
   formatSize,
+  releaseTypeClasses,
   releaseTypeLabel,
   SITE_LABELS,
   targetLabel,
@@ -49,6 +49,7 @@ import {
   DialogTop,
   Muted,
 } from "@/pages/modpack/contents/components/content-dialog";
+import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
 import { ContentIcon, SitePill } from "@/components/content-tiles";
 import { DialogContent } from "@/components/ui/dialog";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
@@ -124,13 +125,6 @@ const LINKS: { key: keyof ProjectLinks; label: string }[] = [
   { key: "discord", label: "Discord" },
 ];
 
-const TYPE_CLASSES: Record<string, string> = {
-  release: "border-success/30 bg-success/10 text-success",
-  beta: "border-primary/30 bg-primary/15 text-primary",
-  alpha: "border-destructive/30 bg-destructive/12 text-destructive",
-};
-const OTHER_TYPE_CLASSES = "border-border bg-muted text-muted-foreground";
-
 const LOADING_ROWS = 6;
 const VERSION_ROW =
   "grid h-14 grid-cols-[minmax(0,1fr)_auto_5.75rem] items-center gap-3 px-5";
@@ -140,7 +134,7 @@ function TypePill({ type }: { type: ReleaseType }) {
     <span
       className={cn(
         "shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium",
-        TYPE_CLASSES[type] ?? OTHER_TYPE_CLASSES,
+        releaseTypeClasses(type),
       )}
     >
       {releaseTypeLabel(type)}
@@ -744,77 +738,19 @@ function ChangelogDialog({
 }) {
   const changelog = detail.changelog;
   if (!changelog) return null;
-  const { file } = changelog;
   const version = fileVersion(
-    file,
+    changelog.file,
     project.name,
     detail.versions?.target ?? null,
   );
-  const date = formatDate(file.publishedAt);
-  const subtitle = [
-    date ? `Released ${date}` : null,
-    file.fileName,
-    formatSize(file.size),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) detail.closeChangelog();
-      }}
-    >
-      <DialogContent
-        size="reading"
-        className="text-sm sm:max-w-160"
-        onInteractOutside={keepOpenOnTitleBar}
-      >
-        <DialogHeader className="border-border gap-1.5 border-b py-4 pr-12 pl-5">
-          <DialogTitle className="flex flex-wrap items-center gap-2">
-            {project.name} {version}
-            <Badge
-              variant="outline"
-              className={cn(
-                "font-medium",
-                TYPE_CLASSES[file.releaseType] ?? OTHER_TYPE_CLASSES,
-              )}
-            >
-              {releaseTypeLabel(file.releaseType)}
-            </Badge>
-            {file.id === detail.installed && (
-              <Badge variant="outline" className="text-muted-foreground">
-                Installed
-              </Badge>
-            )}
-          </DialogTitle>
-          <DialogDescription className="truncate">{subtitle}</DialogDescription>
-        </DialogHeader>
-        <div className="flex min-h-0 flex-col overflow-y-auto px-5 pt-4 pb-5">
-          {changelog.loading ? (
-            <div className="flex max-w-[70ch] flex-col gap-2">
-              <Skeleton className="h-3.5 w-full" />
-              <Skeleton className="h-3.5 w-10/12" />
-              <Skeleton className="h-3.5 w-3/5" />
-            </div>
-          ) : changelog.failure ? (
-            <p className="text-destructive">{changelog.failure}</p>
-          ) : changelog.text ? (
-            <RichText
-              source={changelog.text}
-              format={formatOf(file.source)}
-              site={file.source}
-              className="text-foreground/85 max-w-[70ch]"
-            />
-          ) : (
-            <p className="text-muted-foreground">
-              The author wrote no changelog for this version.
-            </p>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <VersionChangelogDialog
+      name={project.name}
+      version={version}
+      installed={changelog.file.id === detail.installed}
+      changelog={changelog}
+      onClose={detail.closeChangelog}
+    />
   );
 }
 

@@ -424,6 +424,7 @@ fn file_of(raw: RawFile, project: &Project) -> Option<ContentFile> {
         id: raw.id.to_string(),
         page_url: format!("{}/files/{}", project.url, raw.id),
         display_name: non_empty(raw.display_name).unwrap_or_else(|| file_name.clone()),
+        version: None,
         file_name,
         size,
         sha1,

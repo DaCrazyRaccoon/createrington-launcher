@@ -26,6 +26,7 @@ function file(
     pageUrl: "https://modrinth.com/modpack/fabulously-optimized",
     download: { url: null },
     displayName: id,
+    version: null,
     releaseType: "release",
     publishedAt: null,
     gameVersions,
@@ -52,6 +53,7 @@ describe("versionsOfPacks", () => {
       files: [version("new", true), version("quilt", false, ["quilt"])],
       pagination: PAGINATION,
       held: "new",
+      newest: null,
     });
     expect(converted.installed).toBe("new");
     expect(converted.target).toEqual({ minecraftVersion: null, loader: null });

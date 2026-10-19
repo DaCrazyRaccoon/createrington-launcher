@@ -112,6 +112,21 @@ impl Origin {
         }
     }
 
+    /// The same origin holding the pack file of this version, for an instance that installs from a pack file. Any other origin stays as it is.
+    pub(crate) fn holding(&self, version_id: &str) -> Self {
+        match self {
+            Self::Modrinth { project_id, .. } => Self::Modrinth {
+                project_id: project_id.clone(),
+                version_id: Some(version_id.to_owned()),
+            },
+            Self::Curseforge { project_id, .. } => Self::Curseforge {
+                project_id: project_id.clone(),
+                file_id: Some(version_id.to_owned()),
+            },
+            other @ (Self::Createrington { .. } | Self::Custom { .. }) => other.clone(),
+        }
+    }
+
     fn of_stored(origin: StoredOrigin, slug: Option<String>) -> Self {
         match origin {
             StoredOrigin::Createrington => Self::Createrington {
@@ -365,6 +380,38 @@ impl Instance {
         };
         marker::write(&file, &described).await?;
         log::info!("the instance {} is {} now", self.id, described.name);
+        Ok(true)
+    }
+
+    /// Notes that the pack file in the folder is the one of this version on its site now, as `Origin::holding` says. Answers whether the file changed. An instance of a newer launcher, and one that installs from no pack file, is left as it is. The file is read and written as `describe` does it, and the caller keeps the two apart.
+    pub(crate) async fn hold_pack_version(&self, version_id: &str) -> io::Result<bool> {
+        if self.newer || self.origin.pack_site().is_none() {
+            return Ok(false);
+        }
+        let file = self.folder.join(INSTANCE_FILE);
+        let Ok(Some(Shared {
+            record,
+            newer: false,
+        })) = marker::read_shared::<Stored>(&file).await
+        else {
+            return Ok(false);
+        };
+        let (origin, slug) = Origin::of_stored(record.origin.clone(), record.slug.clone())
+            .holding(version_id)
+            .stored();
+        if record.origin == origin {
+            return Ok(false);
+        }
+        let held = Stored {
+            origin,
+            slug,
+            ..record
+        };
+        marker::write(&file, &held).await?;
+        log::info!(
+            "the instance {} holds version {version_id} of its modpack now",
+            self.id
+        );
         Ok(true)
     }
 

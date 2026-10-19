@@ -220,7 +220,7 @@ fn content_loader(loader: &Loader) -> ContentLoader {
 }
 
 /// The Minecraft version and loader the instance runs, for asking a site about files that fit.
-fn target_of(game: &GameVersion) -> ContentTarget {
+pub(crate) fn target_of(game: &GameVersion) -> ContentTarget {
     ContentTarget {
         minecraft_version: Some(game.minecraft.clone()),
         loader: game.loader.as_ref().map(content_loader),
@@ -1452,6 +1452,7 @@ pub(crate) mod tests {
                     url: contents.map(|_| site.url(&page)),
                 },
                 display_name: name.into(),
+                version: None,
                 release_type: ReleaseType::Release,
                 published_at: None,
                 game_versions: vec!["1.21.1".into()],
