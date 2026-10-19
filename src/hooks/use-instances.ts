@@ -5,7 +5,7 @@ import {
   refreshed,
   type Instance,
 } from "@/lib/instances";
-import { byName, getLastView, startView } from "@/lib/library";
+import { getLastView, shownAfter, startView } from "@/lib/library";
 
 export interface Instances {
   picked: Instance | null;
@@ -38,9 +38,8 @@ export function useInstances(wanted: boolean): Instances {
     () =>
       listInstances()
         .then((instances) => {
-          const first = byName(instances)[0] ?? null;
-          setPicked(first);
-          setFailed(first === null);
+          setPicked((shown) => shownAfter(shown, instances));
+          setFailed(instances.length === 0);
         })
         .catch(() => setFailed(true)),
     [],
