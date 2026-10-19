@@ -659,7 +659,8 @@ impl Installers {
             let url = self.loaders.maven_url(family);
             forge::versions(downloader, url, family, minecraft_version).await
         };
-        let meta = |family| fabric::versions(downloader, self.loaders.meta_url(family));
+        let meta =
+            |family| fabric::versions(downloader, self.loaders.meta_url(family), minecraft_version);
         match kind {
             LoaderKind::NeoForge => maven(forge::Family::NeoForge).await,
             LoaderKind::Forge => maven(forge::Family::Forge).await,
@@ -5027,6 +5028,14 @@ displayURL = "https://example.com/handmade"
     async fn fabric_and_quilt_versions_are_listed_from_their_meta_servers() {
         let (installers, site, root, _) = installers("installer-fabric-versions").await;
         site.page(
+            "/meta/versions/intermediary/1.21.1",
+            &serde_json::to_vec(&json!([{"version": "1.21.1"}])).unwrap(),
+        );
+        site.page(
+            "/quilt-meta/versions/intermediary/1.21.1",
+            &serde_json::to_vec(&json!([{"version": "1.21.1"}])).unwrap(),
+        );
+        site.page(
             "/meta/versions/loader",
             &serde_json::to_vec(&json!([
                 {"version": "0.20.0", "stable": false},
@@ -5070,6 +5079,11 @@ displayURL = "https://example.com/handmade"
             .map(|loader| (loader.version.as_str(), loader.stable))
             .collect();
         assert_eq!(names, [("0.29.2", true), ("0.30.2-beta.1", false)]);
+        assert!(installers
+            .loader_versions(LoaderKind::Quilt, "1.99")
+            .await
+            .unwrap()
+            .is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 
