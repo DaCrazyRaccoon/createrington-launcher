@@ -10,7 +10,7 @@ use crate::{
     files::Files,
     hash::Sha1,
     layout::safe_relative,
-    loader::LoaderMetadata,
+    loader::{LoaderMetadata, LoaderVersion},
     marker::{self, InstalledFile, Recorded, Versioned},
     maven,
     metadata::{fetch_bytes, fetch_bytes_within, fetch_json},
@@ -55,13 +55,6 @@ impl Family {
             Self::Quilt => "Quilt",
         }
     }
-}
-
-/// One version of the Fabric or Quilt loader, as its meta server lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LoaderVersion {
-    pub version: String,
-    pub stable: bool,
 }
 
 /// Quilt's meta server marks no version stable: a version without a pre-release part, like `0.29.2` and unlike `0.30.2-beta.1`, is.

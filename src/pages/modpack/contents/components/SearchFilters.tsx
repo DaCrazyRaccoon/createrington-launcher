@@ -130,7 +130,13 @@ export function SortMenu({ add }: { add: Narrowable }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
     <div className="flex flex-col gap-2">
       <span className="text-[13px] font-medium">{label}</span>
@@ -139,22 +145,30 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Choice<T extends string>({
+export function Choice<T extends string>({
   label,
   value,
   options,
+  placeholder,
+  disabled,
   onChange,
 }: {
   label: string;
   value: T;
   options: { id: T; label: string }[];
+  placeholder?: string;
+  disabled?: boolean;
   onChange: (value: T) => void;
 }) {
   return (
     <Field label={label}>
-      <Select value={value} onValueChange={(next) => onChange(next as T)}>
+      <Select
+        value={value}
+        disabled={disabled}
+        onValueChange={(next) => onChange(next as T)}
+      >
         <SelectTrigger size="sm" aria-label={label} className="w-full">
-          <SelectValue />
+          <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
           {options.map((option) => (

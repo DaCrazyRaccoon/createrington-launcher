@@ -30,13 +30,13 @@ use crate::{
     disk,
     download::{AppHost, ContentDownloadError, Download, Downloader, Hosts},
     error::{with_causes, InstallError},
-    fabric::{self, LoaderVersion},
+    fabric, forge,
     hash::{self, Sha1},
     history::{DownloadAction, DownloadHistory, DownloadItem, DownloadKind, Ending, HistoryError},
     instance::{Instance, InstanceId, InstanceProject, Instances, Named, Origin},
     java::{self, JavaPlan},
     layout::Layout,
-    loader::{self, GameVersion, Loader, LoaderKind, LoaderPlan, LoaderSources},
+    loader::{self, GameVersion, Loader, LoaderKind, LoaderPlan, LoaderSources, LoaderVersion},
     lock::SharedLock,
     marker::Recorded,
     minecraft::{self, ClientPlan},
@@ -648,14 +648,24 @@ impl Installers {
         Ok(self.releases().await?.offered().to_vec())
     }
 
-    /// The versions of the Fabric loader an instance can be made with, the stable ones first and each group the newest first, as Fabric's meta server lists them.
-    pub async fn fabric_versions(&self) -> Result<Vec<LoaderVersion>, InstallError> {
-        fabric::versions(&self.downloader, &self.loaders.fabric_meta_url).await
-    }
-
-    /// The versions of the Quilt loader an instance can be made with, the stable ones first and each group the newest first, as Quilt's meta server lists them.
-    pub async fn quilt_versions(&self) -> Result<Vec<LoaderVersion>, InstallError> {
-        fabric::versions(&self.downloader, &self.loaders.quilt_meta_url).await
+    /// The versions of a loader an instance for Minecraft `minecraft_version` can be made with, the stable ones first and each group the newest first: NeoForge and Forge as their Mavens publish them for that Minecraft version, Fabric and Quilt as their meta servers list them (a version of those runs on every Minecraft version the server has mappings for).
+    pub async fn loader_versions(
+        &self,
+        kind: LoaderKind,
+        minecraft_version: &str,
+    ) -> Result<Vec<LoaderVersion>, InstallError> {
+        let downloader = &self.downloader;
+        let maven = |family| async move {
+            let url = self.loaders.maven_url(family);
+            forge::versions(downloader, url, family, minecraft_version).await
+        };
+        let meta = |family| fabric::versions(downloader, self.loaders.meta_url(family));
+        match kind {
+            LoaderKind::NeoForge => maven(forge::Family::NeoForge).await,
+            LoaderKind::Forge => maven(forge::Family::Forge).await,
+            LoaderKind::Fabric => meta(fabric::Family::Fabric).await,
+            LoaderKind::Quilt => meta(fabric::Family::Quilt).await,
+        }
     }
 
     /// What a modpack has to run on for this launcher to install it: NeoForge, Forge, Fabric or Quilt, on a version among `minecraft_versions`.
@@ -5025,7 +5035,10 @@ displayURL = "https://example.com/handmade"
             .unwrap(),
         );
 
-        let listed = installers.fabric_versions().await.unwrap();
+        let listed = installers
+            .loader_versions(LoaderKind::Fabric, "1.21.1")
+            .await
+            .unwrap();
 
         assert_eq!(
             listed,
@@ -5048,12 +5061,62 @@ displayURL = "https://example.com/handmade"
             ]))
             .unwrap(),
         );
-        let listed = installers.quilt_versions().await.unwrap();
+        let listed = installers
+            .loader_versions(LoaderKind::Quilt, "1.21.1")
+            .await
+            .unwrap();
         let names: Vec<_> = listed
             .iter()
             .map(|loader| (loader.version.as_str(), loader.stable))
             .collect();
         assert_eq!(names, [("0.29.2", true), ("0.30.2-beta.1", false)]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn neoforge_and_forge_versions_are_listed_from_their_mavens_for_the_minecraft_version() {
+        let (installers, site, root, _) = installers("installer-maven-versions").await;
+        site.page(
+            "/maven/net/neoforged/neoforge/maven-metadata.xml",
+            b"<metadata><versioning><versions><version>21.1.0-beta</version><version>21.1.9</version><version>21.10.64</version><version>26.3.0.94</version><version>21.1.10</version></versions></versioning></metadata>",
+        );
+        site.page(
+            "/maven/net/minecraftforge/forge/maven-metadata.xml",
+            b"<metadata><versioning><versions><version>1.21.1-52.1.2</version><version>1.21.10-60.1.18</version><version>1.21.1-52.1.20</version></versions></versioning></metadata>",
+        );
+
+        let neoforge = installers
+            .loader_versions(LoaderKind::NeoForge, "1.21.1")
+            .await
+            .unwrap();
+        let forge = installers
+            .loader_versions(LoaderKind::Forge, "1.21.1")
+            .await
+            .unwrap();
+
+        let names = |listed: &[LoaderVersion]| -> Vec<(String, bool)> {
+            listed
+                .iter()
+                .map(|loader| (loader.version.clone(), loader.stable))
+                .collect()
+        };
+        assert_eq!(
+            names(&neoforge),
+            [
+                ("21.1.10".to_owned(), true),
+                ("21.1.9".to_owned(), true),
+                ("21.1.0-beta".to_owned(), false),
+            ]
+        );
+        assert_eq!(
+            names(&forge),
+            [("52.1.20".to_owned(), true), ("52.1.2".to_owned(), true)]
+        );
+        assert!(installers
+            .loader_versions(LoaderKind::NeoForge, "1.20.1")
+            .await
+            .unwrap()
+            .is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 

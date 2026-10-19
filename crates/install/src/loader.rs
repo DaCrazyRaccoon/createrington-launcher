@@ -117,13 +117,20 @@ impl fmt::Display for GameVersion {
 }
 
 /// Which mod loader a release runs on, without its version.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LoaderKind {
     NeoForge,
     Forge,
     Fabric,
     Quilt,
+}
+
+/// One version of a loader an instance can be made with, as its publisher lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoaderVersion {
+    pub version: String,
+    pub stable: bool,
 }
 
 impl fmt::Display for Loader {
@@ -145,7 +152,7 @@ pub(crate) struct LoaderSources {
 }
 
 impl LoaderSources {
-    fn maven_url(&self, family: forge::Family) -> &str {
+    pub(crate) fn maven_url(&self, family: forge::Family) -> &str {
         match family {
             forge::Family::NeoForge => &self.neoforge_maven_url,
             forge::Family::Forge => &self.forge_maven_url,

@@ -36,7 +36,7 @@ use launcher_game::{
 use launcher_install::{
     AppHost, ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate,
     ContentVersions, DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome,
-    InstallStatus, Installers, Instance, InstanceId, Instances, Layout, LoaderVersion,
+    InstallStatus, Installers, Instance, InstanceId, Instances, Layout, LoaderKind, LoaderVersion,
     PackFilePreview, PackHits, PackSites, PackState, PackVersions, RemovePlan, RunningDownload,
 };
 use launcher_presence::{Activity, Presence};
@@ -1015,17 +1015,26 @@ async fn instance_import_pack_file(
 }
 
 #[tauri::command]
-async fn fabric_versions(
+async fn loader_versions(
+    loader: LoaderKind,
+    minecraft_version: String,
     installers: State<'_, Installers>,
 ) -> Result<Vec<LoaderVersion>, InstallFailure> {
-    Ok(installers.fabric_versions().await?)
+    Ok(installers
+        .loader_versions(loader, &minecraft_version)
+        .await?)
 }
 
 #[tauri::command]
-async fn quilt_versions(
+async fn instance_create_custom(
+    name: String,
+    minecraft_version: String,
+    loader: Option<String>,
     installers: State<'_, Installers>,
-) -> Result<Vec<LoaderVersion>, InstallFailure> {
-    Ok(installers.quilt_versions().await?)
+) -> Result<Instance, InstallFailure> {
+    Ok(installers
+        .create_custom(&name, &minecraft_version, loader.as_deref())
+        .await?)
 }
 
 #[tauri::command]
@@ -1782,8 +1791,8 @@ pub fn run() {
             instance_of_pack,
             packs_list,
             minecraft_versions,
-            fabric_versions,
-            quilt_versions,
+            loader_versions,
+            instance_create_custom,
             pack_search,
             pack_count,
             pack_details,
