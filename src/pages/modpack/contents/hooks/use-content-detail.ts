@@ -1,22 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  getContentChangelog,
-  type ContentFile,
-  type ContentSite,
-  type ContentVersions,
-  type DetailSource,
-  type ProjectDetails,
+import type {
+  ContentFile,
+  ContentSite,
+  ContentVersions,
+  DetailSource,
+  ProjectDetails,
 } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
+import {
+  useVersionChangelog,
+  type Changelog,
+} from "@/pages/modpack/hooks/use-version-changelog";
 
 export type DetailTab = "overview" | "versions";
-
-export interface Changelog {
-  file: ContentFile;
-  text: string | null;
-  loading: boolean;
-  failure: string | null;
-}
 
 export interface ContentDetail {
   details: ProjectDetails | null;
@@ -42,7 +38,6 @@ interface Failed {
 }
 
 const UNKNOWN_FAILURE = "The site could not be asked.";
-const ASKED_FOR_CHANGELOGS: ContentSite[] = ["curseforge"];
 const NONE_ANSWERED: ReadonlyMap<number, ContentVersions> = new Map();
 
 function messageOf(error: unknown): string {
@@ -63,7 +58,7 @@ export function useContentDetail(
   const [round, setRound] = useState(0);
   const [answered, setAnswered] = useState(NONE_ANSWERED);
   const [versionsFailure, setVersionsFailure] = useState<Failed | null>(null);
-  const [changelog, setChangelog] = useState<Changelog | null>(null);
+  const changelog = useVersionChangelog();
   const [seen, setSeen] = useState(refreshKey);
   const [generation, setGeneration] = useState(0);
 
@@ -118,37 +113,6 @@ export function useContentDetail(
     setRound((now) => now + 1);
   }, []);
 
-  const openChangelog = useCallback((file: ContentFile) => {
-    if (
-      file.changelog !== null ||
-      !ASKED_FOR_CHANGELOGS.includes(file.source)
-    ) {
-      setChangelog({
-        file,
-        text: file.changelog,
-        loading: false,
-        failure: null,
-      });
-      return;
-    }
-    setChangelog({ file, text: null, loading: true, failure: null });
-    getContentChangelog(file.source, file.projectId, file.id)
-      .then((text) => {
-        setChangelog((now) =>
-          now?.file.id === file.id ? { ...now, text, loading: false } : now,
-        );
-      })
-      .catch((error: unknown) => {
-        setChangelog((now) =>
-          now?.file.id === file.id
-            ? { ...now, loading: false, failure: messageOf(error) }
-            : now,
-        );
-      });
-  }, []);
-
-  const closeChangelog = useCallback(() => setChangelog(null), []);
-
   const first = answered.get(0) ?? null;
   const shown = answered.get(page) ?? null;
 
@@ -163,11 +127,11 @@ export function useContentDetail(
       versionsFailure?.key === versionsKey ? versionsFailure.message : null,
     newest: first?.files.find(fits) ?? null,
     installed: (shown ?? first)?.installed ?? null,
-    changelog,
+    changelog: changelog.changelog,
     setTab,
     goTo,
     retry,
-    openChangelog,
-    closeChangelog,
+    openChangelog: changelog.open,
+    closeChangelog: changelog.close,
   };
 }

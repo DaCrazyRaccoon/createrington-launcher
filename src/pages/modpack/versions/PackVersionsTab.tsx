@@ -10,11 +10,13 @@ import {
   Button,
 } from "@createrington/ui";
 import { AlertDialogContent } from "@/components/ui/dialog";
-import { Download, Wrench } from "lucide-react";
+import { Download, FileText, Wrench } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
+import { useVersionChangelog } from "@/pages/modpack/hooks/use-version-changelog";
 import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-versions";
+import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
 import { releaseDate } from "@/lib/changelog";
-import { fileVersion, LOADER_LABELS } from "@/lib/contents";
+import { fileVersion, LOADER_LABELS, type ContentFile } from "@/lib/contents";
 import type { PackVersion } from "@/lib/modpacks";
 import {
   DataTable,
@@ -58,9 +60,10 @@ function ReleasedCell({ publishedAt }: { publishedAt: string | null }) {
 
 export function PackVersionsTab({ name, action, list }: PackVersionsTabProps) {
   const [older, setOlder] = useState<PackVersion | null>(null);
+  const changelog = useVersionChangelog();
   const scroller = useRef<HTMLDivElement>(null);
   const total = list.pagination?.total ?? 0;
-  const versionOf = (file: PackVersion) => fileVersion(file, name, null);
+  const versionOf = (file: ContentFile) => fileVersion(file, name, null);
 
   const columns: DataTableColumn<PackVersion>[] = [
     {
@@ -116,6 +119,11 @@ export function PackVersionsTab({ name, action, list }: PackVersionsTabProps) {
   ];
 
   function rowActions(file: PackVersion): DataTableAction[] {
+    const changelogAction: DataTableAction = {
+      label: "Changelog",
+      icon: FileText,
+      onClick: () => changelog.open(file),
+    };
     if (file.id === list.held) {
       return [
         {
@@ -124,17 +132,20 @@ export function PackVersionsTab({ name, action, list }: PackVersionsTabProps) {
           disabled: action.busy,
           onClick: action.repair,
         },
+        changelogAction,
       ];
     }
-    if (!file.fits) return [];
+    if (!file.fits) return [changelogAction];
     if (file.id === list.newest) {
+      const follows = list.newest === list.held && action.action !== "play";
       return [
         {
           label: action.installed ? "Update" : "Install",
           icon: Download,
           disabled: action.busy,
-          onClick: action.action === "play" ? action.update : action.run,
+          onClick: follows ? action.run : action.update,
         },
+        changelogAction,
       ];
     }
     return [
@@ -144,6 +155,7 @@ export function PackVersionsTab({ name, action, list }: PackVersionsTabProps) {
         disabled: action.busy,
         onClick: () => setOlder(file),
       },
+      changelogAction,
     ];
   }
 
@@ -182,7 +194,8 @@ export function PackVersionsTab({ name, action, list }: PackVersionsTabProps) {
               rows={list.files}
               rowKey={(file) => file.id}
               actions={rowActions}
-              actionSlots={1}
+              actionSlots={2}
+              onRowClick={(file) => changelog.open(file)}
               edgePadding={EDGE_PADDING}
               headerClassName="[&_tr]:border-b-0"
               headCellClassName={HEAD_CELL}
@@ -204,6 +217,15 @@ export function PackVersionsTab({ name, action, list }: PackVersionsTabProps) {
           </div>
         )}
       </div>
+      {changelog.changelog && (
+        <VersionChangelogDialog
+          name={name}
+          version={versionOf(changelog.changelog.file)}
+          installed={changelog.changelog.file.id === list.held}
+          changelog={changelog.changelog}
+          onClose={changelog.close}
+        />
+      )}
       <AlertDialog
         open={older !== null}
         onOpenChange={(open) => {
