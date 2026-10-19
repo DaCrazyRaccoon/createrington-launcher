@@ -40,11 +40,15 @@ const SWAP_FILE: &str = "pack.installing.json";
 const STAGING_DIR: &str = "pack.new";
 /// Marks an instance whose pack file is still being downloaded. One that carries it at the next start never got its pack and is removed.
 pub(crate) const ADDING_FILE: &str = "pack.adding";
-const LAUNCHER_FILES: [&str; 11] = [
+/// What a downloaded pack file is called next to the kept one until it takes the kept one's place.
+const INCOMING_SUFFIX: &str = ".new";
+const LAUNCHER_FILES: [&str; 13] = [
     RECORD_FILE,
     SWAP_FILE,
     ZIP_FILE,
     PACK_FILE,
+    "pack.zip.new",
+    "pack.mrpack.new",
     ADDING_FILE,
     STAGING_DIR,
     CONTENT_STAGING_DIR,
@@ -53,6 +57,13 @@ const LAUNCHER_FILES: [&str; 11] = [
     ADDED_FILE,
     "launcher.json",
 ];
+
+/// Where a pack file downloaded over the kept one at `kept` lands until it is read as a pack and takes the kept one's place.
+pub(crate) fn incoming_pack_file(kept: &Path) -> PathBuf {
+    let mut name = kept.file_name().unwrap_or_default().to_os_string();
+    name.push(INCOMING_SUFFIX);
+    kept.with_file_name(name)
+}
 
 /// Content of the player's that a pack install replaced with the pack's own copy, for the player to be told.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

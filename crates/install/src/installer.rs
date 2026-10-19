@@ -519,6 +519,19 @@ impl KeptPack {
     }
 }
 
+/// What a modpack has to run on for this launcher to install it: NeoForge, Forge, Fabric or Quilt, on one of these releases.
+fn pack_fit_of(releases: &Releases) -> PackFit {
+    PackFit {
+        loaders: vec![
+            ContentLoader::Neoforge,
+            ContentLoader::Forge,
+            ContentLoader::Fabric,
+            ContentLoader::Quilt,
+        ],
+        minecraft_versions: releases.offered().to_vec(),
+    }
+}
+
 /// Whether `file` names the loader and the Minecraft version of `target`, each when the target has one.
 fn fits_target(file: &ContentFile, target: &ContentTarget) -> bool {
     target
@@ -713,15 +726,7 @@ impl Installers {
 
     /// What a modpack has to run on for this launcher to install it: NeoForge, Forge, Fabric or Quilt, on a version among `minecraft_versions`.
     pub async fn pack_fit(&self) -> Result<PackFit, InstallError> {
-        Ok(PackFit {
-            loaders: vec![
-                ContentLoader::Neoforge,
-                ContentLoader::Forge,
-                ContentLoader::Fabric,
-                ContentLoader::Quilt,
-            ],
-            minecraft_versions: self.minecraft_versions().await?,
-        })
+        Ok(pack_fit_of(&self.releases().await?))
     }
 
     /// One page of the modpacks on `site` this launcher can install that match `text`, narrowed by `filters`; without a sort, the most downloaded first when `text` is empty. Each is marked with the instance that already holds its pack.
@@ -823,7 +828,8 @@ impl Installers {
         };
         let installer = self.of(instance);
         let fit = self.pack_fit().await?;
-        let target = ContentTarget::default();
+        let game = installer.pack_game().await?;
+        let target = game.as_ref().map(manage::target_of).unwrap_or_default();
         let listed = match site {
             ProjectSource::Modrinth => self.sites.modrinth.files(project_id, &target, page).await?,
             ProjectSource::Curseforge => {
@@ -834,13 +840,14 @@ impl Installers {
             }
             other @ ProjectSource::Other(_) => return Err(InstallError::ContentNotFound(other)),
         };
-        let newest = match installer.pack_game().await? {
-            Some(game) => installer.newest_pack_version(app, &game).await?,
+        let newest = match &game {
+            Some(game) => installer.newest_pack_version(app, game).await?,
             None => None,
         };
         let files = listed
             .files
             .into_iter()
+            .filter(|file| fits_target(file, &target))
             .map(|file| PackVersion {
                 fits: fit.fits(&file),
                 file,
@@ -1359,7 +1366,7 @@ impl Installer {
         self.finish(fetched).await
     }
 
-    /// Downloads the pack file of `file` over the one the instance keeps, as part of the run `progress` belongs to, and reads it as a pack. The file in place is replaced only once the download is complete.
+    /// Downloads the pack file of `file` next to the one the instance keeps, as part of the run `progress` belongs to, reads it as a pack, notes that the instance holds that version now, and only then puts it in the kept one's place. A download that fails, is cancelled or brings no pack is removed and leaves the kept file as it was; a run that ends between the note and the move leaves the file next to the kept one, and `finish_pack_swap` moves it at the next run.
     async fn fetch_pack_file_within(
         &self,
         file: &ContentFile,
@@ -1367,36 +1374,96 @@ impl Installer {
     ) -> Result<(), InstallError> {
         let kept = kept_pack_file(&self.instance.origin).ok_or(InstallError::Pack)?;
         self.update(|state| state.step = Some(Step::Pack));
-        let kept = self.instance.folder().join(kept);
+        let instance = self.instance.folder();
+        let kept = instance.join(kept);
+        let incoming = pack::incoming_pack_file(&kept);
         let download = Download {
-            path: kept.clone(),
-            ..Download::of_content(file, self.instance.folder())
+            path: incoming.clone(),
+            ..Download::of_content(file, instance)
                 .map_err(|error| InstallError::content_download(file, error))?
         };
         let mut stop = self.stop.subscribe();
         let stopped = async move {
             let _ = stop.wait_for(|stop| *stop == Stop::Asked).await;
         };
-        self.downloader
-            .fetch_unless(vec![download], progress, stopped)
-            .await?;
-        if *self.stop.borrow() == Stop::Asked {
-            return Err(InstallError::Cancelled);
+        let fetched = async {
+            self.downloader
+                .fetch_unless(vec![download], progress, stopped)
+                .await?;
+            if *self.stop.borrow() == Stop::Asked {
+                return Err(InstallError::Cancelled);
+            }
+            KeptPack::read(&incoming).await?;
+            self.instance
+                .hold_pack_version(&file.id)
+                .await
+                .map_err(InstallError::Disk)?;
+            tokio::fs::rename(&incoming, &kept)
+                .await
+                .map_err(InstallError::Disk)
+        };
+        let fetched = fetched.await;
+        if fetched.is_err() {
+            if let Err(error) = tokio::fs::remove_file(&incoming).await {
+                if error.kind() != io::ErrorKind::NotFound {
+                    log::warn!(
+                        "the pack file that was not taken stays at {}: {error}",
+                        incoming.display()
+                    );
+                }
+            }
         }
-        KeptPack::read(&kept).await.map(drop)
+        fetched
     }
 
-    /// Puts the pack file of the version `file` is in place of the one the instance keeps and notes that the instance holds that version now.
+    /// Takes a downloaded pack file that an earlier run did not get to put in the kept one's place: one that reads as a pack takes its place, one that does not is removed. Answers whether the kept file changed.
+    async fn finish_pack_swap(&self) -> Result<bool, InstallError> {
+        let Some(kept) = kept_pack_file(&self.instance.origin) else {
+            return Ok(false);
+        };
+        let kept = self.instance.folder().join(kept);
+        let incoming = pack::incoming_pack_file(&kept);
+        if !tokio::fs::try_exists(&incoming).await.unwrap_or(false) {
+            return Ok(false);
+        }
+        match KeptPack::read(&incoming).await {
+            Ok(_) => {
+                log::info!(
+                    "a downloaded pack file was left at {}, it takes the kept file's place",
+                    incoming.display()
+                );
+                tokio::fs::rename(&incoming, &kept)
+                    .await
+                    .map_err(InstallError::Disk)?;
+                Ok(true)
+            }
+            Err(error) => {
+                log::warn!(
+                    "the file left at {} is not a pack and is removed: {}",
+                    incoming.display(),
+                    with_causes(&error)
+                );
+                tokio::fs::remove_file(&incoming)
+                    .await
+                    .map_err(InstallError::Disk)?;
+                Ok(false)
+            }
+        }
+    }
+
+    /// What a modpack has to run on for this launcher to install it, as `Installers::pack_fit` answers it, read from Mojang each time.
+    async fn pack_fit(&self) -> Result<PackFit, InstallError> {
+        let releases = self.mojang.releases(&self.downloader).await?;
+        Ok(pack_fit_of(&releases))
+    }
+
+    /// Puts the pack file of the version `file` is in place of the one the instance keeps, and notes that the instance holds that version now.
     async fn swap_pack_file(
         &self,
         file: &ContentFile,
         progress: &Progress,
     ) -> Result<(), InstallError> {
         self.fetch_pack_file_within(file, progress).await?;
-        self.instance
-            .hold_pack_version(&file.id)
-            .await
-            .map_err(InstallError::Disk)?;
         log::info!("the pack file holds version {} of the modpack now", file.id);
         Ok(())
     }
@@ -1441,7 +1508,7 @@ impl Installer {
         }
     }
 
-    /// The version with this ID of the modpack the instance installs from, as its site describes it. `ContentNotFound` for a version of another project.
+    /// The version with this ID of the modpack the instance installs from, as its site describes it. `ContentNotFound` for a version of another project, `PackUnfit` for one this launcher does not install.
     async fn pack_version(
         &self,
         app: &impl AppContent,
@@ -1457,6 +1524,9 @@ impl Installer {
         };
         if project_id.is_some_and(|project| project != file.project_id) {
             return Err(InstallError::ContentNotFound(site));
+        }
+        if !self.pack_fit().await?.fits(&file) {
+            return Err(InstallError::PackUnfit);
         }
         Ok(file)
     }
@@ -2395,6 +2465,7 @@ impl Installer {
         let shared = self.layout.shared();
         let instance = self.instance.folder();
         let installed = self.record().await?;
+        let finished = self.finish_pack_swap().await?;
         let read_kept = || KeptPack::read_kept(&self.instance.origin, instance);
         let mut kept = match read_kept().await {
             Ok(Some(kept)) => kept,
@@ -2415,8 +2486,8 @@ impl Installer {
             }
             Err(error) => return Err(error),
         };
-        let keeps = match repair {
-            true => installed.as_ref().is_some_and(|record| record.kept),
+        let (keeps, swapped) = match repair {
+            true => (installed.as_ref().is_some_and(|record| record.kept), false),
             false => {
                 let game = match &installed {
                     Some(record) => record.game()?,
@@ -2428,17 +2499,17 @@ impl Installer {
                 if swapped {
                     kept = read_kept().await?.ok_or(InstallError::Pack)?;
                 }
-                keeps
+                (keeps, swapped || finished)
             }
         };
         if let Some(record) = installed.as_ref().filter(|_| !repair) {
-            if record.version == kept.version() {
+            if record.version == kept.version() && !swapped && record.kept == keeps {
                 if !pack::under_way(instance).await
                     && is_complete(&shared, instance, record).await?
                 {
                     return Ok(InstallOutcome::default());
                 }
-            } else {
+            } else if record.version != kept.version() {
                 log::info!(
                     "release {} is installed and the pack file holds release {}",
                     record.version,
@@ -2447,21 +2518,23 @@ impl Installer {
             }
         }
         let game = kept.game().clone();
-        let action = match &installed {
-            _ if repair => DownloadAction::Repair,
-            None => DownloadAction::Install,
-            Some(record) if record.version != kept.version() => DownloadAction::Update,
-            Some(_) => DownloadAction::Repair,
-        };
-        let (name, icon_url) = self.instance.shown_now().await;
-        self.declare(vec![DownloadItem {
-            kind: DownloadKind::Modpack,
-            action,
-            name,
-            file: kept.download_name(),
-            icon_url,
-        }])
-        .await;
+        if !swapped {
+            let action = match &installed {
+                _ if repair => DownloadAction::Repair,
+                None => DownloadAction::Install,
+                Some(record) if record.version != kept.version() => DownloadAction::Update,
+                Some(_) => DownloadAction::Repair,
+            };
+            let (name, icon_url) = self.instance.shown_now().await;
+            self.declare(vec![DownloadItem {
+                kind: DownloadKind::Modpack,
+                action,
+                name,
+                file: kept.download_name(),
+                icon_url,
+            }])
+            .await;
+        }
 
         let lock = self.lock(&shared).await?;
         if repair {
@@ -2551,6 +2624,18 @@ impl Installer {
             "the instance holds version {held} of its modpack and version {} is wanted",
             file.id
         );
+        let (name, icon_url) = self.instance.shown_now().await;
+        self.declare(vec![DownloadItem {
+            kind: DownloadKind::Modpack,
+            action: match installed {
+                Some(_) => DownloadAction::Update,
+                None => DownloadAction::Install,
+            },
+            name,
+            file: file.file_name.clone(),
+            icon_url,
+        }])
+        .await;
         self.swap_pack_file(&file, progress).await?;
         Ok((keeps, true))
     }
@@ -6005,6 +6090,13 @@ displayURL = "https://example.com/handmade"
     ) {
         let (installer, source, site, root) =
             curseforge_pack_installer("installer-cf-pack-update", "2.0.0", &MODS).await;
+        publish_versions(
+            &site,
+            &[
+                version(&site, "1.21.1", ASSETS),
+                version(&site, "1.19", &[]),
+            ],
+        );
         let folder = installer.instance.folder().to_owned();
         installer.install(&source).await.unwrap();
         std::fs::write(folder.join("mods/own.jar"), b"the player's own").unwrap();
@@ -6613,6 +6705,13 @@ displayURL = "https://example.com/handmade"
     {
         let (installer, site, root, _) =
             pack_file_installer("installer-pack-file-newest", "1.0.0").await;
+        publish_versions(
+            &site,
+            &[
+                version(&site, "1.21.1", ASSETS),
+                version(&site, "1.19", &[]),
+            ],
+        );
         let source = pack(&site);
         let instance = installer.instance.folder().to_owned();
         let old = std::fs::read(instance.join("pack.mrpack")).unwrap();
@@ -6625,9 +6724,9 @@ displayURL = "https://example.com/handmade"
             mrpack::tests::file_entry(&site, &mrpack::tests::FILES[0], None),
             mrpack::tests::file_entry(&site, &iris, None),
         ];
-        let dependencies = mrpack::tests::dependencies("1.21.1", Some(("neoforge", "21.1.249")));
+        let dependencies = || mrpack::tests::dependencies("1.21.1", Some(("neoforge", "21.1.249")));
         let newer = mrpack::tests::pack_file(
-            &mrpack::tests::index_json("1.1.0", dependencies, files),
+            &mrpack::tests::index_json("1.1.0", dependencies(), files),
             &[("overrides/config/sodium.toml", b"newer settings")],
         );
         site.page("/files/fo.mrpack", &old);
@@ -6709,7 +6808,7 @@ displayURL = "https://example.com/handmade"
         );
         let history = installer.history.entries().await.unwrap();
         assert_eq!(history[0].item.action, DownloadAction::Update);
-        assert_eq!(history[0].item.file, "Fabulously Optimized-1.1.0.mrpack");
+        assert_eq!(history[0].item.file, "fo-new.mrpack");
 
         installer
             .install_release(&source, "packVers")
@@ -6760,6 +6859,96 @@ displayURL = "https://example.com/handmade"
             installer.install_release(&source, "notPack0").await,
             Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
         ));
+
+        let same_files = vec![
+            mrpack::tests::file_entry(&site, &mrpack::tests::FILES[0], None),
+            mrpack::tests::file_entry(&site, &mrpack::tests::FILES[1], None),
+        ];
+        let same = mrpack::tests::pack_file(
+            &mrpack::tests::index_json("1.1.0", dependencies(), same_files),
+            &[],
+        );
+        site.page("/files/fo-same.mrpack", &same);
+        let same_version = pack_version_at(
+            &site,
+            "sameVers",
+            "neoforge",
+            "1.21.1",
+            "/files/fo-same.mrpack",
+            &same,
+        );
+        site.page(
+            "/version/sameVers",
+            &serde_json::to_vec(&same_version).unwrap(),
+        );
+        installer
+            .install_release(&source, "sameVers")
+            .await
+            .unwrap();
+        assert_eq!(
+            read("mods/lithium.jar"),
+            b"lithium mod",
+            "a swapped pack is installed although it names the same version"
+        );
+        assert!(!instance.join("mods/iris.jar").exists());
+        let record = pack::record(&instance).await.unwrap().unwrap();
+        assert_eq!(record.version, "1.1.0");
+        assert!(record.kept);
+        let found = installer
+            .instances
+            .find(&installer.instance.id)
+            .await
+            .unwrap();
+        assert_eq!(found.origin, held_now("sameVers"));
+
+        site.page("/files/not-a-pack.mrpack", b"not a zip");
+        let broken = pack_version_at(
+            &site,
+            "brokenV0",
+            "neoforge",
+            "1.21.1",
+            "/files/not-a-pack.mrpack",
+            b"not a zip",
+        );
+        site.page("/version/brokenV0", &serde_json::to_vec(&broken).unwrap());
+        assert!(matches!(
+            installer.install_release(&source, "brokenV0").await,
+            Err(InstallError::NotAPack)
+        ));
+        assert_eq!(read("pack.mrpack"), same, "the kept file stays");
+        assert!(!instance.join("pack.mrpack.new").exists());
+        let found = installer
+            .instances
+            .find(&installer.instance.id)
+            .await
+            .unwrap();
+        assert_eq!(found.origin, held_now("sameVers"));
+
+        let ancient = pack_version_at(
+            &site,
+            "oldVers0",
+            "quilt",
+            "1.18.2",
+            "/files/fo.mrpack",
+            &old,
+        );
+        site.page("/version/oldVers0", &serde_json::to_vec(&ancient).unwrap());
+        assert!(matches!(
+            installer.install_release(&source, "oldVers0").await,
+            Err(InstallError::PackUnfit)
+        ));
+        assert_eq!(read("pack.mrpack"), same);
+
+        std::fs::write(instance.join("pack.mrpack.new"), &newer).unwrap();
+        installer.install(&source).await.unwrap();
+        assert_eq!(
+            read("pack.mrpack"),
+            newer,
+            "a file left by an earlier run is taken"
+        );
+        assert!(!instance.join("pack.mrpack.new").exists());
+        assert_eq!(read("mods/iris.jar"), b"iris mod");
+        assert!(!instance.join("mods/lithium.jar").exists());
         assert_eq!(
             asked(&source),
             0,
