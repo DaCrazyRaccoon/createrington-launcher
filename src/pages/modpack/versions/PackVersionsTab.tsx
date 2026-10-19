@@ -137,13 +137,12 @@ export function PackVersionsTab({ name, action, list }: PackVersionsTabProps) {
     }
     if (!file.fits) return [changelogAction];
     if (file.id === list.newest) {
-      const follows = list.newest === list.held && action.action !== "play";
       return [
         {
           label: action.installed ? "Update" : "Install",
           icon: Download,
           disabled: action.busy,
-          onClick: follows ? action.run : action.update,
+          onClick: action.update,
         },
         changelogAction,
       ];
