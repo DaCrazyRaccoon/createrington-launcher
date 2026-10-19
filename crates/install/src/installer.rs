@@ -23,6 +23,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::{
+    archive,
     cache::{CacheError, CachedFile, ProjectCache},
     cfpack::{self, PackManifest},
     content::{self, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin},
@@ -418,12 +419,33 @@ pub(crate) enum KeptPack {
 }
 
 impl KeptPack {
-    /// Reads the pack file at `path` in whichever format it is: a Modrinth pack by its index, a CurseForge zip by its manifest. `NotAPack` for a file in neither format.
+    /// Reads the pack file at `path` in whichever format it is, told apart by the entry it has: a Modrinth pack by its index, a CurseForge zip by its manifest. `NotAPack` for a file in neither format, or that is no zip at all.
     async fn read(path: &Path) -> Result<Self, InstallError> {
-        match mrpack::read_index(path).await {
-            Ok(index) => Ok(Self::Modrinth(index)),
-            Err(InstallError::NotAPack) => cfpack::read_manifest(path).await.map(Self::Curseforge),
-            Err(error) => Err(error),
+        match tokio::fs::metadata(path).await {
+            Ok(found) if found.is_file() => {}
+            Ok(_) => return Err(InstallError::NotAPack),
+            Err(error) => return Err(InstallError::Disk(error)),
+        }
+        let entries = match archive::entries(path).await {
+            Ok(entries) => entries,
+            Err(InstallError::Archive(error)) => {
+                log::warn!("{} is not a zip file: {error}", path.display());
+                return Err(InstallError::NotAPack);
+            }
+            Err(error) => return Err(error),
+        };
+        if entries.iter().any(|entry| entry == mrpack::INDEX_ENTRY) {
+            mrpack::read_index(path).await.map(Self::Modrinth)
+        } else if entries.iter().any(|entry| entry == pack::MANIFEST_ENTRY) {
+            cfpack::read_manifest(path).await.map(Self::Curseforge)
+        } else {
+            log::warn!(
+                "{} has neither {} nor {}",
+                path.display(),
+                mrpack::INDEX_ENTRY,
+                pack::MANIFEST_ENTRY
+            );
+            Err(InstallError::NotAPack)
         }
     }
 
