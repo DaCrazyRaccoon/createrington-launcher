@@ -90,6 +90,11 @@ interface AddInstanceDialogProps {
 
 type AddTab = "modpacks" | "import" | "custom";
 
+interface FeaturedFailure {
+  slug: string;
+  message: string;
+}
+
 const TABS: { id: AddTab; label: string }[] = [
   { id: "modpacks", label: "Modpacks" },
   { id: "import", label: "Import" },
@@ -365,19 +370,19 @@ function ModpacksTab({
   add,
   featured,
   featuredFailed,
+  creating,
+  failed,
   onInstallPack,
+  onOpen,
 }: {
   add: AddInstance;
   featured: FeaturedEntry[] | null;
   featuredFailed: boolean;
-  onInstallPack: (slug: string) => Promise<void>;
+  creating: string | null;
+  failed: FeaturedFailure | null;
+  onInstallPack: (slug: string) => void;
+  onOpen: (hit: PackHit) => void;
 }) {
-  const [detailOf, setDetailOf] = useState<PackHit | null>(null);
-  const [creating, setCreating] = useState<string | null>(null);
-  const [failed, setFailed] = useState<{
-    slug: string;
-    message: string;
-  } | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const resultsKey = add.resultsKey;
@@ -385,25 +390,6 @@ function ModpacksTab({
   useEffect(() => {
     list.current?.scrollTo({ top: 0 });
   }, [resultsKey]);
-
-  if (detailOf) {
-    return (
-      <PackDetail hit={detailOf} add={add} onBack={() => setDetailOf(null)} />
-    );
-  }
-
-  function installPack(slug: string) {
-    setCreating(slug);
-    setFailed(null);
-    onInstallPack(slug)
-      .catch((error: unknown) =>
-        setFailed({
-          slug,
-          message: isFailure(error) ? error.message : INSTALL_FAILED,
-        }),
-      )
-      .finally(() => setCreating(null));
-  }
 
   const searching = add.packSite !== "createrington";
   const pagination = add.results?.pagination ?? null;
@@ -478,7 +464,7 @@ function ModpacksTab({
             search={add.text}
             creating={creating}
             failure={failed}
-            onInstall={installPack}
+            onInstall={onInstallPack}
           />
         ) : add.failure ? (
           <div className="flex h-full items-center justify-center p-6">
@@ -538,7 +524,7 @@ function ModpacksTab({
                       </Button>
                     )
                   }
-                  onOpen={() => setDetailOf(hit)}
+                  onOpen={() => onOpen(hit)}
                 />
               );
             })}
@@ -777,9 +763,31 @@ function AddInstanceBody({
   onClose,
 }: Omit<AddInstanceDialogProps, "open">) {
   const [tab, setTab] = useState<AddTab>("modpacks");
+  const [detailOf, setDetailOf] = useState<PackHit | null>(null);
+  const [creating, setCreating] = useState<string | null>(null);
+  const [failed, setFailed] = useState<FeaturedFailure | null>(null);
   const add = useAddInstance(onCreated);
   const file = usePackFile(tab === "import", onCreated);
   const custom = useCustomInstance(tab === "custom", onCreated);
+
+  function installPack(slug: string) {
+    setCreating(slug);
+    setFailed(null);
+    onInstallPack(slug)
+      .catch((error: unknown) =>
+        setFailed({
+          slug,
+          message: isFailure(error) ? error.message : INSTALL_FAILED,
+        }),
+      )
+      .finally(() => setCreating(null));
+  }
+
+  if (detailOf) {
+    return (
+      <PackDetail hit={detailOf} add={add} onBack={() => setDetailOf(null)} />
+    );
+  }
 
   return (
     <>
@@ -810,7 +818,10 @@ function AddInstanceBody({
           add={add}
           featured={featured}
           featuredFailed={featuredFailed}
-          onInstallPack={onInstallPack}
+          creating={creating}
+          failed={failed}
+          onInstallPack={installPack}
+          onOpen={setDetailOf}
         />
       ) : tab === "import" ? (
         <ImportTab file={file} onClose={onClose} />
