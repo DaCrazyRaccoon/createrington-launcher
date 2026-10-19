@@ -1022,6 +1022,13 @@ async fn fabric_versions(
 }
 
 #[tauri::command]
+async fn quilt_versions(
+    installers: State<'_, Installers>,
+) -> Result<Vec<LoaderVersion>, InstallFailure> {
+    Ok(installers.quilt_versions().await?)
+}
+
+#[tauri::command]
 async fn pack_search(
     source: ProjectSource,
     text: String,
@@ -1776,6 +1783,7 @@ pub fn run() {
             packs_list,
             minecraft_versions,
             fabric_versions,
+            quilt_versions,
             pack_search,
             pack_count,
             pack_details,

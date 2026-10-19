@@ -375,6 +375,13 @@ fn json_list(items: &[String]) -> String {
     serde_json::to_string(items).unwrap_or_default()
 }
 
+fn loaders_of(kind: &ContentKind, loader: &ContentLoader) -> Vec<ContentLoader> {
+    match kind {
+        ContentKind::Mod => loader.loads(),
+        _ => vec![loader.clone()],
+    }
+}
+
 fn environment_facets(environment: ContentEnvironment) -> [Vec<String>; 2] {
     let (needed, other) = match environment {
         ContentEnvironment::Client => ("client_side", "server_side"),
@@ -763,7 +770,11 @@ impl ContentSource for Modrinth {
         }
         if query.kind.has_loader() {
             if let Some(loader) = &query.target.loader {
-                facets.push(vec![format!("categories:{}", loader.name())]);
+                let loaders = loaders_of(&query.kind, loader)
+                    .iter()
+                    .map(|loader| format!("categories:{}", loader.name()))
+                    .collect();
+                facets.push(loaders);
             }
         }
         self.search_within(query, facets).await
@@ -921,7 +932,11 @@ impl ContentSource for Modrinth {
         }
         if kind.has_loader() {
             if let Some(loader) = &target.loader {
-                query.push(("loaders", json_list(&[loader.name().to_owned()])));
+                let loaders: Vec<String> = loaders_of(&kind, loader)
+                    .iter()
+                    .map(|loader| loader.name().to_owned())
+                    .collect();
+                query.push(("loaders", json_list(&loaders)));
             }
         }
         let versions: Vec<Version> = self
@@ -1001,15 +1016,16 @@ impl ContentSource for Modrinth {
             if group.is_empty() {
                 continue;
             }
+            let loaders = target
+                .loader
+                .as_ref()
+                .filter(|_| mods)
+                .map(ContentLoader::loads)
+                .unwrap_or_default();
             let question = UpdateQuestion {
                 hashes: group.iter().map(|file| file.sha1.as_str()).collect(),
                 algorithm: "sha1",
-                loaders: target
-                    .loader
-                    .as_ref()
-                    .filter(|_| mods)
-                    .map(|loader| vec![loader.name()])
-                    .unwrap_or_default(),
+                loaders: loaders.iter().map(ContentLoader::name).collect(),
                 game_versions: target
                     .minecraft_version
                     .as_deref()
@@ -1812,6 +1828,47 @@ mod tests {
         assert_eq!(
             site.targets()[1],
             r#"GET /project/HVnmMxH1/version?game_versions=["1.21.1"]"#
+        );
+    }
+
+    #[tokio::test]
+    async fn mods_for_quilt_are_asked_for_quilt_or_fabric_and_a_quilt_modpack_for_quilt_alone() {
+        let site = Site::open().await;
+        site.page("/search", SEARCH);
+        site.page("/project/AANobbMI", PROJECT);
+        site.page("/project/AANobbMI/version", "[]");
+        site.page("/project/1KVo5zza", MODPACK_PROJECT);
+        site.page("/project/1KVo5zza/version", "[]");
+        let target = ContentTarget {
+            minecraft_version: Some("1.21.1".into()),
+            loader: Some(ContentLoader::Quilt),
+        };
+        let mut search = query("sodium", ContentKind::Mod);
+        search.target = target.clone();
+        let modrinth = modrinth(&site);
+
+        modrinth.search(&search).await.unwrap();
+        modrinth
+            .files("AANobbMI", &target, ContentPage::default())
+            .await
+            .unwrap();
+        modrinth
+            .files("1KVo5zza", &target, ContentPage::default())
+            .await
+            .unwrap();
+
+        let targets = site.targets();
+        assert_eq!(
+            targets[0],
+            r#"GET /search?query=sodium&facets=[["project_type:mod"],["versions:1.21.1"],["categories:quilt","categories:fabric"]]&index=relevance&offset=40&limit=20"#
+        );
+        assert_eq!(
+            targets[2],
+            r#"GET /project/AANobbMI/version?game_versions=["1.21.1"]&loaders=["quilt","fabric"]"#
+        );
+        assert_eq!(
+            targets[4],
+            r#"GET /project/1KVo5zza/version?game_versions=["1.21.1"]&loaders=["quilt"]"#
         );
     }
 

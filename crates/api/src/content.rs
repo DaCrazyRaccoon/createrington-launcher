@@ -112,6 +112,14 @@ impl ContentLoader {
             other => Self::Other(other.to_owned()),
         }
     }
+
+    /// The loaders whose mods run on this one: its own, and Fabric's on Quilt, which loads Fabric mods too.
+    pub fn loads(&self) -> Vec<ContentLoader> {
+        match self {
+            Self::Quilt => vec![Self::Quilt, Self::Fabric],
+            other => vec![other.clone()],
+        }
+    }
 }
 
 /// How finished a file is, as its author marked it.
@@ -1189,6 +1197,11 @@ mod tests {
                 loader
             );
         }
+        assert_eq!(
+            ContentLoader::Quilt.loads(),
+            [ContentLoader::Quilt, ContentLoader::Fabric]
+        );
+        assert_eq!(ContentLoader::Fabric.loads(), [ContentLoader::Fabric]);
         for (release_type, name) in [
             (ReleaseType::Release, "release"),
             (ReleaseType::Beta, "beta"),

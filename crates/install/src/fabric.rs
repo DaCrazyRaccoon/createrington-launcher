@@ -18,8 +18,8 @@ use crate::{
     progress::Progress,
 };
 
-pub(crate) const META_URL: &str = "https://meta.fabricmc.net/v2";
-const FABRIC_DIR: &str = "fabric";
+pub(crate) const FABRIC_META_URL: &str = "https://meta.fabricmc.net/v2";
+pub(crate) const QUILT_META_URL: &str = "https://meta.quiltmc.org/v3";
 const METADATA_FILE: &str = "version.json";
 /// Where a library lies when its profile entry names no maven.
 const MOJANG_LIBRARIES_URL: &str = "https://libraries.minecraft.net/";
@@ -34,11 +34,42 @@ impl Versioned for FabricRecord {
     const FORMAT: u32 = 1;
 }
 
-/// One version of the Fabric loader, as its meta server lists it.
+/// Fabric, or Quilt, which forked from it: both publish a profile per loader version and Minecraft version on a meta server of the same shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Family {
+    Fabric,
+    Quilt,
+}
+
+impl Family {
+    fn dir(self) -> &'static str {
+        match self {
+            Self::Fabric => "fabric",
+            Self::Quilt => "quilt",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Fabric => "Fabric",
+            Self::Quilt => "Quilt",
+        }
+    }
+}
+
+/// One version of the Fabric or Quilt loader, as its meta server lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoaderVersion {
     pub version: String,
     pub stable: bool,
+}
+
+/// Quilt's meta server marks no version stable: a version without a pre-release part, like `0.29.2` and unlike `0.30.2-beta.1`, is.
+#[derive(Deserialize)]
+struct ListedVersion {
+    version: String,
+    #[serde(default)]
+    stable: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -74,33 +105,45 @@ fn one_name(part: &str) -> Result<(), InstallError> {
 }
 
 /// A loader version is installed once per Minecraft version: its profile carries the mappings of that version.
-fn place(shared: &Path, version: &str, minecraft_version: &str) -> Result<Place, InstallError> {
+fn place(
+    shared: &Path,
+    family: Family,
+    version: &str,
+    minecraft_version: &str,
+) -> Result<Place, InstallError> {
     one_name(version)?;
     one_name(minecraft_version)?;
     let id = format!("{version}-{minecraft_version}");
-    let fabric = shared.join(FABRIC_DIR);
+    let dir = shared.join(family.dir());
     Ok(Place {
-        name: format!("{FABRIC_DIR}/{id}"),
-        metadata: fabric.join(&id).join(METADATA_FILE),
-        marker: fabric.join(format!("{id}.json")),
+        name: format!("{}/{id}", family.dir()),
+        metadata: dir.join(&id).join(METADATA_FILE),
+        marker: dir.join(format!("{id}.json")),
     })
 }
 
-fn name(version: &str, minecraft_version: &str) -> String {
-    format!("Fabric {version} for Minecraft {minecraft_version}")
+fn name(family: Family, version: &str, minecraft_version: &str) -> String {
+    format!(
+        "{} {version} for Minecraft {minecraft_version}",
+        family.title()
+    )
 }
 
 pub(crate) async fn installed(
     shared: &Path,
+    family: Family,
     version: &str,
     minecraft_version: &str,
 ) -> Result<Option<LoaderMetadata>, InstallError> {
-    let place = place(shared, version, minecraft_version)?;
+    let place = place(shared, family, version, minecraft_version)?;
     let Some(found) = marker::read_shared::<FabricRecord>(&place.marker).await? else {
         return Ok(None);
     };
     if !marker::files_in_place(shared, found.record.files).await {
-        log::warn!("{} has lost files", name(version, minecraft_version));
+        log::warn!(
+            "{} has lost files",
+            name(family, version, minecraft_version)
+        );
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);
     }
@@ -112,7 +155,7 @@ pub(crate) async fn installed(
         Err(error) => {
             log::warn!(
                 "the stored metadata of {} is unreadable: {error}",
-                name(version, minecraft_version)
+                name(family, version, minecraft_version)
             );
             marker::unusable(found.newer)
         }
@@ -121,13 +164,14 @@ pub(crate) async fn installed(
 
 pub(crate) async fn recorded(
     shared: &Path,
+    family: Family,
     version: &str,
     minecraft_version: &str,
 ) -> Result<Option<Recorded>, InstallError> {
-    let place = place(shared, version, minecraft_version)?;
+    let place = place(shared, family, version, minecraft_version)?;
     let found = marker::read_shared::<FabricRecord>(&place.marker).await?;
     Ok(found.map(|found| Recorded {
-        name: name(version, minecraft_version),
+        name: name(family, version, minecraft_version),
         base: shared.to_owned(),
         marker: place.marker,
         files: found.record.files,
@@ -135,29 +179,41 @@ pub(crate) async fn recorded(
     }))
 }
 
-/// The loader versions Fabric publishes, the stable ones first and each group the newest first.
+/// The loader versions the meta server publishes, the stable ones first and each group the newest first.
 pub(crate) async fn versions(
     downloader: &Downloader,
     meta_url: &str,
 ) -> Result<Vec<LoaderVersion>, InstallError> {
-    let mut listed: Vec<LoaderVersion> =
+    let listed: Vec<ListedVersion> =
         fetch_json(downloader, &format!("{meta_url}/versions/loader"), None).await?;
+    let mut listed: Vec<LoaderVersion> = listed
+        .into_iter()
+        .map(|listed| LoaderVersion {
+            stable: listed
+                .stable
+                .unwrap_or_else(|| !listed.version.contains('-')),
+            version: listed.version,
+        })
+        .collect();
     listed.sort_by_key(|loader| !loader.stable);
     Ok(listed)
 }
 
-/// Whether Fabric has mappings for this Minecraft version: without them no loader version runs on it.
+/// Whether the meta server has mappings for this Minecraft version: without them no loader version runs on it. Fabric answers an empty list for a version it does not know, Quilt that it has no such page.
 async fn has_mappings(
     downloader: &Downloader,
     meta_url: &str,
     minecraft_version: &str,
 ) -> Result<bool, InstallError> {
     let url = format!("{meta_url}/versions/intermediary/{minecraft_version}");
-    let mappings: Vec<Value> = fetch_json(downloader, &url, None).await?;
-    Ok(!mappings.is_empty())
+    match fetch_json::<Vec<Value>>(downloader, &url, None).await {
+        Ok(mappings) => Ok(!mappings.is_empty()),
+        Err(InstallError::Service { status: 404 }) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
-/// Everything a Fabric version still needs, worked out before the first library is downloaded.
+/// Everything a Fabric or Quilt version still needs, worked out before the first library is downloaded.
 pub(crate) struct FabricPlan {
     name: String,
     batch: Batch,
@@ -167,21 +223,25 @@ pub(crate) struct FabricPlan {
     record: FabricRecord,
 }
 
-/// `None` when Fabric has no mappings for this Minecraft version. The profile the meta server builds is stored in the form Minecraft's own metadata has, so the launch reads both alike.
+/// `None` when the meta server has no mappings for this Minecraft version. The profile it builds is stored in the form Minecraft's own metadata has, so the launch reads both alike. Quilt's profile publishes no hashes: each library is hashed by the one next to it on its maven.
 pub(crate) async fn plan(
     shared: &Path,
     downloader: &Downloader,
     meta_url: &str,
+    family: Family,
     version: &str,
     minecraft_version: &str,
 ) -> Result<Option<FabricPlan>, InstallError> {
-    let place = place(shared, version, minecraft_version)?;
+    let place = place(shared, family, version, minecraft_version)?;
     let url = format!("{meta_url}/versions/loader/{minecraft_version}/{version}/profile/json");
     let bytes = match fetch_bytes(downloader, &url, None).await {
         Ok(bytes) => bytes,
         Err(InstallError::Service { status: 400 | 404 }) => {
             return match has_mappings(downloader, meta_url, minecraft_version).await? {
-                true => Err(InstallError::UnknownLoader(format!("Fabric {version}"))),
+                true => Err(InstallError::UnknownLoader(format!(
+                    "{} {version}",
+                    family.title()
+                ))),
                 false => Ok(None),
             };
         }
@@ -230,7 +290,7 @@ pub(crate) async fn plan(
         sha1: Sha1::of(&stored),
     });
     Ok(Some(FabricPlan {
-        name: name(version, minecraft_version),
+        name: name(family, version, minecraft_version),
         batch: Batch::new(files.downloads),
         metadata_path: place.metadata,
         metadata: stored,
@@ -347,16 +407,39 @@ pub(crate) mod tests {
         })
     }
 
+    fn meta_path(family: Family) -> &'static str {
+        match family {
+            Family::Fabric => "/meta",
+            Family::Quilt => "/quilt-meta",
+        }
+    }
+
     fn publish_profile(site: &Site, version: &str, minecraft_version: &str, profile: &Value) {
+        publish_profile_of(site, Family::Fabric, version, minecraft_version, profile);
+    }
+
+    fn publish_profile_of(
+        site: &Site,
+        family: Family,
+        version: &str,
+        minecraft_version: &str,
+        profile: &Value,
+    ) {
         site.page(
-            &format!("/meta/versions/loader/{minecraft_version}/{version}/profile/json"),
+            &format!(
+                "{}/versions/loader/{minecraft_version}/{version}/profile/json",
+                meta_path(family)
+            ),
             &serde_json::to_vec(profile).unwrap(),
         );
     }
 
-    fn publish_mappings(site: &Site, minecraft_version: &str) {
+    fn publish_mappings(site: &Site, family: Family, minecraft_version: &str) {
         site.page(
-            &format!("/meta/versions/intermediary/{minecraft_version}"),
+            &format!(
+                "{}/versions/intermediary/{minecraft_version}",
+                meta_path(family)
+            ),
             &serde_json::to_vec(&json!([{"version": minecraft_version, "stable": true}])).unwrap(),
         );
     }
@@ -375,7 +458,7 @@ pub(crate) mod tests {
             minecraft_version,
             &profile(minecraft_version, version, libraries),
         );
-        publish_mappings(site, minecraft_version);
+        publish_mappings(site, Family::Fabric, minecraft_version);
         site.page(
             "/meta/versions/intermediary/1.99",
             &serde_json::to_vec(&json!([])).unwrap(),
@@ -383,6 +466,37 @@ pub(crate) mod tests {
         Meta {
             url: site.url("/meta"),
             size: (b"asm".len() + b"mappings".len() + b"loader".len()) as u64,
+        }
+    }
+
+    pub(crate) const QUILT_VERSION: &str = "0.29.2";
+    pub(crate) const QUILT_MAIN_CLASS: &str = "org.quiltmc.loader.impl.launch.knot.KnotClient";
+    const QUILT_LOADER_PATH: &str =
+        "libraries/org/quiltmc/quilt-loader/0.29.2/quilt-loader-0.29.2.jar";
+
+    /// Quilt `version` for Minecraft `minecraft_version` on the site as Quilt's meta server publishes it: three libraries without hashes, each with its hash next to it, no JVM arguments, and no page for a Minecraft version without mappings.
+    pub(crate) fn publish_quilt(site: &Site, version: &str, minecraft_version: &str) -> Meta {
+        let loader = format!("org.quiltmc:quilt-loader:{version}");
+        let hashed = format!("org.quiltmc:hashed:{minecraft_version}");
+        let intermediary = format!("net.fabricmc:intermediary:{minecraft_version}");
+        let libraries = json!([
+            library(site, &loader, b"quilt loader", false),
+            library(site, &hashed, b"hashed", false),
+            library(site, &intermediary, b"mappings", false),
+        ]);
+        let profile = json!({
+            "id": format!("quilt-loader-{version}-{minecraft_version}"),
+            "inheritsFrom": minecraft_version,
+            "type": "release",
+            "mainClass": QUILT_MAIN_CLASS,
+            "arguments": {"game": []},
+            "libraries": libraries,
+        });
+        publish_profile_of(site, Family::Quilt, version, minecraft_version, &profile);
+        publish_mappings(site, Family::Quilt, minecraft_version);
+        Meta {
+            url: site.url(meta_path(Family::Quilt)),
+            size: (b"quilt loader".len() + b"hashed".len() + b"mappings".len()) as u64,
         }
     }
 
@@ -415,6 +529,7 @@ pub(crate) mod tests {
                 &self.shared,
                 &self.downloader,
                 &self.meta.url,
+                Family::Fabric,
                 version,
                 minecraft_version,
             )
@@ -452,7 +567,7 @@ pub(crate) mod tests {
         let setup = Setup::new("fabric-install").await;
         let progress = Progress::new();
 
-        assert!(installed(&setup.shared, VERSION, MINECRAFT)
+        assert!(installed(&setup.shared, Family::Fabric, VERSION, MINECRAFT)
             .await
             .unwrap()
             .is_none());
@@ -483,7 +598,7 @@ pub(crate) mod tests {
             assert_eq!(Sha1::of(&on_disk), file.sha1, "{}", file.path);
         }
 
-        let loader = installed(&setup.shared, VERSION, MINECRAFT)
+        let loader = installed(&setup.shared, Family::Fabric, VERSION, MINECRAFT)
             .await
             .unwrap()
             .unwrap();
@@ -550,7 +665,7 @@ pub(crate) mod tests {
             "the file is in place before the batch"
         );
         assert_eq!(progress.snapshot().done, progress.snapshot().total);
-        let metadata = installed(&setup.shared, old, MINECRAFT)
+        let metadata = installed(&setup.shared, Family::Fabric, old, MINECRAFT)
             .await
             .unwrap()
             .unwrap();
@@ -635,7 +750,7 @@ pub(crate) mod tests {
         setup.install(&Progress::new()).await.unwrap();
 
         std::fs::remove_file(setup.shared.join(LOADER_PATH)).unwrap();
-        assert!(installed(&setup.shared, VERSION, MINECRAFT)
+        assert!(installed(&setup.shared, Family::Fabric, VERSION, MINECRAFT)
             .await
             .unwrap()
             .is_none());
@@ -643,7 +758,7 @@ pub(crate) mod tests {
 
         setup.install(&Progress::new()).await.unwrap();
         assert!(setup.shared.join(LOADER_PATH).is_file());
-        assert!(installed(&setup.shared, VERSION, MINECRAFT)
+        assert!(installed(&setup.shared, Family::Fabric, VERSION, MINECRAFT)
             .await
             .unwrap()
             .is_some());
@@ -696,7 +811,7 @@ pub(crate) mod tests {
             "1.21.4",
             &profile(MINECRAFT, VERSION, libraries),
         );
-        publish_mappings(&setup.site, "1.21.4");
+        publish_mappings(&setup.site, Family::Fabric, "1.21.4");
 
         assert!(setup.plan(VERSION, "1.21.4").await.unwrap().is_none());
         assert_eq!(setup.asked_for("/maven/org/ow2/asm/asm/9.6/asm-9.6.jar"), 0);
@@ -725,7 +840,7 @@ pub(crate) mod tests {
 
         for (version, minecraft) in [("../0.16.5", MINECRAFT), (VERSION, "a/b"), ("", MINECRAFT)] {
             assert!(matches!(
-                installed(&setup.shared, version, minecraft).await,
+                installed(&setup.shared, Family::Fabric, version, minecraft).await,
                 Err(InstallError::UnsafePath)
             ));
             let result = setup
@@ -785,6 +900,119 @@ pub(crate) mod tests {
                 ("0.16.5", true),
                 ("0.20.0", false),
                 ("0.19.4", false)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn quilt_is_installed_in_its_own_folder_with_the_hashes_next_to_its_libraries() {
+        let setup = Setup::new("quilt-install").await;
+        let meta = publish_quilt(&setup.site, QUILT_VERSION, MINECRAFT);
+        let plan_quilt = || {
+            plan(
+                &setup.shared,
+                &setup.downloader,
+                &meta.url,
+                Family::Quilt,
+                QUILT_VERSION,
+                MINECRAFT,
+            )
+        };
+
+        let planned = plan_quilt().await.unwrap().unwrap();
+        assert_eq!(planned.size(), meta.size);
+        let progress = Progress::new();
+        progress.expect(planned.size());
+        planned.install(&setup.downloader, &progress).await.unwrap();
+
+        let jar = "/maven/org/quiltmc/quilt-loader/0.29.2/quilt-loader-0.29.2.jar";
+        assert_eq!(setup.asked_for(&format!("{jar}.sha1")), 1);
+        assert_eq!(setup.asked_for(jar), 1);
+        assert_eq!(progress.snapshot().done, progress.snapshot().total);
+        assert_eq!(
+            std::fs::read(setup.shared.join(QUILT_LOADER_PATH)).unwrap(),
+            b"quilt loader"
+        );
+        assert!(setup.shared.join("quilt/0.29.2-1.21.1.json").is_file());
+        assert!(!setup.shared.join("fabric").exists());
+        let loader = installed(&setup.shared, Family::Quilt, QUILT_VERSION, MINECRAFT)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(loader.id, "quilt-loader-0.29.2-1.21.1");
+        assert_eq!(loader.main_class, QUILT_MAIN_CLASS);
+        assert_eq!(loader.libraries.len(), 3);
+        assert!(loader.arguments.jvm.is_empty());
+        assert!(
+            installed(&setup.shared, Family::Fabric, QUILT_VERSION, MINECRAFT)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let recorded = recorded(&setup.shared, Family::Quilt, QUILT_VERSION, MINECRAFT)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(recorded.name, "Quilt 0.29.2 for Minecraft 1.21.1");
+
+        plan_quilt().await.unwrap().unwrap();
+        assert_eq!(setup.asked_for(jar), 1, "a library in place is kept");
+        setup.clean();
+    }
+
+    #[tokio::test]
+    async fn quilt_version_never_published_and_minecraft_quilt_has_no_page_for_are_told_apart() {
+        let setup = Setup::new("quilt-unknown").await;
+        let meta = publish_quilt(&setup.site, QUILT_VERSION, MINECRAFT);
+        let plan_quilt = |version: &'static str, minecraft: &'static str| {
+            plan(
+                &setup.shared,
+                &setup.downloader,
+                &meta.url,
+                Family::Quilt,
+                version,
+                minecraft,
+            )
+        };
+
+        let result = plan_quilt("0.99.0", MINECRAFT)
+            .await
+            .map(|plan| plan.is_some());
+        assert!(matches!(result, Err(InstallError::UnknownLoader(name)) if name == "Quilt 0.99.0"));
+        assert!(plan_quilt(QUILT_VERSION, "1.99").await.unwrap().is_none());
+        assert_eq!(setup.asked_for("/quilt-meta/versions/intermediary/1.99"), 1);
+        setup.clean();
+    }
+
+    #[tokio::test]
+    async fn quilt_versions_without_a_stable_mark_are_stable_without_a_pre_release_part() {
+        let site = Site::open().await;
+        site.page(
+            "/quilt-meta/versions/loader",
+            &serde_json::to_vec(&json!([
+                {"separator": ".", "build": 4, "maven": "org.quiltmc:quilt-loader:0.31.0-beta.4", "version": "0.31.0-beta.4"},
+                {"separator": ".", "build": 1, "maven": "org.quiltmc:quilt-loader:0.30.1", "version": "0.30.1"},
+                {"separator": ".", "build": 1, "maven": "org.quiltmc:quilt-loader:0.30.0-beta.1", "version": "0.30.0-beta.1"},
+                {"separator": ".", "build": 2, "maven": "org.quiltmc:quilt-loader:0.29.2", "version": "0.29.2"},
+            ]))
+            .unwrap(),
+        );
+
+        let listed = versions(&Downloader::for_tests(), &site.url("/quilt-meta"))
+            .await
+            .unwrap();
+
+        let names: Vec<_> = listed
+            .iter()
+            .map(|loader| (loader.version.as_str(), loader.stable))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("0.30.1", true),
+                ("0.29.2", true),
+                ("0.31.0-beta.4", false),
+                ("0.30.0-beta.1", false)
             ]
         );
     }

@@ -6,7 +6,7 @@ use crate::{
     download::Downloader,
     error::InstallError,
     fabric::{self, FabricPlan},
-    forge::{self, Build, Family, ForgePlan},
+    forge::{self, Build, ForgePlan},
     marker::Recorded,
     mojang::{Arguments, Library, VersionMetadata},
     progress::Progress,
@@ -15,6 +15,7 @@ use crate::{
 const NEOFORGE_PREFIX: &str = "neoforge-";
 const FORGE_PREFIX: &str = "forge-";
 const FABRIC_PREFIX: &str = "fabric-";
+const QUILT_PREFIX: &str = "quilt-";
 
 /// The mod loader a pack runs on, with its version.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,15 +24,17 @@ pub enum Loader {
     /// Forge's own version, like `47.4.10`, without the Minecraft version its Maven names a build with.
     Forge(String),
     Fabric(String),
+    Quilt(String),
 }
 
 impl Loader {
-    /// Reads the name a CurseForge pack manifest gives its loader, like `neoforge-21.1.249`, `forge-47.4.10` or `fabric-0.16.5`. A loader this launcher does not install is an error, so it is never taken for a pack without a loader. A Forge name that carries the Minecraft version too, like Forge's Maven name `forge-1.20.1-47.4.10`, is refused rather than read as a version.
+    /// Reads the name a CurseForge pack manifest gives its loader, like `neoforge-21.1.249`, `forge-47.4.10`, `fabric-0.16.5` or `quilt-0.29.2`. A loader this launcher does not install is an error, so it is never taken for a pack without a loader. A Forge name that carries the Minecraft version too, like Forge's Maven name `forge-1.20.1-47.4.10`, is refused rather than read as a version.
     pub fn parse(id: &str) -> Result<Self, InstallError> {
         let (prefix, loader): (&str, fn(String) -> Self) = match id {
             _ if id.starts_with(NEOFORGE_PREFIX) => (NEOFORGE_PREFIX, Self::NeoForge),
             _ if id.starts_with(FORGE_PREFIX) => (FORGE_PREFIX, Self::Forge),
             _ if id.starts_with(FABRIC_PREFIX) => (FABRIC_PREFIX, Self::Fabric),
+            _ if id.starts_with(QUILT_PREFIX) => (QUILT_PREFIX, Self::Quilt),
             _ => return Err(InstallError::UnsupportedLoader(id.to_owned())),
         };
         id.strip_prefix(prefix)
@@ -46,6 +49,7 @@ impl Loader {
             Self::NeoForge(_) => LoaderKind::NeoForge,
             Self::Forge(_) => LoaderKind::Forge,
             Self::Fabric(_) => LoaderKind::Fabric,
+            Self::Quilt(_) => LoaderKind::Quilt,
         }
     }
 
@@ -55,20 +59,22 @@ impl Loader {
             Self::NeoForge(version) => format!("{NEOFORGE_PREFIX}{version}"),
             Self::Forge(version) => format!("{FORGE_PREFIX}{version}"),
             Self::Fabric(version) => format!("{FABRIC_PREFIX}{version}"),
+            Self::Quilt(version) => format!("{QUILT_PREFIX}{version}"),
         }
     }
 }
 
 enum Route<'a> {
     Installer(Build<'a>),
-    Fabric(&'a str),
+    Meta(fabric::Family, &'a str),
 }
 
 fn route<'a>(loader: &'a Loader, minecraft_version: &'a str) -> Route<'a> {
     let (family, version) = match loader {
-        Loader::NeoForge(version) => (Family::NeoForge, version),
-        Loader::Forge(version) => (Family::Forge, version),
-        Loader::Fabric(version) => return Route::Fabric(version),
+        Loader::NeoForge(version) => (forge::Family::NeoForge, version),
+        Loader::Forge(version) => (forge::Family::Forge, version),
+        Loader::Fabric(version) => return Route::Meta(fabric::Family::Fabric, version),
+        Loader::Quilt(version) => return Route::Meta(fabric::Family::Quilt, version),
     };
     Route::Installer(Build {
         family,
@@ -117,6 +123,7 @@ pub enum LoaderKind {
     NeoForge,
     Forge,
     Fabric,
+    Quilt,
 }
 
 impl fmt::Display for Loader {
@@ -125,6 +132,7 @@ impl fmt::Display for Loader {
             Self::NeoForge(version) => write!(formatter, "NeoForge {version}"),
             Self::Forge(version) => write!(formatter, "Forge {version}"),
             Self::Fabric(version) => write!(formatter, "Fabric {version}"),
+            Self::Quilt(version) => write!(formatter, "Quilt {version}"),
         }
     }
 }
@@ -133,13 +141,21 @@ pub(crate) struct LoaderSources {
     pub neoforge_maven_url: String,
     pub forge_maven_url: String,
     pub fabric_meta_url: String,
+    pub quilt_meta_url: String,
 }
 
 impl LoaderSources {
-    fn maven_url(&self, family: Family) -> &str {
+    fn maven_url(&self, family: forge::Family) -> &str {
         match family {
-            Family::NeoForge => &self.neoforge_maven_url,
-            Family::Forge => &self.forge_maven_url,
+            forge::Family::NeoForge => &self.neoforge_maven_url,
+            forge::Family::Forge => &self.forge_maven_url,
+        }
+    }
+
+    pub(crate) fn meta_url(&self, family: fabric::Family) -> &str {
+        match family {
+            fabric::Family::Fabric => &self.fabric_meta_url,
+            fabric::Family::Quilt => &self.quilt_meta_url,
         }
     }
 }
@@ -149,7 +165,8 @@ impl Default for LoaderSources {
         Self {
             neoforge_maven_url: forge::NEOFORGE_MAVEN_URL.into(),
             forge_maven_url: forge::FORGE_MAVEN_URL.into(),
-            fabric_meta_url: fabric::META_URL.into(),
+            fabric_meta_url: fabric::FABRIC_META_URL.into(),
+            quilt_meta_url: fabric::QUILT_META_URL.into(),
         }
     }
 }
@@ -182,7 +199,9 @@ pub(crate) async fn installed(
 ) -> Result<Option<LoaderMetadata>, InstallError> {
     let metadata = match route(loader, minecraft_version) {
         Route::Installer(build) => forge::installed(shared, &build).await?,
-        Route::Fabric(version) => fabric::installed(shared, version, minecraft_version).await?,
+        Route::Meta(family, version) => {
+            fabric::installed(shared, family, version, minecraft_version).await?
+        }
     };
     match metadata {
         Some(metadata) if metadata.inherits_from != minecraft_version => {
@@ -199,7 +218,9 @@ pub(crate) async fn recorded(
 ) -> Result<Option<Recorded>, InstallError> {
     match route(loader, minecraft_version) {
         Route::Installer(build) => forge::recorded(shared, &build).await,
-        Route::Fabric(version) => fabric::recorded(shared, version, minecraft_version).await,
+        Route::Meta(family, version) => {
+            fabric::recorded(shared, family, version, minecraft_version).await
+        }
     }
 }
 
@@ -225,11 +246,12 @@ pub(crate) async fn plan(
                 plan.ok_or_else(|| mismatch(loader, minecraft_version))?,
             ))
         }
-        Route::Fabric(version) => {
+        Route::Meta(family, version) => {
             let plan = fabric::plan(
                 shared,
                 downloader,
-                &sources.fabric_meta_url,
+                sources.meta_url(family),
+                family,
                 version,
                 minecraft_version,
             )
@@ -249,7 +271,7 @@ impl LoaderPlan {
         }
     }
 
-    /// `java` is the program of the Java runtime the Minecraft version runs on. The installers of Forge and NeoForge run on it, Fabric needs no program.
+    /// `java` is the program of the Java runtime the Minecraft version runs on. The installers of Forge and NeoForge run on it, Fabric and Quilt need no program.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,
@@ -293,7 +315,18 @@ mod tests {
         );
         assert_eq!(Loader::Forge("47.4.10".into()).to_string(), "Forge 47.4.10");
         assert_eq!(Loader::Forge("47.4.10".into()).kind(), LoaderKind::Forge);
-        for id in ["neoforge-21.1.249", "forge-47.4.10", "fabric-0.16.5"] {
+        assert_eq!(
+            Loader::parse("quilt-0.30.2-beta.1").unwrap(),
+            Loader::Quilt("0.30.2-beta.1".into())
+        );
+        assert_eq!(Loader::Quilt("0.29.2".into()).to_string(), "Quilt 0.29.2");
+        assert_eq!(Loader::Quilt("0.29.2".into()).kind(), LoaderKind::Quilt);
+        for id in [
+            "neoforge-21.1.249",
+            "forge-47.4.10",
+            "fabric-0.16.5",
+            "quilt-0.29.2",
+        ] {
             assert_eq!(Loader::parse(id).unwrap().id(), id);
         }
         assert_eq!(
@@ -309,7 +342,10 @@ mod tests {
             "neoforge-",
             "fabric-",
             "forge-",
-            "quilt-0.26.0",
+            "quilt-",
+            "liteloader-1.12.2",
+            "quilt-loader-0.29.2",
+            "quilt-../0.29.2",
             "forge-1.20.1-47.4.10",
             "forge-47.4.10-beta",
             "forge-../47.4.10",
