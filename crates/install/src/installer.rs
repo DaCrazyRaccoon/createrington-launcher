@@ -27,7 +27,7 @@ use crate::{
     cfpack::{self, PackManifest},
     content::{self, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin},
     disk,
-    download::{AppHost, Download, Downloader},
+    download::{AppHost, ContentDownloadError, Download, Downloader, Hosts},
     error::{with_causes, InstallError},
     fabric::{self, LoaderVersion},
     hash::{self, Sha1},
@@ -774,6 +774,13 @@ impl Installers {
         let file = site.file(version_id).await?;
         if !self.pack_fit().await?.fits(&file) {
             return Err(InstallError::PackUnfit);
+        }
+        let hosts = Hosts::of(Some(&file.download.served_by));
+        if file.download.url.is_none() || hosts == Hosts::Unknown {
+            return Err(InstallError::content_download(
+                &file,
+                ContentDownloadError::Manual,
+            ));
         }
         let project = site
             .projects(&[&file.project_id])
