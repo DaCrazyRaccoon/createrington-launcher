@@ -11,23 +11,27 @@ use std::{
 };
 
 use launcher_api::{
-    ApiError, ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
-    ContentTarget, ErrorCode, Pack, PackSource, Pagination, Project, ProjectHit, ProjectSource,
-    CONTENT_MAX_PAGE_SIZE,
+    ApiError, AppContent, ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage,
+    ContentQuery, ContentTarget, ErrorCode, Pack, PackSource, Pagination, Project, ProjectHit,
+    ProjectSource, CONTENT_MAX_PAGE_SIZE,
 };
-use launcher_content::{ContentSource, Modrinth, ModrinthPack, PackFit, ProjectDetails};
+use launcher_content::{
+    ContentSource, Curseforge, CurseforgeKey, HashedFile, Modrinth, PackFit, ProjectDetails,
+};
 use launcher_core::busy::{Busy, Claimed};
 use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::{
+    archive,
     cache::{CacheError, CachedFile, ProjectCache},
+    cfpack::{self, PackManifest},
     content::{self, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin},
     disk,
-    download::{AppHost, Download, Downloader},
+    download::{AppHost, ContentDownloadError, Download, Downloader, Hosts},
     error::{with_causes, InstallError},
     fabric::{self, LoaderVersion},
-    hash::Sha1,
+    hash::{self, Sha1},
     history::{DownloadAction, DownloadHistory, DownloadItem, DownloadKind, Ending, HistoryError},
     instance::{Instance, InstanceId, InstanceProject, Instances, Named, Origin},
     java::{self, JavaPlan},
@@ -156,10 +160,12 @@ pub struct PackVersion {
     pub fits: bool,
 }
 
-/// What the index of a pack file says, for the player to see before the file becomes an instance.
+/// What a pack file says of itself, for the player to see before the file becomes an instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackFilePreview {
+    /// Whose format the file is in: Modrinth's, or CurseForge's.
+    pub site: ProjectSource,
     pub name: String,
     pub version: String,
     pub game: ReleaseGame,
@@ -226,25 +232,25 @@ impl PackState {
         }
     }
 
-    /// The state of an instance that installs from the pack file it keeps: the file's release is the newest there is, and one newer than the installed release is an update. `None` for the index when the file is gone.
-    fn of_pack_file(installed: Option<PackRecord>, index: Option<&PackIndex>) -> Self {
-        let game = match (&installed, index) {
+    /// The state of an instance that installs from the pack file it keeps: the file's release is the newest there is, and one newer than the installed release is an update. `None` for the file when it is gone.
+    fn of_pack_file(installed: Option<PackRecord>, kept: Option<&KeptPack>) -> Self {
+        let game = match (&installed, kept) {
             (Some(record), _) => Some(ReleaseGame::of(
                 &record.minecraft_version,
                 Some(&record.loader),
             )),
-            (None, Some(index)) => Some(ReleaseGame::of_game(&index.game)),
+            (None, Some(kept)) => Some(ReleaseGame::of_game(kept.game())),
             (None, None) => None,
         };
-        let action = match (&installed, index) {
+        let action = match (&installed, kept) {
             (None, _) => PackAction::Install,
-            (Some(record), Some(index)) if record.version != index.version => PackAction::Update,
+            (Some(record), Some(kept)) if record.version != kept.version() => PackAction::Update,
             (Some(_), _) => PackAction::Play,
         };
         Self {
             action,
             installed: installed.map(|record| record.version),
-            latest: index.map(|index| index.version.clone()),
+            latest: kept.map(|kept| kept.version().to_owned()),
             kept: false,
             game,
         }
@@ -362,7 +368,7 @@ pub(crate) fn seconds_now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// A search of Modrinth's modpacks: no target of its own, the fit narrows it.
+/// A search of a site's modpacks: no target of its own, the fit narrows it.
 fn pack_query(text: &str, filters: ContentFilters, page: ContentPage) -> ContentQuery {
     ContentQuery {
         text: text.to_owned(),
@@ -373,14 +379,157 @@ fn pack_query(text: &str, filters: ContentFilters, page: ContentPage) -> Content
     }
 }
 
-/// The first instance made from the Modrinth modpack with this project ID.
-fn instance_of_pack<'a>(instances: &'a [Instance], project_id: &str) -> Option<&'a Instance> {
+/// The first instance made from the modpack with this project ID on `site`.
+fn instance_of_pack<'a>(
+    instances: &'a [Instance],
+    site: &ProjectSource,
+    project_id: &str,
+) -> Option<&'a Instance> {
     instances.iter().find(|instance| {
         matches!(
-            &instance.origin,
-            Origin::Modrinth { project_id: Some(id), .. } if id == project_id
+            instance.origin.pack_site(),
+            Some((of, Some(id))) if of == *site && id == project_id
         )
     })
+}
+
+/// The origin of an instance for the modpack `project_id` on `site`, as version `version_id` of it. `ContentNotFound` for a site this launcher takes no packs from.
+fn pack_origin(
+    site: ProjectSource,
+    project_id: Option<String>,
+    version_id: Option<String>,
+) -> Result<Origin, InstallError> {
+    match site {
+        ProjectSource::Modrinth => Ok(Origin::Modrinth {
+            project_id,
+            version_id,
+        }),
+        ProjectSource::Curseforge => Ok(Origin::Curseforge {
+            project_id,
+            file_id: version_id,
+        }),
+        other @ ProjectSource::Other(_) => Err(InstallError::ContentNotFound(other)),
+    }
+}
+
+/// The pack file an instance installs from, read.
+pub(crate) enum KeptPack {
+    Modrinth(PackIndex),
+    Curseforge(PackManifest),
+}
+
+impl KeptPack {
+    /// Reads the pack file at `path` in whichever format it is, told apart by the entry it has: a Modrinth pack by its index, a CurseForge zip by its manifest. `NotAPack` for a file in neither format, or that is no zip at all.
+    async fn read(path: &Path) -> Result<Self, InstallError> {
+        match tokio::fs::metadata(path).await {
+            Ok(found) if found.is_file() => {}
+            Ok(_) => return Err(InstallError::NotAPack),
+            Err(error) => return Err(InstallError::Disk(error)),
+        }
+        let entries = match archive::entries(path).await {
+            Ok(entries) => entries,
+            Err(InstallError::Archive(error)) => {
+                log::warn!("{} is not a zip file: {error}", path.display());
+                return Err(InstallError::NotAPack);
+            }
+            Err(error) => return Err(error),
+        };
+        if entries.iter().any(|entry| entry == mrpack::INDEX_ENTRY) {
+            mrpack::read_index(path).await.map(Self::Modrinth)
+        } else if entries.iter().any(|entry| entry == pack::MANIFEST_ENTRY) {
+            cfpack::read_manifest(path).await.map(Self::Curseforge)
+        } else {
+            log::warn!(
+                "{} has neither {} nor {}",
+                path.display(),
+                mrpack::INDEX_ENTRY,
+                pack::MANIFEST_ENTRY
+            );
+            Err(InstallError::NotAPack)
+        }
+    }
+
+    /// Reads the pack file the instance with `origin` keeps. `None` for an instance that installs from no pack file; `PackFileGone` when the file is gone.
+    async fn read_kept(origin: &Origin, instance: &Path) -> Result<Option<Self>, InstallError> {
+        match origin {
+            Origin::Modrinth { .. } => mrpack::read_kept_index(instance)
+                .await
+                .map(|index| Some(Self::Modrinth(index))),
+            Origin::Curseforge { .. } => cfpack::read_kept_manifest(instance)
+                .await
+                .map(|manifest| Some(Self::Curseforge(manifest))),
+            Origin::Createrington { .. } | Origin::Custom { .. } => Ok(None),
+        }
+    }
+
+    /// The site whose format the file is in.
+    fn site(&self) -> ProjectSource {
+        match self {
+            Self::Modrinth(_) => ProjectSource::Modrinth,
+            Self::Curseforge(_) => ProjectSource::Curseforge,
+        }
+    }
+
+    /// What the pack file is called in the instance.
+    fn file_name(&self) -> &'static str {
+        match self {
+            Self::Modrinth(_) => mrpack::PACK_FILE,
+            Self::Curseforge(_) => cfpack::PACK_ZIP,
+        }
+    }
+
+    fn name(&self) -> &str {
+        match self {
+            Self::Modrinth(index) => &index.name,
+            Self::Curseforge(manifest) => manifest.name(),
+        }
+    }
+
+    fn version(&self) -> &str {
+        match self {
+            Self::Modrinth(index) => &index.version,
+            Self::Curseforge(manifest) => manifest.version(),
+        }
+    }
+
+    fn game(&self) -> &GameVersion {
+        match self {
+            Self::Modrinth(index) => &index.game,
+            Self::Curseforge(manifest) => &manifest.game,
+        }
+    }
+
+    /// How many files the pack brings for the game on this computer.
+    fn file_count(&self) -> usize {
+        match self {
+            Self::Modrinth(index) => index.file_count(),
+            Self::Curseforge(manifest) => manifest.file_ids().len(),
+        }
+    }
+
+    /// What the Downloads page calls the pack file of the release.
+    fn download_name(&self) -> String {
+        match self {
+            Self::Modrinth(index) => mrpack::download_name(index),
+            Self::Curseforge(manifest) => cfpack::download_name(manifest),
+        }
+    }
+}
+
+/// The pack file an instance with `origin` keeps, by name. `None` for an instance that installs from no pack file.
+fn kept_pack_file(origin: &Origin) -> Option<&'static str> {
+    match origin {
+        Origin::Modrinth { .. } => Some(mrpack::PACK_FILE),
+        Origin::Curseforge { .. } => Some(cfpack::PACK_ZIP),
+        Origin::Createrington { .. } | Origin::Custom { .. } => None,
+    }
+}
+
+/// The sites the installers ask about the modpacks that are not the app's: Modrinth for a byte-identical copy of a file CurseForge blocks, and the player's CurseForge key when one is set.
+#[derive(Clone)]
+pub struct PackSites {
+    pub modrinth: Arc<Modrinth>,
+    pub curseforge_key: Option<Arc<CurseforgeKey>>,
 }
 
 /// What an instance holds, as `Installer::contents` lists it.
@@ -436,14 +585,16 @@ pub struct Installers {
     installers: Mutex<HashMap<InstanceId, Arc<Installer>>>,
     /// Mojang's releases as last read, and when.
     releases: Mutex<Option<(Instant, Releases)>>,
+    sites: PackSites,
 }
 
 impl Installers {
-    /// `root` is the launcher's local data folder and `instances` the instances in it. The project cache and the download history are opened in their folders there; one that cannot be opened lives in memory for this run. `app` is where the files the app serves itself are downloaded from.
+    /// `root` is the launcher's local data folder and `instances` the instances in it. The project cache and the download history are opened in their folders there; one that cannot be opened lives in memory for this run. `app` is where the files the app serves itself are downloaded from, `sites` what the installs of modpacks that are not the app's ask.
     pub fn new(
         root: impl Into<PathBuf>,
         instances: Instances,
         app: AppHost,
+        sites: PackSites,
     ) -> Result<Self, SetupError> {
         let layout = Layout::new(root);
         for folder in [layout.data(), layout.cache()] {
@@ -461,9 +612,11 @@ impl Installers {
             LoaderSources::default(),
             cache,
             history,
+            sites,
         ))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn with(
         layout: Layout,
         instances: Instances,
@@ -472,6 +625,7 @@ impl Installers {
         loaders: LoaderSources,
         cache: ProjectCache,
         history: DownloadHistory,
+        sites: PackSites,
     ) -> Self {
         instances.remove_unfinished_adds();
         Self {
@@ -485,6 +639,7 @@ impl Installers {
             holding: Arc::default(),
             installers: Mutex::default(),
             releases: Mutex::default(),
+            sites,
         }
     }
 
@@ -506,24 +661,25 @@ impl Installers {
         })
     }
 
-    /// One page of the modpacks on Modrinth this launcher can install that match `text`, narrowed by `filters`; without a sort, the most downloaded first when `text` is empty. Each is marked with the instance that already holds its pack.
+    /// One page of the modpacks on `site` this launcher can install that match `text`, narrowed by `filters`; without a sort, the most downloaded first when `text` is empty. Each is marked with the instance that already holds its pack.
     pub async fn search_packs(
         &self,
-        modrinth: &Modrinth,
+        site: &impl ContentSource,
         text: &str,
         filters: ContentFilters,
         page: ContentPage,
     ) -> Result<PackHits, InstallError> {
         let fit = self.pack_fit().await?;
-        let found = modrinth
+        let found = site
             .search_packs(&pack_query(text, filters, page), &fit)
             .await?;
         let instances = self.instances.list().await?;
+        let of = site.site();
         let projects = found
             .projects
             .into_iter()
             .map(|hit| {
-                let instance = instance_of_pack(&instances, &hit.project.id)
+                let instance = instance_of_pack(&instances, &of, &hit.project.id)
                     .map(|instance| instance.id.clone());
                 PackHit { hit, instance }
             })
@@ -537,48 +693,45 @@ impl Installers {
     /// How many modpacks `search_packs` would find, asked as one page of a single result.
     pub async fn count_packs(
         &self,
-        modrinth: &Modrinth,
+        site: &impl ContentSource,
         text: &str,
         filters: ContentFilters,
     ) -> Result<u32, InstallError> {
         let fit = self.pack_fit().await?;
         let page = ContentPage { page: 0, limit: 1 };
-        let found = modrinth
+        let found = site
             .search_packs(&pack_query(text, filters, page), &fit)
             .await?;
         Ok(found.pagination.total)
     }
 
-    /// Everything Modrinth tells about the modpack with this ID. `ContentNotFound` for a project that is not a modpack.
+    /// Everything `site` tells about the modpack with this ID. `ContentNotFound` for a project that is not a modpack.
     pub async fn pack_details(
         &self,
-        modrinth: &Modrinth,
+        site: &impl ContentSource,
         project_id: &str,
     ) -> Result<ProjectDetails, InstallError> {
-        let details = modrinth.project_details(project_id).await?;
+        let details = site.project_details(project_id).await?;
         if details.project.kind != ContentKind::Modpack {
-            return Err(InstallError::ContentNotFound(ProjectSource::Modrinth));
+            return Err(InstallError::ContentNotFound(site.site()));
         }
         Ok(details)
     }
 
-    /// One page of the versions of the modpack with this ID, newest first, each marked whether this launcher installs it, naming the version an instance of the pack holds.
+    /// One page of the versions of the modpack with this ID on `site`, newest first, each marked whether this launcher installs it, naming the version an instance of the pack holds.
     pub async fn pack_versions(
         &self,
-        modrinth: &Modrinth,
+        site: &impl ContentSource,
         project_id: &str,
         page: ContentPage,
     ) -> Result<PackVersions, InstallError> {
         let fit = self.pack_fit().await?;
-        let listed = modrinth
+        let listed = site
             .files(project_id, &ContentTarget::default(), page)
             .await?;
         let instances = self.instances.list().await?;
-        let held =
-            instance_of_pack(&instances, project_id).and_then(|instance| match &instance.origin {
-                Origin::Modrinth { version_id, .. } => version_id.clone(),
-                _ => None,
-            });
+        let held = instance_of_pack(&instances, &site.site(), project_id)
+            .and_then(|instance| instance.origin.pack_version_id().map(str::to_owned));
         let files = listed
             .files
             .into_iter()
@@ -594,10 +747,10 @@ impl Installers {
         })
     }
 
-    /// The newest version of the modpack with this ID that this launcher installs, on `loader` and `minecraft_version` when they are given. `PackUnfit` when the pack has none.
+    /// The newest version of the modpack with this ID on `site` that this launcher installs, on `loader` and `minecraft_version` when they are given. `PackUnfit` when the pack has none.
     pub async fn pack_newest(
         &self,
-        modrinth: &Modrinth,
+        site: &impl ContentSource,
         project_id: &str,
         loader: Option<ContentLoader>,
         minecraft_version: Option<String>,
@@ -623,7 +776,7 @@ impl Installers {
             limit: CONTENT_MAX_PAGE_SIZE,
         };
         loop {
-            let listed = modrinth.files(project_id, &target, page).await?;
+            let listed = site.files(project_id, &target, page).await?;
             if let Some(file) = listed.files.into_iter().find(wanted) {
                 return Ok(file);
             }
@@ -634,22 +787,30 @@ impl Installers {
         }
     }
 
-    /// A new instance for the Modrinth modpack version with this ID, named and described after its project as `import_pack_file` names one Modrinth knows. The instance is made first and the version's pack file is downloaded straight into it as the instance's run: listed among the downloads with its size and progress and cancellable. The file is checked against the hash Modrinth publishes and read as a pack; a download that fails, is cancelled or brings no pack takes the instance away again, and one the launcher does not see the end of is removed at the next start. `PackUnfit` for a version this launcher does not install.
+    /// A new instance for the modpack version with this ID on `site`, named and described after its project as `import_pack_file` names one the site knows. The instance is made first and the version's pack file is downloaded straight into it as the instance's run: listed among the downloads with its size and progress and cancellable. The file is checked against the hash the site publishes and read as a pack; a download that fails, is cancelled or brings no pack takes the instance away again, and one the launcher does not see the end of is removed at the next start. `PackUnfit` for a version this launcher does not install, `ContentNotFound` for a file of something other than a modpack, and `ContentManual` for a pack zip its author does not let a launcher download: the player downloads it from its page and imports it.
     pub async fn add_pack_version(
         &self,
-        modrinth: &Modrinth,
+        site: &impl ContentSource,
         version_id: &str,
     ) -> Result<Instance, InstallError> {
-        let file = modrinth.file(version_id).await?;
+        let file = site.file(version_id).await?;
         if !self.pack_fit().await?.fits(&file) {
             return Err(InstallError::PackUnfit);
         }
-        let project = modrinth
+        let hosts = Hosts::of(Some(&file.download.served_by));
+        if file.download.url.is_none() || hosts == Hosts::Unknown {
+            return Err(InstallError::content_download(
+                &file,
+                ContentDownloadError::Manual,
+            ));
+        }
+        let project = site
             .projects(&[&file.project_id])
             .await?
             .into_iter()
             .next()
-            .ok_or(InstallError::ContentNotFound(ProjectSource::Modrinth))?;
+            .filter(|project| project.kind == ContentKind::Modpack)
+            .ok_or(InstallError::ContentNotFound(site.site()))?;
         let name = named(&project.name).unwrap_or_else(|| UNNAMED_PACK.to_owned());
         let described = InstanceProject {
             name: name.clone(),
@@ -657,13 +818,10 @@ impl Installers {
             icon_url: project.icon_url,
             url: project.url,
         };
-        let origin = Origin::Modrinth {
-            project_id: Some(project.id),
-            version_id: Some(file.id.clone()),
-        };
+        let origin = pack_origin(site.site(), Some(project.id), Some(file.id.clone()))?;
         let instance = self
             .instances
-            .create_modrinth(&name, origin, Some(described))
+            .create_pack(&name, origin, Some(described))
             .await?;
         let adding = instance.folder().join(pack::ADDING_FILE);
         let fetched = match tokio::fs::write(&adding, b"").await {
@@ -686,22 +844,24 @@ impl Installers {
             return Err(error);
         }
         log::info!(
-            "the instance {} holds version {} of {} from Modrinth",
+            "the instance {} holds version {} of {} from {}",
             instance.id,
             file.id,
-            name
+            name,
+            site.site().name()
         );
         Ok(instance)
     }
 
-    /// What the pack file at `path` holds, read from its index the way `import_pack_file` reads it, with the same refusals.
+    /// What the pack file at `path` holds, read the way `import_pack_file` reads it, with the same refusals.
     pub async fn peek_pack_file(&self, path: &Path) -> Result<PackFilePreview, InstallError> {
-        let index = mrpack::read_index(path).await?;
+        let kept = KeptPack::read(path).await?;
         Ok(PackFilePreview {
-            game: ReleaseGame::of_game(&index.game),
-            files: index.file_count(),
-            name: index.name,
-            version: index.version,
+            site: kept.site(),
+            game: ReleaseGame::of_game(kept.game()),
+            files: kept.file_count(),
+            name: kept.name().to_owned(),
+            version: kept.version().to_owned(),
         })
     }
 
@@ -718,29 +878,67 @@ impl Installers {
             .await
     }
 
-    /// A new instance for the Modrinth modpack in the pack file at `path`, with a copy of the file. The file is read first, so one that is not a pack, or a pack this launcher cannot install, makes no instance. Modrinth is asked which modpack the file is, by its hash: a known one names the instance after its project and keeps the project's summary, icon and page; one Modrinth does not know is named as its index names it and has no IDs. Modrinth not answering at all is an error, and the player can try again.
+    /// A new instance for the modpack in the pack file at `path`, with a copy of the file. The file is read first, so one that is not a pack, or a pack this launcher cannot install, makes no instance. The site whose format the file is in is asked which modpack the file is, by its hash: Modrinth for a Modrinth pack, `curseforge` for a CurseForge zip. A known one names the instance after its project and keeps the project's summary, icon and page; one the site does not know is named as the file names itself and has no IDs. The site not answering at all is an error, and the player can try again.
     pub async fn import_pack_file(
         &self,
         path: &Path,
         modrinth: &Modrinth,
+        curseforge: &impl ContentSource,
     ) -> Result<Instance, InstallError> {
-        let index = mrpack::read_index(path).await?;
-        let sha1 = Sha1::of_file(path).await.map_err(InstallError::Disk)?;
-        let known = modrinth.pack_of(&sha1.to_string()).await?;
-        self.import_pack(path, index, known).await
+        let kept = KeptPack::read(path).await?;
+        let known = match &kept {
+            KeptPack::Modrinth(_) => {
+                let sha1 = Sha1::of_file(path).await.map_err(InstallError::Disk)?;
+                modrinth.pack_of(&sha1.to_string()).await?.map(|pack| {
+                    let project = Project {
+                        source: ProjectSource::Modrinth,
+                        id: pack.project_id,
+                        slug: String::new(),
+                        kind: ContentKind::Modpack,
+                        name: pack.name,
+                        summary: pack.summary,
+                        author: None,
+                        icon_url: pack.icon_url,
+                        url: pack.url,
+                        latest_files: Vec::new(),
+                    };
+                    (project, pack.version_id)
+                })
+            }
+            KeptPack::Curseforge(_) => {
+                let hashed = path.to_owned();
+                let (sha1, fingerprint) =
+                    tokio::task::spawn_blocking(move || hash::hashes_of(&hashed))
+                        .await
+                        .map_err(|error| InstallError::Disk(io::Error::other(error)))?
+                        .map_err(InstallError::Disk)?;
+                let hashed = HashedFile {
+                    sha1: sha1.to_string(),
+                    fingerprint,
+                };
+                curseforge
+                    .identify(&[hashed])
+                    .await?
+                    .into_iter()
+                    .find(|found| found.project.kind == ContentKind::Modpack)
+                    .map(|found| (found.project, found.file.id))
+            }
+        };
+        self.import_pack(path, kept, known).await
     }
 
-    /// The instance for the pack file at `path`, whose index was read as `index`: named and described after `known` when Modrinth knows the file, after the index otherwise.
+    /// The instance for the pack file at `path`, read as `kept`: named and described after `known`, the project and version ID its site answered, when the site knows the file, after the file otherwise.
     async fn import_pack(
         &self,
         path: &Path,
-        index: PackIndex,
-        known: Option<ModrinthPack>,
+        kept: KeptPack,
+        known: Option<(Project, String)>,
     ) -> Result<Instance, InstallError> {
+        let site = kept.site();
         let (name, origin, project) = match known {
-            Some(pack) => {
+            Some((pack, version_id)) => {
                 let name = named(&pack.name)
-                    .or_else(|| named(&index.name))
+                    .or_else(|| named(kept.name()))
                     .unwrap_or_else(|| UNNAMED_PACK.to_owned());
                 let project = InstanceProject {
                     name: name.clone(),
@@ -748,27 +946,20 @@ impl Installers {
                     icon_url: pack.icon_url,
                     url: pack.url,
                 };
-                let origin = Origin::Modrinth {
-                    project_id: Some(pack.project_id),
-                    version_id: Some(pack.version_id),
-                };
+                let origin = pack_origin(site, Some(pack.id), Some(version_id))?;
                 (name, origin, Some(project))
             }
             None => {
-                log::info!("Modrinth does not know the pack file, the instance is named as its index names it");
-                let name = named(&index.name).unwrap_or_else(|| UNNAMED_PACK.to_owned());
-                let origin = Origin::Modrinth {
-                    project_id: None,
-                    version_id: None,
-                };
-                (name, origin, None)
+                log::info!(
+                    "{} does not know the pack file, the instance is named as the file names itself",
+                    site.name()
+                );
+                let name = named(kept.name()).unwrap_or_else(|| UNNAMED_PACK.to_owned());
+                (name, pack_origin(site, None, None)?, None)
             }
         };
-        let instance = self
-            .instances
-            .create_modrinth(&name, origin, project)
-            .await?;
-        let kept = instance.folder().join(mrpack::PACK_FILE);
+        let instance = self.instances.create_pack(&name, origin, project).await?;
+        let kept = instance.folder().join(kept.file_name());
         if let Err(error) = tokio::fs::copy(path, &kept).await {
             log::error!(
                 "could not copy the pack file to {}: {error}",
@@ -783,11 +974,10 @@ impl Installers {
             return Err(InstallError::Disk(error));
         }
         log::info!(
-            "the instance {} holds release {} of {} from {}",
+            "the instance {} holds the pack file {} as {}",
             instance.id,
-            index.version,
-            name,
-            path.display()
+            path.display(),
+            name
         );
         Ok(instance)
     }
@@ -906,6 +1096,7 @@ impl Installers {
             modrinth_failed_at: Mutex::default(),
             fingerprints_failed_at: Mutex::default(),
             describing: tokio::sync::Mutex::new(()),
+            sites: self.sites.clone(),
         }
     }
 
@@ -950,9 +1141,18 @@ pub struct Installer {
     fingerprints_failed_at: Mutex<Option<Instant>>,
     /// Held while the instance file is rewritten with the pack's project, so a check and a run that learn of it at once do not write the file over each other.
     describing: tokio::sync::Mutex<()>,
+    sites: PackSites,
 }
 
 impl Installer {
+    /// CurseForge for the files of a pack that is not the app's: asked with the player's key when one is set, through the app otherwise.
+    fn curseforge<'a, S: AppContent>(&self, app: &'a S) -> Curseforge<&'a S> {
+        match &self.sites.curseforge_key {
+            Some(key) => Curseforge::with_key(app, Arc::clone(key)),
+            None => Curseforge::new(app),
+        }
+    }
+
     fn may_ask_about_projects(&self) -> bool {
         Self::may_ask(&self.projects_failed_at)
     }
@@ -1052,8 +1252,9 @@ impl Installer {
         *self.stop.borrow() == Stop::Asked
     }
 
-    /// Downloads the pack file of the Modrinth modpack version `file` into the instance as the run that gives the instance its pack: listed among the downloads with its size and progress and cancellable until the file is in place. It stays out of the history, where the install of the pack that follows is the run worth keeping. The file is read afterwards, so one that is not a pack fails the run. A run that does not end with the file in place leaves nothing behind.
+    /// Downloads the pack file of the modpack version `file` into the instance as the run that gives the instance its pack: listed among the downloads with its size and progress and cancellable until the file is in place. It stays out of the history, where the install of the pack that follows is the run worth keeping. The file is read afterwards, so one that is not a pack fails the run. A run that does not end with the file in place leaves nothing behind.
     pub(crate) async fn fetch_pack_file(&self, file: &ContentFile) -> Result<(), InstallError> {
+        let kept = kept_pack_file(&self.instance.origin).ok_or(InstallError::Pack)?;
         let (_running, progress) = self.begin(Stop::Possible)?;
         self.declare_shown(
             vec![DownloadItem {
@@ -1067,7 +1268,7 @@ impl Installer {
         )
         .await;
         self.update(|state| state.step = Some(Step::Pack));
-        let kept = self.instance.folder().join(mrpack::PACK_FILE);
+        let kept = self.instance.folder().join(kept);
         let fetched = async {
             let download = Download {
                 path: kept.clone(),
@@ -1082,7 +1283,7 @@ impl Installer {
                 .fetch_unless(vec![download], &progress, stopped)
                 .await?;
             self.pass_the_last_stop()?;
-            mrpack::read_index(&kept).await.map(drop)
+            KeptPack::read(&kept).await.map(drop)
         }
         .await;
         self.finish(fetched).await
@@ -1185,23 +1386,28 @@ impl Installer {
                     ready,
                 ))
             }
-            Origin::Modrinth { .. } => {
+            Origin::Modrinth { .. } | Origin::Curseforge { .. } => {
                 let installed = self.record().await?;
-                let index = match mrpack::read_kept_index(self.instance.folder()).await {
-                    Ok(index) => Some(index),
+                let kept = match KeptPack::read_kept(&self.instance.origin, self.instance.folder())
+                    .await
+                {
+                    Ok(kept) => kept,
                     Err(InstallError::PackFileGone) => {
                         log::warn!("the instance {} has lost its pack file", self.instance.id);
                         None
                     }
                     Err(error) => return Err(error),
                 };
-                Ok(PackState::of_pack_file(installed, index.as_ref()))
+                Ok(PackState::of_pack_file(installed, kept.as_ref()))
             }
         }
     }
 
     /// Installs the newest release of the modpack and whatever it runs on: Java, Minecraft and the loader. A release that is already installed is updated to the newest one, unless the player picked it with `install_release`: then it stays. Once all of it is installed, the only question left is which release is the newest. When the app cannot be asked, a release that is completely installed counts as ready.
-    pub async fn install(&self, source: &impl PackSource) -> Result<InstallOutcome, InstallError> {
+    pub async fn install(
+        &self,
+        source: &(impl PackSource + AppContent),
+    ) -> Result<InstallOutcome, InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
         let result = self
             .unless_cancelled(self.run(source, &progress, false, Wanted::Followed))
@@ -1212,7 +1418,7 @@ impl Installer {
     /// Installs the release with this version in place of the installed one. A release older than the newest is kept from then on: `install` and `repair` stay on it until `install_newest`.
     pub async fn install_release(
         &self,
-        source: &impl PackSource,
+        source: &(impl PackSource + AppContent),
         version: &str,
     ) -> Result<InstallOutcome, InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
@@ -1226,7 +1432,7 @@ impl Installer {
     /// Installs the newest release in place of the installed one, also when that one is kept.
     pub async fn install_newest(
         &self,
-        source: &impl PackSource,
+        source: &(impl PackSource + AppContent),
     ) -> Result<InstallOutcome, InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
         let result = self
@@ -1236,14 +1442,17 @@ impl Installer {
     }
 
     /// Checks every installed file against its hash and installs again whatever is damaged. The files the pack ships next to its mods go back to the pack's version, except the ones that belong to the player.
-    pub async fn repair(&self, source: &impl PackSource) -> Result<InstallOutcome, InstallError> {
+    pub async fn repair(
+        &self,
+        source: &(impl PackSource + AppContent),
+    ) -> Result<InstallOutcome, InstallError> {
         self.repair_when(source, || Ok(())).await
     }
 
     /// Repairs as `repair` does, once `allowed` lets it. `allowed` is asked after the repair counts in `Installers::repairing`, so a game that checks `repairing` before it starts cannot start next to this repair.
     pub async fn repair_when(
         &self,
-        source: &impl PackSource,
+        source: &(impl PackSource + AppContent),
         allowed: impl FnOnce() -> Result<(), InstallError>,
     ) -> Result<InstallOutcome, InstallError> {
         let (_running, progress) = self.begin(Stop::Possible)?;
@@ -1330,7 +1539,18 @@ impl Installer {
             if wanted.is_empty() || !ask_app {
                 return None;
             }
-            Some(tokio::time::timeout(DETAILS_TIMEOUT, source.resolve_pack_files(&wanted)).await)
+            let answer = match &self.instance.origin {
+                Origin::Curseforge { .. } => tokio::time::timeout(
+                    DETAILS_TIMEOUT,
+                    cfpack::resolve(&wanted, curseforge, None),
+                )
+                .await
+                .map(|answer| answer.map_err(|error| with_causes(&error))),
+                _ => tokio::time::timeout(DETAILS_TIMEOUT, source.resolve_pack_files(&wanted))
+                    .await
+                    .map(|answer| answer.map_err(|error| with_causes(&error))),
+            };
+            Some(answer)
         };
         let (identification, asked) = tokio::join!(identifying, asking);
         if identification.modrinth_failed {
@@ -1405,10 +1625,7 @@ impl Installer {
                 }
             }
             Some(Ok(Err(error))) => {
-                log::warn!(
-                    "the app did not say what the installed files are: {}",
-                    with_causes(&error)
-                );
+                log::warn!("nobody said what the installed files are: {error}");
                 self.projects_failed();
             }
             Some(Err(_)) => {
@@ -1569,7 +1786,7 @@ impl Installer {
         record: Option<&PackRecord>,
     ) -> Result<Option<GameVersion>, InstallError> {
         match &self.instance.origin {
-            Origin::Createrington { .. } | Origin::Modrinth { .. } => {
+            Origin::Createrington { .. } | Origin::Modrinth { .. } | Origin::Curseforge { .. } => {
                 record.map(PackRecord::game).transpose()
             }
             Origin::Custom {
@@ -1784,7 +2001,7 @@ impl Installer {
 
     async fn run(
         &self,
-        source: &impl PackSource,
+        source: &(impl PackSource + AppContent),
         progress: &Progress,
         repair: bool,
         wanted: Wanted<'_>,
@@ -1799,7 +2016,9 @@ impl Installer {
                 let game = GameVersion::parse(minecraft_version, loader.as_deref())?;
                 return self.run_game(&game, progress, repair, None).await;
             }
-            Origin::Modrinth { .. } => return self.run_pack_file(progress, repair).await,
+            Origin::Modrinth { .. } | Origin::Curseforge { .. } => {
+                return self.run_pack_file(source, progress, repair).await
+            }
         };
         let shared = self.layout.shared();
         let instance = self.instance.folder();
@@ -1961,9 +2180,10 @@ impl Installer {
         self.told_when_full(installed.await, progress).await
     }
 
-    /// Installs the release in the pack file the instance keeps and whatever it runs on, without asking anyone which release is the newest: the file's release is. A release that is installed completely is left as it is, also when the pack file is gone, unless the file holds another one, which takes its place, or `repair` checks every file.
+    /// Installs the release in the pack file the instance keeps and whatever it runs on, without asking anyone which release is the newest: the file's release is. A release that is installed completely is left as it is, also when the pack file is gone, unless the file holds another one, which takes its place, or `repair` checks every file. The files of a CurseForge pack are asked of CurseForge, with the player's key or through `app`.
     async fn run_pack_file(
         &self,
+        app: &impl AppContent,
         progress: &Progress,
         repair: bool,
     ) -> Result<InstallOutcome, InstallError> {
@@ -1971,8 +2191,9 @@ impl Installer {
         let shared = self.layout.shared();
         let instance = self.instance.folder();
         let installed = self.record().await?;
-        let index = match mrpack::read_kept_index(instance).await {
-            Ok(index) => index,
+        let kept = match KeptPack::read_kept(&self.instance.origin, instance).await {
+            Ok(Some(kept)) => kept,
+            Ok(None) => return Err(InstallError::Pack),
             Err(InstallError::PackFileGone) => {
                 if let Some(record) = installed.as_ref().filter(|_| !repair) {
                     if !pack::under_way(instance).await
@@ -1990,7 +2211,7 @@ impl Installer {
             Err(error) => return Err(error),
         };
         if let Some(record) = installed.as_ref().filter(|_| !repair) {
-            if record.version == index.version {
+            if record.version == kept.version() {
                 if !pack::under_way(instance).await
                     && is_complete(&shared, instance, record).await?
                 {
@@ -2000,15 +2221,15 @@ impl Installer {
                 log::info!(
                     "release {} is installed and the pack file holds release {}",
                     record.version,
-                    index.version
+                    kept.version()
                 );
             }
         }
-        let game = index.game.clone();
+        let game = kept.game().clone();
         let action = match &installed {
             _ if repair => DownloadAction::Repair,
             None => DownloadAction::Install,
-            Some(record) if record.version != index.version => DownloadAction::Update,
+            Some(record) if record.version != kept.version() => DownloadAction::Update,
             Some(_) => DownloadAction::Repair,
         };
         let (name, icon_url) = self.instance.shown_now().await;
@@ -2016,7 +2237,7 @@ impl Installer {
             kind: DownloadKind::Modpack,
             action,
             name,
-            file: mrpack::download_name(&index),
+            file: kept.download_name(),
             icon_url,
         }])
         .await;
@@ -2030,9 +2251,35 @@ impl Installer {
         if !repair {
             self.update(|state| state.step = Some(Step::Pack));
         }
-        let listing =
-            mrpack::listing(&instance.join(mrpack::PACK_FILE), index, &self.downloader).await?;
-        let pack = pack::plan_listed(instance, listing, repair.then_some(progress)).await?;
+        let pack = match kept {
+            KeptPack::Modrinth(index) => {
+                let listing =
+                    mrpack::listing(&instance.join(mrpack::PACK_FILE), index, &self.downloader)
+                        .await?;
+                pack::plan_listed(instance, listing, repair.then_some(progress)).await?
+            }
+            KeptPack::Curseforge(manifest) => {
+                let curseforge = self.curseforge(app);
+                let resolved = cfpack::resolve(
+                    &manifest.file_ids(),
+                    &curseforge,
+                    Some(&self.sites.modrinth),
+                )
+                .await?;
+                let release = PackRecord::of_pack_file(manifest.version(), &game);
+                pack::plan_zip(
+                    instance,
+                    &instance.join(cfpack::PACK_ZIP),
+                    manifest.shipped,
+                    manifest.manifest,
+                    release,
+                    resolved,
+                    repair.then_some(progress),
+                    &self.cache,
+                )
+                .await?
+            }
+        };
         self.fits(plans.space() + pack.size()).await?;
         progress.expect(plans.size() + pack.size());
         let installed = async {
@@ -2257,12 +2504,13 @@ async fn is_ready(shared: &Path, game: &GameVersion) -> Result<bool, InstallErro
 pub(crate) mod tests {
     use std::{sync::Arc, time::Duration};
 
-    use launcher_api::{ContentKind, PackFileSource, Project, ProjectSource};
+    use launcher_api::{ContentKind, PackFileSource, PackFolder, Project, ProjectSource};
     use launcher_core::config::Channel;
     use serde_json::json;
 
     use super::*;
     use crate::{
+        error::manual_names,
         history::DownloadStatus,
         instance::{
             tests::{another_instance, first_instance},
@@ -2283,6 +2531,14 @@ pub(crate) mod tests {
     const JAVA_BYTES: u64 = 5;
     const CLIENT_BYTES: u64 = 58;
 
+    /// Sites nobody answers at: a Modrinth on a closed port, and no CurseForge key.
+    pub(crate) fn test_sites() -> PackSites {
+        PackSites {
+            modrinth: Arc::new(Modrinth::at("http://127.0.0.1:9/").unwrap()),
+            curseforge_key: None,
+        }
+    }
+
     async fn installers(test: &str) -> (Installers, Site, PathBuf, u64) {
         let root = scratch_dir(test);
         let site = Site::open().await;
@@ -2293,6 +2549,10 @@ pub(crate) mod tests {
             neoforge_maven_url: maven.url,
             fabric_meta_url: site.url("/meta"),
         };
+        let sites = PackSites {
+            modrinth: Arc::new(Modrinth::at(&site.url("")).unwrap()),
+            curseforge_key: None,
+        };
         let installers = Installers::with(
             Layout::new(&root),
             Instances::new(&root, Channel::Dev),
@@ -2301,6 +2561,7 @@ pub(crate) mod tests {
             loaders,
             ProjectCache::in_memory().unwrap(),
             DownloadHistory::in_memory().unwrap(),
+            sites,
         );
         (installers, site, root, maven.size)
     }
@@ -2808,6 +3069,7 @@ pub(crate) mod tests {
             LoaderSources::default(),
             ProjectCache::in_memory().unwrap(),
             DownloadHistory::in_memory().unwrap(),
+            test_sites(),
         );
         let without_record = started_again.of(&installed);
         without_record.pack_state(&source).await.unwrap();
@@ -4075,6 +4337,7 @@ displayURL = "https://example.com/handmade"
             LoaderSources::default(),
             ProjectCache::in_memory().unwrap(),
             DownloadHistory::in_memory().unwrap(),
+            test_sites(),
         );
         let contents = fresh
             .of(&instance)
@@ -4368,7 +4631,7 @@ displayURL = "https://example.com/handmade"
         let result = installer.install(&source).await;
 
         assert!(
-            matches!(&result, Err(InstallError::ManualFiles(names)) if names == &["blocked.jar"])
+            matches!(&result, Err(InstallError::ManualFiles(files)) if manual_names(files) == "blocked.jar")
         );
         assert!(root.join("shared/minecraft/1.21.1/client.jar").is_file());
         assert!(matches!(
@@ -4814,7 +5077,7 @@ displayURL = "https://example.com/handmade"
             version_id: Some("packVers".into()),
         };
         let instance = Instances::new(&root, Channel::Dev)
-            .create_modrinth("Fabulously Optimized", origin, None)
+            .create_pack("Fabulously Optimized", origin, None)
             .await
             .unwrap();
         mrpack::tests::write_pack_file(&site, instance.folder(), version);
@@ -5082,7 +5345,7 @@ displayURL = "https://example.com/handmade"
             version_id: None,
         };
         let instance = Instances::new(&root, Channel::Dev)
-            .create_modrinth("Fabric Pack", origin, None)
+            .create_pack("Fabric Pack", origin, None)
             .await
             .unwrap();
         let files = vec![mrpack::tests::file_entry(
@@ -5196,7 +5459,7 @@ displayURL = "https://example.com/handmade"
         let modrinth = Modrinth::at(&site.url("")).unwrap();
 
         let imported = installers
-            .import_pack_file(&known_path, &modrinth)
+            .import_pack_file(&known_path, &modrinth, &no_site())
             .await
             .unwrap();
 
@@ -5236,7 +5499,7 @@ displayURL = "https://example.com/handmade"
         let own_path = picked.join("own.mrpack");
         std::fs::write(&own_path, own).unwrap();
         let unknown = installers
-            .import_pack_file(&own_path, &modrinth)
+            .import_pack_file(&own_path, &modrinth, &no_site())
             .await
             .unwrap();
         assert_eq!(unknown.name, "Fabulously Optimized");
@@ -5258,7 +5521,9 @@ displayURL = "https://example.com/handmade"
         let text = picked.join("notes.txt");
         std::fs::write(&text, b"not a pack").unwrap();
         assert!(matches!(
-            installers.import_pack_file(&text, &modrinth).await,
+            installers
+                .import_pack_file(&text, &modrinth, &no_site())
+                .await,
             Err(InstallError::NotAPack)
         ));
         let forge = mrpack::tests::pack_file(
@@ -5272,15 +5537,402 @@ displayURL = "https://example.com/handmade"
         let forge_path = picked.join("forge.mrpack");
         std::fs::write(&forge_path, forge).unwrap();
         assert!(matches!(
-            installers.import_pack_file(&forge_path, &modrinth).await,
+            installers
+                .import_pack_file(&forge_path, &modrinth, &no_site())
+                .await,
             Err(InstallError::UnsupportedLoader(id)) if id == "forge-52.0.1"
         ));
         let unreachable = Modrinth::at("http://127.0.0.1:1").unwrap();
         assert!(matches!(
-            installers.import_pack_file(&known_path, &unreachable).await,
+            installers
+                .import_pack_file(&known_path, &unreachable, &no_site())
+                .await,
             Err(InstallError::ContentSite(_))
         ));
         assert_eq!(folders(), 2, "a refused import makes no instance");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A CurseForge pack zip of `files` as release `version`, as a zip of `pack::tests::publish_pack` lists them, written into `folder` under the name the instance keeps it by.
+    fn write_pack_zip(folder: &Path, version: &str, files: &[Listed]) -> Vec<u8> {
+        let mut manifest =
+            pack::tests::manifest_of("1.21.1", &format!("neoforge-{VERSION}"), files);
+        manifest["version"] = json!(version);
+        let zip = pack::tests::zip_of(&manifest, OVERRIDES);
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join("pack.zip"), &zip).unwrap();
+        zip
+    }
+
+    /// The installer of an instance of a CurseForge modpack that is not the app's, with a pack zip of `files` as release `version`, and the app that resolves them.
+    async fn curseforge_pack_installer(
+        test: &str,
+        version: &str,
+        files: &[Listed],
+    ) -> (Installer, FakeSource, Site, PathBuf) {
+        let (installers, site, root, _) = installers(test).await;
+        let source = publish_pack(
+            &site,
+            "1.21.1",
+            &format!("neoforge-{VERSION}"),
+            files,
+            OVERRIDES,
+        );
+        let origin = Origin::Curseforge {
+            project_id: Some("995001".into()),
+            file_id: Some("9010443".into()),
+        };
+        let instance = Instances::new(&root, Channel::Dev)
+            .create_pack("Createrington Pack", origin, None)
+            .await
+            .unwrap();
+        write_pack_zip(instance.folder(), version, files);
+        (installers.new_for(&instance), source, site, root)
+    }
+
+    #[tokio::test]
+    async fn curseforge_pack_zip_instance_installs_its_files_through_the_app_and_starts() {
+        let (installer, source, site, root) =
+            curseforge_pack_installer("installer-cf-pack", "2.0.0", &MODS).await;
+        let folder = installer.instance.folder().to_owned();
+        let expected = |action: PackAction, installed: Option<&str>| PackState {
+            action,
+            installed: installed.map(str::to_owned),
+            latest: Some("2.0.0".into()),
+            kept: false,
+            game: Some(ReleaseGame {
+                minecraft_version: "1.21.1".into(),
+                loader: Some(LoaderKind::NeoForge),
+            }),
+        };
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            expected(PackAction::Install, None)
+        );
+        assert_eq!(asked(&source), 0, "the state needs nobody");
+
+        let outcome = installer.install(&source).await.unwrap();
+
+        assert_eq!(outcome, InstallOutcome::default());
+        let read = |path: &str| std::fs::read(folder.join(path)).unwrap();
+        assert_eq!(read("mods/create.jar"), b"create mod");
+        assert!(folder.join("mods/optional.jar.disabled").is_file());
+        assert_eq!(read("resourcepacks/faithful.zip"), b"textures");
+        assert_eq!(read("shaderpacks/shader.zip"), b"shader");
+        assert_eq!(read("config/create.toml"), b"pack settings");
+        assert!(
+            folder.join("manifest.json").is_file(),
+            "the pack's menus read the manifest from the game folder"
+        );
+        assert!(folder.join("pack.zip").is_file(), "the zip stays");
+        let record = pack::record(&folder).await.unwrap().unwrap();
+        assert_eq!(record.version, "2.0.0");
+        assert_eq!(record.zip_file_id, None);
+        assert_eq!(record.loader, format!("neoforge-{VERSION}"));
+        assert_eq!(pack::tests::file_ids(&record), [11, 12, 13, 14]);
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            expected(PackAction::Play, Some("2.0.0"))
+        );
+        assert!(
+            source.slugs.lock().unwrap().is_empty(),
+            "the app's pack endpoints are for its own packs"
+        );
+        assert_eq!(
+            asked(&source),
+            2,
+            "the files in one question, their projects in another"
+        );
+        assert!(installer.profile().await.is_ok());
+
+        installer.install(&source).await.unwrap();
+        assert_eq!(asked(&source), 2, "a complete release asks nothing again");
+        assert!(site
+            .requests()
+            .iter()
+            .all(|request| !request.contains("/version_files")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn curseforge_pack_zip_stops_before_a_blocked_file_and_names_its_page_and_folder() {
+        let files = [
+            Listed::new(11, "create.jar", b"create mod"),
+            Listed {
+                served: false,
+                ..Listed::new(21, "blocked.jar", b"blocked mod")
+            },
+        ];
+        let (installer, source, _, root) =
+            curseforge_pack_installer("installer-cf-pack-manual", "1.0.0", &files).await;
+        let folder = installer.instance.folder().to_owned();
+
+        let held = installer.install(&source).await;
+
+        let Err(InstallError::ManualFiles(manual)) = &held else {
+            panic!("{held:?}");
+        };
+        assert_eq!(manual.len(), 1);
+        assert_eq!(manual[0].name, "blocked.jar");
+        assert_eq!(
+            manual[0].page_url.as_deref(),
+            Some("https://www.curseforge.com/files/21")
+        );
+        assert_eq!(manual[0].folder, PackFolder::Mods);
+        assert!(folder.join("pack.new/mods/create.jar").is_file());
+        assert_eq!(pack::record(&folder).await.unwrap(), None);
+
+        std::fs::create_dir_all(folder.join("mods")).unwrap();
+        std::fs::write(folder.join("mods/blocked.jar"), b"blocked mod").unwrap();
+        installer.install(&source).await.unwrap();
+
+        assert_eq!(
+            std::fs::read(folder.join("mods/create.jar")).unwrap(),
+            b"create mod"
+        );
+        let record = pack::record(&folder).await.unwrap().unwrap();
+        assert_eq!(pack::tests::file_ids(&record), [11, 21]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn curseforge_pack_zip_that_lists_a_file_nobody_places_names_it_and_installs_nothing() {
+        let (installers, site, root, _) = installers("installer-cf-pack-gone").await;
+        let served = [Listed::new(11, "create.jar", b"create mod")];
+        let source = publish_pack(
+            &site,
+            "1.21.1",
+            &format!("neoforge-{VERSION}"),
+            &served,
+            OVERRIDES,
+        );
+        let origin = Origin::Curseforge {
+            project_id: None,
+            file_id: None,
+        };
+        let instance = Instances::new(&root, Channel::Dev)
+            .create_pack("Old Export", origin, None)
+            .await
+            .unwrap();
+        let listed = [
+            served[0],
+            Listed::new(99, "gone.jar", b"removed from curseforge"),
+            Listed {
+                required: false,
+                ..Listed::new(98, "gone-optional.jar", b"removed too")
+            },
+        ];
+        write_pack_zip(instance.folder(), "1.0.0", &listed);
+        let installer = installers.new_for(&instance);
+
+        let refused = installer.install(&source).await;
+
+        assert!(
+            matches!(&refused, Err(InstallError::PackFilesUnresolved(ids)) if ids == &["file 99"]),
+            "{refused:?}"
+        );
+        assert!(!instance.folder().join("mods").exists());
+        assert_eq!(pack::record(instance.folder()).await.unwrap(), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn file_curseforge_blocks_comes_from_modrinth_when_it_has_the_same_bytes() {
+        let files = [
+            Listed::new(11, "create.jar", b"create mod"),
+            Listed {
+                served: false,
+                ..Listed::new(21, "blocked.jar", b"blocked mod")
+            },
+        ];
+        let (installer, source, site, root) =
+            curseforge_pack_installer("installer-cf-pack-mirror", "1.0.0", &files).await;
+        let folder = installer.instance.folder().to_owned();
+        let sha1 = Sha1::of(b"blocked mod").to_string();
+        site.page("/mirror/blocked.jar", b"blocked mod");
+        site.page(
+            "/version_files",
+            format!(
+                r#"{{"{sha1}":{{"id":"mirrorV1","project_id":"mirrorP1","name":"Blocked 1.0","version_number":"1.0","version_type":"release","game_versions":["1.21.1"],"loaders":["neoforge"],"files":[{{"hashes":{{"sha1":"{sha1}"}},"url":"{}","filename":"blocked.jar","primary":true,"size":11}}],"dependencies":[]}}}}"#,
+                site.url("/mirror/blocked.jar")
+            )
+            .as_bytes(),
+        );
+        site.page(
+            "/search",
+            br#"{"hits":[{"project_id":"mirrorP1","project_type":"mod","slug":"blocked","author":"someone","title":"Blocked","description":"","categories":["neoforge"],"downloads":1,"icon_url":null}],"offset":0,"limit":1,"total_hits":1}"#,
+        );
+
+        installer.install(&source).await.unwrap();
+
+        assert_eq!(
+            std::fs::read(folder.join("mods/blocked.jar")).unwrap(),
+            b"blocked mod"
+        );
+        let record = pack::record(&folder).await.unwrap().unwrap();
+        let blocked = record
+            .files
+            .iter()
+            .find(|file| file.file_id == Some(21))
+            .unwrap();
+        assert_eq!(blocked.source, Some(PackFileSource::Modrinth));
+        assert!(site
+            .requests()
+            .iter()
+            .any(|request| request.starts_with("/version_files")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn curseforge_pack_zip_is_imported_as_an_instance_named_by_curseforge_or_by_its_manifest()
+    {
+        let (installers, site, root, _) = installers("installer-cf-import").await;
+        let picked = root.join("picked");
+        let zip = write_pack_zip(&picked, "1.3.3", &MODS);
+        let zip_path = picked.join("pack.zip");
+        let modrinth = Modrinth::at(&site.url("")).unwrap();
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("995001", "cr-pack", ContentKind::Modpack)
+            .file(
+                &site,
+                "995001",
+                "9010443",
+                "cr-pack-1.3.3.zip",
+                Some(&zip),
+                &[],
+            );
+
+        let preview = installers.peek_pack_file(&zip_path).await.unwrap();
+        assert_eq!(
+            preview,
+            PackFilePreview {
+                site: ProjectSource::Curseforge,
+                name: "Createrington".into(),
+                version: "1.3.3".into(),
+                game: ReleaseGame {
+                    minecraft_version: "1.21.1".into(),
+                    loader: Some(LoaderKind::NeoForge),
+                },
+                files: MODS.len(),
+            }
+        );
+
+        let imported = installers
+            .import_pack_file(&zip_path, &modrinth, &curseforge)
+            .await
+            .unwrap();
+
+        assert_eq!(imported.name, "Project cr-pack");
+        assert_eq!(
+            imported.origin,
+            Origin::Curseforge {
+                project_id: Some("995001".into()),
+                file_id: Some("9010443".into()),
+            }
+        );
+        assert_eq!(
+            imported
+                .project
+                .as_ref()
+                .map(|project| project.url.as_str()),
+            Some("https://site.example/cr-pack")
+        );
+        assert_eq!(
+            std::fs::read(imported.folder().join("pack.zip")).unwrap(),
+            zip
+        );
+        assert!(zip_path.is_file(), "the picked file is left where it was");
+        assert_eq!(
+            curseforge.asked(),
+            ["identify 1"],
+            "the zip is told apart by its hashes alone"
+        );
+
+        let unknown = installers
+            .import_pack_file(&zip_path, &modrinth, &no_site())
+            .await
+            .unwrap();
+        assert_eq!(unknown.name, "Createrington");
+        assert_eq!(
+            unknown.origin,
+            Origin::Curseforge {
+                project_id: None,
+                file_id: None,
+            }
+        );
+        assert_eq!(unknown.project, None);
+        let folders = || std::fs::read_dir(root.join("instances")).unwrap().count();
+        assert_eq!(folders(), 2);
+
+        let down = FakeContent::new(ProjectSource::Curseforge).down();
+        assert!(matches!(
+            installers
+                .import_pack_file(&zip_path, &modrinth, &down)
+                .await,
+            Err(InstallError::ContentSite(_))
+        ));
+        assert_eq!(folders(), 2, "a refused import makes no instance");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn curseforge_pack_version_is_added_from_its_zip_or_refused_when_its_author_blocks_it() {
+        let (installers, site, root, _) = installers("installer-cf-add").await;
+        publish_versions(
+            &site,
+            &[
+                version(&site, "1.21.1", ASSETS),
+                version(&site, "1.19", &[]),
+            ],
+        );
+        let zip = write_pack_zip(&root.join("published"), "1.3.3", &MODS);
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("995001", "cr-pack", ContentKind::Modpack)
+            .file(
+                &site,
+                "995001",
+                "9010443",
+                "cr-pack-1.3.3.zip",
+                Some(&zip),
+                &[],
+            )
+            .file(&site, "995001", "9010444", "cr-pack-1.3.4.zip", None, &[]);
+
+        let added = installers
+            .add_pack_version(&curseforge, "9010443")
+            .await
+            .unwrap();
+
+        assert_eq!(added.name, "Project cr-pack");
+        assert_eq!(
+            added.origin,
+            Origin::Curseforge {
+                project_id: Some("995001".into()),
+                file_id: Some("9010443".into()),
+            }
+        );
+        assert_eq!(std::fs::read(added.folder().join("pack.zip")).unwrap(), zip);
+        assert!(!added.folder().join("pack.adding").exists());
+        assert_eq!(
+            installers
+                .of(&added)
+                .installed_state()
+                .await
+                .unwrap()
+                .latest,
+            Some("1.3.3".into())
+        );
+
+        let blocked = installers.add_pack_version(&curseforge, "9010444").await;
+        assert!(
+            matches!(&blocked, Err(InstallError::ContentManual { name, .. }) if name == "cr-pack-1.3.4.zip"),
+            "{blocked:?}"
+        );
+        assert_eq!(
+            std::fs::read_dir(root.join("instances")).unwrap().count(),
+            1,
+            "a zip the launcher cannot download makes no instance"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -5373,6 +6025,7 @@ displayURL = "https://example.com/handmade"
             LoaderSources::default(),
             ProjectCache::in_memory().unwrap(),
             DownloadHistory::in_memory().unwrap(),
+            test_sites(),
         );
         assert!(
             !left.exists(),
@@ -5611,6 +6264,7 @@ displayURL = "https://example.com/handmade"
         assert_eq!(
             preview,
             PackFilePreview {
+                site: ProjectSource::Modrinth,
                 name: "Fabulously Optimized".into(),
                 version: "1.0.0".into(),
                 game: ReleaseGame {

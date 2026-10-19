@@ -35,11 +35,14 @@ export interface PackVersions {
 }
 
 export interface PackFilePreview {
+  site: ContentSite;
   name: string;
   version: string;
   game: ReleaseGame;
   files: number;
 }
+
+const PACK_FILE_EXTENSIONS = ["mrpack", "zip"];
 
 export function searchPacks(
   source: ContentSite,
@@ -110,12 +113,15 @@ export function choosePackFile(): Promise<string | null> {
   return open({
     multiple: false,
     directory: false,
-    filters: [{ name: "Modrinth modpack", extensions: ["mrpack"] }],
+    filters: [{ name: "Modpack", extensions: PACK_FILE_EXTENSIONS }],
   });
 }
 
 export function isPackFile(path: string): boolean {
-  return path.toLowerCase().endsWith(".mrpack");
+  const lower = path.toLowerCase();
+  return PACK_FILE_EXTENSIONS.some((extension) =>
+    lower.endsWith(`.${extension}`),
+  );
 }
 
 export function versionsOfPacks(versions: PackVersions): ContentVersions {

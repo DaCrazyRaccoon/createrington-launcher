@@ -1366,7 +1366,7 @@ pub(crate) mod tests {
         ContentCategory, ContentDependency, ContentDownload, ContentFiles, ContentQuery,
         ContentSearch, PackFileSource, Pagination, ReleaseType,
     };
-    use launcher_content::{ContentError, HashedFile, IdentifiedFile, ProjectDetails};
+    use launcher_content::{ContentError, HashedFile, IdentifiedFile, PackFit, ProjectDetails};
 
     use super::*;
     use crate::{
@@ -1398,12 +1398,12 @@ pub(crate) mod tests {
         }
 
         /// A site that answers nothing but a server error.
-        fn down(mut self) -> Self {
+        pub(crate) fn down(mut self) -> Self {
             self.down = true;
             self
         }
 
-        fn project(mut self, id: &str, slug: &str, kind: ContentKind) -> Self {
+        pub(crate) fn project(mut self, id: &str, slug: &str, kind: ContentKind) -> Self {
             self.projects.push(Project {
                 source: self.site.clone(),
                 id: id.into(),
@@ -1420,7 +1420,7 @@ pub(crate) mod tests {
         }
 
         /// A file served by `site` at `/content/<name>`, or by nobody when `contents` is `None`.
-        fn file(
+        pub(crate) fn file(
             mut self,
             site: &Site,
             project_id: &str,
@@ -1468,7 +1468,7 @@ pub(crate) mod tests {
             self
         }
 
-        fn asked(&self) -> Vec<String> {
+        pub(crate) fn asked(&self) -> Vec<String> {
             self.asked.lock().unwrap().clone()
         }
 
@@ -1519,6 +1519,19 @@ pub(crate) mod tests {
                     total_pages: 1,
                 },
             })
+        }
+
+        async fn search_packs(
+            &self,
+            query: &ContentQuery,
+            fit: &PackFit,
+        ) -> Result<ContentSearch, ContentError> {
+            self.note(format!("search packs on {} loaders", fit.loaders.len()));
+            let query = ContentQuery {
+                kind: ContentKind::Modpack,
+                ..query.clone()
+            };
+            self.search(&query).await
         }
 
         async fn categories(
@@ -1581,6 +1594,21 @@ pub(crate) mod tests {
                 .find(|file| file.id == id)
                 .cloned()
                 .ok_or_else(|| not_found(&self.site))
+        }
+
+        async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+            self.note(format!("files by id {ids:?}"));
+            if self.down {
+                return Err(ContentError::Unavailable {
+                    site: self.site.clone(),
+                    status: 503,
+                });
+            }
+            Ok(ids
+                .iter()
+                .filter_map(|id| self.files.iter().find(|file| file.id == *id))
+                .cloned()
+                .collect())
         }
 
         async fn changelog(
@@ -3609,8 +3637,13 @@ pub(crate) mod tests {
             std::env::var("LAUNCHER_LIVE_ROOT").expect("LAUNCHER_LIVE_ROOT is the data root"),
         );
         let instances = crate::Instances::new(&root, launcher_core::config::Channel::Dev);
-        let installers =
-            crate::Installers::new(&root, instances.clone(), crate::testing::no_app()).unwrap();
+        let installers = crate::Installers::new(
+            &root,
+            instances.clone(),
+            crate::testing::no_app(),
+            crate::installer::tests::test_sites(),
+        )
+        .unwrap();
         let instance = instances.list().await.unwrap().remove(0);
         (installers, instance)
     }

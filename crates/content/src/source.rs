@@ -81,6 +81,32 @@ impl PackFit {
                 .iter()
                 .any(|version| self.minecraft_versions.contains(version))
     }
+
+    /// A modpack search for a site that narrows by one loader and one Minecraft version, as CurseForge does: the picked loader and version of the filters go into the target. `None` when a pick is outside the fit, so nothing the site would answer is installable. Without a pick the site is not narrowed, since it cannot be asked for several loaders at once: a pack on another loader is refused by its versions instead.
+    pub fn narrowed(&self, query: &ContentQuery) -> Option<ContentQuery> {
+        let loader = query.filters.loader.clone();
+        if loader
+            .as_ref()
+            .is_some_and(|picked| !self.loaders.contains(picked))
+        {
+            return None;
+        }
+        let minecraft_version = query.filters.minecraft_version.clone();
+        if minecraft_version
+            .as_ref()
+            .is_some_and(|picked| !self.minecraft_versions.contains(picked))
+        {
+            return None;
+        }
+        Some(ContentQuery {
+            kind: ContentKind::Modpack,
+            target: ContentTarget {
+                minecraft_version,
+                loader,
+            },
+            ..query.clone()
+        })
+    }
 }
 
 /// Where a project links to beside its own page.
@@ -131,13 +157,20 @@ impl ProjectDetails {
     }
 }
 
-/// A site that lists mods, resource packs and shaders: Modrinth asked directly, or CurseForge asked through the main app. Every answer has the same shape whichever site gave it.
+/// A site that lists mods, resource packs, shaders and modpacks: Modrinth asked directly, or CurseForge asked through the main app. Every answer has the same shape whichever site gave it.
 pub trait ContentSource: Sync {
     fn site(&self) -> ProjectSource;
 
     fn search(
         &self,
         query: &ContentQuery,
+    ) -> impl Future<Output = Result<ContentSearch, ContentError>> + Send;
+
+    /// The modpacks this launcher can install that match the query, narrowed by the query's `filters.loader` and `filters.minecraft_version` within `fit`. A pick outside the fit answers nothing.
+    fn search_packs(
+        &self,
+        query: &ContentQuery,
+        fit: &PackFit,
     ) -> impl Future<Output = Result<ContentSearch, ContentError>> + Send;
 
     /// The categories a search of this kind can narrow to, as the site lists them. Empty for a kind the site does not have.
@@ -168,6 +201,12 @@ pub trait ContentSource: Sync {
 
     /// One file with its address, hash and dependencies. `NotFound` when the site does not know it. A file alone does not say what its project is, so a site cannot refuse a modpack's file here: take IDs from `files` or from the instance's records.
     fn file(&self, id: &str) -> impl Future<Output = Result<ContentFile, ContentError>> + Send;
+
+    /// The files with these IDs, each as `file` answers it, in the order asked, for the files a pack manifest lists. One the site does not know is left out. As few requests as the site allows, never one per file.
+    fn files_by_id(
+        &self,
+        ids: &[&str],
+    ) -> impl Future<Output = Result<Vec<ContentFile>, ContentError>> + Send;
 
     /// What changed in the file with this ID, as the site holds it: Markdown from Modrinth, HTML from CurseForge. `None` when the site has none. `NotFound` when the site does not know the file, or it is not a file of the project. Asked for one file at a time, when the player wants to read it.
     fn changelog(

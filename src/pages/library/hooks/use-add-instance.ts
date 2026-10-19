@@ -73,7 +73,7 @@ function wasCancelled(error: unknown): boolean {
 export function useAddInstance(
   onCreated: (instance: Instance) => Promise<void>,
 ): AddInstance {
-  const [packSite, setPackSiteState] = useState<PackSite>("modrinth");
+  const [packSite, setPackSiteState] = useState<PackSite>("curseforge");
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);

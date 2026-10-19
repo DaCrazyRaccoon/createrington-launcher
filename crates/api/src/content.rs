@@ -25,6 +25,8 @@ pub const CONTENT_MAX_PAGE_SIZE: u32 = 50;
 pub const CONTENT_PROJECTS_MAX: usize = 100;
 /// The most fingerprints one lookup may ask about.
 pub const CONTENT_FINGERPRINTS_MAX: usize = 1000;
+/// The most files one lookup by ID may ask for.
+pub const CONTENT_FILES_MAX: usize = 1000;
 /// The most categories one search may narrow to, CurseForge's own limit.
 pub const CONTENT_CATEGORIES_MAX: usize = 10;
 
@@ -201,13 +203,22 @@ pub struct ContentSearch {
     pub pagination: Pagination,
 }
 
-/// The projects the app found by ID. An ID it does not know, or that is not a mod, a resource pack or a shader, comes back in `unknown_project_ids`.
+/// The projects the app found by ID. An ID it does not know, or that is not a mod, a resource pack, a shader or a modpack, comes back in `unknown_project_ids`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContentProjects {
     pub projects: Vec<Project>,
     #[serde(default)]
     pub unknown_project_ids: Vec<String>,
+}
+
+/// The files the app found by ID, in the order asked. An ID CurseForge does not know, or whose file `content_file` would not answer, comes back in `unknown_file_ids`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentFileBatch {
+    pub files: Vec<ContentFile>,
+    #[serde(default)]
+    pub unknown_file_ids: Vec<String>,
 }
 
 /// Which project and file one CurseForge fingerprint is.
@@ -442,6 +453,12 @@ struct FingerprintsBody<'a> {
     fingerprints: &'a [u32],
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FilesBody {
+    file_ids: Vec<String>,
+}
+
 /// Answers what the launcher asks the main app about content on CurseForge, as the signed-in player.
 pub trait AppContent: Sync {
     fn search_content(
@@ -468,7 +485,13 @@ pub trait AppContent: Sync {
         file_id: u64,
     ) -> impl Future<Output = Result<ContentFile, ApiError>> + Send;
 
-    /// One project in full. `ProjectNotFound` when CurseForge has no such project, or it is not a mod, a resource pack or a shader.
+    /// The files with these IDs, as `content_file` answers each, for the files a pack manifest lists. An ID the app does not answer comes back in the batch's `unknown_file_ids`.
+    fn content_files_by_id(
+        &self,
+        file_ids: &[u64],
+    ) -> impl Future<Output = Result<ContentFileBatch, ApiError>> + Send;
+
+    /// One project in full. `ProjectNotFound` when CurseForge has no such project, or it is not a mod, a resource pack, a shader or a modpack.
     fn content_project(
         &self,
         project_id: u64,
@@ -514,6 +537,10 @@ impl<A: AppContent + ?Sized> AppContent for &A {
 
     async fn content_file(&self, file_id: u64) -> Result<ContentFile, ApiError> {
         (**self).content_file(file_id).await
+    }
+
+    async fn content_files_by_id(&self, file_ids: &[u64]) -> Result<ContentFileBatch, ApiError> {
+        (**self).content_files_by_id(file_ids).await
     }
 
     async fn content_project(&self, project_id: u64) -> Result<ContentProjectDetails, ApiError> {
@@ -640,6 +667,26 @@ impl ApiClient {
             .get_as_within(&path, access_token, CONTENT_TIMEOUT)
             .await?;
         Ok(answer.file)
+    }
+
+    /// The files with these IDs, asked for in groups the app accepts. One batch can cost the app many CurseForge calls, so the app lets few through per player: a pack's files are asked for once per install, never per file.
+    pub async fn content_files_by_id(
+        &self,
+        access_token: &str,
+        file_ids: &[u64],
+    ) -> Result<ContentFileBatch, ApiError> {
+        let mut found = ContentFileBatch::default();
+        for file_ids in file_ids.chunks(CONTENT_FILES_MAX) {
+            let body = FilesBody {
+                file_ids: file_ids.iter().map(u64::to_string).collect(),
+            };
+            let part: ContentFileBatch = self
+                .post_as(FILES_PATH, access_token, &body, CONTENT_TIMEOUT)
+                .await?;
+            found.files.extend(part.files);
+            found.unknown_file_ids.extend(part.unknown_file_ids);
+        }
+        Ok(found)
     }
 
     pub async fn content_project(
@@ -914,6 +961,29 @@ mod tests {
         assert!(requests[0].starts_with("POST /api/launcher/content/projects "));
         assert!(requests[0].ends_with(r#""100"]}"#));
         assert!(requests[1].ends_with(r#"{"projectIds":["101"]}"#));
+    }
+
+    #[tokio::test]
+    async fn files_are_asked_for_by_their_ids_in_groups_of_a_thousand_and_read() {
+        let first =
+            format!(r#"{{"success":true,"data":{{"files":[{FILE}],"unknownFileIds":["2"]}}}}"#);
+        let first: &'static str = Box::leak(first.into_boxed_str());
+        let second = r#"{"success":true,"data":{"files":[],"unknownFileIds":["1001"]}}"#;
+        let (api, requests) = serve_all(vec![first, second]).await;
+        let ids: Vec<u64> = (1..=1001).collect();
+
+        let found = api.content_files_by_id("app-token", &ids).await.unwrap();
+
+        assert_eq!(found.files.len(), 1);
+        assert_eq!(found.files[0].id, "6641610");
+        assert_eq!(found.files[0].file_name, "create-1.21.1-6.0.6.jar");
+        assert_eq!(found.unknown_file_ids, ["2", "1001"]);
+        let requests = requests.await.unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].starts_with("POST /api/launcher/content/files "));
+        assert!(requests[0].contains(r#"{"fileIds":["1","#));
+        assert!(requests[0].ends_with(r#""1000"]}"#));
+        assert!(requests[1].ends_with(r#"{"fileIds":["1001"]}"#));
     }
 
     #[tokio::test]

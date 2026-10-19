@@ -19,7 +19,7 @@ use crate::{
 
 /// The pack file an instance of a Modrinth modpack keeps, as it was given to the launcher.
 pub(crate) const PACK_FILE: &str = "pack.mrpack";
-const INDEX_ENTRY: &str = "modrinth.index.json";
+pub(crate) const INDEX_ENTRY: &str = "modrinth.index.json";
 const FORMAT_VERSION: u64 = 1;
 const GAME: &str = "minecraft";
 const OVERRIDES: &str = "overrides/";

@@ -22,7 +22,7 @@ use launcher_auth::{
 use launcher_content::{
     Categories, Changelogs, ContentError, ContentSource, Curseforge, CurseforgeKey, HashedFile,
     IdentifiedFile, InstalledContent, KeyFailure, KeyStatus, KeyStore, KeyStoreError, Modrinth,
-    NewestFile, ProjectDetails,
+    NewestFile, PackFit, ProjectDetails,
 };
 use launcher_core::{
     config::{self, LauncherInfo},
@@ -37,7 +37,7 @@ use launcher_install::{
     AppHost, ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate,
     ContentVersions, DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome,
     InstallStatus, Installers, Instance, InstanceId, Instances, Layout, LoaderVersion,
-    PackFilePreview, PackHits, PackState, PackVersions, RemovePlan, RunningDownload,
+    PackFilePreview, PackHits, PackSites, PackState, PackVersions, RemovePlan, RunningDownload,
 };
 use launcher_presence::{Activity, Presence};
 use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsFailure};
@@ -407,14 +407,19 @@ async fn instance_contents(
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
-    modrinth: State<'_, Modrinth>,
+    modrinth: State<'_, Arc<Modrinth>>,
     key: State<'_, Arc<CurseforgeKey>>,
 ) -> Result<ContentRows, InstallFailure> {
     let found = instances.find(&instance).await?;
     let curseforge = Curseforge::with_key(auth.inner(), key.inner().clone());
     let contents = installers
         .of(&found)
-        .contents(auth.inner(), modrinth.inner(), &curseforge, refresh)
+        .contents(
+            auth.inner(),
+            modrinth.inner().as_ref(),
+            &curseforge,
+            refresh,
+        )
         .await?;
     Ok(ContentRows {
         stale: contents.stale,
@@ -599,14 +604,14 @@ async fn content_updates(
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
-    modrinth: State<'_, Modrinth>,
+    modrinth: State<'_, Arc<Modrinth>>,
     key: State<'_, Arc<CurseforgeKey>>,
 ) -> Result<ContentUpdateRows, InstallFailure> {
     let installer = installers.of(&instances.find(&instance).await?);
     let curseforge = Curseforge::with_key(auth.inner(), key.inner().clone());
     let (from_curseforge, from_modrinth) = tokio::join!(
         installer.content_updates(&curseforge, refresh),
-        installer.content_updates(modrinth.inner(), refresh),
+        installer.content_updates(modrinth.inner().as_ref(), refresh),
     );
     let mut rows = ContentUpdateRows::default();
     let answers = [
@@ -636,7 +641,9 @@ impl<'a> Site<'a> {
                 app.state::<Auth>().inner(),
                 app.state::<Arc<CurseforgeKey>>().inner().clone(),
             ))),
-            ProjectSource::Modrinth => Ok(Self::Modrinth(app.state::<Modrinth>().inner())),
+            ProjectSource::Modrinth => Ok(Self::Modrinth(
+                app.state::<Arc<Modrinth>>().inner().as_ref(),
+            )),
             other @ ProjectSource::Other(_) => Err(InstallError::ContentNotFound(other)),
         }
     }
@@ -654,6 +661,17 @@ impl ContentSource for Site<'_> {
         match self {
             Self::Curseforge(site) => site.search(query).await,
             Self::Modrinth(site) => site.search(query).await,
+        }
+    }
+
+    async fn search_packs(
+        &self,
+        query: &ContentQuery,
+        fit: &PackFit,
+    ) -> Result<ContentSearch, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.search_packs(query, fit).await,
+            Self::Modrinth(site) => site.search_packs(query, fit).await,
         }
     }
 
@@ -694,6 +712,13 @@ impl ContentSource for Site<'_> {
         match self {
             Self::Curseforge(site) => site.file(id).await,
             Self::Modrinth(site) => site.file(id).await,
+        }
+    }
+
+    async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.files_by_id(ids).await,
+            Self::Modrinth(site) => site.files_by_id(ids).await,
         }
     }
 
@@ -790,7 +815,8 @@ async fn content_plan_newest(
     let installer = app.state::<Installers>().of(&instance);
     let site = Site::of(&app, source)?;
     let mut plan = installer.content_plan_newest(&site, &project_id).await?;
-    plan.look_elsewhere(app.state::<Modrinth>().inner()).await;
+    plan.look_elsewhere(app.state::<Arc<Modrinth>>().inner().as_ref())
+        .await;
     Ok(plan)
 }
 
@@ -805,7 +831,8 @@ async fn content_plan(
     let installer = app.state::<Installers>().of(&instance);
     let site = Site::of(&app, source)?;
     let mut plan = installer.content_plan(&site, &file_id).await?;
-    plan.look_elsewhere(app.state::<Modrinth>().inner()).await;
+    plan.look_elsewhere(app.state::<Arc<Modrinth>>().inner().as_ref())
+        .await;
     Ok(plan)
 }
 
@@ -977,11 +1004,13 @@ async fn minecraft_versions(
 #[tauri::command]
 async fn instance_import_pack_file(
     path: String,
+    app: AppHandle,
     installers: State<'_, Installers>,
-    modrinth: State<'_, Modrinth>,
+    modrinth: State<'_, Arc<Modrinth>>,
 ) -> Result<Instance, InstallFailure> {
+    let curseforge = Site::of(&app, ProjectSource::Curseforge)?;
     Ok(installers
-        .import_pack_file(Path::new(&path), modrinth.inner())
+        .import_pack_file(Path::new(&path), modrinth.inner().as_ref(), &curseforge)
         .await?)
 }
 
@@ -992,30 +1021,21 @@ async fn fabric_versions(
     Ok(installers.fabric_versions().await?)
 }
 
-fn modpacks_on(source: ProjectSource) -> Result<(), InstallError> {
-    match source {
-        ProjectSource::Modrinth => Ok(()),
-        other => Err(InstallError::ContentNotFound(other)),
-    }
-}
-
 #[tauri::command]
 async fn pack_search(
     source: ProjectSource,
     text: String,
     filters: ContentFilters,
     page: u32,
+    app: AppHandle,
     installers: State<'_, Installers>,
-    modrinth: State<'_, Modrinth>,
 ) -> Result<PackHits, InstallFailure> {
-    modpacks_on(source)?;
+    let site = Site::of(&app, source)?;
     let page = ContentPage {
         page,
         limit: CONTENT_PAGE_SIZE,
     };
-    Ok(installers
-        .search_packs(modrinth.inner(), &text, filters, page)
-        .await?)
+    Ok(installers.search_packs(&site, &text, filters, page).await?)
 }
 
 #[tauri::command]
@@ -1023,26 +1043,22 @@ async fn pack_count(
     source: ProjectSource,
     text: String,
     filters: ContentFilters,
+    app: AppHandle,
     installers: State<'_, Installers>,
-    modrinth: State<'_, Modrinth>,
 ) -> Result<u32, InstallFailure> {
-    modpacks_on(source)?;
-    Ok(installers
-        .count_packs(modrinth.inner(), &text, filters)
-        .await?)
+    let site = Site::of(&app, source)?;
+    Ok(installers.count_packs(&site, &text, filters).await?)
 }
 
 #[tauri::command]
 async fn pack_details(
     source: ProjectSource,
     project_id: String,
+    app: AppHandle,
     installers: State<'_, Installers>,
-    modrinth: State<'_, Modrinth>,
 ) -> Result<ProjectDetails, InstallFailure> {
-    modpacks_on(source)?;
-    Ok(installers
-        .pack_details(modrinth.inner(), &project_id)
-        .await?)
+    let site = Site::of(&app, source)?;
+    Ok(installers.pack_details(&site, &project_id).await?)
 }
 
 #[tauri::command]
@@ -1050,17 +1066,15 @@ async fn pack_versions(
     source: ProjectSource,
     project_id: String,
     page: u32,
+    app: AppHandle,
     installers: State<'_, Installers>,
-    modrinth: State<'_, Modrinth>,
 ) -> Result<PackVersions, InstallFailure> {
-    modpacks_on(source)?;
+    let site = Site::of(&app, source)?;
     let page = ContentPage {
         page,
         limit: CONTENT_PAGE_SIZE,
     };
-    Ok(installers
-        .pack_versions(modrinth.inner(), &project_id, page)
-        .await?)
+    Ok(installers.pack_versions(&site, &project_id, page).await?)
 }
 
 #[tauri::command]
@@ -1069,12 +1083,12 @@ async fn pack_newest(
     project_id: String,
     loader: Option<ContentLoader>,
     minecraft_version: Option<String>,
+    app: AppHandle,
     installers: State<'_, Installers>,
-    modrinth: State<'_, Modrinth>,
 ) -> Result<ContentFile, InstallFailure> {
-    modpacks_on(source)?;
+    let site = Site::of(&app, source)?;
     Ok(installers
-        .pack_newest(modrinth.inner(), &project_id, loader, minecraft_version)
+        .pack_newest(&site, &project_id, loader, minecraft_version)
         .await?)
 }
 
@@ -1082,13 +1096,11 @@ async fn pack_newest(
 async fn instance_add_pack_version(
     source: ProjectSource,
     version_id: String,
+    app: AppHandle,
     installers: State<'_, Installers>,
-    modrinth: State<'_, Modrinth>,
 ) -> Result<Instance, InstallFailure> {
-    modpacks_on(source)?;
-    Ok(installers
-        .add_pack_version(modrinth.inner(), &version_id)
-        .await?)
+    let site = Site::of(&app, source)?;
+    Ok(installers.add_pack_version(&site, &version_id).await?)
 }
 
 #[tauri::command]
@@ -1702,15 +1714,21 @@ pub fn run() {
                 build,
                 session: Arc::new(ManagedSession(app.handle().clone())),
             };
-            app.manage(Installers::new(root, instances, app_host)?);
+            let modrinth = Arc::new(Modrinth::new()?);
+            let curseforge_key = Arc::new(CurseforgeKey::new(Arc::new(Keyring(
+                KeyringStore::curseforge_key(),
+            ))));
+            let sites = PackSites {
+                modrinth: Arc::clone(&modrinth),
+                curseforge_key: Some(Arc::clone(&curseforge_key)),
+            };
+            app.manage(Installers::new(root, instances, app_host, sites)?);
             app.manage(Servers::new(&layout)?);
             app.manage(Screenshots::new(&layout));
-            app.manage(Modrinth::new()?);
+            app.manage(modrinth);
             app.manage(Changelogs::new());
             app.manage(Categories::new());
-            app.manage(Arc::new(CurseforgeKey::new(Arc::new(Keyring(
-                KeyringStore::curseforge_key(),
-            )))));
+            app.manage(curseforge_key);
             app.manage(LogShare::new()?);
             let (presence, showing) = Presence::new(config::discord_client_id());
             app.manage(presence);

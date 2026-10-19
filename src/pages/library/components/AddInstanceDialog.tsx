@@ -87,6 +87,7 @@ const TABS: { id: AddTab; label: string }[] = [
 ];
 
 const SITES: { id: PackSite; label: string }[] = [
+  { id: "curseforge", label: SITE_LABELS.curseforge },
   { id: "modrinth", label: SITE_LABELS.modrinth },
   { id: "createrington", label: "Createrington" },
 ];
@@ -565,8 +566,9 @@ function ImportTab({ file, onClose }: { file: PackFile; onClose: () => void }) {
                 {preview.name}
               </span>
               <span className="text-muted-foreground truncate text-xs leading-4">
-                {preview.version} · {packGameLine(preview.game)} ·{" "}
-                {preview.files} {preview.files === 1 ? "file" : "files"}
+                {SITE_LABELS[preview.site]} · {preview.version} ·{" "}
+                {packGameLine(preview.game)} · {preview.files}{" "}
+                {preview.files === 1 ? "file" : "files"}
               </span>
             </div>
             <Button
@@ -597,10 +599,10 @@ function ImportTab({ file, onClose }: { file: PackFile; onClose: () => void }) {
             <FileUp className="size-9" />
           )}
           <span className="text-foreground font-medium">
-            Drop a Modrinth modpack file here
+            Drop a modpack file here
           </span>
           <span className="text-[13px]">
-            An .mrpack file from Modrinth or another launcher
+            A CurseForge .zip export or a Modrinth .mrpack file
           </span>
           <Button
             variant="outline"

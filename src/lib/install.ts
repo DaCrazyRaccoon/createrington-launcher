@@ -1,3 +1,4 @@
+import type { ContentFolder } from "./contents";
 import { invokeFor, invokeInTurn, stopWaitingRuns } from "./instances";
 
 export type InstallStep =
@@ -48,13 +49,21 @@ export type InstallFailureKind =
   | "repairing"
   | "remove"
   | "manual-files"
+  | "pack-files-unresolved"
   | "newer-launcher"
   | "unknown-instance"
   | "update-required";
 
+export interface ManualFile {
+  name: string;
+  pageUrl: string | null;
+  folder: ContentFolder;
+}
+
 export interface InstallFailure {
   kind: InstallFailureKind;
   message: string;
+  manual?: ManualFile[];
 }
 
 export interface Replaced {
