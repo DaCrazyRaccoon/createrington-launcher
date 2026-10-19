@@ -37,6 +37,7 @@ const LOADERS: Record<string, LoaderKind> = {
   neoforge: "neoforge",
   forge: "forge",
   fabric: "fabric",
+  quilt: "quilt",
 };
 
 const OFFERS_FRESH_MS = 10 * 60 * 1000;

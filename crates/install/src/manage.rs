@@ -215,6 +215,7 @@ fn content_loader(loader: &Loader) -> ContentLoader {
         Loader::NeoForge(_) => ContentLoader::Neoforge,
         Loader::Forge(_) => ContentLoader::Forge,
         Loader::Fabric(_) => ContentLoader::Fabric,
+        Loader::Quilt(_) => ContentLoader::Quilt,
     }
 }
 
@@ -1680,39 +1681,47 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_fabric_instance_asks_for_fabric_mods() {
-        let (installer, site, _root, _) =
-            custom_installer("manage-custom-fabric", "1.21.1", Some("fabric-0.16.5")).await;
-        let modrinth = FakeContent::new(ProjectSource::Modrinth)
-            .project("sodium", "sodium", ContentKind::Mod)
-            .file(
-                &site,
-                "sodium",
-                "sodium-v1",
-                "sodium.jar",
-                Some(b"sodium"),
-                &[],
+    async fn fabric_and_quilt_instances_ask_for_mods_of_their_loader() {
+        for (test, loader, asked) in [
+            (
+                "manage-custom-fabric",
+                "fabric-0.16.5",
+                ContentLoader::Fabric,
+            ),
+            ("manage-custom-quilt", "quilt-0.29.2", ContentLoader::Quilt),
+        ] {
+            let (installer, site, _root, _) = custom_installer(test, "1.21.1", Some(loader)).await;
+            let modrinth = FakeContent::new(ProjectSource::Modrinth)
+                .project("sodium", "sodium", ContentKind::Mod)
+                .file(
+                    &site,
+                    "sodium",
+                    "sodium-v1",
+                    "sodium.jar",
+                    Some(b"sodium"),
+                    &[],
+                );
+            let page = ContentPage { page: 0, limit: 20 };
+
+            let mods = installer
+                .content_search(
+                    &modrinth,
+                    ContentKind::Mod,
+                    "",
+                    ContentFilters::default(),
+                    page,
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(
+                mods.target,
+                ContentTarget {
+                    minecraft_version: Some("1.21.1".into()),
+                    loader: Some(asked),
+                }
             );
-        let page = ContentPage { page: 0, limit: 20 };
-
-        let mods = installer
-            .content_search(
-                &modrinth,
-                ContentKind::Mod,
-                "",
-                ContentFilters::default(),
-                page,
-            )
-            .await
-            .unwrap();
-
-        assert_eq!(
-            mods.target,
-            ContentTarget {
-                minecraft_version: Some("1.21.1".into()),
-                loader: Some(ContentLoader::Fabric),
-            }
-        );
+        }
     }
 
     #[tokio::test]

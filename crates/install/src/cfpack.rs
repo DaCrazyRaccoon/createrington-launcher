@@ -240,15 +240,15 @@ mod tests {
             read_manifest(&broken).await,
             Err(InstallError::Pack)
         ));
-        let forge = folder.join("forge.zip");
+        let liteloader = folder.join("liteloader.zip");
         std::fs::write(
-            &forge,
-            zip_of(&manifest_of("1.21.1", "quilt-0.26.0", &MODS), &[]),
+            &liteloader,
+            zip_of(&manifest_of("1.21.1", "liteloader-1.12.2", &MODS), &[]),
         )
         .unwrap();
         assert!(matches!(
-            read_manifest(&forge).await,
-            Err(InstallError::UnsupportedLoader(id)) if id == "quilt-0.26.0"
+            read_manifest(&liteloader).await,
+            Err(InstallError::UnsupportedLoader(id)) if id == "liteloader-1.12.2"
         ));
         assert!(
             matches!(read_manifest(&folder).await, Err(InstallError::NotAPack)),

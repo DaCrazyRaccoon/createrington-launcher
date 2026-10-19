@@ -93,6 +93,7 @@ const PACK_LOADERS: { id: string; label: string }[] = [
   { id: "neoforge", label: LOADER_LABELS.neoforge },
   { id: "forge", label: LOADER_LABELS.forge },
   { id: "fabric", label: LOADER_LABELS.fabric },
+  { id: "quilt", label: LOADER_LABELS.quilt },
 ];
 
 const CONTROL =

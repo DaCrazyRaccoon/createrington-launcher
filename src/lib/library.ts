@@ -20,6 +20,7 @@ const LOADER_NAMES: Record<LoaderKind, string> = {
   neoforge: "NeoForge",
   forge: "Forge",
   fabric: "Fabric",
+  quilt: "Quilt",
 };
 
 export function getLastView(): Promise<LastView> {

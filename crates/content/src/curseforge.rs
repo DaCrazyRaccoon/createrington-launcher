@@ -1,8 +1,9 @@
 use std::{collections::HashMap, future::Future, sync::Arc};
 
 use launcher_api::{
-    ApiError, AppContent, ContentCategory, ContentFile, ContentFiles, ContentKind, ContentPage,
-    ContentQuery, ContentSearch, ContentTarget, ErrorCode, LatestFile, Project, ProjectSource,
+    ApiError, AppContent, ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLoader,
+    ContentPage, ContentQuery, ContentSearch, ContentTarget, ErrorCode, LatestFile, Project,
+    ProjectSource,
 };
 
 use crate::{
@@ -271,7 +272,25 @@ pub(crate) struct Matched {
     pub(crate) file: ContentFile,
 }
 
-/// For each installed file whose project lists a newer file that fits the target, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one.
+/// CurseForge narrows by one loader. A search for mods on Quilt asks for Fabric's: far more projects name Fabric, and Quilt loads them.
+fn searched(query: &ContentQuery) -> ContentQuery {
+    let mut query = query.clone();
+    if query.kind == ContentKind::Mod && query.target.loader == Some(ContentLoader::Quilt) {
+        query.target.loader = Some(ContentLoader::Fabric);
+    }
+    query
+}
+
+/// The target for the files of a project that has none for the target's loader: the next loader that one loads, Fabric's for Quilt. A project with its own Quilt files keeps them.
+fn next_loaded(target: &ContentTarget) -> Option<ContentTarget> {
+    let next = target.loader.as_ref()?.loads().into_iter().nth(1)?;
+    Some(ContentTarget {
+        loader: Some(next),
+        ..target.clone()
+    })
+}
+
+/// For each installed file whose project lists a newer file that fits the target, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one. A mod fits by any loader the target's loader loads.
 pub(crate) fn newest_of(
     projects: &[Project],
     installed: &[InstalledContent],
@@ -292,10 +311,12 @@ pub(crate) fn newest_of(
                 .as_ref()
                 .is_none_or(|version| latest.game_version == *version);
             let loader_fits = file.kind != ContentKind::Mod
-                || target
-                    .loader
-                    .as_ref()
-                    .is_none_or(|loader| latest.loader.as_ref() == Some(loader));
+                || target.loader.as_ref().is_none_or(|loader| {
+                    latest
+                        .loader
+                        .as_ref()
+                        .is_some_and(|latest| loader.loads().contains(latest))
+                });
             version_fits && loader_fits
         };
         let found = project
@@ -388,6 +409,7 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
     }
 
     async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
+        let query = &searched(query);
         self.first(
             |site| async move { site.search(query).await },
             self.app_search(query),
@@ -437,9 +459,19 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
         target: &ContentTarget,
         page: ContentPage,
     ) -> Result<ContentFiles, ContentError> {
+        let listed = self
+            .first(
+                |site| async move { site.files(project_id, target, page).await },
+                self.app_files(project_id, target, page),
+            )
+            .await?;
+        let Some(next) = next_loaded(target).filter(|_| listed.pagination.total == 0) else {
+            return Ok(listed);
+        };
+        let next = &next;
         self.first(
-            |site| async move { site.files(project_id, target, page).await },
-            self.app_files(project_id, target, page),
+            |site| async move { site.files(project_id, next, page).await },
+            self.app_files(project_id, next, page),
         )
         .await
     }
@@ -577,21 +609,39 @@ mod tests {
         async fn content_files(
             &self,
             project_id: u64,
-            _target: &ContentTarget,
+            target: &ContentTarget,
             page: ContentPage,
         ) -> Result<ContentFiles, ApiError> {
             self.refuse()?;
+            let loader = target
+                .loader
+                .as_ref()
+                .map(|loader| format!(" on {}", loader.name()))
+                .unwrap_or_default();
             self.asked.lock().unwrap().push(format!(
-                "files {project_id} page {} limit {}",
+                "files {project_id} page {} limit {}{loader}",
                 page.page, page.limit
             ));
+            let files: Vec<ContentFile> = self
+                .files
+                .iter()
+                .filter(|file| file.project_id == project_id.to_string())
+                .filter(|file| {
+                    target
+                        .loader
+                        .as_ref()
+                        .is_none_or(|loader| file.loaders.contains(loader))
+                })
+                .cloned()
+                .collect();
+            let total = files.len() as u32;
             Ok(ContentFiles {
-                files: Vec::new(),
+                files,
                 pagination: Pagination {
                     page: page.page,
                     limit: page.limit,
-                    total: 0,
-                    total_pages: 0,
+                    total,
+                    total_pages: total.min(1),
                 },
             })
         }
@@ -1156,6 +1206,87 @@ mod tests {
             app.asked.lock().unwrap().len(),
             2,
             "a pick outside the fit asks nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_quilt_instance_finds_fabric_mods_and_keeps_a_projects_own_quilt_files() {
+        let fabric_only = ContentFile {
+            loaders: vec![ContentLoader::Fabric],
+            ..file("70", "7")
+        };
+        let quilt = ContentFile {
+            loaders: vec![ContentLoader::Quilt],
+            ..file("81", "8")
+        };
+        let both = ContentFile {
+            loaders: vec![ContentLoader::Fabric],
+            ..file("80", "8")
+        };
+        let mut seven = project("7");
+        seven.latest_files = vec![
+            latest("70", "1.21.1", Some(ContentLoader::Fabric)),
+            latest("75", "1.21.1", Some(ContentLoader::Neoforge)),
+        ];
+        let app = FakeApp {
+            projects: vec![seven],
+            files: vec![fabric_only, quilt, both],
+            ..FakeApp::default()
+        };
+        let curseforge = Curseforge::new(&app);
+        let target = ContentTarget {
+            minecraft_version: Some("1.21.1".into()),
+            loader: Some(ContentLoader::Quilt),
+        };
+        let search = |kind: ContentKind| ContentQuery {
+            text: "x".into(),
+            kind,
+            target: target.clone(),
+            filters: ContentFilters::default(),
+            page: ContentPage::default(),
+        };
+
+        curseforge.search(&search(ContentKind::Mod)).await.unwrap();
+        curseforge
+            .search(&search(ContentKind::Modpack))
+            .await
+            .unwrap();
+        let of_seven = curseforge
+            .files("7", &target, ContentPage::default())
+            .await
+            .unwrap();
+        let of_eight = curseforge
+            .files("8", &target, ContentPage::default())
+            .await
+            .unwrap();
+        let newest = curseforge
+            .newest(
+                &[InstalledContent {
+                    project_id: "7".into(),
+                    file_id: "60".into(),
+                    sha1: String::new(),
+                    kind: ContentKind::Mod,
+                }],
+                &target,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(of_seven.files[0].id, "70");
+        assert_eq!(of_eight.files.len(), 1);
+        assert_eq!(of_eight.files[0].id, "81");
+        assert_eq!(newest.len(), 1);
+        assert_eq!(newest[0].file_id, "70");
+        assert_eq!(
+            *app.asked.lock().unwrap(),
+            [
+                "search x mod limit 20 for 1.21.1 on fabric",
+                "search x modpack limit 20 for 1.21.1 on quilt",
+                "files 7 page 0 limit 20 on quilt",
+                "files 7 page 0 limit 20 on fabric",
+                "files 8 page 0 limit 20 on quilt",
+                "projects [7]",
+            ]
         );
     }
 

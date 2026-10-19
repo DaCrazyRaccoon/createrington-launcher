@@ -122,6 +122,9 @@ describe("gameLine", () => {
     expect(gameLine({ minecraftVersion: "1.20.1", loader: "forge" })).toBe(
       "Forge 1.20.1",
     );
+    expect(gameLine({ minecraftVersion: "1.20.1", loader: "quilt" })).toBe(
+      "Quilt 1.20.1",
+    );
   });
 
   test("names Minecraft for a loader the launcher does not know", () => {

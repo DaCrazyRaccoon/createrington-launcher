@@ -1755,12 +1755,12 @@ pub(crate) mod tests {
         let instances = Instances::new(&root, Channel::Dev);
 
         let refused = instances
-            .create_custom("Quilt", "1.21.1", Some("quilt-0.26.0"))
+            .create_custom("LiteLoader", "1.21.1", Some("liteloader-1.12.2"))
             .await;
 
         assert!(matches!(
             refused,
-            Err(InstallError::UnsupportedLoader(name)) if name == "quilt-0.26.0"
+            Err(InstallError::UnsupportedLoader(name)) if name == "liteloader-1.12.2"
         ));
         assert!(!root.join("instances").exists());
     }

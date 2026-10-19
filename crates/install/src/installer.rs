@@ -653,13 +653,19 @@ impl Installers {
         fabric::versions(&self.downloader, &self.loaders.fabric_meta_url).await
     }
 
-    /// What a modpack has to run on for this launcher to install it: NeoForge, Forge or Fabric, on a version among `minecraft_versions`.
+    /// The versions of the Quilt loader an instance can be made with, the stable ones first and each group the newest first, as Quilt's meta server lists them.
+    pub async fn quilt_versions(&self) -> Result<Vec<LoaderVersion>, InstallError> {
+        fabric::versions(&self.downloader, &self.loaders.quilt_meta_url).await
+    }
+
+    /// What a modpack has to run on for this launcher to install it: NeoForge, Forge, Fabric or Quilt, on a version among `minecraft_versions`.
     pub async fn pack_fit(&self) -> Result<PackFit, InstallError> {
         Ok(PackFit {
             loaders: vec![
                 ContentLoader::Neoforge,
                 ContentLoader::Forge,
                 ContentLoader::Fabric,
+                ContentLoader::Quilt,
             ],
             minecraft_versions: self.minecraft_versions().await?,
         })
@@ -2553,6 +2559,7 @@ pub(crate) mod tests {
             forge_maven_url: maven.url.clone(),
             neoforge_maven_url: maven.url,
             fabric_meta_url: site.url("/meta"),
+            quilt_meta_url: site.url("/quilt-meta"),
         };
         let sites = PackSites {
             modrinth: Arc::new(Modrinth::at(&site.url("")).unwrap()),
@@ -4610,10 +4617,10 @@ displayURL = "https://example.com/handmade"
         ));
         *source.refusal.lock().unwrap() = None;
 
-        source.pack.lock().unwrap().mod_loader.id = "quilt-0.26.0".into();
+        source.pack.lock().unwrap().mod_loader.id = "liteloader-1.12.2".into();
         let result = installer.install(&source).await;
         assert!(
-            matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "quilt-0.26.0")
+            matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "liteloader-1.12.2")
         );
         assert!(site.requests().is_empty());
         assert_eq!(installer.status(), idle(0, 0));
@@ -4950,6 +4957,34 @@ displayURL = "https://example.com/handmade"
     }
 
     #[tokio::test]
+    async fn custom_instance_with_quilt_installs_it_beside_fabric_and_starts_through_its_knot() {
+        let loader = format!("quilt-{}", fabric::tests::QUILT_VERSION);
+        let (installer, site, root, _) =
+            custom_installer("installer-custom-quilt", "1.21.1", Some(&loader)).await;
+        let meta = fabric::tests::publish_quilt(&site, fabric::tests::QUILT_VERSION, "1.21.1");
+        let source = pack(&site);
+
+        installer.install(&source).await.unwrap();
+
+        let all = JAVA_BYTES + CLIENT_BYTES + meta.size;
+        assert_eq!(installer.status(), idle(all, all));
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            custom_state(PackAction::Play, Some(LoaderKind::Quilt))
+        );
+        assert!(root.join("shared/quilt/0.29.2-1.21.1.json").is_file());
+        assert!(!root.join("shared/fabric").exists());
+        let profile = installer.profile().await.unwrap();
+        assert_eq!(profile.main_class, fabric::tests::QUILT_MAIN_CLASS);
+        assert_eq!(profile.values["version_name"], "quilt-loader-0.29.2-1.21.1");
+        assert!(profile.values["classpath"].contains("quilt-loader-0.29.2.jar"));
+        assert!(profile.values["classpath"].contains("hashed-1.21.1.jar"));
+        assert!(profile.values["classpath"].contains("intermediary-1.21.1.jar"));
+        assert_eq!(asked(&source), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn fabric_made_for_another_minecraft_version_is_refused_by_name() {
         let (installer, site, root, _) = custom_installer(
             "installer-custom-fabric-mismatch",
@@ -4979,7 +5014,7 @@ displayURL = "https://example.com/handmade"
     }
 
     #[tokio::test]
-    async fn fabric_versions_are_listed_from_the_meta_server() {
+    async fn fabric_and_quilt_versions_are_listed_from_their_meta_servers() {
         let (installers, site, root, _) = installers("installer-fabric-versions").await;
         site.page(
             "/meta/versions/loader",
@@ -5005,20 +5040,34 @@ displayURL = "https://example.com/handmade"
                 },
             ]
         );
+        site.page(
+            "/quilt-meta/versions/loader",
+            &serde_json::to_vec(&json!([
+                {"version": "0.30.2-beta.1"},
+                {"version": "0.29.2"},
+            ]))
+            .unwrap(),
+        );
+        let listed = installers.quilt_versions().await.unwrap();
+        let names: Vec<_> = listed
+            .iter()
+            .map(|loader| (loader.version.as_str(), loader.stable))
+            .collect();
+        assert_eq!(names, [("0.29.2", true), ("0.30.2-beta.1", false)]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
     async fn custom_instance_made_for_a_loader_this_launcher_does_not_install_is_reported() {
         let (installers, site, root, _) = installers("installer-custom-unsupported").await;
-        let folder = root.join("instances").join("Quilt");
+        let folder = root.join("instances").join("LiteLoader");
         std::fs::create_dir_all(&folder).unwrap();
         let stored = json!({
             "format": 1,
-            "id": "quilt-by-hand",
-            "name": "Quilt",
+            "id": "liteloader-by-hand",
+            "name": "LiteLoader",
             "channel": "dev",
-            "origin": { "source": "custom", "minecraftVersion": "1.21.1", "loader": "quilt-0.26.0" },
+            "origin": { "source": "custom", "minecraftVersion": "1.21.1", "loader": "liteloader-1.12.2" },
             "createdAt": 1_790_000_000,
         });
         std::fs::write(
@@ -5034,7 +5083,7 @@ displayURL = "https://example.com/handmade"
         let installer = installers.new_for(&instance);
         let source = pack(&site);
 
-        let refused = |result: Result<_, InstallError>| matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "quilt-0.26.0");
+        let refused = |result: Result<_, InstallError>| matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "liteloader-1.12.2");
         assert!(refused(installer.install(&source).await.map(|_| ())));
         assert!(refused(installer.pack_state(&source).await.map(|_| ())));
         assert!(refused(installer.profile().await.map(|_| ())));
@@ -5081,7 +5130,7 @@ displayURL = "https://example.com/handmade"
         ));
         assert!(matches!(
             installers
-                .create_custom("Quilt", "1.21.1", Some("quilt-0.26.0"))
+                .create_custom("LiteLoader", "1.21.1", Some("liteloader-1.12.2"))
                 .await,
             Err(InstallError::UnsupportedLoader(_))
         ));
@@ -5564,21 +5613,21 @@ displayURL = "https://example.com/handmade"
                 .await,
             Err(InstallError::NotAPack)
         ));
-        let quilt = mrpack::tests::pack_file(
+        let unsafe_loader = mrpack::tests::pack_file(
             &mrpack::tests::index_json(
                 "1",
-                mrpack::tests::dependencies("1.21.1", Some(("quilt-loader", "0.26.0"))),
+                mrpack::tests::dependencies("1.21.1", Some(("quilt-loader", "../0.29.2"))),
                 vec![],
             ),
             &[],
         );
-        let quilt_path = picked.join("quilt.mrpack");
-        std::fs::write(&quilt_path, quilt).unwrap();
+        let unsafe_path = picked.join("unsafe.mrpack");
+        std::fs::write(&unsafe_path, unsafe_loader).unwrap();
         assert!(matches!(
             installers
-                .import_pack_file(&quilt_path, &modrinth, &no_site())
+                .import_pack_file(&unsafe_path, &modrinth, &no_site())
                 .await,
-            Err(InstallError::UnsupportedLoader(id)) if id == "quilt-0.26.0"
+            Err(InstallError::UnsupportedLoader(id)) if id == "quilt-../0.29.2"
         ));
         let unreachable = Modrinth::at("http://127.0.0.1:1").unwrap();
         assert!(matches!(

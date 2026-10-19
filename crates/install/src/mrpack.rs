@@ -492,19 +492,26 @@ pub(crate) mod tests {
         ))
         .unwrap();
         assert_eq!(forge.game.loader, Some(Loader::Forge("47.4.10".into())));
-        let plain = index_of_json(index_json("4", dependencies("1.21.1", None), vec![])).unwrap();
+        let quilt = index_of_json(index_json(
+            "4",
+            dependencies("1.20.1", Some(("quilt-loader", "0.29.2"))),
+            vec![],
+        ))
+        .unwrap();
+        assert_eq!(quilt.game.loader, Some(Loader::Quilt("0.29.2".into())));
+        let plain = index_of_json(index_json("5", dependencies("1.21.1", None), vec![])).unwrap();
         assert_eq!(plain.game.loader, None);
     }
 
     #[test]
-    fn loaders_this_launcher_does_not_install_and_broken_indexes_are_refused() {
+    fn loader_versions_this_launcher_does_not_install_and_broken_indexes_are_refused() {
         let refused = index_of_json(index_json(
             "1",
-            dependencies("1.21.1", Some(("quilt-loader", "0.26.0"))),
+            dependencies("1.21.1", Some(("quilt-loader", "../0.29.2"))),
             vec![],
         ));
         assert!(
-            matches!(refused, Err(InstallError::UnsupportedLoader(id)) if id == "quilt-0.26.0")
+            matches!(refused, Err(InstallError::UnsupportedLoader(id)) if id == "quilt-../0.29.2")
         );
         let broken = [
             json!({ "formatVersion": 2, "game": "minecraft", "versionId": "1", "name": "x", "files": [], "dependencies": { "minecraft": "1.21.1" } }),
