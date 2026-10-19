@@ -21,7 +21,7 @@ import type { Session } from "@/hooks/use-session";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
 import type { Profile } from "@/lib/auth";
 import { stopGame } from "@/lib/game";
-import type { Instance } from "@/lib/instances";
+import { onInstanceGone, type Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
 import { runsOn, type OpenIntent } from "@/lib/mainAction";
@@ -63,7 +63,7 @@ interface MainScreenProps {
   update: LauncherUpdate;
   pendingJoin: PendingJoin | null;
   pendingRun: PendingRun | null;
-  onInstanceGone: () => Promise<Instance | null>;
+  onInstanceRemoved: () => Promise<void>;
   onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
   onOpenElsewhere: (instance: string, intent: OpenIntent) => Promise<boolean>;
@@ -81,7 +81,7 @@ export function MainScreen({
   update,
   pendingJoin,
   pendingRun,
-  onInstanceGone,
+  onInstanceRemoved,
   onInstanceDescribed,
   onReady,
   onOpenElsewhere,
@@ -91,11 +91,15 @@ export function MainScreen({
 }: MainScreenProps) {
   const modpack = useModpack(instance);
   const latest = useRef<MainAction | null>(null);
+  const navigation = useNavigation(startsInLibrary);
   const action = useMainAction(
     instance.id,
     profile.appReachable,
     session.refuse,
-    () => onInstanceGone().then((next) => next?.id ?? null),
+    () => {
+      navigation.go("library");
+      return onInstanceRemoved();
+    },
     (finished) =>
       showFinished(finished, modpack.name, () => {
         const now = latest.current;
@@ -106,7 +110,6 @@ export function MainScreen({
   const memory = useMemory(instance.id, action.removals);
   const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
-  const navigation = useNavigation(startsInLibrary);
   usePresencePage(instance, navigation.page, navigation.inLibrary);
   const sitePack =
     instance.origin.source === "modrinth" ||
@@ -158,12 +161,21 @@ export function MainScreen({
     navigation.page === "library",
   );
   const inLibrary = navigation.inLibrary;
+  const go = navigation.go;
   const [stopping, setStopping] = useState<StopTarget | null>(null);
   if (stopping && library.playing !== stopping.id) setStopping(null);
 
   useEffect(() => {
     latest.current = action;
   });
+
+  useEffect(
+    () =>
+      onInstanceGone((gone) => {
+        if (gone === instance.id && !inLibrary) go("library");
+      }),
+    [instance.id, inLibrary, go],
+  );
 
   useEffect(() => {
     setLastView(

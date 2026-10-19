@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   invokeInTurn,
   isInTurn,
+  onInstanceGone,
   openInstanceFolder,
   refreshed,
   stopWaitingRuns,
@@ -273,5 +274,34 @@ describe("openInstanceFolder", () => {
 
     asked[0].answer("installed");
     await expect(install).resolves.toBe("installed");
+  });
+});
+
+describe("onInstanceGone", () => {
+  test("names the instance a command no longer finds, and nothing else", async () => {
+    const gone: string[] = [];
+    const stop = onInstanceGone((instance) => gone.push(instance));
+    const missing = openInstanceFolder("missing");
+    const refused = openInstanceFolder("busy");
+    await settled();
+
+    asked[0].refuse({ kind: "unknown-instance", message: "gone" });
+    await expect(missing).rejects.toEqual({
+      kind: "unknown-instance",
+      message: "gone",
+    });
+    asked[1].refuse({ kind: "in-progress", message: "running" });
+    await expect(refused).rejects.toEqual({
+      kind: "in-progress",
+      message: "running",
+    });
+    expect(gone).toEqual(["missing"]);
+
+    stop();
+    const later = openInstanceFolder("missing");
+    await settled();
+    asked[2].refuse({ kind: "unknown-instance", message: "gone" });
+    await expect(later).rejects.toBeDefined();
+    expect(gone).toEqual(["missing"]);
   });
 });

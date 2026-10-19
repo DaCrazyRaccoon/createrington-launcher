@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   canGoBack,
   canGoForward,
@@ -57,15 +57,16 @@ export function useNavigation(startInLibrary: boolean): Navigation {
     ),
   );
   const view = current(history);
+  const go = useCallback((page: Page) => {
+    setHistory((now) => visited(now, viewOf(page, current(now)), isSameView));
+  }, []);
 
   return {
     page: view.page,
     inLibrary: view.library,
     canGoBack: canGoBack(history),
     canGoForward: canGoForward(history),
-    go(page) {
-      setHistory((now) => visited(now, viewOf(page, current(now)), isSameView));
-    },
+    go,
     back() {
       setHistory(wentBack);
     },

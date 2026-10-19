@@ -41,7 +41,7 @@ function App() {
           session={session}
           info={info}
           update={update}
-          onInstanceGone={instances.reload}
+          onInstanceRemoved={instances.reload}
           onInstanceDescribed={instances.refresh}
           onReady={setMainReady}
           pendingJoin={pendingJoin}

@@ -11,7 +11,7 @@ export interface Instances {
   picked: Instance | null;
   startsInLibrary: boolean;
   failed: boolean;
-  reload: () => Promise<Instance | null>;
+  reload: () => Promise<void>;
   refresh: () => void;
   pick: (id: string) => Promise<Instance | null>;
 }
@@ -41,12 +41,8 @@ export function useInstances(wanted: boolean): Instances {
           const first = byName(instances)[0] ?? null;
           setPicked(first);
           setFailed(first === null);
-          return first;
         })
-        .catch(() => {
-          setFailed(true);
-          return null;
-        }),
+        .catch(() => setFailed(true)),
     [],
   );
 

@@ -22,7 +22,7 @@ export interface Instance {
   project: InstanceProject | null;
 }
 
-const goneListeners = new Set<() => void>();
+const goneListeners = new Set<(instance: string) => void>();
 
 export function listInstances(): Promise<Instance[]> {
   return invoke<Instance[]>("instances_list");
@@ -86,7 +86,9 @@ export function refreshed(
   return same ? shown : now;
 }
 
-export function onInstanceGone(listener: () => void): () => void {
+export function onInstanceGone(
+  listener: (instance: string) => void,
+): () => void {
   goneListeners.add(listener);
   return () => {
     goneListeners.delete(listener);
@@ -100,7 +102,7 @@ export function invokeFor<T>(
 ): Promise<T> {
   return invoke<T>(command, { ...args, instance }).catch((error: unknown) => {
     if (isFailure(error) && error.kind === "unknown-instance") {
-      goneListeners.forEach((listener) => listener());
+      goneListeners.forEach((listener) => listener(instance));
     }
     throw error;
   });

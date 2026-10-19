@@ -93,7 +93,7 @@ export function useMainAction(
   instance: string,
   appReachable: boolean,
   onRefused: (error: AuthFailure) => void,
-  onGone: () => Promise<string | null>,
+  onGone: () => Promise<void>,
   onFinished: (finished: Finished) => void,
   onDescribed: () => void,
 ): MainAction {
@@ -402,10 +402,9 @@ export function useMainAction(
     });
     removePack(instance)
       .then(() => gone.current())
-      .then((next) => (next === null ? null : checkOf(next)))
-      .then((state) => {
+      .then(() => {
         setActivity(IDLE);
-        if (state) report({ purpose: "remove", version: null, replaced: [] });
+        report({ purpose: "remove", version: null, replaced: [] });
       })
       .catch((error: unknown) => check().then(() => fail(error, "remove")))
       .finally(() => setRemovals((count) => count + 1));
