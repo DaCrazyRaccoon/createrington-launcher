@@ -10,7 +10,7 @@ import {
   type ProjectDetails,
 } from "./contents";
 import type { ReleaseGame } from "./install";
-import type { Instance } from "./instances";
+import { invokeFor, type Instance } from "./instances";
 import { invoke } from "./invoke";
 import type { Pagination } from "./releases";
 
@@ -32,6 +32,7 @@ export interface PackVersions {
   files: PackVersion[];
   pagination: Pagination;
   held: string | null;
+  newest: string | null;
 }
 
 export interface PackFilePreview {
@@ -74,6 +75,13 @@ export function getPackVersions(
   page: number,
 ): Promise<PackVersions> {
   return invoke<PackVersions>("pack_versions", { source, projectId, page });
+}
+
+export function getInstancePackVersions(
+  instance: string,
+  page: number,
+): Promise<PackVersions> {
+  return invokeFor<PackVersions>("instance_pack_versions", instance, { page });
 }
 
 export function newestPack(

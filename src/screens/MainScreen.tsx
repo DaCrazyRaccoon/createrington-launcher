@@ -13,6 +13,7 @@ import { useModpack } from "@/screens/hooks/use-modpack";
 import { useNavigation } from "@/hooks/use-navigation";
 import { usePresencePage } from "@/screens/hooks/use-presence-page";
 import { useReleaseNotes } from "@/hooks/use-release-notes";
+import { usePackVersions } from "@/pages/modpack/versions/hooks/use-pack-versions";
 import { useReleases } from "@/pages/modpack/versions/hooks/use-releases";
 import { useScreenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useServers } from "@/pages/servers/hooks/use-servers";
@@ -107,11 +108,19 @@ export function MainScreen({
   const sidebar = useSidebar();
   const navigation = useNavigation(startsInLibrary);
   usePresencePage(instance, navigation.page, navigation.inLibrary);
+  const sitePack =
+    instance.origin.source === "modrinth" ||
+    instance.origin.source === "curseforge";
   const releases = useReleases(
     instance.id,
-    navigation.page === "versions",
+    navigation.page === "versions" && !sitePack,
     action,
     session.refuse,
+  );
+  const packVersions = usePackVersions(
+    instance.id,
+    navigation.page === "versions" && sitePack,
+    action,
   );
   const contents = useContents(
     instance.id,
@@ -297,6 +306,7 @@ export function MainScreen({
               page={navigation.page}
               action={action}
               releases={releases}
+              packVersions={sitePack ? packVersions : null}
               contents={contents}
               updates={updates}
               contentActions={contentActions}

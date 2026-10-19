@@ -52,6 +52,7 @@ describe("versionsOfPacks", () => {
       files: [version("new", true), version("quilt", false, ["quilt"])],
       pagination: PAGINATION,
       held: "new",
+      newest: null,
     });
     expect(converted.installed).toBe("new");
     expect(converted.target).toEqual({ minecraftVersion: null, loader: null });

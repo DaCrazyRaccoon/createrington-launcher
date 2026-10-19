@@ -38,6 +38,7 @@ use crate::{
     layout::Layout,
     loader::{self, GameVersion, Loader, LoaderKind, LoaderPlan, LoaderSources, LoaderVersion},
     lock::SharedLock,
+    manage,
     marker::Recorded,
     minecraft::{self, ClientPlan},
     mojang::{Mojang, Releases},
@@ -149,6 +150,8 @@ pub struct PackVersions {
     pub pagination: Pagination,
     /// The version the first instance made from this pack holds, when one exists.
     pub held: Option<String>,
+    /// The newest version that runs on the game the instance has installed, when the list is an instance's and the site named one.
+    pub newest: Option<String>,
 }
 
 /// A version of a modpack as its site lists it, and whether this launcher installs it.
@@ -516,6 +519,45 @@ impl KeptPack {
     }
 }
 
+/// Whether `file` names the loader and the Minecraft version of `target`, each when the target has one.
+fn fits_target(file: &ContentFile, target: &ContentTarget) -> bool {
+    target
+        .loader
+        .as_ref()
+        .is_none_or(|loader| file.loaders.contains(loader))
+        && target
+            .minecraft_version
+            .as_ref()
+            .is_none_or(|version| file.game_versions.contains(version))
+}
+
+/// The newest version of the modpack with this ID on `site` that fits `target` and `within`, read page by page as the site lists them, the newest first. `None` when the pack has none.
+async fn newest_fitting(
+    site: &impl ContentSource,
+    project_id: &str,
+    target: &ContentTarget,
+    within: impl Fn(&ContentFile) -> bool,
+) -> Result<Option<ContentFile>, InstallError> {
+    let mut page = ContentPage {
+        page: 0,
+        limit: CONTENT_MAX_PAGE_SIZE,
+    };
+    loop {
+        let listed = site.files(project_id, target, page).await?;
+        let found = listed
+            .files
+            .into_iter()
+            .find(|file| fits_target(file, target) && within(file));
+        if found.is_some() {
+            return Ok(found);
+        }
+        page.page += 1;
+        if page.page >= listed.pagination.total_pages {
+            return Ok(None);
+        }
+    }
+}
+
 /// The pack file an instance with `origin` keeps, by name. `None` for an instance that installs from no pack file.
 fn kept_pack_file(origin: &Origin) -> Option<&'static str> {
     match origin {
@@ -765,6 +807,50 @@ impl Installers {
             files,
             pagination: listed.pagination,
             held,
+            newest: None,
+        })
+    }
+
+    /// One page of the versions of the modpack `instance` installs from, as `pack_versions` lists them, with the version the instance holds and the newest one that runs on its game. `NoPack` for an instance whose pack no site knows. CurseForge is asked with the player's key when one is set, through `app` otherwise.
+    pub async fn instance_pack_versions(
+        &self,
+        instance: &Instance,
+        app: &impl AppContent,
+        page: ContentPage,
+    ) -> Result<PackVersions, InstallError> {
+        let Some((site, Some(project_id))) = instance.origin.pack_site() else {
+            return Err(InstallError::NoPack);
+        };
+        let installer = self.of(instance);
+        let fit = self.pack_fit().await?;
+        let target = ContentTarget::default();
+        let listed = match site {
+            ProjectSource::Modrinth => self.sites.modrinth.files(project_id, &target, page).await?,
+            ProjectSource::Curseforge => {
+                installer
+                    .curseforge(app)
+                    .files(project_id, &target, page)
+                    .await?
+            }
+            other @ ProjectSource::Other(_) => return Err(InstallError::ContentNotFound(other)),
+        };
+        let newest = match installer.pack_game().await? {
+            Some(game) => installer.newest_pack_version(app, &game).await?,
+            None => None,
+        };
+        let files = listed
+            .files
+            .into_iter()
+            .map(|file| PackVersion {
+                fits: fit.fits(&file),
+                file,
+            })
+            .collect();
+        Ok(PackVersions {
+            files,
+            pagination: listed.pagination,
+            held: instance.origin.pack_version_id().map(str::to_owned),
+            newest: newest.map(|file| file.id),
         })
     }
 
@@ -781,31 +867,9 @@ impl Installers {
             minecraft_version,
             loader,
         };
-        let wanted = |file: &ContentFile| {
-            fit.fits(file)
-                && target
-                    .loader
-                    .as_ref()
-                    .is_none_or(|loader| file.loaders.contains(loader))
-                && target
-                    .minecraft_version
-                    .as_ref()
-                    .is_none_or(|version| file.game_versions.contains(version))
-        };
-        let mut page = ContentPage {
-            page: 0,
-            limit: CONTENT_MAX_PAGE_SIZE,
-        };
-        loop {
-            let listed = site.files(project_id, &target, page).await?;
-            if let Some(file) = listed.files.into_iter().find(wanted) {
-                return Ok(file);
-            }
-            page.page += 1;
-            if page.page >= listed.pagination.total_pages {
-                return Err(InstallError::PackUnfit);
-            }
-        }
+        newest_fitting(site, project_id, &target, |file| fit.fits(file))
+            .await?
+            .ok_or(InstallError::PackUnfit)
     }
 
     /// A new instance for the modpack version with this ID on `site`, named and described after its project as `import_pack_file` names one the site knows. The instance is made first and the version's pack file is downloaded straight into it as the instance's run: listed among the downloads with its size and progress and cancellable. The file is checked against the hash the site publishes and read as a pack; a download that fails, is cancelled or brings no pack takes the instance away again, and one the launcher does not see the end of is removed at the next start. `PackUnfit` for a version this launcher does not install, `ContentNotFound` for a file of something other than a modpack, and `ContentManual` for a pack zip its author does not let a launcher download: the player downloads it from its page and imports it.
@@ -1275,7 +1339,6 @@ impl Installer {
 
     /// Downloads the pack file of the modpack version `file` into the instance as the run that gives the instance its pack: listed among the downloads with its size and progress and cancellable until the file is in place. It stays out of the history, where the install of the pack that follows is the run worth keeping. The file is read afterwards, so one that is not a pack fails the run. A run that does not end with the file in place leaves nothing behind.
     pub(crate) async fn fetch_pack_file(&self, file: &ContentFile) -> Result<(), InstallError> {
-        let kept = kept_pack_file(&self.instance.origin).ok_or(InstallError::Pack)?;
         let (_running, progress) = self.begin(Stop::Possible)?;
         self.declare_shown(
             vec![DownloadItem {
@@ -1288,32 +1351,123 @@ impl Installer {
             false,
         )
         .await;
-        self.update(|state| state.step = Some(Step::Pack));
-        let kept = self.instance.folder().join(kept);
         let fetched = async {
-            let download = Download {
-                path: kept.clone(),
-                ..Download::of_content(file, self.instance.folder())
-                    .map_err(|error| InstallError::content_download(file, error))?
-            };
-            let mut stop = self.stop.subscribe();
-            let stopped = async move {
-                let _ = stop.wait_for(|stop| *stop == Stop::Asked).await;
-            };
-            self.downloader
-                .fetch_unless(vec![download], &progress, stopped)
-                .await?;
-            self.pass_the_last_stop()?;
-            KeptPack::read(&kept).await.map(drop)
-        }
-        .await;
+            self.fetch_pack_file_within(file, &progress).await?;
+            self.pass_the_last_stop()
+        };
+        let fetched = fetched.await;
         self.finish(fetched).await
     }
 
-    /// Compares the installed release with the newest one and downloads nothing. When the app cannot be asked, an installed release is offered as it is. An instance that was created before the app said what its modpack is called is named here, and as long as nothing is installed its folder is named with it, once.
-    pub async fn pack_state(&self, source: &impl PackSource) -> Result<PackState, InstallError> {
+    /// Downloads the pack file of `file` over the one the instance keeps, as part of the run `progress` belongs to, and reads it as a pack. The file in place is replaced only once the download is complete.
+    async fn fetch_pack_file_within(
+        &self,
+        file: &ContentFile,
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
+        let kept = kept_pack_file(&self.instance.origin).ok_or(InstallError::Pack)?;
+        self.update(|state| state.step = Some(Step::Pack));
+        let kept = self.instance.folder().join(kept);
+        let download = Download {
+            path: kept.clone(),
+            ..Download::of_content(file, self.instance.folder())
+                .map_err(|error| InstallError::content_download(file, error))?
+        };
+        let mut stop = self.stop.subscribe();
+        let stopped = async move {
+            let _ = stop.wait_for(|stop| *stop == Stop::Asked).await;
+        };
+        self.downloader
+            .fetch_unless(vec![download], progress, stopped)
+            .await?;
+        if *self.stop.borrow() == Stop::Asked {
+            return Err(InstallError::Cancelled);
+        }
+        KeptPack::read(&kept).await.map(drop)
+    }
+
+    /// Puts the pack file of the version `file` is in place of the one the instance keeps and notes that the instance holds that version now.
+    async fn swap_pack_file(
+        &self,
+        file: &ContentFile,
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
+        self.fetch_pack_file_within(file, progress).await?;
+        self.instance
+            .hold_pack_version(&file.id)
+            .await
+            .map_err(InstallError::Disk)?;
+        log::info!("the pack file holds version {} of the modpack now", file.id);
+        Ok(())
+    }
+
+    /// The ID of the pack file's version on its site as the instance file says right now, which a swapped pack file changes while this installer's copy of the instance keeps the ID it was made with. `None` when the site does not know the file, and for an instance that installs from no pack file.
+    async fn held_version(&self) -> Result<Option<String>, InstallError> {
+        let found = self.instances.find(&self.instance.id).await?;
+        Ok(found.origin.pack_version_id().map(str::to_owned))
+    }
+
+    /// The Minecraft version and loader the instance runs: the installed release's, else what the pack file the instance keeps is made for. `None` for an instance without either.
+    async fn pack_game(&self) -> Result<Option<GameVersion>, InstallError> {
+        if let Some(game) = self.game().await? {
+            return Ok(Some(game));
+        }
+        let kept = match KeptPack::read_kept(&self.instance.origin, self.instance.folder()).await {
+            Ok(kept) => kept,
+            Err(InstallError::PackFileGone) => None,
+            Err(error) => return Err(error),
+        };
+        Ok(kept.map(|kept| kept.game().clone()))
+    }
+
+    /// The newest version of the modpack on its site that runs on `game`, for an instance that installs from a pack file the site knows. `None` when the site has none, and for every other instance. CurseForge is asked with the player's key when one is set, through `app` otherwise.
+    pub(crate) async fn newest_pack_version(
+        &self,
+        app: &impl AppContent,
+        game: &GameVersion,
+    ) -> Result<Option<ContentFile>, InstallError> {
+        let Some((site, Some(project_id))) = self.instance.origin.pack_site() else {
+            return Ok(None);
+        };
+        let target = manage::target_of(game);
+        match site {
+            ProjectSource::Modrinth => {
+                newest_fitting(&*self.sites.modrinth, project_id, &target, |_| true).await
+            }
+            ProjectSource::Curseforge => {
+                newest_fitting(&self.curseforge(app), project_id, &target, |_| true).await
+            }
+            ProjectSource::Other(_) => Ok(None),
+        }
+    }
+
+    /// The version with this ID of the modpack the instance installs from, as its site describes it. `ContentNotFound` for a version of another project.
+    async fn pack_version(
+        &self,
+        app: &impl AppContent,
+        version_id: &str,
+    ) -> Result<ContentFile, InstallError> {
+        let Some((site, project_id)) = self.instance.origin.pack_site() else {
+            return Err(InstallError::NoPack);
+        };
+        let file = match site {
+            ProjectSource::Modrinth => self.sites.modrinth.file(version_id).await?,
+            ProjectSource::Curseforge => self.curseforge(app).file(version_id).await?,
+            other @ ProjectSource::Other(_) => return Err(InstallError::ContentNotFound(other)),
+        };
+        if project_id.is_some_and(|project| project != file.project_id) {
+            return Err(InstallError::ContentNotFound(site));
+        }
+        Ok(file)
+    }
+
+    /// Compares the installed release with the newest one and downloads nothing. For the app's pack the app is asked, for a pack of another site that site; when neither can be asked, an installed release is offered as it is. An instance that was created before the app said what its modpack is called is named here, and as long as nothing is installed its folder is named with it, once.
+    pub async fn pack_state(
+        &self,
+        source: &(impl PackSource + AppContent),
+    ) -> Result<PackState, InstallError> {
         let Origin::Createrington { slug } = &self.instance.origin else {
-            return self.installed_state().await;
+            return self.pack_file_state(source).await;
         };
         let installed = self.record().await?;
         let latest = match source.latest_pack(slug).await {
@@ -1388,6 +1542,34 @@ impl Installer {
                 self.instance.folder().display()
             ),
         }
+    }
+
+    /// `installed_state`, and for an instance that installs from a pack file its site knows, the site's word on the newest version that runs on the installed game: a newer one than the instance holds is an update, unless the player picked the installed release, which is then kept. A site that does not answer leaves the state as it is.
+    async fn pack_file_state(&self, app: &impl AppContent) -> Result<PackState, InstallError> {
+        let mut state = self.installed_state().await?;
+        let (Some(record), Some(held)) = (self.record().await?, self.held_version().await?) else {
+            return Ok(state);
+        };
+        let game = record.game()?;
+        let newest = match self.newest_pack_version(app, &game).await {
+            Ok(newest) => newest,
+            Err(error) => {
+                log::warn!(
+                    "the site did not say which version of the modpack is the newest: {}",
+                    with_causes(&error)
+                );
+                None
+            }
+        };
+        if let Some(newest) = newest {
+            let behind = newest.id != held;
+            state.kept = record.kept && behind;
+            if behind && !state.kept && state.action == PackAction::Play {
+                state.action = PackAction::Update;
+            }
+            state.latest = Some(newest.display_name);
+        }
+        Ok(state)
     }
 
     /// The main action for what is installed, without asking the app which release is the newest. For an instance that installs from the pack file it keeps, the file's release is the newest.
@@ -2038,7 +2220,7 @@ impl Installer {
                 return self.run_game(&game, progress, repair, None).await;
             }
             Origin::Modrinth { .. } | Origin::Curseforge { .. } => {
-                return self.run_pack_file(source, progress, repair).await
+                return self.run_pack_file(source, progress, repair, wanted).await
             }
         };
         let shared = self.layout.shared();
@@ -2201,18 +2383,20 @@ impl Installer {
         self.told_when_full(installed.await, progress).await
     }
 
-    /// Installs the release in the pack file the instance keeps and whatever it runs on, without asking anyone which release is the newest: the file's release is. A release that is installed completely is left as it is, also when the pack file is gone, unless the file holds another one, which takes its place, or `repair` checks every file. The files of a CurseForge pack are asked of CurseForge, with the player's key or through `app`.
+    /// Installs the release in the pack file the instance keeps and whatever it runs on. For a pack its site knows, the file is first brought to the version `wanted` names, as `follow_pack_version` does it; for any other, the file's release is the newest there is. A release that is installed completely is left as it is, also when the pack file is gone, unless the file holds another one, which takes its place, or `repair` checks every file. The files of a CurseForge pack are asked of CurseForge, with the player's key or through `app`.
     async fn run_pack_file(
         &self,
         app: &impl AppContent,
         progress: &Progress,
         repair: bool,
+        wanted: Wanted<'_>,
     ) -> Result<InstallOutcome, InstallError> {
         self.instance.usable()?;
         let shared = self.layout.shared();
         let instance = self.instance.folder();
         let installed = self.record().await?;
-        let kept = match KeptPack::read_kept(&self.instance.origin, instance).await {
+        let read_kept = || KeptPack::read_kept(&self.instance.origin, instance);
+        let mut kept = match read_kept().await {
             Ok(Some(kept)) => kept,
             Ok(None) => return Err(InstallError::Pack),
             Err(InstallError::PackFileGone) => {
@@ -2230,6 +2414,22 @@ impl Installer {
                 return Err(InstallError::PackFileGone);
             }
             Err(error) => return Err(error),
+        };
+        let keeps = match repair {
+            true => installed.as_ref().is_some_and(|record| record.kept),
+            false => {
+                let game = match &installed {
+                    Some(record) => record.game()?,
+                    None => kept.game().clone(),
+                };
+                let (keeps, swapped) = self
+                    .follow_pack_version(app, installed.as_ref(), &game, progress, wanted)
+                    .await?;
+                if swapped {
+                    kept = read_kept().await?.ok_or(InstallError::Pack)?;
+                }
+                keeps
+            }
         };
         if let Some(record) = installed.as_ref().filter(|_| !repair) {
             if record.version == kept.version() {
@@ -2274,9 +2474,10 @@ impl Installer {
         }
         let pack = match kept {
             KeptPack::Modrinth(index) => {
-                let listing =
+                let mut listing =
                     mrpack::listing(&instance.join(mrpack::PACK_FILE), index, &self.downloader)
                         .await?;
+                listing.record.kept = keeps;
                 pack::plan_listed(instance, listing, repair.then_some(progress)).await?
             }
             KeptPack::Curseforge(manifest) => {
@@ -2287,7 +2488,8 @@ impl Installer {
                     Some(&self.sites.modrinth),
                 )
                 .await?;
-                let release = PackRecord::of_pack_file(manifest.version(), &game);
+                let mut release = PackRecord::of_pack_file(manifest.version(), &game);
+                release.kept = keeps;
                 pack::plan_zip(
                     instance,
                     &instance.join(cfpack::PACK_ZIP),
@@ -2311,6 +2513,46 @@ impl Installer {
                 .await
         };
         self.told_when_full(installed.await, progress).await
+    }
+
+    /// Brings the pack file of an instance whose pack its site knows to the version `wanted` names: when the installed release is followed, the newest version that runs on `game`, unless the installed release is kept; the newest anyway; or the version picked, whatever game it runs on, which is kept from then on. The site not answering leaves the file as it is when the installed release is followed, and is an error otherwise. Answers whether the release is kept from now on, and whether the file was replaced. Nothing is done while no release is installed yet and the installed release is followed: the file holds the version the instance was made with.
+    async fn follow_pack_version(
+        &self,
+        app: &impl AppContent,
+        installed: Option<&PackRecord>,
+        game: &GameVersion,
+        progress: &Progress,
+        wanted: Wanted<'_>,
+    ) -> Result<(bool, bool), InstallError> {
+        let was_kept = installed.is_some_and(|record| record.kept);
+        let Some(held) = self.held_version().await? else {
+            return Ok((was_kept, false));
+        };
+        let (keeps, file) = match wanted {
+            Wanted::Followed if installed.is_none() => return Ok((false, false)),
+            Wanted::Followed => match self.newest_pack_version(app, game).await {
+                Ok(Some(newest)) if newest.id == held => (false, None),
+                Ok(newest) => (was_kept, newest.filter(|_| !was_kept)),
+                Err(error) => {
+                    log::warn!(
+                        "the site did not say which version of the modpack is the newest, the installed release stays: {}",
+                        with_causes(&error)
+                    );
+                    (was_kept, None)
+                }
+            },
+            Wanted::Newest => (false, self.newest_pack_version(app, game).await?),
+            Wanted::Release(version_id) => (true, Some(self.pack_version(app, version_id).await?)),
+        };
+        let Some(file) = file.filter(|file| file.id != held) else {
+            return Ok((keeps, false));
+        };
+        log::info!(
+            "the instance holds version {held} of its modpack and version {} is wanted",
+            file.id
+        );
+        self.swap_pack_file(&file, progress).await?;
+        Ok((keeps, true))
     }
 
     /// Installs what `game` runs on, Java, Minecraft and the loader, and nothing into the instance. A game that is in place is left as it is, unless `repair` checks every installed file against its hash first. `expected_java` is the Java the pack recommends, a cross-check only.
@@ -2525,7 +2767,7 @@ async fn is_ready(shared: &Path, game: &GameVersion) -> Result<bool, InstallErro
 pub(crate) mod tests {
     use std::{sync::Arc, time::Duration};
 
-    use launcher_api::{ContentKind, PackFileSource, PackFolder, Project, ProjectSource};
+    use launcher_api::{ContentKind, PackFile, PackFileSource, PackFolder, Project, ProjectSource};
     use launcher_core::config::Channel;
     use serde_json::json;
 
@@ -5323,7 +5565,11 @@ displayURL = "https://example.com/handmade"
 
         let requests = site.requests().len();
         installer.install(&source).await.unwrap();
-        assert_eq!(site.requests().len(), requests);
+        assert_eq!(
+            site.requests().split_off(requests),
+            ["/project/1KVo5zza"],
+            "Modrinth is asked for the newest version and nothing else"
+        );
         assert_eq!(asked(&source), 0);
         let history = installer.history.entries().await.unwrap();
         assert_eq!(history.len(), 1);
@@ -5415,7 +5661,7 @@ displayURL = "https://example.com/handmade"
         let asked_for: Vec<_> = site.requests().split_off(requests);
         assert_eq!(
             asked_for,
-            ["/pack/iris.jar"],
+            ["/project/1KVo5zza", "/pack/iris.jar"],
             "the switched-off file is not asked for again"
         );
 
@@ -5752,6 +5998,99 @@ displayURL = "https://example.com/handmade"
             .unwrap();
         write_pack_zip(instance.folder(), version, files);
         (installers.new_for(&instance), source, site, root)
+    }
+
+    #[tokio::test]
+    async fn curseforge_pack_instance_follows_the_newest_file_the_app_lists_and_keeps_the_players_files(
+    ) {
+        let (installer, source, site, root) =
+            curseforge_pack_installer("installer-cf-pack-update", "2.0.0", &MODS).await;
+        let folder = installer.instance.folder().to_owned();
+        installer.install(&source).await.unwrap();
+        std::fs::write(folder.join("mods/own.jar"), b"the player's own").unwrap();
+        let old = std::fs::read(folder.join("pack.zip")).unwrap();
+        let fewer = [
+            Listed::new(11, "create.jar", b"create mod"),
+            Listed {
+                folder: PackFolder::Shaderpacks,
+                ..Listed::new(14, "shader.zip", b"shader")
+            },
+        ];
+        let newer = write_pack_zip(&root.join("newer"), "2.1.0", &fewer);
+        site.page("/packs/old.zip", &old);
+        site.page("/packs/newer.zip", &newer);
+        let listed = |file_id: u64, name: &str, page: &str, zip: &[u8]| PackFile {
+            project_id: 995001,
+            file_id,
+            file_name: name.to_owned(),
+            size: zip.len() as u64,
+            sha1: Sha1::of(zip).to_string(),
+            folder: PackFolder::Mods,
+            source: Some(PackFileSource::Curseforge),
+            url: Some(site.url(page)),
+            page_url: None,
+            project: None,
+        };
+        *source.versions.lock().unwrap() = vec![
+            listed(9_010_500, "pack-2.1.0.zip", "/packs/newer.zip", &newer),
+            listed(9_010_443, "pack-2.0.0.zip", "/packs/old.zip", &old),
+        ];
+        let expected = |action: PackAction, installed: &str, kept: bool| PackState {
+            action,
+            installed: Some(installed.into()),
+            latest: Some("pack-2.1.0.zip".into()),
+            kept,
+            game: Some(ReleaseGame {
+                minecraft_version: "1.21.1".into(),
+                loader: Some(LoaderKind::NeoForge),
+            }),
+        };
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            expected(PackAction::Update, "2.0.0", false)
+        );
+
+        installer.install(&source).await.unwrap();
+
+        let read = |path: &str| std::fs::read(folder.join(path)).unwrap();
+        assert_eq!(read("mods/create.jar"), b"create mod");
+        assert_eq!(read("shaderpacks/shader.zip"), b"shader");
+        assert_eq!(read("mods/own.jar"), b"the player's own");
+        assert!(!folder.join("resourcepacks/faithful.zip").exists());
+        assert!(!folder.join("mods/optional.jar.disabled").exists());
+        assert_eq!(read("pack.zip"), newer, "the zip is the newest file's");
+        let record = pack::record(&folder).await.unwrap().unwrap();
+        assert_eq!(record.version, "2.1.0");
+        assert_eq!(pack::tests::file_ids(&record), [11, 14]);
+        let found = installer
+            .instances
+            .find(&installer.instance.id)
+            .await
+            .unwrap();
+        assert_eq!(
+            found.origin,
+            Origin::Curseforge {
+                project_id: Some("995001".into()),
+                file_id: Some("9010500".into()),
+            }
+        );
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            expected(PackAction::Play, "2.1.0", false)
+        );
+
+        installer.install_release(&source, "9010443").await.unwrap();
+
+        assert_eq!(read("resourcepacks/faithful.zip"), b"textures");
+        assert_eq!(read("mods/own.jar"), b"the player's own");
+        let record = pack::record(&folder).await.unwrap().unwrap();
+        assert_eq!(record.version, "2.0.0");
+        assert!(record.kept);
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            expected(PackAction::Play, "2.0.0", true)
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
@@ -6247,13 +6586,186 @@ displayURL = "https://example.com/handmade"
         minecraft: &str,
         pack: &[u8],
     ) -> serde_json::Value {
+        pack_version_at(site, id, loader, minecraft, "/files/fo.mrpack", pack)
+    }
+
+    /// A Modrinth version of the pack project whose file is `pack`, served at `page`.
+    fn pack_version_at(
+        site: &Site,
+        id: &str,
+        loader: &str,
+        minecraft: &str,
+        page: &str,
+        pack: &[u8],
+    ) -> serde_json::Value {
+        let name = page.rsplit('/').next().unwrap();
         json!({
             "game_versions": [minecraft], "loaders": [loader], "id": id, "project_id": "1KVo5zza",
             "name": format!("FO {id}"), "version_number": id, "changelog": null, "date_published": null,
             "downloads": 1, "version_type": "release",
-            "files": [{"hashes": {"sha1": Sha1::of(pack).to_string()}, "url": site.url("/files/fo.mrpack"), "filename": "fo.mrpack", "primary": true, "size": pack.len()}],
+            "files": [{"hashes": {"sha1": Sha1::of(pack).to_string()}, "url": site.url(page), "filename": name, "primary": true, "size": pack.len()}],
             "dependencies": []
         })
+    }
+
+    #[tokio::test]
+    async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the_players_files()
+    {
+        let (installer, site, root, _) =
+            pack_file_installer("installer-pack-file-newest", "1.0.0").await;
+        let source = pack(&site);
+        let instance = installer.instance.folder().to_owned();
+        let old = std::fs::read(instance.join("pack.mrpack")).unwrap();
+        let iris = mrpack::tests::Shipped {
+            path: "mods/iris.jar",
+            contents: b"iris mod",
+            page: "/pack/iris.jar",
+        };
+        let files = vec![
+            mrpack::tests::file_entry(&site, &mrpack::tests::FILES[0], None),
+            mrpack::tests::file_entry(&site, &iris, None),
+        ];
+        let dependencies = mrpack::tests::dependencies("1.21.1", Some(("neoforge", "21.1.249")));
+        let newer = mrpack::tests::pack_file(
+            &mrpack::tests::index_json("1.1.0", dependencies, files),
+            &[("overrides/config/sodium.toml", b"newer settings")],
+        );
+        site.page("/files/fo.mrpack", &old);
+        site.page("/files/fo-new.mrpack", &newer);
+        let fabric = pack_version_at(
+            &site,
+            "fabVers0",
+            "fabric",
+            "1.21.1",
+            "/files/fo-new.mrpack",
+            &newer,
+        );
+        let newest = pack_version_at(
+            &site,
+            "newVers0",
+            "neoforge",
+            "1.21.1",
+            "/files/fo-new.mrpack",
+            &newer,
+        );
+        let held = pack_version_on_modrinth(&site, "packVers", "neoforge", "1.21.1", &old);
+        site.page("/project/1KVo5zza", PACK_PROJECT_ON_MODRINTH.as_bytes());
+        site.page(
+            "/project/1KVo5zza/version",
+            &serde_json::to_vec(&json!([fabric, newest, held])).unwrap(),
+        );
+        site.page("/version/newVers0", &serde_json::to_vec(&newest).unwrap());
+        site.page("/version/packVers", &serde_json::to_vec(&held).unwrap());
+        let expected = |action: PackAction, installed: &str, kept: bool| PackState {
+            kept,
+            ..pack_file_state(action, Some(installed), Some("FO newVers0"))
+        };
+
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            pack_file_state(PackAction::Install, None, Some("1.0.0")),
+            "the version the instance was made with is installed first"
+        );
+        installer.install(&source).await.unwrap();
+        let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
+        assert_eq!(read("mods/lithium.jar"), b"lithium mod");
+        std::fs::write(instance.join("mods/own.jar"), b"the player's own").unwrap();
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            expected(PackAction::Update, "1.0.0", false),
+            "the Fabric version is not for this instance, the NeoForge one is the update"
+        );
+
+        installer.install(&source).await.unwrap();
+
+        assert_eq!(read("mods/iris.jar"), b"iris mod");
+        assert_eq!(read("mods/sodium.jar"), b"sodium mod");
+        assert_eq!(read("mods/own.jar"), b"the player's own");
+        assert_eq!(read("config/sodium.toml"), b"newer settings");
+        assert_eq!(read("options.txt"), b"pack options");
+        assert!(!instance.join("mods/lithium.jar").exists());
+        assert!(!instance.join("resourcepacks/faithful.zip").exists());
+        assert_eq!(
+            read("pack.mrpack"),
+            newer,
+            "the pack file is the newest version's"
+        );
+        let record = pack::record(&instance).await.unwrap().unwrap();
+        assert_eq!(record.version, "1.1.0");
+        assert!(!record.kept);
+        let held_now = |id: &str| Origin::Modrinth {
+            project_id: Some("1KVo5zza".into()),
+            version_id: Some(id.into()),
+        };
+        let found = installer
+            .instances
+            .find(&installer.instance.id)
+            .await
+            .unwrap();
+        assert_eq!(found.origin, held_now("newVers0"));
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            expected(PackAction::Play, "1.1.0", false)
+        );
+        let history = installer.history.entries().await.unwrap();
+        assert_eq!(history[0].item.action, DownloadAction::Update);
+        assert_eq!(history[0].item.file, "Fabulously Optimized-1.1.0.mrpack");
+
+        installer
+            .install_release(&source, "packVers")
+            .await
+            .unwrap();
+
+        assert_eq!(read("mods/lithium.jar"), b"lithium mod");
+        assert!(!instance.join("mods/iris.jar").exists());
+        assert_eq!(read("mods/own.jar"), b"the player's own");
+        assert_eq!(read("pack.mrpack"), old);
+        let record = pack::record(&instance).await.unwrap().unwrap();
+        assert_eq!(record.version, "1.0.0");
+        assert!(record.kept, "a version picked over the newest is kept");
+        let found = installer
+            .instances
+            .find(&installer.instance.id)
+            .await
+            .unwrap();
+        assert_eq!(found.origin, held_now("packVers"));
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            expected(PackAction::Play, "1.0.0", true)
+        );
+        let requests = site.requests().len();
+        installer.install(&source).await.unwrap();
+        assert!(
+            !site
+                .requests()
+                .split_off(requests)
+                .contains(&"/files/fo-new.mrpack".to_owned()),
+            "a kept release is not updated"
+        );
+        assert_eq!(
+            pack::record(&instance).await.unwrap().unwrap().version,
+            "1.0.0"
+        );
+
+        installer.install_newest(&source).await.unwrap();
+
+        let record = pack::record(&instance).await.unwrap().unwrap();
+        assert_eq!(record.version, "1.1.0");
+        assert!(!record.kept);
+        assert_eq!(
+            installer.pack_state(&source).await.unwrap(),
+            expected(PackAction::Play, "1.1.0", false)
+        );
+        assert!(matches!(
+            installer.install_release(&source, "notPack0").await,
+            Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
+        ));
+        assert_eq!(
+            asked(&source),
+            0,
+            "the app is not asked about a Modrinth pack"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

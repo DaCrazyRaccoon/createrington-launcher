@@ -7,6 +7,7 @@ import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Memory } from "@/hooks/use-memory";
 import type { ModpackSection } from "@/hooks/use-navigation";
+import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-versions";
 import type { Releases } from "@/pages/modpack/versions/hooks/use-releases";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import type { Modpack } from "@/lib/modpack";
@@ -15,6 +16,7 @@ import { ContentsPage } from "@/pages/modpack/contents/ContentsPage";
 import { OptionsPage } from "@/pages/modpack/options/OptionsPage";
 import { TitledPage } from "@/components/page-frame";
 import { ScreenshotsPage } from "@/pages/modpack/screenshots/ScreenshotsPage";
+import { PackVersionsTab } from "@/pages/modpack/versions/PackVersionsTab";
 import { VersionsTab } from "@/pages/modpack/versions/VersionsTab";
 
 interface ModpackPageProps {
@@ -23,6 +25,7 @@ interface ModpackPageProps {
   page: ModpackSection;
   action: MainAction;
   releases: Releases;
+  packVersions: PackVersionList | null;
   contents: Contents;
   updates: ContentUpdatesByPath;
   contentActions: ContentActions;
@@ -49,6 +52,7 @@ export function ModpackPage({
   page,
   action,
   releases,
+  packVersions,
   contents,
   updates,
   contentActions,
@@ -114,7 +118,13 @@ export function ModpackPage({
       header={<h1 className="text-base font-semibold">{TITLES[page]}</h1>}
       notice={notice}
     >
-      {page === "versions" ? (
+      {page === "versions" && packVersions ? (
+        <PackVersionsTab
+          name={modpack.name}
+          action={action}
+          list={packVersions}
+        />
+      ) : page === "versions" ? (
         <VersionsTab action={action} list={releases} />
       ) : (
         <OptionsPage
