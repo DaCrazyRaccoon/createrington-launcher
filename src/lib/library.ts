@@ -108,8 +108,12 @@ export function gameLine(game: ReleaseGame | null): string | null {
   return `${loader} ${game.minecraftVersion}`;
 }
 
-export function statusTone(action: PackAction, busy: boolean): StatusTone {
-  if (busy || action === "update") return "busy";
+export function statusTone(
+  action: PackAction,
+  busy: boolean,
+  behind = false,
+): StatusTone {
+  if (busy || action === "update" || behind) return "busy";
   if (action === "install") return "missing";
   return "ready";
 }

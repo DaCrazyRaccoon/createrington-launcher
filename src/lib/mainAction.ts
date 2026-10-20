@@ -101,7 +101,8 @@ export function summary(activity: Activity, pack: PackState | null): string {
   if (pack.action === "install") return "Not installed";
   if (pack.action === "update") return "Update ready";
   if (pack.kept) return `Kept on ${pack.installed}`;
-  return pack.latest && !pack.behind ? "Up to date" : "Installed";
+  if (pack.behind) return "Update available";
+  return pack.latest ? "Up to date" : "Installed";
 }
 
 export function installProgress(activity: Activity): InstallProgress | null {

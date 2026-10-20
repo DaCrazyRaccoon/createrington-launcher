@@ -37,9 +37,9 @@ describe("summary", () => {
     expect(buttonLabel(IDLE, state)).toBe("Play");
   });
 
-  test("another pack behind its site's newest version stays installed and playable", () => {
+  test("another pack behind its site's newest version says so and stays playable", () => {
     const state = pack({ latest: "1.1.0", behind: true });
-    expect(summary(IDLE, state)).toBe("Installed");
+    expect(summary(IDLE, state)).toBe("Update available");
     expect(buttonLabel(IDLE, state)).toBe("Play");
   });
 

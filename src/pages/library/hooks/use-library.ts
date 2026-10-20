@@ -202,7 +202,7 @@ export function useLibrary(
             game: gameLine(action.game),
             lastPlayed: played[open.id] ?? null,
             summary: action.summary,
-            tone: statusTone(action.action, action.busy),
+            tone: statusTone(action.action, action.busy, action.behind),
             progress:
               action.working && action.progress
                 ? percent(action.progress)
@@ -230,7 +230,7 @@ export function useLibrary(
           game: gameLine(pack?.game ?? null),
           lastPlayed: played[instance.id] ?? null,
           summary: run ? "Installing" : plays ? "Running" : summary(IDLE, pack),
-          tone: statusTone(actionOf(pack), busy),
+          tone: statusTone(actionOf(pack), busy, pack?.behind ?? false),
           progress: run ? percent(run.progress) : null,
           action: actionOf(pack),
           behind: pack?.behind ?? false,
