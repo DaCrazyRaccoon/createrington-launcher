@@ -143,6 +143,7 @@ struct RawLinks {
 #[serde(rename_all = "camelCase")]
 struct RawLogo {
     thumbnail_url: Option<String>,
+    url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -346,11 +347,9 @@ fn project_of(raw: &RawProject, class: Option<u64>) -> Option<Project> {
             .and_then(|authors| authors.first())
             .map(|author| author.name.clone())
             .and_then(|name| non_empty(Some(name))),
-        icon_url: raw
-            .logo
-            .as_ref()
-            .and_then(|logo| logo.thumbnail_url.clone())
-            .and_then(|url| non_empty(Some(url))),
+        icon_url: raw.logo.as_ref().and_then(|logo| {
+            non_empty(logo.thumbnail_url.clone()).or_else(|| non_empty(logo.url.clone()))
+        }),
         url,
         latest_files: raw
             .latest_files_indexes
@@ -1333,6 +1332,30 @@ mod tests {
             site.requests().len(),
             1,
             "every answer is remembered, the missing ones too"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_logo_without_a_thumbnail_shows_its_full_picture() {
+        let site = Site::open().await;
+        let full = "https://media.forgecdn.net/avatars/1969/863/639217114177376898.webp";
+        let pack = MODPACK.replace(
+            r#""logo":null"#,
+            &format!(r#""logo":{{"thumbnailUrl":"","url":"{full}"}}"#),
+        );
+        site.page("/mods", &format!(r#"{{"data":[{pack},{CREATE}]}}"#));
+        let api = api(&site);
+
+        let found = api.projects(&["1", "328085"]).await.unwrap();
+
+        assert_eq!(found[0].icon_url.as_deref(), Some(full));
+        assert!(
+            found[1]
+                .icon_url
+                .as_deref()
+                .unwrap()
+                .ends_with("create.png"),
+            "a thumbnail is preferred"
         );
     }
 
