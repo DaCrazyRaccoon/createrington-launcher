@@ -43,6 +43,11 @@ fn readable_project<'de, D: Deserializer<'de>>(
         .ok())
 }
 
+fn blank_as_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    let text = Option::<String>::deserialize(deserializer)?;
+    Ok(text.filter(|text| !text.trim().is_empty()))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackLoader {
     /// The loader as the pack's manifest names it, like `neoforge-21.1.249`.
@@ -130,6 +135,8 @@ pub struct Project {
     pub name: String,
     pub summary: Option<String>,
     pub author: Option<String>,
+    /// `None` when the site has no picture, also when the app passes on an empty address.
+    #[serde(default, deserialize_with = "blank_as_none")]
     pub icon_url: Option<String>,
     /// The project's page.
     pub url: String,
@@ -232,6 +239,7 @@ pub struct PackOffer {
     pub source: PackOrigin,
     pub name: String,
     pub summary: Option<String>,
+    #[serde(default, deserialize_with = "blank_as_none")]
     pub icon_url: Option<String>,
     pub server: Option<PackServer>,
     /// `None` while no release is ready, and for one in a form this launcher cannot read.
@@ -302,6 +310,7 @@ pub struct PackChange {
     pub name: String,
     /// The project's page on CurseForge.
     pub url: Option<String>,
+    #[serde(default, deserialize_with = "blank_as_none")]
     pub icon_url: Option<String>,
     /// The file's name without its ending, or `Enabled` or `Disabled` when only that changed.
     pub label: String,
@@ -480,7 +489,7 @@ mod tests {
         let body = format!(
             r#"{{"success":true,"data":{{"packs":[
                 {{"slug":"createrington","source":"curseforge","name":"Createrington","summary":"Rails and sails","iconUrl":"https://media.example/cr.png","server":{{"id":1,"name":"Createrington","identifier":"cr"}},"latest":{latest}}},
-                {{"slug":"test-server","source":"sandbox","name":"Test server","summary":null,"iconUrl":null,"server":null,"latest":null}},
+                {{"slug":"test-server","source":"sandbox","name":"Test server","summary":null,"iconUrl":"","server":null,"latest":null}},
                 {{"slug":"elsewhere","source":"a-new-source","name":"Elsewhere","summary":null,"iconUrl":null,"server":null,"latest":{{"version":7}}}}
             ]}}}}"#
         );
@@ -496,7 +505,7 @@ mod tests {
         assert_eq!(main.latest.as_ref().unwrap().version, "1.3.3");
         assert_eq!(packs[1].source, PackOrigin::Sandbox);
         assert_eq!(packs[1].latest, None);
-        assert_eq!(packs[1].icon_url, None);
+        assert_eq!(packs[1].icon_url, None, "an empty address is no picture");
         assert_eq!(packs[2].source, PackOrigin::Other("a-new-source".into()));
         assert_eq!(packs[2].latest, None);
         let request = request.await.unwrap();
