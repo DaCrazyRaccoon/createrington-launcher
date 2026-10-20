@@ -108,7 +108,7 @@ export function OverviewPage({
                 {whenLabel(new Date(lastPlayed * MS_PER_SECOND), now)}
               </Fact>
             )}
-            {lastPlayed !== null && playtime && (
+            {playtime && playtime.playedSeconds > 0 && (
               <Fact label="Played">{playedLabel(playtime.playedSeconds)}</Fact>
             )}
           </dl>
