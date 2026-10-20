@@ -111,6 +111,7 @@ export function useMainAction(
 
   if (instance !== shown) {
     setShown(instance);
+    setPack(null);
     setOutcome(null);
     setPicked(null);
   }
