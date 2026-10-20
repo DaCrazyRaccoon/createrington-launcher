@@ -45,7 +45,7 @@ const SHELVES: Record<LibraryFilter, ShelfId[]> = {
 
 const SHELF_TITLES: Record<ShelfId, string> = {
   installed: "Installed",
-  updates: "Updates ready",
+  updates: "Updates",
 };
 
 const EMPTY: Record<LibraryFilter, string> = {
@@ -76,7 +76,7 @@ export function LibraryPage({
   const gameRunning = library.playing !== null;
 
   const entries = library.entries ?? [];
-  const updates = entries.filter((entry) => entry.action === "update");
+  const updates = entries.filter((entry) => entry.behind);
   const counts: Record<LibraryFilter, number | null> = {
     all: library.entries === null ? null : entries.length,
     updates: library.entries === null ? null : updates.length,
@@ -101,7 +101,7 @@ export function LibraryPage({
           tone={entry.tone}
           text={entry.summary}
           progress={entry.progress}
-          highlight={entry.action === "update" && !entry.busy}
+          highlight={entry.behind && !entry.busy}
         />
       ),
       action: entry.progress === null && (

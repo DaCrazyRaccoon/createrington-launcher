@@ -99,7 +99,9 @@ export function OverviewPage({
             {version && (
               <Fact label="Version">
                 {version}
-                <StatusDot tone={statusTone(action.action, action.busy)} />
+                <StatusDot
+                  tone={statusTone(action.action, action.busy, action.behind)}
+                />
                 <span className="text-muted-foreground">{action.summary}</span>
               </Fact>
             )}

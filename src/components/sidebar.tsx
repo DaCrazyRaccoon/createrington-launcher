@@ -10,6 +10,7 @@ import {
   Progress,
 } from "@createrington/ui";
 import {
+  ArrowUp,
   ChevronsUpDown,
   CircleArrowUp,
   Download,
@@ -67,6 +68,7 @@ interface SidebarProps {
 }
 
 const PLAYING_HINT = "The game is running";
+const NEWER_NOTE = "Update available";
 
 function actionIcon(action: MainAction) {
   if (action.playing) return <Square />;
@@ -83,6 +85,7 @@ interface SidebarItemProps extends ComponentProps<"button"> {
   icon: ReactNode;
   label: string;
   hint?: string;
+  note?: string;
   failed?: boolean;
   section?: boolean;
   current?: boolean;
@@ -94,6 +97,7 @@ function SidebarItem({
   icon,
   label,
   hint,
+  note,
   failed,
   section,
   current,
@@ -105,16 +109,20 @@ function SidebarItem({
   ...props
 }: SidebarItemProps) {
   const labelText = useRef<HTMLSpanElement>(null);
+  const extra = note ?? hint;
+  const named = extra ? `${label}: ${extra}` : label;
 
   return (
     <Hint
-      text={hint ? `${label}: ${hint}` : label}
+      text={named}
       side="right"
-      when={() => collapsed || isCutOff(labelText.current)}
+      when={() =>
+        collapsed || note !== undefined || isCutOff(labelText.current)
+      }
     >
       <button
         type="button"
-        aria-label={collapsed ? label : undefined}
+        aria-label={collapsed || note ? named : undefined}
         aria-disabled={disabled || undefined}
         aria-current={current ? "page" : undefined}
         className={cn(
@@ -295,15 +303,19 @@ export function Sidebar({
                     <span className="text-muted-foreground block truncate text-xs">
                       {instanceCount(library)}
                     </span>
+                  ) : action.summary ? (
+                    <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                      <StatusDot
+                        tone={statusTone(
+                          action.action,
+                          action.busy,
+                          action.behind,
+                        )}
+                      />
+                      <span className="truncate">{action.summary}</span>
+                    </span>
                   ) : (
-                    action.summary && (
-                      <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                        <StatusDot
-                          tone={statusTone(action.action, action.busy)}
-                        />
-                        <span className="truncate">{action.summary}</span>
-                      </span>
-                    )
+                    <span className="block text-xs">&nbsp;</span>
                   )}
                 </span>
                 <ChevronsUpDown className="text-muted-foreground mr-1 size-4 shrink-0" />
@@ -326,17 +338,32 @@ export function Sidebar({
           aria-label="Sections of this modpack"
           className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
         >
-          {SECTIONS.map((section) => (
-            <SidebarItem
-              key={section.page}
-              section
-              icon={<section.icon className="size-[18px]" />}
-              label={section.label}
-              current={navigation.page === section.page}
-              collapsed={collapsed}
-              onClick={() => navigation.go(section.page)}
-            />
-          ))}
+          {SECTIONS.map((section) => {
+            const newer = section.page === "versions" && action.behind;
+            return (
+              <SidebarItem
+                key={section.page}
+                section
+                icon={
+                  newer && collapsed ? (
+                    <ArrowUp className="text-primary size-[18px]" />
+                  ) : (
+                    <section.icon className="size-[18px]" />
+                  )
+                }
+                label={section.label}
+                note={newer ? NEWER_NOTE : undefined}
+                current={navigation.page === section.page}
+                collapsed={collapsed}
+                trailing={
+                  newer && (
+                    <ArrowUp className="text-primary mr-1 size-4 shrink-0" />
+                  )
+                }
+                onClick={() => navigation.go(section.page)}
+              />
+            );
+          })}
         </nav>
       )}
 

@@ -118,8 +118,10 @@ pub struct PackState {
     pub installed: Option<String>,
     /// `None` while the app could not be asked.
     pub latest: Option<String>,
-    /// The player picked the installed release, and it stays although it is not the newest.
+    /// The player picked the installed release of our pack, and it stays although it is not the newest.
     pub kept: bool,
+    /// A newer release than the installed one is out: our pack's update, or a version of another pack's site that the Versions tab offers while the instance keeps playing what it has.
+    pub behind: bool,
     /// What the installed release runs on, or the newest one while nothing is installed.
     pub game: Option<ReleaseGame>,
 }
@@ -224,21 +226,26 @@ impl PackState {
             Some(pack) => record.stays_behind(pack),
             None => record.kept,
         });
-        let action = match (&installed, &latest) {
-            (None, _) => PackAction::Install,
-            (Some(record), Some(pack)) if !kept && !record.is_release(pack) => PackAction::Update,
-            (Some(_), _) => PackAction::Play,
+        let behind = match (&installed, &latest) {
+            (Some(record), Some(pack)) => !record.is_release(pack),
+            _ => false,
+        };
+        let action = match &installed {
+            None => PackAction::Install,
+            Some(_) if behind && !kept => PackAction::Update,
+            Some(_) => PackAction::Play,
         };
         Self {
             action,
             kept,
+            behind,
             installed: installed.map(|record| record.version),
             latest: latest.map(|pack| pack.version),
             game,
         }
     }
 
-    /// The state of an instance that installs from the pack file it keeps: the file's release is the newest there is, and one newer than the installed release is an update. `None` for the file when it is gone.
+    /// The state of an instance that installs from the pack file it keeps: the file's release is the newest there is, and one newer than the installed release is an update, since the file already holds it. `None` for the file when it is gone.
     fn of_pack_file(installed: Option<PackRecord>, kept: Option<&KeptPack>) -> Self {
         let game = match (&installed, kept) {
             (Some(record), _) => Some(ReleaseGame::of(
@@ -258,6 +265,7 @@ impl PackState {
             installed: installed.map(|record| record.version),
             latest: kept.map(|kept| kept.version().to_owned()),
             kept: false,
+            behind: action == PackAction::Update,
             game,
         }
     }
@@ -272,6 +280,7 @@ impl PackState {
             installed: None,
             latest: None,
             kept: false,
+            behind: false,
             game: Some(ReleaseGame::of(minecraft_version, loader)),
         }
     }
@@ -1620,7 +1629,7 @@ impl Installer {
         }
     }
 
-    /// `installed_state`, and for an instance that installs from a pack file its site knows, the site's word on the newest version that runs on the installed game: a newer one than the instance holds is an update, unless the player picked the installed release, which is then kept. A site that does not answer leaves the state as it is.
+    /// `installed_state`, and for an instance that installs from a pack file its site knows, the site's word on the newest version that runs on the installed game: a newer one than the instance holds is noted as `behind` for the Versions tab, never forced, since nothing requires the newest version of another pack. A site that does not answer leaves the state as it is.
     async fn pack_file_state(&self, app: &impl AppContent) -> Result<PackState, InstallError> {
         let mut state = self.installed_state().await?;
         let (Some(record), Some(held)) = (self.record().await?, self.held_version().await?) else {
@@ -1638,10 +1647,8 @@ impl Installer {
             }
         };
         if let Some(newest) = newest {
-            let behind = newest.id != held;
-            state.kept = record.kept && behind;
-            if behind && !state.kept && state.action == PackAction::Play {
-                state.action = PackAction::Update;
+            if newest.id != held {
+                state.behind = true;
             }
             state.latest = Some(newest.version.unwrap_or(newest.display_name));
         }
@@ -2595,7 +2602,7 @@ impl Installer {
         self.told_when_full(installed.await, progress).await
     }
 
-    /// Brings the pack file of an instance whose pack its site knows to the version `wanted` names: when the installed release is followed, the newest version that runs on `game`, unless the installed release is kept; the newest anyway; or the version picked, whatever game it runs on, which is kept from then on. The site not answering leaves the file as it is when the installed release is followed, and is an error otherwise. Answers whether the release is kept from now on, and whether the file was replaced. Nothing is done while no release is installed yet and the installed release is followed: the file holds the version the instance was made with.
+    /// Brings the pack file of an instance whose pack its site knows to the version `wanted` names: the newest version that runs on `game`; or the version picked, whatever game it runs on, which is kept from then on. An installed release that is followed stays as it is, whatever its site has since: only the Versions tab moves such an instance. Answers whether the release is kept from now on, and whether the file was replaced. Nothing is done while no release is installed yet: the file holds the version the instance was made with.
     async fn follow_pack_version(
         &self,
         app: &impl AppContent,
@@ -2609,18 +2616,7 @@ impl Installer {
             return Ok((was_kept, false));
         };
         let (keeps, file) = match wanted {
-            Wanted::Followed if installed.is_none() => return Ok((false, false)),
-            Wanted::Followed => match self.newest_pack_version(app, game).await {
-                Ok(Some(newest)) if newest.id == held => (false, None),
-                Ok(newest) => (was_kept, newest.filter(|_| !was_kept)),
-                Err(error) => {
-                    log::warn!(
-                        "the site did not say which version of the modpack is the newest, the installed release stays: {}",
-                        with_causes(&error)
-                    );
-                    (was_kept, None)
-                }
-            },
+            Wanted::Followed => return Ok((was_kept, false)),
             Wanted::Newest => (false, self.newest_pack_version(app, game).await?),
             Wanted::Release(version_id) => {
                 let file = self.pack_version(app, version_id).await?;
@@ -2955,6 +2951,7 @@ pub(crate) mod tests {
             installed: None,
             latest: None,
             kept: false,
+            behind: false,
             game: Some(ReleaseGame::of("1.21.1", loader)),
         }
     }
@@ -4064,6 +4061,7 @@ pub(crate) mod tests {
             installed: installed.map(str::to_owned),
             latest: latest.map(str::to_owned),
             kept: false,
+            behind: action == PackAction::Update,
             game: installed.or(latest).and(neoforge_game()),
         };
 
@@ -4218,6 +4216,7 @@ pub(crate) mod tests {
             installed: Some(installed.to_owned()),
             latest: latest.map(str::to_owned),
             kept: true,
+            behind: latest.is_some(),
             game: neoforge_game(),
         }
     }
@@ -4286,6 +4285,7 @@ pub(crate) mod tests {
             installed: Some("1.3.4".into()),
             latest: Some("1.3.4".into()),
             kept: false,
+            behind: false,
             game: neoforge_game(),
         };
         assert_eq!(installer.pack_state(&source).await.unwrap(), newest);
@@ -4373,6 +4373,7 @@ pub(crate) mod tests {
             installed: Some("1.3.3".into()),
             latest: Some(latest.to_owned()),
             kept: false,
+            behind: action == PackAction::Update,
             game: neoforge_game(),
         };
 
@@ -5596,6 +5597,7 @@ displayURL = "https://example.com/handmade"
             installed: installed.map(str::to_owned),
             latest: latest.map(str::to_owned),
             kept: false,
+            behind: action == PackAction::Update,
             game: Some(ReleaseGame {
                 minecraft_version: "1.21.1".into(),
                 loader: Some(LoaderKind::NeoForge),
@@ -5662,10 +5664,9 @@ displayURL = "https://example.com/handmade"
 
         let requests = site.requests().len();
         installer.install(&source).await.unwrap();
-        assert_eq!(
-            site.requests().split_off(requests),
-            ["/project/1KVo5zza"],
-            "Modrinth is asked for the newest version and nothing else"
+        assert!(
+            site.requests().split_off(requests).is_empty(),
+            "an install of what is installed asks nobody"
         );
         assert_eq!(asked(&source), 0);
         let history = installer.history.entries().await.unwrap();
@@ -5758,7 +5759,7 @@ displayURL = "https://example.com/handmade"
         let asked_for: Vec<_> = site.requests().split_off(requests);
         assert_eq!(
             asked_for,
-            ["/project/1KVo5zza", "/pack/iris.jar"],
+            ["/pack/iris.jar"],
             "the switched-off file is not asked for again"
         );
 
@@ -5812,6 +5813,7 @@ displayURL = "https://example.com/handmade"
                 installed: None,
                 latest: None,
                 kept: false,
+                behind: false,
                 game: None,
             }
         );
@@ -6139,11 +6141,12 @@ displayURL = "https://example.com/handmade"
             listed(9_010_500, "pack-2.1.0.zip", "/packs/newer.zip", &newer),
             listed(9_010_443, "pack-2.0.0.zip", "/packs/old.zip", &old),
         ];
-        let expected = |action: PackAction, installed: &str, kept: bool| PackState {
+        let expected = |action: PackAction, installed: &str, behind: bool| PackState {
             action,
             installed: Some(installed.into()),
             latest: Some("pack-2.1.0.zip".into()),
-            kept,
+            kept: false,
+            behind,
             game: Some(ReleaseGame {
                 minecraft_version: "1.21.1".into(),
                 loader: Some(LoaderKind::NeoForge),
@@ -6152,12 +6155,21 @@ displayURL = "https://example.com/handmade"
         };
         assert_eq!(
             installer.pack_state(&source).await.unwrap(),
-            expected(PackAction::Update, "2.0.0", false)
+            expected(PackAction::Play, "2.0.0", true)
         );
+        let read = |path: &str| std::fs::read(folder.join(path)).unwrap();
 
         installer.install(&source).await.unwrap();
 
-        let read = |path: &str| std::fs::read(folder.join(path)).unwrap();
+        assert_eq!(
+            read("pack.zip"),
+            old,
+            "an install keeps the version the instance holds"
+        );
+        assert!(folder.join("resourcepacks/faithful.zip").is_file());
+
+        installer.install_newest(&source).await.unwrap();
+
         assert_eq!(read("mods/create.jar"), b"create mod");
         assert_eq!(read("shaderpacks/shader.zip"), b"shader");
         assert_eq!(read("mods/own.jar"), b"the player's own");
@@ -6208,6 +6220,7 @@ displayURL = "https://example.com/handmade"
             installed: installed.map(str::to_owned),
             latest: Some("2.0.0".into()),
             kept: false,
+            behind: false,
             game: Some(ReleaseGame {
                 minecraft_version: "1.21.1".into(),
                 loader: Some(LoaderKind::NeoForge),
@@ -6770,8 +6783,8 @@ displayURL = "https://example.com/handmade"
         );
         site.page("/version/newVers0", &serde_json::to_vec(&newest).unwrap());
         site.page("/version/packVers", &serde_json::to_vec(&held).unwrap());
-        let expected = |action: PackAction, installed: &str, kept: bool| PackState {
-            kept,
+        let expected = |action: PackAction, installed: &str, behind: bool| PackState {
+            behind,
             ..pack_file_state(action, Some(installed), Some("newVers0"))
         };
 
@@ -6786,11 +6799,22 @@ displayURL = "https://example.com/handmade"
         std::fs::write(instance.join("mods/own.jar"), b"the player's own").unwrap();
         assert_eq!(
             installer.pack_state(&source).await.unwrap(),
-            expected(PackAction::Update, "1.0.0", false),
-            "the Fabric version is not for this instance, the NeoForge one is the update"
+            expected(PackAction::Play, "1.0.0", true),
+            "the Fabric version is not for this instance, the NeoForge one is the newer version"
         );
+        let requests = site.requests().len();
 
         installer.install(&source).await.unwrap();
+
+        assert_eq!(
+            site.requests().len(),
+            requests,
+            "an install asks nobody and keeps the version the instance holds"
+        );
+        assert_eq!(read("mods/lithium.jar"), b"lithium mod");
+        assert_eq!(read("pack.mrpack"), old);
+
+        installer.install_newest(&source).await.unwrap();
 
         assert_eq!(read("mods/iris.jar"), b"iris mod");
         assert_eq!(read("mods/sodium.jar"), b"sodium mod");

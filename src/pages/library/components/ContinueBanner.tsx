@@ -45,7 +45,7 @@ export function ContinueBanner({
           tone={entry.tone}
           text={line}
           progress={entry.progress}
-          highlight={entry.action === "update" && !entry.busy}
+          highlight={entry.behind && !entry.busy}
           className="w-64"
         />
         <div className="flex gap-2">

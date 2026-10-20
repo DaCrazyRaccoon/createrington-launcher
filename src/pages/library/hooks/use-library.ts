@@ -39,6 +39,7 @@ export interface LibraryEntry {
   tone: StatusTone;
   progress: number | null;
   action: PackAction;
+  behind: boolean;
   label: string;
   busy: boolean;
   playing: boolean;
@@ -201,12 +202,13 @@ export function useLibrary(
             game: gameLine(action.game),
             lastPlayed: played[open.id] ?? null,
             summary: action.summary,
-            tone: statusTone(action.action, action.busy),
+            tone: statusTone(action.action, action.busy, action.behind),
             progress:
               action.working && action.progress
                 ? percent(action.progress)
                 : null,
             action: action.action,
+            behind: action.behind,
             label: action.label,
             busy: action.busy,
             playing: action.playing,
@@ -228,9 +230,10 @@ export function useLibrary(
           game: gameLine(pack?.game ?? null),
           lastPlayed: played[instance.id] ?? null,
           summary: run ? "Installing" : plays ? "Running" : summary(IDLE, pack),
-          tone: statusTone(actionOf(pack), busy),
+          tone: statusTone(actionOf(pack), busy, pack?.behind ?? false),
           progress: run ? percent(run.progress) : null,
           action: actionOf(pack),
+          behind: pack?.behind ?? false,
           label: label ?? buttonLabel(IDLE, pack),
           busy,
           playing: plays,
