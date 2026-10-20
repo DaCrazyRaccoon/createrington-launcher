@@ -3,10 +3,10 @@ import { LOADER_NAMES } from "./library";
 
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
-const HOURS: Intl.NumberFormatOptions = {
+const HOURS = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 0,
   maximumFractionDigits: 1,
-};
+});
 
 export function gameDetails(game: ReleaseGame | null): string | null {
   if (!game) return null;
@@ -23,6 +23,6 @@ export function playedLabel(seconds: number): string {
     const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
     return minutes === 1 ? "1 minute" : `${minutes} minutes`;
   }
-  const hours = (seconds / SECONDS_PER_HOUR).toLocaleString(undefined, HOURS);
+  const hours = HOURS.format(seconds / SECONDS_PER_HOUR);
   return hours === "1" ? "1 hour" : `${hours} hours`;
 }

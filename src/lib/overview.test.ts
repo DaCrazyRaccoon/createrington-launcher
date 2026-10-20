@@ -55,4 +55,8 @@ describe("playedLabel", () => {
     expect(playedLabel(48.2 * 3600)).toBe("48.2 hours");
     expect(playedLabel(100 * 3600)).toBe("100 hours");
   });
+
+  test("is written in English whatever the machine's locale", () => {
+    expect(playedLabel(1234.5 * 3600)).toBe("1,234.5 hours");
+  });
 });
