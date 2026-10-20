@@ -97,7 +97,7 @@ function SidebarItem({
   icon,
   label,
   hint,
-  note = hint,
+  note,
   failed,
   section,
   current,
@@ -109,7 +109,8 @@ function SidebarItem({
   ...props
 }: SidebarItemProps) {
   const labelText = useRef<HTMLSpanElement>(null);
-  const named = note ? `${label}: ${note}` : label;
+  const extra = note ?? hint;
+  const named = extra ? `${label}: ${extra}` : label;
 
   return (
     <Hint
