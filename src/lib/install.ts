@@ -110,6 +110,7 @@ export type LoaderKind = "neoforge" | "forge" | "fabric" | "quilt";
 export interface ReleaseGame {
   minecraftVersion: string;
   loader: LoaderKind | null;
+  loaderVersion: string | null;
 }
 
 export interface PackState {
