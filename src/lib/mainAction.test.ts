@@ -1,12 +1,53 @@
 import { describe, expect, test } from "vitest";
-import type { InstallStatus } from "./install";
+import type { InstallStatus, PackState } from "./install";
 import {
+  buttonLabel,
   locksContent,
   runsOn,
   statusProgress,
+  summary,
   type Activity,
   type Purpose,
 } from "./mainAction";
+
+const IDLE: Activity = { status: "idle" };
+
+function pack(state: Partial<PackState>): PackState {
+  return {
+    action: "play",
+    installed: "1.0.0",
+    latest: "1.0.0",
+    kept: false,
+    behind: false,
+    game: null,
+    ...state,
+  };
+}
+
+describe("summary", () => {
+  test("our pack behind the newest release is an update", () => {
+    const state = pack({ action: "update", latest: "1.1.0", behind: true });
+    expect(summary(IDLE, state)).toBe("Update ready");
+    expect(buttonLabel(IDLE, state)).toBe("Update");
+  });
+
+  test("our pack kept on an older release says so", () => {
+    const state = pack({ latest: "1.1.0", kept: true, behind: true });
+    expect(summary(IDLE, state)).toBe(`Kept on 1.0.0`);
+    expect(buttonLabel(IDLE, state)).toBe("Play");
+  });
+
+  test("another pack behind its site's newest version stays installed and playable", () => {
+    const state = pack({ latest: "1.1.0", behind: true });
+    expect(summary(IDLE, state)).toBe("Installed");
+    expect(buttonLabel(IDLE, state)).toBe("Play");
+  });
+
+  test("a pack on the newest version is up to date", () => {
+    expect(summary(IDLE, pack({}))).toBe("Up to date");
+    expect(summary(IDLE, pack({ latest: null }))).toBe("Installed");
+  });
+});
 
 describe("runsOn", () => {
   test("opening runs nothing", () => {

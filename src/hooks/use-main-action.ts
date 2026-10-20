@@ -41,6 +41,7 @@ export interface MainAction {
   action: PackAction;
   installed: string | null;
   latest: string | null;
+  behind: boolean;
   game: ReleaseGame | null;
   label: string;
   summary: string;
@@ -441,6 +442,7 @@ export function useMainAction(
     action: actionOf(pack),
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,
+    behind: pack?.behind ?? false,
     game: pack?.game ?? null,
     label: buttonLabel(activity, pack),
     summary: summary(activity, pack),

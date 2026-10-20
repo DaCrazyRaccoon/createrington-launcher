@@ -118,6 +118,7 @@ export interface PackState {
   installed: string | null;
   latest: string | null;
   kept: boolean;
+  behind: boolean;
   game: ReleaseGame | null;
 }
 

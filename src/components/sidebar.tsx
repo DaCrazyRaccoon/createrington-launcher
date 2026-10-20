@@ -10,6 +10,7 @@ import {
   Progress,
 } from "@createrington/ui";
 import {
+  ArrowUp,
   ChevronsUpDown,
   CircleArrowUp,
   Download,
@@ -326,17 +327,31 @@ export function Sidebar({
           aria-label="Sections of this modpack"
           className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
         >
-          {SECTIONS.map((section) => (
-            <SidebarItem
-              key={section.page}
-              section
-              icon={<section.icon className="size-[18px]" />}
-              label={section.label}
-              current={navigation.page === section.page}
-              collapsed={collapsed}
-              onClick={() => navigation.go(section.page)}
-            />
-          ))}
+          {SECTIONS.map((section) => {
+            const newer = section.page === "versions" && action.behind;
+            return (
+              <SidebarItem
+                key={section.page}
+                section
+                icon={
+                  newer && collapsed ? (
+                    <ArrowUp className="text-primary size-[18px]" />
+                  ) : (
+                    <section.icon className="size-[18px]" />
+                  )
+                }
+                label={section.label}
+                current={navigation.page === section.page}
+                collapsed={collapsed}
+                trailing={
+                  newer && (
+                    <ArrowUp className="text-primary mr-1 size-4 shrink-0" />
+                  )
+                }
+                onClick={() => navigation.go(section.page)}
+              />
+            );
+          })}
         </nav>
       )}
 

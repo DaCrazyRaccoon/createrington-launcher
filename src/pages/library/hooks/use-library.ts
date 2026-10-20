@@ -39,6 +39,7 @@ export interface LibraryEntry {
   tone: StatusTone;
   progress: number | null;
   action: PackAction;
+  behind: boolean;
   label: string;
   busy: boolean;
   playing: boolean;
@@ -207,6 +208,7 @@ export function useLibrary(
                 ? percent(action.progress)
                 : null,
             action: action.action,
+            behind: action.behind,
             label: action.label,
             busy: action.busy,
             playing: action.playing,
@@ -231,6 +233,7 @@ export function useLibrary(
           tone: statusTone(actionOf(pack), busy),
           progress: run ? percent(run.progress) : null,
           action: actionOf(pack),
+          behind: pack?.behind ?? false,
           label: label ?? buttonLabel(IDLE, pack),
           busy,
           playing: plays,
