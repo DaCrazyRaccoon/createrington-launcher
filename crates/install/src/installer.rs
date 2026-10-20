@@ -183,23 +183,26 @@ pub struct ReleaseGame {
     pub minecraft_version: String,
     /// `None` for plain Minecraft, and for a loader this launcher does not install.
     pub loader: Option<LoaderKind>,
+    /// The loader's own version, like `21.1.249`. `None` whenever `loader` is.
+    pub loader_version: Option<String>,
 }
 
 impl ReleaseGame {
     /// `loader` is the name a pack manifest gives the loader.
     fn of(minecraft_version: &str, loader: Option<&str>) -> Self {
-        Self {
-            minecraft_version: minecraft_version.to_owned(),
-            loader: loader
-                .and_then(|loader| Loader::parse(loader).ok())
-                .map(|loader| loader.kind()),
-        }
+        let loader = loader.and_then(|loader| Loader::parse(loader).ok());
+        Self::of_loader(minecraft_version, loader.as_ref())
     }
 
     fn of_game(game: &GameVersion) -> Self {
+        Self::of_loader(&game.minecraft, game.loader.as_ref())
+    }
+
+    fn of_loader(minecraft_version: &str, loader: Option<&Loader>) -> Self {
         Self {
-            minecraft_version: game.minecraft.clone(),
-            loader: game.loader.as_ref().map(Loader::kind),
+            minecraft_version: minecraft_version.to_owned(),
+            loader: loader.map(Loader::kind),
+            loader_version: loader.map(|loader| loader.version().to_owned()),
         }
     }
 }
@@ -2946,16 +2949,13 @@ pub(crate) mod tests {
         (installers.new_for(&instance), site, root, loader_bytes)
     }
 
-    fn custom_state(action: PackAction, loader: Option<LoaderKind>) -> PackState {
+    fn custom_state(action: PackAction, loader: Option<&str>) -> PackState {
         PackState {
             action,
             installed: None,
             latest: None,
             kept: false,
-            game: Some(ReleaseGame {
-                minecraft_version: "1.21.1".into(),
-                loader,
-            }),
+            game: Some(ReleaseGame::of("1.21.1", loader)),
         }
     }
 
@@ -4226,6 +4226,7 @@ pub(crate) mod tests {
         Some(ReleaseGame {
             minecraft_version: "1.21.1".into(),
             loader: Some(LoaderKind::NeoForge),
+            loader_version: Some("21.1.249".into()),
         })
     }
 
@@ -5183,7 +5184,7 @@ displayURL = "https://example.com/handmade"
         assert_eq!(installer.status(), idle(all, all));
         assert_eq!(
             installer.pack_state(&source).await.unwrap(),
-            custom_state(PackAction::Play, Some(LoaderKind::NeoForge))
+            custom_state(PackAction::Play, Some(&loader))
         );
         let profile = installer.profile().await.unwrap();
         assert_eq!(
@@ -5220,7 +5221,7 @@ displayURL = "https://example.com/handmade"
         assert_eq!(installer.status(), idle(all, all));
         assert_eq!(
             installer.pack_state(&source).await.unwrap(),
-            custom_state(PackAction::Play, Some(LoaderKind::Forge))
+            custom_state(PackAction::Play, Some(&loader))
         );
         assert!(root.join("shared/forge/1.21.1-52.1.0.json").is_file());
         assert!(!root.join("shared/neoforge").exists());
@@ -5248,7 +5249,7 @@ displayURL = "https://example.com/handmade"
         assert_eq!(installer.status(), idle(all, all));
         assert_eq!(
             installer.pack_state(&source).await.unwrap(),
-            custom_state(PackAction::Play, Some(LoaderKind::Fabric))
+            custom_state(PackAction::Play, Some("fabric-0.16.5"))
         );
         assert!(root.join("shared/fabric/0.16.5-1.21.1.json").is_file());
         assert!(!root.join("shared/neoforge").exists());
@@ -5318,7 +5319,7 @@ displayURL = "https://example.com/handmade"
         assert_eq!(installer.status(), idle(all, all));
         assert_eq!(
             installer.pack_state(&source).await.unwrap(),
-            custom_state(PackAction::Play, Some(LoaderKind::Quilt))
+            custom_state(PackAction::Play, Some(&loader))
         );
         assert!(root.join("shared/quilt/0.29.2-1.21.1.json").is_file());
         assert!(!root.join("shared/fabric").exists());
@@ -5598,6 +5599,7 @@ displayURL = "https://example.com/handmade"
             game: Some(ReleaseGame {
                 minecraft_version: "1.21.1".into(),
                 loader: Some(LoaderKind::NeoForge),
+                loader_version: Some("21.1.249".into()),
             }),
         }
     }
@@ -6145,6 +6147,7 @@ displayURL = "https://example.com/handmade"
             game: Some(ReleaseGame {
                 minecraft_version: "1.21.1".into(),
                 loader: Some(LoaderKind::NeoForge),
+                loader_version: Some("21.1.249".into()),
             }),
         };
         assert_eq!(
@@ -6208,6 +6211,7 @@ displayURL = "https://example.com/handmade"
             game: Some(ReleaseGame {
                 minecraft_version: "1.21.1".into(),
                 loader: Some(LoaderKind::NeoForge),
+                loader_version: Some("21.1.249".into()),
             }),
         };
         assert_eq!(
@@ -6417,6 +6421,7 @@ displayURL = "https://example.com/handmade"
                 game: ReleaseGame {
                     minecraft_version: "1.21.1".into(),
                     loader: Some(LoaderKind::NeoForge),
+                    loader_version: Some("21.1.249".into()),
                 },
                 files: MODS.len(),
             }
@@ -7150,6 +7155,7 @@ displayURL = "https://example.com/handmade"
                 game: ReleaseGame {
                     minecraft_version: "1.21.1".into(),
                     loader: Some(LoaderKind::NeoForge),
+                    loader_version: Some("21.1.249".into()),
                 },
                 files: mrpack::tests::FILES.len(),
             }

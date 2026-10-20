@@ -9,6 +9,7 @@ export interface Modpack {
   fallbackIcon: string;
   picture: string;
   wordmark: string;
+  branded: boolean;
 }
 
 type Art = Pick<Modpack, "icon" | "picture" | "wordmark">;
@@ -28,6 +29,7 @@ export function modpackOf(instance: Instance): Modpack {
     ...art,
     icon: published ? published : art.icon,
     fallbackIcon: art.icon,
+    branded: instance.origin.source === "createrington",
   };
 }
 

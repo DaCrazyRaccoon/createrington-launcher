@@ -31,7 +31,7 @@ use launcher_core::{
     notes::{self, ReleaseNotes},
 };
 use launcher_game::{
-    Game, GameError, GameExit, GameFailure, LastView, LogShare, MemorySettings, Player,
+    Game, GameError, GameExit, GameFailure, LastView, LogShare, MemorySettings, Player, Playtime,
 };
 use launcher_install::{
     AppHost, ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate,
@@ -1397,6 +1397,16 @@ async fn game_last_played(
 }
 
 #[tauri::command]
+async fn game_playtime(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<Playtime, InstallFailure> {
+    let instance = instances.find(&instance).await?;
+    Ok(game.playtime(&instance).await)
+}
+
+#[tauri::command]
 async fn view_last_get(game: State<'_, Game>) -> Result<LastView, ()> {
     Ok(game.last_view().await)
 }
@@ -1855,6 +1865,7 @@ pub fn run() {
             game_running,
             game_stop,
             game_last_played,
+            game_playtime,
             view_last_get,
             view_last_set,
             log_share,

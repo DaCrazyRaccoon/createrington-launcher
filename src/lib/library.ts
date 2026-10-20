@@ -16,7 +16,7 @@ export interface StartView {
 const LIBRARY: LastView = { kind: "library" };
 const MS_PER_SECOND = 1000;
 
-const LOADER_NAMES: Record<LoaderKind, string> = {
+export const LOADER_NAMES: Record<LoaderKind, string> = {
   neoforge: "NeoForge",
   forge: "Forge",
   fabric: "Fabric",

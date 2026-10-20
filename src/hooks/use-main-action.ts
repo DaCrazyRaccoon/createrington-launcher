@@ -26,13 +26,11 @@ import {
   installProgress,
   isWorking,
   locksContent,
-  packLine,
   summary,
   type Activity,
   type Finished,
   type InstallProgress,
   type Outcome,
-  type PackLine,
   type Retry,
 } from "@/lib/mainAction";
 
@@ -46,7 +44,6 @@ export interface MainAction {
   game: ReleaseGame | null;
   label: string;
   summary: string;
-  line: PackLine;
   progress: InstallProgress | null;
   busy: boolean;
   working: boolean;
@@ -447,7 +444,6 @@ export function useMainAction(
     game: pack?.game ?? null,
     label: buttonLabel(activity, pack),
     summary: summary(activity, pack),
-    line: packLine(activity, pack),
     progress: installProgress(activity),
     busy: activity.status !== "idle",
     working: isWorking(activity),

@@ -45,11 +45,6 @@ export interface InstallProgress {
   total: number;
 }
 
-export interface PackLine {
-  title: string;
-  text: string;
-}
-
 const STEP_LABELS: Record<InstallStep, string> = {
   verify: "Checking...",
   java: "Downloading...",
@@ -107,25 +102,6 @@ export function summary(activity: Activity, pack: PackState | null): string {
   if (pack.action === "update") return "Update ready";
   if (pack.kept) return `Kept on ${pack.installed}`;
   return pack.latest ? "Up to date" : "Installed";
-}
-
-export function packLine(activity: Activity, pack: PackState | null): PackLine {
-  const text = summary(activity, pack);
-  if (!pack) return { title: "Modpack", text };
-  if (pack.action === "update" && activity.status === "idle") {
-    return {
-      title: `Modpack ${pack.latest} is out`,
-      text: `You have ${pack.installed}`,
-    };
-  }
-  if (pack.kept && activity.status === "idle") {
-    return {
-      title: `Modpack ${pack.installed}`,
-      text: pack.latest ? `Kept, ${pack.latest} is the newest` : "Kept",
-    };
-  }
-  const release = pack.installed ?? pack.latest;
-  return { title: release ? `Modpack ${release}` : "Modpack", text };
 }
 
 export function installProgress(activity: Activity): InstallProgress | null {

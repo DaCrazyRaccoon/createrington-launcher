@@ -11,9 +11,9 @@ import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-ve
 import type { Releases } from "@/pages/modpack/versions/hooks/use-releases";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import type { Modpack } from "@/lib/modpack";
-import { ActionBar } from "@/pages/modpack/components/ActionBar";
 import { ContentsPage } from "@/pages/modpack/contents/ContentsPage";
 import { OptionsPage } from "@/pages/modpack/options/OptionsPage";
+import { OverviewPage } from "@/pages/modpack/overview/OverviewPage";
 import { TitledPage } from "@/components/page-frame";
 import { ScreenshotsPage } from "@/pages/modpack/screenshots/ScreenshotsPage";
 import { PackVersionsTab } from "@/pages/modpack/versions/PackVersionsTab";
@@ -88,28 +88,12 @@ export function ModpackPage({
   }
   if (page === "overview") {
     return (
-      <>
-        <div className="relative flex min-h-0 flex-1 items-end justify-between gap-6 px-6 pb-5">
-          <div className="flex min-w-0 flex-col gap-3.5">
-            <img
-              src={modpack.wordmark}
-              alt={`Minecraft ${modpack.name}`}
-              draggable={false}
-              className="w-[27vw] max-w-75 min-w-0"
-            />
-            {!action.working && (
-              <p className="text-muted-foreground flex flex-wrap gap-x-2 text-[13px] tabular-nums">
-                <span className="text-foreground font-medium">
-                  {action.line.title}
-                </span>
-                {action.line.text}
-              </p>
-            )}
-          </div>
-          {notice}
-        </div>
-        <ActionBar action={action} />
-      </>
+      <OverviewPage
+        instance={instance}
+        modpack={modpack}
+        action={action}
+        notice={notice}
+      />
     );
   }
 

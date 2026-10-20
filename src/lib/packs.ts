@@ -76,10 +76,12 @@ export function instanceOfPack(slug: string): Promise<Instance> {
 
 export function gameOf(release: OfferedRelease | null): ReleaseGame | null {
   if (!release) return null;
-  const loader = release.modLoader.id.split("-")[0].toLowerCase();
+  const [name, ...version] = release.modLoader.id.split("-");
+  const loader = LOADERS[name.toLowerCase()] ?? null;
   return {
     minecraftVersion: release.minecraftVersion,
-    loader: LOADERS[loader] ?? null,
+    loader,
+    loaderVersion: loader && version.length > 0 ? version.join("-") : null,
   };
 }
 

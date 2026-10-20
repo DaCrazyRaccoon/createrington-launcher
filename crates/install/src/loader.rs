@@ -53,6 +53,16 @@ impl Loader {
         }
     }
 
+    /// The loader's own version, like `21.1.249`.
+    pub fn version(&self) -> &str {
+        match self {
+            Self::NeoForge(version)
+            | Self::Forge(version)
+            | Self::Fabric(version)
+            | Self::Quilt(version) => version,
+        }
+    }
+
     /// The name a CurseForge pack manifest gives the loader, which `parse` reads back.
     pub fn id(&self) -> String {
         match self {

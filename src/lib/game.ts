@@ -37,6 +37,11 @@ export interface MemorySettings {
   stepMb: number;
 }
 
+export interface Playtime {
+  lastPlayedAt: number | null;
+  playedSeconds: number;
+}
+
 export function startGame(
   instance: string,
   server: string | null = null,
@@ -50,6 +55,10 @@ export function isGameRunning(instance: string): Promise<boolean> {
 
 export function stopGame(instance: string): Promise<boolean> {
   return invokeFor<boolean>("game_stop", instance);
+}
+
+export function getPlaytime(instance: string): Promise<Playtime> {
+  return invokeFor<Playtime>("game_playtime", instance);
 }
 
 export function getMemory(instance: string): Promise<MemorySettings> {
