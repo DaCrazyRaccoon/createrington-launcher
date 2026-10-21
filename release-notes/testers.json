@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.3.8",
+    "date": "2026-10-21",
+    "summary": "This version contains behind-the-scenes improvements to how staging builds are managed.",
+    "changes": [
+      {
+        "type": "improved",
+        "title": "Old staging versions properly marked when removed",
+        "description": "After a staging release, the app is now told which older versions have been removed from storage. Versions that are no longer available are marked on the owner page instead of showing a broken download link."
+      }
+    ]
+  },
+  {
     "version": "0.3.7",
     "date": "2026-10-21",
     "summary": "Anyone with a Minecraft account can now sign in, playtime tracking on the Overview page, and other packs keep their installed version.",
