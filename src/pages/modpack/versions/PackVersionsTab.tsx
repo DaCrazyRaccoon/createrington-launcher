@@ -17,7 +17,6 @@ import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-ve
 import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
 import { releaseDate } from "@/lib/changelog";
 import { fileVersion, LOADER_LABELS, type ContentFile } from "@/lib/contents";
-import { CURSEFORGE_NEEDS_KEY, CURSEFORGE_UNAVAILABLE } from "@/lib/curseforge";
 import type { PackVersion } from "@/lib/modpacks";
 import {
   DataTable,
@@ -25,8 +24,8 @@ import {
   type DataTableAction,
   type DataTableColumn,
 } from "@/components/ui/data-table";
+import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { Hint } from "@/components/ui/hint";
-import { Notice } from "@/components/ui/notice";
 import { Paginator } from "@/components/ui/paginator";
 import { VersionBadges } from "@/pages/modpack/versions/components/VersionBadges";
 
@@ -183,14 +182,7 @@ export function PackVersionsTab({
         <DataTableScroller ref={scroller}>
           {unavailable ? (
             <div className="flex justify-center px-4 py-8">
-              <Notice
-                title={CURSEFORGE_UNAVAILABLE}
-                text={CURSEFORGE_NEEDS_KEY}
-              >
-                <Button variant="outline" size="sm" onClick={onOpenSettings}>
-                  Open Settings
-                </Button>
-              </Notice>
+              <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
             </div>
           ) : list.failed ? (
             <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">

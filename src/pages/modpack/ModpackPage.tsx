@@ -89,6 +89,7 @@ export function ModpackPage({
         managed={management.on === true}
         curseforge={curseforge}
         notice={notice}
+        onOpenSettings={onOpenSettings}
       />
     );
   }

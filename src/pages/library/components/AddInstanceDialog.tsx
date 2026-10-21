@@ -22,11 +22,7 @@ import {
   X,
 } from "lucide-react";
 import type { Membership } from "@/lib/auth";
-import {
-  CURSEFORGE_NEEDS_KEY,
-  CURSEFORGE_UNAVAILABLE,
-  type CurseforgeAccess,
-} from "@/lib/curseforge";
+import type { CurseforgeAccess } from "@/lib/curseforge";
 import { openApplyPage } from "@/lib/launcher";
 import {
   fileVersion,
@@ -50,8 +46,8 @@ import {
 } from "@/lib/modpacks";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ContentIcon, PackageTile, SiteDot } from "@/components/content-tiles";
+import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { DialogContent } from "@/components/ui/dialog";
-import { Hint } from "@/components/ui/hint";
 import { Notice } from "@/components/ui/notice";
 import {
   SegmentTab,
@@ -144,7 +140,6 @@ const MEMBERS_ONLY = "The Createrington modpacks are for members.";
 const BANNED = "This player is banned from Createrington.";
 const INSTALL_FAILED = "The modpack could not be installed.";
 const VERSIONS_FAILED = "The versions could not be loaded.";
-const UNAVAILABLE_TAB = "cursor-default opacity-50 hover:text-current";
 
 function siteLabel(site: PackSite): string {
   return SITES.find((known) => known.id === site)?.label ?? "";
@@ -415,6 +410,7 @@ function ModpacksTab({
   failed,
   onInstallPack,
   onOpen,
+  onOpenSettings,
 }: {
   add: AddInstance;
   featured: FeaturedEntry[] | null;
@@ -425,6 +421,7 @@ function ModpacksTab({
   failed: FeaturedFailure | null;
   onInstallPack: (slug: string) => void;
   onOpen: (hit: PackHit) => void;
+  onOpenSettings: () => void;
 }) {
   const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -434,7 +431,8 @@ function ModpacksTab({
     list.current?.scrollTo({ top: 0 });
   }, [resultsKey]);
 
-  const searching = add.packSite !== "createrington";
+  const unavailable = noCurseforge && add.packSite === "curseforge";
+  const searching = add.packSite !== "createrington" && !unavailable;
   const pagination = add.results?.pagination ?? null;
   const isFirst = add.page === 0;
   const isLast =
@@ -447,32 +445,15 @@ function ModpacksTab({
         <Tabs
           value={add.packSite}
           className="contents"
-          onValueChange={(next) => {
-            if (noCurseforge && next === "curseforge") return;
-            add.setPackSite(next as PackSite);
-          }}
+          onValueChange={(next) => add.setPackSite(next as PackSite)}
         >
           <TabsList aria-label="Site" className="h-8 p-0.5">
-            {SITES.map((site) => {
-              const unavailable = noCurseforge && site.id === "curseforge";
-              return (
-                <Hint
-                  key={site.id}
-                  text={CURSEFORGE_NEEDS_KEY}
-                  side="bottom"
-                  when={() => unavailable}
-                >
-                  <SegmentTab
-                    value={site.id}
-                    aria-disabled={unavailable || undefined}
-                    className={cn(unavailable && UNAVAILABLE_TAB)}
-                  >
-                    <PackSiteDot site={site.id} />
-                    {site.label}
-                  </SegmentTab>
-                </Hint>
-              );
-            })}
+            {SITES.map((site) => (
+              <SegmentTab key={site.id} value={site.id}>
+                <PackSiteDot site={site.id} />
+                {site.label}
+              </SegmentTab>
+            ))}
           </TabsList>
         </Tabs>
         <div className="flex-1" />
@@ -492,6 +473,7 @@ function ModpacksTab({
           placeholder={`Search modpacks on ${label}`}
           aria-label={`Search modpacks on ${label}`}
           className="h-8 pr-8 pl-8"
+          disabled={unavailable}
           onChange={(event) => add.setText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") add.submit();
@@ -517,7 +499,11 @@ function ModpacksTab({
         ref={list}
         className="border-border min-h-0 flex-1 overflow-y-auto border-t"
       >
-        {!searching ? (
+        {unavailable ? (
+          <div className="flex justify-center px-4 py-8">
+            <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
+          </div>
+        ) : !searching ? (
           <FeaturedRows
             featured={featured}
             failed={featuredFailed}
@@ -703,11 +689,7 @@ function ImportTab({
       ) : (
         unavailable && (
           <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
-            <Notice title={CURSEFORGE_UNAVAILABLE} text={CURSEFORGE_NEEDS_KEY}>
-              <Button variant="outline" size="sm" onClick={onOpenSettings}>
-                Open Settings
-              </Button>
-            </Notice>
+            <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
           </div>
         )
       )}
@@ -855,15 +837,10 @@ function AddInstanceBody({
   const add = useAddInstance(
     onCreated,
     noCurseforge ? "modrinth" : "curseforge",
+    noCurseforge ? "curseforge" : null,
   );
   const file = usePackFile(tab === "import", onCreated);
   const custom = useCustomInstance(tab === "custom", onCreated);
-  const packSite = add.packSite;
-  const setPackSite = add.setPackSite;
-
-  useEffect(() => {
-    if (noCurseforge && packSite === "curseforge") setPackSite("modrinth");
-  }, [noCurseforge, packSite, setPackSite]);
 
   function installPack(slug: string) {
     setCreating(slug);
@@ -919,6 +896,7 @@ function AddInstanceBody({
           failed={failed}
           onInstallPack={installPack}
           onOpen={setDetailOf}
+          onOpenSettings={onOpenSettings}
         />
       ) : tab === "import" ? (
         <ImportTab

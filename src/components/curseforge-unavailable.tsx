@@ -1,0 +1,19 @@
+import { Button } from "@createrington/ui";
+import { CURSEFORGE_NEEDS_KEY, CURSEFORGE_UNAVAILABLE } from "@/lib/curseforge";
+import { Notice } from "@/components/ui/notice";
+
+interface CurseforgeUnavailableProps {
+  onOpenSettings: () => void;
+}
+
+export function CurseforgeUnavailable({
+  onOpenSettings,
+}: CurseforgeUnavailableProps) {
+  return (
+    <Notice title={CURSEFORGE_UNAVAILABLE} text={CURSEFORGE_NEEDS_KEY}>
+      <Button variant="outline" size="sm" onClick={onOpenSettings}>
+        Open Settings
+      </Button>
+    </Notice>
+  );
+}

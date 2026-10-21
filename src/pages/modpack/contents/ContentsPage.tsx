@@ -67,6 +67,7 @@ interface ContentsPageProps {
   managed: boolean;
   curseforge: CurseforgeAccess | null;
   notice: ReactNode;
+  onOpenSettings: () => void;
 }
 
 type Kind = "all" | ContentFolder;
@@ -256,6 +257,7 @@ export function ContentsPage({
   managed,
   curseforge,
   notice,
+  onOpenSettings,
 }: ContentsPageProps) {
   const [tab, setTab] = useState<Kind>("all");
   const [search, setSearch] = useState("");
@@ -551,6 +553,10 @@ export function ContentsPage({
         onLostFailure={actions.reportFailure}
         onReload={contents.reload}
         onClose={() => setAdding(false)}
+        onOpenSettings={() => {
+          setAdding(false);
+          onOpenSettings();
+        }}
       />
       <ContentDetailDialog
         instance={instance}
