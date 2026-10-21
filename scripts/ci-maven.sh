@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Runs maven.mjs with the R2 credentials of a channel read from Infisical, so they only exist in the step that publishes.
 # usage: ci-maven.sh <channel> <publish | unpublish | unpublished> <version> <file>...
+#        ci-maven.sh <channel> prune <keep>
 # MAVEN_PREFIX (launcher/<channel>) is read from the environment, as in the job.
 set -euo pipefail
 
-if [ $# -lt 4 ]; then
-  echo "::error::usage: ci-maven.sh <channel> <command> <version> <file>..." >&2
+if [ $# -lt 3 ]; then
+  echo "::error::usage: ci-maven.sh <channel> <command> <arguments>..." >&2
   exit 1
 fi
 CHANNEL="$1"

@@ -5,19 +5,24 @@
 // usage: node scripts/maven.mjs publish <prefix> <version> <file>...
 //        node scripts/maven.mjs unpublish <prefix> <version> <file>...
 //        node scripts/maven.mjs unpublished <prefix> <version> <file>...
+//        node scripts/maven.mjs prune <prefix> <keep>
 //
 // Every file is read from release/ together with its .sha256 and .sig and
 // stored as <prefix>/<version>/<name>. `unpublished` fails when one of the
-// files is already there. R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
-// and R2_BUCKET come from the environment.
+// files is already there. `prune` deletes every version under the prefix but
+// the newest <keep>, so the newest release always stays. R2_ACCOUNT_ID,
+// R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET come from the
+// environment.
 import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const REGION = "auto";
 const SERVICE = "s3";
 const TIMEOUT_MS = 10 * 60 * 1000;
-const USAGE =
-  "usage: node scripts/maven.mjs <publish | unpublish | unpublished> <prefix> <version> <file>...";
+const USAGE = [
+  "usage: node scripts/maven.mjs <publish | unpublish | unpublished> <prefix> <version> <file>...",
+  "       node scripts/maven.mjs prune <prefix> <keep>",
+].join("\n");
 
 function fail(message) {
   console.error(`::error::${message}`);
@@ -47,24 +52,27 @@ function settings() {
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 const hmac = (key, data) => createHmac("sha256", key).update(data).digest();
 
-function encodePath(path) {
-  return path
-    .split("/")
-    .map((segment) =>
-      encodeURIComponent(segment).replace(
-        /[!'()*]/g,
-        (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-      ),
-    )
-    .join("/");
-}
+const encode = (text) =>
+  encodeURIComponent(text).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
 
-function signed(config, method, key, body) {
+const encodePath = (path) => path.split("/").map(encode).join("/");
+
+const encodeQuery = (query) =>
+  Object.keys(query)
+    .sort()
+    .map((name) => `${encode(name)}=${encode(query[name])}`)
+    .join("&");
+
+function signed(config, method, key, body, query = {}) {
   const now = new Date();
   const amzDate = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
   const date = amzDate.slice(0, 8);
   const scope = `${date}/${REGION}/${SERVICE}/aws4_request`;
   const path = encodePath(`/${config.bucket}/${key}`);
+  const canonicalQuery = encodeQuery(query);
   const payloadHash = sha256(body ?? "");
   const headers = {
     host: config.host,
@@ -79,7 +87,7 @@ function signed(config, method, key, body) {
   const canonicalRequest = [
     method,
     path,
-    "",
+    canonicalQuery,
     canonicalHeaders,
     signedHeaders,
     payloadHash,
@@ -99,7 +107,7 @@ function signed(config, method, key, body) {
     .digest("hex");
 
   return {
-    url: `https://${config.host}${path}`,
+    url: `https://${config.host}${path}${canonicalQuery ? `?${canonicalQuery}` : ""}`,
     headers: {
       ...headers,
       authorization: `AWS4-HMAC-SHA256 Credential=${config.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
@@ -107,8 +115,8 @@ function signed(config, method, key, body) {
   };
 }
 
-async function request(config, method, key, body) {
-  const { url, headers } = signed(config, method, key, body);
+async function request(config, method, key, body, query) {
+  const { url, headers } = signed(config, method, key, body, query);
   try {
     return await fetch(url, {
       method,
@@ -171,10 +179,72 @@ async function unpublished(config, prefix, version, files) {
   }
 }
 
-const COMMANDS = { publish, unpublish, unpublished };
-
-const [command, prefix, version, ...files] = process.argv.slice(2);
-if (!COMMANDS[command] || !prefix || !version || files.length === 0) {
-  fail(USAGE);
+async function keysUnder(config, prefix) {
+  const keys = [];
+  let token;
+  do {
+    const query = { "list-type": "2", prefix: `${prefix}/` };
+    if (token) query["continuation-token"] = token;
+    const response = await request(config, "GET", "", undefined, query);
+    if (!response.ok) {
+      fail(`Listing ${prefix} failed with ${await explain(response)}`);
+    }
+    const page = await response.text();
+    for (const [, key] of page.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(key);
+    token = /<IsTruncated>true<\/IsTruncated>/.test(page)
+      ? page.match(
+          /<NextContinuationToken>([^<]*)<\/NextContinuationToken>/,
+        )?.[1]
+      : undefined;
+  } while (token);
+  return keys;
 }
-await COMMANDS[command](settings(), prefix, version, files);
+
+function compareVersions(a, b) {
+  const parts = (version) =>
+    version.split(".").map((part) => parseInt(part, 10) || 0);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
+    const difference = (x[i] ?? 0) - (y[i] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return a.localeCompare(b);
+}
+
+async function prune(config, prefix, keep) {
+  const count = parseInt(keep, 10);
+  if (!(count > 0)) fail(`prune keeps at least one version, not ${keep}`);
+  const byVersion = new Map();
+  for (const key of await keysUnder(config, prefix)) {
+    const version = key.slice(prefix.length + 1).split("/")[0];
+    if (!byVersion.has(version)) byVersion.set(version, []);
+    byVersion.get(version).push(key);
+  }
+  const versions = [...byVersion.keys()].sort(compareVersions).reverse();
+  const kept = versions.slice(0, count);
+  console.log(
+    `${prefix} holds ${versions.length} versions, keeping ${kept.join(", ") || "none"}`,
+  );
+  for (const version of versions.slice(count)) {
+    for (const key of byVersion.get(version)) {
+      const response = await request(config, "DELETE", key);
+      if (!response.ok && response.status !== 404) {
+        fail(`Deleting ${key} failed with ${await explain(response)}`);
+      }
+    }
+    console.log(`Deleted ${version}`);
+  }
+}
+
+const COMMANDS = { publish, unpublish, unpublished, prune };
+
+const [command, prefix, ...rest] = process.argv.slice(2);
+if (!COMMANDS[command] || !prefix) fail(USAGE);
+if (command === "prune") {
+  if (rest.length !== 1) fail(USAGE);
+  await prune(settings(), prefix, rest[0]);
+} else {
+  const [version, ...files] = rest;
+  if (!version || files.length === 0) fail(USAGE);
+  await COMMANDS[command](settings(), prefix, version, files);
+}

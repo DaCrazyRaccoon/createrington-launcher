@@ -27,6 +27,7 @@ env:
   WINDOWS_TARGET: x86_64-pc-windows-msvc
   MAVEN_BASE_URL: https://maven.createrington.com
   MAVEN_PREFIX: launcher/staging
+  MAVEN_KEEP: "5"
 
 jobs:
   windows:
@@ -203,6 +204,10 @@ jobs:
             echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Windows files with 'R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=... node scripts/maven.mjs unpublish $MAVEN_PREFIX $VERSION $FILE' (values from the Infisical staging environment), and run this job again"
             exit 1
           }
+
+      - name: Keep only the newest staging versions on maven
+        if: env.PUBLISH == 'true'
+        run: bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP"
 
   linux:
     if: >-
@@ -383,3 +388,7 @@ jobs:
             echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Linux files with 'R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=... node scripts/maven.mjs unpublish $MAVEN_PREFIX $VERSION $APPIMAGE $DEB' (values from the Infisical staging environment), and run this job again"
             exit 1
           }
+
+      - name: Keep only the newest staging versions on maven
+        if: env.PUBLISH == 'true'
+        run: bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP"
