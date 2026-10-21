@@ -17,12 +17,13 @@ use launcher_api::{
     Project, ProjectSource, CONTENT_PAGE_SIZE,
 };
 use launcher_auth::{
-    Auth, AuthFailure, Build, KeyringStore, PackReleases, Profile, SignInStep, TokenStore,
+    Auth, AuthFailure, Build, KeyringStore, Membership, MembershipFile, PackReleases, Profile,
+    SignInStep, TokenStore,
 };
 use launcher_content::{
-    Categories, Changelogs, ContentError, ContentSource, Curseforge, CurseforgeKey, HashedFile,
-    IdentifiedFile, InstalledContent, KeyFailure, KeyStatus, KeyStore, KeyStoreError, Modrinth,
-    NewestFile, PackFit, ProjectDetails,
+    Categories, Changelogs, ContentError, ContentSource, Curseforge, CurseforgeAccess,
+    CurseforgeKey, HashedFile, IdentifiedFile, InstalledContent, KeyFailure, KeyStatus, KeyStore,
+    KeyStoreError, Modrinth, NewestFile, PackFit, ProjectDetails,
 };
 use launcher_core::{
     config::{self, LauncherInfo},
@@ -31,13 +32,14 @@ use launcher_core::{
     notes::{self, ReleaseNotes},
 };
 use launcher_game::{
-    Game, GameError, GameExit, GameFailure, LastView, LogShare, MemorySettings, Player,
+    Game, GameError, GameExit, GameFailure, LastView, LogShare, MemorySettings, Player, Playtime,
 };
 use launcher_install::{
     AppHost, ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate,
-    ContentVersions, DownloadEntry, DownloadItem, InstallError, InstallFailure, InstallOutcome,
-    InstallStatus, Installers, Instance, InstanceId, Instances, Layout, LoaderKind, LoaderVersion,
-    PackFilePreview, PackHits, PackSites, PackState, PackVersions, RemovePlan, RunningDownload,
+    ContentUpdates, ContentVersions, DownloadEntry, DownloadItem, InstallError, InstallFailure,
+    InstallOutcome, InstallStatus, Installers, Instance, InstanceId, Instances, Layout, LoaderKind,
+    LoaderVersion, PackFilePreview, PackHits, PackSites, PackState, PackVersions, RemovePlan,
+    RunningDownload,
 };
 use launcher_presence::{Activity, Presence};
 use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsFailure};
@@ -45,7 +47,7 @@ use launcher_servers::{ServerAddress, ServerRow, ServerStatus, Servers, ServersF
 use serde::Serialize;
 use tauri::{
     http::{header, Request, Response, StatusCode, Uri},
-    AppHandle, Manager, State, UriSchemeResponder, Url, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, State, UriSchemeResponder, Url, WebviewWindowBuilder,
 };
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_opener::OpenerExt;
@@ -73,6 +75,8 @@ const SHOT_BASE_URL: &str = if cfg!(windows) {
 const SHOT_CACHE_CONTROL: &str = "private, max-age=31536000, immutable";
 const SHOT_THUMBNAIL: &str = "thumbnail";
 const SHOT_ORIGINAL: &str = "original";
+const MEMBERSHIP_FILE: &str = "membership.json";
+const MEMBERSHIP_EVENT: &str = "membership";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -613,9 +617,13 @@ async fn content_updates(
         installer.content_updates(&curseforge, refresh),
         installer.content_updates(modrinth.inner().as_ref(), refresh),
     );
+    let from_curseforge = match from_curseforge {
+        Err(InstallError::CurseforgeUnavailable) => ContentUpdates::default(),
+        answer => answer?,
+    };
     let mut rows = ContentUpdateRows::default();
     let answers = [
-        (ProjectSource::Curseforge, from_curseforge?),
+        (ProjectSource::Curseforge, from_curseforge),
         (ProjectSource::Modrinth, from_modrinth?),
     ];
     for (source, answer) in answers {
@@ -1397,6 +1405,16 @@ async fn game_last_played(
 }
 
 #[tauri::command]
+async fn game_playtime(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<Playtime, InstallFailure> {
+    let instance = instances.find(&instance).await?;
+    Ok(game.playtime(&instance).await)
+}
+
+#[tauri::command]
 async fn view_last_get(game: State<'_, Game>) -> Result<LastView, ()> {
     Ok(game.last_view().await)
 }
@@ -1443,6 +1461,15 @@ impl KeyStore for Keyring {
 #[tauri::command]
 async fn curseforge_key_status(key: State<'_, Arc<CurseforgeKey>>) -> Result<KeyStatus, ()> {
     Ok(key.status().await)
+}
+
+#[tauri::command]
+async fn curseforge_access(
+    auth: State<'_, Auth>,
+    key: State<'_, Arc<CurseforgeKey>>,
+) -> Result<CurseforgeAccess, ()> {
+    let member = auth.membership().await.is_some_and(Membership::is_member);
+    Ok(CurseforgeAccess::of(member, key.status().await))
 }
 
 #[tauri::command]
@@ -1690,6 +1717,20 @@ fn single_instance_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
+async fn forward_membership(
+    app: AppHandle,
+    mut changes: tokio::sync::watch::Receiver<Option<Membership>>,
+) {
+    while changes.changed().await.is_ok() {
+        let membership = *changes.borrow_and_update();
+        if let Some(membership) = membership {
+            if let Err(error) = app.emit(MEMBERSHIP_EVENT, membership) {
+                log::warn!("the window could not be told about the membership: {error}");
+            }
+        }
+    }
+}
+
 fn log_panics() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
@@ -1705,14 +1746,6 @@ pub fn run() {
         version: config::launcher_info().version.to_owned(),
         platform: config::platform(),
     };
-    let auth = Auth::new(
-        config::msa_client_id(),
-        config::api_base_url(),
-        &build,
-        KeyringStore::microsoft(config::channel()),
-        KeyringStore::app(config::channel()),
-    )
-    .expect("error while creating the HTTP client");
 
     let mut builder = tauri::Builder::default()
         .plugin(log_plugin())
@@ -1729,17 +1762,30 @@ pub fn run() {
         builder = builder.plugin(
             tauri_plugin_updater::Builder::new()
                 .pubkey(source.public_key)
+                .headers(build.headers())
                 .build(),
         );
     }
 
     builder
-        .manage(auth)
         .manage(PendingUpdate::default())
         .manage(UpdateProgress::default())
         .setup(move |app| {
             let root = app.path().app_local_data_dir()?;
             let layout = Layout::new(&root);
+            let auth = Auth::new(
+                config::msa_client_id(),
+                config::api_base_url(),
+                &build,
+                KeyringStore::microsoft(config::channel()),
+                KeyringStore::app(config::channel()),
+                MembershipFile::at(layout.data().join(MEMBERSHIP_FILE)),
+            )?;
+            tauri::async_runtime::spawn(forward_membership(
+                app.handle().clone(),
+                auth.membership_changes(),
+            ));
+            app.manage(auth);
             app.manage(Game::new(layout.settings(), app.path().app_log_dir()?));
             let instances = Instances::new(&root, config::channel());
             app.manage(instances.clone());
@@ -1803,6 +1849,7 @@ pub fn run() {
             update_install,
             update_progress,
             curseforge_key_status,
+            curseforge_access,
             curseforge_key_set,
             curseforge_key_clear,
             instances_list,
@@ -1855,6 +1902,7 @@ pub fn run() {
             game_running,
             game_stop,
             game_last_played,
+            game_playtime,
             view_last_get,
             view_last_set,
             log_share,

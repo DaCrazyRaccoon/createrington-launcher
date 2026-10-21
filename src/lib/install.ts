@@ -36,6 +36,7 @@ export type InstallFailureKind =
   | "signed-out"
   | "not-a-member"
   | "banned"
+  | "curseforge-unavailable"
   | "app-unavailable"
   | "app"
   | "no-pack"
@@ -110,6 +111,7 @@ export type LoaderKind = "neoforge" | "forge" | "fabric" | "quilt";
 export interface ReleaseGame {
   minecraftVersion: string;
   loader: LoaderKind | null;
+  loaderVersion: string | null;
 }
 
 export interface PackState {
@@ -117,6 +119,7 @@ export interface PackState {
   installed: string | null;
   latest: string | null;
   kept: boolean;
+  behind: boolean;
   game: ReleaseGame | null;
 }
 

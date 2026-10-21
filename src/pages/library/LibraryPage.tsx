@@ -4,7 +4,10 @@ import { Plus } from "lucide-react";
 import { useToday } from "@/hooks/use-today";
 import type { Library, LibraryEntry } from "@/pages/library/hooks/use-library";
 import { useLibraryView } from "@/pages/library/hooks/use-library-view";
+import type { Membership } from "@/lib/auth";
+import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { Instance } from "@/lib/instances";
+import { openApplyPage } from "@/lib/launcher";
 import {
   byRecentPlay,
   nameMatches,
@@ -28,12 +31,15 @@ import { Shelf } from "@/pages/library/components/Shelf";
 
 interface LibraryPageProps {
   library: Library;
+  membership: Membership;
+  curseforge: CurseforgeAccess | null;
   notice: ReactNode;
   onOpen: (id: string) => void;
   onRun: (id: string) => void;
   onStop: (id: string, name: string) => void;
   onInstallPack: (slug: string) => Promise<void>;
   onCreated: (instance: Instance) => Promise<void>;
+  onOpenSettings: () => void;
 }
 
 type ShelfId = "installed" | "updates";
@@ -45,7 +51,7 @@ const SHELVES: Record<LibraryFilter, ShelfId[]> = {
 
 const SHELF_TITLES: Record<ShelfId, string> = {
   installed: "Installed",
-  updates: "Updates ready",
+  updates: "Updates",
 };
 
 const EMPTY: Record<LibraryFilter, string> = {
@@ -59,12 +65,15 @@ const MS_PER_SECOND = 1000;
 
 export function LibraryPage({
   library,
+  membership,
+  curseforge,
   notice,
   onOpen,
   onRun,
   onStop,
   onInstallPack,
   onCreated,
+  onOpenSettings,
 }: LibraryPageProps) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<LibraryFilter>("all");
@@ -76,7 +85,7 @@ export function LibraryPage({
   const gameRunning = library.playing !== null;
 
   const entries = library.entries ?? [];
-  const updates = entries.filter((entry) => entry.action === "update");
+  const updates = entries.filter((entry) => entry.behind);
   const counts: Record<LibraryFilter, number | null> = {
     all: library.entries === null ? null : entries.length,
     updates: library.entries === null ? null : updates.length,
@@ -101,14 +110,18 @@ export function LibraryPage({
           tone={entry.tone}
           text={entry.summary}
           progress={entry.progress}
-          highlight={entry.action === "update" && !entry.busy}
+          highlight={entry.behind && !entry.busy}
         />
       ),
       action: entry.progress === null && (
         <RunButton
           entry={entry}
           gameRunning={gameRunning}
-          onRun={() => onRun(entry.id)}
+          onRun={() =>
+            entry.door === "apply"
+              ? openApplyPage().catch(() => undefined)
+              : onRun(entry.id)
+          }
           onStop={() => onStop(entry.id, entry.name)}
         />
       ),
@@ -205,9 +218,15 @@ export function LibraryPage({
         open={adding}
         featured={library.featured}
         featuredFailed={library.featuredFailed}
+        membership={membership}
+        curseforge={curseforge}
         onInstallPack={onInstallPack}
         onCreated={created}
         onClose={() => setAdding(false)}
+        onOpenSettings={() => {
+          setAdding(false);
+          onOpenSettings();
+        }}
       />
     </TitledPage>
   );

@@ -106,9 +106,7 @@ export function useReleases(
         if (stale) return;
         setFailure({ page, round, attempt });
         if (!isFailure<InstallFailure>(error)) return;
-        if (error.kind === "not-a-member" || error.kind === "banned") {
-          refused.current({ kind: error.kind, message: error.message });
-        } else if (error.kind === "signed-out") {
+        if (error.kind === "signed-out") {
           refused.current({ kind: "session-expired", message: error.message });
         }
       });

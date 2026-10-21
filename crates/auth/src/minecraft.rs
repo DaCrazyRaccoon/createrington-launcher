@@ -6,6 +6,7 @@ use serde_json::json;
 
 use crate::{
     error::{log_service_failure, AuthError},
+    membership::Membership,
     xbox::XstsToken,
 };
 
@@ -21,7 +22,9 @@ pub struct Profile {
     pub name: String,
     pub uuid: String,
     pub skin_url: Option<String>,
-    /// False when the player was let in without asking the main app, because it could not be reached.
+    /// What the main app last said about the player, this run or an earlier one: `Unknown` when it never answered for this account.
+    pub membership: Membership,
+    /// False when the app could not be asked the last time, so the player runs on the remembered verdict.
     pub app_reachable: bool,
 }
 
@@ -69,7 +72,8 @@ impl From<ProfileResponse> for Profile {
             name: response.name,
             uuid: response.id,
             skin_url,
-            app_reachable: true,
+            membership: Membership::Unknown,
+            app_reachable: false,
         }
     }
 }
@@ -202,11 +206,16 @@ mod tests {
             name: "Steve".into(),
             uuid: "abc".into(),
             skin_url: None,
+            membership: Membership::NotAMember,
             app_reachable: true,
         };
         let value = serde_json::to_value(profile).unwrap();
         let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        assert_eq!(keys, ["appReachable", "name", "skinUrl", "uuid"]);
+        assert_eq!(
+            keys,
+            ["appReachable", "membership", "name", "skinUrl", "uuid"]
+        );
+        assert_eq!(value["membership"], "not-a-member");
     }
 }

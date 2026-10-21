@@ -39,6 +39,9 @@ pub enum ContentError {
     /// The site did not accept the player's own API key.
     #[error("{} refused the API key", .site.name())]
     KeyRefused { site: ProjectSource },
+    /// The player has no way to ask the site: they are not a member, so the app does not ask CurseForge for them, and they have no key of their own.
+    #[error("{} needs an API key. Add yours in Settings.", .site.name())]
+    NoAccess { site: ProjectSource },
 }
 
 impl ContentError {
@@ -51,7 +54,8 @@ impl ContentError {
             | Self::Response { site, .. }
             | Self::Session { site, .. }
             | Self::UpdateRequired { site }
-            | Self::KeyRefused { site } => site,
+            | Self::KeyRefused { site }
+            | Self::NoAccess { site } => site,
         }
     }
 }

@@ -58,6 +58,10 @@ fn is_on(setting: &bool) -> bool {
     *setting
 }
 
+fn is_zero(seconds: &u64) -> bool {
+    *seconds == 0
+}
+
 impl Default for LauncherSettings {
     fn default() -> Self {
         Self {
@@ -90,6 +94,8 @@ pub(crate) struct InstanceSettings {
     pub content_management: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_played_at: Option<u64>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub played_seconds: u64,
     #[serde(rename = "memoryMb", skip_serializing)]
     pub memory_before_launcher_settings: Option<u64>,
     #[serde(flatten)]
@@ -103,6 +109,7 @@ impl Default for InstanceSettings {
             custom_memory_mb: None,
             content_management: false,
             last_played_at: None,
+            played_seconds: 0,
             memory_before_launcher_settings: None,
             unknown: Map::new(),
         }

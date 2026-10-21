@@ -14,6 +14,7 @@ use tokio::{
     io::AsyncWriteExt,
     process::Command,
     sync::Notify,
+    time::{Instant, MissedTickBehavior},
 };
 
 use crate::{
@@ -34,6 +35,7 @@ const USER_TYPE: &str = "msa";
 const QUICK_PLAY_MULTIPLAYER: &str = "is_quick_play_multiplayer";
 const WINDOW_POLL: Duration = Duration::from_millis(500);
 const WINDOW_WAIT: Duration = Duration::from_secs(300);
+const PLAYTIME_SAVE: Duration = Duration::from_secs(300);
 
 /// Who plays. The access token is handed to the game and to nothing else.
 #[derive(Clone)]
@@ -66,17 +68,51 @@ pub struct GameExit {
     pub cause: Option<CrashCause>,
 }
 
+/// How much an instance has been played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Playtime {
+    /// When the game was last started, in seconds since 1970. `None` until it has been.
+    pub last_played_at: Option<u64>,
+    /// How long it has been played in all, in seconds, from the window of each run to its end.
+    pub played_seconds: u64,
+}
+
 /// Starts the game of an instance and follows it until it ends. One game runs at a time, whichever instance it belongs to.
 pub struct Game {
     settings: PathBuf,
     logs: PathBuf,
     playing: Mutex<Option<Running>>,
     saving: tokio::sync::Mutex<()>,
+    has_window: fn(u32) -> bool,
+    playtime_save: Duration,
 }
 
 struct Running {
     id: InstanceId,
     stop: Arc<Notify>,
+}
+
+/// The time of a run since its window appeared, and how much of it is stored already.
+struct Counted {
+    from: Instant,
+    noted_seconds: u64,
+}
+
+impl Counted {
+    fn now() -> Self {
+        Self {
+            from: Instant::now(),
+            noted_seconds: 0,
+        }
+    }
+
+    fn fresh_seconds(&mut self) -> u64 {
+        let total = self.from.elapsed().as_secs();
+        let fresh = total.saturating_sub(self.noted_seconds);
+        self.noted_seconds = total;
+        fresh
+    }
 }
 
 struct Playing<'a>(&'a Mutex<Option<Running>>);
@@ -95,7 +131,21 @@ impl Game {
             logs: logs.into(),
             playing: Mutex::new(None),
             saving: tokio::sync::Mutex::new(()),
+            has_window: window::has_window,
+            playtime_save: PLAYTIME_SAVE,
         }
+    }
+
+    #[cfg(test)]
+    fn seeing_windows(mut self, has_window: fn(u32) -> bool) -> Self {
+        self.has_window = has_window;
+        self
+    }
+
+    #[cfg(test)]
+    fn saving_playtime_every(mut self, every: Duration) -> Self {
+        self.playtime_save = every;
+        self
     }
 
     /// Whether the game that is running, if any, is the one of the instance with this ID.
@@ -225,19 +275,51 @@ impl Game {
         own.last_played_at
     }
 
+    /// How much this instance has been played: the last start and the time in all.
+    pub async fn playtime(&self, instance: &Instance) -> Playtime {
+        let _saving = self.saving.lock().await;
+        let (_, own) = self.settings(instance).await;
+        Playtime {
+            last_played_at: own.last_played_at,
+            played_seconds: own.played_seconds,
+        }
+    }
+
     async fn note_played(&self, instance: &Instance) {
+        self.note(instance, "when it was played", |own| {
+            own.last_played_at = Some(seconds_now());
+        })
+        .await;
+    }
+
+    async fn note_time_played(&self, instance: &Instance, seconds: u64) {
+        if seconds == 0 {
+            return;
+        }
+        self.note(instance, "the time it was played", |own| {
+            own.played_seconds = own.played_seconds.saturating_add(seconds);
+        })
+        .await;
+    }
+
+    async fn note(
+        &self,
+        instance: &Instance,
+        what: &str,
+        change: impl FnOnce(&mut InstanceSettings),
+    ) {
         let _saving = self.saving.lock().await;
         let Some(own) = settings::load_readable(&settings_of(instance)).await else {
             log::warn!(
-                "did not note when {} was played: its settings cannot be read",
+                "did not note {what} of {}: its settings cannot be read",
                 instance.id
             );
             return;
         };
         let (_, mut own) = self.settings_with(instance, own).await;
-        own.last_played_at = Some(seconds_now());
+        change(&mut own);
         if let Err(error) = save_own(instance, &own).await {
-            log::warn!("could not note when {} was played: {error}", instance.id);
+            log::warn!("could not note {what} of {}: {error}", instance.id);
         }
     }
 
@@ -325,7 +407,10 @@ impl Game {
         let process = game.id();
         let mut on_window = Some(on_window);
         let mut poll = tokio::time::interval(WINDOW_POLL);
-        let give_up = tokio::time::Instant::now() + WINDOW_WAIT;
+        let give_up = Instant::now() + WINDOW_WAIT;
+        let mut save = tokio::time::interval(self.playtime_save);
+        save.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut counted: Option<Counted> = None;
         let mut stopped = false;
         let status = loop {
             tokio::select! {
@@ -338,15 +423,26 @@ impl Game {
                     }
                 }
                 _ = poll.tick(), if on_window.is_some() => {
-                    let shown = process.is_some_and(window::has_window);
-                    if shown || tokio::time::Instant::now() > give_up {
+                    let shown = process.is_some_and(self.has_window);
+                    if shown || Instant::now() > give_up {
                         if let Some(on_window) = on_window.take().filter(|_| shown) {
+                            counted = Some(Counted::now());
+                            save.reset();
                             on_window();
                         }
                     }
                 }
+                _ = save.tick(), if counted.is_some() => {
+                    if let Some(counted) = &mut counted {
+                        self.note_time_played(instance, counted.fresh_seconds()).await;
+                    }
+                }
             }
         };
+        if let Some(mut counted) = counted {
+            self.note_time_played(instance, counted.fresh_seconds())
+                .await;
+        }
 
         let crashed = !stopped && !status.success();
         let cause = match crashed {
@@ -1290,6 +1386,71 @@ mod tests {
 
         assert_eq!(std::fs::read(&instance_file).unwrap(), broken);
         assert_eq!(game.last_played(&instance).await, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn time_played_is_counted_from_the_window_on_and_adds_up_over_runs() {
+        let (game, instance, profile, dir) = game("play-time").await;
+        let game = game.seeing_windows(|_| true);
+        assert_eq!(game.playtime(&instance).await.played_seconds, 0);
+
+        game.play(&instance, &profile, player("sleeper"), None, || {})
+            .await
+            .unwrap();
+        let first = game.playtime(&instance).await.played_seconds;
+        assert!((1..=10).contains(&first), "{first}");
+
+        game.play(&instance, &profile, player("sleeper"), None, || {})
+            .await
+            .unwrap();
+        let second = game.playtime(&instance).await.played_seconds;
+        assert!(second > first, "{second} after {first}");
+
+        let stored: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(instance.folder().join("launcher.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stored["playedSeconds"], second);
+        assert!(stored["lastPlayedAt"].is_u64());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn time_played_is_stored_while_the_game_runs() {
+        let (game, instance, profile, dir) = game("play-time-saved").await;
+        let game = game
+            .seeing_windows(|_| true)
+            .saving_playtime_every(Duration::from_millis(300));
+
+        let run = game.play(&instance, &profile, player("sleeper"), None, || {});
+        let read = async {
+            tokio::time::sleep(Duration::from_millis(1600)).await;
+            game.playtime(&instance).await.played_seconds
+        };
+        let (exit, while_running) = tokio::join!(run, read);
+
+        exit.unwrap();
+        assert!(while_running >= 1, "{while_running}");
+        assert!(game.playtime(&instance).await.played_seconds >= while_running);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_run_whose_window_never_shows_counts_nothing() {
+        let (game, instance, profile, dir) = game("play-time-no-window").await;
+        let game = game.seeing_windows(|_| false);
+
+        game.play(&instance, &profile, player("sleeper"), None, || {})
+            .await
+            .unwrap();
+
+        assert_eq!(game.playtime(&instance).await.played_seconds, 0);
+        let stored: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(instance.folder().join("launcher.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(stored.get("playedSeconds").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

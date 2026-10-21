@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelSignIn,
+  isTurnedAway,
+  onMembershipChange,
   restoreSession,
   signIn,
   signOut,
@@ -28,6 +30,7 @@ export interface Session {
 }
 
 const QUIET_FAILURES: AuthFailure["kind"][] = ["cancelled", "in-progress"];
+const RECHECK_AFTER_MS = 60_000;
 
 function signedOut(error: unknown): SessionView {
   const visible =
@@ -46,10 +49,44 @@ function restoredView(): Promise<SessionView> {
 export function useSession(): Session {
   const [view, setView] = useState<SessionView>({ status: "loading" });
   const [retrying, setRetrying] = useState(false);
+  const rechecked = useRef(0);
 
   useEffect(() => {
     void restoredView().then(setView);
   }, []);
+
+  const retryApp = useCallback(() => {
+    setRetrying(true);
+    void restoredView()
+      .then(setView)
+      .finally(() => setRetrying(false));
+  }, []);
+
+  const turnedAway =
+    view.status === "signed-in" && isTurnedAway(view.profile.membership);
+  useEffect(() => {
+    if (!turnedAway) return;
+    const recheck = () => {
+      const now = Date.now();
+      if (now - rechecked.current < RECHECK_AFTER_MS) return;
+      rechecked.current = now;
+      retryApp();
+    };
+    window.addEventListener("focus", recheck);
+    return () => window.removeEventListener("focus", recheck);
+  }, [turnedAway, retryApp]);
+
+  useEffect(
+    () =>
+      onMembershipChange((membership) =>
+        setView((now) =>
+          now.status === "signed-in" && now.profile.membership !== membership
+            ? { status: "signed-in", profile: { ...now.profile, membership } }
+            : now,
+        ),
+      ),
+    [],
+  );
 
   return {
     view,
@@ -58,12 +95,7 @@ export function useSession(): Session {
       setView({ status: "loading" });
       void restoredView().then(setView);
     },
-    retryApp() {
-      setRetrying(true);
-      void restoredView()
-        .then(setView)
-        .finally(() => setRetrying(false));
-    },
+    retryApp,
     signIn() {
       setView({ status: "waiting" });
       signIn()

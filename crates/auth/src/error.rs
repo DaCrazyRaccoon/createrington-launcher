@@ -38,10 +38,6 @@ pub enum AuthError {
     Listener(#[from] std::io::Error),
     #[error("Could not generate the sign-in challenge.")]
     Random,
-    #[error("This Minecraft account is not a Createrington member. Apply on the website to join.")]
-    NotAMember,
-    #[error("This player is banned from Createrington.")]
-    Banned,
     #[error("Could not reach Createrington. Try again in a moment.")]
     AppUnavailable,
     #[error("Multiplayer is turned off for this account. Allow it in your Xbox privacy settings, then try again.")]
@@ -78,8 +74,6 @@ impl AuthError {
             Self::Store(_) => "store",
             Self::Listener(_) => "listener",
             Self::Random => "random",
-            Self::NotAMember => "not-a-member",
-            Self::Banned => "banned",
             Self::AppUnavailable => "app-unavailable",
             Self::MultiplayerDisabled => "multiplayer-disabled",
             Self::MultiplayerBanned => "multiplayer-banned",
@@ -114,11 +108,7 @@ impl AuthError {
     pub(crate) fn is_expected(&self) -> bool {
         matches!(
             self,
-            Self::InProgress
-                | Self::Cancelled
-                | Self::NotAMember
-                | Self::Banned
-                | Self::UpdateRequired
+            Self::InProgress | Self::Cancelled | Self::UpdateRequired
         )
     }
 
@@ -133,12 +123,7 @@ impl AuthError {
     pub(crate) fn invalidates_stored_token(&self) -> bool {
         matches!(
             self,
-            Self::Cancelled
-                | Self::SessionExpired
-                | Self::Xsts(_)
-                | Self::NotOwned
-                | Self::NotAMember
-                | Self::Banned
+            Self::Cancelled | Self::SessionExpired | Self::Xsts(_) | Self::NotOwned
         )
     }
 }
@@ -318,8 +303,6 @@ mod tests {
         assert!(AuthError::Cancelled.invalidates_stored_token());
         assert!(AuthError::NotOwned.invalidates_stored_token());
         assert!(AuthError::Xsts(XstsError::ChildAccount).invalidates_stored_token());
-        assert!(AuthError::NotAMember.invalidates_stored_token());
-        assert!(AuthError::Banned.invalidates_stored_token());
         assert!(!AuthError::AppUnavailable.invalidates_stored_token());
         assert!(!AuthError::TimedOut.invalidates_stored_token());
         assert!(!AuthError::Service {

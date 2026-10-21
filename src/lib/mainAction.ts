@@ -1,4 +1,6 @@
+import { isMember, type Membership, type Profile } from "./auth";
 import type { Crash } from "./crash";
+import type { CurseforgeAccess } from "./curseforge";
 import type {
   InstallStatus,
   InstallStep,
@@ -7,8 +9,11 @@ import type {
   PackAction,
   PackState,
 } from "./install";
+import type { Origin } from "./instances";
 
 export type Purpose = PackAction | "repair" | "remove" | "content";
+
+export type Door = "apply" | "banned" | null;
 
 export type Activity =
   | { status: "idle" }
@@ -45,11 +50,6 @@ export interface InstallProgress {
   total: number;
 }
 
-export interface PackLine {
-  title: string;
-  text: string;
-}
-
 const STEP_LABELS: Record<InstallStep, string> = {
   verify: "Checking...",
   java: "Downloading...",
@@ -80,11 +80,47 @@ const BUSY_LABELS: Record<Purpose, string> = {
   content: "Installing",
 };
 
+const DOOR_LABELS: Record<Exclude<Door, null>, string> = {
+  apply: "Apply to join",
+  banned: "Not available",
+};
+
+export const BANNED_HINT = "This player is banned from Createrington";
+
 const BYTES_PER_MB = 1_000_000;
 const PLAY_CHECK_GRACE_MS = 1000;
 
 export function actionOf(pack: PackState | null): PackAction {
   return pack?.action ?? "play";
+}
+
+export function asksSite(
+  origin: Origin,
+  profile: Pick<Profile, "membership" | "appReachable">,
+  curseforge: CurseforgeAccess | null,
+): boolean {
+  switch (origin.source) {
+    case "createrington":
+      return profile.appReachable && isMember(profile.membership);
+    case "curseforge":
+      return (
+        curseforge === "key" || (curseforge === "app" && profile.appReachable)
+      );
+    case "modrinth":
+    case "custom":
+      return true;
+  }
+}
+
+export function doorOf(
+  ours: boolean,
+  membership: Membership,
+  action: PackAction,
+): Door {
+  if (!ours || action === "play") return null;
+  if (membership === "not-a-member") return "apply";
+  if (membership === "banned") return "banned";
+  return null;
 }
 
 function busyLabel(activity: Extract<Activity, { status: "installing" }>) {
@@ -93,9 +129,14 @@ function busyLabel(activity: Extract<Activity, { status: "installing" }>) {
   return BUSY_LABELS[activity.purpose ?? joinedPurpose];
 }
 
-export function buttonLabel(activity: Activity, pack: PackState | null) {
+export function buttonLabel(
+  activity: Activity,
+  pack: PackState | null,
+  door: Door = null,
+) {
   if (activity.status === "installing") return busyLabel(activity);
   if (activity.status === "playing") return "Stop";
+  if (door) return DOOR_LABELS[door];
   return ACTION_LABELS[actionOf(pack)];
 }
 
@@ -106,26 +147,8 @@ export function summary(activity: Activity, pack: PackState | null): string {
   if (pack.action === "install") return "Not installed";
   if (pack.action === "update") return "Update ready";
   if (pack.kept) return `Kept on ${pack.installed}`;
+  if (pack.behind) return "Update available";
   return pack.latest ? "Up to date" : "Installed";
-}
-
-export function packLine(activity: Activity, pack: PackState | null): PackLine {
-  const text = summary(activity, pack);
-  if (!pack) return { title: "Modpack", text };
-  if (pack.action === "update" && activity.status === "idle") {
-    return {
-      title: `Modpack ${pack.latest} is out`,
-      text: `You have ${pack.installed}`,
-    };
-  }
-  if (pack.kept && activity.status === "idle") {
-    return {
-      title: `Modpack ${pack.installed}`,
-      text: pack.latest ? `Kept, ${pack.latest} is the newest` : "Kept",
-    };
-  }
-  const release = pack.installed ?? pack.latest;
-  return { title: release ? `Modpack ${release}` : "Modpack", text };
 }
 
 export function installProgress(activity: Activity): InstallProgress | null {

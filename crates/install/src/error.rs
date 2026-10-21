@@ -69,6 +69,9 @@ pub enum InstallError {
     NotAMember,
     #[error("This player is banned from Createrington.")]
     Banned,
+    /// Not a member and no key of their own: nothing asks CurseForge for this player.
+    #[error("CurseForge needs an API key. Add yours in Settings.")]
+    CurseforgeUnavailable,
     #[error("Createrington cannot be reached right now, and the modpack is not ready to play yet. Try again in a moment.")]
     AppUnavailable,
     #[error("Createrington answered with an error. Try again in a moment.")]
@@ -210,6 +213,7 @@ impl InstallError {
             Self::SignedOut => "signed-out",
             Self::NotAMember => "not-a-member",
             Self::Banned => "banned",
+            Self::CurseforgeUnavailable => "curseforge-unavailable",
             Self::AppUnavailable | Self::RepairUnavailable => "app-unavailable",
             Self::App(_) => "app",
             Self::NoPack => "no-pack",
@@ -246,6 +250,7 @@ impl From<ContentError> for InstallError {
         match error {
             ContentError::NotFound { site } => Self::ContentNotFound(site),
             ContentError::UpdateRequired { .. } => Self::UpdateRequired,
+            ContentError::NoAccess { .. } => Self::CurseforgeUnavailable,
             ContentError::Session { source, .. } => Self::from(source),
             other => Self::ContentSite(other),
         }
@@ -454,6 +459,11 @@ mod tests {
         });
         assert!(matches!(banned, InstallError::Banned));
         assert_eq!(banned.kind(), "banned");
+        let no_access = InstallError::from(ContentError::NoAccess {
+            site: ProjectSource::Curseforge,
+        });
+        assert!(matches!(no_access, InstallError::CurseforgeUnavailable));
+        assert_eq!(no_access.kind(), "curseforge-unavailable");
         assert!(matches!(
             InstallError::from(refused(503, Some(ErrorCode::FileSourcesUnavailable))),
             InstallError::App(_)

@@ -1,3 +1,46 @@
+## v0.3.7 (2026-10-21)
+
+### ui
+
+- [add] Show an Overview page for each modpack with the loader, Minecraft version, and total time played
+- [add] Show an "Update available" indicator on the Versions sidebar item and in the status line when another pack's site has a newer version
+- [add] Non-members see "Apply to join" on Createrington packs that need installation, and banned players see the button disabled
+- [add] Show a notice explaining that CurseForge needs an API key when the player is not a member and has no key set
+- [fix] Open the CurseForge tab in Settings from the CurseForge notice, and explain in the notice body why it is not available
+- [fix] Open the Launcher tab of Settings when the "Open Settings" button in the CurseForge notice is clicked
+- [fix] Keep the hinted sidebar rows' tooltip text unchanged when a note is not shown
+- [fix] Name the update behind the arrow on the Versions row so the tooltip says which version is available
+- [fix] Say that an update is available next to the Play button when the installed version is not the newest
+- [fix] Forget the pack state of the instance switched away from so the new instance checks its own state
+- [fix] Write the hours played in English whatever the locale by using a fixed number formatter
+- [fix] Show the hours played only once a run has been counted, not before any game window appeared
+- [refactor] Replace the two-line pack info row with a single summary line and move detailed version text to the Overview
+
+### core
+
+- [add] Let every verified Minecraft account into the launcher, keeping the app's verdict as the player's membership (member, not-a-member, banned, unknown)
+- [add] Remember the app's last verdict per account in a file so a start with the app unreachable begins from it
+- [add] Publish a membership change as a Tauri event so the window updates without a page reload
+- [add] Re-check the app's verdict when the window regains focus while the player was turned away
+- [add] Count the hours played per instance from the game window appearing to the game ending, and save periodically while the game runs
+- [add] Ask a pack's own site for its versions whoever the player is (CurseForge with the player's key, Modrinth always, Createrington only for members the app can reach)
+- [fix] Send the launcher version and platform headers on the update check so the app can filter by build
+- [fix] Show a CurseForge project's full picture when it has no thumbnail by falling back to the logo URL
+- [fix] Treat a blank icon URL from the app as no picture instead of displaying a broken image
+- [fix] Write the membership file under a lock so two verdicts arriving together cannot lose each other
+- [fix] Let a pack from another site keep its installed version until the player moves it from the Versions tab, instead of forcing the newest on every install
+- [fix] A player turned away during a call stays signed in with the verdict instead of being signed out
+- [fix] A player who is not a member is not asked about at every app call, only at the next restore
+- [fix] CurseForge content updates silently skip when the player has no access instead of failing the whole check
+- [chore] Update Vite to 8.3.4 for the launch-editor security advisories
+
+### ci
+
+- [refactor] Publish staging builds to a maven bucket on Cloudflare R2 instead of the Gitea package registry, with credentials scoped to the publishing step through Infisical
+- [add] After each release, prune all staging versions on maven except the newest five and the ones the app currently offers to testers
+- [fix] A failed prune does not fail the release, the next build prunes again
+- [chore] Replace ci-publish.sh, ci-unpublish.sh, and ci-unpublished.sh with a single maven.mjs backed by ci-maven.sh
+
 ## v0.3.6 (2026-10-19)
 
 ### ui

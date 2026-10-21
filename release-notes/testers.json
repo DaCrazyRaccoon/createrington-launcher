@@ -1,5 +1,62 @@
 [
   {
+    "version": "0.3.7",
+    "date": "2026-10-21",
+    "summary": "Anyone with a Minecraft account can now sign in, playtime tracking on the Overview page, and other packs keep their installed version.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Open sign-in for all Minecraft accounts",
+        "description": "Every verified Minecraft account can now sign in to the launcher. Members get full access through the app, and everyone else can browse and play what is installed. The launcher remembers the app's verdict so it works offline too."
+      },
+      {
+        "type": "added",
+        "title": "Playtime tracking",
+        "description": "The new Overview page shows how long you have played each instance. Time is counted from when the game window appears to when the game ends, and it is saved periodically so nothing is lost if the launcher closes."
+      },
+      {
+        "type": "added",
+        "title": "Update indicator on the Versions tab",
+        "description": "When a modpack from another site has a newer version available, the Versions sidebar item and the status line show an update indicator. You choose when to move to it from the Versions tab."
+      },
+      {
+        "type": "changed",
+        "title": "Other packs keep their installed version",
+        "description": "Modpacks from Modrinth, CurseForge, and other sites no longer force-update to the newest version on every install. The instance keeps what it has, and you move to a newer version from the Versions tab when you are ready."
+      },
+      {
+        "type": "improved",
+        "title": "CurseForge access without membership",
+        "description": "Players who are not members can still browse and install CurseForge content by adding their own API key in Settings. A notice explains this when CurseForge is not available."
+      },
+      {
+        "type": "improved",
+        "title": "Membership-aware apply button",
+        "description": "Createrington packs that need installation show \"Apply to join\" for non-members, opening the application page. Banned players see the button disabled with an explanation."
+      },
+      {
+        "type": "fixed",
+        "title": "CurseForge project thumbnails",
+        "description": "CurseForge projects that have a full picture but no thumbnail now show the full picture instead of a blank icon."
+      },
+      {
+        "type": "fixed",
+        "title": "Update check headers",
+        "description": "The launcher now sends its version and platform when checking for updates, so the app can serve the right build."
+      },
+      {
+        "type": "fixed",
+        "title": "Switching instances resets the pack state",
+        "description": "Opening a different instance now checks its own pack state instead of briefly showing the previous one."
+      },
+      {
+        "type": "fixed",
+        "title": "Turned-away player stays signed in",
+        "description": "A player the app turns away during a call now stays signed in with the verdict shown, instead of being signed out entirely."
+      }
+    ]
+  },
+  {
     "version": "0.3.6",
     "date": "2026-10-19",
     "summary": "Forge, Quilt, and CurseForge modpack support, custom instances without a modpack, and several UI fixes.",

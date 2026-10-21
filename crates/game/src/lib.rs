@@ -8,7 +8,7 @@ mod window;
 
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure};
-pub use game::{Game, GameExit, Player};
+pub use game::{Game, GameExit, Player, Playtime};
 pub use memory::MemorySettings;
 pub use settings::LastView;
 pub use share::{LogShare, ShareError};

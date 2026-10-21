@@ -45,6 +45,7 @@ import {
   type ContentSite,
   type PlannedDependency,
 } from "@/lib/contents";
+import type { CurseforgeAccess } from "@/lib/curseforge";
 import { openPage as open } from "@/lib/links";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import {
@@ -53,6 +54,7 @@ import {
   Muted,
 } from "@/pages/modpack/contents/components/content-dialog";
 import { ContentIcon, PlannedFile, SiteDot } from "@/components/content-tiles";
+import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { Notice } from "@/components/ui/notice";
@@ -66,12 +68,14 @@ interface AddContentDialogProps {
   kind: ContentKind;
   open: boolean;
   blocked: boolean;
+  curseforge: CurseforgeAccess | null;
   contents: unknown;
   track: <T>(operation: Promise<T>) => Promise<T>;
   onInstallStart: () => void;
   onLostFailure: (message: string) => void;
   onReload: () => void;
   onClose: () => void;
+  onOpenSettings: () => void;
 }
 
 const KINDS: { id: ContentKind; label: string; noun: string }[] = [
@@ -420,15 +424,20 @@ function AddContentBody({
   instance,
   kind,
   blocked,
+  curseforge,
   contents,
   track,
   onInstallStart,
   onLostFailure,
   onReload,
+  onOpenSettings,
 }: Omit<AddContentDialogProps, "open" | "onClose">) {
+  const noCurseforge = curseforge === "none";
   const add = useAddContent(
     instance,
     kind,
+    noCurseforge ? "modrinth" : "curseforge",
+    noCurseforge ? "curseforge" : null,
     track,
     onInstallStart,
     onLostFailure,
@@ -437,7 +446,13 @@ function AddContentBody({
   );
   return (
     <>
-      <AddContentSteps instance={instance} blocked={blocked} add={add} />
+      <AddContentSteps
+        instance={instance}
+        blocked={blocked}
+        noCurseforge={noCurseforge}
+        add={add}
+        onOpenSettings={onOpenSettings}
+      />
       <ManualDownloadDialog
         instance={instance}
         plan={add.manual}
@@ -452,11 +467,15 @@ function AddContentBody({
 function AddContentSteps({
   instance,
   blocked,
+  noCurseforge,
   add,
+  onOpenSettings,
 }: {
   instance: string;
   blocked: boolean;
+  noCurseforge: boolean;
   add: AddContent;
+  onOpenSettings: () => void;
 }) {
   const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -469,6 +488,7 @@ function AddContentSteps({
   }, [resultsKey]);
 
   const noun = KINDS.find((kind) => kind.id === add.kind)?.noun ?? "";
+  const unavailable = noCurseforge && add.site === "curseforge";
   const pagination = add.results?.pagination ?? null;
   const isFirst = add.page === 0;
   const isLast = pagination === null || add.page >= pagination.totalPages - 1;
@@ -569,6 +589,7 @@ function AddContentSteps({
             placeholder={`Search ${noun} on ${SITE_LABELS[add.site]}`}
             aria-label={`Search ${noun} on ${SITE_LABELS[add.site]}`}
             className="h-8 pr-8 pl-8"
+            disabled={unavailable}
             onChange={(event) => add.setText(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") add.submit();
@@ -590,14 +611,22 @@ function AddContentSteps({
             </Button>
           )}
         </div>
-        <SortMenu add={add} />
-        <FiltersButton add={add} />
+        <div
+          className={cn("flex items-center gap-3", unavailable && "invisible")}
+        >
+          <SortMenu add={add} />
+          <FiltersButton add={add} />
+        </div>
       </div>
       <div
         ref={list}
         className="border-border min-h-0 flex-1 overflow-y-auto border-t"
       >
-        {add.failure ? (
+        {unavailable ? (
+          <div className="flex justify-center px-4 py-8">
+            <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
+          </div>
+        ) : add.failure ? (
           <div className="flex h-full items-center justify-center p-6">
             <Notice title={add.failure}>
               <Button variant="outline" size="sm" onClick={add.dismissFailure}>
@@ -656,12 +685,14 @@ export function AddContentDialog({
   kind,
   open,
   blocked,
+  curseforge,
   contents,
   track,
   onInstallStart,
   onLostFailure,
   onReload,
   onClose,
+  onOpenSettings,
 }: AddContentDialogProps) {
   return (
     <Dialog
@@ -682,11 +713,13 @@ export function AddContentDialog({
             instance={instance}
             kind={kind}
             blocked={blocked}
+            curseforge={curseforge}
             contents={contents}
             track={track}
             onInstallStart={onInstallStart}
             onLostFailure={onLostFailure}
             onReload={onReload}
+            onOpenSettings={onOpenSettings}
           />
         )}
       </DialogContent>

@@ -129,6 +129,8 @@ function hasChoices(plan: ContentPlan): boolean {
 export function useAddContent(
   instance: string,
   firstKind: ContentKind,
+  firstSite: ContentSite,
+  blockedSite: ContentSite | null,
   track: <T>(operation: Promise<T>) => Promise<T>,
   onStart: () => void,
   onLostFailure: (message: string) => void,
@@ -137,7 +139,7 @@ export function useAddContent(
 ): AddContent {
   const mounted = useRef(true);
   const [kind, setKindState] = useState<ContentKind>(firstKind);
-  const [site, setSiteState] = useState<ContentSite>("curseforge");
+  const [site, setSiteState] = useState<ContentSite>(firstSite);
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -193,6 +195,7 @@ export function useAddContent(
 
   useEffect(() => {
     const known = answered.has(key);
+    if (site === blockedSite) return;
     if ((known && outdated !== key) || searchFailure?.key === key) return;
     let stale = false;
     const refreshed = () => setOutdated((now) => (now === key ? null : now));
@@ -218,6 +221,7 @@ export function useAddContent(
   }, [
     instance,
     site,
+    blockedSite,
     kind,
     query,
     filters,
@@ -230,6 +234,7 @@ export function useAddContent(
 
   useEffect(() => {
     if (categoryLists.has(listKey) || categoriesFailed === listKey) return;
+    if (site === blockedSite) return;
     let stale = false;
     getContentCategories(site, kind)
       .then((list) => {
@@ -241,7 +246,7 @@ export function useAddContent(
     return () => {
       stale = true;
     };
-  }, [site, kind, listKey, categoryLists, categoriesFailed]);
+  }, [site, blockedSite, kind, listKey, categoryLists, categoriesFailed]);
 
   const resetFilters = useCallback(() => {
     setNarrowing(NO_NARROWING);

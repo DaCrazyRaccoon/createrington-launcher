@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AuthFailure } from "@/lib/auth";
+import type { AuthFailure, Membership } from "@/lib/auth";
 import { isFailure } from "@/lib/failure";
 import { isGameRunning, startGame, type GameFailure } from "@/lib/game";
 import {
@@ -19,20 +19,21 @@ import {
   type ReleaseGame,
 } from "@/lib/install";
 import { isInTurn } from "@/lib/instances";
+import { openApplyPage } from "@/lib/launcher";
 import {
   actionOf,
   buttonLabel,
   canCancel,
+  doorOf,
   installProgress,
   isWorking,
   locksContent,
-  packLine,
   summary,
   type Activity,
+  type Door,
   type Finished,
   type InstallProgress,
   type Outcome,
-  type PackLine,
   type Retry,
 } from "@/lib/mainAction";
 
@@ -41,12 +42,13 @@ export interface MainAction {
   settled: boolean;
   checked: boolean;
   action: PackAction;
+  door: Door;
   installed: string | null;
   latest: string | null;
+  behind: boolean;
   game: ReleaseGame | null;
   label: string;
   summary: string;
-  line: PackLine;
   progress: InstallProgress | null;
   busy: boolean;
   working: boolean;
@@ -91,7 +93,9 @@ const UNKNOWN_FAILURES: Record<Retry, string> = {
 
 export function useMainAction(
   instance: string,
-  appReachable: boolean,
+  ours: boolean,
+  membership: Membership,
+  askApp: boolean,
   onRefused: (error: AuthFailure) => void,
   onGone: () => Promise<void>,
   onFinished: (finished: Finished) => void,
@@ -113,6 +117,7 @@ export function useMainAction(
 
   if (instance !== shown) {
     setShown(instance);
+    setPack(null);
     setOutcome(null);
     setPicked(null);
   }
@@ -162,9 +167,7 @@ export function useMainAction(
       return;
     }
     if (started) setActivity(IDLE);
-    if (error.kind === "not-a-member" || error.kind === "banned") {
-      refused.current({ kind: error.kind, message: error.message });
-    } else if (error.kind === "signed-out") {
+    if (error.kind === "signed-out") {
       refused.current({ kind: "session-expired", message: error.message });
     } else {
       setOutcome({
@@ -178,7 +181,7 @@ export function useMainAction(
 
   const checkOf = useCallback(
     (of: string) =>
-      getPackState(of, appReachable)
+      getPackState(of, askApp)
         .then((state) => {
           setPack(state);
           setCheckedFor(of);
@@ -190,7 +193,7 @@ export function useMainAction(
           return null;
         })
         .finally(() => setReady(true)),
-    [appReachable, fail],
+    [askApp, fail],
   );
   const check = useCallback(() => checkOf(instance), [checkOf, instance]);
 
@@ -297,7 +300,14 @@ export function useMainAction(
     });
   }
 
+  const door = doorOf(ours, membership, actionOf(pack));
+
   function run() {
+    if (door === "apply") {
+      openApplyPage().catch(() => undefined);
+      return;
+    }
+    if (door === "banned") return;
     const action = actionOf(pack);
     const report = finished.current;
     setOutcome(null);
@@ -442,12 +452,13 @@ export function useMainAction(
     settled: lookedAt === instance,
     checked: checkedFor === instance,
     action: actionOf(pack),
+    door,
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,
+    behind: pack?.behind ?? false,
     game: pack?.game ?? null,
-    label: buttonLabel(activity, pack),
+    label: buttonLabel(activity, pack, door),
     summary: summary(activity, pack),
-    line: packLine(activity, pack),
     progress: installProgress(activity),
     busy: activity.status !== "idle",
     working: isWorking(activity),

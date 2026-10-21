@@ -103,6 +103,7 @@ describe("gameOf", () => {
     expect(gameOf(offer("a", "neoforge-21.1.249").latest)).toEqual({
       minecraftVersion: "1.21.1",
       loader: "neoforge",
+      loaderVersion: "21.1.249",
     });
   });
 
@@ -110,14 +111,17 @@ describe("gameOf", () => {
     expect(gameOf(offer("a", "fabric-0.16.5").latest)).toEqual({
       minecraftVersion: "1.21.1",
       loader: "fabric",
+      loaderVersion: "0.16.5",
     });
     expect(gameOf(offer("a", "forge-52.1.0").latest)).toEqual({
       minecraftVersion: "1.21.1",
       loader: "forge",
+      loaderVersion: "52.1.0",
     });
     expect(gameOf(offer("a", "quilt-0.29.2").latest)).toEqual({
       minecraftVersion: "1.21.1",
       loader: "quilt",
+      loaderVersion: "0.29.2",
     });
   });
 
@@ -125,6 +129,7 @@ describe("gameOf", () => {
     expect(gameOf(offer("a", "liteloader-1.12.2").latest)).toEqual({
       minecraftVersion: "1.21.1",
       loader: null,
+      loaderVersion: null,
     });
   });
 

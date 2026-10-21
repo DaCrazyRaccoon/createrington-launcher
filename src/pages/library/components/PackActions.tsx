@@ -1,6 +1,7 @@
 import { Button } from "@createrington/ui";
-import { Download, Play, Square } from "lucide-react";
+import { Download, ExternalLink, Play, Square } from "lucide-react";
 import type { LibraryEntry } from "@/pages/library/hooks/use-library";
+import { BANNED_HINT } from "@/lib/mainAction";
 import { Hint } from "@/components/ui/hint";
 
 interface RunButtonProps {
@@ -16,6 +17,7 @@ const DISABLED = "aria-disabled:opacity-60 aria-disabled:grayscale-50";
 
 function actionIcon(entry: LibraryEntry) {
   if (entry.playing) return <Square />;
+  if (entry.door === "apply") return <ExternalLink />;
   return entry.action === "play" ? <Play /> : <Download />;
 }
 
@@ -27,10 +29,16 @@ export function RunButton({
   onStop,
 }: RunButtonProps) {
   const blocked = gameRunning && entry.action === "play" && !entry.busy;
-  const disabled = blocked || !entry.known || (entry.busy && !entry.playing);
+  const banned = entry.door === "banned";
+  const disabled =
+    blocked || banned || !entry.known || (entry.busy && !entry.playing);
 
   return (
-    <Hint text={PLAYING_HINT} side="top" when={() => blocked}>
+    <Hint
+      text={blocked ? PLAYING_HINT : BANNED_HINT}
+      side="top"
+      when={() => blocked || banned}
+    >
       <Button
         variant={
           entry.playing ? "destructive" : labelled ? "default" : "outline"

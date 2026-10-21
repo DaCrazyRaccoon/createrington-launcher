@@ -3,6 +3,7 @@ import { useContentActions } from "@/pages/modpack/contents/hooks/use-content-ac
 import { useContentManagement } from "@/pages/modpack/hooks/use-content-management";
 import { useContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
 import { useContents } from "@/pages/modpack/contents/hooks/use-contents";
+import { useCurseforgeAccess } from "@/hooks/use-curseforge-access";
 import { useDownloads } from "@/hooks/use-downloads";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { useLibrary } from "@/pages/library/hooks/use-library";
@@ -24,7 +25,7 @@ import { stopGame } from "@/lib/game";
 import { onInstanceGone, type Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
-import { runsOn, type OpenIntent } from "@/lib/mainAction";
+import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
 import { instanceOfPack } from "@/lib/packs";
 import { showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
@@ -35,7 +36,7 @@ import { ModpackPage } from "@/pages/modpack/ModpackPage";
 import { PageFrame } from "@/components/page-frame";
 import { ReleaseNotesDialog } from "@/components/release-notes-dialog";
 import { ServersPage } from "@/pages/servers/ServersPage";
-import { SettingsPage } from "@/pages/settings/SettingsPage";
+import { SettingsPage, type SettingsTab } from "@/pages/settings/SettingsPage";
 import { Sidebar } from "@/components/sidebar";
 import {
   StopGameDialog,
@@ -92,9 +93,12 @@ export function MainScreen({
   const modpack = useModpack(instance);
   const latest = useRef<MainAction | null>(null);
   const navigation = useNavigation(startsInLibrary);
+  const curseforge = useCurseforgeAccess(profile.membership);
   const action = useMainAction(
     instance.id,
-    profile.appReachable,
+    instance.origin.source === "createrington",
+    profile.membership,
+    asksSite(instance.origin, profile, curseforge),
     session.refuse,
     () => {
       navigation.go("library");
@@ -157,12 +161,19 @@ export function MainScreen({
     instance,
     action,
     downloads.active,
-    profile.appReachable,
+    profile,
+    curseforge,
     navigation.page === "library",
   );
   const inLibrary = navigation.inLibrary;
   const go = navigation.go;
   const [stopping, setStopping] = useState<StopTarget | null>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("game");
+
+  function openSettings(tab: SettingsTab) {
+    setSettingsTab(tab);
+    navigation.go("settings");
+  }
   if (stopping && library.playing !== stopping.id) setStopping(null);
 
   useEffect(() => {
@@ -284,19 +295,24 @@ export function MainScreen({
           {navigation.page === "library" ? (
             <LibraryPage
               library={library}
+              membership={profile.membership}
+              curseforge={curseforge}
               notice={notice}
               onOpen={(id) => openInstance(id, "open")}
               onRun={(id) => openInstance(id, "run")}
               onStop={(id, name) => setStopping({ id, name })}
               onInstallPack={installPack}
               onCreated={(created) => openInstance(created.id, "install")}
+              onOpenSettings={() => openSettings("launcher")}
             />
           ) : navigation.page === "settings" ? (
             <SettingsPage
               info={info}
               memory={memory}
               playing={action.playing}
+              tab={settingsTab}
               notice={notice}
+              onTabChange={setSettingsTab}
             />
           ) : navigation.page === "downloads" ? (
             <DownloadsPage downloads={downloads} notice={notice} />
@@ -329,8 +345,13 @@ export function MainScreen({
               gameElsewhere={
                 library.playing !== null && library.playing !== instance.id
               }
+              curseforge={curseforge}
+              packSiteUnavailable={
+                instance.origin.source === "curseforge" && curseforge === "none"
+              }
               notice={notice}
-              onOpenSettings={() => navigation.go("settings")}
+              onOpenSettings={() => openSettings("game")}
+              onOpenKeySettings={() => openSettings("launcher")}
             />
           )}
         </PageFrame>

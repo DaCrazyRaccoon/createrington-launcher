@@ -1,12 +1,117 @@
 import { describe, expect, test } from "vitest";
-import type { InstallStatus } from "./install";
+import type { InstallStatus, PackState } from "./install";
+import type { Origin } from "./instances";
 import {
+  asksSite,
+  buttonLabel,
+  doorOf,
   locksContent,
   runsOn,
   statusProgress,
+  summary,
   type Activity,
   type Purpose,
 } from "./mainAction";
+
+const IDLE: Activity = { status: "idle" };
+
+function pack(state: Partial<PackState>): PackState {
+  return {
+    action: "play",
+    installed: "1.0.0",
+    latest: "1.0.0",
+    kept: false,
+    behind: false,
+    game: null,
+    ...state,
+  };
+}
+
+describe("summary", () => {
+  test("our pack behind the newest release is an update", () => {
+    const state = pack({ action: "update", latest: "1.1.0", behind: true });
+    expect(summary(IDLE, state)).toBe("Update ready");
+    expect(buttonLabel(IDLE, state)).toBe("Update");
+  });
+
+  test("our pack kept on an older release says so", () => {
+    const state = pack({ latest: "1.1.0", kept: true, behind: true });
+    expect(summary(IDLE, state)).toBe(`Kept on 1.0.0`);
+    expect(buttonLabel(IDLE, state)).toBe("Play");
+  });
+
+  test("another pack behind its site's newest version says so and stays playable", () => {
+    const state = pack({ latest: "1.1.0", behind: true });
+    expect(summary(IDLE, state)).toBe("Update available");
+    expect(buttonLabel(IDLE, state)).toBe("Play");
+  });
+
+  test("a pack on the newest version is up to date", () => {
+    expect(summary(IDLE, pack({}))).toBe("Up to date");
+    expect(summary(IDLE, pack({ latest: null }))).toBe("Installed");
+  });
+});
+
+describe("doorOf", () => {
+  test("our pack asks a player who is not a member to apply instead of installing", () => {
+    expect(doorOf(true, "not-a-member", "install")).toBe("apply");
+    expect(doorOf(true, "not-a-member", "update")).toBe("apply");
+    expect(doorOf(true, "banned", "install")).toBe("banned");
+  });
+
+  test("what is installed stays playable, and other packs have no door", () => {
+    expect(doorOf(true, "not-a-member", "play")).toBeNull();
+    expect(doorOf(true, "banned", "play")).toBeNull();
+    expect(doorOf(false, "not-a-member", "install")).toBeNull();
+    expect(doorOf(true, "member", "install")).toBeNull();
+    expect(doorOf(true, "unknown", "install")).toBeNull();
+  });
+
+  test("the door names the button while nothing runs", () => {
+    const state = pack({ action: "install", installed: null });
+    expect(buttonLabel(IDLE, state, "apply")).toBe("Apply to join");
+    expect(buttonLabel(IDLE, state, "banned")).toBe("Not available");
+    expect(buttonLabel(IDLE, state)).toBe("Install");
+    const playing: Activity = { status: "playing", joined: true };
+    expect(buttonLabel(playing, state, "apply")).toBe("Stop");
+  });
+});
+
+describe("asksSite", () => {
+  const ours: Origin = { source: "createrington", slug: "createrington" };
+  const modrinth: Origin = {
+    source: "modrinth",
+    projectId: null,
+    versionId: null,
+  };
+  const curseforge: Origin = {
+    source: "curseforge",
+    projectId: null,
+    fileId: null,
+  };
+  const member = { membership: "member" as const, appReachable: true };
+  const memberOffline = { membership: "member" as const, appReachable: false };
+  const outsider = { membership: "not-a-member" as const, appReachable: true };
+
+  test("our pack asks the app only for a member it can reach", () => {
+    expect(asksSite(ours, member, "app")).toBe(true);
+    expect(asksSite(ours, memberOffline, "app")).toBe(false);
+    expect(asksSite(ours, outsider, "none")).toBe(false);
+  });
+
+  test("a Modrinth pack asks its site whoever the player is", () => {
+    expect(asksSite(modrinth, outsider, "none")).toBe(true);
+    expect(asksSite(modrinth, memberOffline, "app")).toBe(true);
+  });
+
+  test("a CurseForge pack asks with the key, or through an app that answers", () => {
+    expect(asksSite(curseforge, outsider, "key")).toBe(true);
+    expect(asksSite(curseforge, member, "app")).toBe(true);
+    expect(asksSite(curseforge, memberOffline, "app")).toBe(false);
+    expect(asksSite(curseforge, outsider, "none")).toBe(false);
+    expect(asksSite(curseforge, member, null)).toBe(false);
+  });
+});
 
 describe("runsOn", () => {
   test("opening runs nothing", () => {

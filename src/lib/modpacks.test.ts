@@ -83,12 +83,20 @@ describe("packVersionLine", () => {
 
 describe("packGameLine", () => {
   test("names the loader or plain Minecraft", () => {
-    expect(packGameLine({ minecraftVersion: "26.2", loader: "fabric" })).toBe(
-      "Fabric 26.2",
-    );
-    expect(packGameLine({ minecraftVersion: "1.19.4", loader: null })).toBe(
-      "Minecraft 1.19.4",
-    );
+    expect(
+      packGameLine({
+        minecraftVersion: "26.2",
+        loader: "fabric",
+        loaderVersion: "0.16.5",
+      }),
+    ).toBe("Fabric 26.2");
+    expect(
+      packGameLine({
+        minecraftVersion: "1.19.4",
+        loader: null,
+        loaderVersion: null,
+      }),
+    ).toBe("Minecraft 1.19.4");
   });
 });
 

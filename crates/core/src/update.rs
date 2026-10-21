@@ -16,11 +16,11 @@ mod tests {
     fn the_deb_is_named_like_the_appimage() {
         assert_eq!(
             deb_next_to(
-                "https://gitea.matejhoz.com/api/packages/matejhozlar/generic/createrington-launcher/0.2.0/createrington-launcher_0.2.0_amd64.AppImage"
+                "https://maven.createrington.com/launcher/staging/0.2.0/createrington-launcher_0.2.0_amd64.AppImage"
             )
             .as_deref(),
             Some(
-                "https://gitea.matejhoz.com/api/packages/matejhozlar/generic/createrington-launcher/0.2.0/createrington-launcher_0.2.0_amd64.deb"
+                "https://maven.createrington.com/launcher/staging/0.2.0/createrington-launcher_0.2.0_amd64.deb"
             )
         );
     }
