@@ -114,7 +114,12 @@ if (command === "available") {
     versions,
   });
   if (status !== 200) fail(`the app answered HTTP ${status}: ${text}`);
-  const pruned = JSON.parse(text).data?.pruned ?? [];
+  let pruned;
+  try {
+    pruned = JSON.parse(text).data?.pruned ?? [];
+  } catch {
+    fail(`the app answered HTTP 200 without JSON: ${text}`);
+  }
   console.log(
     `The app knows ${versions.join(", ")} remain on ${channel}` +
       (pruned.length
