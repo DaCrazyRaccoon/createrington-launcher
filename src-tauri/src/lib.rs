@@ -1739,6 +1739,7 @@ pub fn run() {
         builder = builder.plugin(
             tauri_plugin_updater::Builder::new()
                 .pubkey(source.public_key)
+                .headers(build.headers())
                 .build(),
         );
     }
