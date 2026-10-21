@@ -39,6 +39,7 @@ interface ModpackPageProps {
   packSiteUnavailable: boolean;
   notice: ReactNode;
   onOpenSettings: () => void;
+  onOpenKeySettings: () => void;
 }
 
 const TITLES: Record<
@@ -68,6 +69,7 @@ export function ModpackPage({
   packSiteUnavailable,
   notice,
   onOpenSettings,
+  onOpenKeySettings,
 }: ModpackPageProps) {
   if (page === "screenshots") {
     return (
@@ -89,7 +91,7 @@ export function ModpackPage({
         managed={management.on === true}
         curseforge={curseforge}
         notice={notice}
-        onOpenSettings={onOpenSettings}
+        onOpenSettings={onOpenKeySettings}
       />
     );
   }
@@ -115,7 +117,7 @@ export function ModpackPage({
           action={action}
           list={packVersions}
           unavailable={packSiteUnavailable}
-          onOpenSettings={onOpenSettings}
+          onOpenSettings={onOpenKeySettings}
         />
       ) : page === "versions" ? (
         <VersionsTab action={action} list={releases} />

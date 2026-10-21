@@ -36,7 +36,7 @@ import { ModpackPage } from "@/pages/modpack/ModpackPage";
 import { PageFrame } from "@/components/page-frame";
 import { ReleaseNotesDialog } from "@/components/release-notes-dialog";
 import { ServersPage } from "@/pages/servers/ServersPage";
-import { SettingsPage } from "@/pages/settings/SettingsPage";
+import { SettingsPage, type SettingsTab } from "@/pages/settings/SettingsPage";
 import { Sidebar } from "@/components/sidebar";
 import {
   StopGameDialog,
@@ -166,6 +166,12 @@ export function MainScreen({
   const inLibrary = navigation.inLibrary;
   const go = navigation.go;
   const [stopping, setStopping] = useState<StopTarget | null>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("game");
+
+  function openSettings(tab: SettingsTab) {
+    setSettingsTab(tab);
+    navigation.go("settings");
+  }
   if (stopping && library.playing !== stopping.id) setStopping(null);
 
   useEffect(() => {
@@ -295,14 +301,16 @@ export function MainScreen({
               onStop={(id, name) => setStopping({ id, name })}
               onInstallPack={installPack}
               onCreated={(created) => openInstance(created.id, "install")}
-              onOpenSettings={() => navigation.go("settings")}
+              onOpenSettings={() => openSettings("launcher")}
             />
           ) : navigation.page === "settings" ? (
             <SettingsPage
               info={info}
               memory={memory}
               playing={action.playing}
+              tab={settingsTab}
               notice={notice}
+              onTabChange={setSettingsTab}
             />
           ) : navigation.page === "downloads" ? (
             <DownloadsPage downloads={downloads} notice={notice} />
@@ -340,7 +348,8 @@ export function MainScreen({
                 instance.origin.source === "curseforge" && curseforge === "none"
               }
               notice={notice}
-              onOpenSettings={() => navigation.go("settings")}
+              onOpenSettings={() => openSettings("game")}
+              onOpenKeySettings={() => openSettings("launcher")}
             />
           )}
         </PageFrame>

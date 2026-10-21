@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Button, Tabs, TabsContent } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import type { Memory } from "@/hooks/use-memory";
@@ -11,7 +11,7 @@ import { TitledPage } from "@/components/page-frame";
 import { SettingRow } from "@/components/ui/setting-rows";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 
-type SettingsTab = "game" | "launcher";
+export type SettingsTab = "game" | "launcher";
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: "game", label: "Game" },
@@ -22,7 +22,9 @@ interface SettingsPageProps {
   info: LauncherInfo | null;
   memory: Memory;
   playing: boolean;
+  tab: SettingsTab;
   notice: ReactNode;
+  onTabChange: (tab: SettingsTab) => void;
 }
 
 function TabPanel({ id, children }: { id: SettingsTab; children: ReactNode }) {
@@ -40,16 +42,17 @@ export function SettingsPage({
   info,
   memory,
   playing,
+  tab,
   notice,
+  onTabChange,
 }: SettingsPageProps) {
-  const [tab, setTab] = useState<SettingsTab>("game");
   const settings = memory.settings;
 
   return (
     <Tabs
       value={tab}
       className="contents"
-      onValueChange={(next) => setTab(next as SettingsTab)}
+      onValueChange={(next) => onTabChange(next as SettingsTab)}
     >
       <TitledPage
         header={
