@@ -10,6 +10,7 @@ import type { ModpackSection } from "@/hooks/use-navigation";
 import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-versions";
 import type { Releases } from "@/pages/modpack/versions/hooks/use-releases";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
+import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { Modpack } from "@/lib/modpack";
 import { ContentsPage } from "@/pages/modpack/contents/ContentsPage";
 import { OptionsPage } from "@/pages/modpack/options/OptionsPage";
@@ -34,6 +35,8 @@ interface ModpackPageProps {
   share: LogShare;
   screenshots: Screenshots;
   gameElsewhere: boolean;
+  curseforge: CurseforgeAccess | null;
+  packSiteUnavailable: boolean;
   notice: ReactNode;
   onOpenSettings: () => void;
 }
@@ -61,6 +64,8 @@ export function ModpackPage({
   share,
   screenshots,
   gameElsewhere,
+  curseforge,
+  packSiteUnavailable,
   notice,
   onOpenSettings,
 }: ModpackPageProps) {
@@ -82,6 +87,7 @@ export function ModpackPage({
         actions={contentActions}
         action={action}
         managed={management.on === true}
+        curseforge={curseforge}
         notice={notice}
       />
     );
@@ -107,6 +113,8 @@ export function ModpackPage({
           name={modpack.name}
           action={action}
           list={packVersions}
+          unavailable={packSiteUnavailable}
+          onOpenSettings={onOpenSettings}
         />
       ) : page === "versions" ? (
         <VersionsTab action={action} list={releases} />

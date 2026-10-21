@@ -16,9 +16,10 @@ use serde::Serialize;
 use tokio::sync::{watch, Mutex, RwLock};
 
 use crate::{
-    app::{self, AppAccess, AppAnswer},
+    app::{self, Admitted, AppAccess, AppAnswer},
     error::{AuthError, StoreError},
     loopback::Loopback,
+    membership::{Membership, MembershipStore},
     microsoft,
     minecraft::{self, Profile},
     pkce::{self, Pkce},
@@ -72,21 +73,24 @@ pub struct Auth {
     api: ApiClient,
     store: Arc<dyn TokenStore>,
     app_store: Arc<dyn TokenStore>,
+    membership_store: Arc<dyn MembershipStore>,
     session: RwLock<Option<Session>>,
     flow: Mutex<()>,
     cancelled: watch::Sender<bool>,
     step: watch::Sender<Option<SignInStep>>,
+    membership: watch::Sender<Option<Membership>>,
 }
 
 impl Auth {
-    /// `store` keeps the Microsoft refresh token, `app_store` the one of the main app at `api_base_url`.
-    /// The app is told which `build` is calling on every request.
+    /// `store` keeps the Microsoft refresh token, `app_store` the one of the main app at `api_base_url`,
+    /// `membership_store` the app's last verdict on each account. The app is told which `build` is calling on every request.
     pub fn new(
         client_id: Option<&str>,
         api_base_url: &str,
         build: &Build,
         store: impl TokenStore,
         app_store: impl TokenStore,
+        membership_store: impl MembershipStore,
     ) -> Result<Self, AuthError> {
         let http = Client::builder()
             .timeout(REQUEST_TIMEOUT)
@@ -98,16 +102,40 @@ impl Auth {
             http,
             store: Arc::new(store),
             app_store: Arc::new(app_store),
+            membership_store: Arc::new(membership_store),
             session: RwLock::new(None),
             flow: Mutex::new(()),
             cancelled: watch::Sender::new(false),
             step: watch::Sender::new(None),
+            membership: watch::Sender::new(None),
         })
     }
 
     /// The step a running sign-in or restore is at. `None` while none runs, while the browser is open, and when no request is needed.
     pub fn step(&self) -> Option<SignInStep> {
         *self.step.borrow()
+    }
+
+    /// The membership of the signed-in player as it changes: at sign-in, at restore, and when the app's answer to a call turns the player away. `None` while nobody is signed in.
+    pub fn membership_changes(&self) -> watch::Receiver<Option<Membership>> {
+        self.membership.subscribe()
+    }
+
+    /// The app's verdict on the signed-in player, `None` while nobody is signed in.
+    pub async fn membership(&self) -> Option<Membership> {
+        self.session
+            .read()
+            .await
+            .as_ref()
+            .map(|session| session.profile.membership)
+    }
+
+    fn publish(&self, membership: Option<Membership>) {
+        self.membership.send_if_modified(|current| {
+            let changed = *current != membership;
+            *current = membership;
+            changed
+        });
     }
 
     fn reach(&self, step: SignInStep) {
@@ -241,13 +269,14 @@ impl Auth {
     }
 
     /// The access token for calls to the main app, renewed when it has run out.
-    /// `None` while there is no app session. An error means the player is signed out
-    /// now, because the app or Mojang refused them, and the UI has to show that.
+    /// `None` while there is no app session: nobody is signed in, the player is not a member,
+    /// or the app could not be asked. A player who is not a member is asked about again at
+    /// the next restore, not at every call. An error means the app refuses this build.
     pub async fn app_access_token(&self) -> Result<Option<String>, AuthError> {
         if let Some(token) = self.valid_app_token().await {
             return Ok(Some(token));
         }
-        if self.session.read().await.is_none() {
+        if !self.may_ask_for_a_session().await {
             return Ok(None);
         }
         let _flow = self.flow.lock().await;
@@ -272,6 +301,15 @@ impl Auth {
         }
     }
 
+    async fn may_ask_for_a_session(&self) -> bool {
+        self.session.read().await.as_ref().is_some_and(|session| {
+            !matches!(
+                session.profile.membership,
+                Membership::NotAMember | Membership::Banned
+            )
+        })
+    }
+
     /// Every pack the app offers to the player.
     pub async fn packs(&self) -> Result<Vec<PackOffer>, ApiError> {
         self.ask_app(|token| async move { self.api.packs(&token).await })
@@ -289,17 +327,18 @@ impl Auth {
             .await
     }
 
+    /// The bearer for one call, or why there is none: what the app would answer a player it turned away, without asking it.
     async fn app_token_for_a_call(&self) -> Result<String, ApiError> {
         match self.app_access_token().await {
             Ok(Some(token)) => Ok(token),
-            Ok(None) => Err(ApiError::NoSession),
-            Err(error) if error.invalidates_stored_token() => Err(ApiError::SignedOut {
-                code: match error {
-                    AuthError::NotAMember => Some(ErrorCode::NotAMember),
-                    AuthError::Banned => Some(ErrorCode::Banned),
-                    _ => None,
-                },
+            Ok(None) => Err(match self.membership().await {
+                Some(Membership::NotAMember) => turned_away(ErrorCode::NotAMember),
+                Some(Membership::Banned) => turned_away(ErrorCode::Banned),
+                _ => ApiError::NoSession,
             }),
+            Err(error) if error.invalidates_stored_token() => {
+                Err(ApiError::SignedOut { code: None })
+            }
             Err(AuthError::UpdateRequired) => Err(ApiError::UpdateRequired),
             Err(_) => Err(ApiError::NoSession),
         }
@@ -326,16 +365,62 @@ impl Auth {
             answer => answer,
         };
 
-        let refusal = match answer.as_ref().err().and_then(ApiError::code) {
-            Some(ErrorCode::NotAMember) => Some(AuthError::NotAMember),
-            Some(ErrorCode::Banned) => Some(AuthError::Banned),
+        let verdict = match answer.as_ref().err().and_then(ApiError::code) {
+            Some(ErrorCode::NotAMember) => Some(Membership::NotAMember),
+            Some(ErrorCode::Banned) => Some(Membership::Banned),
             _ => None,
         };
-        if let Some(refusal) = refusal {
-            log_failure("a call to the app", &refusal);
-            let _ = self.attach_app(Err(refusal)).await;
+        if let Some(verdict) = verdict {
+            self.turn_away(verdict).await;
         }
         answer
+    }
+
+    /// The app turned the player away during a call: the app session ends, the verdict is kept, and the player stays signed in.
+    async fn turn_away(&self, verdict: Membership) {
+        let turned = {
+            let mut session = self.session.write().await;
+            session.as_mut().map(|session| {
+                session.app = None;
+                session.profile.membership = verdict;
+                session.profile.clone()
+            })
+        };
+        let Some(profile) = turned else {
+            return;
+        };
+        log::info!("the app turned {} away ({verdict:?})", profile.name);
+        self.remember(&profile.uuid, verdict).await;
+        self.publish(Some(verdict));
+    }
+
+    async fn remember(&self, uuid: &str, membership: Membership) {
+        if !membership.is_definite() {
+            return;
+        }
+        let uuid = uuid.to_owned();
+        let store = Arc::clone(&self.membership_store);
+        let result = tokio::task::spawn_blocking(move || store.remember(&uuid, membership))
+            .await
+            .map_err(|error| StoreError::Failed(Box::new(error)));
+        if let Err(error) = result.and_then(|saved| saved) {
+            log::warn!("the membership could not be remembered: {error}");
+        }
+    }
+
+    async fn remembered(&self, uuid: &str) -> Option<Membership> {
+        let uuid = uuid.to_owned();
+        let store = Arc::clone(&self.membership_store);
+        let result = tokio::task::spawn_blocking(move || store.remembered(&uuid))
+            .await
+            .map_err(|error| StoreError::Failed(Box::new(error)));
+        match result.and_then(|loaded| loaded) {
+            Ok(remembered) => remembered,
+            Err(error) => {
+                log::warn!("the remembered membership could not be read: {error}");
+                None
+            }
+        }
     }
 
     async fn valid_app_token(&self) -> Option<String> {
@@ -373,13 +458,13 @@ impl Auth {
         self.reach(SignInStep::Profile);
         let mut profile = minecraft::profile(&self.http, &minecraft.access_token).await?;
         self.reach(SignInStep::Membership);
-        let app = self.join_app(&minecraft.access_token, &profile).await?;
-        profile.app_reachable = app.is_some();
+        let admitted = self.join_app(&minecraft.access_token, &profile).await?;
+        profile.membership = admitted.membership;
         Ok(Session {
             profile,
             access_token: minecraft.access_token,
             expires_at: Instant::now() + minecraft.lifetime,
-            app,
+            app: admitted.access,
         })
     }
 
@@ -399,17 +484,18 @@ impl Auth {
         self.attach_app(app).await.map(Some)
     }
 
-    async fn attach_app(
-        &self,
-        app: Result<Option<AppAccess>, AuthError>,
-    ) -> Result<Profile, AuthError> {
+    async fn attach_app(&self, app: Result<Admitted, AuthError>) -> Result<Profile, AuthError> {
         match app {
-            Ok(app) => {
-                let mut session = self.session.write().await;
-                let session = session.as_mut().ok_or(AuthError::SessionExpired)?;
-                session.profile.app_reachable = app.is_some();
-                session.app = app;
-                Ok(session.profile.clone())
+            Ok(admitted) => {
+                let profile = {
+                    let mut session = self.session.write().await;
+                    let session = session.as_mut().ok_or(AuthError::SessionExpired)?;
+                    session.profile.membership = admitted.membership;
+                    session.app = admitted.access;
+                    session.profile.clone()
+                };
+                self.publish(Some(profile.membership));
+                Ok(profile)
             }
             Err(error) => {
                 if error.invalidates_stored_token() {
@@ -420,16 +506,25 @@ impl Auth {
         }
     }
 
+    /// Asks the app about the player and keeps what it answered. While the app cannot be asked, the player keeps the verdict `profile` carries, else starts from the one remembered for the account, else as `Member` when the app gave them a session before, and anyone else as `Unknown`.
     async fn join_app(
         &self,
         minecraft_token: &str,
         profile: &Profile,
-    ) -> Result<Option<AppAccess>, AuthError> {
+    ) -> Result<Admitted, AuthError> {
         let stored = self
             .with_store(&self.app_store, |store| store.load())
             .await?
             .and_then(|entry| app::refresh_token_of(&entry, &profile.uuid));
-        let known = stored.is_some();
+        let remembered = if profile.membership.is_definite() {
+            profile.membership
+        } else {
+            match self.remembered(&profile.uuid).await {
+                Some(remembered) => remembered,
+                None if stored.is_some() => Membership::Member,
+                None => Membership::Unknown,
+            }
+        };
         let answer = match stored {
             Some(refresh_token) => match self.api.refresh(&refresh_token).await {
                 Err(error) if error.code() == Some(ErrorCode::InvalidRefreshToken) => {
@@ -446,20 +541,26 @@ impl Auth {
             }
         }
 
-        let access = app::admit(answer, known)?;
-        match &access {
+        let admitted = app::admit(answer, remembered)?;
+        match &admitted.access {
             Some(access) => {
                 let entry = app::bind(&profile.uuid, &access.refresh_token);
                 self.with_store(&self.app_store, move |store| store.save(&entry))
                     .await?;
                 log::info!("app session started for {}", profile.name);
             }
+            None if admitted.membership.is_definite() => log::info!(
+                "{} is let in without an app session ({:?})",
+                profile.name,
+                admitted.membership
+            ),
             None => log::warn!(
                 "{} is let in without an app session, the app gave no answer",
                 profile.name
             ),
         }
-        Ok(access)
+        self.remember(&profile.uuid, admitted.membership).await;
+        Ok(admitted)
     }
 
     async fn prove_identity(
@@ -516,6 +617,7 @@ impl Auth {
             Ok(session) => {
                 let profile = session.profile.clone();
                 *self.session.write().await = Some(session);
+                self.publish(Some(profile.membership));
                 Ok(profile)
             }
             Err(error) => {
@@ -546,6 +648,7 @@ impl Auth {
 
     async fn forget(&self) -> Result<(), AuthError> {
         *self.session.write().await = None;
+        self.publish(None);
         self.with_store(&self.app_store, |store| store.clear())
             .await?;
         self.with_store(&self.store, |store| store.clear()).await
@@ -565,6 +668,18 @@ impl Auth {
             .await
             .map_err(|error| StoreError::Failed(Box::new(error)))?;
         Ok(result?)
+    }
+}
+
+/// The answer the app gives a player it turned away, made here so the app is not asked for it again.
+fn turned_away(code: ErrorCode) -> ApiError {
+    ApiError::Refused {
+        status: 403,
+        code: Some(code),
+        message: match code {
+            ErrorCode::Banned => "This player is banned from Createrington".into(),
+            _ => "This Minecraft account is not a Createrington member".into(),
+        },
     }
 }
 
@@ -727,6 +842,39 @@ mod tests {
         }
     }
 
+    #[derive(Clone, Default)]
+    struct MemoryMembership(Arc<StdMutex<Vec<(String, Membership)>>>);
+
+    impl MemoryMembership {
+        fn holding(uuid: &str, membership: Membership) -> Self {
+            let store = Self::default();
+            store.0.lock().unwrap().push((uuid.to_owned(), membership));
+            store
+        }
+
+        fn of(&self, uuid: &str) -> Option<Membership> {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(owner, _)| owner == uuid)
+                .map(|(_, membership)| *membership)
+        }
+    }
+
+    impl MembershipStore for MemoryMembership {
+        fn remembered(&self, uuid: &str) -> Result<Option<Membership>, StoreError> {
+            Ok(self.of(uuid))
+        }
+
+        fn remember(&self, uuid: &str, membership: Membership) -> Result<(), StoreError> {
+            let mut players = self.0.lock().unwrap();
+            players.retain(|(owner, _)| owner != uuid);
+            players.push((uuid.to_owned(), membership));
+            Ok(())
+        }
+    }
+
     const UNREACHABLE_APP: &str = "http://127.0.0.1:1";
 
     fn build() -> Build {
@@ -736,15 +884,24 @@ mod tests {
         }
     }
 
+    fn auth_at(
+        app_url: &str,
+        client_id: Option<&str>,
+        store: MemoryStore,
+        app_store: MemoryStore,
+        membership: MemoryMembership,
+    ) -> Auth {
+        Auth::new(client_id, app_url, &build(), store, app_store, membership).unwrap()
+    }
+
     fn auth(client_id: Option<&str>, store: MemoryStore) -> Auth {
-        Auth::new(
-            client_id,
+        auth_at(
             UNREACHABLE_APP,
-            &build(),
+            client_id,
             store,
             MemoryStore::default(),
+            MemoryMembership::default(),
         )
-        .unwrap()
     }
 
     fn steve() -> Profile {
@@ -752,7 +909,14 @@ mod tests {
             name: "Steve".into(),
             uuid: "abc".into(),
             skin_url: None,
-            app_reachable: true,
+            membership: Membership::Member,
+        }
+    }
+
+    fn steve_as(membership: Membership) -> Profile {
+        Profile {
+            membership,
+            ..steve()
         }
     }
 
@@ -781,9 +945,34 @@ mod tests {
     }
 
     async fn signed_in_without_app(store: MemoryStore, app_store: MemoryStore) -> Auth {
-        let auth = Auth::new(Some("client"), UNREACHABLE_APP, &build(), store, app_store).unwrap();
+        signed_in_as(store, app_store, MemoryMembership::default(), steve()).await
+    }
+
+    async fn signed_in_unknown(store: MemoryStore, app_store: MemoryStore) -> Auth {
+        signed_in_as(
+            store,
+            app_store,
+            MemoryMembership::default(),
+            steve_as(Membership::Unknown),
+        )
+        .await
+    }
+
+    async fn signed_in_as(
+        store: MemoryStore,
+        app_store: MemoryStore,
+        membership: MemoryMembership,
+        profile: Profile,
+    ) -> Auth {
+        let auth = auth_at(
+            UNREACHABLE_APP,
+            Some("client"),
+            store,
+            app_store,
+            membership,
+        );
         *auth.session.write().await = Some(Session {
-            profile: steve(),
+            profile,
             access_token: "minecraft-token".into(),
             expires_at: Instant::now() + Duration::from_secs(3600),
             app: None,
@@ -884,13 +1073,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_restore_leaves_no_step_behind() {
+    async fn restore_the_app_does_not_answer_leaves_no_step_behind() {
         let store = MemoryStore::holding("refresh-token");
-        let auth = signed_in_without_app(store, MemoryStore::default()).await;
+        let auth = signed_in_unknown(store, MemoryStore::default()).await;
 
         let (result, steps) = steps_during(&auth, auth.restore()).await;
 
-        assert!(matches!(result, Err(AuthError::AppUnavailable)));
+        assert_eq!(result.unwrap(), Some(steve_as(Membership::Unknown)));
         assert_eq!(steps, [Some(SignInStep::Membership), None]);
     }
 
@@ -927,20 +1116,39 @@ mod tests {
         let auth = signed_in_without_app(store.clone(), app_store.clone()).await;
 
         let profile = auth.restore().await.unwrap().unwrap();
-        assert!(!profile.app_reachable);
+        assert_eq!(profile.membership, Membership::Member);
         assert!(matches!(auth.app_access_token().await, Ok(None)));
         assert_eq!(store.token().as_deref(), Some("refresh-token"));
         assert_eq!(app_store.token().as_deref(), Some("abc:app-refresh-token"));
     }
 
     #[tokio::test]
-    async fn app_session_of_another_player_does_not_make_this_one_known() {
+    async fn app_session_of_another_player_does_not_make_this_one_a_member() {
         let store = MemoryStore::holding("refresh-token");
         let app_store = MemoryStore::holding("someone-else:app-refresh-token");
-        let auth = signed_in_without_app(store, app_store).await;
+        let auth = signed_in_unknown(store, app_store).await;
 
-        let result = auth.restore().await;
-        assert!(matches!(result, Err(AuthError::AppUnavailable)));
+        let profile = auth.restore().await.unwrap().unwrap();
+        assert_eq!(profile.membership, Membership::Unknown);
+    }
+
+    #[tokio::test]
+    async fn remembered_verdict_is_used_while_the_app_is_down() {
+        let store = MemoryStore::holding("refresh-token");
+        let remembered = MemoryMembership::holding("abc", Membership::NotAMember);
+        let auth = signed_in_as(
+            store,
+            MemoryStore::default(),
+            remembered,
+            steve_as(Membership::Unknown),
+        )
+        .await;
+
+        let profile = auth.restore().await.unwrap().unwrap();
+
+        assert_eq!(profile.membership, Membership::NotAMember);
+        assert!(matches!(auth.app_access_token().await, Ok(None)));
+        assert_eq!(auth.membership().await, Some(Membership::NotAMember));
     }
 
     #[tokio::test]
@@ -956,27 +1164,61 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unknown_player_stays_out_while_the_app_is_down() {
+    async fn unknown_player_gets_in_without_a_verdict_while_the_app_is_down() {
         let store = MemoryStore::holding("refresh-token");
         let app_store = MemoryStore::default();
-        let auth = signed_in_without_app(store.clone(), app_store).await;
+        let auth = signed_in_unknown(store.clone(), app_store).await;
 
-        let result = auth.restore().await;
-        assert!(matches!(result, Err(AuthError::AppUnavailable)));
+        let profile = auth.restore().await.unwrap().unwrap();
+        assert_eq!(profile.membership, Membership::Unknown);
         assert_eq!(store.token().as_deref(), Some("refresh-token"));
     }
 
     #[tokio::test]
-    async fn refusal_by_the_app_forgets_both_tokens() {
+    async fn player_turned_away_during_a_call_stays_signed_in_and_is_remembered() {
         let store = MemoryStore::holding("refresh-token");
         let app_store = MemoryStore::holding("abc:app-refresh-token");
-        let auth = signed_in_without_app(store.clone(), app_store.clone()).await;
+        let remembered = MemoryMembership::default();
+        let auth = signed_in_as(
+            store.clone(),
+            app_store.clone(),
+            remembered.clone(),
+            steve(),
+        )
+        .await;
+        auth.session.write().await.as_mut().unwrap().app = Some(app_access(900));
+        let mut changes = auth.membership_changes();
 
-        let result = auth.attach_app(Err(AuthError::NotAMember)).await;
-        assert!(matches!(result, Err(AuthError::NotAMember)));
-        assert_eq!(store.token(), None);
-        assert_eq!(app_store.token(), None);
-        assert_eq!(auth.profile().await, None);
+        auth.turn_away(Membership::NotAMember).await;
+
+        assert_eq!(auth.profile().await, Some(steve_as(Membership::NotAMember)));
+        assert!(matches!(auth.app_access_token().await, Ok(None)));
+        assert_eq!(store.token().as_deref(), Some("refresh-token"));
+        assert_eq!(remembered.of("abc"), Some(Membership::NotAMember));
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(*changes.borrow_and_update(), Some(Membership::NotAMember));
+    }
+
+    #[tokio::test]
+    async fn membership_changes_are_published_once_per_change() {
+        let auth = signed_in_unknown(
+            MemoryStore::holding("refresh-token"),
+            MemoryStore::default(),
+        )
+        .await;
+        let mut changes = auth.membership_changes();
+        assert_eq!(*changes.borrow_and_update(), None);
+
+        auth.restore().await.unwrap();
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(*changes.borrow_and_update(), Some(Membership::Unknown));
+
+        auth.restore().await.unwrap();
+        assert!(!changes.has_changed().unwrap());
+
+        auth.sign_out().await.unwrap();
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(*changes.borrow_and_update(), None);
     }
 
     async fn app_answering(
@@ -1025,7 +1267,13 @@ mod tests {
     }
 
     async fn signed_in_at(app_url: &str, store: MemoryStore, app_store: MemoryStore) -> Auth {
-        let auth = Auth::new(Some("client"), app_url, &build(), store, app_store).unwrap();
+        let auth = auth_at(
+            app_url,
+            Some("client"),
+            store,
+            app_store,
+            MemoryMembership::default(),
+        );
         *auth.session.write().await = Some(Session {
             profile: steve(),
             access_token: "minecraft-token".into(),
@@ -1116,7 +1364,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn player_the_app_turns_away_during_a_call_is_signed_out_with_the_reason() {
+    async fn player_the_app_turns_away_during_a_call_stays_signed_in_with_the_verdict() {
         let banned = r#"{"success":false,"message":"This player is banned","error":{"statusCode":403,"code":"BANNED"}}"#;
         let (app, asked) = app_answering(vec![(403, banned)]).await;
         let store = MemoryStore::holding("refresh-token");
@@ -1127,16 +1375,19 @@ mod tests {
 
         assert_eq!(error.code(), Some(ErrorCode::Banned));
         assert_eq!(asked.lock().unwrap().len(), 1);
-        assert_eq!(auth.profile().await, None);
-        assert_eq!(store.token(), None);
-        assert_eq!(app_store.token(), None);
+        assert_eq!(auth.profile().await, Some(steve_as(Membership::Banned)));
+        assert_eq!(store.token().as_deref(), Some("refresh-token"));
+
+        let again = auth.latest_pack("createrington").await.unwrap_err();
+        assert_eq!(again.code(), Some(ErrorCode::Banned));
+        assert_eq!(asked.lock().unwrap().len(), 1, "the app is not asked again");
     }
 
     #[tokio::test]
     async fn renewal_the_app_refuses_is_told_apart_from_an_app_that_is_down() {
         let not_a_member =
             r#"{"success":false,"message":"x","error":{"statusCode":403,"code":"NOT_A_MEMBER"}}"#;
-        let (app, _asked) = app_answering(vec![(403, not_a_member)]).await;
+        let (app, asked) = app_answering(vec![(403, not_a_member)]).await;
         let app_store = MemoryStore::holding("abc:app-refresh-token");
         let auth = signed_in_at(&app, MemoryStore::holding("refresh-token"), app_store).await;
         auth.session.write().await.as_mut().unwrap().app = None;
@@ -1145,11 +1396,38 @@ mod tests {
 
         assert!(matches!(
             error,
-            ApiError::SignedOut {
-                code: Some(ErrorCode::NotAMember)
+            ApiError::Refused {
+                status: 403,
+                code: Some(ErrorCode::NotAMember),
+                ..
             }
         ));
-        assert_eq!(auth.profile().await, None);
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        assert_eq!(auth.profile().await, Some(steve_as(Membership::NotAMember)));
+    }
+
+    #[tokio::test]
+    async fn player_who_is_not_a_member_is_not_asked_about_at_every_call() {
+        let (app, asked) = app_answering(vec![]).await;
+        let auth = auth_at(
+            &app,
+            Some("client"),
+            MemoryStore::holding("refresh-token"),
+            MemoryStore::default(),
+            MemoryMembership::default(),
+        );
+        *auth.session.write().await = Some(Session {
+            profile: steve_as(Membership::NotAMember),
+            access_token: "minecraft-token".into(),
+            expires_at: Instant::now() + Duration::from_secs(3600),
+            app: None,
+        });
+
+        let error = auth.latest_pack("createrington").await.unwrap_err();
+
+        assert_eq!(error.code(), Some(ErrorCode::NotAMember));
+        assert!(asked.lock().unwrap().is_empty());
+        assert!(matches!(auth.app_access_token().await, Ok(None)));
     }
 
     const UPDATE_REQUIRED: &str = r#"{"success":false,"message":"This version of the launcher is no longer supported. Update the launcher to continue.","error":{"statusCode":426,"code":"UPDATE_REQUIRED"}}"#;

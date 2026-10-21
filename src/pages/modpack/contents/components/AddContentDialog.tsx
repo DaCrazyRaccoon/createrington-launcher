@@ -45,6 +45,7 @@ import {
   type ContentSite,
   type PlannedDependency,
 } from "@/lib/contents";
+import { CURSEFORGE_NEEDS_KEY, type CurseforgeAccess } from "@/lib/curseforge";
 import { openPage as open } from "@/lib/links";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import {
@@ -53,6 +54,7 @@ import {
   Muted,
 } from "@/pages/modpack/contents/components/content-dialog";
 import { ContentIcon, PlannedFile, SiteDot } from "@/components/content-tiles";
+import { Hint } from "@/components/ui/hint";
 import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { Notice } from "@/components/ui/notice";
@@ -66,6 +68,7 @@ interface AddContentDialogProps {
   kind: ContentKind;
   open: boolean;
   blocked: boolean;
+  curseforge: CurseforgeAccess | null;
   contents: unknown;
   track: <T>(operation: Promise<T>) => Promise<T>;
   onInstallStart: () => void;
@@ -81,6 +84,7 @@ const KINDS: { id: ContentKind; label: string; noun: string }[] = [
 ];
 
 const SITES: ContentSite[] = ["curseforge", "modrinth"];
+const UNAVAILABLE_TAB = "cursor-default opacity-50 hover:text-current";
 
 const LOADING_ROWS = 8;
 const ROW =
@@ -420,24 +424,37 @@ function AddContentBody({
   instance,
   kind,
   blocked,
+  curseforge,
   contents,
   track,
   onInstallStart,
   onLostFailure,
   onReload,
 }: Omit<AddContentDialogProps, "open" | "onClose">) {
+  const noCurseforge = curseforge === "none";
   const add = useAddContent(
     instance,
     kind,
+    noCurseforge ? "modrinth" : "curseforge",
     track,
     onInstallStart,
     onLostFailure,
     contents,
     onReload,
   );
+  const site = add.site;
+  const setSite = add.setSite;
+  useEffect(() => {
+    if (noCurseforge && site === "curseforge") setSite("modrinth");
+  }, [noCurseforge, site, setSite]);
   return (
     <>
-      <AddContentSteps instance={instance} blocked={blocked} add={add} />
+      <AddContentSteps
+        instance={instance}
+        blocked={blocked}
+        noCurseforge={noCurseforge}
+        add={add}
+      />
       <ManualDownloadDialog
         instance={instance}
         plan={add.manual}
@@ -452,10 +469,12 @@ function AddContentBody({
 function AddContentSteps({
   instance,
   blocked,
+  noCurseforge,
   add,
 }: {
   instance: string;
   blocked: boolean;
+  noCurseforge: boolean;
   add: AddContent;
 }) {
   const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
@@ -549,15 +568,32 @@ function AddContentSteps({
         <Tabs
           value={add.site}
           className="contents"
-          onValueChange={(next) => add.setSite(next as ContentSite)}
+          onValueChange={(next) => {
+            if (noCurseforge && next === "curseforge") return;
+            add.setSite(next as ContentSite);
+          }}
         >
           <TabsList aria-label="Site" className="h-8 p-0.5">
-            {SITES.map((id) => (
-              <SegmentTab key={id} value={id}>
-                <SiteDot site={id} />
-                {SITE_LABELS[id]}
-              </SegmentTab>
-            ))}
+            {SITES.map((id) => {
+              const unavailable = noCurseforge && id === "curseforge";
+              return (
+                <Hint
+                  key={id}
+                  text={CURSEFORGE_NEEDS_KEY}
+                  side="bottom"
+                  when={() => unavailable}
+                >
+                  <SegmentTab
+                    value={id}
+                    aria-disabled={unavailable || undefined}
+                    className={cn(unavailable && UNAVAILABLE_TAB)}
+                  >
+                    <SiteDot site={id} />
+                    {SITE_LABELS[id]}
+                  </SegmentTab>
+                </Hint>
+              );
+            })}
           </TabsList>
         </Tabs>
         <div className="relative min-w-0 flex-1">
@@ -656,6 +692,7 @@ export function AddContentDialog({
   kind,
   open,
   blocked,
+  curseforge,
   contents,
   track,
   onInstallStart,
@@ -682,6 +719,7 @@ export function AddContentDialog({
             instance={instance}
             kind={kind}
             blocked={blocked}
+            curseforge={curseforge}
             contents={contents}
             track={track}
             onInstallStart={onInstallStart}

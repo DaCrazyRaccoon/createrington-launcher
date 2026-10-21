@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { InstallStatus, PackState } from "./install";
 import {
   buttonLabel,
+  doorOf,
   locksContent,
   runsOn,
   statusProgress,
@@ -46,6 +47,31 @@ describe("summary", () => {
   test("a pack on the newest version is up to date", () => {
     expect(summary(IDLE, pack({}))).toBe("Up to date");
     expect(summary(IDLE, pack({ latest: null }))).toBe("Installed");
+  });
+});
+
+describe("doorOf", () => {
+  test("our pack asks a player who is not a member to apply instead of installing", () => {
+    expect(doorOf(true, "not-a-member", "install")).toBe("apply");
+    expect(doorOf(true, "not-a-member", "update")).toBe("apply");
+    expect(doorOf(true, "banned", "install")).toBe("banned");
+  });
+
+  test("what is installed stays playable, and other packs have no door", () => {
+    expect(doorOf(true, "not-a-member", "play")).toBeNull();
+    expect(doorOf(true, "banned", "play")).toBeNull();
+    expect(doorOf(false, "not-a-member", "install")).toBeNull();
+    expect(doorOf(true, "member", "install")).toBeNull();
+    expect(doorOf(true, "unknown", "install")).toBeNull();
+  });
+
+  test("the door names the button while nothing runs", () => {
+    const state = pack({ action: "install", installed: null });
+    expect(buttonLabel(IDLE, state, "apply")).toBe("Apply to join");
+    expect(buttonLabel(IDLE, state, "banned")).toBe("Not available");
+    expect(buttonLabel(IDLE, state)).toBe("Install");
+    const playing: Activity = { status: "playing", joined: true };
+    expect(buttonLabel(playing, state, "apply")).toBe("Stop");
   });
 });
 

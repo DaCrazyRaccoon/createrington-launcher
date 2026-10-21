@@ -43,6 +43,7 @@ import {
   type ContentItem,
   type ContentUpdate,
 } from "@/lib/contents";
+import type { CurseforgeAccess } from "@/lib/curseforge";
 import { AddContentDialog } from "@/pages/modpack/contents/components/AddContentDialog";
 import { ContentIcon, PackageTile, SitePill } from "@/components/content-tiles";
 import { ContentDetailDialog } from "@/pages/modpack/contents/components/ContentDetailDialog";
@@ -64,6 +65,7 @@ interface ContentsPageProps {
   actions: ContentActions;
   action: Pick<MainAction, "contentLocked" | "joinContent">;
   managed: boolean;
+  curseforge: CurseforgeAccess | null;
   notice: ReactNode;
 }
 
@@ -252,6 +254,7 @@ export function ContentsPage({
   actions,
   action,
   managed,
+  curseforge,
   notice,
 }: ContentsPageProps) {
   const [tab, setTab] = useState<Kind>("all");
@@ -541,6 +544,7 @@ export function ContentsPage({
         kind={tab === "all" ? "mod" : KIND_OF_FOLDER[tab]}
         open={adding && managed}
         blocked={blocked}
+        curseforge={curseforge}
         contents={contents.items}
         track={actions.track}
         onInstallStart={action.joinContent}

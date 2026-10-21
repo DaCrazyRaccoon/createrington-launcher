@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   cancelSignIn,
+  onMembershipChange,
   restoreSession,
   signIn,
   signOut,
@@ -50,6 +51,18 @@ export function useSession(): Session {
   useEffect(() => {
     void restoredView().then(setView);
   }, []);
+
+  useEffect(
+    () =>
+      onMembershipChange((membership) =>
+        setView((now) =>
+          now.status === "signed-in" && now.profile.membership !== membership
+            ? { status: "signed-in", profile: { ...now.profile, membership } }
+            : now,
+        ),
+      ),
+    [],
+  );
 
   return {
     view,

@@ -3,6 +3,7 @@ import { useContentActions } from "@/pages/modpack/contents/hooks/use-content-ac
 import { useContentManagement } from "@/pages/modpack/hooks/use-content-management";
 import { useContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
 import { useContents } from "@/pages/modpack/contents/hooks/use-contents";
+import { useCurseforgeAccess } from "@/hooks/use-curseforge-access";
 import { useDownloads } from "@/hooks/use-downloads";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { useLibrary } from "@/pages/library/hooks/use-library";
@@ -19,7 +20,7 @@ import { useScreenshots } from "@/pages/modpack/screenshots/hooks/use-screenshot
 import { useServers } from "@/pages/servers/hooks/use-servers";
 import type { Session } from "@/hooks/use-session";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
-import type { Profile } from "@/lib/auth";
+import { isAppReachable, type Profile } from "@/lib/auth";
 import { stopGame } from "@/lib/game";
 import { onInstanceGone, type Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
@@ -92,9 +93,11 @@ export function MainScreen({
   const modpack = useModpack(instance);
   const latest = useRef<MainAction | null>(null);
   const navigation = useNavigation(startsInLibrary);
+  const curseforge = useCurseforgeAccess(profile.membership);
   const action = useMainAction(
     instance.id,
-    profile.appReachable,
+    instance.origin.source === "createrington",
+    profile.membership,
     session.refuse,
     () => {
       navigation.go("library");
@@ -157,7 +160,7 @@ export function MainScreen({
     instance,
     action,
     downloads.active,
-    profile.appReachable,
+    profile.membership,
     navigation.page === "library",
   );
   const inLibrary = navigation.inLibrary;
@@ -246,7 +249,7 @@ export function MainScreen({
       action={action}
       share={logShare}
       session={session}
-      appReachable={profile.appReachable}
+      appReachable={isAppReachable(profile.membership)}
     />
   );
 
@@ -284,12 +287,15 @@ export function MainScreen({
           {navigation.page === "library" ? (
             <LibraryPage
               library={library}
+              membership={profile.membership}
+              curseforge={curseforge}
               notice={notice}
               onOpen={(id) => openInstance(id, "open")}
               onRun={(id) => openInstance(id, "run")}
               onStop={(id, name) => setStopping({ id, name })}
               onInstallPack={installPack}
               onCreated={(created) => openInstance(created.id, "install")}
+              onOpenSettings={() => navigation.go("settings")}
             />
           ) : navigation.page === "settings" ? (
             <SettingsPage
@@ -328,6 +334,10 @@ export function MainScreen({
               screenshots={screenshots}
               gameElsewhere={
                 library.playing !== null && library.playing !== instance.id
+              }
+              curseforge={curseforge}
+              packSiteUnavailable={
+                instance.origin.source === "curseforge" && curseforge === "none"
               }
               notice={notice}
               onOpenSettings={() => navigation.go("settings")}

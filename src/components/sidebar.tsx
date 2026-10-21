@@ -14,6 +14,7 @@ import {
   ChevronsUpDown,
   CircleArrowUp,
   Download,
+  ExternalLink,
   History,
   Images,
   LayoutGrid,
@@ -34,7 +35,7 @@ import type { Library } from "@/pages/library/hooks/use-library";
 import type { Profile } from "@/lib/auth";
 import { isCutOff } from "@/lib/cutOff";
 import { statusTone } from "@/lib/library";
-import { percent } from "@/lib/mainAction";
+import { BANNED_HINT, percent } from "@/lib/mainAction";
 import type { Modpack } from "@/lib/modpack";
 import { Hint } from "@/components/ui/hint";
 import { InstanceMenu } from "@/components/instance-menu";
@@ -72,6 +73,7 @@ const NEWER_NOTE = "Update available";
 
 function actionIcon(action: MainAction) {
   if (action.playing) return <Square />;
+  if (action.door === "apply") return <ExternalLink />;
   return action.action === "play" ? <Play /> : <Download />;
 }
 
@@ -186,19 +188,25 @@ function SidebarAction({
       </div>
     );
   }
+  const banned = action.door === "banned";
   return (
     <Hint
-      text={blocked ? PLAYING_HINT : action.label}
+      text={blocked ? PLAYING_HINT : banned ? BANNED_HINT : action.label}
       side="right"
-      when={() => collapsed || blocked}
+      when={() => collapsed || blocked || banned}
     >
       <span className={cn("mb-1 flex flex-col", !collapsed && "mx-1.5")}>
         <Button
           variant={action.playing ? "destructive" : "default"}
           aria-label={collapsed ? action.label : undefined}
-          className={cn("h-10 text-lg", collapsed && "px-0")}
+          aria-disabled={banned || undefined}
+          className={cn(
+            "h-10 text-lg",
+            collapsed && "px-0",
+            banned && "opacity-60",
+          )}
           disabled={blocked || (action.busy && !action.playing)}
-          onClick={action.playing ? onStop : action.run}
+          onClick={action.playing ? onStop : banned ? undefined : action.run}
         >
           {!collapsed && action.label}
           {collapsed && actionIcon(action)}
