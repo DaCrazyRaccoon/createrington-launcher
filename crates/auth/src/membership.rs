@@ -2,6 +2,7 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
 };
 
 use serde::{Deserialize, Serialize};
@@ -38,9 +39,10 @@ pub trait MembershipStore: Send + Sync + 'static {
     fn remember(&self, uuid: &str, membership: Membership) -> Result<(), StoreError>;
 }
 
-/// A JSON file with one entry per Minecraft account, in the launcher's data folder.
+/// A JSON file with one entry per Minecraft account, in the launcher's data folder. One writer at a time: a verdict is read, changed and written back under the lock, so two answers arriving together cannot lose each other.
 pub struct MembershipFile {
     path: PathBuf,
+    writing: Mutex<()>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -53,7 +55,10 @@ struct Remembered {
 
 impl MembershipFile {
     pub fn at(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+        Self {
+            path: path.into(),
+            writing: Mutex::new(()),
+        }
     }
 
     fn read(&self) -> Result<Remembered, StoreError> {
@@ -96,10 +101,12 @@ fn write_whole(path: &Path, remembered: &Remembered) -> io::Result<()> {
 
 impl MembershipStore for MembershipFile {
     fn remembered(&self, uuid: &str) -> Result<Option<Membership>, StoreError> {
+        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(self.read()?.players.get(&plain_uuid(uuid)).copied())
     }
 
     fn remember(&self, uuid: &str, membership: Membership) -> Result<(), StoreError> {
+        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut remembered = self.read()?;
         remembered.format = remembered.format.max(FORMAT);
         if remembered.players.insert(plain_uuid(uuid), membership) == Some(membership) {
@@ -162,6 +169,40 @@ mod tests {
         assert_eq!(file.remembered("abc").unwrap(), None);
         file.remember("abc", Membership::Banned).unwrap();
         assert_eq!(file.remembered("abc").unwrap(), Some(Membership::Banned));
+        let _ = fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
+    }
+
+    #[test]
+    fn verdicts_remembered_at_the_same_time_are_all_kept() {
+        let path = scratch("together");
+        let file = std::sync::Arc::new(MembershipFile::at(&path));
+        let verdicts = [
+            Membership::Member,
+            Membership::NotAMember,
+            Membership::Banned,
+            Membership::Member,
+        ];
+
+        let writers: Vec<_> = (0..16)
+            .map(|index| {
+                let file = std::sync::Arc::clone(&file);
+                std::thread::spawn(move || {
+                    file.remember(&format!("player-{index}"), verdicts[index % 4])
+                        .unwrap()
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+
+        for index in 0..16 {
+            assert_eq!(
+                file.remembered(&format!("player-{index}")).unwrap(),
+                Some(verdicts[index % 4]),
+                "player-{index}"
+            );
+        }
         let _ = fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
     }
 
