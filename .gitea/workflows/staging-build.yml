@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish the installers to the package registry"
+        description: "Publish the installers to maven"
         required: false
         default: "true"
         type: choice
@@ -25,7 +25,8 @@ env:
   CARGO_INCREMENTAL: "0"
   PACKAGE_NAME: createrington-launcher
   WINDOWS_TARGET: x86_64-pc-windows-msvc
-  DOWNLOAD_BASE_URL: https://gitea.matejhoz.com
+  MAVEN_BASE_URL: https://maven.createrington.com
+  MAVEN_PREFIX: launcher/staging
 
 jobs:
   windows:
@@ -51,13 +52,28 @@ jobs:
           echo "file=${PACKAGE_NAME}_${VERSION}_x64-setup.exe" >> "$GITHUB_OUTPUT"
           echo "Building version $VERSION"
 
+      - name: Setup
+        uses: ./.gitea/actions/setup
+
+      - name: Login to Infisical
+        env:
+          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          TOKEN=$(pnpm exec infisical login \
+            --method=universal-auth \
+            --client-id="$INFISICAL_CLIENT_ID" \
+            --client-secret="$INFISICAL_CLIENT_SECRET" \
+            --plain --silent)
+          echo "::add-mask::$TOKEN"
+          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
       - name: Refuse an installer that is already published
         if: env.PUBLISH == 'true'
         env:
-          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
           FILE: ${{ steps.version.outputs.file }}
-        run: bash scripts/ci-unpublished.sh "$VERSION" "$FILE"
+        run: bash scripts/ci-maven.sh staging unpublished "$VERSION" "$FILE"
 
       - name: Install cross-compile packages
         run: |
@@ -72,9 +88,6 @@ jobs:
             lld \
             file \
             nsis
-
-      - name: Setup
-        uses: ./.gitea/actions/setup
 
       - name: Setup Rust
         uses: ./.gitea/actions/setup-rust
@@ -94,19 +107,6 @@ jobs:
       - name: Install cargo-xwin
         if: steps.xwin-cache.outputs.cache-hit != 'true'
         run: cargo install --locked cargo-xwin
-
-      - name: Login to Infisical
-        env:
-          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
-          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-        run: |
-          TOKEN=$(pnpm exec infisical login \
-            --method=universal-auth \
-            --client-id="$INFISICAL_CLIENT_ID" \
-            --client-secret="$INFISICAL_CLIENT_SECRET" \
-            --plain --silent)
-          echo "::add-mask::$TOKEN"
-          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
 
       - name: Check that the version can be announced
         if: env.PUBLISH == 'true'
@@ -179,13 +179,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Publish to the package registry
+      - name: Publish to maven
         if: env.PUBLISH == 'true'
         env:
-          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
           FILE: ${{ steps.version.outputs.file }}
-        run: bash scripts/ci-publish.sh "$VERSION" "$FILE"
+        run: bash scripts/ci-maven.sh staging publish "$VERSION" "$FILE"
 
       - name: Announce the version to the app
         if: env.PUBLISH == 'true'
@@ -199,9 +198,9 @@ jobs:
           echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
           export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
           node scripts/announce-release.mjs publish staging "$VERSION" windows-x86_64 \
-            "$DOWNLOAD_BASE_URL/api/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION/$FILE" \
+            "$MAVEN_BASE_URL/$MAVEN_PREFIX/$VERSION/$FILE" \
             "release/$FILE.sig" || {
-            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Windows files with 'PACKAGES_TOKEN=... GITHUB_REPOSITORY_OWNER=$GITHUB_REPOSITORY_OWNER PACKAGE_NAME=$PACKAGE_NAME bash scripts/ci-unpublish.sh $VERSION $FILE', and run this job again"
+            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Windows files with 'R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=... node scripts/maven.mjs unpublish $MAVEN_PREFIX $VERSION $FILE' (values from the Infisical staging environment), and run this job again"
             exit 1
           }
 
@@ -232,14 +231,29 @@ jobs:
           echo "deb=${PACKAGE_NAME}_${VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
           echo "Building version $VERSION"
 
+      - name: Setup
+        uses: ./.gitea/actions/setup
+
+      - name: Login to Infisical
+        env:
+          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          TOKEN=$(pnpm exec infisical login \
+            --method=universal-auth \
+            --client-id="$INFISICAL_CLIENT_ID" \
+            --client-secret="$INFISICAL_CLIENT_SECRET" \
+            --plain --silent)
+          echo "::add-mask::$TOKEN"
+          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
       - name: Refuse packages that are already published
         if: env.PUBLISH == 'true'
         env:
-          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
           APPIMAGE: ${{ steps.version.outputs.appimage }}
           DEB: ${{ steps.version.outputs.deb }}
-        run: bash scripts/ci-unpublished.sh "$VERSION" "$APPIMAGE" "$DEB"
+        run: bash scripts/ci-maven.sh staging unpublished "$VERSION" "$APPIMAGE" "$DEB"
 
       - name: Install Tauri system packages
         run: |
@@ -259,26 +273,10 @@ jobs:
             librsvg2-dev \
             libdbus-1-dev
 
-      - name: Setup
-        uses: ./.gitea/actions/setup
-
       - name: Setup Rust
         uses: ./.gitea/actions/setup-rust
         with:
           cache-name: -linux-release
-
-      - name: Login to Infisical
-        env:
-          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
-          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-        run: |
-          TOKEN=$(pnpm exec infisical login \
-            --method=universal-auth \
-            --client-id="$INFISICAL_CLIENT_ID" \
-            --client-secret="$INFISICAL_CLIENT_SECRET" \
-            --plain --silent)
-          echo "::add-mask::$TOKEN"
-          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
 
       - name: Check that the version can be announced
         if: env.PUBLISH == 'true'
@@ -360,14 +358,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Publish to the package registry
+      - name: Publish to maven
         if: env.PUBLISH == 'true'
         env:
-          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
           APPIMAGE: ${{ steps.version.outputs.appimage }}
           DEB: ${{ steps.version.outputs.deb }}
-        run: bash scripts/ci-publish.sh "$VERSION" "$APPIMAGE" "$DEB"
+        run: bash scripts/ci-maven.sh staging publish "$VERSION" "$APPIMAGE" "$DEB"
 
       - name: Announce the version to the app
         if: env.PUBLISH == 'true'
@@ -381,8 +378,8 @@ jobs:
           echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
           export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
           node scripts/announce-release.mjs publish staging "$VERSION" linux-x86_64 \
-            "$DOWNLOAD_BASE_URL/api/packages/$GITHUB_REPOSITORY_OWNER/generic/$PACKAGE_NAME/$VERSION/$APPIMAGE" \
+            "$MAVEN_BASE_URL/$MAVEN_PREFIX/$VERSION/$APPIMAGE" \
             "release/$APPIMAGE.sig" || {
-            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Linux files with 'PACKAGES_TOKEN=... GITHUB_REPOSITORY_OWNER=$GITHUB_REPOSITORY_OWNER PACKAGE_NAME=$PACKAGE_NAME bash scripts/ci-unpublish.sh $VERSION $APPIMAGE $DEB', and run this job again"
+            echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Linux files with 'R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=... node scripts/maven.mjs unpublish $MAVEN_PREFIX $VERSION $APPIMAGE $DEB' (values from the Infisical staging environment), and run this job again"
             exit 1
           }
