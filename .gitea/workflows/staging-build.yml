@@ -218,6 +218,22 @@ jobs:
           echo "Offered to testers now: ${RELEASED:-nothing}"
           bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP" $RELEASED
 
+      - name: Tell the app which staging versions remain on maven
+        if: env.PUBLISH == 'true'
+        continue-on-error: true
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
+          LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
+          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
+          export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
+          RELEASED=$(node scripts/released-versions.mjs staging "$VERSION")
+          REMAINING=$(mktemp)
+          bash scripts/ci-maven.sh staging versions "$REMAINING"
+          node scripts/announce-release.mjs available staging $(cat "$REMAINING") $RELEASED
+
   linux:
     if: >-
       github.event_name != 'pull_request' ||
@@ -410,3 +426,19 @@ jobs:
           RELEASED=$(node scripts/released-versions.mjs staging "$VERSION")
           echo "Offered to testers now: ${RELEASED:-nothing}"
           bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP" $RELEASED
+
+      - name: Tell the app which staging versions remain on maven
+        if: env.PUBLISH == 'true'
+        continue-on-error: true
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
+          LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
+          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
+          export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
+          RELEASED=$(node scripts/released-versions.mjs staging "$VERSION")
+          REMAINING=$(mktemp)
+          bash scripts/ci-maven.sh staging versions "$REMAINING"
+          node scripts/announce-release.mjs available staging $(cat "$REMAINING") $RELEASED
