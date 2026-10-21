@@ -1,3 +1,7 @@
+## v0.3.8 (2026-10-21)
+
+- [chore] After each staging release prune, tell the app which versions remain on the bucket so it stops offering versions whose files were removed
+
 ## v0.3.7 (2026-10-21)
 
 ### ui

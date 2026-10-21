@@ -2,6 +2,7 @@
 # Runs maven.mjs with the R2 credentials of a channel read from Infisical, so they only exist in the step that publishes.
 # usage: ci-maven.sh <channel> <publish | unpublish | unpublished> <version> <file>...
 #        ci-maven.sh <channel> prune <keep> [version]...
+#        ci-maven.sh <channel> versions <file>
 # MAVEN_PREFIX (launcher/<channel>) is read from the environment, as in the job.
 set -euo pipefail
 
