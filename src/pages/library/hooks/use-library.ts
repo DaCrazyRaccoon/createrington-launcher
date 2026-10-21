@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MainAction } from "@/hooks/use-main-action";
-import { isMember, type Membership } from "@/lib/auth";
+import { isTurnedAway, type Profile } from "@/lib/auth";
+import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { ActiveDownload } from "@/lib/downloads";
 import { getPackState, type PackAction, type PackState } from "@/lib/install";
 import { listInstances, type Instance } from "@/lib/instances";
@@ -16,6 +17,7 @@ import {
 } from "@/lib/library";
 import {
   actionOf,
+  asksSite,
   buttonLabel,
   doorOf,
   percent,
@@ -76,11 +78,12 @@ export function useLibrary(
   open: Instance,
   action: MainAction,
   downloads: ActiveDownload[],
-  membership: Membership,
+  profile: Profile,
+  curseforge: CurseforgeAccess | null,
   shown: boolean,
 ): Library {
-  const askApp = isMember(membership);
-  const offered = membership !== "not-a-member" && membership !== "banned";
+  const membership = profile.membership;
+  const offered = !isTurnedAway(membership);
   const [instances, setInstances] = useState<Instance[] | null>(null);
   const [offers, setOffers] = useState<PackOffer[] | null>(null);
   const [offersFailed, setOffersFailed] = useState(false);
@@ -113,7 +116,10 @@ export function useLibrary(
         listed
           .filter((instance) => instance.id !== openId)
           .forEach((instance) => {
-            getPackState(instance.id, askApp)
+            getPackState(
+              instance.id,
+              asksSite(instance.origin, profile, curseforge),
+            )
               .then((state) => {
                 if (!stale) {
                   setStates((now) => ({ ...now, [instance.id]: state }));
@@ -126,7 +132,7 @@ export function useLibrary(
     return () => {
       stale = true;
     };
-  }, [openId, shown, asked, askApp]);
+  }, [openId, shown, asked, profile, curseforge]);
 
   useEffect(() => {
     if (!shown || !offered) return;
@@ -143,7 +149,7 @@ export function useLibrary(
     return () => {
       stale = true;
     };
-  }, [shown, asked, askApp, offered]);
+  }, [shown, asked, offered]);
 
   useEffect(() => {
     let stopped = false;

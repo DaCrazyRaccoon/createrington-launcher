@@ -383,6 +383,7 @@ impl Auth {
             session.as_mut().map(|session| {
                 session.app = None;
                 session.profile.membership = verdict;
+                session.profile.app_reachable = true;
                 session.profile.clone()
             })
         };
@@ -460,6 +461,7 @@ impl Auth {
         self.reach(SignInStep::Membership);
         let admitted = self.join_app(&minecraft.access_token, &profile).await?;
         profile.membership = admitted.membership;
+        profile.app_reachable = admitted.reachable;
         Ok(Session {
             profile,
             access_token: minecraft.access_token,
@@ -491,6 +493,7 @@ impl Auth {
                     let mut session = self.session.write().await;
                     let session = session.as_mut().ok_or(AuthError::SessionExpired)?;
                     session.profile.membership = admitted.membership;
+                    session.profile.app_reachable = admitted.reachable;
                     session.app = admitted.access;
                     session.profile.clone()
                 };
@@ -910,12 +913,21 @@ mod tests {
             uuid: "abc".into(),
             skin_url: None,
             membership: Membership::Member,
+            app_reachable: true,
         }
     }
 
     fn steve_as(membership: Membership) -> Profile {
         Profile {
             membership,
+            ..steve()
+        }
+    }
+
+    fn steve_offline(membership: Membership) -> Profile {
+        Profile {
+            membership,
+            app_reachable: false,
             ..steve()
         }
     }
@@ -1079,7 +1091,7 @@ mod tests {
 
         let (result, steps) = steps_during(&auth, auth.restore()).await;
 
-        assert_eq!(result.unwrap(), Some(steve_as(Membership::Unknown)));
+        assert_eq!(result.unwrap(), Some(steve_offline(Membership::Unknown)));
         assert_eq!(steps, [Some(SignInStep::Membership), None]);
     }
 
@@ -1116,7 +1128,7 @@ mod tests {
         let auth = signed_in_without_app(store.clone(), app_store.clone()).await;
 
         let profile = auth.restore().await.unwrap().unwrap();
-        assert_eq!(profile.membership, Membership::Member);
+        assert_eq!(profile, steve_offline(Membership::Member));
         assert!(matches!(auth.app_access_token().await, Ok(None)));
         assert_eq!(store.token().as_deref(), Some("refresh-token"));
         assert_eq!(app_store.token().as_deref(), Some("abc:app-refresh-token"));
@@ -1146,7 +1158,7 @@ mod tests {
 
         let profile = auth.restore().await.unwrap().unwrap();
 
-        assert_eq!(profile.membership, Membership::NotAMember);
+        assert_eq!(profile, steve_offline(Membership::NotAMember));
         assert!(matches!(auth.app_access_token().await, Ok(None)));
         assert_eq!(auth.membership().await, Some(Membership::NotAMember));
     }
@@ -1503,7 +1515,10 @@ mod tests {
 
         auth.refused("app-token").await;
         assert_eq!(auth.bearer().await, None);
-        assert_eq!(auth.profile().await, Some(steve()));
+        assert_eq!(
+            auth.profile().await,
+            Some(steve_offline(Membership::Member))
+        );
     }
 
     #[tokio::test]

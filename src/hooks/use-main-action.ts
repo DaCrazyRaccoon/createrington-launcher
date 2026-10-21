@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isMember, type AuthFailure, type Membership } from "@/lib/auth";
+import type { AuthFailure, Membership } from "@/lib/auth";
 import { isFailure } from "@/lib/failure";
 import { isGameRunning, startGame, type GameFailure } from "@/lib/game";
 import {
@@ -95,6 +95,7 @@ export function useMainAction(
   instance: string,
   ours: boolean,
   membership: Membership,
+  askApp: boolean,
   onRefused: (error: AuthFailure) => void,
   onGone: () => Promise<void>,
   onFinished: (finished: Finished) => void,
@@ -178,7 +179,6 @@ export function useMainAction(
     }
   }, []);
 
-  const askApp = isMember(membership);
   const checkOf = useCallback(
     (of: string) =>
       getPackState(of, askApp)

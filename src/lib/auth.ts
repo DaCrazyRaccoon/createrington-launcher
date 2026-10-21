@@ -8,6 +8,7 @@ export interface Profile {
   uuid: string;
   skinUrl: string | null;
   membership: Membership;
+  appReachable: boolean;
 }
 
 export type AuthFailureKind =
@@ -50,8 +51,8 @@ export function isMember(membership: Membership): boolean {
   return membership === "member";
 }
 
-export function isAppReachable(membership: Membership): boolean {
-  return membership !== "unknown";
+export function isTurnedAway(membership: Membership): boolean {
+  return membership === "not-a-member" || membership === "banned";
 }
 
 export function getSignInStep(): Promise<SignInStep | null> {

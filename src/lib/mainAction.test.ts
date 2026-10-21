@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { InstallStatus, PackState } from "./install";
+import type { Origin } from "./instances";
 import {
+  asksSite,
   buttonLabel,
   doorOf,
   locksContent,
@@ -72,6 +74,42 @@ describe("doorOf", () => {
     expect(buttonLabel(IDLE, state)).toBe("Install");
     const playing: Activity = { status: "playing", joined: true };
     expect(buttonLabel(playing, state, "apply")).toBe("Stop");
+  });
+});
+
+describe("asksSite", () => {
+  const ours: Origin = { source: "createrington", slug: "createrington" };
+  const modrinth: Origin = {
+    source: "modrinth",
+    projectId: null,
+    versionId: null,
+  };
+  const curseforge: Origin = {
+    source: "curseforge",
+    projectId: null,
+    fileId: null,
+  };
+  const member = { membership: "member" as const, appReachable: true };
+  const memberOffline = { membership: "member" as const, appReachable: false };
+  const outsider = { membership: "not-a-member" as const, appReachable: true };
+
+  test("our pack asks the app only for a member it can reach", () => {
+    expect(asksSite(ours, member, "app")).toBe(true);
+    expect(asksSite(ours, memberOffline, "app")).toBe(false);
+    expect(asksSite(ours, outsider, "none")).toBe(false);
+  });
+
+  test("a Modrinth pack asks its site whoever the player is", () => {
+    expect(asksSite(modrinth, outsider, "none")).toBe(true);
+    expect(asksSite(modrinth, memberOffline, "app")).toBe(true);
+  });
+
+  test("a CurseForge pack asks with the key, or through an app that answers", () => {
+    expect(asksSite(curseforge, outsider, "key")).toBe(true);
+    expect(asksSite(curseforge, member, "app")).toBe(true);
+    expect(asksSite(curseforge, memberOffline, "app")).toBe(false);
+    expect(asksSite(curseforge, outsider, "none")).toBe(false);
+    expect(asksSite(curseforge, member, null)).toBe(false);
   });
 });
 

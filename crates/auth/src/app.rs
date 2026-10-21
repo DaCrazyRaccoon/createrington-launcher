@@ -84,24 +84,29 @@ pub fn same_player(uuid: &str, other: &str) -> bool {
     plain_uuid(uuid) == plain_uuid(other)
 }
 
-/// What the app's answer makes of the player: the verdict, and the app session a member gets.
+/// What the app's answer makes of the player: the verdict, the app session a member gets, and whether the app answered at all this time.
 pub struct Admitted {
     pub membership: Membership,
     pub access: Option<AppAccess>,
+    pub reachable: bool,
 }
 
 /// The one rule on who may use the launcher: every verified Minecraft account gets in. A member
 /// gets an app session, everybody else none, and while the app cannot be asked the player
 /// starts from `remembered`, the app's last verdict on this account.
 pub fn admit(answer: AppAnswer, remembered: Membership) -> Result<Admitted, AuthError> {
-    let (membership, access) = match answer {
-        AppAnswer::Member(session) => (Membership::Member, Some(session.into())),
-        AppAnswer::NotAMember => (Membership::NotAMember, None),
-        AppAnswer::Banned => (Membership::Banned, None),
+    let (membership, access, reachable) = match answer {
+        AppAnswer::Member(session) => (Membership::Member, Some(session.into()), true),
+        AppAnswer::NotAMember => (Membership::NotAMember, None, true),
+        AppAnswer::Banned => (Membership::Banned, None, true),
         AppAnswer::UpdateRequired => return Err(AuthError::UpdateRequired),
-        AppAnswer::Unavailable => (remembered, None),
+        AppAnswer::Unavailable => (remembered, None, false),
     };
-    Ok(Admitted { membership, access })
+    Ok(Admitted {
+        membership,
+        access,
+        reachable,
+    })
 }
 
 #[cfg(test)]
@@ -142,6 +147,7 @@ mod tests {
         for remembered in VERDICTS {
             let admitted = admit(AppAnswer::Member(session(900)), remembered).unwrap();
             assert_eq!(admitted.membership, Membership::Member);
+            assert!(admitted.reachable);
             let access = admitted.access.unwrap();
             assert_eq!(access.access_token, "access");
             assert_eq!(access.refresh_token, "refresh");
@@ -155,9 +161,11 @@ mod tests {
             let admitted = admit(AppAnswer::NotAMember, remembered).unwrap();
             assert_eq!(admitted.membership, Membership::NotAMember);
             assert!(admitted.access.is_none());
+            assert!(admitted.reachable);
             let admitted = admit(AppAnswer::Banned, remembered).unwrap();
             assert_eq!(admitted.membership, Membership::Banned);
             assert!(admitted.access.is_none());
+            assert!(admitted.reachable);
         }
     }
 
@@ -182,6 +190,7 @@ mod tests {
             let admitted = admit(AppAnswer::Unavailable, remembered).unwrap();
             assert_eq!(admitted.membership, remembered);
             assert!(admitted.access.is_none());
+            assert!(!admitted.reachable);
         }
     }
 

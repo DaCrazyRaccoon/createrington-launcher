@@ -1,5 +1,6 @@
-import type { Membership } from "./auth";
+import { isMember, type Membership, type Profile } from "./auth";
 import type { Crash } from "./crash";
+import type { CurseforgeAccess } from "./curseforge";
 import type {
   InstallStatus,
   InstallStep,
@@ -8,6 +9,7 @@ import type {
   PackAction,
   PackState,
 } from "./install";
+import type { Origin } from "./instances";
 
 export type Purpose = PackAction | "repair" | "remove" | "content";
 
@@ -90,6 +92,24 @@ const PLAY_CHECK_GRACE_MS = 1000;
 
 export function actionOf(pack: PackState | null): PackAction {
   return pack?.action ?? "play";
+}
+
+export function asksSite(
+  origin: Origin,
+  profile: Pick<Profile, "membership" | "appReachable">,
+  curseforge: CurseforgeAccess | null,
+): boolean {
+  switch (origin.source) {
+    case "createrington":
+      return profile.appReachable && isMember(profile.membership);
+    case "curseforge":
+      return (
+        curseforge === "key" || (curseforge === "app" && profile.appReachable)
+      );
+    case "modrinth":
+    case "custom":
+      return true;
+  }
 }
 
 export function doorOf(

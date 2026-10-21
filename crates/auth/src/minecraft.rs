@@ -22,8 +22,10 @@ pub struct Profile {
     pub name: String,
     pub uuid: String,
     pub skin_url: Option<String>,
-    /// What the main app last said about the player: `Unknown` while it could not be asked.
+    /// What the main app last said about the player, this run or an earlier one: `Unknown` when it never answered for this account.
     pub membership: Membership,
+    /// False when the app could not be asked the last time, so the player runs on the remembered verdict.
+    pub app_reachable: bool,
 }
 
 pub struct MinecraftToken {
@@ -71,6 +73,7 @@ impl From<ProfileResponse> for Profile {
             uuid: response.id,
             skin_url,
             membership: Membership::Unknown,
+            app_reachable: false,
         }
     }
 }
@@ -204,11 +207,15 @@ mod tests {
             uuid: "abc".into(),
             skin_url: None,
             membership: Membership::NotAMember,
+            app_reachable: true,
         };
         let value = serde_json::to_value(profile).unwrap();
         let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        assert_eq!(keys, ["membership", "name", "skinUrl", "uuid"]);
+        assert_eq!(
+            keys,
+            ["appReachable", "membership", "name", "skinUrl", "uuid"]
+        );
         assert_eq!(value["membership"], "not-a-member");
     }
 }

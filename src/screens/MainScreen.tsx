@@ -20,12 +20,12 @@ import { useScreenshots } from "@/pages/modpack/screenshots/hooks/use-screenshot
 import { useServers } from "@/pages/servers/hooks/use-servers";
 import type { Session } from "@/hooks/use-session";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
-import { isAppReachable, type Profile } from "@/lib/auth";
+import type { Profile } from "@/lib/auth";
 import { stopGame } from "@/lib/game";
 import { onInstanceGone, type Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
-import { runsOn, type OpenIntent } from "@/lib/mainAction";
+import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
 import { instanceOfPack } from "@/lib/packs";
 import { showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
@@ -98,6 +98,7 @@ export function MainScreen({
     instance.id,
     instance.origin.source === "createrington",
     profile.membership,
+    asksSite(instance.origin, profile, curseforge),
     session.refuse,
     () => {
       navigation.go("library");
@@ -160,7 +161,8 @@ export function MainScreen({
     instance,
     action,
     downloads.active,
-    profile.membership,
+    profile,
+    curseforge,
     navigation.page === "library",
   );
   const inLibrary = navigation.inLibrary;
@@ -255,7 +257,7 @@ export function MainScreen({
       action={action}
       share={logShare}
       session={session}
-      appReachable={isAppReachable(profile.membership)}
+      appReachable={profile.appReachable}
     />
   );
 
