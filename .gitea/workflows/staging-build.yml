@@ -207,7 +207,16 @@ jobs:
 
       - name: Keep only the newest staging versions on maven
         if: env.PUBLISH == 'true'
-        run: bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP"
+        continue-on-error: true
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
+          export LAUNCHER_PUBLISH_URL
+          RELEASED=$(node scripts/released-versions.mjs staging "$VERSION")
+          echo "Offered to testers now: ${RELEASED:-nothing}"
+          bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP" $RELEASED
 
   linux:
     if: >-
@@ -391,4 +400,13 @@ jobs:
 
       - name: Keep only the newest staging versions on maven
         if: env.PUBLISH == 'true'
-        run: bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP"
+        continue-on-error: true
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
+          export LAUNCHER_PUBLISH_URL
+          RELEASED=$(node scripts/released-versions.mjs staging "$VERSION")
+          echo "Offered to testers now: ${RELEASED:-nothing}"
+          bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP" $RELEASED

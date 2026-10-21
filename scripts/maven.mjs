@@ -5,12 +5,13 @@
 // usage: node scripts/maven.mjs publish <prefix> <version> <file>...
 //        node scripts/maven.mjs unpublish <prefix> <version> <file>...
 //        node scripts/maven.mjs unpublished <prefix> <version> <file>...
-//        node scripts/maven.mjs prune <prefix> <keep>
+//        node scripts/maven.mjs prune <prefix> <keep> [version]...
 //
 // Every file is read from release/ together with its .sha256 and .sig and
 // stored as <prefix>/<version>/<name>. `unpublished` fails when one of the
 // files is already there. `prune` deletes every version under the prefix but
-// the newest <keep>, so the newest release always stays. R2_ACCOUNT_ID,
+// the newest <keep> and the versions named after it (the ones testers are
+// offered), so what is being served always stays. R2_ACCOUNT_ID,
 // R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET come from the
 // environment.
 import { createHash, createHmac } from "node:crypto";
@@ -21,7 +22,7 @@ const SERVICE = "s3";
 const TIMEOUT_MS = 10 * 60 * 1000;
 const USAGE = [
   "usage: node scripts/maven.mjs <publish | unpublish | unpublished> <prefix> <version> <file>...",
-  "       node scripts/maven.mjs prune <prefix> <keep>",
+  "       node scripts/maven.mjs prune <prefix> <keep> [version]...",
 ].join("\n");
 
 function fail(message) {
@@ -211,7 +212,7 @@ function compareVersions(a, b) {
   return a.localeCompare(b);
 }
 
-async function prune(config, prefix, keep) {
+async function prune(config, prefix, keep, always) {
   const count = parseInt(keep, 10);
   if (!(count > 0)) fail(`prune keeps at least one version, not ${keep}`);
   const byVersion = new Map();
@@ -221,11 +222,11 @@ async function prune(config, prefix, keep) {
     byVersion.get(version).push(key);
   }
   const versions = [...byVersion.keys()].sort(compareVersions).reverse();
-  const kept = versions.slice(0, count);
+  const kept = new Set([...versions.slice(0, count), ...always]);
   console.log(
-    `${prefix} holds ${versions.length} versions, keeping ${kept.join(", ") || "none"}`,
+    `${prefix} holds ${versions.length} versions, keeping ${[...kept].join(", ") || "none"}`,
   );
-  for (const version of versions.slice(count)) {
+  for (const version of versions.filter((version) => !kept.has(version))) {
     for (const key of byVersion.get(version)) {
       const response = await request(config, "DELETE", key);
       if (!response.ok && response.status !== 404) {
@@ -241,8 +242,9 @@ const COMMANDS = { publish, unpublish, unpublished, prune };
 const [command, prefix, ...rest] = process.argv.slice(2);
 if (!COMMANDS[command] || !prefix) fail(USAGE);
 if (command === "prune") {
-  if (rest.length !== 1) fail(USAGE);
-  await prune(settings(), prefix, rest[0]);
+  const [keep, ...always] = rest;
+  if (!keep) fail(USAGE);
+  await prune(settings(), prefix, keep, always);
 } else {
   const [version, ...files] = rest;
   if (!version || files.length === 0) fail(USAGE);
