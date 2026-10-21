@@ -10,6 +10,7 @@ const TIMEOUT_MS = 30_000;
 const USAGE = [
   "usage: node scripts/announce-release.mjs check <channel> <version>",
   `       node scripts/announce-release.mjs publish <channel> <version> <platform: ${PLATFORMS.join(" | ")}> <download url> <signature file>`,
+  "       node scripts/announce-release.mjs available <channel> <version>...",
 ].join("\n");
 
 function fail(message) {
@@ -74,16 +75,16 @@ function readNotes(channel, version) {
   };
 }
 
-async function post(body) {
+async function send(method, path, body) {
   const base = process.env.LAUNCHER_PUBLISH_URL;
   const token = process.env.LAUNCHER_PUBLISH_TOKEN;
   if (!base) fail("LAUNCHER_PUBLISH_URL is not set");
   if (!token) fail("LAUNCHER_PUBLISH_TOKEN is not set");
 
-  const url = `${base.replace(/\/+$/, "")}/api/launcher/releases`;
+  const url = `${base.replace(/\/+$/, "")}/api/launcher/releases${path}`;
   try {
     const response = await fetch(url, {
-      method: "POST",
+      method,
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
@@ -99,10 +100,34 @@ async function post(body) {
   }
 }
 
+const post = (body) => send("POST", "", body);
+
 const [command, channel, version, platform, downloadUrl, signatureFile] =
   process.argv.slice(2);
 
 if (!NOTES_FILES[channel] || !version) fail(USAGE);
+
+if (command === "available") {
+  const versions = [...new Set(process.argv.slice(4))];
+  const { status, text } = await send("PUT", "/available", {
+    channel,
+    versions,
+  });
+  if (status !== 200) fail(`the app answered HTTP ${status}: ${text}`);
+  let pruned;
+  try {
+    pruned = JSON.parse(text).data?.pruned ?? [];
+  } catch {
+    fail(`the app answered HTTP 200 without JSON: ${text}`);
+  }
+  console.log(
+    `The app knows ${versions.join(", ")} remain on ${channel}` +
+      (pruned.length
+        ? ` and stopped offering ${pruned.map((release) => `${release.version} (${release.platform})`).join(", ")}`
+        : ", nothing to stop offering"),
+  );
+  process.exit(0);
+}
 
 const { notes, structuredNotes } = readNotes(channel, version);
 

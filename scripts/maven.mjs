@@ -6,16 +6,18 @@
 //        node scripts/maven.mjs unpublish <prefix> <version> <file>...
 //        node scripts/maven.mjs unpublished <prefix> <version> <file>...
 //        node scripts/maven.mjs prune <prefix> <keep> [version]...
+//        node scripts/maven.mjs versions <prefix> <file>
 //
 // Every file is read from release/ together with its .sha256 and .sig and
 // stored as <prefix>/<version>/<name>. `unpublished` fails when one of the
 // files is already there. `prune` deletes every version under the prefix but
 // the newest <keep> and the versions named after it (the ones testers are
-// offered), so what is being served always stays. R2_ACCOUNT_ID,
-// R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET come from the
-// environment.
+// offered), so what is being served always stays. `versions` writes the
+// versions under the prefix to a file, one per line, for the app to learn
+// which ones remain. R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+// and R2_BUCKET come from the environment.
 import { createHash, createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 const REGION = "auto";
 const SERVICE = "s3";
@@ -23,6 +25,7 @@ const TIMEOUT_MS = 10 * 60 * 1000;
 const USAGE = [
   "usage: node scripts/maven.mjs <publish | unpublish | unpublished> <prefix> <version> <file>...",
   "       node scripts/maven.mjs prune <prefix> <keep> [version]...",
+  "       node scripts/maven.mjs versions <prefix> <file>",
 ].join("\n");
 
 function fail(message) {
@@ -212,16 +215,24 @@ function compareVersions(a, b) {
   return a.localeCompare(b);
 }
 
-async function prune(config, prefix, keep, always) {
-  const count = parseInt(keep, 10);
-  if (!(count > 0)) fail(`prune keeps at least one version, not ${keep}`);
+async function keysByVersion(config, prefix) {
   const byVersion = new Map();
   for (const key of await keysUnder(config, prefix)) {
     const version = key.slice(prefix.length + 1).split("/")[0];
     if (!byVersion.has(version)) byVersion.set(version, []);
     byVersion.get(version).push(key);
   }
-  const versions = [...byVersion.keys()].sort(compareVersions).reverse();
+  return byVersion;
+}
+
+const newestFirst = (byVersion) =>
+  [...byVersion.keys()].sort(compareVersions).reverse();
+
+async function prune(config, prefix, keep, always) {
+  const count = parseInt(keep, 10);
+  if (!(count > 0)) fail(`prune keeps at least one version, not ${keep}`);
+  const byVersion = await keysByVersion(config, prefix);
+  const versions = newestFirst(byVersion);
   const kept = new Set([...versions.slice(0, count), ...always]);
   console.log(
     `${prefix} holds ${versions.length} versions, keeping ${[...kept].join(", ") || "none"}`,
@@ -237,7 +248,15 @@ async function prune(config, prefix, keep, always) {
   }
 }
 
-const COMMANDS = { publish, unpublish, unpublished, prune };
+async function versions(config, prefix, file) {
+  const found = newestFirst(await keysByVersion(config, prefix));
+  writeFileSync(file, found.map((version) => `${version}\n`).join(""));
+  console.log(
+    `${prefix} holds ${found.length} versions: ${found.join(", ") || "none"}`,
+  );
+}
+
+const COMMANDS = { publish, unpublish, unpublished, prune, versions };
 
 const [command, prefix, ...rest] = process.argv.slice(2);
 if (!COMMANDS[command] || !prefix) fail(USAGE);
@@ -245,6 +264,9 @@ if (command === "prune") {
   const [keep, ...always] = rest;
   if (!keep) fail(USAGE);
   await prune(settings(), prefix, keep, always);
+} else if (command === "versions") {
+  if (rest.length !== 1) fail(USAGE);
+  await versions(settings(), prefix, rest[0]);
 } else {
   const [version, ...files] = rest;
   if (!version || files.length === 0) fail(USAGE);

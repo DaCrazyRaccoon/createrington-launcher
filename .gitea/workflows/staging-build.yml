@@ -218,6 +218,13 @@ jobs:
           echo "Offered to testers now: ${RELEASED:-nothing}"
           bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP" $RELEASED
 
+      - name: Tell the app which staging versions remain on maven
+        if: env.PUBLISH == 'true'
+        continue-on-error: true
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/ci-report-available.sh staging "$VERSION"
+
   linux:
     if: >-
       github.event_name != 'pull_request' ||
@@ -410,3 +417,10 @@ jobs:
           RELEASED=$(node scripts/released-versions.mjs staging "$VERSION")
           echo "Offered to testers now: ${RELEASED:-nothing}"
           bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP" $RELEASED
+
+      - name: Tell the app which staging versions remain on maven
+        if: env.PUBLISH == 'true'
+        continue-on-error: true
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/ci-report-available.sh staging "$VERSION"
