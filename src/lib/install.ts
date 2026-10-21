@@ -36,6 +36,7 @@ export type InstallFailureKind =
   | "signed-out"
   | "not-a-member"
   | "banned"
+  | "curseforge-unavailable"
   | "app-unavailable"
   | "app"
   | "no-pack"

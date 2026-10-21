@@ -24,6 +24,7 @@ import {
   type DataTableAction,
   type DataTableColumn,
 } from "@/components/ui/data-table";
+import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { Hint } from "@/components/ui/hint";
 import { Paginator } from "@/components/ui/paginator";
 import { VersionBadges } from "@/pages/modpack/versions/components/VersionBadges";
@@ -32,6 +33,8 @@ interface PackVersionsTabProps {
   name: string;
   action: MainAction;
   list: PackVersionList;
+  unavailable: boolean;
+  onOpenSettings: () => void;
 }
 
 const FULL_DATE: Intl.DateTimeFormatOptions = {
@@ -58,7 +61,13 @@ function ReleasedCell({ publishedAt }: { publishedAt: string | null }) {
   );
 }
 
-export function PackVersionsTab({ name, action, list }: PackVersionsTabProps) {
+export function PackVersionsTab({
+  name,
+  action,
+  list,
+  unavailable,
+  onOpenSettings,
+}: PackVersionsTabProps) {
   const [older, setOlder] = useState<PackVersion | null>(null);
   const changelog = useVersionChangelog();
   const scroller = useRef<HTMLDivElement>(null);
@@ -171,7 +180,11 @@ export function PackVersionsTab({ name, action, list }: PackVersionsTabProps) {
     <section aria-label="Versions" className="relative flex min-h-0 flex-1">
       <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
         <DataTableScroller ref={scroller}>
-          {list.failed ? (
+          {unavailable ? (
+            <div className="flex justify-center px-4 py-8">
+              <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
+            </div>
+          ) : list.failed ? (
             <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
               <p>The versions could not be loaded.</p>
               <Button

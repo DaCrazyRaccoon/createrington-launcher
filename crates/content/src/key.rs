@@ -35,6 +35,28 @@ pub enum KeyStatus {
     Refused,
 }
 
+/// Which way the player's questions to CurseForge go: the one rule the window and the sites share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CurseforgeAccess {
+    /// The player's own key, asked first while CurseForge accepts it.
+    Key,
+    /// The app, as a member.
+    App,
+    /// Not a member and no accepted key: nothing asks CurseForge for this player.
+    None,
+}
+
+impl CurseforgeAccess {
+    pub fn of(member: bool, key: KeyStatus) -> Self {
+        match (key, member) {
+            (KeyStatus::Set, _) => Self::Key,
+            (_, true) => Self::App,
+            (_, false) => Self::None,
+        }
+    }
+}
+
 /// Why a key could not be set or removed.
 #[derive(Debug, thiserror::Error)]
 pub enum KeyError {
@@ -351,6 +373,38 @@ pub(crate) mod tests {
             "a store that could not be read at first is asked again"
         );
         assert!(key.site().await.is_some());
+    }
+
+    #[test]
+    fn the_key_comes_first_then_the_app_for_a_member_then_nothing() {
+        assert_eq!(
+            CurseforgeAccess::of(true, KeyStatus::Set),
+            CurseforgeAccess::Key
+        );
+        assert_eq!(
+            CurseforgeAccess::of(false, KeyStatus::Set),
+            CurseforgeAccess::Key
+        );
+        assert_eq!(
+            CurseforgeAccess::of(true, KeyStatus::None),
+            CurseforgeAccess::App
+        );
+        assert_eq!(
+            CurseforgeAccess::of(true, KeyStatus::Refused),
+            CurseforgeAccess::App
+        );
+        assert_eq!(
+            CurseforgeAccess::of(false, KeyStatus::None),
+            CurseforgeAccess::None
+        );
+        assert_eq!(
+            CurseforgeAccess::of(false, KeyStatus::Refused),
+            CurseforgeAccess::None
+        );
+        assert_eq!(
+            serde_json::to_value(CurseforgeAccess::None).unwrap(),
+            "none"
+        );
     }
 
     #[tokio::test]

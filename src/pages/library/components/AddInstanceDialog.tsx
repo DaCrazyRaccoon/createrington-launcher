@@ -15,11 +15,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   FileUp,
   LoaderCircle,
   Search,
   X,
 } from "lucide-react";
+import type { Membership } from "@/lib/auth";
+import type { CurseforgeAccess } from "@/lib/curseforge";
+import { openApplyPage } from "@/lib/launcher";
 import {
   fileVersion,
   formatCount,
@@ -42,6 +46,7 @@ import {
 } from "@/lib/modpacks";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ContentIcon, PackageTile, SiteDot } from "@/components/content-tiles";
+import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { DialogContent } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
 import {
@@ -83,9 +88,12 @@ interface AddInstanceDialogProps {
   open: boolean;
   featured: FeaturedEntry[] | null;
   featuredFailed: boolean;
+  membership: Membership;
+  curseforge: CurseforgeAccess | null;
   onInstallPack: (slug: string) => Promise<void>;
   onCreated: (instance: Instance) => Promise<void>;
   onClose: () => void;
+  onOpenSettings: () => void;
 }
 
 type AddTab = "modpacks" | "import" | "custom";
@@ -128,6 +136,8 @@ const INTERACTIVE = "button, a, [role=menuitem]";
 const NOTE =
   "NeoForge, Forge, Fabric and Quilt modpacks, Minecraft 1.19 and newer";
 const UNAVAILABLE = "The Createrington modpacks cannot be loaded right now";
+const MEMBERS_ONLY = "The Createrington modpacks are for members.";
+const BANNED = "This player is banned from Createrington.";
 const INSTALL_FAILED = "The modpack could not be installed.";
 const VERSIONS_FAILED = "The versions could not be loaded.";
 
@@ -258,9 +268,29 @@ function LoadingRows() {
   );
 }
 
+function MembersOnly({ membership }: { membership: Membership }) {
+  return (
+    <div className="text-muted-foreground flex flex-col items-center gap-3 px-4 py-8 text-center">
+      <p>{membership === "banned" ? BANNED : MEMBERS_ONLY}</p>
+      {membership === "not-a-member" && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mb-1"
+          onClick={() => openApplyPage().catch(() => undefined)}
+        >
+          Apply to join
+          <ExternalLink />
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function FeaturedRows({
   featured,
   failed,
+  membership,
   search,
   creating,
   failure,
@@ -268,11 +298,15 @@ function FeaturedRows({
 }: {
   featured: FeaturedEntry[] | null;
   failed: boolean;
+  membership: Membership;
   search: string;
   creating: string | null;
   failure: { slug: string; message: string } | null;
   onInstall: (slug: string) => void;
 }) {
+  if (membership === "not-a-member" || membership === "banned") {
+    return <MembersOnly membership={membership} />;
+  }
   if (failed) {
     return (
       <p className="text-muted-foreground px-4 py-8 text-center">
@@ -370,18 +404,24 @@ function ModpacksTab({
   add,
   featured,
   featuredFailed,
+  membership,
+  noCurseforge,
   creating,
   failed,
   onInstallPack,
   onOpen,
+  onOpenSettings,
 }: {
   add: AddInstance;
   featured: FeaturedEntry[] | null;
   featuredFailed: boolean;
+  membership: Membership;
+  noCurseforge: boolean;
   creating: string | null;
   failed: FeaturedFailure | null;
   onInstallPack: (slug: string) => void;
   onOpen: (hit: PackHit) => void;
+  onOpenSettings: () => void;
 }) {
   const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -391,7 +431,8 @@ function ModpacksTab({
     list.current?.scrollTo({ top: 0 });
   }, [resultsKey]);
 
-  const searching = add.packSite !== "createrington";
+  const unavailable = noCurseforge && add.packSite === "curseforge";
+  const searching = add.packSite !== "createrington" && !unavailable;
   const pagination = add.results?.pagination ?? null;
   const isFirst = add.page === 0;
   const isLast =
@@ -432,6 +473,7 @@ function ModpacksTab({
           placeholder={`Search modpacks on ${label}`}
           aria-label={`Search modpacks on ${label}`}
           className="h-8 pr-8 pl-8"
+          disabled={unavailable}
           onChange={(event) => add.setText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") add.submit();
@@ -457,10 +499,15 @@ function ModpacksTab({
         ref={list}
         className="border-border min-h-0 flex-1 overflow-y-auto border-t"
       >
-        {!searching ? (
+        {unavailable ? (
+          <div className="flex justify-center px-4 py-8">
+            <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
+          </div>
+        ) : !searching ? (
           <FeaturedRows
             featured={featured}
             failed={featuredFailed}
+            membership={membership}
             search={add.text}
             creating={creating}
             failure={failed}
@@ -558,8 +605,19 @@ function ModpacksTab({
   );
 }
 
-function ImportTab({ file, onClose }: { file: PackFile; onClose: () => void }) {
+function ImportTab({
+  file,
+  noCurseforge,
+  onClose,
+  onOpenSettings,
+}: {
+  file: PackFile;
+  noCurseforge: boolean;
+  onClose: () => void;
+  onOpenSettings: () => void;
+}) {
   const preview = file.preview;
+  const unavailable = noCurseforge && preview?.site === "curseforge";
   return (
     <>
       {file.path && preview ? (
@@ -620,7 +678,7 @@ function ImportTab({ file, onClose }: { file: PackFile; onClose: () => void }) {
           </Button>
         </div>
       )}
-      {file.failure && (
+      {file.failure ? (
         <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
           <Notice title={file.failure}>
             <Button variant="outline" size="sm" onClick={file.dismissFailure}>
@@ -628,6 +686,12 @@ function ImportTab({ file, onClose }: { file: PackFile; onClose: () => void }) {
             </Button>
           </Notice>
         </div>
+      ) : (
+        unavailable && (
+          <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+            <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
+          </div>
+        )
       )}
       <Footer>
         <span className="flex-1" />
@@ -637,7 +701,7 @@ function ImportTab({ file, onClose }: { file: PackFile; onClose: () => void }) {
         <Button
           size="sm"
           className="w-17"
-          disabled={!preview || file.adding}
+          disabled={!preview || file.adding || unavailable}
           onClick={file.add}
         >
           {file.adding ? <LoaderCircle className="animate-spin" /> : "Add"}
@@ -758,15 +822,23 @@ function CustomTab({
 function AddInstanceBody({
   featured,
   featuredFailed,
+  membership,
+  curseforge,
   onInstallPack,
   onCreated,
   onClose,
+  onOpenSettings,
 }: Omit<AddInstanceDialogProps, "open">) {
   const [tab, setTab] = useState<AddTab>("modpacks");
   const [detailOf, setDetailOf] = useState<PackHit | null>(null);
   const [creating, setCreating] = useState<string | null>(null);
   const [failed, setFailed] = useState<FeaturedFailure | null>(null);
-  const add = useAddInstance(onCreated);
+  const noCurseforge = curseforge === "none";
+  const add = useAddInstance(
+    onCreated,
+    noCurseforge ? "modrinth" : "curseforge",
+    noCurseforge ? "curseforge" : null,
+  );
   const file = usePackFile(tab === "import", onCreated);
   const custom = useCustomInstance(tab === "custom", onCreated);
 
@@ -818,13 +890,21 @@ function AddInstanceBody({
           add={add}
           featured={featured}
           featuredFailed={featuredFailed}
+          membership={membership}
+          noCurseforge={noCurseforge}
           creating={creating}
           failed={failed}
           onInstallPack={installPack}
           onOpen={setDetailOf}
+          onOpenSettings={onOpenSettings}
         />
       ) : tab === "import" ? (
-        <ImportTab file={file} onClose={onClose} />
+        <ImportTab
+          file={file}
+          noCurseforge={noCurseforge}
+          onClose={onClose}
+          onOpenSettings={onOpenSettings}
+        />
       ) : (
         <CustomTab custom={custom} onClose={onClose} />
       )}
@@ -836,9 +916,12 @@ export function AddInstanceDialog({
   open,
   featured,
   featuredFailed,
+  membership,
+  curseforge,
   onInstallPack,
   onCreated,
   onClose,
+  onOpenSettings,
 }: AddInstanceDialogProps) {
   return (
     <Dialog
@@ -857,6 +940,9 @@ export function AddInstanceDialog({
           <AddInstanceBody
             featured={featured}
             featuredFailed={featuredFailed}
+            membership={membership}
+            curseforge={curseforge}
+            onOpenSettings={onOpenSettings}
             onInstallPack={onInstallPack}
             onCreated={onCreated}
             onClose={onClose}

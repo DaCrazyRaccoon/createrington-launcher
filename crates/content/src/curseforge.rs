@@ -387,6 +387,7 @@ fn app_error(error: ApiError) -> ContentError {
             Some(ErrorCode::ProjectNotFound | ErrorCode::FileNotFound) => {
                 ContentError::NotFound { site }
             }
+            Some(ErrorCode::NotAMember | ErrorCode::Banned) => ContentError::NoAccess { site },
             Some(ErrorCode::ContentUnavailable) => ContentError::Unavailable { site, status },
             _ if status == 404 => ContentError::NotFound { site },
             _ if status == 429 || status >= 500 => ContentError::Unavailable { site, status },
@@ -1077,6 +1078,8 @@ mod tests {
             (404, Some(ErrorCode::ProjectNotFound), "not found"),
             (404, None, "not found"),
             (403, Some(ErrorCode::Unknown), "refused"),
+            (403, Some(ErrorCode::NotAMember), "no access"),
+            (403, Some(ErrorCode::Banned), "no access"),
         ] {
             let app = FakeApp {
                 refusal: Some((status, code)),
@@ -1096,6 +1099,7 @@ mod tests {
                     assert_eq!(message, "no");
                     "refused"
                 }
+                ContentError::NoAccess { .. } => "no access",
                 other => panic!("unexpected {other:?}"),
             };
             assert_eq!(got, expected, "{status} {code:?}");

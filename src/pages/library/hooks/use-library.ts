@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MainAction } from "@/hooks/use-main-action";
+import { isTurnedAway, type Profile } from "@/lib/auth";
+import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { ActiveDownload } from "@/lib/downloads";
 import { getPackState, type PackAction, type PackState } from "@/lib/install";
 import { listInstances, type Instance } from "@/lib/instances";
@@ -15,10 +17,13 @@ import {
 } from "@/lib/library";
 import {
   actionOf,
+  asksSite,
   buttonLabel,
+  doorOf,
   percent,
   summary,
   type Activity,
+  type Door,
 } from "@/lib/mainAction";
 import { modpackOf, type Modpack } from "@/lib/modpack";
 import {
@@ -39,6 +44,7 @@ export interface LibraryEntry {
   tone: StatusTone;
   progress: number | null;
   action: PackAction;
+  door: Door;
   behind: boolean;
   label: string;
   busy: boolean;
@@ -72,9 +78,12 @@ export function useLibrary(
   open: Instance,
   action: MainAction,
   downloads: ActiveDownload[],
-  appReachable: boolean,
+  profile: Profile,
+  curseforge: CurseforgeAccess | null,
   shown: boolean,
 ): Library {
+  const membership = profile.membership;
+  const offered = !isTurnedAway(membership);
   const [instances, setInstances] = useState<Instance[] | null>(null);
   const [offers, setOffers] = useState<PackOffer[] | null>(null);
   const [offersFailed, setOffersFailed] = useState(false);
@@ -107,7 +116,10 @@ export function useLibrary(
         listed
           .filter((instance) => instance.id !== openId)
           .forEach((instance) => {
-            getPackState(instance.id, appReachable)
+            getPackState(
+              instance.id,
+              asksSite(instance.origin, profile, curseforge),
+            )
               .then((state) => {
                 if (!stale) {
                   setStates((now) => ({ ...now, [instance.id]: state }));
@@ -120,10 +132,10 @@ export function useLibrary(
     return () => {
       stale = true;
     };
-  }, [openId, shown, asked, appReachable]);
+  }, [openId, shown, asked, profile, curseforge]);
 
   useEffect(() => {
-    if (!shown) return;
+    if (!shown || !offered) return;
     let stale = false;
     listPacks()
       .then((listed) => {
@@ -137,7 +149,7 @@ export function useLibrary(
     return () => {
       stale = true;
     };
-  }, [shown, asked, appReachable]);
+  }, [shown, asked, offered]);
 
   useEffect(() => {
     let stopped = false;
@@ -208,6 +220,7 @@ export function useLibrary(
                 ? percent(action.progress)
                 : null,
             action: action.action,
+            door: action.door,
             behind: action.behind,
             label: action.label,
             busy: action.busy,
@@ -222,6 +235,11 @@ export function useLibrary(
         const plays = playing === instance.id;
         const busy = run !== undefined || plays;
         const label = run ? "Installing" : plays ? "Stop" : null;
+        const door = doorOf(
+          instance.origin.source === "createrington",
+          membership,
+          actionOf(pack),
+        );
         return {
           id: instance.id,
           name: instance.name,
@@ -233,8 +251,9 @@ export function useLibrary(
           tone: statusTone(actionOf(pack), busy, pack?.behind ?? false),
           progress: run ? percent(run.progress) : null,
           action: actionOf(pack),
+          door,
           behind: pack?.behind ?? false,
-          label: label ?? buttonLabel(IDLE, pack),
+          label: label ?? buttonLabel(IDLE, pack, door),
           busy,
           playing: plays,
           known: pack !== null,
@@ -246,7 +265,9 @@ export function useLibrary(
   const entries = entriesOf();
 
   function featuredEntries(): FeaturedEntry[] | null {
-    if (offers === null || listed === null) return null;
+    if (listed === null) return null;
+    if (!offered) return [];
+    if (offers === null) return null;
     return featuredOf(offers, listed).map((pack) => ({
       ...pack,
       entry: entries?.find((entry) => entry.id === pack.instance?.id) ?? null,
@@ -256,7 +277,7 @@ export function useLibrary(
   return {
     entries,
     featured: featuredEntries(),
-    featuredFailed: offersFailed && offers === null,
+    featuredFailed: offered && offersFailed && offers === null,
     playing,
     refresh,
   };

@@ -1,9 +1,13 @@
+import { listen } from "@tauri-apps/api/event";
 import { invoke } from "./invoke";
+
+export type Membership = "member" | "not-a-member" | "banned" | "unknown";
 
 export interface Profile {
   name: string;
   uuid: string;
   skinUrl: string | null;
+  membership: Membership;
   appReachable: boolean;
 }
 
@@ -28,8 +32,6 @@ export type AuthFailureKind =
   | "store"
   | "listener"
   | "random"
-  | "not-a-member"
-  | "banned"
   | "app-unavailable"
   | "multiplayer-disabled"
   | "multiplayer-banned"
@@ -42,6 +44,16 @@ export interface AuthFailure {
 
 export type SignInStep =
   "microsoft" | "xbox-live" | "xsts" | "minecraft" | "profile" | "membership";
+
+const MEMBERSHIP_EVENT = "membership";
+
+export function isMember(membership: Membership): boolean {
+  return membership === "member";
+}
+
+export function isTurnedAway(membership: Membership): boolean {
+  return membership === "not-a-member" || membership === "banned";
+}
 
 export function getSignInStep(): Promise<SignInStep | null> {
   return invoke<SignInStep | null>("auth_step");
@@ -61,4 +73,21 @@ export function cancelSignIn(): Promise<void> {
 
 export function signOut(): Promise<void> {
   return invoke<void>("auth_sign_out");
+}
+
+export function onMembershipChange(
+  listener: (membership: Membership) => void,
+): () => void {
+  let stop: (() => void) | null = null;
+  let gone = false;
+  listen<Membership>(MEMBERSHIP_EVENT, (event) => listener(event.payload))
+    .then((unlisten) => {
+      if (gone) unlisten();
+      else stop = unlisten;
+    })
+    .catch(() => undefined);
+  return () => {
+    gone = true;
+    stop?.();
+  };
 }

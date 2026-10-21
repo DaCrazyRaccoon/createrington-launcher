@@ -2,7 +2,10 @@ use std::time::{Duration, Instant};
 
 use launcher_api::{ApiError, ErrorCode, SessionData};
 
-use crate::error::AuthError;
+use crate::{
+    error::AuthError,
+    membership::{plain_uuid, Membership},
+};
 
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
 
@@ -81,24 +84,29 @@ pub fn same_player(uuid: &str, other: &str) -> bool {
     plain_uuid(uuid) == plain_uuid(other)
 }
 
-fn plain_uuid(uuid: &str) -> String {
-    uuid.chars()
-        .filter(|character| *character != '-')
-        .map(|character| character.to_ascii_lowercase())
-        .collect()
+/// What the app's answer makes of the player: the verdict, the app session a member gets, and whether the app answered at all this time.
+pub struct Admitted {
+    pub membership: Membership,
+    pub access: Option<AppAccess>,
+    pub reachable: bool,
 }
 
-/// The one rule on who may use the launcher: members get in, and a player the launcher
-/// already knows gets in without an app session while the app cannot be asked.
-pub fn admit(answer: AppAnswer, known: bool) -> Result<Option<AppAccess>, AuthError> {
-    match answer {
-        AppAnswer::Member(session) => Ok(Some(session.into())),
-        AppAnswer::NotAMember => Err(AuthError::NotAMember),
-        AppAnswer::Banned => Err(AuthError::Banned),
-        AppAnswer::UpdateRequired => Err(AuthError::UpdateRequired),
-        AppAnswer::Unavailable if known => Ok(None),
-        AppAnswer::Unavailable => Err(AuthError::AppUnavailable),
-    }
+/// The one rule on who may use the launcher: every verified Minecraft account gets in. A member
+/// gets an app session, everybody else none, and while the app cannot be asked the player
+/// starts from `remembered`, the app's last verdict on this account.
+pub fn admit(answer: AppAnswer, remembered: Membership) -> Result<Admitted, AuthError> {
+    let (membership, access, reachable) = match answer {
+        AppAnswer::Member(session) => (Membership::Member, Some(session.into()), true),
+        AppAnswer::NotAMember => (Membership::NotAMember, None, true),
+        AppAnswer::Banned => (Membership::Banned, None, true),
+        AppAnswer::UpdateRequired => return Err(AuthError::UpdateRequired),
+        AppAnswer::Unavailable => (remembered, None, false),
+    };
+    Ok(Admitted {
+        membership,
+        access,
+        reachable,
+    })
 }
 
 #[cfg(test)]
@@ -127,13 +135,20 @@ mod tests {
         }
     }
 
+    const VERDICTS: [Membership; 4] = [
+        Membership::Member,
+        Membership::NotAMember,
+        Membership::Banned,
+        Membership::Unknown,
+    ];
+
     #[test]
-    fn member_gets_an_app_session_whether_known_or_not() {
-        for known in [false, true] {
-            let access = admit(AppAnswer::Member(session(900)), known)
-                .ok()
-                .flatten()
-                .unwrap();
+    fn member_gets_an_app_session_whatever_was_remembered() {
+        for remembered in VERDICTS {
+            let admitted = admit(AppAnswer::Member(session(900)), remembered).unwrap();
+            assert_eq!(admitted.membership, Membership::Member);
+            assert!(admitted.reachable);
+            let access = admitted.access.unwrap();
             assert_eq!(access.access_token, "access");
             assert_eq!(access.refresh_token, "refresh");
             assert!(access.is_valid());
@@ -141,24 +156,24 @@ mod tests {
     }
 
     #[test]
-    fn definite_refusal_keeps_even_a_known_player_out() {
-        for known in [false, true] {
-            assert!(matches!(
-                admit(AppAnswer::NotAMember, known),
-                Err(AuthError::NotAMember)
-            ));
-            assert!(matches!(
-                admit(AppAnswer::Banned, known),
-                Err(AuthError::Banned)
-            ));
+    fn definite_refusal_lets_the_player_in_without_an_app_session() {
+        for remembered in VERDICTS {
+            let admitted = admit(AppAnswer::NotAMember, remembered).unwrap();
+            assert_eq!(admitted.membership, Membership::NotAMember);
+            assert!(admitted.access.is_none());
+            assert!(admitted.reachable);
+            let admitted = admit(AppAnswer::Banned, remembered).unwrap();
+            assert_eq!(admitted.membership, Membership::Banned);
+            assert!(admitted.access.is_none());
+            assert!(admitted.reachable);
         }
     }
 
     #[test]
-    fn outdated_launcher_is_kept_out_even_when_the_player_is_known() {
-        for known in [false, true] {
+    fn outdated_launcher_is_kept_out_whatever_was_remembered() {
+        for remembered in VERDICTS {
             assert!(matches!(
-                admit(AppAnswer::UpdateRequired, known),
+                admit(AppAnswer::UpdateRequired, remembered),
                 Err(AuthError::UpdateRequired)
             ));
         }
@@ -170,12 +185,13 @@ mod tests {
     }
 
     #[test]
-    fn unreachable_app_lets_only_a_known_player_in() {
-        assert!(matches!(admit(AppAnswer::Unavailable, true), Ok(None)));
-        assert!(matches!(
-            admit(AppAnswer::Unavailable, false),
-            Err(AuthError::AppUnavailable)
-        ));
+    fn unreachable_app_lets_the_player_in_with_the_last_verdict() {
+        for remembered in VERDICTS {
+            let admitted = admit(AppAnswer::Unavailable, remembered).unwrap();
+            assert_eq!(admitted.membership, remembered);
+            assert!(admitted.access.is_none());
+            assert!(!admitted.reachable);
+        }
     }
 
     #[test]

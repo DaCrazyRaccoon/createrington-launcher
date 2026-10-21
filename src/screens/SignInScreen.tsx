@@ -1,9 +1,9 @@
 import { Button } from "@createrington/ui";
-import { ExternalLink, LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { Session } from "@/hooks/use-session";
 import { useSignInStep } from "@/screens/hooks/use-sign-in-step";
-import { openApplyPage, type LauncherInfo } from "@/lib/launcher";
+import type { LauncherInfo } from "@/lib/launcher";
 import type { LoadingStep } from "@/lib/loading";
 import { Gate } from "@/screens/Gate";
 import { LoadingBar } from "@/screens/components/LoadingBar";
@@ -77,17 +77,6 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
             <MicrosoftMark />
             Sign in with Microsoft
           </Button>
-          {view.error?.kind === "not-a-member" && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="mb-1"
-              onClick={() => openApplyPage().catch(() => undefined)}
-            >
-              Apply to join
-              <ExternalLink />
-            </Button>
-          )}
           {view.error?.kind === "app-unavailable" && (
             <Button
               variant="outline"

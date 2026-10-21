@@ -72,8 +72,10 @@ function wasCancelled(error: unknown): boolean {
 
 export function useAddInstance(
   onCreated: (instance: Instance) => Promise<void>,
+  firstSite: PackSite,
+  blockedSite: ContentSite | null,
 ): AddInstance {
-  const [packSite, setPackSiteState] = useState<PackSite>("curseforge");
+  const [packSite, setPackSiteState] = useState<PackSite>(firstSite);
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -95,7 +97,7 @@ export function useAddInstance(
   const mounted = useRef(true);
   const site: ContentSite =
     packSite === "createrington" ? "modrinth" : packSite;
-  const searching = packSite !== "createrington";
+  const searching = packSite !== "createrington" && packSite !== blockedSite;
   const filters = useMemo(
     () => filtersFor(narrowing, sort, site, "modpack"),
     [narrowing, sort, site],
@@ -134,7 +136,9 @@ export function useAddInstance(
   }, [searching, site, query, filters, page, key, answered, searchFailure]);
 
   useEffect(() => {
-    if (categoryList !== null || categoriesFailed) return;
+    if (categoryList !== null || categoriesFailed || site === blockedSite) {
+      return;
+    }
     let stale = false;
     getContentCategories(site, "modpack")
       .then((list) => {
@@ -146,7 +150,7 @@ export function useAddInstance(
     return () => {
       stale = true;
     };
-  }, [site, categoryList, categoriesFailed, categoriesRound]);
+  }, [site, blockedSite, categoryList, categoriesFailed, categoriesRound]);
 
   useEffect(() => {
     let stale = false;
