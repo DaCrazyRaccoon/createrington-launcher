@@ -33,8 +33,7 @@ jobs:
   windows:
     if: >-
       github.event_name != 'pull_request' ||
-      (github.event.pull_request.merged == true &&
-      github.event.pull_request.head.ref == 'dev')
+      github.event.pull_request.merged == true
     runs-on: hetzner
     env:
       INFISICAL_API_URL: ${{ secrets.INFISICAL_API_URL }}
@@ -228,8 +227,7 @@ jobs:
   linux:
     if: >-
       github.event_name != 'pull_request' ||
-      (github.event.pull_request.merged == true &&
-      github.event.pull_request.head.ref == 'dev')
+      github.event.pull_request.merged == true
     runs-on: hetzner
     container:
       image: gitea/runner-images:ubuntu-22.04@sha256:bd774a01d19d5863768355269f8d53811e39a400d1667a4b2ed0909552751640
