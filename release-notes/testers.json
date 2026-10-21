@@ -6,8 +6,8 @@
     "changes": [
       {
         "type": "improved",
-        "title": "Old staging versions properly marked when removed",
-        "description": "After a staging release, the app is now told which older versions have been removed from storage. Versions that are no longer available are marked on the owner page instead of showing a broken download link."
+        "title": "Behind-the-scenes improvements",
+        "description": "This version contains internal improvements to how staging builds are cleaned up after a release."
       }
     ]
   },
