@@ -12,6 +12,12 @@ const TICK_MS = 1000;
 
 function useNow(until: number | null): number {
   const [now, setNow] = useState(() => Date.now());
+  const [counted, setCounted] = useState(until);
+
+  if (until !== counted) {
+    setCounted(until);
+    setNow(() => Date.now());
+  }
 
   useEffect(() => {
     if (until === null || Date.now() >= until) return;
