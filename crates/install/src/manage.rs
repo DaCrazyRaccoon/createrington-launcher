@@ -872,7 +872,7 @@ impl Installer {
         Ok(ContentInstalled { installed, skipped })
     }
 
-    /// Moves one downloaded file into place and puts it into the record: as a replacement of the pack's file, or as the player's own. The record is the caller's to write.
+    /// Moves one downloaded file into place and puts it into the record: as a replacement of the pack's file, or as the player's own. The new file goes in before the one it replaces is removed (a rename over the same path replaces it), so a move that fails leaves the instance as it was. The record is the caller's to write.
     async fn place(
         &self,
         staging: &Path,
@@ -887,25 +887,39 @@ impl Installer {
             path,
             sha1,
         } = placement;
+        if let Some(ContentOrigin::Pack { file_id: None, .. }) =
+            replaced.as_ref().map(|entry| &entry.origin)
+        {
+            return Err(InstallError::PackFile(file.file_name.clone()));
+        }
         let instance = self.instance.folder();
         let target = instance.join(&path);
-        if let Some(entry) = &replaced {
-            match fs::remove_file(instance.join(&entry.path)).await {
-                Ok(()) => {}
-                Err(error) if is_gone(&error) => {}
-                Err(error) => return Err(InstallError::Disk(error)),
-            }
-        }
         fs::create_dir_all(instance.join(folder.name()))
             .await
             .map_err(InstallError::Disk)?;
         move_into_place(&staging.join(&file.file_name), &target)
             .await
             .map_err(InstallError::Disk)?;
-        match replaced.as_ref().map(|entry| &entry.origin) {
-            Some(ContentOrigin::Pack { file_id: None, .. }) => {
-                return Err(InstallError::PackFile(file.file_name.clone()));
+        if let Some(entry) = replaced
+            .as_ref()
+            .filter(|entry| key(&entry.path) != key(&path))
+        {
+            match fs::remove_file(instance.join(&entry.path)).await {
+                Ok(()) => {}
+                Err(error) if is_gone(&error) => {}
+                Err(error) => {
+                    log::warn!(
+                        "{} could not be removed, taking {path} back out: {error}",
+                        entry.path
+                    );
+                    if let Err(undo) = fs::remove_file(&target).await {
+                        log::warn!("{path} stays: {undo}");
+                    }
+                    return Err(InstallError::Disk(error));
+                }
             }
+        }
+        match replaced.as_ref().map(|entry| &entry.origin) {
             Some(ContentOrigin::Pack {
                 file_id: Some(file_id),
                 project_id,
@@ -2881,6 +2895,133 @@ pub(crate) mod tests {
             std::fs::read(instance.join("mods/lithium.jar")).unwrap(),
             b"dropped in by hand"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    async fn placing_create_7(
+        installer: &Installer,
+        site: &Site,
+        instance: &Path,
+        staged: bool,
+    ) -> (Placement, Added, PathBuf) {
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("1011", "create", ContentKind::Mod)
+            .file(
+                site,
+                "1011",
+                "7000",
+                "create-7.jar",
+                Some(b"create seven"),
+                &[],
+            );
+        let plan = installer.content_plan(&curseforge, "7000").await.unwrap();
+        let (record, added) = installer.record_and_added().await.unwrap();
+        let entries = installer.entries(record.as_ref(), &added).await.unwrap();
+        let replaced = Installer::entry_at(&entries, "mods/create.jar")
+            .cloned()
+            .unwrap();
+        let sha1 = plan.file.sha1.parse().unwrap();
+        let staging = instance.join(CONTENT_STAGING_DIR);
+        std::fs::create_dir_all(&staging).unwrap();
+        if staged {
+            std::fs::write(staging.join("create-7.jar"), b"create seven").unwrap();
+        }
+        let placement = Placement {
+            file: plan.file,
+            folder: PackFolder::Mods,
+            replaced: Some(replaced),
+            path: "mods/create-7.jar".to_owned(),
+            sha1,
+        };
+        (placement, added, staging)
+    }
+
+    async fn create_in_record(instance: &Path) -> String {
+        let record = pack::record(instance).await.unwrap().unwrap();
+        record
+            .files
+            .iter()
+            .find(|file| file.file_id == Some(11))
+            .unwrap()
+            .file
+            .path
+            .clone()
+    }
+
+    #[tokio::test]
+    async fn a_file_that_cannot_be_moved_in_leaves_the_one_it_replaces_and_its_record() {
+        let (installer, site, root, _) = installer("manage-place-fails").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        let mods = instance.join("mods");
+        let before = std::fs::read(mods.join("create.jar")).unwrap();
+        let (placement, mut added, staging) =
+            placing_create_7(&installer, &site, &instance, false).await;
+
+        let failed = installer.place(&staging, placement, 1, &mut added).await;
+
+        assert!(matches!(failed, Err(InstallError::Disk(_))));
+        assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
+        assert_eq!(std::fs::read(mods.join("create.jar")).unwrap(), before);
+        assert_eq!(added, Added::default());
+        assert_eq!(create_in_record(&instance).await, "mods/create.jar");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_file_whose_predecessor_cannot_be_removed_is_taken_back_out() {
+        let (installer, site, root, _) = installer("manage-place-remove-fails").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        let mods = instance.join("mods");
+        std::fs::create_dir_all(mods.join("held.jar")).unwrap();
+        std::fs::write(mods.join("held.jar/inside"), b"held").unwrap();
+        let (mut placement, mut added, staging) =
+            placing_create_7(&installer, &site, &instance, true).await;
+        placement.replaced.as_mut().unwrap().path = "mods/held.jar".to_owned();
+
+        let failed = installer.place(&staging, placement, 1, &mut added).await;
+
+        assert!(matches!(failed, Err(InstallError::Disk(_))));
+        assert_eq!(
+            names(&mods),
+            ["create.jar", "held.jar", "optional.jar.disabled"]
+        );
+        assert_eq!(
+            std::fs::read(mods.join("held.jar/inside")).unwrap(),
+            b"held"
+        );
+        assert_eq!(added, Added::default());
+        assert_eq!(create_in_record(&instance).await, "mods/create.jar");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_pack_file_without_an_id_is_refused_before_the_disk_is_touched() {
+        let (installer, site, root, _) = installer("manage-place-pack-file").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        let mods = instance.join("mods");
+        let (mut placement, mut added, staging) =
+            placing_create_7(&installer, &site, &instance, true).await;
+        placement.replaced.as_mut().unwrap().origin = ContentOrigin::Pack {
+            file_id: None,
+            project_id: None,
+            source: None,
+            replaced_by: None,
+            matched: None,
+        };
+
+        let refused = installer.place(&staging, placement, 1, &mut added).await;
+
+        assert!(matches!(refused, Err(InstallError::PackFile(name)) if name == "create-7.jar"));
+        assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
+        assert!(staging.join("create-7.jar").exists());
+        assert_eq!(added, Added::default());
+        assert_eq!(create_in_record(&instance).await, "mods/create.jar");
         let _ = std::fs::remove_dir_all(&root);
     }
 
