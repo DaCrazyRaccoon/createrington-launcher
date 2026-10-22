@@ -1,6 +1,8 @@
 use std::{
     collections::HashSet,
-    fmt, io,
+    fmt,
+    fs::Metadata,
+    io,
     path::{Path, PathBuf},
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
@@ -688,7 +690,9 @@ impl Instances {
         };
         let mut instances = Vec::new();
         while let Some(entry) = entries.next_entry().await? {
-            let found = entry.metadata().await?;
+            let Some(found) = found_metadata(&entry).await else {
+                continue;
+            };
             if !found.is_dir() {
                 continue;
             }
@@ -800,6 +804,20 @@ impl Instances {
             instance.folder.display()
         );
         Ok(instance)
+    }
+}
+
+async fn found_metadata(entry: &fs::DirEntry) -> Option<Metadata> {
+    match entry.metadata().await {
+        Ok(found) => Some(found),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => {
+            log::warn!(
+                "{} could not be looked at and is left out of the instances: {error}",
+                entry.path().display()
+            );
+            None
+        }
     }
 }
 
@@ -1472,6 +1490,19 @@ pub(crate) mod tests {
             instances.find(&created.id).await,
             Err(InstallError::UnknownInstance)
         ));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_folder_that_vanishes_while_the_list_is_read_is_left_out() {
+        let root = scratch_dir("instance-vanished");
+        let folder = root.join("instances").join("Createrington");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut entries = fs::read_dir(root.join("instances")).await.unwrap();
+        let entry = entries.next_entry().await.unwrap().unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+
+        assert!(found_metadata(&entry).await.is_none());
     }
 
     #[tokio::test]
