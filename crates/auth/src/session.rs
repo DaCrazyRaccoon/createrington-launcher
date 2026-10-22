@@ -30,25 +30,20 @@ use crate::{
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
-/// After a renewal of the Minecraft session fails, app calls do not try it again for this long: a burst of calls would otherwise run the whole chain once each.
-const RENEWAL_HOLD: Duration = Duration::from_secs(60);
+const RENEWAL_HOLD: Duration = Duration::from_secs(30);
+const RENEWAL_HOLD_CAP: Duration = Duration::from_secs(5 * 60);
 
 struct Session {
     profile: Profile,
     access_token: String,
     expires_at: Instant,
     app: Option<AppAccess>,
-    renewal_failed_at: Option<Instant>,
+    renewal: Renewal,
 }
 
 impl Session {
     fn is_valid(&self) -> bool {
         Instant::now() + EXPIRY_MARGIN < self.expires_at
-    }
-
-    fn renewal_is_held(&self) -> bool {
-        self.renewal_failed_at
-            .is_some_and(|failed_at| failed_at.elapsed() < RENEWAL_HOLD)
     }
 }
 
@@ -86,6 +81,43 @@ impl Services {
             minecraft_profile: format!("{base_url}/minecraft/profile"),
             minecraft_join: format!("{base_url}/session/minecraft/join"),
         }
+    }
+}
+
+/// How soon the app may be asked for a session again after it gave none: the hold doubles with
+/// every renewal that ends without a session (no answer, an update refusal, a Mojang refusal of
+/// the challenge, a Minecraft session that could not be renewed first), from 30 seconds up to
+/// a cap, and ends with a verdict from the app.
+#[derive(Default)]
+struct Renewal {
+    failures: u32,
+    held_until: Option<Instant>,
+}
+
+impl Renewal {
+    fn after(reachable: bool) -> Self {
+        let mut renewal = Self::default();
+        if !reachable {
+            renewal.failed();
+        }
+        renewal
+    }
+
+    fn is_held(&self) -> bool {
+        self.held_until
+            .is_some_and(|held_until| Instant::now() < held_until)
+    }
+
+    fn failed(&mut self) -> Duration {
+        let doublings = self.failures.min(4);
+        self.failures = self.failures.saturating_add(1);
+        let hold = (RENEWAL_HOLD * (1 << doublings)).min(RENEWAL_HOLD_CAP);
+        self.held_until = Some(Instant::now() + hold);
+        hold
+    }
+
+    fn answered(&mut self) {
+        *self = Self::default();
     }
 }
 
@@ -333,8 +365,10 @@ impl Auth {
     /// session that has run out meanwhile is renewed first, with the stored refresh token.
     /// `None` while there is no app session: nobody is signed in, the player is not a member,
     /// or the app could not be asked. A player who is not a member is asked about again at
-    /// the next restore, not at every call. An error means the app refuses this build, or
-    /// that the sign-in has run out and the player has to sign in again.
+    /// the next restore, not at every call. After a renewal that ended without a session the
+    /// app is asked again only after a growing hold, or at the next restore; until then this
+    /// is `None`. An error means the app refuses this build, or that the sign-in has run out
+    /// and the player has to sign in again.
     pub async fn app_access_token(&self) -> Result<Option<String>, AuthError> {
         if let Some(token) = self.valid_app_token().await {
             return Ok(Some(token));
@@ -346,18 +380,17 @@ impl Auth {
         if let Some(token) = self.valid_app_token().await {
             return Ok(Some(token));
         }
+        if !self.may_ask_for_a_session().await {
+            return Ok(None);
+        }
         let current = {
             let session = self.session.read().await;
             let Some(session) = session.as_ref() else {
                 return Ok(None);
             };
-            if session.is_valid() {
-                Some((session.access_token.clone(), session.profile.clone()))
-            } else if session.renewal_is_held() {
-                return Ok(None);
-            } else {
-                None
-            }
+            session
+                .is_valid()
+                .then(|| (session.access_token.clone(), session.profile.clone()))
         };
         let renewed = match current {
             Some((minecraft_token, profile)) => {
@@ -390,7 +423,7 @@ impl Auth {
 
     async fn hold_renewals(&self) {
         if let Some(session) = self.session.write().await.as_mut() {
-            session.renewal_failed_at = Some(Instant::now());
+            hold_renewal(&mut session.renewal);
         }
     }
 
@@ -399,7 +432,7 @@ impl Auth {
             !matches!(
                 session.profile.membership,
                 Membership::NotAMember | Membership::Banned
-            )
+            ) && !session.renewal.is_held()
         })
     }
 
@@ -567,19 +600,23 @@ impl Auth {
             access_token: minecraft.access_token,
             expires_at: Instant::now() + minecraft.lifetime,
             app: admitted.access,
-            renewal_failed_at: None,
+            renewal: Renewal::after(admitted.reachable),
         })
     }
 
+    /// Asks the app once more for the session it did not give, whatever hold the last failed
+    /// renewal left. The player asked for it, so the hold starts over from its shortest when
+    /// this fails too: the app coming back is noticed sooner, and each Try again is one request.
     async fn resume(&self) -> Result<Option<Profile>, AuthError> {
         let (minecraft_token, profile) = {
-            let session = self.session.read().await;
-            let Some(session) = session.as_ref().filter(|session| session.is_valid()) else {
+            let mut session = self.session.write().await;
+            let Some(session) = session.as_mut().filter(|session| session.is_valid()) else {
                 return Ok(None);
             };
             if session.app.is_some() {
                 return Ok(Some(session.profile.clone()));
             }
+            session.renewal.answered();
             (session.access_token.clone(), session.profile.clone())
         };
         self.reach(SignInStep::Membership);
@@ -596,6 +633,11 @@ impl Auth {
                     session.profile.membership = admitted.membership;
                     session.profile.app_reachable = admitted.reachable;
                     session.app = admitted.access;
+                    if admitted.reachable {
+                        session.renewal.answered();
+                    } else {
+                        hold_renewal(&mut session.renewal);
+                    }
                     session.profile.clone()
                 };
                 self.publish(Some(profile.membership));
@@ -604,6 +646,8 @@ impl Auth {
             Err(error) => {
                 if error.invalidates_stored_token() {
                     self.forget().await?;
+                } else if let Some(session) = self.session.write().await.as_mut() {
+                    hold_renewal(&mut session.renewal);
                 }
                 Err(error)
             }
@@ -786,6 +830,14 @@ fn turned_away(code: ErrorCode) -> ApiError {
             _ => "This Minecraft account is not a Createrington member".into(),
         },
     }
+}
+
+fn hold_renewal(renewal: &mut Renewal) {
+    let hold = renewal.failed();
+    log::info!(
+        "the app gave no session, not asking again for {} s",
+        hold.as_secs()
+    );
 }
 
 fn log_failure(action: &str, error: &AuthError) {
@@ -1054,7 +1106,7 @@ mod tests {
             access_token: "minecraft-token".into(),
             expires_at,
             app: Some(app_access(900)),
-            renewal_failed_at: None,
+            renewal: Renewal::default(),
         });
         auth
     }
@@ -1091,7 +1143,7 @@ mod tests {
             access_token: "minecraft-token".into(),
             expires_at: Instant::now() + Duration::from_secs(3600),
             app: None,
-            renewal_failed_at: None,
+            renewal: Renewal::default(),
         });
         auth
     }
@@ -1395,7 +1447,7 @@ mod tests {
             access_token: "minecraft-token".into(),
             expires_at: Instant::now() + Duration::from_secs(3600),
             app: Some(app_access(900)),
-            renewal_failed_at: None,
+            renewal: Renewal::default(),
         });
         auth
     }
@@ -1565,12 +1617,7 @@ mod tests {
         );
         assert_eq!(auth.profile().await, Some(steve()));
 
-        auth.session
-            .write()
-            .await
-            .as_mut()
-            .unwrap()
-            .renewal_failed_at = Some(Instant::now().checked_sub(RENEWAL_HOLD).unwrap());
+        end_the_hold(&auth).await;
         let error = auth.latest_pack("createrington").await.unwrap_err();
         assert!(matches!(error, ApiError::NoSession), "{error}");
         assert_eq!(asked.lock().unwrap().len(), 2, "the hold has passed");
@@ -1680,7 +1727,7 @@ mod tests {
             access_token: "minecraft-token".into(),
             expires_at: Instant::now() + Duration::from_secs(3600),
             app: None,
-            renewal_failed_at: None,
+            renewal: Renewal::default(),
         });
 
         let error = auth.latest_pack("createrington").await.unwrap_err();
@@ -1740,6 +1787,201 @@ mod tests {
             auth.resolve_pack_files(&[1]).await,
             Err(ApiError::NoSession)
         ));
+    }
+
+    const APP_DOWN: &str = r#"{"success":false,"message":"Mojang is unavailable","error":{"statusCode":503,"code":"MOJANG_UNAVAILABLE"}}"#;
+
+    async fn signed_in_at_an_app_that_is_down(
+        answers: usize,
+    ) -> (Auth, Arc<StdMutex<Vec<String>>>) {
+        let (app, asked) = app_answering(vec![(503, APP_DOWN); answers]).await;
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_at(&app, MemoryStore::holding("refresh-token"), app_store).await;
+        auth.session.write().await.as_mut().unwrap().app = None;
+        (auth, asked)
+    }
+
+    async fn hold_left(auth: &Auth) -> Option<Duration> {
+        auth.session
+            .read()
+            .await
+            .as_ref()
+            .and_then(|session| session.renewal.held_until)
+            .map(|held_until| held_until.saturating_duration_since(Instant::now()))
+    }
+
+    async fn end_the_hold(auth: &Auth) {
+        let mut session = auth.session.write().await;
+        session.as_mut().unwrap().renewal.held_until = Some(Instant::now());
+    }
+
+    #[test]
+    fn renewal_hold_doubles_from_thirty_seconds_up_to_five_minutes() {
+        let mut renewal = Renewal::default();
+        assert!(!renewal.is_held());
+        let holds: Vec<u64> = (0..7).map(|_| renewal.failed().as_secs()).collect();
+        assert_eq!(holds, [30, 60, 120, 240, 300, 300, 300]);
+        assert!(renewal.is_held());
+
+        renewal.answered();
+        assert!(!renewal.is_held());
+        assert_eq!(renewal.failed().as_secs(), 30);
+
+        assert!(Renewal::after(false).is_held());
+        assert!(!Renewal::after(true).is_held());
+    }
+
+    #[tokio::test]
+    async fn app_that_gives_no_session_is_asked_once_per_hold() {
+        let (auth, asked) = signed_in_at_an_app_that_is_down(8).await;
+
+        for _ in 0..5 {
+            assert!(matches!(
+                auth.latest_pack("createrington").await,
+                Err(ApiError::NoSession)
+            ));
+        }
+
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        assert!(asked.lock().unwrap()[0].starts_with("post /api/launcher/auth/refresh "));
+        let hold = hold_left(&auth).await.unwrap();
+        assert!(
+            hold > Duration::from_secs(25) && hold <= Duration::from_secs(30),
+            "{hold:?}"
+        );
+        assert_eq!(
+            auth.profile().await,
+            Some(steve_offline(Membership::Member))
+        );
+
+        end_the_hold(&auth).await;
+        assert!(matches!(
+            auth.latest_pack("createrington").await,
+            Err(ApiError::NoSession)
+        ));
+        assert!(matches!(auth.app_access_token().await, Ok(None)));
+
+        assert_eq!(asked.lock().unwrap().len(), 2);
+        let hold = hold_left(&auth).await.unwrap();
+        assert!(
+            hold > Duration::from_secs(55) && hold <= Duration::from_secs(60),
+            "{hold:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn calls_waiting_behind_a_renewal_that_failed_do_not_ask_again() {
+        let (auth, asked) = signed_in_at_an_app_that_is_down(8).await;
+
+        let answers = tokio::join!(
+            auth.latest_pack("createrington"),
+            auth.packs(),
+            auth.pack_releases("createrington", 0, 5),
+            auth.resolve_pack_files(&[1]),
+            auth.bearer(),
+        );
+
+        assert!(matches!(answers.0, Err(ApiError::NoSession)));
+        assert!(matches!(answers.1, Err(ApiError::NoSession)));
+        assert!(matches!(answers.2, Err(ApiError::NoSession)));
+        assert!(matches!(answers.3, Err(ApiError::NoSession)));
+        assert_eq!(answers.4, None);
+        assert_eq!(asked.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn try_again_asks_the_app_at_once_and_its_failure_holds_the_next_call() {
+        let (auth, asked) = signed_in_at_an_app_that_is_down(8).await;
+        auth.latest_pack("createrington").await.unwrap_err();
+        assert_eq!(asked.lock().unwrap().len(), 1);
+
+        let profile = auth.restore().await.unwrap();
+
+        assert_eq!(profile, Some(steve_offline(Membership::Member)));
+        assert_eq!(asked.lock().unwrap().len(), 2);
+        assert!(matches!(
+            auth.latest_pack("createrington").await,
+            Err(ApiError::NoSession)
+        ));
+        assert_eq!(asked.lock().unwrap().len(), 2);
+        let hold = hold_left(&auth).await.unwrap();
+        assert!(
+            hold > Duration::from_secs(25) && hold <= Duration::from_secs(30),
+            "{hold:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn app_that_answers_again_ends_the_hold() {
+        let renewed = r#"{"success":true,"data":{"accessToken":"app-token-2","expiresIn":900,"refreshToken":"app-refresh-token-2","player":{"minecraftUuid":"abc","minecraftUsername":"Steve"}}}"#;
+        let (app, asked) = app_answering(vec![(503, APP_DOWN), (200, renewed), (200, PACK)]).await;
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_at(&app, MemoryStore::holding("refresh-token"), app_store).await;
+        auth.session.write().await.as_mut().unwrap().app = None;
+        auth.latest_pack("createrington").await.unwrap_err();
+        end_the_hold(&auth).await;
+
+        let pack = auth.latest_pack("createrington").await.unwrap();
+
+        assert_eq!(pack.version, "1.3.3");
+        assert_eq!(asked.lock().unwrap().len(), 3);
+        assert_eq!(hold_left(&auth).await, None);
+        assert_eq!(auth.profile().await, Some(steve()));
+    }
+
+    #[tokio::test]
+    async fn renewal_the_app_refuses_for_the_version_is_held_like_one_it_did_not_answer() {
+        let (app, asked) = app_answering(vec![(426, UPDATE_REQUIRED); 8]).await;
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = signed_in_at(&app, MemoryStore::holding("refresh-token"), app_store).await;
+        auth.session.write().await.as_mut().unwrap().app = None;
+
+        let error = auth.latest_pack("createrington").await.unwrap_err();
+        assert!(matches!(error, ApiError::UpdateRequired));
+        for _ in 0..4 {
+            assert!(matches!(
+                auth.latest_pack("createrington").await,
+                Err(ApiError::NoSession)
+            ));
+        }
+
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        let hold = hold_left(&auth).await.unwrap();
+        assert!(
+            hold > Duration::from_secs(25) && hold <= Duration::from_secs(30),
+            "{hold:?}"
+        );
+        assert_eq!(auth.profile().await, Some(steve()));
+
+        end_the_hold(&auth).await;
+        assert!(matches!(
+            auth.latest_pack("createrington").await,
+            Err(ApiError::UpdateRequired)
+        ));
+        assert_eq!(asked.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn challenge_mojang_refuses_is_not_run_again_until_the_hold_ends() {
+        let (auth, asked) = signed_in_at_an_app_that_is_down(8).await;
+        for refusal in [AuthError::MultiplayerDisabled, AuthError::MultiplayerBanned] {
+            auth.session.write().await.as_mut().unwrap().renewal = Renewal::default();
+
+            let error = auth.attach_app(Err(refusal)).await.unwrap_err();
+
+            assert!(matches!(
+                error,
+                AuthError::MultiplayerDisabled | AuthError::MultiplayerBanned
+            ));
+            assert!(matches!(
+                auth.latest_pack("createrington").await,
+                Err(ApiError::NoSession)
+            ));
+            assert!(matches!(auth.app_access_token().await, Ok(None)));
+            assert!(asked.lock().unwrap().is_empty());
+            assert!(hold_left(&auth).await.is_some());
+            assert_eq!(auth.profile().await, Some(steve()));
+        }
     }
 
     #[tokio::test]
