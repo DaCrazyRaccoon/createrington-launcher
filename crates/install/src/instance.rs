@@ -1529,6 +1529,24 @@ pub(crate) mod tests {
             Err(InstallError::Disk(error)) if error.kind() == io::ErrorKind::NotFound
         ));
 
+        let damaged: [&[u8]; 3] = [
+            b"{ not json",
+            br#"{"format":"two","id":"kept"}"#,
+            br#"{"id":"kept"}"#,
+        ];
+        for bytes in damaged {
+            std::fs::write(&file, bytes).unwrap();
+            let result = instance.hold_pack_version("newVers0").await;
+            assert!(
+                matches!(
+                    result,
+                    Err(InstallError::Disk(ref error)) if error.kind() == io::ErrorKind::InvalidData
+                ),
+                "{result:?}"
+            );
+            assert_eq!(std::fs::read(&file).unwrap(), bytes);
+        }
+
         let mut newer: Value = serde_json::from_slice(&written).unwrap();
         newer["format"] = json!(Stored::FORMAT + 1);
         let newer = serde_json::to_vec(&newer).unwrap();
