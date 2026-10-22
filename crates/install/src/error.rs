@@ -313,9 +313,9 @@ impl From<DownloadError> for InstallError {
     fn from(error: DownloadError) -> Self {
         match error {
             DownloadError::Network { source, .. } => Self::Network(source),
-            DownloadError::Status { name, .. } | DownloadError::Mismatch { name } => {
-                Self::Downloads(vec![name])
-            }
+            DownloadError::Status { name, .. }
+            | DownloadError::Mismatch { name }
+            | DownloadError::TooSlow { name } => Self::Downloads(vec![name]),
             DownloadError::Address { name } => Self::Refused(vec![name]),
             DownloadError::Files(failed) => {
                 let (refused, failed): (Vec<_>, Vec<_>) = failed
@@ -387,12 +387,20 @@ mod tests {
         let mismatch = || DownloadError::Mismatch {
             name: "create.jar".into(),
         };
+        let slow = || DownloadError::TooSlow {
+            name: "pack.zip".into(),
+        };
         for (failed, names) in [
             (status(), "java.exe"),
             (mismatch(), "create.jar"),
+            (slow(), "pack.zip"),
             (
                 DownloadError::Files(vec![status(), mismatch(), status()]),
                 "create.jar, java.exe",
+            ),
+            (
+                DownloadError::Files(vec![slow(), status()]),
+                "java.exe, pack.zip",
             ),
         ] {
             let error = InstallError::from(failed);
