@@ -119,6 +119,9 @@ pub enum InstallError {
     ContentMissing,
     #[error("A file with this name is already in the folder.")]
     ContentConflict,
+    /// The switched on jar at `path` carries `mod_id` already.
+    #[error("{} already carries this mod ({mod_id}). Switch it off first.", file_name(.path))]
+    ContentDuplicateMod { mod_id: String, path: String },
     #[error("{0} is already part of the modpack.")]
     ContentInPack(String),
     /// The player added the same project from the other site.
@@ -155,6 +158,10 @@ pub struct ManualFile {
 pub(crate) fn manual_names(files: &[ManualFile]) -> String {
     let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
     names.join(", ")
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 fn site_name(site: &ProjectSource) -> &'static str {
@@ -232,6 +239,7 @@ impl InstallError {
             Self::UpdateRequired => "update-required",
             Self::ContentMissing => "content-missing",
             Self::ContentConflict => "content-conflict",
+            Self::ContentDuplicateMod { .. } => "content-duplicate-mod",
             Self::ContentInPack(_) => "content-in-pack",
             Self::ContentAddedFrom { .. } => "content-added-from",
             Self::ContentUnfit(_) => "content-unfit",
@@ -534,6 +542,15 @@ mod tests {
         };
         assert_eq!(manual.kind(), "content-manual");
         assert!(manual.to_string().starts_with("x.jar cannot be downloaded"));
+        let duplicate = InstallError::ContentDuplicateMod {
+            mod_id: "lithium".into(),
+            path: "mods/lithium.jar".into(),
+        };
+        assert_eq!(duplicate.kind(), "content-duplicate-mod");
+        assert_eq!(
+            duplicate.to_string(),
+            "lithium.jar already carries this mod (lithium). Switch it off first."
+        );
     }
 
     #[test]
