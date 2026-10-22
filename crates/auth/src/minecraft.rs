@@ -90,7 +90,6 @@ impl From<ProfileResponse> for Profile {
     }
 }
 
-/// Signs in at Minecraft, at `url`, with the XSTS token.
 pub async fn login(
     http: &Client,
     url: &str,
@@ -110,7 +109,7 @@ pub async fn login(
     Ok(login.into())
 }
 
-/// The profile of the signed-in player, from `url`. `NotOwned` when the account has no Minecraft.
+/// `NotOwned` when the account has no Minecraft.
 pub async fn profile(http: &Client, url: &str, access_token: &str) -> Result<Profile, AuthError> {
     let response = http.get(url).bearer_auth(access_token).send().await?;
     match response.status() {
@@ -120,7 +119,7 @@ pub async fn profile(http: &Client, url: &str, access_token: &str) -> Result<Pro
     }
 }
 
-/// Joins the server `server_id` at the session server `url`, which proves the player's identity to that server.
+/// Proves the player's identity to the server `server_id`, the way the game does on joining one.
 pub async fn join(
     http: &Client,
     url: &str,

@@ -37,7 +37,6 @@ struct Refusal {
     code: u64,
 }
 
-/// Signs the Microsoft account in at Xbox Live, at `url`. The answer is the user token XSTS takes.
 pub async fn authenticate(
     http: &Client,
     url: &str,
@@ -63,7 +62,6 @@ pub async fn authenticate(
     Ok(user.token)
 }
 
-/// Asks XSTS at `url` for the token Minecraft takes.
 pub async fn authorize(http: &Client, url: &str, user_token: &str) -> Result<XstsToken, AuthError> {
     let xsts = http
         .post(url)
