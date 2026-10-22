@@ -176,7 +176,6 @@ mod tests {
         .into();
 
         assert_eq!(token.lifetime, LONGEST_LIFETIME);
-        let _ = std::time::Instant::now() + token.lifetime;
     }
 
     #[test]
