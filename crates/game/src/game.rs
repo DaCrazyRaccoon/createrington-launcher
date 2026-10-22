@@ -183,7 +183,7 @@ impl Game {
     /// Stores what the window shows now, for the next start.
     pub async fn set_last_view(&self, view: LastView) -> Result<(), GameError> {
         let _saving = self.saving.lock().await;
-        let mut launcher: LauncherSettings = settings::load(&self.settings).await;
+        let mut launcher = self.launcher_settings_to_change().await?;
         if launcher.last_view != view {
             launcher.last_view = view;
             settings::save(&self.settings, &launcher)
@@ -211,7 +211,7 @@ impl Game {
         memory_mb: u64,
     ) -> Result<MemorySettings, GameError> {
         let _saving = self.saving.lock().await;
-        let (mut launcher, own) = self.settings(instance).await;
+        let (mut launcher, own) = self.settings_to_change(instance).await?;
         let wanted = memory::settings(
             Some(memory_mb),
             own.custom_memory_mb,
@@ -233,7 +233,7 @@ impl Game {
         memory_mb: Option<u64>,
     ) -> Result<MemorySettings, GameError> {
         let _saving = self.saving.lock().await;
-        let (launcher, mut own) = self.settings(instance).await;
+        let (launcher, mut own) = self.settings_to_change(instance).await?;
         let wanted = memory::settings(launcher.memory_mb, memory_mb, memory::total_memory_mb());
         if own.custom_memory_mb != wanted.custom_mb {
             own.custom_memory_mb = wanted.custom_mb;
@@ -258,7 +258,7 @@ impl Game {
         on: bool,
     ) -> Result<bool, GameError> {
         let _saving = self.saving.lock().await;
-        let (_, mut own) = self.settings(instance).await;
+        let (_, mut own) = self.settings_to_change(instance).await?;
         if own.content_management != on {
             own.content_management = on;
             save_own(instance, &own)
@@ -309,14 +309,24 @@ impl Game {
         change: impl FnOnce(&mut InstanceSettings),
     ) {
         let _saving = self.saving.lock().await;
-        let Some(own) = settings::load_readable(&settings_of(instance)).await else {
+        let Some(mut own) = settings::load_readable(&settings_of(instance)).await else {
             log::warn!(
                 "did not note {what} of {}: its settings cannot be read",
                 instance.id
             );
             return;
         };
-        let (_, mut own) = self.settings_with(instance, own).await;
+        if self
+            .launcher_settings_with(instance, &mut own)
+            .await
+            .is_err()
+        {
+            log::warn!(
+                "did not note {what} of {}: the launcher's settings cannot be read",
+                instance.id
+            );
+            return;
+        }
         change(&mut own);
         if let Err(error) = save_own(instance, &own).await {
             log::warn!("could not note {what} of {}: {error}", instance.id);
@@ -333,7 +343,7 @@ impl Game {
     /// Turns the Discord presence on or off and answers with what is stored.
     pub async fn set_discord_presence(&self, on: bool) -> Result<bool, GameError> {
         let _saving = self.saving.lock().await;
-        let mut launcher: LauncherSettings = settings::load(&self.settings).await;
+        let mut launcher = self.launcher_settings_to_change().await?;
         if launcher.discord_presence != on {
             launcher.discord_presence = on;
             settings::save(&self.settings, &launcher)
@@ -511,25 +521,47 @@ impl Game {
     }
 
     async fn settings(&self, instance: &Instance) -> (LauncherSettings, InstanceSettings) {
-        let own = settings::load(&settings_of(instance)).await;
-        self.settings_with(instance, own).await
+        let mut own = settings::load(&settings_of(instance)).await;
+        let launcher = match self.launcher_settings_with(instance, &mut own).await {
+            Ok(launcher) => launcher,
+            Err(_) => LauncherSettings {
+                memory_mb: own.memory_before_launcher_settings.take(),
+                ..LauncherSettings::default()
+            },
+        };
+        (launcher, own)
     }
 
-    async fn settings_with(
+    async fn settings_to_change(
         &self,
         instance: &Instance,
-        mut own: InstanceSettings,
-    ) -> (LauncherSettings, InstanceSettings) {
-        let mut launcher: LauncherSettings = settings::load(&self.settings).await;
+    ) -> Result<(LauncherSettings, InstanceSettings), GameError> {
+        let mut own = settings::load_to_change(&settings_of(instance))
+            .await
+            .map_err(GameError::UnreadableSettings)?;
+        let launcher = self.launcher_settings_with(instance, &mut own).await?;
+        Ok((launcher, own))
+    }
+
+    async fn launcher_settings_to_change(&self) -> Result<LauncherSettings, GameError> {
+        settings::load_to_change(&self.settings)
+            .await
+            .map_err(GameError::UnreadableSettings)
+    }
+
+    async fn launcher_settings_with(
+        &self,
+        instance: &Instance,
+        own: &mut InstanceSettings,
+    ) -> Result<LauncherSettings, GameError> {
+        let mut launcher = self.launcher_settings_to_change().await?;
         if let Some(before) = own.memory_before_launcher_settings.take() {
-            let moved = self
-                .move_memory(before, &mut launcher, instance, &mut own)
-                .await;
+            let moved = self.move_memory(before, &mut launcher, instance, own).await;
             if let Err(error) = moved {
                 log::warn!("could not move the memory setting to the launcher's settings: {error}");
             }
         }
-        (launcher, own)
+        Ok(launcher)
     }
 
     async fn move_memory(
@@ -1387,6 +1419,122 @@ mod tests {
         assert_eq!(std::fs::read(&instance_file).unwrap(), broken);
         assert_eq!(game.last_played(&instance).await, None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_start_leaves_launcher_settings_it_cannot_read_as_they_are() {
+        let (game, instance, profile, dir) = game("play-noted-launcher-unreadable").await;
+        let launcher_file = dir.join("settings.json");
+        std::fs::create_dir_all(&launcher_file).unwrap();
+        let instance_file = instance.folder().join("launcher.json");
+        let older = br#"{"memoryMb":6144}"#;
+        std::fs::write(&instance_file, older).unwrap();
+
+        game.play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+
+        assert!(launcher_file.is_dir());
+        assert_eq!(std::fs::read(&instance_file).unwrap(), older);
+        assert_eq!(game.last_played(&instance).await, None);
+        assert!(!part_files_in(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_setting_is_not_stored_over_settings_that_cannot_be_read() {
+        let (game, instance, _profile, dir) = game("settings-unreadable").await;
+        let launcher_file = dir.join("settings.json");
+        let instance_file = instance.folder().join("launcher.json");
+        std::fs::create_dir_all(&launcher_file).unwrap();
+        std::fs::create_dir_all(&instance_file).unwrap();
+        let min_mb = game.memory(&instance).await.min_mb;
+
+        let refused = [
+            game.set_discord_presence(false).await.map(|_| ()),
+            game.set_last_view(LastView::Instance {
+                id: instance.id.clone(),
+            })
+            .await,
+            game.set_launcher_memory(&instance, min_mb)
+                .await
+                .map(|_| ()),
+            game.set_custom_memory(&instance, Some(min_mb))
+                .await
+                .map(|_| ()),
+            game.set_content_management(&instance, true)
+                .await
+                .map(|_| ()),
+        ];
+
+        for outcome in refused {
+            assert!(
+                matches!(outcome, Err(GameError::UnreadableSettings(_))),
+                "{outcome:?}"
+            );
+        }
+        assert!(launcher_file.is_dir());
+        assert!(instance_file.is_dir());
+        assert!(!part_files_in(&dir));
+        assert!(game.discord_presence().await);
+        assert_eq!(game.last_view().await, LastView::Library);
+        assert!(!game.content_management(&instance).await);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_setting_is_not_stored_over_settings_another_program_holds() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let (game, instance, _profile, dir) = game("settings-held").await;
+        let launcher_file = dir.join("settings.json");
+        let stored = br#"{"memoryMb":4096,"discordPresence":true,"somethingNewer":true}"#;
+        std::fs::write(&launcher_file, stored).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&launcher_file)
+            .unwrap();
+
+        let refused = game.set_discord_presence(false).await;
+        let refused_too = game.set_custom_memory(&instance, Some(2048)).await;
+
+        assert!(matches!(refused, Err(GameError::UnreadableSettings(_))));
+        assert!(matches!(refused_too, Err(GameError::UnreadableSettings(_))));
+        drop(held);
+        assert_eq!(std::fs::read(&launcher_file).unwrap(), stored);
+        assert!(!instance.folder().join("launcher.json").exists());
+        assert!(!part_files_in(&dir));
+
+        assert!(!game.set_discord_presence(false).await.unwrap());
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&launcher_file).unwrap()).unwrap();
+        assert_eq!(written["memoryMb"], 4096);
+        assert_eq!(written["discordPresence"], false);
+        assert_eq!(written["somethingNewer"], true);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn part_files_in(dir: &Path) -> bool {
+        walkdir(dir).any(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "part")
+        })
+    }
+
+    fn walkdir(dir: &Path) -> Box<dyn Iterator<Item = PathBuf>> {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Box::new(std::iter::empty());
+        };
+        Box::new(entries.flatten().flat_map(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                walkdir(&path)
+            } else {
+                Box::new(std::iter::once(path))
+            }
+        }))
     }
 
     #[tokio::test]

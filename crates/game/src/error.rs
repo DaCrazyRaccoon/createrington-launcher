@@ -24,6 +24,8 @@ pub enum GameError {
     Wait(#[source] io::Error),
     #[error("Could not save the setting.")]
     Settings(#[source] io::Error),
+    #[error("Could not read the stored settings, so the setting was not changed.")]
+    UnreadableSettings(#[source] io::Error),
 }
 
 impl GameError {
@@ -37,6 +39,7 @@ impl GameError {
             Self::Start(_) => "start",
             Self::Wait(_) => "wait",
             Self::Settings(_) => "settings",
+            Self::UnreadableSettings(_) => "settings-unreadable",
         }
     }
 }
