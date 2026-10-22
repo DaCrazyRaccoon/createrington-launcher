@@ -125,33 +125,49 @@ impl Stored for InstanceSettings {
     }
 }
 
-fn part_of(path: &Path) -> PathBuf {
+pub(crate) fn part_of(path: &Path) -> PathBuf {
     path.with_extension(format!("json.{}.part", std::process::id()))
 }
 
+enum Unreadable {
+    Io(io::Error),
+    Invalid,
+}
+
+/// The settings in this file, or the defaults when there is none. A file that is there but cannot be read or is not valid counts as the defaults, for a reader that only shows them.
 pub(crate) async fn load<T: Stored>(path: &Path) -> T {
-    load_readable(path).await.unwrap_or_default()
+    read(path).await.unwrap_or_default()
 }
 
 /// The settings in this file, the defaults when there is none, and `None` when the file is there but cannot be read or is not valid, so a write nobody asked for does not replace it with the defaults.
 pub(crate) async fn load_readable<T: Stored>(path: &Path) -> Option<T> {
+    read(path).await.ok()
+}
+
+/// The settings a change the player asked for starts from: the stored ones, the defaults when there is no file or it holds nothing valid, and the error when the file is there but could not be read, so the change never replaces settings it did not see.
+pub(crate) async fn load_to_change<T: Stored>(path: &Path) -> io::Result<T> {
+    match read(path).await {
+        Ok(settings) => Ok(settings),
+        Err(Unreadable::Invalid) => Ok(T::default()),
+        Err(Unreadable::Io(error)) => Err(error),
+    }
+}
+
+async fn read<T: Stored>(path: &Path) -> Result<T, Unreadable> {
     let json = match fs::read(path).await {
         Ok(json) => json,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(T::default()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
         Err(error) => {
             log::warn!("could not read {}: {error}", path.display());
-            return None;
+            return Err(Unreadable::Io(error));
         }
     };
     serde_json::from_slice(&json)
         .map(T::in_this_format)
-        .inspect_err(|error| {
-            log::warn!(
-                "{} is not valid, using the defaults: {error}",
-                path.display()
-            )
+        .map_err(|error| {
+            log::warn!("{} is not valid: {error}", path.display());
+            Unreadable::Invalid
         })
-        .ok()
 }
 
 pub(crate) async fn save<T: Serialize>(path: &Path, settings: &T) -> io::Result<()> {
@@ -237,6 +253,36 @@ mod tests {
         std::fs::write(&path, b"{\"memoryMb\":").unwrap();
         assert_eq!(
             load::<LauncherSettings>(&path).await,
+            LauncherSettings::default()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_change_starts_from_the_defaults_without_a_valid_file_and_refuses_one_it_cannot_read()
+    {
+        let dir = scratch_dir("settings-to-change");
+        let path = dir.join("settings.json");
+        let read: LauncherSettings = load_to_change(&path).await.unwrap();
+        assert_eq!(read, LauncherSettings::default());
+
+        std::fs::write(&path, b"{\"memoryMb\":").unwrap();
+        let read: LauncherSettings = load_to_change(&path).await.unwrap();
+        assert_eq!(read, LauncherSettings::default());
+
+        std::fs::write(&path, br#"{"memoryMb":4096}"#).unwrap();
+        let read: LauncherSettings = load_to_change(&path).await.unwrap();
+        assert_eq!(read.memory_mb, Some(4096));
+
+        let unreadable = dir.join("unreadable.json");
+        std::fs::create_dir_all(&unreadable).unwrap();
+        let refused = load_to_change::<LauncherSettings>(&unreadable).await;
+        assert!(refused.is_err());
+        assert!(load_readable::<LauncherSettings>(&unreadable)
+            .await
+            .is_none());
+        assert_eq!(
+            load::<LauncherSettings>(&unreadable).await,
             LauncherSettings::default()
         );
         let _ = std::fs::remove_dir_all(&dir);

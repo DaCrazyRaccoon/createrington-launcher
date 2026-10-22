@@ -19,6 +19,7 @@ export type GameFailureKind =
   | "start"
   | "wait"
   | "settings"
+  | "settings-unreadable"
   | "no-log"
   | "log-read"
   | "share-network"
