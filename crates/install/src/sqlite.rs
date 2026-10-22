@@ -66,13 +66,13 @@ pub fn open_or_recreate<T, E: SqliteError>(
     }
 }
 
+/// The side files go first and the database last: a side file that cannot be moved leaves the database where it is, so the next start never makes a new one beside a stale journal that SQLite would roll back into it.
 fn set_aside(path: &Path) -> std::io::Result<()> {
     let beside = |ending: &str| {
         let mut name = path.as_os_str().to_owned();
         name.push(ending);
         PathBuf::from(name)
     };
-    std::fs::rename(path, beside(DAMAGED))?;
     for ending in SIDE_FILES {
         let side = beside(ending);
         let aside = beside(&format!("{ending}{DAMAGED}"));
@@ -81,7 +81,7 @@ fn set_aside(path: &Path) -> std::io::Result<()> {
             _ => {}
         }
     }
-    Ok(())
+    std::fs::rename(path, beside(DAMAGED))
 }
 
 #[cfg(test)]
@@ -146,6 +146,51 @@ mod tests {
         let reopened = Connection::open(&path).unwrap();
         assert_eq!(notes(&reopened), 1);
         drop(reopened);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn side_files_go_aside_with_the_database_and_one_that_cannot_keeps_it_in_place() {
+        let dir = scratch_dir("sqlite-side-files");
+        let path = dir.join("notes.sqlite");
+        let side = dir.join("notes.sqlite-shm");
+        std::fs::write(&path, b"this is not a database").unwrap();
+        std::fs::write(&side, b"a stale side file").unwrap();
+        let blocking = dir.join("notes.sqlite-shm.damaged");
+        std::fs::create_dir(&blocking).unwrap();
+        std::fs::write(blocking.join("inside"), b"in the way").unwrap();
+
+        let kept = open_or_recreate(
+            &path,
+            "note file",
+            open_with(Duration::from_secs(1)),
+            Connection::open_in_memory,
+        )
+        .unwrap();
+        assert!(kept.execute_batch("SELECT 1").is_ok());
+        drop(kept);
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"this is not a database");
+        assert_eq!(std::fs::read(&side).unwrap(), b"a stale side file");
+        assert!(!dir.join("notes.sqlite.damaged").exists());
+
+        std::fs::remove_dir_all(&blocking).unwrap();
+        let remade = open_or_recreate(
+            &path,
+            "note file",
+            open_with(Duration::from_secs(1)),
+            Connection::open_in_memory,
+        )
+        .unwrap();
+        assert_eq!(notes(&remade), 0);
+        drop(remade);
+
+        assert!(!side.exists());
+        assert_eq!(std::fs::read(blocking).unwrap(), b"a stale side file");
+        assert_eq!(
+            std::fs::read(dir.join("notes.sqlite.damaged")).unwrap(),
+            b"this is not a database"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
