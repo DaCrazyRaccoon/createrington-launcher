@@ -35,30 +35,23 @@ impl JavaRuntime {
 struct JavaRecord {
     version: String,
     files: Vec<InstalledFile>,
-    /// The paths of the files that must carry the executable bit. Format 2 added it.
+    /// The paths of the files that must carry the executable bit. A record written before the bit was set has none: on Unix such a runtime counts as not installed, so it is checked and installed again, which downloads nothing that is in place.
     #[serde(default)]
-    executables: Vec<String>,
+    executables: Option<Vec<String>>,
 }
 
 impl Versioned for JavaRecord {
-    const FORMAT: u32 = 2;
-
-    /// A record of format 1 does not say which files are programs. On Unix such a runtime may lack its executable bits, so it counts as not installed and is checked and installed again, which downloads nothing that is in place.
-    fn from_older(_format: u32, json: serde_json::Value) -> serde_json::Result<Self> {
-        if cfg!(unix) {
-            return Err(serde::de::Error::custom(
-                "written before the executable bits were recorded",
-            ));
-        }
-        serde_json::from_value(json)
-    }
+    const FORMAT: u32 = 1;
 }
 
-/// Whether every file that was recorded as a program still has its executable bit.
+/// Whether every file that was recorded as a program still has its executable bit. A record that names no programs cannot say, so it fails.
 #[cfg(unix)]
-async fn executables_in_place(home: &Path, executables: &[String]) -> bool {
+async fn executables_in_place(home: &Path, executables: Option<&[String]>) -> bool {
     use std::os::unix::fs::PermissionsExt;
 
+    let Some(executables) = executables else {
+        return false;
+    };
     for path in executables {
         let executable = fs::metadata(home.join(path))
             .await
@@ -72,7 +65,7 @@ async fn executables_in_place(home: &Path, executables: &[String]) -> bool {
 
 /// Windows has no executable bit.
 #[cfg(windows)]
-async fn executables_in_place(_home: &Path, _executables: &[String]) -> bool {
+async fn executables_in_place(_home: &Path, _executables: Option<&[String]>) -> bool {
     true
 }
 
@@ -122,8 +115,8 @@ pub(crate) async fn installed(
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);
     }
-    if !executables_in_place(&place.home, &found.record.executables).await {
-        log::warn!("Java ({component}) has lost the executable bit on a program");
+    if !executables_in_place(&place.home, found.record.executables.as_deref()).await {
+        log::warn!("Java ({component}) has a program without the executable bit");
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);
     }
@@ -219,7 +212,7 @@ pub(crate) async fn plan(
         record: JavaRecord {
             version,
             files,
-            executables,
+            executables: Some(executables),
         },
     }))
 }
@@ -240,7 +233,9 @@ impl JavaPlan {
                 .map_err(InstallError::Disk)?;
         }
         downloader.run(self.batch, progress).await?;
-        make_executable(&self.runtime.home, &self.record.executables).await?;
+        if let Some(executables) = &self.record.executables {
+            make_executable(&self.runtime.home, executables).await?;
+        }
         marker::write(&self.marker, &self.record)
             .await
             .map_err(InstallError::Disk)?;
@@ -339,18 +334,6 @@ pub(crate) mod tests {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn record_written_before_formats_were_numbered_counts_as_not_installed_on_unix() {
-        let dir = scratch_dir("java-format-1");
-        let path = dir.join("java-runtime-delta.json");
-        std::fs::write(&path, include_str!("fixtures/format-1/java.json")).unwrap();
-
-        assert!(marker::read::<JavaRecord>(&path).await.unwrap().is_none());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[cfg(windows)]
     #[tokio::test]
     async fn record_written_before_formats_were_numbered_is_still_read() {
         let dir = scratch_dir("java-format-1");
@@ -359,7 +342,7 @@ pub(crate) mod tests {
 
         let record = marker::read::<JavaRecord>(&path).await.unwrap().unwrap();
 
-        assert!(record.executables.is_empty());
+        assert_eq!(record.executables, None);
         assert_eq!(record.version, "21.0.7");
         assert_eq!(record.files.len(), 2);
         assert_eq!(
@@ -531,7 +514,6 @@ pub(crate) mod tests {
         let marker = shared.join("java").join(format!("{COMPONENT}.json"));
         let mut record: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
-        record["format"] = json!(1);
         record.as_object_mut().unwrap().remove("executables");
         std::fs::write(&marker, serde_json::to_vec(&record).unwrap()).unwrap();
         set_mode(&runtime.home.join("bin/java.exe"), 0o644);
@@ -545,7 +527,7 @@ pub(crate) mod tests {
         assert_eq!(mode(&runtime.home.join("bin/java.exe")), 0o755);
         let record: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
-        assert_eq!(record["format"], json!(2));
+        assert_eq!(record["format"], json!(1));
         assert_eq!(
             record["executables"],
             json!(["bin/java.exe", "bin/javaw.exe", "lib/modules"])
