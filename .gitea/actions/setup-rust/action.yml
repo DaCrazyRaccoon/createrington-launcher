@@ -12,14 +12,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Show the runner environment (temporary)
-      shell: bash
-      run: |
-        env | grep -E '^(CI_|SCCACHE)' || echo "no CI_ or SCCACHE variables in the step environment"
-        echo "env context: CI_PERSISTENT_RUST='${{ env.CI_PERSISTENT_RUST }}' CI_RUST_CACHE='${{ env.CI_RUST_CACHE }}'"
-        ls -la /opt/rust-cache 2>/dev/null || echo "no /opt/rust-cache"
-        command -v sccache || echo "no sccache"
-
     - name: Use the runner's persistent caches
       if: env.CI_PERSISTENT_RUST == '1'
       shell: bash
