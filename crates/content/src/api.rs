@@ -53,6 +53,8 @@ const PROJECT_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
 const UNKNOWN_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 /// Longer than this, and a request is refused instead of waiting for CurseForge's rate limit.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
+/// CurseForge holds the client off this long at most, whatever its headers say: an absurd value would overflow the clock.
+const LONGEST_HOLD: Duration = Duration::from_secs(60 * 60);
 const WAIT_WHEN_NOT_TOLD: Duration = Duration::from_secs(1);
 const RETRY_AFTER: &str = "retry-after";
 /// Past this many remembered projects, the stale ones are let go.
@@ -541,7 +543,8 @@ impl CurseforgeApi {
                 retried = true;
                 let wait = header_seconds(&response, RETRY_AFTER)
                     .map(Duration::from_secs)
-                    .unwrap_or(WAIT_WHEN_NOT_TOLD);
+                    .unwrap_or(WAIT_WHEN_NOT_TOLD)
+                    .min(LONGEST_HOLD);
                 log::info!(
                     "CurseForge refused {path} for its rate limit, asking again in {wait:?}"
                 );
@@ -578,7 +581,7 @@ impl CurseforgeApi {
     }
 
     fn hold(&self, wait: Duration) {
-        let until = Instant::now() + wait;
+        let until = Instant::now() + wait.min(LONGEST_HOLD);
         let mut not_before = self
             .not_before
             .lock()
@@ -1779,6 +1782,32 @@ mod tests {
             error,
             ContentError::Unavailable { status: 429, .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn an_absurd_retry_after_is_refused_instead_of_overflowing_the_clock() {
+        let site = Site::open().await;
+        site.answer(
+            "/games/432",
+            429,
+            "Retry-After: 18446744073709551615\r\n",
+            "",
+        );
+        let api = api(&site);
+
+        let error = api.check().await.unwrap_err();
+
+        assert!(matches!(
+            error,
+            ContentError::Unavailable { status: 429, .. }
+        ));
+        assert_eq!(site.requests().len(), 1);
+        let error = api.check().await.unwrap_err();
+        assert!(matches!(
+            error,
+            ContentError::Unavailable { status: 429, .. }
+        ));
+        assert_eq!(site.requests().len(), 1);
     }
 
     #[tokio::test]

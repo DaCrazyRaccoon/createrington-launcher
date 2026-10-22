@@ -8,6 +8,8 @@ use crate::{
 };
 
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
+/// An app session lasts this long at most, whatever the app says: an absurd lifetime would overflow the clock.
+const LONGEST_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub enum AppAnswer {
     Member(SessionData),
@@ -60,7 +62,8 @@ impl From<SessionData> for AppAccess {
         Self {
             access_token: session.access_token,
             refresh_token: session.refresh_token,
-            expires_at: Instant::now() + Duration::from_secs(session.expires_in),
+            expires_at: Instant::now()
+                + Duration::from_secs(session.expires_in).min(LONGEST_LIFETIME),
         }
     }
 }
@@ -153,6 +156,14 @@ mod tests {
             assert_eq!(access.refresh_token, "refresh");
             assert!(access.is_valid());
         }
+    }
+
+    #[test]
+    fn an_absurd_lifetime_from_the_app_is_cut_short_instead_of_overflowing_the_clock() {
+        let access = AppAccess::from(session(u64::MAX));
+
+        assert!(access.is_valid());
+        assert!(access.expires_at <= Instant::now() + LONGEST_LIFETIME);
     }
 
     #[test]
