@@ -3831,7 +3831,7 @@ pub(crate) mod tests {
     fn written_by_a_newer_launcher(path: &Path) -> Vec<u8> {
         let mut record: serde_json::Value =
             serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        record["format"] = json!(record["format"].as_u64().unwrap() + 1);
+        record["format"] = json!(2);
         let newer = serde_json::to_vec(&record).unwrap();
         std::fs::write(path, &newer).unwrap();
         newer
