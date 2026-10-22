@@ -30,17 +30,25 @@ use crate::{
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
+/// After a renewal of the Minecraft session fails, app calls do not try it again for this long: a burst of calls would otherwise run the whole chain once each.
+const RENEWAL_HOLD: Duration = Duration::from_secs(60);
 
 struct Session {
     profile: Profile,
     access_token: String,
     expires_at: Instant,
     app: Option<AppAccess>,
+    renewal_failed_at: Option<Instant>,
 }
 
 impl Session {
     fn is_valid(&self) -> bool {
         Instant::now() + EXPIRY_MARGIN < self.expires_at
+    }
+
+    fn renewal_is_held(&self) -> bool {
+        self.renewal_failed_at
+            .is_some_and(|failed_at| failed_at.elapsed() < RENEWAL_HOLD)
     }
 }
 
@@ -343,9 +351,13 @@ impl Auth {
             let Some(session) = session.as_ref() else {
                 return Ok(None);
             };
-            session
-                .is_valid()
-                .then(|| (session.access_token.clone(), session.profile.clone()))
+            if session.is_valid() {
+                Some((session.access_token.clone(), session.profile.clone()))
+            } else if session.renewal_is_held() {
+                return Ok(None);
+            } else {
+                None
+            }
         };
         let renewed = match current {
             Some((minecraft_token, profile)) => {
@@ -355,7 +367,11 @@ impl Auth {
             None => {
                 log::info!("the Minecraft session has run out, renewing it before the app session");
                 let _steps = Steps(&self.step);
-                self.renew_session().await
+                let renewed = self.renew_session().await;
+                if renewed.is_err() {
+                    self.hold_renewals().await;
+                }
+                renewed
             }
         };
         match renewed {
@@ -369,6 +385,12 @@ impl Auth {
                 log_failure("app session renewal", &error);
                 Err(error)
             }
+        }
+    }
+
+    async fn hold_renewals(&self) {
+        if let Some(session) = self.session.write().await.as_mut() {
+            session.renewal_failed_at = Some(Instant::now());
         }
     }
 
@@ -545,6 +567,7 @@ impl Auth {
             access_token: minecraft.access_token,
             expires_at: Instant::now() + minecraft.lifetime,
             app: admitted.access,
+            renewal_failed_at: None,
         })
     }
 
@@ -1031,6 +1054,7 @@ mod tests {
             access_token: "minecraft-token".into(),
             expires_at,
             app: Some(app_access(900)),
+            renewal_failed_at: None,
         });
         auth
     }
@@ -1067,6 +1091,7 @@ mod tests {
             access_token: "minecraft-token".into(),
             expires_at: Instant::now() + Duration::from_secs(3600),
             app: None,
+            renewal_failed_at: None,
         });
         auth
     }
@@ -1370,6 +1395,7 @@ mod tests {
             access_token: "minecraft-token".into(),
             expires_at: Instant::now() + Duration::from_secs(3600),
             app: Some(app_access(900)),
+            renewal_failed_at: None,
         });
         auth
     }
@@ -1522,6 +1548,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_renewal_of_the_minecraft_session_is_not_tried_again_at_once() {
+        let (server, asked) = app_answering(vec![(503, ""), (503, "")]).await;
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = left_open_overnight(&server, store, app_store).await;
+
+        for _ in 0..2 {
+            let error = auth.latest_pack("createrington").await.unwrap_err();
+            assert!(matches!(error, ApiError::NoSession), "{error}");
+        }
+        assert_eq!(
+            asked.lock().unwrap().len(),
+            1,
+            "the chain is not run again while the hold lasts"
+        );
+        assert_eq!(auth.profile().await, Some(steve()));
+
+        auth.session
+            .write()
+            .await
+            .as_mut()
+            .unwrap()
+            .renewal_failed_at = Some(Instant::now().checked_sub(RENEWAL_HOLD).unwrap());
+        let error = auth.latest_pack("createrington").await.unwrap_err();
+        assert!(matches!(error, ApiError::NoSession), "{error}");
+        assert_eq!(asked.lock().unwrap().len(), 2, "the hold has passed");
+    }
+
+    #[tokio::test]
     async fn releases_are_asked_for_by_page_as_the_player() {
         let releases = r#"{"success":true,"data":{"releases":[],"pagination":{"page":1,"limit":5,"total":0,"totalPages":0}}}"#;
         let (app, asked) = app_answering(vec![(200, releases)]).await;
@@ -1625,6 +1680,7 @@ mod tests {
             access_token: "minecraft-token".into(),
             expires_at: Instant::now() + Duration::from_secs(3600),
             app: None,
+            renewal_failed_at: None,
         });
 
         let error = auth.latest_pack("createrington").await.unwrap_err();
