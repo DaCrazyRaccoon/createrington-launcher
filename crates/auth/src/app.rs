@@ -135,6 +135,7 @@ mod tests {
             status,
             code,
             message: String::new(),
+            retry_after: None,
         }
     }
 

@@ -42,7 +42,13 @@ export interface Finished {
 
 export type Outcome =
   | ({ kind: "crashed" } & Crash)
-  | { kind: "failed"; message: string; retry: Retry; manual: ManualFile[] };
+  | {
+      kind: "failed";
+      message: string;
+      retry: Retry;
+      manual: ManualFile[];
+      retryAt: number | null;
+    };
 
 export interface InstallProgress {
   label: string;
