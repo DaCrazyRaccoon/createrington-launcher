@@ -36,6 +36,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const SEARCH_MAX_LIMIT: u32 = 100;
 /// Longer than this, and a request is refused instead of waiting for Modrinth's rate limit window.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
+/// Modrinth holds the client off this long at most, whatever its headers say: an absurd value would overflow the clock.
+const LONGEST_HOLD: Duration = Duration::from_secs(60 * 60);
 const WAIT_WHEN_NOT_TOLD: Duration = Duration::from_secs(1);
 const LIMIT_REMAINING: &str = "x-ratelimit-remaining";
 const LIMIT_RESET: &str = "x-ratelimit-reset";
@@ -494,7 +496,8 @@ impl Modrinth {
                 let wait = header_seconds(&response, LIMIT_RESET)
                     .or_else(|| header_seconds(&response, RETRY_AFTER))
                     .map(Duration::from_secs)
-                    .unwrap_or(WAIT_WHEN_NOT_TOLD);
+                    .unwrap_or(WAIT_WHEN_NOT_TOLD)
+                    .min(LONGEST_HOLD);
                 log::info!("Modrinth refused {path} for its rate limit, asking again in {wait:?}");
                 self.hold(wait);
                 continue;
@@ -533,7 +536,7 @@ impl Modrinth {
     }
 
     fn hold(&self, wait: Duration) {
-        let until = Instant::now() + wait;
+        let until = Instant::now() + wait.min(LONGEST_HOLD);
         let mut not_before = self
             .not_before
             .lock()
@@ -2199,6 +2202,42 @@ mod tests {
             ContentError::Unavailable { status: 429, .. }
         ));
         assert_eq!(site.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_absurd_reset_is_refused_instead_of_overflowing_the_clock() {
+        let site = Site::open().await;
+        let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+        site.once(
+            "/version/jfHZ5pyN",
+            429,
+            "X-Ratelimit-Reset: 18446744073709551615\r\n",
+            "",
+        );
+        site.answer(
+            "/version/jfHZ5pyN",
+            200,
+            "X-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 18446744073709551615\r\n",
+            &versions[1].to_string(),
+        );
+        let refused = modrinth(&site);
+
+        let error = refused.file("jfHZ5pyN").await.unwrap_err();
+
+        assert!(matches!(
+            error,
+            ContentError::Unavailable { status: 429, .. }
+        ));
+        assert_eq!(site.requests().len(), 1);
+
+        let fresh = modrinth(&site);
+        fresh.file("jfHZ5pyN").await.unwrap();
+        let error = fresh.file("jfHZ5pyN").await.unwrap_err();
+        assert!(matches!(
+            error,
+            ContentError::Unavailable { status: 429, .. }
+        ));
+        assert_eq!(site.requests().len(), 2);
     }
 
     #[tokio::test]

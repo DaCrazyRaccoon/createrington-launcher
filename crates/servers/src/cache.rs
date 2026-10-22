@@ -5,6 +5,7 @@ use std::{
     time::Duration,
 };
 
+use launcher_install::sqlite::open_or_recreate;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::{motd::StyledText, ping::SampledPlayer, store::now};
@@ -29,7 +30,6 @@ CREATE TABLE IF NOT EXISTS skins (
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const STATUSES_KEPT_FOR: Duration = Duration::from_secs(60 * 60 * 24 * 60);
 const SKINS_KEPT_FOR: Duration = Duration::from_secs(60 * 60 * 24);
-const SIDE_FILES: [&str; 2] = ["-wal", "-shm"];
 
 /// The last answer a server gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,44 +57,33 @@ pub(crate) struct Cache {
 }
 
 impl Cache {
-    /// Opens the cache at `path`, making it when it is missing. A file that cannot be opened is deleted and made again; when that fails too, the cache lives in memory for this run.
+    /// Opens the cache at `path`, making it when it is missing. Only a file that is no database, or a damaged one, is set aside and made again. A file that cannot be opened for any other reason, a busy one for instance, is left as it is: the cache then lives in memory for this run.
     pub(crate) fn open(path: &Path) -> Result<Self, rusqlite::Error> {
+        Self::open_within(path, BUSY_TIMEOUT)
+    }
+
+    fn open_within(path: &Path, wait: Duration) -> Result<Self, rusqlite::Error> {
         if let Some(folder) = path.parent() {
             let _ = std::fs::create_dir_all(folder);
         }
-        let first = Self::open_file(path);
-        let Err(error) = first else {
-            return first;
-        };
-        log::warn!(
-            "the server cache {} could not be opened and is made again: {error}",
-            path.display()
-        );
-        let _ = std::fs::remove_file(path);
-        for ending in SIDE_FILES {
-            let mut side = path.as_os_str().to_owned();
-            side.push(ending);
-            let _ = std::fs::remove_file(side);
-        }
-        match Self::open_file(path) {
-            Ok(cache) => Ok(cache),
-            Err(error) => {
-                log::warn!("the server cache lives in memory for this run: {error}");
-                Self::in_memory()
-            }
-        }
+        open_or_recreate(
+            path,
+            "server cache",
+            |path| Self::open_file(path, wait),
+            Self::in_memory,
+        )
     }
 
     pub(crate) fn in_memory() -> Result<Self, rusqlite::Error> {
-        Self::prepared(Connection::open_in_memory()?)
+        Self::prepared(Connection::open_in_memory()?, BUSY_TIMEOUT)
     }
 
-    fn open_file(path: &Path) -> Result<Self, rusqlite::Error> {
-        Self::prepared(Connection::open(path)?)
+    fn open_file(path: &Path, wait: Duration) -> Result<Self, rusqlite::Error> {
+        Self::prepared(Connection::open(path)?, wait)
     }
 
-    fn prepared(connection: Connection) -> Result<Self, rusqlite::Error> {
-        connection.busy_timeout(BUSY_TIMEOUT)?;
+    fn prepared(connection: Connection, wait: Duration) -> Result<Self, rusqlite::Error> {
+        connection.busy_timeout(wait)?;
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if version != SCHEMA_VERSION {
             if version != 0 {
@@ -292,6 +281,81 @@ mod tests {
             }]],
             checked_at: 1_700_000_000,
         }
+    }
+
+    #[tokio::test]
+    async fn file_that_is_no_cache_is_set_aside_and_made_again() {
+        let dir = std::env::temp_dir().join(format!(
+            "launcher-servers-cache-damaged-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("servers.sqlite");
+        std::fs::write(&path, b"this is not a database").unwrap();
+
+        let remade = Cache::open(&path).unwrap();
+        assert!(remade.statuses().await.unwrap().is_empty());
+        remade
+            .remember_status(
+                "a.example",
+                CachedStatus {
+                    checked_at: u64::try_from(now()).unwrap(),
+                    ..status(true, None)
+                },
+            )
+            .await
+            .unwrap();
+        drop(remade);
+
+        let aside = dir.join("servers.sqlite.damaged");
+        assert_eq!(std::fs::read(aside).unwrap(), b"this is not a database");
+        let reopened = Cache::open(&path).unwrap();
+        assert!(reopened.statuses().await.unwrap().contains_key("a.example"));
+        drop(reopened);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cache_that_cannot_be_opened_right_now_is_left_as_it_is() {
+        let dir = std::env::temp_dir().join(format!(
+            "launcher-servers-cache-busy-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("servers.sqlite");
+        let fresh = |online: bool| CachedStatus {
+            checked_at: u64::try_from(now()).unwrap(),
+            ..status(online, None)
+        };
+        {
+            let cache = Cache::open(&path).unwrap();
+            cache
+                .remember_status("a.example", fresh(true))
+                .await
+                .unwrap();
+        }
+        let holder = Connection::open(&path).unwrap();
+        holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
+
+        let opened = Cache::open_within(&path, Duration::from_millis(50)).unwrap();
+
+        assert!(opened.statuses().await.unwrap().is_empty());
+        opened
+            .remember_status("b.example", fresh(false))
+            .await
+            .unwrap();
+        assert!(opened.statuses().await.unwrap().contains_key("b.example"));
+        drop(opened);
+        holder.execute_batch("ROLLBACK").unwrap();
+        drop(holder);
+        assert!(!dir.join("servers.sqlite.damaged").exists());
+        let reopened = Cache::open(&path).unwrap();
+        let kept = reopened.statuses().await.unwrap();
+        assert!(kept.contains_key("a.example"));
+        assert!(!kept.contains_key("b.example"));
+        drop(reopened);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

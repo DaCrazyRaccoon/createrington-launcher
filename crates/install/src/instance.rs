@@ -354,19 +354,13 @@ impl Instance {
         self.unnamed_folder && !self.newer
     }
 
-    /// Names the instance after this project and keeps what it shows of the project, as the app describes the pack. A project without a name leaves the instance its own. Answers whether the file changed. An instance of a newer launcher is left as it is. The instance file is read and written without the lock `Instances` lists under, which an instance cannot reach: the caller keeps two calls for one instance apart, and an ID a listing gave a copied folder in between is given again by the next listing.
-    pub(crate) async fn describe(&self, project: &Project) -> io::Result<bool> {
+    /// Names the instance after this project and keeps what it shows of the project, as the app describes the pack. A project without a name leaves the instance its own. Answers whether the file changed. An instance of a newer launcher is left as it is. An instance file that cannot be read, or that a newer launcher wrote since, is an error and stays as it is. The instance file is read and written without the lock `Instances` lists under, which an instance cannot reach: the caller keeps two calls for one instance apart, and an ID a listing gave a copied folder in between is given again by the next listing.
+    pub(crate) async fn describe(&self, project: &Project) -> Result<bool, InstallError> {
         if self.newer {
             return Ok(false);
         }
         let file = self.folder.join(INSTANCE_FILE);
-        let Ok(Some(Shared {
-            record,
-            newer: false,
-        })) = marker::read_shared::<Stored>(&file).await
-        else {
-            return Ok(false);
-        };
+        let record = reread(&file).await?;
         let shown = InstanceProject::of(project);
         let name = match shown.name.as_str() {
             "" => record.name.clone(),
@@ -380,24 +374,20 @@ impl Instance {
             project: Some(shown),
             ..record.healed()
         };
-        marker::write(&file, &described).await?;
+        marker::write(&file, &described)
+            .await
+            .map_err(InstallError::Disk)?;
         log::info!("the instance {} is {} now", self.id, described.name);
         Ok(true)
     }
 
-    /// Notes that the pack file in the folder is the one of this version on its site now, as `Origin::holding` says. Answers whether the file changed. An instance of a newer launcher, and one that installs from no pack file, is left as it is. The file is read and written as `describe` does it, and the caller keeps the two apart.
-    pub(crate) async fn hold_pack_version(&self, version_id: &str) -> io::Result<bool> {
+    /// Notes that the pack file in the folder is the one of this version on its site now, as `Origin::holding` says. Answers whether the file changed. An instance of a newer launcher, and one that installs from no pack file, is left as it is. The file is read and written as `describe` does it, with the same errors, and the caller keeps the two apart.
+    pub(crate) async fn hold_pack_version(&self, version_id: &str) -> Result<bool, InstallError> {
         if self.newer || self.origin.pack_site().is_none() {
             return Ok(false);
         }
         let file = self.folder.join(INSTANCE_FILE);
-        let Ok(Some(Shared {
-            record,
-            newer: false,
-        })) = marker::read_shared::<Stored>(&file).await
-        else {
-            return Ok(false);
-        };
+        let record = reread(&file).await?;
         let (origin, slug) = Origin::of_stored(record.origin.clone(), record.slug.clone())
             .holding(version_id)
             .stored();
@@ -409,7 +399,9 @@ impl Instance {
             slug,
             ..record
         };
-        marker::write(&file, &held).await?;
+        marker::write(&file, &held)
+            .await
+            .map_err(InstallError::Disk)?;
         log::info!(
             "the instance {} holds version {version_id} of its modpack now",
             self.id
@@ -417,19 +409,13 @@ impl Instance {
         Ok(true)
     }
 
-    /// Notes that the folder keeps the name it has, because something is installed into it from now on: it no longer waits for the name of its modpack. Answers whether the file changed. The file is read and written as `describe` does it, and the caller keeps the two apart.
-    pub(crate) async fn keep_folder(&self) -> io::Result<bool> {
+    /// Notes that the folder keeps the name it has, because something is installed into it from now on: it no longer waits for the name of its modpack. Answers whether the file changed. The file is read and written as `describe` does it, with the same errors, and the caller keeps the two apart.
+    pub(crate) async fn keep_folder(&self) -> Result<bool, InstallError> {
         if self.newer {
             return Ok(false);
         }
         let file = self.folder.join(INSTANCE_FILE);
-        let Ok(Some(Shared {
-            record,
-            newer: false,
-        })) = marker::read_shared::<Stored>(&file).await
-        else {
-            return Ok(false);
-        };
+        let record = reread(&file).await?;
         if !record.unnamed_folder {
             return Ok(false);
         }
@@ -437,7 +423,9 @@ impl Instance {
             unnamed_folder: false,
             ..record.healed()
         };
-        marker::write(&file, &kept).await?;
+        marker::write(&file, &kept)
+            .await
+            .map_err(InstallError::Disk)?;
         log::info!(
             "the instance {} keeps the folder {}",
             self.id,
@@ -804,6 +792,13 @@ impl Instances {
             instance.folder.display()
         );
         Ok(instance)
+    }
+}
+
+async fn reread(file: &Path) -> Result<Stored, InstallError> {
+    match marker::reread_shared::<Stored>(file).await? {
+        Shared { newer: true, .. } => Err(InstallError::NewerLauncher),
+        Shared { record, .. } => Ok(record),
     }
 }
 
@@ -1532,6 +1527,73 @@ pub(crate) mod tests {
         ));
         assert_eq!(std::fs::read(folder.join(INSTANCE_FILE)).unwrap(), written);
         assert_eq!(folders(&root), ["Createrington"]);
+    }
+
+    #[tokio::test]
+    async fn an_instance_file_that_cannot_be_read_is_an_error_and_stays_as_it_is() {
+        let root = scratch_dir("instance-reread");
+        let origin = Origin::Modrinth {
+            project_id: Some("1KVo5zza".into()),
+            version_id: Some("packVers".into()),
+        };
+        let instance = Instances::new(&root, Channel::Dev)
+            .create_pack("Fabulously Optimized", origin, None)
+            .await
+            .unwrap();
+        let file = instance.folder().join(INSTANCE_FILE);
+        let written = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+
+        let unreadable = [
+            instance.hold_pack_version("newVers0").await,
+            instance.describe(&project("Fabulously Optimized")).await,
+            instance.keep_folder().await,
+        ];
+
+        for result in unreadable {
+            assert!(matches!(result, Err(InstallError::Disk(_))), "{result:?}");
+        }
+        std::fs::remove_dir(&file).unwrap();
+        assert!(matches!(
+            instance.hold_pack_version("newVers0").await,
+            Err(InstallError::Disk(error)) if error.kind() == io::ErrorKind::NotFound
+        ));
+
+        let damaged: [&[u8]; 3] = [
+            b"{ not json",
+            br#"{"format":"two","id":"kept"}"#,
+            br#"{"id":"kept"}"#,
+        ];
+        for bytes in damaged {
+            std::fs::write(&file, bytes).unwrap();
+            let result = instance.hold_pack_version("newVers0").await;
+            assert!(
+                matches!(
+                    result,
+                    Err(InstallError::Disk(ref error)) if error.kind() == io::ErrorKind::InvalidData
+                ),
+                "{result:?}"
+            );
+            assert_eq!(std::fs::read(&file).unwrap(), bytes);
+        }
+
+        let mut newer: Value = serde_json::from_slice(&written).unwrap();
+        newer["format"] = json!(Stored::FORMAT + 1);
+        let newer = serde_json::to_vec(&newer).unwrap();
+        std::fs::write(&file, &newer).unwrap();
+        assert!(matches!(
+            instance.hold_pack_version("newVers0").await,
+            Err(InstallError::NewerLauncher)
+        ));
+        assert_eq!(std::fs::read(&file).unwrap(), newer);
+
+        std::fs::write(&file, &written).unwrap();
+        assert!(instance.hold_pack_version("newVers0").await.unwrap());
+        assert_eq!(
+            file_of(instance.folder())["origin"]["versionId"],
+            json!("newVers0")
+        );
     }
 
     #[tokio::test]
