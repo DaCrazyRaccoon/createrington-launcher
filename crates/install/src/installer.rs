@@ -4039,6 +4039,11 @@ pub(crate) mod tests {
         std::fs::remove_file(root.join("instances/dev/mods/create.jar")).unwrap();
         assert!(matches!(
             installer.install(&source).await,
+            Err(InstallError::RateLimited { wait: None })
+        ));
+        *source.refusal.lock().unwrap() = Some((503, None));
+        assert!(matches!(
+            installer.install(&source).await,
             Err(InstallError::App(_))
         ));
         *source.refusal.lock().unwrap() = None;

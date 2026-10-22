@@ -39,6 +39,7 @@ export type InstallFailureKind =
   | "curseforge-unavailable"
   | "app-unavailable"
   | "app"
+  | "rate-limited"
   | "no-pack"
   | "no-loader"
   | "pack-gone"
@@ -65,6 +66,7 @@ export interface InstallFailure {
   kind: InstallFailureKind;
   message: string;
   manual?: ManualFile[];
+  retryAfter?: number;
 }
 
 export interface Replaced {

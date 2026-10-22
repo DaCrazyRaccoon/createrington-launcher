@@ -829,6 +829,7 @@ fn turned_away(code: ErrorCode) -> ApiError {
             ErrorCode::Banned => "This player is banned from Createrington".into(),
             _ => "This Minecraft account is not a Createrington member".into(),
         },
+        retry_after: None,
     }
 }
 

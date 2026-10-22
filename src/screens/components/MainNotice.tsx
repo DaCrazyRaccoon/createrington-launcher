@@ -10,6 +10,7 @@ import { openPage } from "@/lib/links";
 import { openLogFolder } from "@/lib/logs";
 import { LogShareResult } from "@/components/log-share-result";
 import { Notice } from "@/components/ui/notice";
+import { RetryButton } from "@/components/ui/retry-button";
 
 const SHARE_NOTE =
   "Share log uploads the game log to mclo.gs, where anyone with the link can read it.";
@@ -126,17 +127,13 @@ export function MainNotice({
           text={MANUAL_TEXT}
           detail={<ManualFiles instance={instance} files={manual} />}
         >
-          <Button variant="outline" size="sm" onClick={action.retry}>
-            Try again
-          </Button>
+          <RetryButton at={action.outcome.retryAt} onClick={action.retry} />
         </Notice>
       );
     }
     return (
       <Notice title={action.outcome.message}>
-        <Button variant="outline" size="sm" onClick={action.retry}>
-          Try again
-        </Button>
+        <RetryButton at={action.outcome.retryAt} onClick={action.retry} />
       </Notice>
     );
   }

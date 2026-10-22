@@ -383,6 +383,7 @@ fn app_error(error: ApiError) -> ContentError {
             status,
             code,
             message,
+            ..
         } => match code {
             Some(ErrorCode::ProjectNotFound | ErrorCode::FileNotFound) => {
                 ContentError::NotFound { site }
@@ -552,6 +553,7 @@ mod tests {
                     status,
                     code,
                     message: "no".into(),
+                    retry_after: None,
                 }),
                 None => Ok(()),
             }
@@ -654,6 +656,7 @@ mod tests {
                 status: 404,
                 code: Some(ErrorCode::FileNotFound),
                 message: "no such file".into(),
+                retry_after: None,
             })
         }
 
@@ -694,6 +697,7 @@ mod tests {
                     status: 404,
                     code: Some(ErrorCode::ProjectNotFound),
                     message: "no such project".into(),
+                    retry_after: None,
                 })?;
             Ok(ContentProjectDetails {
                 project,

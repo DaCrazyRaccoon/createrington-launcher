@@ -1542,6 +1542,7 @@ pub(crate) mod tests {
                     status,
                     code,
                     message: String::new(),
+                    retry_after: None,
                 }),
                 None => Ok(()),
             }
@@ -1621,6 +1622,7 @@ pub(crate) mod tests {
             status: 404,
             code: None,
             message: "the fake app does not answer this".into(),
+            retry_after: None,
         }
     }
 

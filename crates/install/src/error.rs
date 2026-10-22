@@ -1,4 +1,4 @@
-use std::{error::Error, io};
+use std::{error::Error, io, time::Duration};
 
 use serde::Serialize;
 
@@ -76,6 +76,9 @@ pub enum InstallError {
     AppUnavailable,
     #[error("Createrington answered with an error. Try again in a moment.")]
     App(#[source] ApiError),
+    /// The app is getting too many requests. `wait` is how long it asked for before the next one, when it said.
+    #[error("{}", rate_limited_text(.wait))]
+    RateLimited { wait: Option<Duration> },
     #[error("There is no modpack release to install yet.")]
     NoPack,
     #[error("Createrington no longer offers this modpack.")]
@@ -164,6 +167,18 @@ fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
+fn rate_limited_text(wait: &Option<Duration>) -> &'static str {
+    match wait {
+        Some(_) => "Createrington is getting too many requests right now.",
+        None => "Createrington is getting too many requests right now. Try again in a moment.",
+    }
+}
+
+/// Whole seconds, with any part of one counted as a full second.
+fn whole_seconds(wait: Duration) -> u64 {
+    wait.as_secs() + u64::from(wait.subsec_nanos() > 0)
+}
+
 fn site_name(site: &ProjectSource) -> &'static str {
     match site {
         ProjectSource::Curseforge => "CurseForge",
@@ -223,6 +238,7 @@ impl InstallError {
             Self::CurseforgeUnavailable => "curseforge-unavailable",
             Self::AppUnavailable | Self::RepairUnavailable => "app-unavailable",
             Self::App(_) => "app",
+            Self::RateLimited { .. } => "rate-limited",
             Self::NoPack => "no-pack",
             Self::PackGone => "pack-gone",
             Self::NotAPack => "not-a-pack",
@@ -297,6 +313,11 @@ impl From<ApiError> for InstallError {
                 ApiError::SignedOut { .. } => Self::SignedOut,
                 ApiError::Network(_) | ApiError::NoSession => Self::AppUnavailable,
                 ApiError::Response(_) => Self::Pack,
+                ApiError::Refused {
+                    status: 429,
+                    retry_after,
+                    ..
+                } => Self::RateLimited { wait: retry_after },
                 refused => Self::App(refused),
             },
         }
@@ -336,19 +357,25 @@ impl From<DownloadError> for InstallError {
     }
 }
 
-/// What the UI receives when an install fails. Carries no download address and no path of this computer; the pages of files the player fetches by hand go along for a `manual-files` failure.
+/// What the UI receives when an install fails. Carries no download address and no path of this computer; the pages of files the player fetches by hand go along for a `manual-files` failure, the seconds to wait for a `rate-limited` one.
 #[derive(Debug, Clone, Serialize)]
 pub struct InstallFailure {
     pub kind: &'static str,
     pub message: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub manual: Vec<ManualFile>,
+    #[serde(rename = "retryAfter", skip_serializing_if = "Option::is_none")]
+    pub retry_after: Option<u64>,
 }
 
 impl From<InstallError> for InstallFailure {
     fn from(error: InstallError) -> Self {
         let kind = error.kind();
         let message = error.to_string();
+        let retry_after = match error {
+            InstallError::RateLimited { wait } => wait.map(whole_seconds),
+            _ => None,
+        };
         let manual = match error {
             InstallError::ManualFiles(files) => files,
             _ => Vec::new(),
@@ -357,6 +384,7 @@ impl From<InstallError> for InstallFailure {
             kind,
             message,
             manual,
+            retry_after,
         }
     }
 }
@@ -448,6 +476,7 @@ mod tests {
             status,
             code,
             message: String::new(),
+            retry_after: None,
         };
         assert!(matches!(
             InstallError::from(refused(404, Some(ErrorCode::PackUnavailable))),
@@ -484,10 +513,22 @@ mod tests {
             InstallError::from(refused(503, Some(ErrorCode::FileSourcesUnavailable))),
             InstallError::App(_)
         ));
-        assert!(matches!(
-            InstallError::from(refused(429, None)),
-            InstallError::App(_)
-        ));
+        let limited = InstallError::from(refused(429, None));
+        assert!(matches!(limited, InstallError::RateLimited { wait: None }));
+        assert_eq!(limited.kind(), "rate-limited");
+        assert!(limited.to_string().ends_with("Try again in a moment."));
+        let failure = serde_json::to_value(InstallFailure::from(limited)).unwrap();
+        assert!(failure.get("retryAfter").is_none(), "no wait travels");
+        let limited = InstallError::from(ApiError::Refused {
+            status: 429,
+            code: None,
+            message: String::new(),
+            retry_after: Some(Duration::from_millis(6500)),
+        });
+        assert!(!limited.to_string().contains("Try again"));
+        let failure = serde_json::to_value(InstallFailure::from(limited)).unwrap();
+        assert_eq!(failure["kind"], "rate-limited");
+        assert_eq!(failure["retryAfter"], 7);
         assert!(matches!(
             InstallError::from(ApiError::NoSession),
             InstallError::AppUnavailable
