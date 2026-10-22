@@ -879,6 +879,11 @@ impl Installer {
             path,
             sha1,
         } = placement;
+        if let Some(ContentOrigin::Pack { file_id: None, .. }) =
+            replaced.as_ref().map(|entry| &entry.origin)
+        {
+            return Err(InstallError::PackFile(file.file_name.clone()));
+        }
         let instance = self.instance.folder();
         let target = instance.join(&path);
         fs::create_dir_all(instance.join(folder.name()))
@@ -907,9 +912,6 @@ impl Installer {
             }
         }
         match replaced.as_ref().map(|entry| &entry.origin) {
-            Some(ContentOrigin::Pack { file_id: None, .. }) => {
-                return Err(InstallError::PackFile(file.file_name.clone()));
-            }
             Some(ContentOrigin::Pack {
                 file_id: Some(file_id),
                 project_id,
@@ -2881,6 +2883,33 @@ pub(crate) mod tests {
             std::fs::read(mods.join("held.jar/inside")).unwrap(),
             b"held"
         );
+        assert_eq!(added, Added::default());
+        assert_eq!(create_in_record(&instance).await, "mods/create.jar");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_pack_file_without_an_id_is_refused_before_the_disk_is_touched() {
+        let (installer, site, root, _) = installer("manage-place-pack-file").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        let mods = instance.join("mods");
+        let (mut placement, mut added, staging) =
+            placing_create_7(&installer, &site, &instance, true).await;
+        placement.replaced.as_mut().unwrap().origin = ContentOrigin::Pack {
+            file_id: None,
+            project_id: None,
+            source: None,
+            replaced_by: None,
+            matched: None,
+        };
+
+        let refused = installer.place(&staging, placement, 1, &mut added).await;
+
+        assert!(matches!(refused, Err(InstallError::PackFile(name)) if name == "create-7.jar"));
+        assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
+        assert!(staging.join("create-7.jar").exists());
         assert_eq!(added, Added::default());
         assert_eq!(create_in_record(&instance).await, "mods/create.jar");
         let _ = std::fs::remove_dir_all(&root);
