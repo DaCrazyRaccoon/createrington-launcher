@@ -125,7 +125,7 @@ impl Stored for InstanceSettings {
     }
 }
 
-fn part_of(path: &Path) -> PathBuf {
+pub(crate) fn part_of(path: &Path) -> PathBuf {
     path.with_extension(format!("json.{}.part", std::process::id()))
 }
 

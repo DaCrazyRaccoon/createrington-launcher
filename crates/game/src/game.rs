@@ -316,15 +316,8 @@ impl Game {
             );
             return;
         };
-        if self
-            .launcher_settings_with(instance, &mut own)
-            .await
-            .is_err()
-        {
-            log::warn!(
-                "did not note {what} of {}: the launcher's settings cannot be read",
-                instance.id
-            );
+        if let Err(error) = self.launcher_settings_with(instance, &mut own).await {
+            log::warn!("did not note {what} of {}: {error}", instance.id);
             return;
         }
         change(&mut own);
@@ -559,6 +552,8 @@ impl Game {
             let moved = self.move_memory(before, &mut launcher, instance, own).await;
             if let Err(error) = moved {
                 log::warn!("could not move the memory setting to the launcher's settings: {error}");
+                own.memory_before_launcher_settings = Some(before);
+                return Err(GameError::Settings(error));
             }
         }
         Ok(launcher)
@@ -1360,6 +1355,43 @@ mod tests {
         assert_eq!(moved.custom_mb, None);
         assert!(dir.join("settings.json").is_file());
         assert!(!instance_file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn memory_that_cannot_be_moved_is_kept_by_a_setting_stored_meanwhile() {
+        let (game, instance, _profile, dir) = game("play-memory-move-blocked").await;
+        let instance_file = instance.folder().join("launcher.json");
+        let older = br#"{"memoryMb":3072}"#;
+        std::fs::write(&instance_file, older).unwrap();
+        let launcher_file = dir.join("settings.json");
+        let blocking = settings::part_of(&launcher_file);
+        std::fs::create_dir_all(&blocking).unwrap();
+
+        let refused = game.set_custom_memory(&instance, Some(2048)).await;
+
+        assert!(
+            matches!(refused, Err(GameError::Settings(_))),
+            "{refused:?}"
+        );
+        assert_eq!(std::fs::read(&instance_file).unwrap(), older);
+        assert!(!launcher_file.exists());
+        let waiting = game.memory(&instance).await;
+        assert_eq!(waiting.launcher_mb, 3072);
+        assert_eq!(waiting.custom_mb, None);
+
+        std::fs::remove_dir(&blocking).unwrap();
+        let stored = game.set_custom_memory(&instance, Some(2048)).await.unwrap();
+
+        assert_eq!(stored.launcher_mb, 3072);
+        assert_eq!(stored.custom_mb, Some(2048));
+        let launcher: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&launcher_file).unwrap()).unwrap();
+        assert_eq!(launcher["memoryMb"], 3072);
+        let own: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&instance_file).unwrap()).unwrap();
+        assert_eq!(own["customMemoryMb"], 2048);
+        assert!(own.get("memoryMb").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
