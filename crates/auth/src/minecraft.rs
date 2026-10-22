@@ -10,9 +10,10 @@ use crate::{
     xbox::XstsToken,
 };
 
-const LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
-const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
-const JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
+pub(crate) const LOGIN_URL: &str =
+    "https://api.minecraftservices.com/authentication/login_with_xbox";
+pub(crate) const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+pub(crate) const JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 const SERVICE: &str = "Minecraft";
 
 /// The signed-in player as the UI sees them.
@@ -78,9 +79,14 @@ impl From<ProfileResponse> for Profile {
     }
 }
 
-pub async fn login(http: &Client, xsts: &XstsToken) -> Result<MinecraftToken, AuthError> {
+/// Signs in at Minecraft, at `url`, with the XSTS token.
+pub async fn login(
+    http: &Client,
+    url: &str,
+    xsts: &XstsToken,
+) -> Result<MinecraftToken, AuthError> {
     let response = http
-        .post(LOGIN_URL)
+        .post(url)
         .json(&json!({
             "identityToken": format!("XBL3.0 x={};{}", xsts.user_hash, xsts.token),
         }))
@@ -96,12 +102,9 @@ pub async fn login(http: &Client, xsts: &XstsToken) -> Result<MinecraftToken, Au
     })
 }
 
-pub async fn profile(http: &Client, access_token: &str) -> Result<Profile, AuthError> {
-    let response = http
-        .get(PROFILE_URL)
-        .bearer_auth(access_token)
-        .send()
-        .await?;
+/// The profile of the signed-in player, from `url`. `NotOwned` when the account has no Minecraft.
+pub async fn profile(http: &Client, url: &str, access_token: &str) -> Result<Profile, AuthError> {
+    let response = http.get(url).bearer_auth(access_token).send().await?;
     match response.status() {
         StatusCode::NOT_FOUND => Err(AuthError::NotOwned),
         status if !status.is_success() => Err(AuthError::service(SERVICE, response).await),
@@ -109,14 +112,16 @@ pub async fn profile(http: &Client, access_token: &str) -> Result<Profile, AuthE
     }
 }
 
+/// Joins the server `server_id` at the session server `url`, which proves the player's identity to that server.
 pub async fn join(
     http: &Client,
+    url: &str,
     access_token: &str,
     uuid: &str,
     server_id: &str,
 ) -> Result<(), AuthError> {
     let response = http
-        .post(JOIN_URL)
+        .post(url)
         .json(&json!({
             "accessToken": access_token,
             "selectedProfile": uuid,
