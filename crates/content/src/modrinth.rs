@@ -496,7 +496,8 @@ impl Modrinth {
                 let wait = header_seconds(&response, LIMIT_RESET)
                     .or_else(|| header_seconds(&response, RETRY_AFTER))
                     .map(Duration::from_secs)
-                    .unwrap_or(WAIT_WHEN_NOT_TOLD);
+                    .unwrap_or(WAIT_WHEN_NOT_TOLD)
+                    .min(LONGEST_HOLD);
                 log::info!("Modrinth refused {path} for its rate limit, asking again in {wait:?}");
                 self.hold(wait);
                 continue;
