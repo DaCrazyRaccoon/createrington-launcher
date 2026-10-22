@@ -1,5 +1,5 @@
 name: Setup Rust
-description: Install the toolchain pinned in rust-toolchain.toml and restore the cargo caches
+description: Install the toolchain pinned in rust-toolchain.toml and use the runner's persistent caches, or restore the cargo caches
 
 inputs:
   cache-target:
@@ -12,10 +12,35 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Show the runner environment (temporary)
+      shell: bash
+      run: |
+        env | grep -E '^(CI_|SCCACHE)' || echo "no CI_ or SCCACHE variables in the step environment"
+        echo "env context: CI_PERSISTENT_RUST='${{ env.CI_PERSISTENT_RUST }}' CI_RUST_CACHE='${{ env.CI_RUST_CACHE }}'"
+        ls -la /opt/rust-cache 2>/dev/null || echo "no /opt/rust-cache"
+        command -v sccache || echo "no sccache"
+
+    - name: Use the runner's persistent caches
+      if: env.CI_PERSISTENT_RUST == '1'
+      shell: bash
+      run: |
+        if [ ! -d "$CI_RUST_CACHE/cargo" ] || ! command -v sccache > /dev/null; then
+          echo "::warning::CI_PERSISTENT_RUST is set but $CI_RUST_CACHE/cargo or sccache is missing in this container, falling back to the action caches"
+          echo "CI_PERSISTENT_RUST=0" >> "$GITHUB_ENV"
+          exit 0
+        fi
+        {
+          echo "CARGO_HOME=$CI_RUST_CACHE/cargo"
+          echo "RUSTUP_HOME=$CI_RUST_CACHE/rustup"
+          echo "RUSTC_WRAPPER=sccache"
+          echo "XWIN_CACHE_DIR=$CI_RUST_CACHE/xwin"
+        } >> "$GITHUB_ENV"
+        echo "$CI_RUST_CACHE/cargo/bin" >> "$GITHUB_PATH"
+
     - name: Install rustup
       shell: bash
       run: |
-        if ! command -v rustup > /dev/null; then
+        if [ ! -x "${CARGO_HOME:-$HOME/.cargo}/bin/rustup" ]; then
           curl --proto '=https' --tlsv1.2 --retry 3 -sSf https://sh.rustup.rs \
             | sh -s -- -y --default-toolchain none --profile minimal
         fi
@@ -29,6 +54,7 @@ runs:
         cargo --version
 
     - name: Cache cargo registry
+      if: env.CI_PERSISTENT_RUST != '1'
       uses: actions/cache@v4
       with:
         path: |
@@ -40,7 +66,7 @@ runs:
           ${{ runner.os }}-cargo-registry-
 
     - name: Cache target directory
-      if: inputs.cache-target == 'true'
+      if: env.CI_PERSISTENT_RUST != '1' && inputs.cache-target == 'true'
       uses: actions/cache@v4
       with:
         path: target
