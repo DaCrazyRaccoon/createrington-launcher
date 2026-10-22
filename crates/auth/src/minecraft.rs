@@ -14,6 +14,8 @@ const LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_
 const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
 const JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 const SERVICE: &str = "Minecraft";
+/// A Minecraft token lasts a day; a longer lifetime from Mojang is cut to it, so an absurd one cannot overflow the clock.
+const LONGEST_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The signed-in player as the UI sees them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -37,6 +39,15 @@ pub struct MinecraftToken {
 struct LoginResponse {
     access_token: String,
     expires_in: u64,
+}
+
+impl From<LoginResponse> for MinecraftToken {
+    fn from(login: LoginResponse) -> Self {
+        Self {
+            access_token: login.access_token,
+            lifetime: Duration::from_secs(login.expires_in).min(LONGEST_LIFETIME),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -90,10 +101,7 @@ pub async fn login(http: &Client, xsts: &XstsToken) -> Result<MinecraftToken, Au
         return Err(AuthError::service(SERVICE, response).await);
     }
     let login: LoginResponse = response.json().await?;
-    Ok(MinecraftToken {
-        access_token: login.access_token,
-        lifetime: Duration::from_secs(login.expires_in),
-    })
+    Ok(login.into())
 }
 
 pub async fn profile(http: &Client, access_token: &str) -> Result<Profile, AuthError> {
@@ -158,6 +166,18 @@ mod tests {
         ],
         "capes": []
     }"#;
+
+    #[test]
+    fn an_absurd_lifetime_from_mojang_is_cut_short_instead_of_overflowing_the_clock() {
+        let token: MinecraftToken = serde_json::from_str::<LoginResponse>(
+            r#"{"access_token":"token","expires_in":18446744073709551615}"#,
+        )
+        .unwrap()
+        .into();
+
+        assert_eq!(token.lifetime, LONGEST_LIFETIME);
+        let _ = std::time::Instant::now() + token.lifetime;
+    }
 
     #[test]
     fn profile_uses_the_active_skin_over_https() {
