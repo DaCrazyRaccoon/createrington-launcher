@@ -2,9 +2,6 @@ name: CI
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - chore/ci-persistent-rust-caches
   pull_request:
     branches:
       - main
