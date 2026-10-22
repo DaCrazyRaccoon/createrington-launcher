@@ -168,6 +168,9 @@ pub(crate) struct RuntimeManifest {
 pub(crate) enum RuntimeEntry {
     Directory,
     File {
+        /// The file is a program, so on Unix it needs the executable bit.
+        #[serde(default)]
+        executable: bool,
         downloads: RuntimeDownloads,
     },
     #[serde(other)]
@@ -438,9 +441,14 @@ mod tests {
         assert!(matches!(manifest.files["bin"], RuntimeEntry::Directory));
         assert!(matches!(manifest.files["legal"], RuntimeEntry::Other));
         assert!(matches!(manifest.files["new"], RuntimeEntry::Other));
-        let RuntimeEntry::File { downloads } = &manifest.files["bin/java.exe"] else {
+        let RuntimeEntry::File {
+            executable,
+            downloads,
+        } = &manifest.files["bin/java.exe"]
+        else {
             panic!("java.exe is a file");
         };
+        assert!(executable);
         assert_eq!(downloads.raw.url, "https://example.com/raw");
         assert_eq!(downloads.raw.size, 22);
     }
