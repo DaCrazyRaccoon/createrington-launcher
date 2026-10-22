@@ -1378,7 +1378,7 @@ impl Installer {
         self.finish(fetched).await
     }
 
-    /// Downloads the pack file of `file` next to the one the instance keeps, as part of the run `progress` belongs to, reads it as a pack, notes that the instance holds that version now, and only then puts it in the kept one's place. A download that fails, is cancelled or brings no pack is removed and leaves the kept file as it was; a run that ends between the note and the move leaves the file next to the kept one, and `finish_pack_swap` moves it at the next run.
+    /// Downloads the pack file of `file` next to the one the instance keeps, as part of the run `progress` belongs to, reads it as a pack, notes that the instance holds that version now, and only then puts it in the kept one's place. A download that fails, is cancelled, brings no pack or whose version the instance file does not take is removed and leaves the kept file as it was; a run that ends between the note and the move leaves the file next to the kept one, and `finish_pack_swap` moves it at the next run.
     async fn fetch_pack_file_within(
         &self,
         file: &ContentFile,
@@ -1405,7 +1405,8 @@ impl Installer {
             if *self.stop.borrow() == Stop::Asked {
                 return Err(InstallError::Cancelled);
             }
-            KeptPack::read(&incoming).await.map(drop)
+            KeptPack::read(&incoming).await?;
+            self.instance.hold_pack_version(&file.id).await.map(drop)
         };
         if let Err(error) = fetched.await {
             if let Err(removal) = tokio::fs::remove_file(&incoming).await {
@@ -1418,10 +1419,6 @@ impl Installer {
             }
             return Err(error);
         }
-        self.instance
-            .hold_pack_version(&file.id)
-            .await
-            .map_err(InstallError::Disk)?;
         tokio::fs::rename(&incoming, &kept).await.map_err(|error| {
             log::warn!(
                 "the pack file stays at {} until the next run takes it: {error}",
@@ -1582,8 +1579,9 @@ impl Installer {
         let _describing = self.describing.lock().await;
         if let Err(error) = self.instance.describe(project).await {
             log::warn!(
-                "the instance could not be named after {}: {error}",
-                project.name
+                "the instance could not be named after {}: {}",
+                project.name,
+                with_causes(&error)
             );
         }
     }
@@ -1623,8 +1621,9 @@ impl Installer {
         match self.instance.keep_folder().await {
             Ok(_) => self.folder_waits.store(false, Ordering::Release),
             Err(error) => log::warn!(
-                "the folder {} could not be noted as kept: {error}",
-                self.instance.folder().display()
+                "the folder {} could not be noted as kept: {}",
+                self.instance.folder().display(),
+                with_causes(&error)
             ),
         }
     }
@@ -6998,6 +6997,66 @@ displayURL = "https://example.com/handmade"
             0,
             "the app is not asked about a Modrinth pack"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn pack_swap_stops_before_the_rename_when_the_instance_file_cannot_be_read() {
+        let (installer, site, root, _) =
+            pack_file_installer("installer-pack-file-unreadable-instance", "1.0.0").await;
+        let instance = installer.instance.folder().to_owned();
+        let kept = instance.join("pack.mrpack");
+        let old = std::fs::read(&kept).unwrap();
+        let files = vec![mrpack::tests::file_entry(
+            &site,
+            &mrpack::tests::FILES[0],
+            None,
+        )];
+        let dependencies = mrpack::tests::dependencies("1.21.1", Some(("neoforge", "21.1.249")));
+        let newer = mrpack::tests::pack_file(
+            &mrpack::tests::index_json("1.1.0", dependencies, files),
+            &[],
+        );
+        site.page("/files/fo-new.mrpack", &newer);
+        let newest = pack_version_at(
+            &site,
+            "newVers0",
+            "neoforge",
+            "1.21.1",
+            "/files/fo-new.mrpack",
+            &newer,
+        );
+        site.page("/version/newVers0", &serde_json::to_vec(&newest).unwrap());
+        let file = installer.sites.modrinth.file("newVers0").await.unwrap();
+        let instance_file = instance.join("instance.json");
+        let written = std::fs::read(&instance_file).unwrap();
+        std::fs::remove_file(&instance_file).unwrap();
+        std::fs::create_dir(&instance_file).unwrap();
+
+        let refused = installer.fetch_pack_file(&file).await;
+
+        assert!(matches!(refused, Err(InstallError::Disk(_))), "{refused:?}");
+        assert_eq!(
+            std::fs::read(&kept).unwrap(),
+            old,
+            "the kept pack file stays"
+        );
+        assert!(
+            !pack::incoming_pack_file(&kept).exists(),
+            "the downloaded file is not left for the next run to take"
+        );
+
+        std::fs::remove_dir(&instance_file).unwrap();
+        std::fs::write(&instance_file, &written).unwrap();
+        installer.fetch_pack_file(&file).await.unwrap();
+
+        assert_eq!(std::fs::read(&kept).unwrap(), newer);
+        let found = installer
+            .instances
+            .find(&installer.instance.id)
+            .await
+            .unwrap();
+        assert_eq!(found.origin.pack_version_id(), Some("newVers0"));
         let _ = std::fs::remove_dir_all(&root);
     }
 
