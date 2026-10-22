@@ -369,7 +369,7 @@ impl Installer {
         }
     }
 
-    /// Switches the file at `path` off or on by renaming it. A `path` from before an earlier switch of the same file still names it. For a file the pack ships, the choice goes into the instance's record so the check before the game and a pack update keep to it. Refused while the instance is busy.
+    /// Switches the file at `path` off or on by renaming it. A `path` from before an earlier switch of the same file still names it. A jar is not switched on while another switched on jar carries its mod. For a file the pack ships, the choice goes into the instance's record so the check before the game and a pack update keep to it. Refused while the instance is busy.
     pub async fn content_switch(&self, path: &str, enabled: bool) -> Result<(), InstallError> {
         let _running = self.claim()?;
         if !is_content_path(path) {
@@ -388,6 +388,14 @@ impl Installer {
                 .unwrap_or(false)
             {
                 return Err(InstallError::ContentConflict);
+            }
+            if enabled && entry.folder == PackFolder::Mods && entry.kind == EntryKind::File {
+                if let Some(mod_id) = pack::mod_id_of(instance.join(&entry.path)).await {
+                    let mut carriers = self.enabled_jars_by_mod_id(&entries).await;
+                    if let Some(path) = carriers.remove(&mod_id) {
+                        return Err(InstallError::ContentDuplicateMod { mod_id, path });
+                    }
+                }
             }
             move_into_place(&instance.join(&entry.path), &instance.join(&target))
                 .await
@@ -974,6 +982,14 @@ impl Installer {
         if !new_jar {
             return HashSet::new();
         }
+        self.enabled_jars_by_mod_id(entries)
+            .await
+            .into_keys()
+            .collect()
+    }
+
+    /// The path of every switched on jar in `mods` by the mod ID it carries, read off the runtime.
+    async fn enabled_jars_by_mod_id(&self, entries: &[ContentEntry]) -> HashMap<String, String> {
         let instance = self.instance.folder().to_owned();
         let jars: Vec<String> = entries
             .iter()
@@ -983,10 +999,12 @@ impl Installer {
             .map(|entry| entry.path.clone())
             .collect();
         tokio::task::spawn_blocking(move || {
-            jars.iter()
+            jars.into_iter()
                 .filter_map(|path| {
-                    inspect::inspect(&instance.join(path), PackFolder::Mods, EntryKind::File)?
-                        .mod_id
+                    let mod_id =
+                        inspect::inspect(&instance.join(&path), PackFolder::Mods, EntryKind::File)?
+                            .mod_id?;
+                    Some((mod_id, path))
                 })
                 .collect()
         })
@@ -2681,6 +2699,45 @@ pub(crate) mod tests {
         assert!(installed.skipped.is_empty());
         assert!(instance.join("mods/lithium.jar").exists());
         assert!(instance.join("mods/lithium-by-hand.jar.disabled").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_jar_is_not_switched_on_while_a_switched_on_jar_carries_its_mod() {
+        let (installer, site, root, _) = installer("manage-switch-twin").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        let mods = instance.join("mods");
+        std::fs::write(mods.join("lithium.jar"), jar("lithium")).unwrap();
+        std::fs::write(mods.join("lithium-twin.jar.disabled"), jar("lithium")).unwrap();
+
+        let refused = installer
+            .content_switch("mods/lithium-twin.jar.disabled", true)
+            .await;
+        assert!(matches!(
+            refused,
+            Err(InstallError::ContentDuplicateMod { mod_id, path })
+                if mod_id == "lithium" && path == "mods/lithium.jar"
+        ));
+        assert!(mods.join("lithium-twin.jar.disabled").exists());
+        assert!(!mods.join("lithium-twin.jar").exists());
+        assert!(mods.join("lithium.jar").exists());
+
+        installer
+            .content_switch("mods/lithium.jar", false)
+            .await
+            .unwrap();
+        installer
+            .content_switch("mods/lithium-twin.jar.disabled", true)
+            .await
+            .unwrap();
+        assert!(mods.join("lithium-twin.jar").exists());
+        assert!(mods.join("lithium.jar.disabled").exists());
+        installer
+            .content_switch("mods/lithium-twin.jar", false)
+            .await
+            .unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 

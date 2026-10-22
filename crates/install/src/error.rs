@@ -119,6 +119,9 @@ pub enum InstallError {
     ContentMissing,
     #[error("A file with this name is already in the folder.")]
     ContentConflict,
+    /// The switched on jar at `path` carries `mod_id` already.
+    #[error("{path} is switched on and carries the same mod ({mod_id}).")]
+    ContentDuplicateMod { mod_id: String, path: String },
     #[error("{0} is already part of the modpack.")]
     ContentInPack(String),
     /// The player added the same project from the other site.
@@ -232,6 +235,7 @@ impl InstallError {
             Self::UpdateRequired => "update-required",
             Self::ContentMissing => "content-missing",
             Self::ContentConflict => "content-conflict",
+            Self::ContentDuplicateMod { .. } => "content-duplicate-mod",
             Self::ContentInPack(_) => "content-in-pack",
             Self::ContentAddedFrom { .. } => "content-added-from",
             Self::ContentUnfit(_) => "content-unfit",
