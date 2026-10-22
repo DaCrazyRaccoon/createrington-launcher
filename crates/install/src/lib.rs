@@ -32,6 +32,7 @@ mod profile;
 mod progress;
 mod retry;
 mod rules;
+pub mod sqlite;
 
 pub use cache::{
     CacheError, CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache,

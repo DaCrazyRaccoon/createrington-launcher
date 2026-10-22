@@ -1,5 +1,5 @@
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex, PoisonError,
@@ -8,16 +8,18 @@ use std::{
 };
 
 use launcher_api::{ContentFile, ContentKind, Project};
-use rusqlite::{params, Connection, ErrorCode};
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
-use crate::{error::InstallError, installer::seconds_now};
+use crate::{
+    error::InstallError,
+    installer::seconds_now,
+    sqlite::{open_or_recreate, SqliteError},
+};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// How many ended downloads the history keeps. The oldest go first.
 const KEPT_ENTRIES: i64 = 1000;
-const SIDE_FILES: [&str; 3] = ["-journal", "-wal", "-shm"];
-const DAMAGED: &str = ".damaged";
 /// One step per version of the file, in order. The history cannot be asked for again, so a file is brought forward step by step and never emptied: a released step is not changed, a new shape is a new step.
 const MIGRATIONS: [&str; 1] = ["CREATE TABLE downloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,34 +67,13 @@ pub enum HistoryError {
     Newer,
 }
 
-impl HistoryError {
-    fn is_damage(&self) -> bool {
-        let Self::Sqlite(rusqlite::Error::SqliteFailure(failure, _)) = self else {
-            return false;
-        };
-        matches!(
-            failure.code,
-            ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt
-        )
-    }
-}
-
-fn set_aside(path: &Path) -> std::io::Result<()> {
-    let beside = |ending: &str| {
-        let mut name = path.as_os_str().to_owned();
-        name.push(ending);
-        PathBuf::from(name)
-    };
-    std::fs::rename(path, beside(DAMAGED))?;
-    for ending in SIDE_FILES {
-        let side = beside(ending);
-        let aside = beside(&format!("{ending}{DAMAGED}"));
-        match std::fs::rename(side, aside) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-            _ => {}
+impl SqliteError for HistoryError {
+    fn sqlite(&self) -> Option<&rusqlite::Error> {
+        match self {
+            Self::Sqlite(error) => Some(error),
+            Self::Stopped | Self::Newer => None,
         }
     }
-    Ok(())
 }
 
 /// What a download is.
@@ -287,32 +268,12 @@ impl DownloadHistory {
     }
 
     fn open_within(path: &Path, wait: Duration) -> Result<Self, HistoryError> {
-        let error = match Self::open_file(path, wait) {
-            Ok(history) => return Ok(history),
-            Err(error) => error,
-        };
-        if !error.is_damage() {
-            log::warn!(
-                "the download history {} is left as it is and this run keeps its own in memory: {error}",
-                path.display()
-            );
-            return Self::in_memory();
-        }
-        log::warn!(
-            "the download history {} is damaged, it is set aside and made again: {error}",
-            path.display()
-        );
-        if let Err(error) = set_aside(path) {
-            log::warn!("the damaged download history could not be set aside: {error}");
-            return Self::in_memory();
-        }
-        match Self::open_file(path, wait) {
-            Ok(history) => Ok(history),
-            Err(error) => {
-                log::warn!("the download history lives in memory for this run: {error}");
-                Self::in_memory()
-            }
-        }
+        open_or_recreate(
+            path,
+            "download history",
+            |path| Self::open_file(path, wait),
+            Self::in_memory,
+        )
     }
 
     /// A history that forgets everything when the launcher closes.
