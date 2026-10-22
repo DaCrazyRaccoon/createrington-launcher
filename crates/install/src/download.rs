@@ -5,7 +5,7 @@ use std::{
     io, mem,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use launcher_api::{AppSession, Build, ContentFile, PackFileSource};
@@ -28,10 +28,9 @@ const PARALLEL_DOWNLOADS: usize = 8;
 const FAILED_FILES_LIMIT: usize = 8;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
-/// Every download gets this long whatever its size, so a trickling connection is cut after it and not before.
-const LEAST_TIME: Duration = Duration::from_secs(3 * 60);
-/// The bytes per second a download has to average past the least time, or its attempt is cut.
-const LEAST_RATE: u64 = 64 * 1024;
+/// A body that brings fewer bytes than this over one window is a trickle, and its attempt is cut. Low enough for a slow line shared by every worker.
+const LEAST_PACE: u64 = 1024;
+const PACE_WINDOW: Duration = Duration::from_secs(60);
 const PART_SUFFIX: &str = ".part";
 const MOVE_ATTEMPTS: u32 = 5;
 const MOVE_WAIT: Duration = Duration::from_millis(200);
@@ -289,7 +288,7 @@ pub enum DownloadError {
     Status { name: String, status: u16 },
     #[error("{name} does not match its published size and hash")]
     Mismatch { name: String },
-    /// The attempt ran past the time its size allows: the connection trickled.
+    /// The body stopped keeping pace: the connection trickled.
     #[error("{name} came in too slowly")]
     TooSlow { name: String },
     /// The address, or a redirect on the way, is outside the hosts of the file's source. Nothing was asked of it.
@@ -380,32 +379,53 @@ impl Clients {
     }
 }
 
-/// How long receiving a file's body may take once its head has arrived: a floor, plus the file's bytes at a modest rate. Connecting and the head have their own timeouts.
+/// The least a file's body has to keep coming at once its head has arrived: fewer bytes than `least` over one `window`, and the attempt is cut as a trickle. A connection that brings nothing at all is cut by the read timeout.
 #[derive(Clone, Copy)]
-struct Ceiling {
-    floor: Duration,
-    rate: u64,
+struct Pace {
+    least: u64,
+    window: Duration,
 }
 
-impl Ceiling {
+impl Pace {
     fn new() -> Self {
         Self {
-            floor: LEAST_TIME,
-            rate: LEAST_RATE,
+            least: LEAST_PACE,
+            window: PACE_WINDOW,
         }
     }
 
     #[cfg(test)]
     fn for_tests() -> Self {
         Self {
-            floor: Duration::from_millis(500),
-            rate: u64::MAX,
+            least: LEAST_PACE,
+            window: Duration::from_millis(500),
+        }
+    }
+}
+
+/// The bytes of a body that came in since the window was opened.
+struct Window {
+    opened: Instant,
+    bytes: u64,
+}
+
+impl Window {
+    fn open() -> Self {
+        Self {
+            opened: Instant::now(),
+            bytes: 0,
         }
     }
 
-    fn of(self, size: u64) -> Duration {
-        self.floor
-            .saturating_add(Duration::from_secs(size / self.rate.max(1)))
+    /// Whether the body keeps the pace: counts `length` more bytes, and once the window is over, judges it and opens the next.
+    fn keeps(&mut self, pace: Pace, length: u64) -> bool {
+        self.bytes += length;
+        if self.opened.elapsed() < pace.window {
+            return true;
+        }
+        let kept = self.bytes >= pace.least;
+        *self = Self::open();
+        kept
     }
 }
 
@@ -413,7 +433,7 @@ impl Ceiling {
 pub struct Downloader {
     clients: Clients,
     waits: Waits,
-    ceiling: Ceiling,
+    pace: Pace,
 }
 
 impl Downloader {
@@ -439,7 +459,7 @@ impl Downloader {
         Ok(Self {
             clients: Clients::new(guard, Some((app.build, app.session)), builder)?,
             waits: Waits::new(),
-            ceiling: Ceiling::new(),
+            pace: Pace::new(),
         })
     }
 
@@ -473,7 +493,7 @@ impl Downloader {
         Self {
             clients: Clients::new(guard, app, Client::builder).unwrap(),
             waits: Waits::for_tests(),
-            ceiling: Ceiling::for_tests(),
+            pace: Pace::for_tests(),
         }
     }
 
@@ -518,19 +538,18 @@ impl Downloader {
         for _ in 0..workers {
             let (clients, queue, progress) =
                 (self.clients.clone(), queue.clone(), progress.clone());
-            let (failed, waits, ceiling) = (failed.clone(), self.waits, self.ceiling);
+            let (failed, waits, pace) = (failed.clone(), self.waits, self.pace);
             running.spawn(async move {
                 loop {
                     let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
                     let Some(download) = next else {
                         return Ok(());
                     };
-                    let error =
-                        match fetch_one(&clients, &download, &progress, waits, ceiling).await {
-                            Ok(()) => continue,
-                            Err(error) if error.file().is_none() => return Err(error),
-                            Err(error) => error,
-                        };
+                    let error = match fetch_one(&clients, &download, &progress, waits, pace).await {
+                        Ok(()) => continue,
+                        Err(error) if error.file().is_none() => return Err(error),
+                        Err(error) => error,
+                    };
                     let mut failed = failed.lock().unwrap_or_else(PoisonError::into_inner);
                     failed.push(error);
                     if failed.len() == FAILED_FILES_LIMIT {
@@ -661,7 +680,7 @@ async fn fetch_one(
     download: &Download,
     progress: &Progress,
     waits: Waits,
-    ceiling: Ceiling,
+    pace: Pace,
 ) -> Result<(), DownloadError> {
     if is_in_place(download).await {
         progress.advance(download.size);
@@ -692,7 +711,7 @@ async fn fetch_one(
             on_app: app.is_some(),
             bearer: bearer.as_deref(),
         };
-        let attempted = attempt(via, download, progress, ceiling).await;
+        let attempted = attempt(via, download, progress, pace).await;
         let Failed { error, asked } = match attempted {
             Ok(()) => return Ok(()),
             Err(failed) => failed,
@@ -774,7 +793,7 @@ async fn attempt(
     via: Via<'_>,
     download: &Download,
     progress: &Progress,
-    ceiling: Ceiling,
+    pace: Pace,
 ) -> Result<(), Failed<DownloadError>> {
     let mut attempt = Attempt {
         part: part_path(&download.path),
@@ -782,7 +801,7 @@ async fn attempt(
         received: 0,
         in_place: false,
     };
-    receive(via, download, &mut attempt, ceiling).await?;
+    receive(via, download, &mut attempt, pace).await?;
     attempt.in_place = true;
     Ok(())
 }
@@ -791,7 +810,7 @@ async fn receive(
     via: Via<'_>,
     download: &Download,
     attempt: &mut Attempt<'_>,
-    ceiling: Ceiling,
+    pace: Pace,
 ) -> Result<(), Failed<DownloadError>> {
     let part = &attempt.part.clone();
     let network = |source: reqwest::Error| {
@@ -841,27 +860,24 @@ async fn receive(
     }
     let mut file = File::create(part).await.map_err(io(part))?;
     let mut hasher = sha1::Sha1::new();
-    let body = async {
-        while let Some(chunk) = response.chunk().await.map_err(network)? {
-            let length = chunk.len() as u64;
-            if attempt.received + length > download.size {
-                return Err(mismatch().into());
-            }
-            file.write_all(&chunk).await.map_err(io(part))?;
-            hasher.update(&chunk);
-            attempt.received += length;
-            attempt.progress.advance(length);
+    let mut window = Window::open();
+    while let Some(chunk) = response.chunk().await.map_err(network)? {
+        let length = chunk.len() as u64;
+        if attempt.received + length > download.size {
+            return Err(mismatch().into());
         }
-        Ok::<(), Failed<DownloadError>>(())
-    };
-    let allowed = ceiling.of(download.size);
-    match tokio::time::timeout(allowed, body).await {
-        Ok(received) => received?,
-        Err(_) => {
+        file.write_all(&chunk).await.map_err(io(part))?;
+        hasher.update(&chunk);
+        attempt.received += length;
+        attempt.progress.advance(length);
+        if !window.keeps(pace, length) {
             log::warn!(
-                "download of {} was cut after {} s, it came in too slowly",
+                "download of {} is cut at {} of {} bytes: fewer than {} bytes came in {} s",
                 download.path.display(),
-                allowed.as_secs()
+                attempt.received,
+                download.size,
+                pace.least,
+                pace.window.as_secs_f32()
             );
             return Err(DownloadError::TooSlow {
                 name: name_of(download),
@@ -1294,6 +1310,50 @@ mod tests {
         assert!(!part.exists());
         assert!(!download.path.exists());
         assert_eq!(progress.snapshot(), snapshot(0, STALLED_SIZE));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn download_that_keeps_pace_is_not_cut_however_long_it_takes() {
+        let dir = scratch_dir("download-steady");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let published = vec![b'x'; 15 * 2048];
+        tokio::spawn({
+            let published = published.clone();
+            async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                read_head(&mut stream).await;
+                let head = format!(
+                    "HTTP/1.1 200 Answer\r\nContent-Length: {}\r\n\r\n",
+                    published.len()
+                );
+                stream.write_all(head.as_bytes()).await.unwrap();
+                for piece in published.chunks(2048) {
+                    stream.write_all(piece).await.unwrap();
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        });
+        let download = Download {
+            url: format!("http://{address}/steady"),
+            hosts: Hosts::Any,
+            path: dir.join("steady"),
+            size: published.len() as u64,
+            sha1: Sha1::of(&published),
+        };
+        let progress = Progress::new();
+
+        downloader()
+            .fetch(vec![download.clone()], &progress)
+            .await
+            .unwrap();
+
+        assert_eq!(std::fs::read(&download.path).unwrap(), published);
+        assert_eq!(
+            progress.snapshot(),
+            snapshot(published.len() as u64, published.len() as u64)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
