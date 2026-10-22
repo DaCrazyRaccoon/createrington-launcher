@@ -962,7 +962,7 @@ impl Installer {
         }
     }
 
-    /// The mod IDs of every jar in `mods`, read off the runtime, when a jar is about to come in. Empty otherwise.
+    /// The mod IDs of every switched on jar in `mods`, read off the runtime, when a jar is about to come in. Empty otherwise.
     async fn installed_mod_ids(
         &self,
         entries: &[ContentEntry],
@@ -977,7 +977,9 @@ impl Installer {
         let instance = self.instance.folder().to_owned();
         let jars: Vec<String> = entries
             .iter()
-            .filter(|entry| entry.folder == PackFolder::Mods && entry.kind == EntryKind::File)
+            .filter(|entry| {
+                entry.folder == PackFolder::Mods && entry.kind == EntryKind::File && entry.enabled
+            })
             .map(|entry| entry.path.clone())
             .collect();
         tokio::task::spawn_blocking(move || {
@@ -2628,6 +2630,57 @@ pub(crate) mod tests {
         assert!(!instance.join("mods/sodium.jar").exists());
         assert!(!instance.join("mods/lithium.jar.disabled").exists());
         assert!(!instance.join("added.json").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_switched_off_jar_does_not_hide_a_chosen_dependency() {
+        let (installer, site, root, _) = installer("manage-add-off").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let instance = root.join("instances/dev");
+        std::fs::write(
+            instance.join("mods/lithium-by-hand.jar.disabled"),
+            jar("lithium"),
+        )
+        .unwrap();
+        let modrinth = FakeContent::new(ProjectSource::Modrinth)
+            .project("sodium", "sodium", ContentKind::Mod)
+            .project("lithium", "lithium", ContentKind::Mod)
+            .file(
+                &site,
+                "sodium",
+                "sodium-v1",
+                "sodium.jar",
+                Some(&jar("sodium")),
+                &[("lithium", true)],
+            )
+            .file(
+                &site,
+                "lithium",
+                "lithium-v1",
+                "lithium.jar",
+                Some(&jar("lithium")),
+                &[],
+            );
+
+        let plan = installer
+            .content_plan(&modrinth, "sodium-v1")
+            .await
+            .unwrap();
+        assert!(matches!(
+            &plan.dependencies[0].state,
+            DependencyState::Install { file } if file.id == "lithium-v1"
+        ));
+
+        let installed = installer
+            .content_install(&modrinth, "sodium-v1", &["lithium".to_owned()])
+            .await
+            .unwrap();
+        assert_eq!(installed.installed, ["mods/sodium.jar", "mods/lithium.jar"]);
+        assert!(installed.skipped.is_empty());
+        assert!(instance.join("mods/lithium.jar").exists());
+        assert!(instance.join("mods/lithium-by-hand.jar.disabled").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
