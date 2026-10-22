@@ -262,10 +262,10 @@ impl Auth {
     }
 
     /// Signs in again with the stored Microsoft refresh token, under the flow lock.
-    /// `None` when there is none or Microsoft no longer takes it: nobody is signed in then.
+    /// `None` when there is none or Microsoft no longer takes it: the player is signed out then.
     async fn renew_session(&self) -> Result<Option<Profile>, AuthError> {
         let Some(refresh_token) = self.with_store(&self.store, |store| store.load()).await? else {
-            *self.session.write().await = None;
+            self.forget().await?;
             return Ok(None);
         };
         let client_id = self.client_id()?;
@@ -1497,6 +1497,28 @@ mod tests {
         assert_eq!(store.token(), None);
         assert_eq!(app_store.token(), None);
         assert_eq!(auth.step(), None);
+    }
+
+    #[tokio::test]
+    async fn minecraft_session_without_a_stored_refresh_token_signs_the_player_out() {
+        let (server, asked) = app_answering(vec![]).await;
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = left_open_overnight(&server, MemoryStore::default(), app_store.clone()).await;
+        auth.publish(Some(Membership::Member));
+        let mut changes = auth.membership_changes();
+        changes.borrow_and_update();
+
+        let error = auth.latest_pack("createrington").await.unwrap_err();
+
+        assert!(
+            matches!(error, ApiError::SignedOut { code: None }),
+            "{error}"
+        );
+        assert_eq!(asked.lock().unwrap().len(), 0);
+        assert_eq!(auth.profile().await, None);
+        assert_eq!(app_store.token(), None);
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(*changes.borrow_and_update(), None);
     }
 
     #[tokio::test]
