@@ -15,8 +15,8 @@ use crate::error::{ApiError, ErrorBody, ErrorCode};
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const VERSION_HEADER: &str = "X-Launcher-Version";
 const PLATFORM_HEADER: &str = "X-Launcher-Platform";
-/// A path the app rate limited is left alone for the wait it asked for, but never longer than this: the app's longest window.
-const LONGEST_HOLD: Duration = Duration::from_secs(15 * 60);
+/// The wait the app asks for is taken at face value up to this, the app's longest window: the hold and the wait the caller is told are the same.
+const LONGEST_WAIT: Duration = Duration::from_secs(15 * 60);
 
 /// The wait a server asks for with `Retry-After`, given in seconds or as an HTTP date. A date that has passed is no wait.
 pub fn retry_after(headers: &HeaderMap) -> Option<Duration> {
@@ -99,7 +99,6 @@ impl ApiClient {
         if wait.is_zero() {
             return;
         }
-        let wait = wait.min(LONGEST_HOLD);
         log::info!(
             "{} is not asked again for {} s, as the app asked",
             route(path),
@@ -191,7 +190,7 @@ impl ApiClient {
             return Ok(response);
         }
 
-        let retry_after = retry_after(response.headers());
+        let retry_after = retry_after(response.headers()).map(|wait| wait.min(LONGEST_WAIT));
         let text = response.text().await.unwrap_or_default();
         let (code, message) = match serde_json::from_str::<ErrorBody>(&text) {
             Ok(body) => (body.error.code, body.message),
@@ -476,6 +475,24 @@ pub(crate) mod tests {
         let again = api.challenge().await.err().unwrap();
 
         assert!(matches!(again, ApiError::Network(_)), "{again:?}");
+    }
+
+    #[tokio::test]
+    async fn a_wait_longer_than_the_longest_window_is_cut_to_it_for_the_caller_and_the_hold() {
+        let (api, _request) =
+            serve_with(429, "Retry-After: 99999999999\r\n".into(), RATE_LIMIT).await;
+
+        for _ in 0..2 {
+            let error = api.challenge().await.err().unwrap();
+            let ApiError::Refused {
+                retry_after: Some(wait),
+                ..
+            } = error
+            else {
+                panic!("{error:?}");
+            };
+            assert!(wait <= LONGEST_WAIT, "{wait:?}");
+        }
     }
 
     #[test]
