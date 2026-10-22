@@ -284,6 +284,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn file_that_is_no_cache_is_set_aside_and_made_again() {
+        let dir = std::env::temp_dir().join(format!(
+            "launcher-servers-cache-damaged-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("servers.sqlite");
+        std::fs::write(&path, b"this is not a database").unwrap();
+
+        let remade = Cache::open(&path).unwrap();
+        assert!(remade.statuses().await.unwrap().is_empty());
+        remade
+            .remember_status(
+                "a.example",
+                CachedStatus {
+                    checked_at: u64::try_from(now()).unwrap(),
+                    ..status(true, None)
+                },
+            )
+            .await
+            .unwrap();
+        drop(remade);
+
+        let aside = dir.join("servers.sqlite.damaged");
+        assert_eq!(std::fs::read(aside).unwrap(), b"this is not a database");
+        let reopened = Cache::open(&path).unwrap();
+        assert!(reopened.statuses().await.unwrap().contains_key("a.example"));
+        drop(reopened);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn cache_that_cannot_be_opened_right_now_is_left_as_it_is() {
         let dir = std::env::temp_dir().join(format!(
             "launcher-servers-cache-busy-{}",
