@@ -14,6 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::{
     content::Identified,
     inspect::{FileInfo, INSPECTOR_VERSION},
+    sqlite::{open_or_recreate, SqliteError},
 };
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -147,7 +148,6 @@ const REMEMBER_FILE: &str =
 const LOOKUP: &str = "SELECT source, id, slug, kind, name, summary, author, icon_url, url, seen_at
     FROM projects WHERE source = ?1 AND id = ?2";
 const LOOKUP_FILE: &str = "SELECT source, project_id, seen_at FROM pack_files WHERE file_id = ?1";
-const SIDE_FILES: [&str; 3] = ["-journal", "-wal", "-shm"];
 
 /// Why the cache could not answer. Nothing depends on the cache, so callers log and carry on.
 #[derive(Debug, thiserror::Error)]
@@ -156,6 +156,15 @@ pub enum CacheError {
     Sqlite(#[from] rusqlite::Error),
     #[error("the project cache stopped answering")]
     Stopped,
+}
+
+impl SqliteError for CacheError {
+    fn sqlite(&self) -> Option<&rusqlite::Error> {
+        match self {
+            Self::Sqlite(error) => Some(error),
+            Self::Stopped => None,
+        }
+    }
 }
 
 /// A project as the cache holds it, with when the app last confirmed it, in seconds since 1970.
@@ -227,51 +236,38 @@ pub(crate) struct IdentityAnswer {
     pub since: Option<u64>,
 }
 
-/// What the app said about projects, kept across starts so the Contents page can name a file without waiting for an answer. Everything in it can be asked for again, so a damaged cache is thrown away and made anew.
+/// What the app said about projects, kept across starts so the Contents page can name a file without waiting for an answer. Everything in it can be asked for again, so a damaged cache is set aside and made anew.
 #[derive(Clone)]
 pub struct ProjectCache {
     connection: Arc<Mutex<Connection>>,
 }
 
 impl ProjectCache {
-    /// Opens the cache at `path`, making it when it is missing. A file that cannot be opened is deleted and made again; when that fails too, the cache lives in memory for this run.
+    /// Opens the cache at `path`, making it when it is missing. Only a file that is no database, or a damaged one, is set aside and made again. A file that cannot be opened for any other reason, a busy one for instance, is left as it is: the cache then lives in memory for this run.
     pub fn open(path: &Path) -> Result<Self, CacheError> {
-        let first = Self::open_file(path);
-        let Err(error) = first else {
-            return first;
-        };
-        log::warn!(
-            "the project cache {} could not be opened and is made again: {error}",
-            path.display()
-        );
-        if let Err(error) = std::fs::remove_file(path) {
-            log::warn!("the project cache could not be deleted: {error}");
-        }
-        for ending in SIDE_FILES {
-            let mut side = path.as_os_str().to_owned();
-            side.push(ending);
-            let _ = std::fs::remove_file(side);
-        }
-        match Self::open_file(path) {
-            Ok(cache) => Ok(cache),
-            Err(error) => {
-                log::warn!("the project cache lives in memory for this run: {error}");
-                Self::in_memory()
-            }
-        }
+        Self::open_within(path, BUSY_TIMEOUT)
+    }
+
+    fn open_within(path: &Path, wait: Duration) -> Result<Self, CacheError> {
+        open_or_recreate(
+            path,
+            "project cache",
+            |path| Self::open_file(path, wait),
+            Self::in_memory,
+        )
     }
 
     /// A cache that forgets everything when the launcher closes.
     pub fn in_memory() -> Result<Self, CacheError> {
-        Self::prepared(Connection::open_in_memory()?)
+        Self::prepared(Connection::open_in_memory()?, BUSY_TIMEOUT)
     }
 
-    fn open_file(path: &Path) -> Result<Self, CacheError> {
-        Self::prepared(Connection::open(path)?)
+    fn open_file(path: &Path, wait: Duration) -> Result<Self, CacheError> {
+        Self::prepared(Connection::open(path)?, wait)
     }
 
-    fn prepared(connection: Connection) -> Result<Self, CacheError> {
-        connection.busy_timeout(BUSY_TIMEOUT)?;
+    fn prepared(connection: Connection, wait: Duration) -> Result<Self, CacheError> {
+        connection.busy_timeout(wait)?;
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if version != SCHEMA_VERSION {
             if version != 0 {
@@ -1067,6 +1063,7 @@ mod tests {
                 .unwrap()
                 .into_inner()
                 .unwrap(),
+            BUSY_TIMEOUT,
         )
         .unwrap();
         assert_eq!(
@@ -1206,6 +1203,7 @@ mod tests {
                 .unwrap()
                 .into_inner()
                 .unwrap(),
+            BUSY_TIMEOUT,
         )
         .unwrap();
         let kept: Vec<String> = later
@@ -1292,6 +1290,46 @@ mod tests {
             remade.lookup(vec![key(&sodium())]).await.unwrap()[0].project,
             sodium()
         );
+        drop(remade);
+        let aside = dir.join("projects.sqlite.damaged");
+        assert_eq!(
+            std::fs::read(aside).unwrap(),
+            b"not a database at all, just text"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cache_that_cannot_be_opened_right_now_is_left_as_it_is() {
+        let dir = scratch_dir("cache-busy");
+        let path = dir.join("projects.sqlite");
+        {
+            let cache = ProjectCache::open(&path).unwrap();
+            cache.remember(vec![create()]).await.unwrap();
+        }
+        let holder = Connection::open(&path).unwrap();
+        holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
+
+        let opened = ProjectCache::open_within(&path, Duration::from_millis(50)).unwrap();
+
+        assert!(opened
+            .lookup(vec![key(&create())])
+            .await
+            .unwrap()
+            .is_empty());
+        opened.remember(vec![sodium()]).await.unwrap();
+        assert_eq!(
+            opened.lookup(vec![key(&sodium())]).await.unwrap()[0].project,
+            sodium()
+        );
+        drop(opened);
+        holder.execute_batch("ROLLBACK").unwrap();
+        drop(holder);
+        assert!(!dir.join("projects.sqlite.damaged").exists());
+        let reopened = ProjectCache::open(&path).unwrap();
+        let found = reopened.lookup(vec![key(&create())]).await.unwrap();
+        assert_eq!(found[0].project, create());
+        drop(reopened);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
