@@ -10,9 +10,10 @@ use crate::{
     xbox::XstsToken,
 };
 
-const LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
-const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
-const JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
+pub(crate) const LOGIN_URL: &str =
+    "https://api.minecraftservices.com/authentication/login_with_xbox";
+pub(crate) const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+pub(crate) const JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 const SERVICE: &str = "Minecraft";
 /// A Minecraft token lasts a day; a longer lifetime from Mojang is cut to it, so an absurd one cannot overflow the clock.
 const LONGEST_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
@@ -89,9 +90,13 @@ impl From<ProfileResponse> for Profile {
     }
 }
 
-pub async fn login(http: &Client, xsts: &XstsToken) -> Result<MinecraftToken, AuthError> {
+pub async fn login(
+    http: &Client,
+    url: &str,
+    xsts: &XstsToken,
+) -> Result<MinecraftToken, AuthError> {
     let response = http
-        .post(LOGIN_URL)
+        .post(url)
         .json(&json!({
             "identityToken": format!("XBL3.0 x={};{}", xsts.user_hash, xsts.token),
         }))
@@ -104,12 +109,9 @@ pub async fn login(http: &Client, xsts: &XstsToken) -> Result<MinecraftToken, Au
     Ok(login.into())
 }
 
-pub async fn profile(http: &Client, access_token: &str) -> Result<Profile, AuthError> {
-    let response = http
-        .get(PROFILE_URL)
-        .bearer_auth(access_token)
-        .send()
-        .await?;
+/// `NotOwned` when the account has no Minecraft.
+pub async fn profile(http: &Client, url: &str, access_token: &str) -> Result<Profile, AuthError> {
+    let response = http.get(url).bearer_auth(access_token).send().await?;
     match response.status() {
         StatusCode::NOT_FOUND => Err(AuthError::NotOwned),
         status if !status.is_success() => Err(AuthError::service(SERVICE, response).await),
@@ -117,14 +119,16 @@ pub async fn profile(http: &Client, access_token: &str) -> Result<Profile, AuthE
     }
 }
 
+/// Proves the player's identity to the server `server_id`, the way the game does on joining one.
 pub async fn join(
     http: &Client,
+    url: &str,
     access_token: &str,
     uuid: &str,
     server_id: &str,
 ) -> Result<(), AuthError> {
     let response = http
-        .post(JOIN_URL)
+        .post(url)
         .json(&json!({
             "accessToken": access_token,
             "selectedProfile": uuid,
