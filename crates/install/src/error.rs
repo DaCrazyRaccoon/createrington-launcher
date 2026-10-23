@@ -34,6 +34,13 @@ pub enum InstallError {
     Response(#[source] serde_json::Error),
     #[error("The download servers sent more data than this launcher accepts. Try again.")]
     Oversized,
+    /// A pack whose overrides hold more than `limit` bytes together: `entry` is where they go past it.
+    #[error("{pack} ships more than this launcher takes from one modpack: {entry} takes its files past {}.", at_most(.limit))]
+    OversizedPack {
+        pack: String,
+        entry: String,
+        limit: u64,
+    },
     #[error("The download servers listed a file outside the game folder.")]
     UnsafePath,
     #[error("Minecraft {0} does not exist.")]
@@ -221,6 +228,7 @@ impl InstallError {
             | Self::UnsafePath
             | Self::Archive(_)
             | Self::Pack => "response",
+            Self::OversizedPack { .. } => "oversized-pack",
             Self::UnknownVersion(_) => "unknown-version",
             Self::UnsupportedVersion(_) => "unsupported-version",
             Self::NoRuntime => "no-runtime",

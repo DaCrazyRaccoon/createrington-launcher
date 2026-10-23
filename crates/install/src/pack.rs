@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
-    archive,
+    archive::{self, Extract},
     cache::ProjectCache,
     content::{
         self, Added, AddedFile, AddedSource, EntryKind, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS,
@@ -38,6 +38,8 @@ pub(crate) const DISABLED_SUFFIX: &str = ".disabled";
 const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
 const SWAP_FILE: &str = "pack.installing.json";
 const STAGING_DIR: &str = "pack.new";
+/// What the overrides of one pack may hold together: its mods and resource packs are listed and downloaded, this is for what it ships next to them.
+pub(crate) const MAX_OVERRIDES_BYTES: u64 = 4_000_000_000;
 /// Marks an instance whose pack file is still being downloaded. One that carries it at the next start never got its pack and is removed.
 pub(crate) const ADDING_FILE: &str = "pack.adding";
 /// What a downloaded pack file is called next to the kept one until it takes the kept one's place.
@@ -488,15 +490,19 @@ struct Rename {
     to: String,
 }
 
+/// An override of the release: `entry` of the plan's archive, going to `path` of the instance.
 struct Override {
     path: String,
-    contents: Vec<u8>,
+    entry: String,
+    size: u64,
     changed: bool,
 }
 
 /// Everything a pack release still needs in an instance, worked out before the first mod is downloaded.
 pub(crate) struct PackPlan {
     instance: PathBuf,
+    /// The pack file the overrides are taken out of.
+    archive: PathBuf,
     batch: Batch,
     incoming: Vec<String>,
     renames: Vec<Rename>,
@@ -1060,26 +1066,20 @@ pub(crate) async fn plan_zip(
         let path = path.to_owned();
         shipped.push((path, entry));
     }
-    let entries: Vec<&str> = shipped.iter().map(|(_, entry)| entry.as_str()).collect();
-    let contents = archive::read(zip, &entries).await?;
     let mut overrides = Vec::new();
     let mut recorded = Vec::new();
-    for ((path, _), contents) in shipped.into_iter().zip(contents) {
-        let sha1 = Sha1::of(&contents);
+    for file in measure_overrides(zip, &manifest.name, shipped, MAX_OVERRIDES_BYTES).await? {
         let untouched = repair.is_none()
             && !before.bases.is_empty()
             && before
                 .bases
                 .iter()
-                .all(|base| base.shipped(&path) == Some(sha1));
-        recorded.push(InstalledFile {
-            path: path.clone(),
-            size: contents.len() as u64,
-            sha1,
-        });
+                .all(|base| base.shipped(&file.path) == Some(file.sha1));
+        recorded.push(file.installed());
         overrides.push(Override {
-            path,
-            contents,
+            path: file.path,
+            entry: file.entry,
+            size: file.size,
             changed: !untouched,
         });
     }
@@ -1104,6 +1104,7 @@ pub(crate) async fn plan_zip(
 
     Ok(PackPlan {
         instance: instance.to_owned(),
+        archive: zip.to_owned(),
         batch: Batch::new(downloads),
         incoming,
         renames,
@@ -1133,13 +1134,69 @@ pub(crate) struct ListedFile {
     pub hosts: Hosts,
 }
 
-/// A release of a pack that names its files by path and hash, as a Modrinth pack does, with its overrides read: the paths are the caller's to check, and a path listed twice is taken once.
+/// A file a pack ships next to the listed ones, measured in the pack file and left there until the install: `entry` of the pack file, going to `path` of the instance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Shipped {
+    pub path: String,
+    pub entry: String,
+    pub size: u64,
+    pub sha1: Sha1,
+}
+
+impl Shipped {
+    fn installed(&self) -> InstalledFile {
+        InstalledFile {
+            path: self.path.clone(),
+            size: self.size,
+            sha1: self.sha1,
+        }
+    }
+}
+
+/// Measures the overrides of the pack `name` in the pack file at `archive`, each given as `(path, entry)`, without keeping any of them: they are hashed as they stream out of the file. Together they may hold `budget` bytes as they decompress, whatever the file claims, and the one that takes them past it fails the plan as `OversizedPack`.
+pub(crate) async fn measure_overrides(
+    archive: &Path,
+    name: &str,
+    entries: Vec<(String, String)>,
+    budget: u64,
+) -> Result<Vec<Shipped>, InstallError> {
+    let names: Vec<&str> = entries.iter().map(|(_, entry)| entry.as_str()).collect();
+    let pack = match name.trim() {
+        "" => "This modpack".to_owned(),
+        name => name.to_owned(),
+    };
+    let over = move |entry: String| {
+        log::error!(
+            "{entry} takes the overrides of the pack past {budget} bytes, the pack is refused"
+        );
+        InstallError::OversizedPack {
+            pack: pack.clone(),
+            entry,
+            limit: budget,
+        }
+    };
+    let measured = archive::measure(archive, &names, budget, over).await?;
+    Ok(entries
+        .into_iter()
+        .zip(measured)
+        .map(|((path, entry), measured)| Shipped {
+            path,
+            entry,
+            size: measured.size,
+            sha1: measured.sha1,
+        })
+        .collect())
+}
+
+/// A release of a pack that names its files by path and hash, as a Modrinth pack does, with its overrides measured: the paths are the caller's to check, and a path listed twice is taken once.
 pub(crate) struct Listing {
     /// The record of the release, without its files and overrides.
     pub record: PackRecord,
+    /// The pack file, which holds the overrides until the install.
+    pub archive: PathBuf,
     pub files: Vec<ListedFile>,
-    /// Path and contents of every file the pack ships next to the listed ones.
-    pub overrides: Vec<(String, Vec<u8>)>,
+    /// Every file the pack ships next to the listed ones.
+    pub overrides: Vec<Shipped>,
 }
 
 /// Compares a release that names its files by path and hash with what the launcher put into the instance before, as `plan` does for a release the app announces: a file in place with its hash stays, a new one is downloaded, and one that is gone is removed. Nothing in the instance changes yet. A file the player switched off stays off, also when the release changes it, unless `repair` is set, which also hashes every file and counts it into the progress and puts every override back. A file of the player's at a listed path makes way for the pack's and is told in the outcome.
@@ -1150,6 +1207,7 @@ pub(crate) async fn plan_listed(
 ) -> Result<PackPlan, InstallError> {
     let Listing {
         mut record,
+        archive,
         files,
         overrides,
     } = listing;
@@ -1270,26 +1328,25 @@ pub(crate) async fn plan_listed(
     }
 
     let mut shipped = Vec::new();
-    for (path, contents) in overrides {
-        if !paths.insert(key(&path)) {
-            log::warn!("skipping {path} of the pack's overrides: the pack lists that file already");
+    for file in overrides {
+        if !paths.insert(key(&file.path)) {
+            log::warn!(
+                "skipping {} of the pack's overrides: the pack lists that file already",
+                file.path
+            );
             continue;
         }
-        let sha1 = Sha1::of(&contents);
         let untouched = repair.is_none()
             && !before.bases.is_empty()
             && before
                 .bases
                 .iter()
-                .all(|base| base.shipped(&path) == Some(sha1));
-        record.overrides.push(InstalledFile {
-            path: path.clone(),
-            size: contents.len() as u64,
-            sha1,
-        });
+                .all(|base| base.shipped(&file.path) == Some(file.sha1));
+        record.overrides.push(file.installed());
         shipped.push(Override {
-            path,
-            contents,
+            path: file.path,
+            entry: file.entry,
+            size: file.size,
             changed: !untouched,
         });
     }
@@ -1312,6 +1369,7 @@ pub(crate) async fn plan_listed(
 
     Ok(PackPlan {
         instance: instance.to_owned(),
+        archive,
         batch: Batch::new(downloads),
         incoming,
         renames,
@@ -1347,11 +1405,7 @@ pub(crate) async fn mod_id_of(path: PathBuf) -> Option<String> {
 
 impl PackPlan {
     pub(crate) fn size(&self) -> u64 {
-        let overrides: u64 = self
-            .overrides
-            .iter()
-            .map(|file| file.contents.len() as u64)
-            .sum();
+        let overrides: u64 = self.overrides.iter().map(|file| file.size).sum();
         self.batch.size() + overrides
     }
 
@@ -1378,6 +1432,17 @@ impl PackPlan {
         if !self.manual.is_empty() {
             return Err(InstallError::ManualFiles(self.manual));
         }
+        let extracts = self
+            .overrides
+            .iter()
+            .map(|file| Extract {
+                entry: file.entry.clone(),
+                target: staging.join(&file.path),
+                size: Some(file.size),
+            })
+            .collect();
+        archive::extract(&self.archive, extracts).await?;
+        progress.advance(self.overrides.iter().map(|file| file.size).sum());
 
         let mut added = self.added;
         let mut added_changed = self.added_changed;
@@ -1455,12 +1520,17 @@ impl PackPlan {
             let target = instance.join(&file.path);
             let there = fs::try_exists(&target).await.unwrap_or(false);
             let kept = there && (!file.changed || PLAYER_FILES.contains(&file.path.as_str()));
-            if !kept {
-                write_in_place(&target, &file.contents)
+            if kept {
+                continue;
+            }
+            if let Some(folder) = target.parent() {
+                fs::create_dir_all(folder)
                     .await
                     .map_err(InstallError::Disk)?;
             }
-            progress.advance(file.contents.len() as u64);
+            move_into_place(&staging.join(&file.path), &target)
+                .await
+                .map_err(InstallError::Disk)?;
         }
         if let Some(manifest) = &self.manifest {
             write_in_place(&instance.join(MANIFEST_FILE), manifest)
@@ -1513,7 +1583,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::{
         error::manual_names,
-        testing::{archive_of, scratch_dir, Site},
+        testing::{archive_of, deflated_archive_of, scratch_dir, Site},
     };
 
     /// Stands in for the main app: answers with the pack and the files it was given.
@@ -1791,7 +1861,7 @@ pub(crate) mod tests {
                 .zip(overrides)
                 .map(|(name, (_, contents))| (name.as_str(), *contents)),
         );
-        archive_of(&entries)
+        deflated_archive_of(&entries)
     }
 
     pub(crate) fn manifest_of(
@@ -2508,6 +2578,113 @@ pub(crate) mod tests {
         );
         assert_eq!(record.shipped("kubejs/stale.js"), None);
         let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn override_of_a_hundred_megabytes_installs_from_the_pack_file() {
+        const BIG: usize = 100_000_000;
+        let instance = scratch_dir("pack-big-override");
+        let site = Site::open().await;
+        let shader: &'static [u8] = Box::leak(vec![0u8; BIG].into_boxed_slice());
+        let overrides: Overrides = Box::leak(Box::new([
+            ("config/create.toml", b"pack settings" as &[u8]),
+            ("shaderpacks/complementary.zip", shader),
+        ]));
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, overrides);
+        let progress = Progress::new();
+
+        install(&instance, &source, &progress).await.unwrap();
+
+        let shader_on_disk = instance.join("shaderpacks/complementary.zip");
+        assert_eq!(
+            std::fs::metadata(&shader_on_disk).unwrap().len(),
+            BIG as u64
+        );
+        assert_eq!(
+            std::fs::read(instance.join("config/create.toml")).unwrap(),
+            b"pack settings"
+        );
+        assert!(nothing_under_way(&instance));
+        let snapshot = progress.snapshot();
+        assert_eq!(snapshot.done, snapshot.total);
+        assert_eq!(snapshot.total, MODS_BYTES + 13 + BIG as u64);
+        let record = record(&instance).await.unwrap().unwrap();
+        assert_eq!(
+            record.shipped("shaderpacks/complementary.zip"),
+            Some(Sha1::of(shader))
+        );
+        assert!(record.intact(&instance).await);
+        let _ = std::fs::remove_dir_all(&instance);
+    }
+
+    #[tokio::test]
+    async fn overrides_past_the_budget_fail_the_plan_naming_the_pack_and_the_entry() {
+        let dir = scratch_dir("pack-overrides-budget");
+        let zip = dir.join("pack.zip");
+        std::fs::write(
+            &zip,
+            archive_of(&[
+                ("overrides/config/create.toml", b"settings"),
+                ("overrides/kubejs/startup.js", b"script"),
+            ]),
+        )
+        .unwrap();
+        let entries = || {
+            vec![
+                (
+                    "config/create.toml".to_owned(),
+                    "overrides/config/create.toml".to_owned(),
+                ),
+                (
+                    "kubejs/startup.js".to_owned(),
+                    "overrides/kubejs/startup.js".to_owned(),
+                ),
+            ]
+        };
+
+        let measured = measure_overrides(&zip, "Createrington", entries(), 14)
+            .await
+            .unwrap();
+        let refused = measure_overrides(&zip, "Createrington", entries(), 13).await;
+        let unnamed = measure_overrides(&zip, " ", entries(), 13).await;
+
+        assert_eq!(
+            measured,
+            [
+                Shipped {
+                    path: "config/create.toml".into(),
+                    entry: "overrides/config/create.toml".into(),
+                    size: 8,
+                    sha1: Sha1::of(b"settings"),
+                },
+                Shipped {
+                    path: "kubejs/startup.js".into(),
+                    entry: "overrides/kubejs/startup.js".into(),
+                    size: 6,
+                    sha1: Sha1::of(b"script"),
+                },
+            ]
+        );
+        assert!(matches!(
+            refused,
+            Err(InstallError::OversizedPack { pack, entry, limit: 13 })
+                if pack == "Createrington" && entry == "overrides/kubejs/startup.js"
+        ));
+        assert!(matches!(
+            unnamed,
+            Err(InstallError::OversizedPack { pack, .. }) if pack == "This modpack"
+        ));
+        let text = InstallError::OversizedPack {
+            pack: "Createrington".into(),
+            entry: "overrides/kubejs/startup.js".into(),
+            limit: MAX_OVERRIDES_BYTES,
+        }
+        .to_string();
+        assert_eq!(
+            text,
+            "Createrington ships more than this launcher takes from one modpack: overrides/kubejs/startup.js takes its files past 4.0 GB."
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

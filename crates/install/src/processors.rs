@@ -193,6 +193,7 @@ pub(crate) fn prepare(
             prepared.extracts.push(Extract {
                 entry: entry.to_owned(),
                 target,
+                size: None,
             });
             value
         };

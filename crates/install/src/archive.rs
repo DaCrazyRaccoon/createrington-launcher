@@ -1,12 +1,13 @@
 use std::{
     fs::File,
-    io::{self, Read},
+    io::{self, BufWriter, Read, Write},
     path::{Path, PathBuf},
 };
 
+use sha1::Digest;
 use zip::{result::ZipError, ZipArchive};
 
-use crate::{abandon, error::InstallError};
+use crate::{abandon, error::InstallError, hash::Sha1};
 
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MANIFEST_ENTRY: &str = "META-INF/MANIFEST.MF";
@@ -17,6 +18,15 @@ const MAIN_CLASS: &str = "Main-Class:";
 pub(crate) struct Extract {
     pub entry: String,
     pub target: PathBuf,
+    /// How large the entry is when that is known: one that holds anything else is refused as damaged, so no more than this is ever written.
+    pub size: Option<u64>,
+}
+
+/// What an entry holds, learned by streaming it through the hash without keeping it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Measured {
+    pub size: u64,
+    pub sha1: Sha1,
 }
 
 /// The name of every file of a zip or jar file. Folders are left out.
@@ -50,7 +60,41 @@ pub(crate) async fn read(archive: &Path, entries: &[&str]) -> Result<Vec<Vec<u8>
     .await
 }
 
-/// Writes entries of a zip or jar file to disk. An extract that is dropped stops after the file it is at.
+/// The size and SHA-1 of the named entries, in the order they were asked for, streamed so that none of them is held. Together they may hold `budget` bytes, counted as they decompress whatever their headers claim: the entry that takes them past it fails the call with `over` of its name.
+pub(crate) async fn measure(
+    archive: &Path,
+    entries: &[&str],
+    budget: u64,
+    over: impl Fn(String) -> InstallError + Send + 'static,
+) -> Result<Vec<Measured>, InstallError> {
+    let archive = archive.to_owned();
+    let entries: Vec<String> = entries.iter().map(|entry| (*entry).to_owned()).collect();
+    let (_waiting, abandoned) = abandon::waiting();
+    blocking(move || {
+        let mut archive = open(&archive)?;
+        let mut left = budget;
+        let mut measured = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            if abandoned.is_set() {
+                break;
+            }
+            let mut hasher = sha1::Sha1::new();
+            let size = match copy_entry(&mut archive, entry, left, &mut hasher)? {
+                Some(size) => size,
+                None => return Err(over(entry.clone())),
+            };
+            left -= size;
+            measured.push(Measured {
+                size,
+                sha1: Sha1::from(hasher),
+            });
+        }
+        Ok(measured)
+    })
+    .await
+}
+
+/// Writes entries of a zip or jar file to disk, each streamed to its target. An extract that is dropped stops after the file it is at.
 pub(crate) async fn extract(archive: &Path, files: Vec<Extract>) -> Result<(), InstallError> {
     let archive = archive.to_owned();
     let (_waiting, abandoned) = abandon::waiting();
@@ -60,15 +104,56 @@ pub(crate) async fn extract(archive: &Path, files: Vec<Extract>) -> Result<(), I
             if abandoned.is_set() {
                 break;
             }
-            let contents = read_entry(&mut archive, &file.entry)?;
             if let Some(folder) = file.target.parent() {
                 std::fs::create_dir_all(folder).map_err(InstallError::Disk)?;
             }
-            std::fs::write(&file.target, contents).map_err(InstallError::Disk)?;
+            let written = write_entry(&mut archive, file);
+            if written.is_err() {
+                let _ = std::fs::remove_file(&file.target);
+            }
+            written?;
         }
         Ok(())
     })
     .await
+}
+
+fn write_entry(archive: &mut ZipArchive<File>, file: &Extract) -> Result<(), InstallError> {
+    let target = File::create(&file.target).map_err(InstallError::Disk)?;
+    let mut target = BufWriter::new(target);
+    let limit = file.size.unwrap_or(MAX_ENTRY_BYTES);
+    let written = match copy_entry(archive, &file.entry, limit, &mut target)? {
+        Some(written) => written,
+        None if file.size.is_some() => return Err(changed(&file.entry)),
+        None => return Err(InstallError::Oversized),
+    };
+    if file.size.is_some_and(|size| size != written) {
+        return Err(changed(&file.entry));
+    }
+    target.flush().map_err(InstallError::Disk)
+}
+
+fn changed(entry: &str) -> InstallError {
+    log::error!("{entry} of a pack holds something else than when the pack was read");
+    InstallError::Archive(ZipError::InvalidArchive(
+        "an entry holds something else than when the archive was read".into(),
+    ))
+}
+
+/// Streams the entry into `into`: how many bytes it holds, or `None` once it holds more than `limit`, where the copy stops.
+fn copy_entry(
+    archive: &mut ZipArchive<File>,
+    entry: &str,
+    limit: u64,
+    into: &mut impl Write,
+) -> Result<Option<u64>, InstallError> {
+    let file = archive.by_name(entry).map_err(|error| {
+        log::error!("could not read {entry} of a downloaded archive: {error}");
+        InstallError::Archive(error)
+    })?;
+    let copied = io::copy(&mut file.take(limit.saturating_add(1)), into)
+        .map_err(|error| InstallError::Archive(ZipError::Io(error)))?;
+    Ok((copied <= limit).then_some(copied))
 }
 
 /// The class a jar file names as its program, from its manifest.
@@ -100,18 +185,11 @@ fn open(archive: &Path) -> Result<ZipArchive<File>, InstallError> {
 }
 
 fn read_entry(archive: &mut ZipArchive<File>, entry: &str) -> Result<Vec<u8>, InstallError> {
-    let file = archive.by_name(entry).map_err(|error| {
-        log::error!("could not read {entry} of a downloaded archive: {error}");
-        InstallError::Archive(error)
-    })?;
     let mut contents = Vec::new();
-    file.take(MAX_ENTRY_BYTES + 1)
-        .read_to_end(&mut contents)
-        .map_err(|error| InstallError::Archive(ZipError::Io(error)))?;
-    if contents.len() as u64 > MAX_ENTRY_BYTES {
-        return Err(InstallError::Oversized);
+    match copy_entry(archive, entry, MAX_ENTRY_BYTES, &mut contents)? {
+        Some(_) => Ok(contents),
+        None => Err(InstallError::Oversized),
     }
-    Ok(contents)
 }
 
 #[cfg(test)]
@@ -200,12 +278,109 @@ mod tests {
             vec![Extract {
                 entry: "data/client.lzma".into(),
                 target: target.clone(),
+                size: None,
             }],
         )
         .await
         .unwrap();
 
         assert_eq!(std::fs::read(target).unwrap(), b"patches");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn entry_that_holds_something_else_than_its_told_size_is_refused_and_leaves_nothing() {
+        let dir = scratch_dir("archive-extract-sized");
+        let path = dir.join("pack.zip");
+        std::fs::write(
+            &path,
+            archive_of(&[
+                ("overrides/config/create.toml", b"settings"),
+                ("overrides/kubejs/startup.js", b"script"),
+            ]),
+        )
+        .unwrap();
+        let work = dir.join("work");
+        let extract = |entry: &str, target: &str, size: u64| Extract {
+            entry: entry.into(),
+            target: work.join(target),
+            size: Some(size),
+        };
+
+        let told = extract(
+            "overrides/config/create.toml",
+            "config/create.toml",
+            b"settings".len() as u64,
+        );
+        super::extract(&path, vec![told]).await.unwrap();
+        let shorter = extract("overrides/kubejs/startup.js", "kubejs/startup.js", 5);
+        let refused = super::extract(&path, vec![shorter]).await;
+        let longer = extract("overrides/kubejs/startup.js", "kubejs/startup.js", 7);
+        let refused_too = super::extract(&path, vec![longer]).await;
+
+        assert_eq!(
+            std::fs::read(work.join("config/create.toml")).unwrap(),
+            b"settings"
+        );
+        assert!(matches!(refused, Err(InstallError::Archive(_))));
+        assert!(matches!(refused_too, Err(InstallError::Archive(_))));
+        assert!(!work.join("kubejs/startup.js").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn measure_hashes_the_entries_in_order_and_stops_at_the_budget() {
+        let dir = scratch_dir("archive-measure");
+        let path = dir.join("pack.zip");
+        std::fs::write(
+            &path,
+            archive_of(&[
+                ("overrides/config/create.toml", b"settings"),
+                ("overrides/kubejs/startup.js", b"script"),
+                ("overrides/options.txt", b"options"),
+            ]),
+        )
+        .unwrap();
+        let entries = [
+            "overrides/kubejs/startup.js",
+            "overrides/config/create.toml",
+            "overrides/options.txt",
+        ];
+        let over = |entry: String| InstallError::OversizedPack {
+            pack: "Test".into(),
+            entry,
+            limit: 0,
+        };
+
+        let measured = measure(&path, &entries, 6 + 8 + 7, over).await.unwrap();
+        let refused = measure(&path, &entries, 6 + 8 + 6, over).await;
+        let missing = measure(&path, &["overrides/gone.txt"], 100, over).await;
+
+        assert_eq!(
+            measured,
+            [
+                Measured {
+                    size: 6,
+                    sha1: Sha1::of(b"script")
+                },
+                Measured {
+                    size: 8,
+                    sha1: Sha1::of(b"settings")
+                },
+                Measured {
+                    size: 7,
+                    sha1: Sha1::of(b"options")
+                },
+            ]
+        );
+        assert!(matches!(
+            refused,
+            Err(InstallError::OversizedPack { entry, .. }) if entry == "overrides/options.txt"
+        ));
+        assert!(matches!(
+            missing,
+            Err(InstallError::Archive(ZipError::FileNotFound))
+        ));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -228,6 +403,7 @@ mod tests {
             .map(|name| Extract {
                 entry: name.clone(),
                 target: work.join(name),
+                size: None,
             })
             .collect();
         let written = || {

@@ -274,15 +274,11 @@ pub(crate) async fn listing(
         .map(|(relative, entry, _)| (relative, entry))
         .collect();
     shipped.sort();
-    let entries: Vec<&str> = shipped.iter().map(|(_, entry)| entry.as_str()).collect();
-    let contents = archive::read(path, &entries).await?;
-    let overrides = shipped
-        .into_iter()
-        .zip(contents)
-        .map(|((relative, _), contents)| (relative, contents))
-        .collect();
+    let overrides =
+        pack::measure_overrides(path, &index.name, shipped, pack::MAX_OVERRIDES_BYTES).await?;
     Ok(Listing {
         record: PackRecord::of_pack_file(&index.version, &index.game),
+        archive: path.to_owned(),
         files,
         overrides,
     })
@@ -627,11 +623,22 @@ pub(crate) mod tests {
                 ),
             ]
         );
+        assert_eq!(listing.archive, folder.join(PACK_FILE));
         assert_eq!(
             listing.overrides,
             [
-                ("config/sodium.toml".to_owned(), b"client settings".to_vec()),
-                ("options.txt".to_owned(), b"pack options".to_vec()),
+                pack::Shipped {
+                    path: "config/sodium.toml".into(),
+                    entry: "client-overrides/config/sodium.toml".into(),
+                    size: 15,
+                    sha1: Sha1::of(b"client settings"),
+                },
+                pack::Shipped {
+                    path: "options.txt".into(),
+                    entry: "overrides/options.txt".into(),
+                    size: 12,
+                    sha1: Sha1::of(b"pack options"),
+                },
             ]
         );
         let _ = std::fs::remove_dir_all(&folder);

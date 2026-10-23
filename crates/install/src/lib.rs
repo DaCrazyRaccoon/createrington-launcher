@@ -261,11 +261,19 @@ pub(crate) mod testing {
     }
 
     pub(crate) fn archive_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        archive_with(zip::CompressionMethod::Stored, entries)
+    }
+
+    /// A zip whose entries are compressed, as the packs of both sites are.
+    pub(crate) fn deflated_archive_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        archive_with(zip::CompressionMethod::Deflated, entries)
+    }
+
+    fn archive_with(method: zip::CompressionMethod, entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        let stored = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
+        let options = zip::write::SimpleFileOptions::default().compression_method(method);
         for (name, contents) in entries {
-            archive.start_file(*name, stored).unwrap();
+            archive.start_file(*name, options).unwrap();
             archive.write_all(contents).unwrap();
         }
         archive.finish().unwrap().into_inner()
