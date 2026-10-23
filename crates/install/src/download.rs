@@ -1131,10 +1131,33 @@ mod tests {
             failed_files(result).as_slice(),
             [DownloadError::Mismatch { name }] if name == "client.jar"
         ));
-        assert_eq!(server.hits(), MISMATCH_RETRIES as usize + 1);
+        assert_eq!(server.hits(), 2);
         assert!(!download.path.exists());
         assert!(!part_path(&download.path).exists());
         assert_eq!(progress.snapshot(), snapshot(0, 9));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn second_mismatch_fails_the_file_even_after_a_passing_refusal_between() {
+        let dir = scratch_dir("download-mismatch-apart");
+        let server = serve(|hit| match hit {
+            1 => (503, b"busy".to_vec()),
+            _ => (200, b"tampered!".to_vec()),
+        })
+        .await;
+        let download = server.download(&dir, "client.jar", b"minecraft");
+
+        let result = downloader()
+            .fetch(vec![download.clone()], &Progress::new())
+            .await;
+
+        assert!(matches!(
+            failed_files(result).as_slice(),
+            [DownloadError::Mismatch { name }] if name == "client.jar"
+        ));
+        assert_eq!(server.hits(), 3);
+        assert!(!download.path.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
