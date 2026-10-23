@@ -740,7 +740,8 @@ async fn fetch_one(
             );
             return Err(error);
         }
-        if matches!(error, DownloadError::Mismatch { .. }) {
+        let mismatched = matches!(error, DownloadError::Mismatch { .. });
+        if mismatched {
             mismatches += 1;
         }
         if retry == RETRIES || mismatches > MISMATCH_RETRIES || !error.is_worth_retrying() {
@@ -753,11 +754,19 @@ async fn fetch_one(
         }
         retry += 1;
         let wait = waits.before(retry, asked);
-        log::warn!(
-            "{}, retry {retry} of {RETRIES} follows in {} ms",
-            with_causes(&error),
-            wait.as_millis()
-        );
+        if mismatched {
+            log::warn!(
+                "{}, it is fetched once more in {} ms",
+                with_causes(&error),
+                wait.as_millis()
+            );
+        } else {
+            log::warn!(
+                "{}, retry {retry} of {RETRIES} follows in {} ms",
+                with_causes(&error),
+                wait.as_millis()
+            );
+        }
         tokio::time::sleep(wait).await;
     }
 }
