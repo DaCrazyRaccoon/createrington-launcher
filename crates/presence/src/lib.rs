@@ -175,17 +175,16 @@ impl Shown {
                 }
                 continue;
             }
-            let Some(activity) = wanted else {
-                self.hide().await;
-                continue;
-            };
             match self.not_before.filter(|due| *due > Instant::now()) {
                 Some(due) => {
                     if let Ok(Err(_)) = tokio::time::timeout_at(due, changes.changed()).await {
                         return;
                     }
                 }
-                None => self.show(activity).await,
+                None => match wanted {
+                    Some(activity) => self.show(activity).await,
+                    None => self.hide().await,
+                },
             }
         }
     }
@@ -232,9 +231,9 @@ impl Shown {
                 Ok(_) => log::info!("Discord presence cleared"),
                 Err(error) => log::debug!("Discord presence cleared by hanging up: {error}"),
             }
+            self.not_before = Some(Instant::now() + self.pace.spacing);
         }
         self.activity = None;
-        self.not_before = None;
     }
 
     fn report(&mut self, error: &PresenceError) {
@@ -587,6 +586,39 @@ mod tests {
                 shows(browsing(Page::Options))
             ]]
         );
+    }
+
+    #[tokio::test]
+    async fn the_switch_flipped_in_quick_succession_is_paced_like_a_change() {
+        let discord = discord("flipped", Mood::Well);
+        let pace = Pace {
+            spacing: Duration::from_millis(300),
+            ..QUICK
+        };
+        let presence = presence_through(discord.pipe.clone(), pace);
+        switch(&presence, true).await;
+        presence.browse(browsing(Page::Overview));
+        until("the page", || discord.told_times() == 1).await;
+        let shown = std::time::Instant::now();
+
+        switch(&presence, false).await;
+        switch(&presence, true).await;
+        switch(&presence, false).await;
+        until("the clearing", || discord.told_times() == 2).await;
+        let cleared = std::time::Instant::now();
+
+        assert!(shown.elapsed() >= Duration::from_millis(250));
+        a_while().await;
+        assert_eq!(
+            discord.told(),
+            [vec![shows(browsing(Page::Overview)), clears()]]
+        );
+
+        switch(&presence, true).await;
+        until("the page on a new connection", || discord.told_times() == 3).await;
+
+        assert!(cleared.elapsed() >= Duration::from_millis(250));
+        assert_eq!(discord.told()[1], [shows(browsing(Page::Overview))]);
     }
 
     #[tokio::test]
