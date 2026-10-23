@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
-    archive::{self, Extract},
+    archive::{self, Extract, Measured},
     cache::ProjectCache,
     content::{
         self, Added, AddedFile, AddedSource, EntryKind, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS,
@@ -495,7 +495,29 @@ struct Override {
     path: String,
     entry: String,
     size: u64,
+    sha1: Sha1,
     changed: bool,
+}
+
+impl Override {
+    /// Whether the file in the instance stays as it is: one the release did not change, or one of the player's own files, that is there.
+    async fn is_kept(&self, instance: &Path) -> bool {
+        let there = fs::try_exists(instance.join(&self.path))
+            .await
+            .unwrap_or(false);
+        there && (!self.changed || PLAYER_FILES.contains(&self.path.as_str()))
+    }
+
+    fn extract(&self, staging: &Path) -> Extract {
+        Extract {
+            entry: self.entry.clone(),
+            target: staging.join(&self.path),
+            measured: Some(Measured {
+                size: self.size,
+                sha1: self.sha1,
+            }),
+        }
+    }
 }
 
 /// Everything a pack release still needs in an instance, worked out before the first mod is downloaded.
@@ -1080,6 +1102,7 @@ pub(crate) async fn plan_zip(
             path: file.path,
             entry: file.entry,
             size: file.size,
+            sha1: file.sha1,
             changed: !untouched,
         });
     }
@@ -1347,6 +1370,7 @@ pub(crate) async fn plan_listed(
             path: file.path,
             entry: file.entry,
             size: file.size,
+            sha1: file.sha1,
             changed: !untouched,
         });
     }
@@ -1432,17 +1456,21 @@ impl PackPlan {
         if !self.manual.is_empty() {
             return Err(InstallError::ManualFiles(self.manual));
         }
-        let extracts = self
-            .overrides
-            .iter()
-            .map(|file| Extract {
-                entry: file.entry.clone(),
-                target: staging.join(&file.path),
-                size: Some(file.size),
-            })
-            .collect();
-        archive::extract(&self.archive, extracts).await?;
-        progress.advance(self.overrides.iter().map(|file| file.size).sum());
+        let mut kept = HashSet::new();
+        let mut extracts = Vec::new();
+        for file in &self.overrides {
+            if file.is_kept(instance).await {
+                kept.insert(file.path.as_str());
+                progress.advance(file.size);
+            } else {
+                extracts.push(file.extract(&staging));
+            }
+        }
+        let advanced = progress.clone();
+        archive::extract(&self.archive, extracts, move |bytes| {
+            advanced.advance(bytes);
+        })
+        .await?;
 
         let mut added = self.added;
         let mut added_changed = self.added_changed;
@@ -1518,10 +1546,15 @@ impl PackPlan {
         }
         for file in &self.overrides {
             let target = instance.join(&file.path);
-            let there = fs::try_exists(&target).await.unwrap_or(false);
-            let kept = there && (!file.changed || PLAYER_FILES.contains(&file.path.as_str()));
-            if kept {
-                continue;
+            if kept.contains(file.path.as_str()) {
+                if fs::try_exists(&target).await.unwrap_or(false) {
+                    continue;
+                }
+                log::warn!(
+                    "{} went missing while the release was installed, the pack's copy goes back",
+                    file.path
+                );
+                archive::extract(&self.archive, vec![file.extract(&staging)], |_| {}).await?;
             }
             if let Some(folder) = target.parent() {
                 fs::create_dir_all(folder)
@@ -2685,6 +2718,72 @@ pub(crate) mod tests {
             "Createrington ships more than this launcher takes from one modpack: overrides/kubejs/startup.js takes its files past 4.0 GB."
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn update_stages_only_the_overrides_it_writes_and_brings_back_one_that_went_missing() {
+        let instance = scratch_dir("pack-update-staged-overrides");
+        let site = Site::open().await;
+        let first: Overrides = &[
+            ("config/create.toml", b"pack settings"),
+            ("config/jei.toml", b"jei settings"),
+            ("options.txt", b"pack options"),
+        ];
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, first);
+        install(&instance, &source, &Progress::new()).await.unwrap();
+        std::fs::write(instance.join("config/create.toml"), b"my settings").unwrap();
+        std::fs::write(instance.join("options.txt"), b"my options").unwrap();
+        let overrides: Overrides = &[
+            ("config/create.toml", b"pack settings"),
+            ("config/jei.toml", b"new jei settings"),
+            ("options.txt", b"new pack options"),
+        ];
+        let source = next(&site, &MODS, overrides);
+        let downloader = Downloader::for_tests();
+        let progress = Progress::new();
+        let plan = plan(
+            &instance,
+            &downloader,
+            &source,
+            &source.pack(),
+            false,
+            None,
+            &cache(),
+        )
+        .await
+        .unwrap();
+        progress.expect(plan.size());
+        let staged = instance.join(STAGING_DIR);
+        let seen = Mutex::new(Vec::new());
+        let before_swap = || {
+            let mut seen = seen.lock().unwrap();
+            for path in ["config/create.toml", "config/jei.toml", "options.txt"] {
+                seen.push((path, staged.join(path).is_file()));
+            }
+            std::fs::remove_file(instance.join("config/create.toml")).unwrap();
+            Ok(())
+        };
+
+        plan.install(&downloader, &progress, before_swap)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            seen.into_inner().unwrap(),
+            [
+                ("config/create.toml", false),
+                ("config/jei.toml", true),
+                ("options.txt", false),
+            ]
+        );
+        let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
+        assert_eq!(read("config/create.toml"), b"pack settings");
+        assert_eq!(read("config/jei.toml"), b"new jei settings");
+        assert_eq!(read("options.txt"), b"my options");
+        let snapshot = progress.snapshot();
+        assert_eq!(snapshot.done, snapshot.total);
+        assert!(nothing_under_way(&instance));
+        let _ = std::fs::remove_dir_all(&instance);
     }
 
     #[tokio::test]

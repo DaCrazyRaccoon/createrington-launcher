@@ -437,7 +437,7 @@ impl ForgePlan {
         progress: &Progress,
     ) -> Result<(), InstallError> {
         downloader.run(self.batch, progress).await?;
-        archive::extract(&self.installer, self.extracts).await?;
+        archive::extract(&self.installer, self.extracts, |_| {}).await?;
         for path in &self.outputs {
             match fs::remove_file(self.shared.join(path)).await {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => {
