@@ -175,17 +175,17 @@ impl Shown {
                 }
                 continue;
             }
-            let Some(activity) = wanted else {
-                self.hide().await;
-                continue;
-            };
             match self.not_before.filter(|due| *due > Instant::now()) {
+                Some(_) if wanted.is_none() => self.hang_up(),
                 Some(due) => {
                     if let Ok(Err(_)) = tokio::time::timeout_at(due, changes.changed()).await {
                         return;
                     }
                 }
-                None => self.show(activity).await,
+                None => match wanted {
+                    Some(activity) => self.show(activity).await,
+                    None => self.hide().await,
+                },
             }
         }
     }
@@ -232,9 +232,16 @@ impl Shown {
                 Ok(_) => log::info!("Discord presence cleared"),
                 Err(error) => log::debug!("Discord presence cleared by hanging up: {error}"),
             }
+            self.not_before = Some(Instant::now() + self.pace.spacing);
         }
         self.activity = None;
-        self.not_before = None;
+    }
+
+    fn hang_up(&mut self) {
+        if self.connection.take().is_some() {
+            log::info!("Discord presence cleared by hanging up");
+        }
+        self.activity = None;
     }
 
     fn report(&mut self, error: &PresenceError) {
@@ -352,6 +359,7 @@ mod tests {
     struct Fake {
         pipe: PathBuf,
         connections: Connections,
+        closed: Arc<AtomicU64>,
     }
 
     impl Fake {
@@ -374,12 +382,18 @@ mod tests {
         fn connected_times(&self) -> usize {
             self.connections.lock().unwrap().len()
         }
+
+        fn hung_up_times(&self) -> u64 {
+            self.closed.load(Ordering::Relaxed)
+        }
     }
 
     fn discord(name: &str, mood: Mood) -> Fake {
         let listener = Listener::bind(name);
         let connections: Connections = Arc::default();
+        let closed = Arc::new(AtomicU64::new(0));
         let seen = Arc::clone(&connections);
+        let hung_up = Arc::clone(&closed);
         tokio::spawn(async move {
             loop {
                 let mut stream = listener.accept().await;
@@ -389,42 +403,53 @@ mod tests {
                     seen.len() - 1
                 };
                 let seen = Arc::clone(&seen);
+                let hung_up = Arc::clone(&hung_up);
                 tokio::spawn(async move {
-                    while let Ok((opcode, body)) = read_frame(&mut stream).await {
-                        let frame: Value = serde_json::from_slice(&body).unwrap();
-                        seen.lock().unwrap()[number].push((opcode, frame.clone()));
-                        let answer = match opcode {
-                            HANDSHAKE if mood == Mood::Refuses => {
-                                let reason =
-                                    json!({ "code": 4000, "message": "Invalid Client ID" });
-                                let _ =
-                                    write_frame(&mut stream, CLOSE, reason.to_string().as_bytes())
-                                        .await;
+                    let serving = async {
+                        while let Ok((opcode, body)) = read_frame(&mut stream).await {
+                            let frame: Value = serde_json::from_slice(&body).unwrap();
+                            seen.lock().unwrap()[number].push((opcode, frame.clone()));
+                            let answer = match opcode {
+                                HANDSHAKE if mood == Mood::Refuses => {
+                                    let reason =
+                                        json!({ "code": 4000, "message": "Invalid Client ID" });
+                                    let _ = write_frame(
+                                        &mut stream,
+                                        CLOSE,
+                                        reason.to_string().as_bytes(),
+                                    )
+                                    .await;
+                                    return;
+                                }
+                                HANDSHAKE => {
+                                    json!({ "cmd": "DISPATCH", "evt": "READY", "data": {} })
+                                }
+                                FRAME => {
+                                    write_frame(&mut stream, PING, b"{}").await.unwrap();
+                                    let (pong, _) = read_frame(&mut stream).await.unwrap();
+                                    assert_eq!(pong, PONG);
+                                    json!({ "cmd": frame["cmd"], "evt": null, "nonce": frame["nonce"] })
+                                }
+                                other => panic!("unexpected opcode {other}"),
+                            };
+                            write_frame(&mut stream, FRAME, answer.to_string().as_bytes())
+                                .await
+                                .unwrap();
+                            let shown = opcode == FRAME && frame["args"].get("activity").is_some();
+                            if mood == Mood::HangsUpOnce && number == 0 && shown {
                                 return;
                             }
-                            HANDSHAKE => json!({ "cmd": "DISPATCH", "evt": "READY", "data": {} }),
-                            FRAME => {
-                                write_frame(&mut stream, PING, b"{}").await.unwrap();
-                                let (pong, _) = read_frame(&mut stream).await.unwrap();
-                                assert_eq!(pong, PONG);
-                                json!({ "cmd": frame["cmd"], "evt": null, "nonce": frame["nonce"] })
-                            }
-                            other => panic!("unexpected opcode {other}"),
-                        };
-                        write_frame(&mut stream, FRAME, answer.to_string().as_bytes())
-                            .await
-                            .unwrap();
-                        let shown = opcode == FRAME && frame["args"].get("activity").is_some();
-                        if mood == Mood::HangsUpOnce && number == 0 && shown {
-                            return;
                         }
-                    }
+                    };
+                    serving.await;
+                    hung_up.fetch_add(1, Ordering::Relaxed);
                 });
             }
         });
         Fake {
             pipe: pipe_named(name),
             connections,
+            closed,
         }
     }
 
@@ -531,16 +556,13 @@ mod tests {
         switch(&presence, true).await;
         until("the page", || discord.told_times() == 1).await;
         switch(&presence, false).await;
-        until("the clearing", || discord.told_times() == 2).await;
+        until("the hang up", || discord.hung_up_times() == 1).await;
         presence.browse(browsing(Page::Settings));
         a_while().await;
-        assert_eq!(
-            discord.told(),
-            [vec![shows(browsing(Page::Overview)), clears()]]
-        );
+        assert_eq!(discord.told(), [vec![shows(browsing(Page::Overview))]]);
 
         switch(&presence, true).await;
-        until("the page on a new connection", || discord.told_times() == 3).await;
+        until("the page on a new connection", || discord.told_times() == 2).await;
         assert_eq!(discord.told()[1], [shows(browsing(Page::Settings))]);
     }
 
@@ -587,6 +609,55 @@ mod tests {
                 shows(browsing(Page::Options))
             ]]
         );
+    }
+
+    #[tokio::test]
+    async fn the_switch_flipped_in_quick_succession_is_paced_like_a_change() {
+        let discord = discord("flipped", Mood::Well);
+        let pace = Pace {
+            spacing: Duration::from_millis(300),
+            ..QUICK
+        };
+        let presence = presence_through(discord.pipe.clone(), pace);
+        switch(&presence, true).await;
+        presence.browse(browsing(Page::Overview));
+        until("the page", || discord.told_times() == 1).await;
+        let shown = std::time::Instant::now();
+
+        switch(&presence, false).await;
+        until("the hang up", || discord.hung_up_times() == 1).await;
+        assert!(shown.elapsed() < pace.spacing);
+        assert_eq!(discord.told_times(), 1);
+
+        switch(&presence, true).await;
+        switch(&presence, false).await;
+        switch(&presence, true).await;
+        until("the page on a new connection", || discord.told_times() == 2).await;
+        assert!(shown.elapsed() >= Duration::from_millis(250));
+        assert_eq!(
+            discord.told(),
+            [
+                vec![shows(browsing(Page::Overview))],
+                vec![shows(browsing(Page::Overview))]
+            ]
+        );
+
+        tokio::time::sleep(pace.spacing + Duration::from_millis(100)).await;
+        switch(&presence, false).await;
+        until("the clearing", || discord.told_times() == 3).await;
+        let cleared = std::time::Instant::now();
+        assert_eq!(
+            discord.told()[1],
+            [shows(browsing(Page::Overview)), clears()]
+        );
+
+        switch(&presence, true).await;
+        until("the page on a third connection", || {
+            discord.told_times() == 4
+        })
+        .await;
+        assert!(cleared.elapsed() >= Duration::from_millis(250));
+        assert_eq!(discord.told()[2], [shows(browsing(Page::Overview))]);
     }
 
     #[tokio::test]
