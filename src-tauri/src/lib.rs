@@ -1202,11 +1202,8 @@ async fn game_start(
             message: error.to_string(),
         })?;
     let instance = usable_instance(&instance, &instances).await?;
-    let no_repair = || match installers.repairing() {
-        true => Err(GameError::from(InstallError::Repairing)),
-        false => Ok(()),
-    };
-    no_repair()?;
+    let at_rest = || installers.game_allowed(&instance).map_err(GameError::from);
+    at_rest()?;
     let player = signed_in_player(&auth).await?;
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
@@ -1225,7 +1222,7 @@ async fn game_start(
             &profile,
             player,
             server.as_deref(),
-            no_repair,
+            at_rest,
             on_window,
         )
         .await;
