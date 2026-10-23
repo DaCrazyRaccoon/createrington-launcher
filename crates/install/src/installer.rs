@@ -1123,6 +1123,20 @@ impl Installers {
         installers.iter().any(|installer| installer.repairing())
     }
 
+    /// Whether the game of `instance` may start now. Refused with `InstallError::Repairing` while a repair of any instance rewrites what the game runs on, and with `InstallError::InProgress` while any run of this instance (an install, a content change, a removal) rewrites or deletes its folder. Ask it after the game counts as running, as `Game::play_when` does, so a run that checks the game before it starts cannot start next to this game.
+    pub fn game_allowed(&self, instance: &Instance) -> Result<(), InstallError> {
+        if self.repairing() {
+            return Err(InstallError::Repairing);
+        }
+        let running = self
+            .known(&instance.id)
+            .is_some_and(|installer| installer.running.is_claimed());
+        match running {
+            true => Err(InstallError::InProgress),
+            false => Ok(()),
+        }
+    }
+
     /// What the installers of every instance downloaded, and how it ended.
     pub fn history(&self) -> &DownloadHistory {
         &self.history
@@ -1734,7 +1748,7 @@ impl Installer {
         self.repair_when(source, || Ok(())).await
     }
 
-    /// Repairs as `repair` does, once `allowed` lets it. `allowed` is asked after the repair counts in `Installers::repairing`, so a game that checks `repairing` before it starts cannot start next to this repair.
+    /// Repairs as `repair` does, once `allowed` lets it. `allowed` is asked after the repair counts in `Installers::repairing`, so a game that asks `Installers::game_allowed` before it starts cannot start next to this repair.
     pub async fn repair_when(
         &self,
         source: &(impl PackSource + AppContent),
@@ -3164,6 +3178,38 @@ pub(crate) mod tests {
 
         assert!(!installers.repairing());
         assert!(!first.repairing());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn game_is_refused_while_its_instance_is_removed_and_while_any_instance_is_repaired() {
+        let (installers, _site, root, _) = installers("installer-game-allowed").await;
+        let ours = first_instance(&root).await;
+        let other = another_instance(&root, "Test server").await;
+        let (first, second) = (installers.of(&ours), installers.of(&other));
+        assert!(installers.game_allowed(&ours).is_ok());
+
+        let removing = first.begin(Stop::TooLate).unwrap();
+        first.update_step(Some(Step::Remove));
+        assert!(matches!(
+            installers.game_allowed(&ours),
+            Err(InstallError::InProgress)
+        ));
+        assert!(installers.game_allowed(&other).is_ok());
+        drop(removing);
+        assert!(installers.game_allowed(&ours).is_ok());
+
+        let installing = second.begin(Stop::Possible).unwrap();
+        assert!(installers.game_allowed(&ours).is_ok());
+        second.update(|state| state.repair = true);
+        assert!(matches!(
+            installers.game_allowed(&ours),
+            Err(InstallError::Repairing)
+        ));
+        second.finish(Ok(())).await.unwrap();
+        drop(installing);
+
+        assert!(installers.game_allowed(&ours).is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }
 
