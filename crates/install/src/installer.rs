@@ -1123,7 +1123,7 @@ impl Installers {
         installers.iter().any(|installer| installer.repairing())
     }
 
-    /// Whether the game of `instance` may start now. Refused with `InstallError::Repairing` while a repair of any instance rewrites what the game runs on, and with `InstallError::InProgress` while any run of this instance (an install, a content change, a removal) rewrites or deletes its folder. Ask it after the game counts as running, as `Game::play_when` does, so a run that checks the game before it starts cannot start next to this game.
+    /// Whether the game of `instance` may start now. Refused with `InstallError::Repairing` while a repair of any instance rewrites what the game runs on, and with `InstallError::InProgress` while any run of this instance (an install, a content change, a removal) rewrites or deletes its folder. Ask it after the game counts as running, as `Game::play_when` does: a repair counts in `repairing` before it asks about the game, so of a repair and a game that start in the same moment one always loses. The other runs ask about the game before they claim the installer, so such a run and a game that start in the same moment can both get through.
     pub fn game_allowed(&self, instance: &Instance) -> Result<(), InstallError> {
         if self.repairing() {
             return Err(InstallError::Repairing);
