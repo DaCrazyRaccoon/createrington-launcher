@@ -26,6 +26,8 @@ use crate::{
 
 const PARALLEL_DOWNLOADS: usize = 8;
 const FAILED_FILES_LIMIT: usize = 8;
+/// A file that does not match its published hash or size is fetched once more, for a corrupted transfer, and then given up: a wrong publication does not mend itself.
+const MISMATCH_RETRIES: u32 = 1;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// A body that brings fewer bytes than this over one window is a trickle, and its attempt is cut. Low enough for a slow line shared by every worker.
@@ -700,6 +702,7 @@ async fn fetch_one(
     let app = clients.app_for(download);
     let http = app.map_or_else(|| clients.of(download), |app| &app.http);
     let mut retry = 0;
+    let mut mismatches = 0;
     let mut renewed = false;
     loop {
         let bearer = match app {
@@ -737,7 +740,11 @@ async fn fetch_one(
             );
             return Err(error);
         }
-        if retry == RETRIES || !error.is_worth_retrying() {
+        let mismatched = matches!(error, DownloadError::Mismatch { .. });
+        if mismatched {
+            mismatches += 1;
+        }
+        if retry == RETRIES || mismatches > MISMATCH_RETRIES || !error.is_worth_retrying() {
             log::error!(
                 "download of {} failed: {}",
                 download.path.display(),
@@ -747,11 +754,19 @@ async fn fetch_one(
         }
         retry += 1;
         let wait = waits.before(retry, asked);
-        log::warn!(
-            "{}, retry {retry} of {RETRIES} follows in {} ms",
-            with_causes(&error),
-            wait.as_millis()
-        );
+        if mismatched {
+            log::warn!(
+                "{}, it is fetched once more in {} ms",
+                with_causes(&error),
+                wait.as_millis()
+            );
+        } else {
+            log::warn!(
+                "{}, retry {retry} of {RETRIES} follows in {} ms",
+                with_causes(&error),
+                wait.as_millis()
+            );
+        }
         tokio::time::sleep(wait).await;
     }
 }
@@ -1104,7 +1119,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn file_that_never_matches_fails_after_the_retries_and_leaves_nothing() {
+    async fn file_that_never_matches_fails_after_one_retry_and_leaves_nothing() {
         let dir = scratch_dir("download-mismatch");
         let server = serve(|_| (200, b"tampered!".to_vec())).await;
         let download = server.download(&dir, "client.jar", b"minecraft");
@@ -1116,10 +1131,55 @@ mod tests {
             failed_files(result).as_slice(),
             [DownloadError::Mismatch { name }] if name == "client.jar"
         ));
-        assert_eq!(server.hits(), 4);
+        assert_eq!(server.hits(), 2);
         assert!(!download.path.exists());
         assert!(!part_path(&download.path).exists());
         assert_eq!(progress.snapshot(), snapshot(0, 9));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn second_mismatch_fails_the_file_even_after_a_passing_refusal_between() {
+        let dir = scratch_dir("download-mismatch-apart");
+        let server = serve(|hit| match hit {
+            1 => (503, b"busy".to_vec()),
+            _ => (200, b"tampered!".to_vec()),
+        })
+        .await;
+        let download = server.download(&dir, "client.jar", b"minecraft");
+
+        let result = downloader()
+            .fetch(vec![download.clone()], &Progress::new())
+            .await;
+
+        assert!(matches!(
+            failed_files(result).as_slice(),
+            [DownloadError::Mismatch { name }] if name == "client.jar"
+        ));
+        assert_eq!(server.hits(), 3);
+        assert!(!download.path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn file_corrupted_once_in_transfer_is_fetched_again() {
+        let dir = scratch_dir("download-mismatch-once");
+        let server = serve(|hit| match hit {
+            0 => (200, b"tampered!".to_vec()),
+            _ => (200, b"minecraft".to_vec()),
+        })
+        .await;
+        let download = server.download(&dir, "client.jar", b"minecraft");
+        let progress = Progress::new();
+
+        downloader()
+            .fetch(vec![download.clone()], &progress)
+            .await
+            .unwrap();
+
+        assert_eq!(server.hits(), 2);
+        assert_eq!(std::fs::read(&download.path).unwrap(), b"minecraft");
+        assert_eq!(progress.snapshot(), snapshot(9, 9));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
