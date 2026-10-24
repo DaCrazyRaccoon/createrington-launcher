@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isFailure } from "@/lib/failure";
 import { onUpdateRequired } from "@/lib/invoke";
 import { openPage } from "@/lib/links";
 import {
@@ -115,7 +116,7 @@ export function useLauncherUpdate(): LauncherUpdate {
               ...now,
               installing: false,
               progress: null,
-              error: typeof error === "string" ? error : UNKNOWN_FAILURE,
+              error: isFailure(error) ? error.message : UNKNOWN_FAILURE,
             },
         ),
       );
