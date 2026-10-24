@@ -1,9 +1,12 @@
 import { createElement } from "react";
 import { toast } from "@createrington/ui";
+import { FailureToast } from "../components/failure-toast";
 import { FinishedToast } from "../components/finished-toast";
+import { isFailure } from "./failure";
 import type { Finished } from "./mainAction";
 
 const TOAST_MS = 6000;
+const UNKNOWN_FAILURE = "Something went wrong inside the launcher.";
 
 const TITLES: Record<Finished["purpose"], string> = {
   install: "Modpack installed",
@@ -21,6 +24,24 @@ let count = 0;
 function forget(id: string) {
   live.delete(id);
   toast.dismiss(id);
+}
+
+function show(id: string, card: Card) {
+  live.set(id, card);
+  toast.custom(card, {
+    id,
+    duration: document.hasFocus() ? TOAST_MS : Infinity,
+    onDismiss: () => live.delete(id),
+    onAutoClose: () => live.delete(id),
+  });
+}
+
+export function showFailure(error: unknown): void {
+  const id = `failure-${++count}`;
+  const message = isFailure(error) ? error.message : UNKNOWN_FAILURE;
+  show(id, () =>
+    createElement(FailureToast, { message, onClose: () => forget(id) }),
+  );
 }
 
 export function showFinished(
@@ -52,13 +73,7 @@ export function showFinished(
         : undefined,
       onClose: () => forget(id),
     });
-  live.set(id, card);
-  toast.custom(card, {
-    id,
-    duration: document.hasFocus() ? TOAST_MS : Infinity,
-    onDismiss: () => live.delete(id),
-    onAutoClose: () => live.delete(id),
-  });
+  show(id, card);
 }
 
 export function holdToasts(): void {

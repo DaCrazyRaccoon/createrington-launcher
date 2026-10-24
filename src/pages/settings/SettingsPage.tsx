@@ -4,6 +4,7 @@ import { FolderOpen } from "lucide-react";
 import type { Memory } from "@/hooks/use-memory";
 import type { LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
+import { showFailure } from "@/lib/toasts";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import { DiscordPresenceRow } from "@/pages/settings/components/DiscordPresenceRow";
 import { MemorySlider } from "@/components/ui/memory-slider";
@@ -94,7 +95,7 @@ export function SettingsPage({
               variant="outline"
               size="sm"
               className="mb-1"
-              onClick={() => openLogFolder().catch(() => undefined)}
+              onClick={() => openLogFolder().catch(showFailure)}
             >
               <FolderOpen />
               Open log folder

@@ -8,6 +8,7 @@ import { crashText } from "@/lib/crash";
 import type { ManualFile } from "@/lib/install";
 import { openPage } from "@/lib/links";
 import { openLogFolder } from "@/lib/logs";
+import { showFailure } from "@/lib/toasts";
 import { LogShareResult } from "@/components/log-share-result";
 import { Notice } from "@/components/ui/notice";
 import { RetryButton } from "@/components/ui/retry-button";
@@ -62,7 +63,7 @@ function ManualFiles({
             size="sm"
             aria-label={`Open the ${file.folder} folder`}
             onClick={() => {
-              openContentFolder(instance, file.folder).catch(() => undefined);
+              openContentFolder(instance, file.folder).catch(showFailure);
             }}
           >
             <FolderOpen />
@@ -101,7 +102,7 @@ export function MainNotice({
         <Button
           variant="outline"
           size="sm"
-          onClick={() => openLogFolder().catch(() => undefined)}
+          onClick={() => openLogFolder().catch(showFailure)}
         >
           <FolderOpen />
           Open log folder

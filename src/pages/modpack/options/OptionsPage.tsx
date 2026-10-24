@@ -22,6 +22,7 @@ import type { Memory } from "@/hooks/use-memory";
 import { openInstanceFolder } from "@/lib/instances";
 import { gigabytes } from "@/lib/memory";
 import type { Modpack } from "@/lib/modpack";
+import { showFailure } from "@/lib/toasts";
 import { LogShareResult } from "@/components/log-share-result";
 import { Hint } from "@/components/ui/hint";
 import { MemorySlider } from "@/components/ui/memory-slider";
@@ -145,9 +146,7 @@ export function OptionsPage({
               variant="outline"
               size="sm"
               className="mb-1"
-              onClick={() =>
-                openInstanceFolder(instance).catch(() => undefined)
-              }
+              onClick={() => openInstanceFolder(instance).catch(showFailure)}
             >
               <FolderOpen />
               Open folder

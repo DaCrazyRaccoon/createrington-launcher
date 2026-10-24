@@ -7,6 +7,7 @@ import {
   revealScreenshot,
   type Screenshot,
 } from "@/lib/screenshots";
+import { showFailure } from "@/lib/toasts";
 
 export interface Screenshots {
   rows: Screenshot[] | null;
@@ -82,10 +83,10 @@ export function useScreenshots(
       }
     },
     reveal(name) {
-      revealScreenshot(instance, name).catch(() => undefined);
+      revealScreenshot(instance, name).catch(showFailure);
     },
     openFolder() {
-      openScreenshotsFolder(instance).catch(() => undefined);
+      openScreenshotsFolder(instance).catch(showFailure);
     },
   };
 }
