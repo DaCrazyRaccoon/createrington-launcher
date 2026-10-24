@@ -1923,17 +1923,22 @@ impl Installer {
             .iter()
             .filter_map(|file| file.project.clone())
             .collect();
-        let project_seen_at: HashMap<(ProjectSource, String), u64> =
-            match self.cache.lookup(pack_keys).await {
-                Ok(cached) => cached
-                    .into_iter()
-                    .map(|cached| ((cached.project.source, cached.project.id), cached.seen_at))
-                    .collect(),
-                Err(error) => {
-                    log::warn!("the project cache did not answer: {error}");
-                    HashMap::new()
+        let mut projects: HashMap<(ProjectSource, String), Project> = HashMap::new();
+        let mut project_seen_at: HashMap<(ProjectSource, String), u64> = HashMap::new();
+        let cache_answered = match self.cache.lookup(pack_keys).await {
+            Ok(cached) => {
+                for cached in cached {
+                    let key = (cached.project.source.clone(), cached.project.id.clone());
+                    project_seen_at.insert(key.clone(), cached.seen_at);
+                    projects.insert(key, cached.project);
                 }
-            };
+                true
+            }
+            Err(error) => {
+                log::warn!("the project cache did not answer: {error}");
+                false
+            }
+        };
         let now = seconds_now();
         let known: HashMap<u64, &CachedFile> =
             files.iter().map(|file| (file.file_id, file)).collect();
@@ -1944,8 +1949,10 @@ impl Installer {
                 None => wanted.push(*id),
                 Some(file) => {
                     let seen_at = match &file.project {
-                        None => file.seen_at,
-                        Some(key) => project_seen_at.get(key).copied().unwrap_or_default(),
+                        Some(key) if cache_answered => {
+                            project_seen_at.get(key).copied().unwrap_or_default()
+                        }
+                        _ => file.seen_at,
                     };
                     if now.saturating_sub(seen_at) >= PROJECTS_FRESH_FOR_SECS {
                         aged.push(*id);
@@ -2020,25 +2027,20 @@ impl Installer {
         self.record_matched(&mut entries, identification.matched, &pack_projects)
             .await;
 
-        let mut keys: Vec<_> = entries
+        let keys: Vec<_> = entries
             .iter()
             .filter_map(ContentEntry::project_key)
+            .filter(|key| !projects.contains_key(key))
             .collect();
-        keys.extend(files.iter().filter_map(|file| file.project.clone()));
-        let mut projects: HashMap<(ProjectSource, String), Project> =
-            match self.cache.lookup(keys).await {
-                Ok(cached) => cached
-                    .into_iter()
-                    .map(|cached| {
-                        let key = (cached.project.source.clone(), cached.project.id.clone());
-                        (key, cached.project)
-                    })
-                    .collect(),
-                Err(error) => {
-                    log::warn!("the project cache did not answer: {error}");
-                    HashMap::new()
+        match self.cache.lookup(keys).await {
+            Ok(cached) => {
+                for cached in cached {
+                    let key = (cached.project.source.clone(), cached.project.id.clone());
+                    projects.insert(key, cached.project);
                 }
-            };
+            }
+            Err(error) => log::warn!("the project cache did not answer: {error}"),
+        }
         let mut by_file_id: HashMap<u64, Project> = files
             .iter()
             .filter_map(|file| {
@@ -5167,6 +5169,41 @@ displayURL = "https://example.com/handmade"
             .unwrap();
         assert_eq!(asked(&source), before);
         assert_eq!(listed.items[0].title, "Project create.jar");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn aged_files_ride_along_with_files_the_cache_never_saw() {
+        let (installers, site, root, _) = installers("installer-contents-ride-along").await;
+        let source = pack(&site);
+        let instance = first_instance(&root).await;
+        installers.of(&instance).install(&source).await.unwrap();
+        let before = asked(&source);
+
+        installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+        installers.cache.forget_file(source.files[0].file_id).await;
+        let listed = installers
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before + 1, "one batch for all of them");
+        assert!(!listed.stale);
+        assert_eq!(listed.items[0].title, "Project create.jar");
+
+        installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+        let listed = installers
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
+        assert!(!listed.stale, "the day's refresh went with the batch");
+        installers
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), true)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before + 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 
