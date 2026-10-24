@@ -53,8 +53,8 @@ const PROJECT_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
 const UNKNOWN_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 /// Longer than this, and a request is refused instead of waiting for CurseForge's rate limit.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
-/// CurseForge holds the client off this long at most, whatever its headers say: an absurd value would overflow the clock.
-const LONGEST_HOLD: Duration = Duration::from_secs(60 * 60);
+/// CurseForge holds the client off this long at most, whatever its headers say: a bogus value would keep the key idle for hours, or overflow the clock. Longer than `LONGEST_WAIT`, so a long hold is not waited out but refused at once.
+const LONGEST_HOLD: Duration = Duration::from_secs(5 * 60);
 const WAIT_WHEN_NOT_TOLD: Duration = Duration::from_secs(1);
 const RETRY_AFTER: &str = "retry-after";
 /// Past this many remembered projects, the stale ones are let go.

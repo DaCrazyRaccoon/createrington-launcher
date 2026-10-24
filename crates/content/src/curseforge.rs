@@ -16,7 +16,7 @@ use crate::{
     },
 };
 
-/// CurseForge, asked through the main app as the signed-in player, because no CurseForge key ships in the launcher. With the player's own key set, CurseForge is asked directly first, and through the app again once it refuses that key.
+/// CurseForge, asked through the main app as the signed-in player, because no CurseForge key ships in the launcher. With the player's own key set, CurseForge is asked directly first, and through the app while it does not answer with the key, and again for good once it refuses that key.
 pub struct Curseforge<A> {
     app: A,
     key: Option<Arc<CurseforgeKey>>,
@@ -35,7 +35,7 @@ impl<A: AppContent> Curseforge<A> {
         }
     }
 
-    /// The direct answer when a key is set and CurseForge takes it; the app's answer otherwise. A refusal on one question is a verdict on the key only when the check question is refused too (a 403 can come from the edge in front of CurseForge, or concern one endpoint): then the key is noted as refused and every later question goes through the app at once. Otherwise only this question goes through the app.
+    /// The direct answer when a key is set and CurseForge takes it; the app's answer otherwise. A refusal on one question is a verdict on the key only when the check question is refused too (a 403 can come from the edge in front of CurseForge, or concern one endpoint): then the key is noted as refused and every later question goes through the app at once. Otherwise only this question goes through the app, as it does when CurseForge is not answering (its rate limit holds the key off for as long as it asked, and the key is used again after) or cannot be reached. A player the app does not answer for keeps CurseForge's own error then.
     async fn first<T, Fut>(
         &self,
         direct: impl FnOnce(Arc<CurseforgeApi>) -> Fut,
@@ -44,26 +44,36 @@ impl<A: AppContent> Curseforge<A> {
     where
         Fut: Future<Output = Result<T, ContentError>>,
     {
-        if let Some(key) = &self.key {
-            if let Some(site) = key.site().await {
-                match direct(Arc::clone(&site)).await {
-                    Err(ContentError::KeyRefused { .. }) => {
-                        if matches!(site.check().await, Err(ContentError::KeyRefused { .. })) {
-                            log::warn!(
-                                "CurseForge refused the player's key, asking through the app from now on"
-                            );
-                            key.note_refused(&site);
-                        } else {
-                            log::warn!(
-                                "CurseForge refused one question but accepts the player's key, asking the app this once"
-                            );
-                        }
-                    }
-                    answer => return answer,
+        let Some(key) = &self.key else {
+            return through_app.await;
+        };
+        let Some(site) = key.site().await else {
+            return through_app.await;
+        };
+        let unanswered = match direct(Arc::clone(&site)).await {
+            Err(ContentError::KeyRefused { .. }) => {
+                if matches!(site.check().await, Err(ContentError::KeyRefused { .. })) {
+                    log::warn!(
+                        "CurseForge refused the player's key, asking through the app from now on"
+                    );
+                    key.note_refused(&site);
+                } else {
+                    log::warn!(
+                        "CurseForge refused one question without refusing the key, asking the app this once"
+                    );
                 }
+                None
             }
+            Err(error @ (ContentError::Unavailable { .. } | ContentError::Network { .. })) => {
+                log::warn!("{error}, asking the app this once");
+                Some(error)
+            }
+            answer => return answer,
+        };
+        match (through_app.await, unanswered) {
+            (Err(ContentError::NoAccess { .. }), Some(error)) => Err(error),
+            (answer, _) => answer,
         }
-        through_app.await
     }
 
     async fn app_search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
@@ -1416,5 +1426,78 @@ mod tests {
         assert_eq!(site.requests().len(), 8, "CurseForge is not asked again");
         assert!(Curseforge::new(&app).projects(&["7"]).await.is_ok());
         assert_eq!(site.requests().len(), 8);
+    }
+
+    #[tokio::test]
+    async fn with_a_key_the_app_answers_while_curseforge_holds_the_key_off() {
+        use crate::{key::tests::MemoryStore, key::KeyStatus, testing::Site};
+
+        let site = Site::open().await;
+        site.answer("/mods", 429, "Retry-After: 3600\r\n", "");
+        let store = Arc::new(MemoryStore::holding("$2a$10$stored"));
+        let key = Arc::new(CurseforgeKey::at(store, &site.url()));
+        let app = FakeApp {
+            projects: vec![project("7")],
+            ..FakeApp::default()
+        };
+        let curseforge = Curseforge::with_key(&app, key.clone());
+
+        let found = curseforge.projects(&["7"]).await.unwrap();
+
+        assert_eq!(
+            found[0].name, "Project 7",
+            "the app answered the question CurseForge did not"
+        );
+        assert_eq!(site.requests().len(), 1);
+        assert_eq!(
+            key.status().await,
+            KeyStatus::Set,
+            "a rate limit is no verdict on the key"
+        );
+
+        curseforge.projects(&["7"]).await.unwrap();
+        assert_eq!(
+            site.requests().len(),
+            1,
+            "CurseForge is not asked again while it holds the key off"
+        );
+        assert_eq!(*app.asked.lock().unwrap(), ["projects [7]", "projects [7]"]);
+
+        let not_a_member = FakeApp {
+            refusal: Some((403, Some(ErrorCode::NotAMember))),
+            ..FakeApp::default()
+        };
+        let error = Curseforge::with_key(&not_a_member, key.clone())
+            .projects(&["7"])
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, ContentError::Unavailable { status: 429, .. }),
+            "a player the app does not answer for keeps CurseForge's own error: {error:?}"
+        );
+        assert_eq!(site.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn with_a_key_the_app_answers_when_curseforge_cannot_be_reached() {
+        use crate::{key::tests::MemoryStore, key::KeyStatus};
+
+        let unreachable = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}", listener.local_addr().unwrap())
+        };
+        let store = Arc::new(MemoryStore::holding("$2a$10$stored"));
+        let key = Arc::new(CurseforgeKey::at(store, &unreachable));
+        let app = FakeApp {
+            projects: vec![project("7")],
+            ..FakeApp::default()
+        };
+        let curseforge = Curseforge::with_key(&app, key.clone());
+
+        let found = curseforge.projects(&["7"]).await.unwrap();
+
+        assert_eq!(found[0].name, "Project 7");
+        assert_eq!(*app.asked.lock().unwrap(), ["projects [7]"]);
+        assert_eq!(key.status().await, KeyStatus::Set);
     }
 }
