@@ -113,6 +113,7 @@ export function useLauncherUpdate(): LauncherUpdate {
           now && { ...now, installing: true, progress: null, error: null },
       );
       installUpdate().catch((error: unknown) => {
+        if (isFailure(error) && error.kind === "update-running") return;
         starting.current = false;
         setAvailable(
           (now) =>
