@@ -227,6 +227,14 @@ export function useMainAction(
     void check();
   }, [check]);
 
+  const idle = activity.status === "idle";
+  useEffect(() => {
+    if (!idle) return;
+    const recheck = () => void check();
+    window.addEventListener("focus", recheck);
+    return () => window.removeEventListener("focus", recheck);
+  }, [idle, check]);
+
   const installing = activity.status === "installing";
   const joinedInstall = installing && activity.joined;
   const latestActivity = useRef(activity);
@@ -320,8 +328,20 @@ export function useMainAction(
       joined: false,
       watchedMs: 0,
     });
-    startInstall(instance)
+    const started: Promise<InstallOutcome | null> =
+      action === "play"
+        ? check().then((state) =>
+            state === null || state.action === "play"
+              ? startInstall(instance)
+              : null,
+          )
+        : startInstall(instance);
+    started
       .then((outcome) => {
+        if (outcome === null) {
+          setActivity(IDLE);
+          return;
+        }
         const replaced = replacedNames(outcome);
         if (action !== "play") {
           return check().then((state) => {

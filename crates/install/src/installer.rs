@@ -369,6 +369,8 @@ const LOADER_WORK_BYTES: u64 = 200_000_000;
 const UNNAMED_PACK: &str = "Modpack";
 /// How long Mojang's list of versions is taken without asking again. A release comes out a few times a year.
 const RELEASES_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
+/// How long the app's word on the newest release of a pack serves again before the app is asked anew. The app keeps its own answer for a minute, so asking sooner would not see a newer release either.
+const LATEST_FRESH_FOR: Duration = Duration::from_secs(60);
 const SPARE_BYTES: u64 = 100_000_000;
 /// How long the check before the game, and the listing of the contents, wait for the app to place the installed files. Nothing the game needs depends on the answer.
 const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
@@ -639,6 +641,34 @@ fn named(name: &str) -> Option<String> {
     }
 }
 
+/// The newest release of each of the app's packs as the app last said, shared by the installers of every instance: a Library full of instances, a check on every window focus and the check right before the game ask the app once a minute per pack, not once per look.
+struct LatestPacks {
+    fresh_for: Duration,
+    packs: Mutex<HashMap<String, (Instant, Pack)>>,
+}
+
+impl LatestPacks {
+    fn new(fresh_for: Duration) -> Self {
+        Self {
+            fresh_for,
+            packs: Mutex::default(),
+        }
+    }
+
+    fn remembered(&self, slug: &str) -> Option<Pack> {
+        let packs = self.packs.lock().unwrap_or_else(PoisonError::into_inner);
+        let (asked_at, pack) = packs.get(slug)?;
+        (asked_at.elapsed() < self.fresh_for).then(|| pack.clone())
+    }
+
+    fn remember(&self, slug: &str, pack: &Pack) {
+        self.packs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(slug.to_owned(), (Instant::now(), pack.clone()));
+    }
+}
+
 /// Hands out the installer of each instance. Every instance has one of its own, so an install into one instance runs next to an install into another.
 pub struct Installers {
     layout: Layout,
@@ -652,6 +682,7 @@ pub struct Installers {
     installers: Mutex<HashMap<InstanceId, Arc<Installer>>>,
     /// Mojang's releases as last read, and when.
     releases: Mutex<Option<(Instant, Releases)>>,
+    latest: Arc<LatestPacks>,
     sites: PackSites,
 }
 
@@ -706,6 +737,7 @@ impl Installers {
             holding: Arc::default(),
             installers: Mutex::default(),
             releases: Mutex::default(),
+            latest: Arc::new(LatestPacks::new(LATEST_FRESH_FOR)),
             sites,
         }
     }
@@ -1214,6 +1246,7 @@ impl Installers {
             modrinth_failed_at: Mutex::default(),
             fingerprints_failed_at: Mutex::default(),
             describing: tokio::sync::Mutex::new(()),
+            latest: Arc::clone(&self.latest),
             sites: self.sites.clone(),
         }
     }
@@ -1259,6 +1292,7 @@ pub struct Installer {
     fingerprints_failed_at: Mutex<Option<Instant>>,
     /// Held while the instance file is rewritten with the pack's project, so a check and a run that learn of it at once do not write the file over each other.
     describing: tokio::sync::Mutex<()>,
+    latest: Arc<LatestPacks>,
     sites: PackSites,
 }
 
@@ -1566,7 +1600,7 @@ impl Installer {
             return self.pack_file_state(source).await;
         };
         let installed = self.record().await?;
-        let latest = match source.latest_pack(slug).await {
+        let latest = match self.latest_pack(source, slug).await {
             Ok(pack) => {
                 self.describe(&pack).await;
                 if installed.is_none() {
@@ -1584,6 +1618,16 @@ impl Installer {
             }
         };
         Ok(PackState::of(installed, latest))
+    }
+
+    /// The newest release of the pack `slug`: what the app said within the last minute, or the app is asked now. An answer that is no answer is not kept.
+    async fn latest_pack(&self, source: &impl PackSource, slug: &str) -> Result<Pack, ApiError> {
+        if let Some(pack) = self.latest.remembered(slug) {
+            return Ok(pack);
+        }
+        let pack = source.latest_pack(slug).await?;
+        self.latest.remember(slug, &pack);
+        Ok(pack)
     }
 
     async fn describe(&self, pack: &Pack) {
@@ -2323,7 +2367,7 @@ impl Installer {
         let instance = self.instance.folder();
         let installed = self.record().await?;
         let follows = matches!(wanted, Wanted::Followed);
-        let latest = match source.latest_pack(slug).await {
+        let latest = match self.latest_pack(source, slug).await {
             Ok(pack) => pack,
             Err(error) if is_definite(&error) => return Err(error.into()),
             Err(error) => {
@@ -2925,7 +2969,7 @@ pub(crate) mod tests {
             modrinth: Arc::new(Modrinth::at(&site.url("")).unwrap()),
             curseforge_key: None,
         };
-        let installers = Installers::with(
+        let mut installers = Installers::with(
             Layout::new(&root),
             Instances::new(&root, Channel::Dev),
             Downloader::for_tests(),
@@ -2935,7 +2979,23 @@ pub(crate) mod tests {
             DownloadHistory::in_memory().unwrap(),
             sites,
         );
+        installers.latest = Arc::new(LatestPacks::new(Duration::ZERO));
         (installers, site, root, maven.size)
+    }
+
+    /// `installers`, remembering the newest release of a pack for `fresh_for` as the launcher does.
+    async fn installers_remembering(
+        test: &str,
+        fresh_for: Duration,
+    ) -> (Installers, Site, PathBuf, u64) {
+        let (mut installers, site, root, loader_bytes) = installers(test).await;
+        installers.latest = Arc::new(LatestPacks::new(fresh_for));
+        (installers, site, root, loader_bytes)
+    }
+
+    /// The slugs the fake app was asked about a release of, in order.
+    fn asked_latest(source: &FakeSource) -> Vec<String> {
+        source.slugs.lock().unwrap().clone()
     }
 
     pub(crate) async fn installer(test: &str) -> (Installer, Site, PathBuf, u64) {
@@ -4170,6 +4230,65 @@ pub(crate) mod tests {
         ));
         assert_eq!(site.requests().len(), requests);
         assert!(!root.join("instances/dev/pack.new").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn the_newest_release_is_asked_once_a_minute_and_shared_by_checks_and_runs() {
+        let (installers, site, root, _) =
+            installers_remembering("installer-latest-remembered", Duration::from_secs(60)).await;
+        let source = pack(&site);
+        let installer = installers.new_for(&first_instance(&root).await);
+        let twin = installers.new_for(&another_instance(&root, "Twin").await);
+
+        let first = installer.pack_state(&source).await.unwrap();
+        installer.pack_state(&source).await.unwrap();
+        twin.pack_state(&source).await.unwrap();
+        installer.install(&source).await.unwrap();
+        let after = installer.pack_state(&source).await.unwrap();
+
+        assert_eq!(asked_latest(&source).len(), 1);
+        assert_eq!(first.action, PackAction::Install);
+        assert_eq!(after.action, PackAction::Play);
+        assert_eq!(after.installed, first.latest);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_release_prepared_meanwhile_shows_once_the_last_answer_is_old() {
+        let (installers, site, root, _) =
+            installers_remembering("installer-latest-renewed", Duration::from_millis(500)).await;
+        let installer = installers.new_for(&first_instance(&root).await);
+        let source = pack(&site);
+        let before = installer.pack_state(&source).await.unwrap();
+        let source = released_as(source, "9.9.9", 9_099_999);
+
+        let meanwhile = installer.pack_state(&source).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let after = installer.pack_state(&source).await.unwrap();
+
+        assert_eq!(meanwhile.latest, before.latest);
+        assert_eq!(after.latest.as_deref(), Some("9.9.9"));
+        assert_eq!(asked_latest(&source).len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn an_app_that_did_not_answer_is_asked_again_right_away() {
+        let (installers, site, root, _) =
+            installers_remembering("installer-latest-unanswered", Duration::from_secs(60)).await;
+        let installer = installers.new_for(&first_instance(&root).await);
+        let source = pack(&site);
+        unreachable(&source, true);
+
+        let unanswered = installer.pack_state(&source).await.unwrap();
+        unreachable(&source, false);
+        let answered = installer.pack_state(&source).await.unwrap();
+        installer.pack_state(&source).await.unwrap();
+
+        assert_eq!(unanswered.latest, None);
+        assert!(answered.latest.is_some());
+        assert_eq!(asked_latest(&source).len(), 2);
         let _ = std::fs::remove_dir_all(&root);
     }
 
