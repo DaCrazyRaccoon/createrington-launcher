@@ -49,7 +49,7 @@ pub async fn downloads_forget(
 pub async fn downloads_dropped(
     item: DownloadItem,
     installers: State<'_, Installers>,
-) -> Result<(), ()> {
+) -> Result<(), InstallFailure> {
     installers.history().never_started(item).await;
     Ok(())
 }

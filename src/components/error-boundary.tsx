@@ -2,6 +2,7 @@ import { Component, type ReactNode } from "react";
 import { Button } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import { openLogFolder } from "@/lib/logs";
+import { showFailure } from "@/lib/toasts";
 import { TitleBar } from "@/components/title-bar";
 
 interface ErrorBoundaryProps {
@@ -33,7 +34,7 @@ export class ErrorBoundary extends Component<
           <Button
             variant="outline"
             size="sm"
-            onClick={() => openLogFolder().catch(() => undefined)}
+            onClick={() => openLogFolder().catch(showFailure)}
           >
             <FolderOpen />
             Open log folder

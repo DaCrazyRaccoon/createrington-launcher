@@ -43,7 +43,6 @@ import {
   type StopTarget,
 } from "@/screens/components/StopGameDialog";
 import { TitleBar } from "@/components/title-bar";
-import { Toasts } from "@/components/toasts";
 
 export interface PendingJoin {
   instance: string;
@@ -362,7 +361,6 @@ export function MainScreen({
         onClose={() => setStopping(null)}
         onConfirm={stopInstance}
       />
-      <Toasts />
     </div>
   );
 }

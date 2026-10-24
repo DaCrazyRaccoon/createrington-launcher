@@ -17,6 +17,7 @@ import {
 } from "@/lib/contents";
 import { openPage } from "@/lib/links";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
+import { showFailure } from "@/lib/toasts";
 import { PlannedFile, SiteNote } from "@/components/content-tiles";
 import { DialogContent } from "@/components/ui/dialog";
 
@@ -131,7 +132,7 @@ export function ManualDownloadDialog({
                   size="sm"
                   className={STEP_BUTTON}
                   onClick={() => {
-                    openContentFolder(instance, folder).catch(() => undefined);
+                    openContentFolder(instance, folder).catch(showFailure);
                   }}
                 >
                   <FolderOpen />

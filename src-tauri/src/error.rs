@@ -1,5 +1,7 @@
 use std::{error::Error, io, path::PathBuf};
 
+use launcher_install::{InstallError, InstallFailure};
+use launcher_screenshots::{ScreenshotsError, ScreenshotsFailure};
 use serde::Serialize;
 
 #[derive(Debug, thiserror::Error)]
@@ -92,5 +94,56 @@ impl From<ShellError> for ShellFailure {
             kind: error.kind(),
             message: error.to_string(),
         }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum OpenFailure {
+    Install(InstallFailure),
+    Screenshots(ScreenshotsFailure),
+    Shell(ShellFailure),
+}
+
+impl From<InstallError> for OpenFailure {
+    fn from(error: InstallError) -> Self {
+        Self::Install(error.into())
+    }
+}
+
+impl From<ScreenshotsError> for OpenFailure {
+    fn from(error: ScreenshotsError) -> Self {
+        Self::Screenshots(error.into())
+    }
+}
+
+impl From<ShellError> for OpenFailure {
+    fn from(error: ShellError) -> Self {
+        Self::Shell(error.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_open_failure_serialises_like_the_failure_it_wraps() {
+        let shell = OpenFailure::from(ShellError::folder(
+            PathBuf::from("mods"),
+            tauri_plugin_opener::Error::UnsupportedPlatform,
+        ));
+        let value = serde_json::to_value(shell).unwrap();
+        assert_eq!(value["kind"], "folder");
+        assert_eq!(value["message"], "Could not open the folder.");
+        assert_eq!(value.as_object().unwrap().len(), 2);
+
+        let gone = OpenFailure::from(InstallError::UnknownInstance);
+        let value = serde_json::to_value(gone).unwrap();
+        assert_eq!(value["kind"], "unknown-instance");
+
+        let missing = OpenFailure::from(ScreenshotsError::Unknown);
+        let value = serde_json::to_value(missing).unwrap();
+        assert_eq!(value["kind"], "unknown-screenshot");
     }
 }

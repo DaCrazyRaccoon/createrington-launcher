@@ -15,7 +15,10 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use super::{instance_at_rest, page_of, site_of};
-use crate::schemes::logo;
+use crate::{
+    error::{OpenFailure, ShellError},
+    schemes::logo,
+};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -218,13 +221,13 @@ pub async fn content_folder_open(
     instance: InstanceId,
     folder: PackFolder,
     app: AppHandle,
-) -> Result<(), InstallFailure> {
+) -> Result<(), OpenFailure> {
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let path = installer.content_folder(folder).await?;
-    if let Err(error) = app.opener().open_path(path.to_string_lossy(), None::<&str>) {
-        log::warn!("could not open {}: {error}", path.display());
-    }
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|error| ShellError::folder(path, error))?;
     Ok(())
 }
 

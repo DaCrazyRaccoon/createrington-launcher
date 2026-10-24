@@ -11,6 +11,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
 use super::site_of;
+use crate::error::{OpenFailure, ShellError};
 
 #[tauri::command]
 pub async fn instances_list(
@@ -24,15 +25,12 @@ pub async fn instance_folder_open(
     instance: InstanceId,
     app: AppHandle,
     instances: State<'_, Instances>,
-) -> Result<(), InstallFailure> {
+) -> Result<(), OpenFailure> {
     let instance = instances.find(&instance).await?;
     let folder = instance.folder();
-    if let Err(error) = app
-        .opener()
+    app.opener()
         .open_path(folder.to_string_lossy(), None::<&str>)
-    {
-        log::warn!("could not open {}: {error}", folder.display());
-    }
+        .map_err(|error| ShellError::folder(folder.to_path_buf(), error))?;
     Ok(())
 }
 
