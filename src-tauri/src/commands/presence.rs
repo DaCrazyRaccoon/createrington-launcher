@@ -34,7 +34,7 @@ pub fn presence_leave(presence: State<'_, Presence>) {
 }
 
 #[tauri::command]
-pub async fn discord_presence_get(game: State<'_, Game>) -> Result<bool, ()> {
+pub async fn discord_presence_get(game: State<'_, Game>) -> Result<bool, GameFailure> {
     Ok(game.discord_presence().await)
 }
 

@@ -58,7 +58,7 @@ pub async fn content_management_set(
 }
 
 #[tauri::command]
-pub async fn view_last_get(game: State<'_, Game>) -> Result<LastView, ()> {
+pub async fn view_last_get(game: State<'_, Game>) -> Result<LastView, GameFailure> {
     Ok(game.last_view().await)
 }
 
