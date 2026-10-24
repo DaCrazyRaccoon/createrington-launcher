@@ -7,8 +7,8 @@ use launcher_content::{
 };
 use launcher_game::Game;
 use launcher_install::{
-    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentUpdates,
-    ContentVersions, InstallError, InstallFailure, Installers, InstanceId, Instances, RemovePlan,
+    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
+    InstallError, InstallFailure, Installers, InstanceId, Instances, RemovePlan,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -116,13 +116,9 @@ pub async fn content_updates(
         installer.content_updates(&curseforge, refresh),
         installer.content_updates(modrinth.inner().as_ref(), refresh),
     );
-    let from_curseforge = match from_curseforge {
-        Err(InstallError::CurseforgeUnavailable) => ContentUpdates::default(),
-        answer => answer?,
-    };
     let mut rows = ContentUpdateRows::default();
     let answers = [
-        (ProjectSource::Curseforge, from_curseforge),
+        (ProjectSource::Curseforge, from_curseforge?),
         (ProjectSource::Modrinth, from_modrinth?),
     ];
     for (source, answer) in answers {
