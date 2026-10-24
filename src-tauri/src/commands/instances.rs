@@ -1,10 +1,9 @@
 use std::{path::Path, sync::Arc};
 
 use launcher_api::ProjectSource;
-use launcher_auth::Auth;
 use launcher_content::Modrinth;
 use launcher_install::{
-    InstallError, InstallFailure, Installers, Instance, InstanceId, Instances, LoaderKind,
+    InstallFailure, Installers, Instance, InstanceId, InstanceProject, Instances, LoaderKind,
     LoaderVersion, PackFilePreview,
 };
 use tauri::{AppHandle, State};
@@ -37,16 +36,11 @@ pub async fn instance_folder_open(
 #[tauri::command]
 pub async fn instance_of_pack(
     slug: String,
-    auth: State<'_, Auth>,
+    name: String,
+    project: Option<InstanceProject>,
     instances: State<'_, Instances>,
 ) -> Result<Instance, InstallFailure> {
-    let offers = auth.packs().await.map_err(InstallError::from)?;
-    let offer = offers
-        .into_iter()
-        .find(|offer| offer.slug == slug)
-        .ok_or(InstallError::PackGone)?;
-    let project = offer.latest.as_ref().and_then(|pack| pack.project.as_ref());
-    Ok(instances.of_pack(&offer.slug, &offer.name, project).await?)
+    Ok(instances.of_pack(&slug, &name, project).await?)
 }
 
 #[tauri::command]

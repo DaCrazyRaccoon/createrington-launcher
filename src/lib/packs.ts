@@ -1,4 +1,4 @@
-import { packSlug, type Instance } from "./instances";
+import { packSlug, type Instance, type InstanceProject } from "./instances";
 import type { LoaderKind, ReleaseGame } from "./install";
 import { invoke } from "./invoke";
 
@@ -9,6 +9,7 @@ export interface PackServer {
 }
 
 export interface OfferedRelease {
+  project: InstanceProject | null;
   version: string;
   minecraftVersion: string;
   modLoader: { id: string };
@@ -29,6 +30,7 @@ export interface FeaturedPack {
   name: string;
   summary: string | null;
   iconUrl: string | null;
+  project: InstanceProject | null;
   game: ReleaseGame | null;
   instance: Instance | null;
 }
@@ -70,8 +72,20 @@ export function forgetPacks() {
   asking = null;
 }
 
-export function instanceOfPack(slug: string): Promise<Instance> {
-  return invoke<Instance>("instance_of_pack", { slug });
+export function instanceOfPack(pack: FeaturedPack): Promise<Instance> {
+  const project = pack.project
+    ? {
+        name: pack.project.name,
+        summary: pack.project.summary,
+        iconUrl: pack.project.iconUrl,
+        url: pack.project.url,
+      }
+    : null;
+  return invoke<Instance>("instance_of_pack", {
+    slug: pack.slug,
+    name: pack.name,
+    project,
+  });
 }
 
 export function gameOf(release: OfferedRelease | null): ReleaseGame | null {
@@ -94,6 +108,7 @@ export function featuredOf(
     name: offer.name,
     summary: offer.summary,
     iconUrl: offer.iconUrl,
+    project: offer.latest?.project ?? null,
     game: gameOf(offer.latest),
     instance:
       instances.find((instance) => packSlug(instance) === offer.slug) ?? null,

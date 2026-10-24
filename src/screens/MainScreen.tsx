@@ -26,7 +26,7 @@ import { onInstanceGone, type Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
 import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
-import { instanceOfPack } from "@/lib/packs";
+import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
 import { showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
@@ -218,8 +218,8 @@ export function MainScreen({
     return Promise.resolve();
   }
 
-  function installPack(slug: string) {
-    return instanceOfPack(slug)
+  function installPack(pack: FeaturedPack) {
+    return instanceOfPack(pack)
       .then((created) => openInstance(created.id, "install"))
       .catch((error: unknown) => {
         library.refresh();

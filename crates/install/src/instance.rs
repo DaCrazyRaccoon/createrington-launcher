@@ -536,7 +536,7 @@ impl Instances {
         &self,
         slug: &str,
         name: &str,
-        project: Option<&Project>,
+        project: Option<InstanceProject>,
     ) -> Result<Instance, InstallError> {
         let _changing = self.changing.lock().await;
         let found = async {
@@ -550,7 +550,6 @@ impl Instances {
             if let Some(instance) = of_pack {
                 return Ok(instance);
             }
-            let project = project.map(InstanceProject::of);
             let name = match project.as_ref().map(|project| project.name.as_str()) {
                 Some("") | None => name.trim(),
                 Some(named) => named,
@@ -1126,7 +1125,11 @@ pub(crate) mod tests {
         let pack = project("Createrington Test: Snapshot");
 
         let test = instances
-            .of_pack("test-server", "Test server", Some(&pack))
+            .of_pack(
+                "test-server",
+                "Test server",
+                Some(InstanceProject::of(&pack)),
+            )
             .await
             .unwrap();
 
@@ -1140,7 +1143,11 @@ pub(crate) mod tests {
         assert!(!test.describe(&pack).await.unwrap());
 
         let nameless = instances
-            .of_pack("nameless", "Nameless", Some(&project(" ")))
+            .of_pack(
+                "nameless",
+                "Nameless",
+                Some(InstanceProject::of(&project(" "))),
+            )
             .await
             .unwrap();
         assert_eq!(nameless.name, "Nameless");

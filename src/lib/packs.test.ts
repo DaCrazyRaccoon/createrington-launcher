@@ -33,6 +33,7 @@ function offer(slug: string, loader: string | null): PackOffer {
     server: null,
     latest: loader
       ? {
+          project: null,
           version: "1.0.0",
           minecraftVersion: "1.21.1",
           modLoader: { id: loader },

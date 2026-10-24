@@ -8,6 +8,7 @@ import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { Instance } from "@/lib/instances";
 import { openApplyPage } from "@/lib/launcher";
+import type { FeaturedPack } from "@/lib/packs";
 import {
   byRecentPlay,
   nameMatches,
@@ -37,7 +38,7 @@ interface LibraryPageProps {
   onOpen: (id: string) => void;
   onRun: (id: string) => void;
   onStop: (id: string, name: string) => void;
-  onInstallPack: (slug: string) => Promise<void>;
+  onInstallPack: (pack: FeaturedPack) => Promise<void>;
   onCreated: (instance: Instance) => Promise<void>;
   onOpenSettings: () => void;
 }
