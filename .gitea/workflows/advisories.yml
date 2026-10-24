@@ -1,0 +1,121 @@
+name: Dependency advisories
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+env:
+  HUSKY: "0"
+  NO_COLOR: "1"
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  AUDIT_REF: dev
+
+jobs:
+  audit:
+    runs-on: hetzner
+    env:
+      CARGO_DENY_VERSION: "0.20.2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Rust
+        uses: ./.gitea/actions/setup-rust
+        with:
+          cache-target: "false"
+
+      - name: Cache cargo-deny
+        if: env.CI_PERSISTENT_RUST != '1'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-deny-${{ env.CARGO_DENY_VERSION }}
+
+      - name: Install cargo-deny
+        run: |
+          cargo-deny --version 2> /dev/null | grep -qF "$CARGO_DENY_VERSION" \
+            || cargo install --locked "cargo-deny@$CARGO_DENY_VERSION"
+
+      - name: Audit npm dependencies
+        id: npm
+        continue-on-error: true
+        run: pnpm audit --audit-level=high 2>&1 | tee npm-audit.log
+
+      - name: Audit Rust dependencies
+        id: rust
+        continue-on-error: true
+        run: cargo deny --locked check advisories 2>&1 | tee cargo-deny.log
+
+      - name: Report to Discord
+        if: steps.npm.outcome == 'failure' || steps.rust.outcome == 'failure'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_AUDIT_WEBHOOK }}
+          NPM_FAILED: ${{ steps.npm.outcome == 'failure' }}
+          RUST_FAILED: ${{ steps.rust.outcome == 'failure' }}
+          RUN_URL: https://gitea.matejhoz.com/${{ github.repository }}/actions/runs/${{ github.run_number }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "::error::DISCORD_AUDIT_WEBHOOK is not set, nothing was sent"
+            exit 1
+          fi
+          node --input-type=module - <<'JS'
+          import { readFileSync } from "node:fs";
+
+          const LIMIT = 1800;
+          const read = (file) => {
+            try {
+              return readFileSync(file, "utf8").replace(/\x1b\[[0-9;]*m/g, "").trim();
+            } catch {
+              return "(no output)";
+            }
+          };
+          const clip = (text) =>
+            text.length > LIMIT ? `${text.slice(0, LIMIT)}\n... (${text.length - LIMIT} more characters, see the run)` : text;
+          const field = (name, file) => ({ name, value: "```\n" + clip(read(file)) + "\n```" });
+
+          const fields = [];
+          if (process.env.NPM_FAILED === "true") fields.push(field("pnpm audit", "npm-audit.log"));
+          if (process.env.RUST_FAILED === "true") fields.push(field("cargo deny check advisories", "cargo-deny.log"));
+
+          const body = {
+            username: "Dependency advisories",
+            embeds: [
+              {
+                title: `${process.env.REPOSITORY}: vulnerable dependencies on ${process.env.AUDIT_REF}`,
+                url: process.env.RUN_URL,
+                color: 0xed4245,
+                fields,
+                timestamp: new Date().toISOString(),
+              },
+            ],
+          };
+
+          const response = await fetch(process.env.DISCORD_WEBHOOK_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (!response.ok) {
+            console.error(`Discord answered ${response.status}: ${await response.text()}`);
+            process.exit(1);
+          }
+          console.log("Sent to Discord");
+          JS
+
+      - name: Fail on advisories
+        if: steps.npm.outcome == 'failure' || steps.rust.outcome == 'failure'
+        run: |
+          echo "::error::pnpm audit: ${{ steps.npm.outcome }}, cargo deny: ${{ steps.rust.outcome }}"
+          exit 1
