@@ -3045,7 +3045,7 @@ pub(crate) mod tests {
             updates.stale,
             "the files were asked about and nobody answered"
         );
-        assert_eq!(down.asked().len(), 1);
+        assert_eq!(down.asked(), ["newest 4"]);
 
         let curseforge = FakeContent::new(ProjectSource::Curseforge)
             .project("1011", "create", ContentKind::Mod)
@@ -3066,7 +3066,11 @@ pub(crate) mod tests {
             "a failed answer is not cached, the next check asks again"
         );
         assert!(!updates.stale);
-        assert_eq!(curseforge.asked().len(), 1);
+        assert_eq!(
+            curseforge.asked(),
+            ["newest 4"],
+            "every file is asked about again, none was left in the cache"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
