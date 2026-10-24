@@ -376,6 +376,8 @@ const SPARE_BYTES: u64 = 100_000_000;
 const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the listing of the contents leaves the app, or Modrinth, alone after it did not answer.
 const PROJECTS_RETRY_AFTER: Duration = Duration::from_secs(60);
+/// How long the listing of the contents leaves the app alone after it asked anew about pack files whose projects had aged, whether the app answered or not: once a day per instance and run of the launcher. A refresh is a file batch the app allows few of.
+const CONTENTS_REFRESH_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long the cache's word on a project is taken without asking the app again. A logo's address changes when its author uploads a new one.
 pub(crate) const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;
 
@@ -606,7 +608,7 @@ pub struct PackSites {
 #[serde(rename_all = "camelCase")]
 pub struct Contents {
     pub items: Vec<ContentItem>,
-    /// Some pack files are named from an answer older than a day. A call with `refresh` asks the app about them.
+    /// Some pack files are named from a project the app last described over a day ago, and the app may be asked about them now: a call with `refresh` asks it, once a day per instance.
     pub stale: bool,
 }
 
@@ -1275,6 +1277,7 @@ impl Installers {
             stop: watch::Sender::new(Stop::Possible),
             details_asked: Mutex::default(),
             projects_failed_at: Mutex::default(),
+            contents_refreshed_at: Mutex::default(),
             modrinth_failed_at: Mutex::default(),
             fingerprints_failed_at: Mutex::default(),
             describing: tokio::sync::Mutex::new(()),
@@ -1318,6 +1321,8 @@ pub struct Installer {
     details_asked: Mutex<Option<String>>,
     /// When the app last failed to answer about the projects of the contents, so the listing does not wait for it again right away.
     projects_failed_at: Mutex<Option<Instant>>,
+    /// When the listing last asked the app anew about pack files whose projects had aged, so it asks once a day for this instance, also when the app did not answer.
+    contents_refreshed_at: Mutex<Option<Instant>>,
     /// When Modrinth last failed to say what the files put there by hand are, for the same reason.
     pub(crate) modrinth_failed_at: Mutex<Option<Instant>>,
     /// When the app's fingerprint lookup last failed: its own backoff, since that route depends on CurseForge answering and the pack files lookup does not.
@@ -1343,6 +1348,26 @@ impl Installer {
 
     fn projects_failed(&self) {
         Self::failed(&self.projects_failed_at);
+    }
+
+    fn may_refresh_contents(&self) -> bool {
+        let refreshed_at = self
+            .contents_refreshed_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        refreshed_at.is_none_or(|at| at.elapsed() >= CONTENTS_REFRESH_EVERY)
+    }
+
+    fn begin_contents_refresh(&self) -> bool {
+        let mut refreshed_at = self
+            .contents_refreshed_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if refreshed_at.is_some_and(|at| at.elapsed() < CONTENTS_REFRESH_EVERY) {
+            return false;
+        }
+        *refreshed_at = Some(Instant::now());
+        true
     }
 
     fn may_ask_modrinth(&self) -> bool {
@@ -1868,7 +1893,7 @@ impl Installer {
         result
     }
 
-    /// Every mod, resource pack and shader the instance holds, where each came from and what is known about it: the app's word on its project from the cache, else what the file says about itself. The app is asked, once and for `DETAILS_TIMEOUT` at most, about the pack files the cache has never heard of; a file the app knows no project for is remembered as such and not asked about again for a day. Pack files whose answer is older than a day are shown from the cache and reported as stale; with `refresh` the app is asked about them too. When the app does not answer, the files are shown by what they say themselves and it is left alone for a minute. At the same time every file put there by hand is matched to its project by its hash, on `modrinth` first and on `curseforge` for the rest, as `content::identify_entries` says, and a matched file is recorded as if it had been added through the launcher. The files of a pack that lists them by path and hash alone are matched on `modrinth` by the hash the record has, and shown with the project found.
+    /// Every mod, resource pack and shader the instance holds, where each came from and what is known about it: the app's word on its project from the cache, else what the file says about itself. The app is asked, once and for `DETAILS_TIMEOUT` at most, about the pack files the cache has never heard of; a file the app knows no project for is remembered as such and not asked about again for a day. Which project a pack file belongs to never changes, so a file the cache places is not asked about again; the project itself ages: a file whose project the app last described over a day ago is shown from the cache and, when the app may be asked, reported as stale. With `refresh`, or in the same batch as files the cache has never heard of, the app is asked about those files too, once a day per instance and run of the launcher, whether it answers or not. When the app does not answer, the files are shown by what they say themselves and it is left alone for a minute. At the same time every file put there by hand is matched to its project by its hash, on `modrinth` first and on `curseforge` for the rest, as `content::identify_entries` says, and a matched file is recorded as if it had been added through the launcher. The files of a pack that lists them by path and hash alone are matched on `modrinth` by the hash the record has, and shown with the project found.
     pub async fn contents(
         &self,
         source: &impl PackSource,
@@ -1894,25 +1919,54 @@ impl Installer {
                 Vec::new()
             }
         };
+        let pack_keys: Vec<_> = files
+            .iter()
+            .filter_map(|file| file.project.clone())
+            .collect();
+        let project_seen_at: HashMap<(ProjectSource, String), u64> =
+            match self.cache.lookup(pack_keys).await {
+                Ok(cached) => cached
+                    .into_iter()
+                    .map(|cached| ((cached.project.source, cached.project.id), cached.seen_at))
+                    .collect(),
+                Err(error) => {
+                    log::warn!("the project cache did not answer: {error}");
+                    HashMap::new()
+                }
+            };
         let now = seconds_now();
         let known: HashMap<u64, &CachedFile> =
             files.iter().map(|file| (file.file_id, file)).collect();
         let mut wanted = Vec::new();
-        let mut stale = false;
+        let mut aged = Vec::new();
         for id in &pack_ids {
             match known.get(id) {
                 None => wanted.push(*id),
-                Some(file) if now.saturating_sub(file.seen_at) >= PROJECTS_FRESH_FOR_SECS => {
-                    stale = true;
-                    if refresh {
-                        wanted.push(*id);
+                Some(file) => {
+                    let seen_at = match &file.project {
+                        None => file.seen_at,
+                        Some(key) => project_seen_at.get(key).copied().unwrap_or_default(),
+                    };
+                    if now.saturating_sub(seen_at) >= PROJECTS_FRESH_FOR_SECS {
+                        aged.push(*id);
                     }
                 }
-                Some(_) => {}
             }
         }
 
         let ask_app = self.may_ask_about_projects();
+        let refreshing = (refresh || !wanted.is_empty())
+            && !aged.is_empty()
+            && ask_app
+            && self.begin_contents_refresh();
+        if refreshing {
+            log::info!(
+                "asking the app anew about {} pack files whose projects aged",
+                aged.len()
+            );
+            wanted.extend(aged.iter().copied());
+        }
+        let stale = !aged.is_empty() && !refreshing && ask_app && self.may_refresh_contents();
         let identifying = content::identify_entries(
             instance,
             &entries,
@@ -2007,9 +2061,6 @@ impl Installer {
                         projects.insert(key, project.clone());
                         by_file_id.insert(file.file_id, project);
                     }
-                }
-                if refresh {
-                    stale = false;
                 }
             }
             Some(Ok(Err(error))) => {
@@ -5001,20 +5052,121 @@ displayURL = "https://example.com/handmade"
 
         unreachable(&source, true);
         installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
-        let contents = installers
+        let next_run = another_run(&installers, &root);
+        let contents = next_run
             .of(&instance)
             .contents(&source, &no_site(), &no_site(), true)
             .await
             .unwrap();
         assert_eq!(asked(&source), before + 3);
-        assert!(contents.stale);
+        assert!(!contents.stale);
         assert_eq!(contents.items[0].title, "Project create.jar");
+        next_run
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), true)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before + 3);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The installers of a later run of the launcher: the same folders and cache, nothing remembered in memory.
+    fn another_run(installers: &Installers, root: &Path) -> Installers {
+        Installers::with(
+            Layout::new(root),
+            Instances::new(root, Channel::Dev),
+            Downloader::for_tests(),
+            Mojang::default(),
+            LoaderSources::default(),
+            installers.cache.clone(),
+            DownloadHistory::in_memory().unwrap(),
+            test_sites(),
+        )
+    }
+
+    #[tokio::test]
+    async fn aged_projects_are_asked_about_once_a_day_per_instance_and_run() {
+        let (installers, site, root, _) = installers("installer-contents-refresh-daily").await;
+        let source = pack(&site);
+        let instance = first_instance(&root).await;
+        installers.of(&instance).install(&source).await.unwrap();
+        let before = asked(&source);
+
+        installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+        let listed = installers
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
+        assert!(listed.stale);
+        assert_eq!(asked(&source), before);
+        let refreshed = installers
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), true)
+            .await
+            .unwrap();
+        assert!(!refreshed.stale);
+        assert_eq!(asked(&source), before + 1);
+
+        installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+        let listed = installers
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
+        assert!(!listed.stale, "the day's refresh is spent");
         installers
             .of(&instance)
             .contents(&source, &no_site(), &no_site(), true)
             .await
             .unwrap();
-        assert_eq!(asked(&source), before + 3);
+        assert_eq!(asked(&source), before + 1);
+
+        let next_run = another_run(&installers, &root);
+        let listed = next_run
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
+        assert!(listed.stale);
+        next_run
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), true)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before + 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_placed_pack_file_does_not_age_while_its_project_is_fresh() {
+        let (installers, site, root, _) = installers("installer-contents-file-rows-keep").await;
+        let source = pack(&site);
+        let instance = first_instance(&root).await;
+        installers.of(&instance).install(&source).await.unwrap();
+        let before = asked(&source);
+
+        installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+        let projects: Vec<Project> = source
+            .files
+            .iter()
+            .filter_map(|file| file.project.clone())
+            .collect();
+        installers.cache.remember(projects).await.unwrap();
+
+        let listed = installers
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), false)
+            .await
+            .unwrap();
+        assert!(!listed.stale);
+        installers
+            .of(&instance)
+            .contents(&source, &no_site(), &no_site(), true)
+            .await
+            .unwrap();
+        assert_eq!(asked(&source), before);
+        assert_eq!(listed.items[0].title, "Project create.jar");
         let _ = std::fs::remove_dir_all(&root);
     }
 
