@@ -1667,6 +1667,12 @@ pub(crate) mod tests {
             _target: &ContentTarget,
         ) -> Result<Vec<NewestFile>, ContentError> {
             self.note(format!("newest {}", installed.len()));
+            if self.down {
+                return Err(ContentError::Unavailable {
+                    site: self.site.clone(),
+                    status: 503,
+                });
+            }
             Ok(installed
                 .iter()
                 .filter_map(|file| {
@@ -3022,6 +3028,45 @@ pub(crate) mod tests {
         assert!(staging.join("create-7.jar").exists());
         assert_eq!(added, Added::default());
         assert_eq!(create_in_record(&instance).await, "mods/create.jar");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_site_that_does_not_answer_the_update_check_marks_the_answer_stale_instead_of_failing(
+    ) {
+        let (installer, site, root, _) = installer("manage-updates-site-down").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let down = FakeContent::new(ProjectSource::Curseforge).down();
+
+        let updates = installer.content_updates(&down, false).await.unwrap();
+        assert!(updates.updates.is_empty());
+        assert!(
+            updates.stale,
+            "the files were asked about and nobody answered"
+        );
+        assert_eq!(down.asked().len(), 1);
+
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("1011", "create", ContentKind::Mod)
+            .file(
+                &site,
+                "1011",
+                "7000",
+                "create-7.jar",
+                Some(b"create seven"),
+                &[],
+            );
+        let updates = installer.content_updates(&curseforge, false).await.unwrap();
+        assert!(
+            updates
+                .updates
+                .iter()
+                .any(|update| update.path == "mods/create.jar" && update.newest.file_id == "7000"),
+            "a failed answer is not cached, the next check asks again"
+        );
+        assert!(!updates.stale);
+        assert_eq!(curseforge.asked().len(), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 
