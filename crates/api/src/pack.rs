@@ -377,9 +377,10 @@ impl ApiClient {
         Ok(offers.packs)
     }
 
-    /// `PackNotFound` when the app offers no pack by this slug, `PackUnavailable` when the pack has no release ready yet.
+    /// `PackNotFound` when the app offers no pack by this slug, `PackUnavailable` when the pack has no release ready yet. The app marks its answer with an ETag and is asked with it from then on, so an unchanged answer costs it no body.
     pub async fn latest_pack(&self, access_token: &str, slug: &str) -> Result<Pack, ApiError> {
-        self.get_as(&pack_path(slug, "latest"), access_token).await
+        self.get_as_validated(&pack_path(slug, "latest"), access_token)
+            .await
     }
 
     /// One page of the installable releases. `page` counts from 0.
@@ -442,9 +443,17 @@ impl ApiClient {
 mod tests {
     use super::*;
     use crate::{
-        client::tests::{serve, serve_all},
+        client::tests::{serve, serve_all, serve_each},
         error::ErrorCode,
     };
+
+    fn if_none_match(request: &str) -> Option<&str> {
+        request.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("if-none-match")
+                .then(|| value.trim())
+        })
+    }
 
     const LATEST: &str = r#"{"success":true,"data":{"version":"1.3.3","releasedAt":"2026-09-29T15:57:50.123Z","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"project":{"source":"curseforge","id":"1234567","slug":"createrington","kind":"modpack","name":"Createrington","summary":"Rails and sails","author":"matejhozlar","iconUrl":"https://media.forgecdn.net/avatars/1/2/3.png","url":"https://www.curseforge.com/minecraft/modpacks/createrington"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"cr-rails-n-sails-1.3.3.zip","url":"https://edge.forgecdn.net/files/9010/443/cr-rails-n-sails-1.3.3.zip","size":4521337,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","servedBy":"curseforge"}}}"#;
     const FILES: &str = r#"{"success":true,"data":{"files":[
@@ -554,6 +563,70 @@ mod tests {
             assert_eq!(pack.version, "1.3.3");
             assert_eq!(pack.zip.file_id, 9010443);
         }
+    }
+
+    #[tokio::test]
+    async fn latest_pack_is_asked_with_the_last_etag_and_an_unchanged_answer_is_read_again() {
+        let newer: &'static str = LATEST
+            .replace(r#""version":"1.3.3""#, r#""version":"1.3.4""#)
+            .leak();
+        let (api, requests) = serve_each(vec![
+            (200, "ETag: \"first\"\r\n", LATEST),
+            (304, "ETag: \"first\"\r\n", ""),
+            (200, "ETag: \"second\"\r\n", newer),
+            (304, "ETag: \"second\"\r\n", ""),
+            (200, "", LATEST),
+            (200, "", LATEST),
+        ])
+        .await;
+
+        let mut versions = Vec::new();
+        for _ in 0..6 {
+            let pack = api.latest_pack("app-token", "createrington").await.unwrap();
+            versions.push(pack.version);
+        }
+
+        assert_eq!(
+            versions,
+            ["1.3.3", "1.3.3", "1.3.4", "1.3.4", "1.3.3", "1.3.3"]
+        );
+        let requests = requests.await.unwrap();
+        let tags: Vec<_> = requests
+            .iter()
+            .map(|request| if_none_match(request))
+            .collect();
+        assert_eq!(
+            tags,
+            [
+                None,
+                Some("\"first\""),
+                Some("\"first\""),
+                Some("\"second\""),
+                Some("\"second\""),
+                None
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_etag_of_one_pack_is_not_sent_for_another() {
+        let (api, requests) = serve_each(vec![
+            (200, "ETag: \"first\"\r\n", LATEST),
+            (200, "ETag: \"other\"\r\n", LATEST),
+            (304, "", ""),
+        ])
+        .await;
+
+        api.latest_pack("app-token", "createrington").await.unwrap();
+        api.latest_pack("app-token", "other").await.unwrap();
+        api.latest_pack("app-token", "other").await.unwrap();
+
+        let requests = requests.await.unwrap();
+        let tags: Vec<_> = requests
+            .iter()
+            .map(|request| if_none_match(request))
+            .collect();
+        assert_eq!(tags, [None, None, Some("\"other\"")]);
     }
 
     #[tokio::test]

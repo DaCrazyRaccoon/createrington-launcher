@@ -1,11 +1,12 @@
 use std::{
+    any::Any,
     collections::HashMap,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime},
 };
 
 use reqwest::{
-    header::{HeaderMap, HeaderValue, RETRY_AFTER},
+    header::{HeaderMap, HeaderValue, ETAG, IF_NONE_MATCH, RETRY_AFTER},
     Client, Method, RequestBuilder, Response, StatusCode,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -56,17 +57,25 @@ impl Build {
     }
 }
 
-/// Talks to the launcher endpoints of the main app. A path the app rate limited is not asked again before the wait the app asked for has passed: the answer is the same refusal, with the wait that is left.
+/// Talks to the launcher endpoints of the main app. A path the app rate limited is not asked again before the wait the app asked for has passed: the answer is the same refusal, with the wait that is left. A path the app marks with an ETag is asked with that tag from then on, and an unchanged answer (a 304 without a body) is the last one again.
 pub struct ApiClient {
     http: Client,
     base_url: String,
     headers: HeaderMap,
     held: Mutex<HashMap<String, Instant>>,
+    validated: Mutex<HashMap<String, Validated>>,
 }
 
 #[derive(Deserialize)]
 struct Envelope<T> {
     data: T,
+}
+
+/// The last answer on a path the app marks with an ETag, as read. A path answers with one type, so the answer is kept behind that type and handed out again on a 304 without reading it anew.
+#[derive(Clone)]
+struct Validated {
+    etag: HeaderValue,
+    answer: Arc<dyn Any + Send + Sync>,
 }
 
 impl ApiClient {
@@ -77,12 +86,20 @@ impl ApiClient {
             base_url: base_url.trim_end_matches('/').to_owned(),
             headers: build.headers(),
             held: Mutex::new(HashMap::new()),
+            validated: Mutex::new(HashMap::new()),
         }
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, HashMap<String, Instant>> {
         match self.held.lock() {
             Ok(held) => held,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    fn validated(&self) -> std::sync::MutexGuard<'_, HashMap<String, Validated>> {
+        match self.validated.lock() {
+            Ok(validated) => validated,
             Err(poisoned) => poisoned.into_inner(),
         }
     }
@@ -148,6 +165,44 @@ impl ApiClient {
         Ok(response.json::<Envelope<T>>().await?.data)
     }
 
+    /// `get_as` for a path the app marks with an ETag: the app is told which answer this launcher holds and answers an unchanged one with a 304 and no body, which is the held answer again.
+    pub(crate) async fn get_as_validated<T>(
+        &self,
+        path: &str,
+        access_token: &str,
+    ) -> Result<T, ApiError>
+    where
+        T: DeserializeOwned + Clone + Send + Sync + 'static,
+    {
+        let held = self.validated().get(path).cloned();
+        let kept = held
+            .as_ref()
+            .and_then(|held| held.answer.downcast_ref::<T>().cloned());
+        let mut request = self
+            .request(Method::GET, path, REQUEST_TIMEOUT)
+            .bearer_auth(access_token);
+        if let Some(held) = held.filter(|_| kept.is_some()) {
+            request = request.header(IF_NONE_MATCH, held.etag);
+        }
+        let response = self.answer(path, request).await?;
+        if let Some(kept) = kept.filter(|_| response.status() == StatusCode::NOT_MODIFIED) {
+            return Ok(kept);
+        }
+        let etag = response.headers().get(ETAG).cloned();
+        let answer = response.json::<Envelope<T>>().await?.data;
+        let mut validated = self.validated();
+        match etag {
+            Some(etag) => {
+                let answer = Arc::new(answer.clone());
+                validated.insert(path.to_owned(), Validated { etag, answer });
+            }
+            None => {
+                validated.remove(path);
+            }
+        }
+        Ok(answer)
+    }
+
     pub(crate) async fn post_as<B, T>(
         &self,
         path: &str,
@@ -186,7 +241,7 @@ impl ApiClient {
         }
         let response = request.send().await?;
         let status = response.status();
-        if status.is_success() {
+        if status.is_success() || status == StatusCode::NOT_MODIFIED {
             return Ok(response);
         }
 
@@ -266,15 +321,22 @@ pub(crate) mod tests {
     pub(crate) async fn serve_all(
         bodies: Vec<&'static str>,
     ) -> (ApiClient, JoinHandle<Vec<String>>) {
+        serve_each(bodies.into_iter().map(|body| (200, "", body)).collect()).await
+    }
+
+    /// Answers one request per entry, in their order, each with its status, headers (each line ending in `\r\n`) and body, and then no more.
+    pub(crate) async fn serve_each(
+        answers: Vec<(u16, &'static str, &'static str)>,
+    ) -> (ApiClient, JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let requests = tokio::spawn(async move {
             let mut requests = Vec::new();
-            for body in bodies {
+            for (status, headers, body) in answers {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 requests.push(read_request(&mut stream).await);
                 let response = format!(
-                    "HTTP/1.1 200 Answer\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status} Answer\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 stream.write_all(response.as_bytes()).await.unwrap();
