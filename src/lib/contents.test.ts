@@ -10,6 +10,7 @@ import {
   NO_NARROWING,
   pathKey,
   replacedFileOf,
+  searchQueryOf,
   siteOf,
   twinKeys,
   type ContentFile,
@@ -266,6 +267,19 @@ describe("siteOf and detailProjectOf", () => {
   test("a pack file nobody matched has no project", () => {
     expect(siteOf(ofPack(null))).toBeNull();
     expect(detailProjectOf(ofPack(null))).toBeNull();
+  });
+});
+
+describe("searchQueryOf", () => {
+  test("one character is not a search", () => {
+    expect(searchQueryOf("s")).toBe("");
+    expect(searchQueryOf("  s ")).toBe("");
+    expect(searchQueryOf("")).toBe("");
+  });
+
+  test("two characters are, without the space around them", () => {
+    expect(searchQueryOf(" so ")).toBe("so");
+    expect(searchQueryOf("sodium")).toBe("sodium");
   });
 });
 
