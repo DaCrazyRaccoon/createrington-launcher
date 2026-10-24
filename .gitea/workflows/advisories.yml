@@ -10,7 +10,7 @@ env:
   NO_COLOR: "1"
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: "0"
-  AUDIT_REF: dev
+  AUDIT_REF: staging
 
 jobs:
   audit:
@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dev
+          ref: staging
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
