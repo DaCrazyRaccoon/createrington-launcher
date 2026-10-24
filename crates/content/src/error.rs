@@ -9,6 +9,9 @@ pub enum ContentError {
         #[source]
         source: reqwest::Error,
     },
+    /// The site could not be reached a moment ago and is left alone for a little while: no request was made.
+    #[error("{} could not be reached", .site.name())]
+    Unreachable { site: ProjectSource },
     /// The site, or the app in front of it, is not answering right now: a server error or a rate limit.
     #[error("{} is not answering right now ({status})", .site.name())]
     Unavailable { site: ProjectSource, status: u16 },
@@ -48,6 +51,7 @@ impl ContentError {
     pub fn site(&self) -> &ProjectSource {
         match self {
             Self::Network { site, .. }
+            | Self::Unreachable { site }
             | Self::Unavailable { site, .. }
             | Self::NotFound { site }
             | Self::Refused { site, .. }
