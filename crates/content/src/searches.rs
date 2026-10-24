@@ -51,7 +51,7 @@ impl Remembered {
     }
 }
 
-/// The searches sites answered lately. An answer is kept for a few minutes, so the same question asked again (a page revisited, a filter toggled back, a count of what is already shown) costs no request. A failure is not kept.
+/// The searches sites answered lately. An answer is kept for a few minutes, so the same question asked again (a page revisited, a filter toggled back, a count of what is already shown) costs no request. A failure is not kept. An answer is what the site tells everyone, nothing of the player: the memo is not cleared when the sign-in or the CurseForge access changes, so nothing per player may be added to `ContentSearch` and expected fresh.
 pub struct Searches {
     remembered: Mutex<Vec<Remembered>>,
     keep_for: Duration,
