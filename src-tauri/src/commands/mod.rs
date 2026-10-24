@@ -1,0 +1,71 @@
+pub mod auth;
+pub mod content;
+pub mod curseforge;
+pub mod downloads;
+pub mod game;
+pub mod install;
+pub mod instances;
+pub mod launcher;
+pub mod packs;
+pub mod presence;
+pub mod screenshots;
+pub mod servers;
+pub mod settings;
+pub mod update;
+
+use std::sync::Arc;
+
+use launcher_api::{ContentPage, ProjectSource, CONTENT_PAGE_SIZE};
+use launcher_auth::Auth;
+use launcher_content::{Curseforge, CurseforgeKey, Modrinth, Site};
+use launcher_game::{Game, GameError};
+use launcher_install::{InstallError, Instance, InstanceId, Instances};
+use tauri::{AppHandle, Manager};
+
+async fn instance_at_rest(
+    id: &InstanceId,
+    instances: &Instances,
+    game: &Game,
+) -> Result<Instance, InstallError> {
+    if game.is_running(id) {
+        return Err(InstallError::GameRunning);
+    }
+    instances.find(id).await
+}
+
+async fn all_at_rest(
+    id: &InstanceId,
+    instances: &Instances,
+    game: &Game,
+) -> Result<Instance, InstallError> {
+    if game.is_any_running() {
+        return Err(InstallError::GameRunning);
+    }
+    instances.find(id).await
+}
+
+async fn usable_instance(id: &InstanceId, instances: &Instances) -> Result<Instance, GameError> {
+    let instance = instances.find(id).await?;
+    instance.usable()?;
+    Ok(instance)
+}
+
+fn site_of(app: &AppHandle, source: ProjectSource) -> Result<Site<'_, &Auth>, InstallError> {
+    match source {
+        ProjectSource::Curseforge => Ok(Site::Curseforge(Curseforge::with_key(
+            app.state::<Auth>().inner(),
+            app.state::<Arc<CurseforgeKey>>().inner().clone(),
+        ))),
+        ProjectSource::Modrinth => Ok(Site::Modrinth(
+            app.state::<Arc<Modrinth>>().inner().as_ref(),
+        )),
+        other @ ProjectSource::Other(_) => Err(InstallError::ContentNotFound(other)),
+    }
+}
+
+fn page_of(page: u32) -> ContentPage {
+    ContentPage {
+        page,
+        limit: CONTENT_PAGE_SIZE,
+    }
+}

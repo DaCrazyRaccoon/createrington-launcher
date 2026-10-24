@@ -1,4 +1,5 @@
 use std::{
+    fmt,
     future::Future,
     pin::Pin,
     sync::Arc,
@@ -17,7 +18,7 @@ use tokio::sync::{watch, Mutex, RwLock};
 
 use crate::{
     app::{self, Admitted, AppAccess, AppAnswer},
-    error::{AuthError, StoreError},
+    error::{AuthError, PlayerError, StoreError},
     loopback::Loopback,
     membership::{Membership, MembershipStore},
     microsoft,
@@ -140,6 +141,22 @@ struct Steps<'a>(&'a watch::Sender<Option<SignInStep>>);
 impl Drop for Steps<'_> {
     fn drop(&mut self) {
         self.0.send_if_modified(|step| step.take().is_some());
+    }
+}
+
+/// Who the game runs as: the signed-in player and the Minecraft access token the game takes.
+#[derive(Clone)]
+pub struct SignedInPlayer {
+    pub profile: Profile,
+    pub access_token: String,
+}
+
+impl fmt::Debug for SignedInPlayer {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SignedInPlayer")
+            .field("profile", &self.profile)
+            .finish_non_exhaustive()
     }
 }
 
@@ -359,6 +376,29 @@ impl Auth {
             .as_ref()
             .filter(|session| session.is_valid())
             .map(|session| session.access_token.clone())
+    }
+
+    /// The player to start the game as, with a Minecraft access token that still lasts. A
+    /// session that has run out is restored first; when that fails the player stays signed in
+    /// if the session is still there, and the failure names what went wrong.
+    pub async fn player(&self) -> Result<SignedInPlayer, PlayerError> {
+        if self.access_token().await.is_none() {
+            if let Err(error) = self.restore().await {
+                return Err(match self.profile().await {
+                    Some(_) => PlayerError::Renewal(error),
+                    None => PlayerError::Lost(error),
+                });
+            }
+        }
+        let session = self.session.read().await;
+        let session = session
+            .as_ref()
+            .filter(|session| session.is_valid())
+            .ok_or(PlayerError::SignedOut)?;
+        Ok(SignedInPlayer {
+            profile: session.profile.clone(),
+            access_token: session.access_token.clone(),
+        })
     }
 
     /// The access token for calls to the main app, renewed when it has run out. A Minecraft
@@ -1000,6 +1040,23 @@ mod tests {
         }
     }
 
+    /// A keyring that holds nothing and cannot be cleared.
+    struct BrokenStore;
+
+    impl TokenStore for BrokenStore {
+        fn load(&self) -> Result<Option<String>, StoreError> {
+            Ok(None)
+        }
+
+        fn save(&self, _token: &str) -> Result<(), StoreError> {
+            Ok(())
+        }
+
+        fn clear(&self) -> Result<(), StoreError> {
+            Err(StoreError::Failed("the keyring went away".into()))
+        }
+    }
+
     #[derive(Clone, Default)]
     struct MemoryMembership(Arc<StdMutex<Vec<(String, Membership)>>>);
 
@@ -1622,6 +1679,115 @@ mod tests {
         let error = auth.latest_pack("createrington").await.unwrap_err();
         assert!(matches!(error, ApiError::NoSession), "{error}");
         assert_eq!(asked.lock().unwrap().len(), 2, "the hold has passed");
+    }
+
+    #[tokio::test]
+    async fn player_is_the_signed_in_one_while_the_token_lasts() {
+        let expires_at = Instant::now() + Duration::from_secs(3600);
+        let auth = signed_in(MemoryStore::default(), expires_at).await;
+
+        let player = auth.player().await.unwrap();
+
+        assert_eq!(player.profile, steve());
+        assert_eq!(player.access_token, "minecraft-token");
+    }
+
+    #[tokio::test]
+    async fn player_whose_token_ran_out_is_signed_in_again_first() {
+        let renewed = r#"{"success":true,"data":{"accessToken":"app-token-2","expiresIn":900,"refreshToken":"app-refresh-token-2","player":{"minecraftUuid":"abc","minecraftUsername":"Steve"}}}"#;
+        let (server, _) = app_answering(vec![
+            (200, MICROSOFT_TOKENS),
+            (200, XBOX_TOKEN),
+            (200, XBOX_TOKEN),
+            (200, MINECRAFT_LOGIN),
+            (200, MINECRAFT_PROFILE),
+            (200, renewed),
+        ])
+        .await;
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = left_open_overnight(&server, store, app_store).await;
+
+        let player = auth.player().await.unwrap();
+
+        assert_eq!(player.profile, steve());
+        assert_eq!(player.access_token, "minecraft-token-2");
+    }
+
+    #[tokio::test]
+    async fn renewal_that_fails_keeps_the_player_signed_in_and_names_what_failed() {
+        let (server, asked) = app_answering(vec![(503, "")]).await;
+        let store = MemoryStore::holding("refresh-token");
+        let app_store = MemoryStore::holding("abc:app-refresh-token");
+        let auth = left_open_overnight(&server, store, app_store).await;
+
+        let error = auth.player().await.unwrap_err();
+
+        assert!(
+            matches!(
+                error,
+                PlayerError::Renewal(AuthError::Service { status: 503, .. })
+            ),
+            "{error:?}"
+        );
+        assert_eq!(error.kind(), "service");
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        assert_eq!(auth.profile().await, Some(steve()));
+        assert_eq!(auth.access_token().await, None);
+    }
+
+    #[tokio::test]
+    async fn renewal_that_ends_the_sign_in_and_fails_after_is_a_lost_sign_in() {
+        let dead_grant = r#"{"error":"invalid_grant","error_description":"expired"}"#;
+        let (server, asked) = app_answering(vec![(400, dead_grant)]).await;
+        let mut auth = Auth::new(
+            Some("client"),
+            &server,
+            &build(),
+            MemoryStore::holding("refresh-token"),
+            BrokenStore,
+            MemoryMembership::default(),
+        )
+        .unwrap();
+        auth.services = Services::at(&server);
+        *auth.session.write().await = Some(Session {
+            profile: steve(),
+            access_token: "minecraft-token".into(),
+            expires_at: Instant::now(),
+            app: None,
+            renewal: Renewal::default(),
+        });
+
+        let error = auth.player().await.unwrap_err();
+
+        assert!(
+            matches!(
+                error,
+                PlayerError::Lost(AuthError::Store(StoreError::Failed(_)))
+            ),
+            "{error:?}"
+        );
+        assert_eq!(error.kind(), "signed-out");
+        assert_eq!(
+            error.to_string(),
+            "Could not use the system credential store."
+        );
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        assert_eq!(auth.profile().await, None);
+    }
+
+    #[tokio::test]
+    async fn nobody_signed_in_leaves_no_player() {
+        let auth = auth(Some("client"), MemoryStore::default());
+
+        let error = auth.player().await.unwrap_err();
+
+        assert!(matches!(error, PlayerError::SignedOut), "{error:?}");
+        assert_eq!(error.kind(), "signed-out");
+        assert_eq!(
+            error.to_string(),
+            "Your sign-in has expired. Sign in again to play."
+        );
     }
 
     #[tokio::test]

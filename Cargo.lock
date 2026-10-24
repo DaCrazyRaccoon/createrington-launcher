@@ -709,6 +709,7 @@ dependencies = [
  "tauri-plugin-log",
  "tauri-plugin-opener",
  "tauri-plugin-updater",
+ "thiserror 2.0.21",
  "tokio",
 ]
 
@@ -2505,6 +2506,7 @@ dependencies = [
 name = "launcher-game"
 version = "0.3.8"
 dependencies = [
+ "launcher-auth",
  "launcher-core",
  "launcher-install",
  "log",

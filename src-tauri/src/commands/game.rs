@@ -1,0 +1,116 @@
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, PoisonError,
+    },
+};
+
+use launcher_auth::Auth;
+use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, Player, Playtime};
+use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
+use launcher_presence::{Activity, Presence};
+use launcher_servers::ServerAddress;
+use tauri::{AppHandle, Manager, State};
+
+use super::{presence::shown_modpack, usable_instance};
+use crate::window;
+
+#[tauri::command]
+pub async fn game_start(
+    instance: InstanceId,
+    server: Option<String>,
+    app: AppHandle,
+    auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+) -> Result<GameExit, GameFailure> {
+    let server = server
+        .map(|server| ServerAddress::parse(&server).map(|address| address.to_string()))
+        .transpose()
+        .map_err(|error| GameFailure {
+            kind: "address",
+            message: error.to_string(),
+        })?;
+    let instance = usable_instance(&instance, &instances).await?;
+    let at_rest = || installers.game_allowed(&instance).map_err(GameError::from);
+    at_rest()?;
+    let player = Player::from(auth.player().await?);
+    let installer = installers.of(&instance);
+    let profile = installer.profile().await.map_err(GameError::from)?;
+    let presence = app.state::<Presence>();
+    let minimized = AtomicBool::new(false);
+    let shown = Mutex::new(None);
+    let on_window = || {
+        window::minimize_main(&app);
+        minimized.store(true, Ordering::Relaxed);
+        let playing = presence.play(Activity::playing(&shown_modpack(&instance)));
+        *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
+    };
+    let exit = game
+        .play_when(
+            &instance,
+            &profile,
+            player,
+            server.as_deref(),
+            at_rest,
+            on_window,
+        )
+        .await;
+    drop(shown);
+    if minimized.load(Ordering::Relaxed) {
+        window::show_main(&app);
+    }
+    Ok(exit?)
+}
+
+#[tauri::command]
+pub fn game_status(instance: InstanceId, game: State<'_, Game>) -> bool {
+    game.is_running(&instance)
+}
+
+#[tauri::command]
+pub fn game_running(game: State<'_, Game>) -> Option<InstanceId> {
+    game.running()
+}
+
+#[tauri::command]
+pub fn game_stop(instance: InstanceId, game: State<'_, Game>) -> bool {
+    game.stop(&instance)
+}
+
+#[tauri::command]
+pub async fn game_last_played(
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<HashMap<InstanceId, u64>, InstallFailure> {
+    let mut played = HashMap::new();
+    for instance in instances.list().await? {
+        if let Some(at) = game.last_played(&instance).await {
+            played.insert(instance.id, at);
+        }
+    }
+    Ok(played)
+}
+
+#[tauri::command]
+pub async fn game_playtime(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<Playtime, InstallFailure> {
+    let instance = instances.find(&instance).await?;
+    Ok(game.playtime(&instance).await)
+}
+
+#[tauri::command]
+pub async fn log_share(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+    share: State<'_, LogShare>,
+) -> Result<String, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    Ok(game.share_log(&instance, &share).await?)
+}

@@ -1,0 +1,131 @@
+use std::{sync::Mutex, time::Duration};
+
+use launcher_core::config;
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+use crate::error::{ShellError, ShellFailure};
+
+const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+
+#[derive(Default)]
+pub struct PendingUpdate(Mutex<Option<Update>>);
+
+#[derive(Default)]
+pub struct UpdateProgress(Mutex<Option<UpdateDownload>>);
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct UpdateDownload {
+    downloaded: u64,
+    total: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateOffer {
+    version: String,
+    required: bool,
+    download_url: Option<String>,
+}
+
+async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
+    let Some(source) = config::update_source() else {
+        return Ok(None);
+    };
+    let updater = app
+        .updater_builder()
+        .endpoints(vec![source.endpoint.parse()?])?
+        .timeout(CHECK_TIMEOUT)
+        .build()?;
+    updater.check().await
+}
+
+fn manual_download_url(update: &Update) -> Option<String> {
+    use tauri::utils::{config::BundleType, platform::bundle_type};
+
+    if !cfg!(target_os = "linux") || matches!(bundle_type(), Some(BundleType::AppImage)) {
+        return None;
+    }
+    let url = update.download_url.to_string();
+    Some(launcher_core::update::deb_next_to(&url).unwrap_or(url))
+}
+
+fn set_progress(app: &AppHandle, progress: Option<UpdateDownload>) {
+    if let Ok(mut current) = app.state::<UpdateProgress>().0.lock() {
+        *current = progress;
+    }
+}
+
+#[tauri::command]
+pub async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
+    let mut update = match find_update(&app).await {
+        Ok(update) => update?,
+        Err(error) => {
+            log::warn!("update check failed: {error}");
+            return None;
+        }
+    };
+    update.timeout = Some(DOWNLOAD_TIMEOUT);
+    let version = update.version.clone();
+    let required = update.raw_json["required"].as_bool().unwrap_or(false);
+    let download_url = manual_download_url(&update);
+    match (required, &download_url) {
+        (true, None) => log::info!("version {version} is available and required"),
+        (false, None) => log::info!("version {version} is available"),
+        (_, Some(url)) => log::info!(
+            "version {version} is available at {url}, this build does not replace itself"
+        ),
+    }
+    *app.state::<PendingUpdate>().0.lock().ok()? = Some(update);
+    Some(UpdateOffer {
+        version,
+        required,
+        download_url,
+    })
+}
+
+#[tauri::command]
+pub async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
+    let update = app
+        .state::<PendingUpdate>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|pending| pending.clone())
+        .ok_or(ShellError::NoUpdate)?;
+    if manual_download_url(&update).is_some() {
+        return Err(ShellError::ManualUpdate.into());
+    }
+    set_progress(
+        &app,
+        Some(UpdateDownload {
+            downloaded: 0,
+            total: None,
+        }),
+    );
+    let downloaded = Mutex::new(0u64);
+    let on_chunk = |chunk: usize, total: Option<u64>| {
+        let Ok(mut downloaded) = downloaded.lock() else {
+            return;
+        };
+        *downloaded += chunk as u64;
+        set_progress(
+            &app,
+            Some(UpdateDownload {
+                downloaded: *downloaded,
+                total,
+            }),
+        );
+    };
+    let result = update.download_and_install(on_chunk, || {}).await;
+    set_progress(&app, None);
+    result.map_err(ShellError::Update)?;
+    app.restart()
+}
+
+#[tauri::command]
+pub fn update_progress(progress: State<'_, UpdateProgress>) -> Option<UpdateDownload> {
+    progress.0.lock().ok().and_then(|current| *current)
+}

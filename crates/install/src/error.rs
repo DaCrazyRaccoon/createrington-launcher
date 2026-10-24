@@ -7,6 +7,7 @@ use launcher_content::ContentError;
 
 use crate::{
     download::{file_names, ContentDownloadError, DownloadError},
+    history::HistoryError,
     marker::Newer,
 };
 
@@ -152,6 +153,8 @@ pub enum InstallError {
     ContentNotFound(ProjectSource),
     #[error("{} cannot be reached right now. Try again in a moment.", site_name(.0.site()))]
     ContentSite(#[source] ContentError),
+    #[error("The download history is not available right now.")]
+    History(#[from] HistoryError),
 }
 
 /// A file of a pack that the player downloads by hand: its author does not let a launcher do it.
@@ -273,6 +276,7 @@ impl InstallError {
             Self::ContentManual { .. } => "content-manual",
             Self::ContentNotFound(_) => "content-not-found",
             Self::ContentSite(_) => "content-site",
+            Self::History(_) => "history",
         }
     }
 }

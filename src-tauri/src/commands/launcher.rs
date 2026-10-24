@@ -1,0 +1,69 @@
+use launcher_core::{
+    config::{self, LauncherInfo},
+    link,
+    notes::{self, ReleaseNotes},
+};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::{
+    error::{ShellError, ShellFailure},
+    window,
+};
+
+#[tauri::command]
+pub fn launcher_info() -> LauncherInfo {
+    config::launcher_info()
+}
+
+#[tauri::command]
+pub fn apply_open(app: AppHandle) -> Result<(), ShellFailure> {
+    app.opener()
+        .open_url(config::apply_url(), None::<&str>)
+        .map_err(ShellError::Browser)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn link_open(app: AppHandle, url: String) -> Result<(), ShellFailure> {
+    if !link::is_web_link(&url) {
+        return Err(ShellError::NotAWebLink.into());
+    }
+    app.opener()
+        .open_url(&url, None::<&str>)
+        .map_err(ShellError::Browser)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn release_notes(app: AppHandle) -> Result<ReleaseNotes, ShellFailure> {
+    let dir = window::layout(&app).map_err(ShellError::Tauri)?.data();
+    let load = move || notes::load(&dir, config::launcher_info().version);
+    let loaded = tauri::async_runtime::spawn_blocking(load)
+        .await
+        .map_err(ShellError::Tauri)?;
+    Ok(loaded)
+}
+
+#[tauri::command]
+pub async fn release_notes_seen(app: AppHandle) -> Result<(), ShellFailure> {
+    let dir = window::layout(&app).map_err(ShellError::Tauri)?.data();
+    let mark = move || notes::mark_seen(&dir, config::launcher_info().version);
+    tauri::async_runtime::spawn_blocking(mark)
+        .await
+        .map_err(ShellError::Tauri)?
+        .map_err(ShellError::Notes)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn logs_open(app: AppHandle) -> Result<(), ShellFailure> {
+    let folder = app.path().app_log_dir().map_err(ShellError::Tauri)?;
+    app.opener()
+        .open_path(folder.to_string_lossy(), None::<&str>)
+        .map_err(|source| ShellError::Folder {
+            path: folder.clone(),
+            source,
+        })?;
+    Ok(())
+}

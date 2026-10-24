@@ -1,5 +1,6 @@
 use std::io;
 
+use launcher_auth::PlayerError;
 use launcher_install::InstallError;
 use serde::Serialize;
 
@@ -53,6 +54,15 @@ pub struct GameFailure {
 
 impl From<GameError> for GameFailure {
     fn from(error: GameError) -> Self {
+        Self {
+            kind: error.kind(),
+            message: error.to_string(),
+        }
+    }
+}
+
+impl From<PlayerError> for GameFailure {
+    fn from(error: PlayerError) -> Self {
         Self {
             kind: error.kind(),
             message: error.to_string(),

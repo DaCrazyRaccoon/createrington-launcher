@@ -7,6 +7,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use launcher_auth::SignedInPlayer;
 use launcher_install::{Instance, InstanceId, LaunchProfile};
 use serde::Serialize;
 use tokio::{
@@ -52,6 +53,16 @@ impl fmt::Debug for Player {
             .field("name", &self.name)
             .field("uuid", &self.uuid)
             .finish_non_exhaustive()
+    }
+}
+
+impl From<SignedInPlayer> for Player {
+    fn from(player: SignedInPlayer) -> Self {
+        Self {
+            name: player.profile.name,
+            uuid: player.profile.uuid,
+            access_token: player.access_token,
+        }
     }
 }
 
