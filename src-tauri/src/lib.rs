@@ -8,7 +8,7 @@ mod window;
 use std::{convert::Infallible, sync::Arc};
 
 use launcher_auth::{Auth, Build, KeyringStore, MembershipFile};
-use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth};
+use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
 use launcher_core::config;
 use launcher_game::{Game, LogShare};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
@@ -88,6 +88,7 @@ pub fn run() {
             app.manage(modrinth);
             app.manage(Changelogs::new());
             app.manage(Categories::new());
+            app.manage(Searches::new());
             app.manage(curseforge_key);
             app.manage(LogShare::new()?);
             let (presence, showing) = Presence::new(config::discord_client_id());
