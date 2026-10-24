@@ -24,6 +24,7 @@ import {
   type Narrowing,
 } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
+import { useSearchQuery } from "@/hooks/use-search-query";
 
 export interface Confirmation {
   plan: ContentPlan;
@@ -103,7 +104,6 @@ interface Shown {
   hits: ContentHits;
 }
 
-const TYPING_PAUSE_MS = 300;
 const UNKNOWN_FAILURE = "The site could not be asked.";
 const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
@@ -141,7 +141,7 @@ export function useAddContent(
   const [kind, setKindState] = useState<ContentKind>(firstKind);
   const [site, setSiteState] = useState<ContentSite>(firstSite);
   const [text, setText] = useState("");
-  const [query, setQuery] = useState("");
+  const { query, submit: submitQuery } = useSearchQuery(text);
   const [page, setPage] = useState(0);
   const [answered, setAnswered] =
     useState<ReadonlyMap<string, ContentHits>>(NONE_ANSWERED);
@@ -187,11 +187,6 @@ export function useAddContent(
   useEffect(() => {
     shownKey.current = key;
   });
-
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(text.trim()), TYPING_PAUSE_MS);
-    return () => clearTimeout(timer);
-  }, [text]);
 
   useEffect(() => {
     const known = answered.has(key);
@@ -305,9 +300,9 @@ export function useAddContent(
   }, []);
 
   const submit = useCallback(() => {
-    setQuery(text.trim());
+    submitQuery();
     setPage(0);
-  }, [text]);
+  }, [submitQuery]);
 
   const goTo = useCallback((next: number) => setPage(Math.max(0, next)), []);
 

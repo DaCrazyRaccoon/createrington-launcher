@@ -5,6 +5,7 @@ mod curseforge;
 mod error;
 mod key;
 mod modrinth;
+mod searches;
 mod site;
 mod source;
 #[cfg(test)]
@@ -19,6 +20,7 @@ pub use key::{
     CurseforgeAccess, CurseforgeKey, KeyError, KeyFailure, KeyStatus, KeyStore, KeyStoreError,
 };
 pub use modrinth::{Modrinth, MODRINTH_API};
+pub use searches::{Remembering, Searches};
 pub use site::Site;
 pub use source::{
     ContentSource, HashedFile, IdentifiedFile, InstalledContent, ModrinthPack, NewestFile, PackFit,

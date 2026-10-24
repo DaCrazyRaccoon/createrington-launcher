@@ -469,7 +469,7 @@ impl Installer {
         })
     }
 
-    /// How many projects `content_search` would find with these filters, asked as one page of a single result. CurseForge counts no further than 10,000.
+    /// How many projects `content_search` would find with these filters, as the source counts them. CurseForge counts no further than 10,000.
     pub async fn content_count(
         &self,
         source: &impl ContentSource,
@@ -484,9 +484,9 @@ impl Installer {
             kind,
             target,
             filters,
-            page: ContentPage { page: 0, limit: 1 },
+            page: ContentPage::default(),
         };
-        Ok(source.search(&query).await?.pagination.total)
+        Ok(source.count(&query).await?)
     }
 
     /// The plan for the newest file of the project with this ID that fits this modpack, as `content_plan` makes it. `ContentUnfit` when the site lists none.

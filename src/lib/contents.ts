@@ -222,6 +222,13 @@ export interface ContentCategory {
 
 export const CATEGORIES_MAX = 10;
 
+export const SHORTEST_SEARCH = 2;
+
+export function searchQueryOf(text: string): string {
+  const trimmed = text.trim();
+  return trimmed.length < SHORTEST_SEARCH ? "" : trimmed;
+}
+
 export function searchContent(
   instance: string,
   source: ContentSite,

@@ -12,6 +12,7 @@ import {
   type Narrowing,
 } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
+import { useSearchQuery } from "@/hooks/use-search-query";
 import type { InstallFailure } from "@/lib/install";
 import type { Instance } from "@/lib/instances";
 import {
@@ -57,7 +58,6 @@ interface Shown {
   hits: PackHits;
 }
 
-const TYPING_PAUSE_MS = 300;
 const UNKNOWN_FAILURE = "The site could not be asked.";
 const ADD_FAILURE = "The modpack could not be added.";
 const NONE_ANSWERED: ReadonlyMap<string, PackHits> = new Map();
@@ -77,7 +77,7 @@ export function useAddInstance(
 ): AddInstance {
   const [packSite, setPackSiteState] = useState<PackSite>(firstSite);
   const [text, setText] = useState("");
-  const [query, setQuery] = useState("");
+  const { query, submit: submitQuery } = useSearchQuery(text);
   const [page, setPage] = useState(0);
   const [answered, setAnswered] = useState(NONE_ANSWERED);
   const [shown, setShown] = useState<Shown | null>(null);
@@ -110,11 +110,6 @@ export function useAddInstance(
       mounted.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(text.trim()), TYPING_PAUSE_MS);
-    return () => clearTimeout(timer);
-  }, [text]);
 
   useEffect(() => {
     if (!searching || answered.has(key) || searchFailure?.key === key) return;
@@ -197,9 +192,9 @@ export function useAddInstance(
   }, []);
 
   const submit = useCallback(() => {
-    setQuery(text.trim());
+    submitQuery();
     setPage(0);
-  }, [text]);
+  }, [submitQuery]);
 
   const goTo = useCallback((next: number) => setPage(Math.max(0, next)), []);
 

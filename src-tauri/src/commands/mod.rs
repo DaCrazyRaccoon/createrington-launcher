@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use launcher_api::{ContentPage, ProjectSource, CONTENT_PAGE_SIZE};
 use launcher_auth::Auth;
-use launcher_content::{Curseforge, CurseforgeKey, Modrinth, Site};
+use launcher_content::{Curseforge, CurseforgeKey, Modrinth, Remembering, Searches, Site};
 use launcher_game::{Game, GameError};
 use launcher_install::{InstallError, Instance, InstanceId, Instances};
 use tauri::{AppHandle, Manager};
@@ -50,17 +50,19 @@ async fn usable_instance(id: &InstanceId, instances: &Instances) -> Result<Insta
     Ok(instance)
 }
 
-fn site_of(app: &AppHandle, source: ProjectSource) -> Result<Site<'_, &Auth>, InstallError> {
-    match source {
-        ProjectSource::Curseforge => Ok(Site::Curseforge(Curseforge::with_key(
+fn site_of(
+    app: &AppHandle,
+    source: ProjectSource,
+) -> Result<Remembering<'_, Site<'_, &Auth>>, InstallError> {
+    let site = match source {
+        ProjectSource::Curseforge => Site::Curseforge(Curseforge::with_key(
             app.state::<Auth>().inner(),
             app.state::<Arc<CurseforgeKey>>().inner().clone(),
-        ))),
-        ProjectSource::Modrinth => Ok(Site::Modrinth(
-            app.state::<Arc<Modrinth>>().inner().as_ref(),
         )),
-        other @ ProjectSource::Other(_) => Err(InstallError::ContentNotFound(other)),
-    }
+        ProjectSource::Modrinth => Site::Modrinth(app.state::<Arc<Modrinth>>().inner().as_ref()),
+        other @ ProjectSource::Other(_) => return Err(InstallError::ContentNotFound(other)),
+    };
+    Ok(app.state::<Searches>().inner().remembering(site))
 }
 
 fn page_of(page: u32) -> ContentPage {

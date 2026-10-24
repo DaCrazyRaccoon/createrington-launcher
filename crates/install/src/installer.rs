@@ -837,7 +837,7 @@ impl Installers {
         })
     }
 
-    /// How many modpacks `search_packs` would find, asked as one page of a single result.
+    /// How many modpacks `search_packs` would find, as the site counts them.
     pub async fn count_packs(
         &self,
         site: &impl ContentSource,
@@ -845,11 +845,8 @@ impl Installers {
         filters: ContentFilters,
     ) -> Result<u32, InstallError> {
         let fit = self.pack_fit().await?;
-        let page = ContentPage { page: 0, limit: 1 };
-        let found = site
-            .search_packs(&pack_query(text, filters, page), &fit)
-            .await?;
-        Ok(found.pagination.total)
+        let query = pack_query(text, filters, ContentPage::default());
+        Ok(site.count_packs(&query, &fit).await?)
     }
 
     /// Everything `site` tells about the modpack with this ID. `ContentNotFound` for a project that is not a modpack.
