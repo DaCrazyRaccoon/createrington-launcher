@@ -4,7 +4,10 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::schemes::shot;
+use crate::{
+    error::{OpenFailure, ShellError},
+    schemes::shot,
+};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,12 +69,12 @@ pub async fn screenshot_reveal(
     app: AppHandle,
     instances: State<'_, Instances>,
     screenshots: State<'_, Screenshots>,
-) -> Result<(), ScreenshotsFailure> {
+) -> Result<(), OpenFailure> {
     let found = instances.find(&instance).await?;
     let path = screenshots.file(&found, &name).await?;
-    if let Err(error) = app.opener().reveal_item_in_dir(&path) {
-        log::warn!("could not show {}: {error}", path.display());
-    }
+    app.opener()
+        .reveal_item_in_dir(&path)
+        .map_err(|error| ShellError::folder(path.clone(), error))?;
     Ok(())
 }
 
@@ -80,14 +83,11 @@ pub async fn screenshots_folder_open(
     instance: InstanceId,
     app: AppHandle,
     instances: State<'_, Instances>,
-) -> Result<(), ScreenshotsFailure> {
+) -> Result<(), OpenFailure> {
     let found = instances.find(&instance).await?;
     let folder = Screenshots::folder_made(&found).await?;
-    if let Err(error) = app
-        .opener()
+    app.opener()
         .open_path(folder.to_string_lossy(), None::<&str>)
-    {
-        log::warn!("could not open {}: {error}", folder.display());
-    }
+        .map_err(|error| ShellError::folder(folder.clone(), error))?;
     Ok(())
 }
