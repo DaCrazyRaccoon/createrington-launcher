@@ -55,6 +55,8 @@ const UNKNOWN_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// CurseForge holds the client off this long at most, whatever its headers say: a bogus value would keep the key idle for hours, or overflow the clock. Longer than `LONGEST_WAIT`, so a long hold is not waited out but refused at once.
 const LONGEST_HOLD: Duration = Duration::from_secs(5 * 60);
+/// After CurseForge could not be reached, questions are refused this long without a request, instead of each waiting out the connect timeout.
+const UNREACHABLE_HOLD: Duration = Duration::from_secs(30);
 const WAIT_WHEN_NOT_TOLD: Duration = Duration::from_secs(1);
 const RETRY_AFTER: &str = "retry-after";
 /// Past this many remembered projects, the stale ones are let go.
@@ -76,8 +78,23 @@ const LOADER_NEOFORGE: u32 = 6;
 pub struct CurseforgeApi {
     http: Client,
     base_url: String,
-    not_before: Mutex<Option<Instant>>,
+    hold: Mutex<Option<Hold>>,
     projects: Mutex<HashMap<u64, Remembered>>,
+}
+
+/// Until when CurseForge is not asked, and why: the reason decides what a question gets meanwhile.
+#[derive(Clone, Copy)]
+struct Hold {
+    until: Instant,
+    reason: HoldReason,
+}
+
+#[derive(Clone, Copy)]
+enum HoldReason {
+    /// CurseForge asked for a pause. A short remainder is waited out, a long one refused.
+    RateLimit,
+    /// CurseForge could not be reached. Refused at once, so no question waits out the timeout again.
+    Unreachable,
 }
 
 struct Remembered {
@@ -491,7 +508,7 @@ impl CurseforgeApi {
         Ok(Self {
             http,
             base_url: base_url.trim_end_matches('/').to_owned(),
-            not_before: Mutex::new(None),
+            hold: Mutex::new(None),
             projects: Mutex::new(HashMap::new()),
         })
     }
@@ -530,14 +547,14 @@ impl CurseforgeApi {
         let mut retried = false;
         loop {
             self.wait_for_window().await?;
-            let response =
-                request(&self.http, &url)
-                    .send()
-                    .await
-                    .map_err(|source| ContentError::Network {
-                        site: site.clone(),
-                        source,
-                    })?;
+            let response = match request(&self.http, &url).send().await {
+                Ok(response) => response,
+                Err(source) => {
+                    log::warn!("CurseForge could not be reached for {path}: {source}");
+                    self.hold(UNREACHABLE_HOLD, HoldReason::Unreachable);
+                    return Err(ContentError::Network { site, source });
+                }
+            };
             let status = response.status();
             if status == StatusCode::TOO_MANY_REQUESTS && !retried {
                 retried = true;
@@ -548,7 +565,7 @@ impl CurseforgeApi {
                 log::info!(
                     "CurseForge refused {path} for its rate limit, asking again in {wait:?}"
                 );
-                self.hold(wait);
+                self.hold(wait, HoldReason::RateLimit);
                 continue;
             }
             if status.is_success() {
@@ -580,38 +597,35 @@ impl CurseforgeApi {
         }
     }
 
-    fn hold(&self, wait: Duration) {
+    fn hold(&self, wait: Duration, reason: HoldReason) {
         let until = Instant::now() + wait.min(LONGEST_HOLD);
-        let mut not_before = self
-            .not_before
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if not_before.is_none_or(|held| held < until) {
-            *not_before = Some(until);
+        let mut hold = self.hold.lock().unwrap_or_else(PoisonError::into_inner);
+        if hold.is_none_or(|held| held.until < until) {
+            *hold = Some(Hold { until, reason });
         }
     }
 
     async fn wait_for_window(&self) -> Result<(), ContentError> {
-        let until = *self
-            .not_before
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let Some(until) = until else {
+        let hold = *self.hold.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(hold) = hold else {
             return Ok(());
         };
-        let wait = until.saturating_duration_since(Instant::now());
+        let wait = hold.until.saturating_duration_since(Instant::now());
         if wait.is_zero() {
             return Ok(());
         }
-        if wait > LONGEST_WAIT {
-            return Err(ContentError::Unavailable {
-                site: ProjectSource::Curseforge,
-                status: 429,
-            });
+        let site = ProjectSource::Curseforge;
+        match hold.reason {
+            HoldReason::Unreachable => Err(ContentError::Unreachable { site }),
+            HoldReason::RateLimit if wait > LONGEST_WAIT => {
+                Err(ContentError::Unavailable { site, status: 429 })
+            }
+            HoldReason::RateLimit => {
+                log::info!("waiting {wait:?} for CurseForge's rate limit window");
+                tokio::time::sleep(wait).await;
+                Ok(())
+            }
         }
-        log::info!("waiting {wait:?} for CurseForge's rate limit window");
-        tokio::time::sleep(wait).await;
-        Ok(())
     }
 
     fn remember(&self, id: u64, project: Option<Project>) {
@@ -1764,6 +1778,24 @@ mod tests {
         assert!(requests[1].ends_with(r#"{"modIds":[328085]}"#));
         assert!(api.identify(&[]).await.unwrap().is_empty());
         assert_eq!(site.requests().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn after_curseforge_could_not_be_reached_it_is_left_alone_for_a_while() {
+        let unreachable = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}", listener.local_addr().unwrap())
+        };
+        let api = CurseforgeApi::at(&unreachable, KEY).unwrap();
+
+        let error = api.check().await.unwrap_err();
+        assert!(matches!(error, ContentError::Network { .. }), "{error:?}");
+
+        let error = api.check().await.unwrap_err();
+        assert!(
+            matches!(error, ContentError::Unreachable { .. }),
+            "the next question is refused without a request: {error:?}"
+        );
     }
 
     #[tokio::test]

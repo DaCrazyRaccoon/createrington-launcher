@@ -35,7 +35,7 @@ impl<A: AppContent> Curseforge<A> {
         }
     }
 
-    /// The direct answer when a key is set and CurseForge takes it; the app's answer otherwise. A refusal on one question is a verdict on the key only when the check question is refused too (a 403 can come from the edge in front of CurseForge, or concern one endpoint): then the key is noted as refused and every later question goes through the app at once. Otherwise only this question goes through the app, as it does when CurseForge is not answering (its rate limit holds the key off for as long as it asked, and the key is used again after) or cannot be reached. A player the app does not answer for keeps CurseForge's own error then.
+    /// The direct answer when a key is set and CurseForge takes it; the app's answer otherwise. A refusal on one question is a verdict on the key only when the check question is refused too (a 403 can come from the edge in front of CurseForge, or concern one endpoint): then the key is noted as refused and every later question goes through the app at once. Otherwise only this question goes through the app, as it does when CurseForge is not answering (its rate limit holds the key off for as long as it asked, and the key is used again after) or cannot be reached. A player the app cannot answer for, not a member or not signed in there, keeps CurseForge's own error then: the key is their way to CurseForge, and that is what failed.
     async fn first<T, Fut>(
         &self,
         direct: impl FnOnce(Arc<CurseforgeApi>) -> Fut,
@@ -51,27 +51,34 @@ impl<A: AppContent> Curseforge<A> {
             return through_app.await;
         };
         let unanswered = match direct(Arc::clone(&site)).await {
-            Err(ContentError::KeyRefused { .. }) => {
+            Err(error @ ContentError::KeyRefused { .. }) => {
                 if matches!(site.check().await, Err(ContentError::KeyRefused { .. })) {
                     log::warn!(
                         "CurseForge refused the player's key, asking through the app from now on"
                     );
                     key.note_refused(&site);
+                    None
                 } else {
                     log::warn!(
                         "CurseForge refused one question without refusing the key, asking the app this once"
                     );
+                    Some(error)
                 }
-                None
             }
-            Err(error @ (ContentError::Unavailable { .. } | ContentError::Network { .. })) => {
+            Err(
+                error @ (ContentError::Unavailable { .. }
+                | ContentError::Network { .. }
+                | ContentError::Unreachable { .. }),
+            ) => {
                 log::warn!("{error}, asking the app this once");
                 Some(error)
             }
             answer => return answer,
         };
         match (through_app.await, unanswered) {
-            (Err(ContentError::NoAccess { .. }), Some(error)) => Err(error),
+            (Err(ContentError::NoAccess { .. } | ContentError::Session { .. }), Some(error)) => {
+                Err(error)
+            }
             (answer, _) => answer,
         }
     }
@@ -553,11 +560,15 @@ mod tests {
         projects: Vec<Project>,
         files: Vec<ContentFile>,
         refusal: Option<(u16, Option<ErrorCode>)>,
+        no_session: bool,
         asked: Mutex<Vec<String>>,
     }
 
     impl FakeApp {
         fn refuse(&self) -> Result<(), ApiError> {
+            if self.no_session {
+                return Err(ApiError::NoSession);
+            }
             match self.refusal {
                 Some((status, code)) => Err(ApiError::Refused {
                     status,
@@ -1499,5 +1510,25 @@ mod tests {
         assert_eq!(found[0].name, "Project 7");
         assert_eq!(*app.asked.lock().unwrap(), ["projects [7]"]);
         assert_eq!(key.status().await, KeyStatus::Set);
+
+        curseforge.projects(&["7"]).await.unwrap();
+        assert_eq!(
+            app.asked.lock().unwrap().len(),
+            2,
+            "the app answers the next question too, while CurseForge is left alone"
+        );
+
+        let signed_out = FakeApp {
+            no_session: true,
+            ..FakeApp::default()
+        };
+        let error = Curseforge::with_key(&signed_out, key.clone())
+            .projects(&["7"])
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, ContentError::Unreachable { .. }),
+            "a player the app has no session for keeps CurseForge's own error: {error:?}"
+        );
     }
 }
