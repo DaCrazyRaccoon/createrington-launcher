@@ -235,10 +235,19 @@ pub struct InstanceProject {
 impl InstanceProject {
     fn of(project: &Project) -> Self {
         Self {
-            name: project.name.trim().to_owned(),
+            name: project.name.clone(),
             summary: project.summary.clone(),
-            icon_url: project.icon_url.clone().filter(|url| !url.is_empty()),
+            icon_url: project.icon_url.clone(),
             url: project.url.clone(),
+        }
+        .tidied()
+    }
+
+    fn tidied(self) -> Self {
+        Self {
+            name: self.name.trim().to_owned(),
+            icon_url: self.icon_url.filter(|url| !url.is_empty()),
+            ..self
         }
     }
 }
@@ -536,7 +545,7 @@ impl Instances {
         &self,
         slug: &str,
         name: &str,
-        project: Option<&Project>,
+        project: Option<InstanceProject>,
     ) -> Result<Instance, InstallError> {
         let _changing = self.changing.lock().await;
         let found = async {
@@ -550,7 +559,7 @@ impl Instances {
             if let Some(instance) = of_pack {
                 return Ok(instance);
             }
-            let project = project.map(InstanceProject::of);
+            let project = project.map(InstanceProject::tidied);
             let name = match project.as_ref().map(|project| project.name.as_str()) {
                 Some("") | None => name.trim(),
                 Some(named) => named,
@@ -1126,7 +1135,11 @@ pub(crate) mod tests {
         let pack = project("Createrington Test: Snapshot");
 
         let test = instances
-            .of_pack("test-server", "Test server", Some(&pack))
+            .of_pack(
+                "test-server",
+                "Test server",
+                Some(InstanceProject::of(&pack)),
+            )
             .await
             .unwrap();
 
@@ -1140,11 +1153,50 @@ pub(crate) mod tests {
         assert!(!test.describe(&pack).await.unwrap());
 
         let nameless = instances
-            .of_pack("nameless", "Nameless", Some(&project(" ")))
+            .of_pack(
+                "nameless",
+                "Nameless",
+                Some(InstanceProject {
+                    name: " ".into(),
+                    summary: None,
+                    icon_url: Some(String::new()),
+                    url: "https://www.curseforge.com/minecraft/modpacks/nameless".into(),
+                }),
+            )
             .await
             .unwrap();
         assert_eq!(nameless.name, "Nameless");
         assert_eq!(nameless.folder(), root.join("instances/Nameless"));
+        assert_eq!(
+            nameless
+                .project
+                .as_ref()
+                .map(|project| project.name.as_str()),
+            Some("")
+        );
+        assert_eq!(
+            nameless
+                .project
+                .as_ref()
+                .and_then(|project| project.icon_url.as_deref()),
+            None
+        );
+
+        let padded = instances
+            .of_pack(
+                "padded",
+                "Padded",
+                Some(InstanceProject {
+                    name: " Padded Pack ".into(),
+                    summary: None,
+                    icon_url: None,
+                    url: "https://www.curseforge.com/minecraft/modpacks/padded".into(),
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(padded.name, "Padded Pack");
+        assert_eq!(padded.folder(), root.join("instances/Padded Pack"));
     }
 
     #[tokio::test]
