@@ -1,4 +1,4 @@
-use std::{error::Error, io};
+use std::{error::Error, io, path::PathBuf};
 
 use serde::Serialize;
 
@@ -9,7 +9,11 @@ pub enum ShellError {
     #[error("Could not open your browser.")]
     Browser(#[source] tauri_plugin_opener::Error),
     #[error("Could not open the folder.")]
-    Folder(#[source] tauri_plugin_opener::Error),
+    Folder {
+        path: PathBuf,
+        #[source]
+        source: tauri_plugin_opener::Error,
+    },
     #[error("Could not note that the release notes were shown.")]
     Notes(#[source] io::Error),
     #[error("No update is waiting to be installed.")]
@@ -27,12 +31,24 @@ impl ShellError {
         match self {
             Self::NotAWebLink => "not-a-web-link",
             Self::Browser(_) => "browser",
-            Self::Folder(_) => "folder",
+            Self::Folder { .. } => "folder",
             Self::Notes(_) => "notes",
             Self::NoUpdate => "no-update",
             Self::ManualUpdate => "manual-update",
             Self::Update(_) => "update",
             Self::Tauri(_) => "launcher",
+        }
+    }
+
+    fn log(&self) {
+        let cause = self
+            .source()
+            .map(|cause| format!(" {cause}"))
+            .unwrap_or_default();
+        match self {
+            Self::Update(_) => log::error!("{self}{cause}"),
+            Self::Folder { path, .. } => log::warn!("{self} ({}){cause}", path.display()),
+            _ => log::warn!("{self}{cause}"),
         }
     }
 }
@@ -45,10 +61,7 @@ pub struct ShellFailure {
 
 impl From<ShellError> for ShellFailure {
     fn from(error: ShellError) -> Self {
-        match error.source() {
-            Some(cause) => log::warn!("{error} {cause}"),
-            None => log::warn!("{error}"),
-        }
+        error.log();
         Self {
             kind: error.kind(),
             message: error.to_string(),

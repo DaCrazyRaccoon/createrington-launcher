@@ -61,6 +61,9 @@ pub fn logs_open(app: AppHandle) -> Result<(), ShellFailure> {
     let folder = app.path().app_log_dir().map_err(ShellError::Tauri)?;
     app.opener()
         .open_path(folder.to_string_lossy(), None::<&str>)
-        .map_err(ShellError::Folder)?;
+        .map_err(|source| ShellError::Folder {
+            path: folder.clone(),
+            source,
+        })?;
     Ok(())
 }
