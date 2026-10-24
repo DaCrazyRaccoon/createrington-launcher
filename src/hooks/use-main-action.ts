@@ -331,7 +331,7 @@ export function useMainAction(
     const started: Promise<InstallOutcome | null> =
       action === "play"
         ? check().then((state) =>
-            state === null || state.action === "play"
+            state !== null && state.action === "play"
               ? startInstall(instance)
               : null,
           )
