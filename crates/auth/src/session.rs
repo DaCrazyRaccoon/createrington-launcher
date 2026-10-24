@@ -1040,6 +1040,23 @@ mod tests {
         }
     }
 
+    /// A keyring that holds nothing and cannot be cleared.
+    struct BrokenStore;
+
+    impl TokenStore for BrokenStore {
+        fn load(&self) -> Result<Option<String>, StoreError> {
+            Ok(None)
+        }
+
+        fn save(&self, _token: &str) -> Result<(), StoreError> {
+            Ok(())
+        }
+
+        fn clear(&self) -> Result<(), StoreError> {
+            Err(StoreError::Failed("the keyring went away".into()))
+        }
+    }
+
     #[derive(Clone, Default)]
     struct MemoryMembership(Arc<StdMutex<Vec<(String, Membership)>>>);
 
@@ -1717,6 +1734,46 @@ mod tests {
         assert_eq!(asked.lock().unwrap().len(), 1);
         assert_eq!(auth.profile().await, Some(steve()));
         assert_eq!(auth.access_token().await, None);
+    }
+
+    #[tokio::test]
+    async fn renewal_that_ends_the_sign_in_and_fails_after_is_a_lost_sign_in() {
+        let dead_grant = r#"{"error":"invalid_grant","error_description":"expired"}"#;
+        let (server, asked) = app_answering(vec![(400, dead_grant)]).await;
+        let mut auth = Auth::new(
+            Some("client"),
+            &server,
+            &build(),
+            MemoryStore::holding("refresh-token"),
+            BrokenStore,
+            MemoryMembership::default(),
+        )
+        .unwrap();
+        auth.services = Services::at(&server);
+        *auth.session.write().await = Some(Session {
+            profile: steve(),
+            access_token: "minecraft-token".into(),
+            expires_at: Instant::now(),
+            app: None,
+            renewal: Renewal::default(),
+        });
+
+        let error = auth.player().await.unwrap_err();
+
+        assert!(
+            matches!(
+                error,
+                PlayerError::Lost(AuthError::Store(StoreError::Failed(_)))
+            ),
+            "{error:?}"
+        );
+        assert_eq!(error.kind(), "signed-out");
+        assert_eq!(
+            error.to_string(),
+            "Could not use the system credential store."
+        );
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        assert_eq!(auth.profile().await, None);
     }
 
     #[tokio::test]
