@@ -626,6 +626,19 @@ impl ProjectCache {
         .unwrap();
     }
 
+    #[cfg(test)]
+    pub(crate) async fn forget_file(&self, file_id: u64) {
+        self.blocking(move |connection| {
+            connection.execute(
+                "DELETE FROM pack_files WHERE file_id = ?1",
+                params![i64::try_from(file_id).unwrap_or(i64::MAX)],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
+
     /// What every file of the instance at `instance` said about itself when this inspector last read it. What an older inspector read is left out.
     pub async fn lookup_inspections(
         &self,
