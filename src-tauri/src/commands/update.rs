@@ -1,4 +1,7 @@
-use std::{sync::Mutex, time::Duration};
+use std::{
+    sync::{Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
 
 use launcher_core::config;
 use serde::Serialize;
@@ -52,10 +55,39 @@ fn manual_download_url(update: &Update) -> Option<String> {
     Some(launcher_core::update::deb_next_to(&url).unwrap_or(url))
 }
 
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn set_progress(app: &AppHandle, progress: Option<UpdateDownload>) {
-    if let Ok(mut current) = app.state::<UpdateProgress>().0.lock() {
-        *current = progress;
+    *locked(&app.state::<UpdateProgress>().0) = progress;
+}
+
+struct Claimed<'a>(&'a AppHandle);
+
+impl Drop for Claimed<'_> {
+    fn drop(&mut self) {
+        set_progress(self.0, None);
     }
+}
+
+fn claim<U: Clone>(
+    progress: &mut Option<UpdateDownload>,
+    pending: Option<&U>,
+    manual: impl FnOnce(&U) -> bool,
+) -> Result<U, ShellError> {
+    if progress.is_some() {
+        return Err(ShellError::UpdateRunning);
+    }
+    let update = pending.ok_or(ShellError::NoUpdate)?;
+    if manual(update) {
+        return Err(ShellError::ManualUpdate);
+    }
+    *progress = Some(UpdateDownload {
+        downloaded: 0,
+        total: None,
+    });
+    Ok(update.clone())
 }
 
 #[tauri::command]
@@ -78,7 +110,7 @@ pub async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
             "version {version} is available at {url}, this build does not replace itself"
         ),
     }
-    *app.state::<PendingUpdate>().0.lock().ok()? = Some(update);
+    *locked(&app.state::<PendingUpdate>().0) = Some(update);
     Some(UpdateOffer {
         version,
         required,
@@ -88,28 +120,19 @@ pub async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
 
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
-    let update = app
-        .state::<PendingUpdate>()
-        .0
-        .lock()
-        .ok()
-        .and_then(|pending| pending.clone())
-        .ok_or(ShellError::NoUpdate)?;
-    if manual_download_url(&update).is_some() {
-        return Err(ShellError::ManualUpdate.into());
-    }
-    set_progress(
-        &app,
-        Some(UpdateDownload {
-            downloaded: 0,
-            total: None,
-        }),
-    );
+    let update = {
+        let progress = app.state::<UpdateProgress>();
+        let pending = app.state::<PendingUpdate>();
+        let mut progress = locked(&progress.0);
+        let pending = locked(&pending.0);
+        claim(&mut progress, pending.as_ref(), |update| {
+            manual_download_url(update).is_some()
+        })?
+    };
+    let _claimed = Claimed(&app);
     let downloaded = Mutex::new(0u64);
     let on_chunk = |chunk: usize, total: Option<u64>| {
-        let Ok(mut downloaded) = downloaded.lock() else {
-            return;
-        };
+        let mut downloaded = locked(&downloaded);
         *downloaded += chunk as u64;
         set_progress(
             &app,
@@ -119,13 +142,64 @@ pub async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
             }),
         );
     };
-    let result = update.download_and_install(on_chunk, || {}).await;
-    set_progress(&app, None);
-    result.map_err(ShellError::Update)?;
+    update
+        .download_and_install(on_chunk, || {})
+        .await
+        .map_err(ShellError::from)?;
     app.restart()
 }
 
 #[tauri::command]
 pub fn update_progress(progress: State<'_, UpdateProgress>) -> Option<UpdateDownload> {
-    progress.0.lock().ok().and_then(|current| *current)
+    *locked(&progress.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AUTOMATIC: fn(&&str) -> bool = |_| false;
+
+    #[test]
+    fn second_install_is_refused_while_the_first_downloads() {
+        let mut progress = None;
+        let pending = Some("1.2.3");
+
+        let first = claim(&mut progress, pending.as_ref(), AUTOMATIC);
+        let second = claim(&mut progress, pending.as_ref(), AUTOMATIC);
+
+        assert_eq!(first.unwrap(), "1.2.3");
+        assert!(
+            matches!(second, Err(ShellError::UpdateRunning)),
+            "{second:?}"
+        );
+        assert!(progress.is_some());
+    }
+
+    #[test]
+    fn install_is_open_again_once_the_download_ended() {
+        let mut progress = None;
+        let pending = Some("1.2.3");
+        claim(&mut progress, pending.as_ref(), AUTOMATIC).unwrap();
+
+        progress = None;
+        let again = claim(&mut progress, pending.as_ref(), AUTOMATIC);
+
+        assert_eq!(again.unwrap(), "1.2.3");
+    }
+
+    #[test]
+    fn nothing_pending_and_a_manual_update_are_told_apart_and_claim_nothing() {
+        let mut progress = None;
+
+        let none = claim(&mut progress, None::<&&str>, AUTOMATIC);
+        let manual = claim(&mut progress, Some(&"1.2.3"), |_| true);
+
+        assert!(matches!(none, Err(ShellError::NoUpdate)), "{none:?}");
+        assert!(
+            matches!(manual, Err(ShellError::ManualUpdate)),
+            "{manual:?}"
+        );
+        assert!(progress.is_none());
+    }
 }

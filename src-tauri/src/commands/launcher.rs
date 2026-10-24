@@ -20,7 +20,7 @@ pub fn launcher_info() -> LauncherInfo {
 pub fn apply_open(app: AppHandle) -> Result<(), ShellFailure> {
     app.opener()
         .open_url(config::apply_url(), None::<&str>)
-        .map_err(ShellError::Browser)?;
+        .map_err(ShellError::browser)?;
     Ok(())
 }
 
@@ -31,39 +31,36 @@ pub fn link_open(app: AppHandle, url: String) -> Result<(), ShellFailure> {
     }
     app.opener()
         .open_url(&url, None::<&str>)
-        .map_err(ShellError::Browser)?;
+        .map_err(ShellError::browser)?;
     Ok(())
 }
 
 #[tauri::command]
 pub async fn release_notes(app: AppHandle) -> Result<ReleaseNotes, ShellFailure> {
-    let dir = window::layout(&app).map_err(ShellError::Tauri)?.data();
+    let dir = window::layout(&app).map_err(ShellError::from)?.data();
     let load = move || notes::load(&dir, config::launcher_info().version);
     let loaded = tauri::async_runtime::spawn_blocking(load)
         .await
-        .map_err(ShellError::Tauri)?;
+        .map_err(ShellError::from)?;
     Ok(loaded)
 }
 
 #[tauri::command]
 pub async fn release_notes_seen(app: AppHandle) -> Result<(), ShellFailure> {
-    let dir = window::layout(&app).map_err(ShellError::Tauri)?.data();
+    let dir = window::layout(&app).map_err(ShellError::from)?.data();
     let mark = move || notes::mark_seen(&dir, config::launcher_info().version);
     tauri::async_runtime::spawn_blocking(mark)
         .await
-        .map_err(ShellError::Tauri)?
+        .map_err(ShellError::from)?
         .map_err(ShellError::Notes)?;
     Ok(())
 }
 
 #[tauri::command]
 pub fn logs_open(app: AppHandle) -> Result<(), ShellFailure> {
-    let folder = app.path().app_log_dir().map_err(ShellError::Tauri)?;
+    let folder = app.path().app_log_dir().map_err(ShellError::from)?;
     app.opener()
         .open_path(folder.to_string_lossy(), None::<&str>)
-        .map_err(|source| ShellError::Folder {
-            path: folder.clone(),
-            source,
-        })?;
+        .map_err(|error| ShellError::folder(folder.clone(), error))?;
     Ok(())
 }

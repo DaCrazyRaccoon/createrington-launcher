@@ -7,26 +7,51 @@ pub enum ShellError {
     #[error("This link cannot be opened.")]
     NotAWebLink,
     #[error("Could not open your browser.")]
-    Browser(#[source] tauri_plugin_opener::Error),
+    Browser(#[source] Box<tauri_plugin_opener::Error>),
     #[error("Could not open the folder.")]
     Folder {
         path: PathBuf,
         #[source]
-        source: tauri_plugin_opener::Error,
+        source: Box<tauri_plugin_opener::Error>,
     },
     #[error("Could not note that the release notes were shown.")]
     Notes(#[source] io::Error),
     #[error("No update is waiting to be installed.")]
     NoUpdate,
+    #[error("The update is already being installed.")]
+    UpdateRunning,
     #[error("This launcher cannot replace itself.")]
     ManualUpdate,
     #[error("The update could not be installed.")]
-    Update(#[source] tauri_plugin_updater::Error),
+    Update(#[source] Box<tauri_plugin_updater::Error>),
     #[error("Something went wrong inside the launcher.")]
-    Tauri(#[from] tauri::Error),
+    Tauri(#[source] Box<tauri::Error>),
+}
+
+impl From<tauri::Error> for ShellError {
+    fn from(error: tauri::Error) -> Self {
+        Self::Tauri(Box::new(error))
+    }
+}
+
+impl From<tauri_plugin_updater::Error> for ShellError {
+    fn from(error: tauri_plugin_updater::Error) -> Self {
+        Self::Update(Box::new(error))
+    }
 }
 
 impl ShellError {
+    pub fn browser(error: tauri_plugin_opener::Error) -> Self {
+        Self::Browser(Box::new(error))
+    }
+
+    pub fn folder(path: PathBuf, error: tauri_plugin_opener::Error) -> Self {
+        Self::Folder {
+            path,
+            source: Box::new(error),
+        }
+    }
+
     pub fn kind(&self) -> &'static str {
         match self {
             Self::NotAWebLink => "not-a-web-link",
@@ -34,6 +59,7 @@ impl ShellError {
             Self::Folder { .. } => "folder",
             Self::Notes(_) => "notes",
             Self::NoUpdate => "no-update",
+            Self::UpdateRunning => "update-running",
             Self::ManualUpdate => "manual-update",
             Self::Update(_) => "update",
             Self::Tauri(_) => "launcher",
