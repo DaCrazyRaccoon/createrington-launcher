@@ -641,10 +641,12 @@ fn named(name: &str) -> Option<String> {
     }
 }
 
-/// The newest release of each of the app's packs as the app last said, shared by the installers of every instance: a Library full of instances, a check on every window focus and the check right before the game ask the app once a minute per pack, not once per look.
+/// The newest release of each of the app's packs as the app last said, shared by the installers of every instance: a Library full of instances, a check on every window focus and the check right before the game ask the app once a minute per pack, not once per look. While the app is being asked about a pack, a second asker waits for that answer instead of asking too.
 struct LatestPacks {
     fresh_for: Duration,
     packs: Mutex<HashMap<String, (Instant, Pack)>>,
+    /// The packs the app is being asked about right now. A receiver closes once its asker is done.
+    asking: Mutex<HashMap<String, watch::Receiver<()>>>,
 }
 
 impl LatestPacks {
@@ -652,6 +654,7 @@ impl LatestPacks {
         Self {
             fresh_for,
             packs: Mutex::default(),
+            asking: Mutex::default(),
         }
     }
 
@@ -666,6 +669,38 @@ impl LatestPacks {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(slug.to_owned(), (Instant::now(), pack.clone()));
+    }
+
+    /// Claims the asking about `slug`, or hands out what to wait on while another asker holds it.
+    fn ask(&self, slug: &str) -> Result<Asking<'_>, watch::Receiver<()>> {
+        let mut asking = self.asking.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(waiting) = asking.get(slug) {
+            return Err(waiting.clone());
+        }
+        let (sender, receiver) = watch::channel(());
+        asking.insert(slug.to_owned(), receiver);
+        Ok(Asking {
+            latest: self,
+            slug: slug.to_owned(),
+            _sender: sender,
+        })
+    }
+}
+
+/// One asking of the app about a pack. Dropping it, with or without an answer, lets the waiters go on.
+struct Asking<'a> {
+    latest: &'a LatestPacks,
+    slug: String,
+    _sender: watch::Sender<()>,
+}
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        self.latest
+            .asking
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.slug);
     }
 }
 
@@ -1620,14 +1655,27 @@ impl Installer {
         Ok(PackState::of(installed, latest))
     }
 
-    /// The newest release of the pack `slug`: what the app said within the last minute, or the app is asked now. An answer that is no answer is not kept.
+    /// The newest release of the pack `slug`: what the app said within the last minute, or the app is asked now. A second asker waits for the answer under way and takes it; when that answer does not come, it asks on its own. An answer that is no answer is not kept.
     async fn latest_pack(&self, source: &impl PackSource, slug: &str) -> Result<Pack, ApiError> {
         if let Some(pack) = self.latest.remembered(slug) {
             return Ok(pack);
         }
-        let pack = source.latest_pack(slug).await?;
-        self.latest.remember(slug, &pack);
-        Ok(pack)
+        let asking = match self.latest.ask(slug) {
+            Ok(asking) => Some(asking),
+            Err(mut waiting) => {
+                let _ = waiting.changed().await;
+                if let Some(pack) = self.latest.remembered(slug) {
+                    return Ok(pack);
+                }
+                None
+            }
+        };
+        let answer = source.latest_pack(slug).await;
+        if let Ok(pack) = &answer {
+            self.latest.remember(slug, pack);
+        }
+        drop(asking);
+        answer
     }
 
     async fn describe(&self, pack: &Pack) {
@@ -4288,6 +4336,50 @@ pub(crate) mod tests {
 
         assert_eq!(unanswered.latest, None);
         assert!(answered.latest.is_some());
+        assert_eq!(asked_latest(&source).len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn checks_that_meet_on_an_empty_memo_ask_the_app_once() {
+        let (installers, site, root, _) =
+            installers_remembering("installer-latest-at-once", Duration::from_secs(60)).await;
+        let source = pack(&site);
+        source.slow.store(true, Ordering::SeqCst);
+        let installer = installers.new_for(&first_instance(&root).await);
+        let twin = installers.new_for(&another_instance(&root, "Twin").await);
+
+        let (one, two, three) = tokio::join!(
+            installer.pack_state(&source),
+            twin.pack_state(&source),
+            installer.pack_state(&source)
+        );
+
+        let latest = one.unwrap().latest;
+        assert!(latest.is_some());
+        assert_eq!(two.unwrap().latest, latest);
+        assert_eq!(three.unwrap().latest, latest);
+        assert_eq!(asked_latest(&source).len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_does_not_come_lets_each_asker_ask_on_its_own() {
+        let (installers, site, root, _) = installers_remembering(
+            "installer-latest-at-once-unanswered",
+            Duration::from_secs(60),
+        )
+        .await;
+        let source = pack(&site);
+        source.slow.store(true, Ordering::SeqCst);
+        unreachable(&source, true);
+        let installer = installers.new_for(&first_instance(&root).await);
+        let twin = installers.new_for(&another_instance(&root, "Twin").await);
+
+        let (one, two) = tokio::join!(installer.pack_state(&source), twin.pack_state(&source));
+
+        assert_eq!(one.unwrap().latest, None);
+        assert_eq!(two.unwrap().latest, None);
         assert_eq!(asked_latest(&source).len(), 2);
         let _ = std::fs::remove_dir_all(&root);
     }

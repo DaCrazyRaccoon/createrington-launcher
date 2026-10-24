@@ -1628,6 +1628,8 @@ pub(crate) mod tests {
         /// The files of a CurseForge modpack project that is not the app's, as `content_files` lists them for any project, the newest first. Nothing is listed while empty.
         pub versions: Mutex<Vec<PackFile>>,
         pub unreachable: AtomicBool,
+        /// Answers about the newest release only after a moment, so askers can meet on it.
+        pub slow: AtomicBool,
         pub refusal: Mutex<Option<(u16, Option<ErrorCode>)>>,
         pub asked: AtomicUsize,
         /// The slug of every pack asked for, in order.
@@ -1658,6 +1660,9 @@ pub(crate) mod tests {
 
     impl PackSource for FakeSource {
         async fn latest_pack(&self, slug: &str) -> Result<Pack, ApiError> {
+            if self.slow.load(Ordering::SeqCst) {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
             self.slugs.lock().unwrap().push(slug.to_owned());
             self.answer()?;
             Ok(self.pack())
@@ -2008,6 +2013,7 @@ pub(crate) mod tests {
             files: resolved,
             versions: Mutex::default(),
             unreachable: AtomicBool::new(false),
+            slow: AtomicBool::new(false),
             refusal: Mutex::new(None),
             asked: AtomicUsize::new(0),
             slugs: Mutex::default(),
