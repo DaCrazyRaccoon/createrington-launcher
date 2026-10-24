@@ -34,6 +34,7 @@ export function useLauncherUpdate(): LauncherUpdate {
   const [checking, setChecking] = useState(true);
   const refused = useRef(false);
   const inFlight = useRef<Promise<void> | null>(null);
+  const starting = useRef(false);
 
   const check = useCallback(() => {
     if (inFlight.current) return inFlight.current;
@@ -105,11 +106,14 @@ export function useLauncherUpdate(): LauncherUpdate {
         openPage(available.downloadUrl);
         return;
       }
+      if (starting.current || available?.installing) return;
+      starting.current = true;
       setAvailable(
         (now) =>
           now && { ...now, installing: true, progress: null, error: null },
       );
-      installUpdate().catch((error: unknown) =>
+      installUpdate().catch((error: unknown) => {
+        starting.current = false;
         setAvailable(
           (now) =>
             now && {
@@ -118,8 +122,8 @@ export function useLauncherUpdate(): LauncherUpdate {
               progress: null,
               error: isFailure(error) ? error.message : UNKNOWN_FAILURE,
             },
-        ),
-      );
+        );
+      });
     },
     recheck() {
       setChecking(true);
