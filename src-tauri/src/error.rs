@@ -18,6 +18,8 @@ pub enum ShellError {
     Notes(#[source] io::Error),
     #[error("No update is waiting to be installed.")]
     NoUpdate,
+    #[error("The update is already being installed.")]
+    UpdateRunning,
     #[error("This launcher cannot replace itself.")]
     ManualUpdate,
     #[error("The update could not be installed.")]
@@ -34,6 +36,7 @@ impl ShellError {
             Self::Folder { .. } => "folder",
             Self::Notes(_) => "notes",
             Self::NoUpdate => "no-update",
+            Self::UpdateRunning => "update-running",
             Self::ManualUpdate => "manual-update",
             Self::Update(_) => "update",
             Self::Tauri(_) => "launcher",
