@@ -236,6 +236,29 @@ impl From<AuthError> for AuthFailure {
     }
 }
 
+/// Why there is nobody to start the game as.
+#[derive(Debug, thiserror::Error)]
+pub enum PlayerError {
+    /// Nobody is signed in, or the sign-in had run out and could not be renewed.
+    #[error("Your sign-in has expired. Sign in again to play.")]
+    SignedOut,
+    /// Renewing the sign-in failed and ended it: the player signs in again, and reads why.
+    #[error(transparent)]
+    Lost(AuthError),
+    /// Renewing the sign-in failed while the player stays signed in: what failed is the reason, not the sign-in.
+    #[error(transparent)]
+    Renewal(AuthError),
+}
+
+impl PlayerError {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::SignedOut | Self::Lost(_) => "signed-out",
+            Self::Renewal(error) => error.kind(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
