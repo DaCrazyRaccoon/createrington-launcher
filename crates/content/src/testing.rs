@@ -4,10 +4,97 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use launcher_api::{
+    ApiClient, ApiError, AppContent, Build, ContentCategory, ContentFile, ContentFileBatch,
+    ContentFiles, ContentFingerprints, ContentKind, ContentPage, ContentProjectDetails,
+    ContentProjects, ContentQuery, ContentSearch, ContentTarget,
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
 };
+
+use crate::curseforge::Curseforge;
+
+pub(crate) const MODRINTH_SEARCH: &str = r#"{"hits":[{"project_id":"AANobbMI","project_type":"mod","slug":"sodium","author":"jellysquid3","title":"Sodium","description":"A high-performance rendering engine replacement for Minecraft.","categories":["neoforge","optimization"],"downloads":238232231,"icon_url":"https://cdn.modrinth.com/data/AANobbMI/icon_96.webp"}],"offset":0,"limit":20,"total_hits":1}"#;
+pub(crate) const MODRINTH_VERSION: &str = r#"{"game_versions":["1.21.1"],"loaders":["neoforge"],"id":"uMOpc5uV","project_id":"AANobbMI","name":"Sodium 0.8.13 for NeoForge 1.21.1","version_number":"mc1.21.1-0.8.13-neoforge","changelog":"Fixes.","date_published":"2026-08-28T20:55:02.593669Z","downloads":984336,"version_type":"release","files":[{"hashes":{"sha512":"4f53","sha1":"1757289be21ed18db5b0d90703fa3db1b2de5693"},"url":"https://cdn.modrinth.com/data/AANobbMI/versions/uMOpc5uV/sodium-neoforge-0.8.13%2Bmc1.21.1.jar","filename":"sodium-neoforge-0.8.13+mc1.21.1.jar","primary":true,"size":1292934}],"dependencies":[]}"#;
+pub(crate) const APP_SEARCH: &str = r#"{"success":true,"data":{"projects":[{"source":"curseforge","id":"394468","slug":"sodium","kind":"mod","name":"Sodium","summary":"A high-performance rendering engine replacement for Minecraft.","author":"jellysquid3","iconUrl":"https://media.forgecdn.net/avatars/thumbnails/284/773/64/64/sodium.png","url":"https://www.curseforge.com/minecraft/mc-mods/sodium","downloads":14000000}],"pagination":{"page":0,"limit":20,"total":1,"totalPages":1}}}"#;
+pub(crate) const APP_FILE: &str = r#"{"success":true,"data":{"file":{"source":"curseforge","projectId":"394468","id":"7064120","fileName":"sodium-neoforge-0.8.13+mc1.21.1.jar","size":1292934,"sha1":"1757289be21ed18db5b0d90703fa3db1b2de5693","pageUrl":"https://www.curseforge.com/minecraft/mc-mods/sodium/files/7064120","download":{"servedBy":"curseforge","url":"https://edge.forgecdn.net/files/7064/120/sodium-neoforge-0.8.13+mc1.21.1.jar"},"displayName":"Sodium 0.8.13 for NeoForge 1.21.1","releaseType":"release","publishedAt":"2026-08-28T20:55:02.593Z","gameVersions":["1.21.1"],"loaders":["neoforge"],"dependencies":[]}}}"#;
+
+const APP_TOKEN: &str = "app-token";
+
+/// The main app asked with one token, as the signed-in player would.
+pub(crate) struct SignedIn(ApiClient);
+
+impl AppContent for SignedIn {
+    async fn search_content(&self, query: &ContentQuery) -> Result<ContentSearch, ApiError> {
+        self.0.search_content(APP_TOKEN, query).await
+    }
+
+    async fn content_projects(&self, project_ids: &[u64]) -> Result<ContentProjects, ApiError> {
+        self.0.content_projects(APP_TOKEN, project_ids).await
+    }
+
+    async fn content_files(
+        &self,
+        project_id: u64,
+        target: &ContentTarget,
+        page: ContentPage,
+    ) -> Result<ContentFiles, ApiError> {
+        self.0
+            .content_files(APP_TOKEN, project_id, target, page)
+            .await
+    }
+
+    async fn content_file(&self, file_id: u64) -> Result<ContentFile, ApiError> {
+        self.0.content_file(APP_TOKEN, file_id).await
+    }
+
+    async fn content_files_by_id(&self, file_ids: &[u64]) -> Result<ContentFileBatch, ApiError> {
+        self.0.content_files_by_id(APP_TOKEN, file_ids).await
+    }
+
+    async fn content_project(&self, project_id: u64) -> Result<ContentProjectDetails, ApiError> {
+        self.0.content_project(APP_TOKEN, project_id).await
+    }
+
+    async fn content_changelog(
+        &self,
+        project_id: u64,
+        file_id: u64,
+    ) -> Result<Option<String>, ApiError> {
+        self.0
+            .content_changelog(APP_TOKEN, project_id, file_id)
+            .await
+    }
+
+    async fn identify_fingerprints(
+        &self,
+        fingerprints: &[u32],
+    ) -> Result<ContentFingerprints, ApiError> {
+        self.0.identify_fingerprints(APP_TOKEN, fingerprints).await
+    }
+
+    async fn content_categories(
+        &self,
+        kind: &ContentKind,
+    ) -> Result<Vec<ContentCategory>, ApiError> {
+        self.0.content_categories(APP_TOKEN, kind).await
+    }
+}
+
+/// CurseForge asked through a fake main app at `site`, as the signed-in player.
+pub(crate) fn through_the_app(site: &Site) -> Curseforge<SignedIn> {
+    let build = Build {
+        version: "0.2.0".into(),
+        platform: "windows-x86_64".into(),
+    };
+    Curseforge::new(SignedIn(ApiClient::new(
+        reqwest::Client::new(),
+        &site.url(),
+        &build,
+    )))
+}
 
 #[derive(Clone)]
 struct Answer {
