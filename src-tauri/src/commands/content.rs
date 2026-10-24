@@ -227,7 +227,7 @@ pub async fn content_folder_open(
     let path = installer.content_folder(folder).await?;
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(|error| ShellError::folder(path.clone(), error))?;
+        .map_err(|error| ShellError::folder(path, error))?;
     Ok(())
 }
 

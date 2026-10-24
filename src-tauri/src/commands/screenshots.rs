@@ -74,7 +74,7 @@ pub async fn screenshot_reveal(
     let path = screenshots.file(&found, &name).await?;
     app.opener()
         .reveal_item_in_dir(&path)
-        .map_err(|error| ShellError::folder(path.clone(), error))?;
+        .map_err(|error| ShellError::folder(path, error))?;
     Ok(())
 }
 
@@ -88,6 +88,6 @@ pub async fn screenshots_folder_open(
     let folder = Screenshots::folder_made(&found).await?;
     app.opener()
         .open_path(folder.to_string_lossy(), None::<&str>)
-        .map_err(|error| ShellError::folder(folder.clone(), error))?;
+        .map_err(|error| ShellError::folder(folder, error))?;
     Ok(())
 }
