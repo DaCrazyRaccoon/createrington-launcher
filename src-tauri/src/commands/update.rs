@@ -63,6 +63,14 @@ fn set_progress(app: &AppHandle, progress: Option<UpdateDownload>) {
     *locked(&app.state::<UpdateProgress>().0) = progress;
 }
 
+struct Claimed<'a>(&'a AppHandle);
+
+impl Drop for Claimed<'_> {
+    fn drop(&mut self) {
+        set_progress(self.0, None);
+    }
+}
+
 fn claim<U: Clone>(
     progress: &mut Option<UpdateDownload>,
     pending: Option<&U>,
@@ -121,6 +129,7 @@ pub async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
             manual_download_url(update).is_some()
         })?
     };
+    let _claimed = Claimed(&app);
     let downloaded = Mutex::new(0u64);
     let on_chunk = |chunk: usize, total: Option<u64>| {
         let mut downloaded = locked(&downloaded);
@@ -133,9 +142,10 @@ pub async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
             }),
         );
     };
-    let result = update.download_and_install(on_chunk, || {}).await;
-    set_progress(&app, None);
-    result.map_err(ShellError::Update)?;
+    update
+        .download_and_install(on_chunk, || {})
+        .await
+        .map_err(ShellError::from)?;
     app.restart()
 }
 
