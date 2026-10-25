@@ -182,7 +182,7 @@ fn idle(done: u64, total: u64) -> InstallStatus {
         progress: ProgressSnapshot {
             done,
             total,
-            ..ProgressSnapshot::none()
+            ..ProgressSnapshot::default()
         },
     }
 }
@@ -354,7 +354,7 @@ async fn install_waits_for_another_launcher_and_says_so() {
             step: None,
             waiting: Some(Waiting::Launcher),
             cancellable: true,
-            progress: ProgressSnapshot::none(),
+            progress: ProgressSnapshot::default(),
         }
     );
     assert!(site.requests().is_empty());

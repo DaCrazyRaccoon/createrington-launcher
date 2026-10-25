@@ -17,7 +17,7 @@ struct Counters {
     files_total: AtomicU64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressSnapshot {
@@ -27,17 +27,6 @@ pub struct ProgressSnapshot {
     pub files_done: u64,
     /// Files the step that is on brings or checks, counted as each batch of it starts.
     pub files_total: u64,
-}
-
-impl ProgressSnapshot {
-    pub(crate) fn none() -> Self {
-        Self {
-            done: 0,
-            total: 0,
-            files_done: 0,
-            files_total: 0,
-        }
-    }
 }
 
 impl Progress {

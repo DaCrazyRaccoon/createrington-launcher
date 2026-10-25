@@ -84,7 +84,7 @@ impl InstallStatus {
             step: None,
             waiting: None,
             cancellable: false,
-            progress: ProgressSnapshot::none(),
+            progress: ProgressSnapshot::default(),
         }
     }
 }
