@@ -2522,6 +2522,7 @@ dependencies = [
 name = "launcher-install"
 version = "0.3.8"
 dependencies = [
+ "async-trait",
  "launcher-api",
  "launcher-content",
  "launcher-core",

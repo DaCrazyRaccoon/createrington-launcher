@@ -12,7 +12,6 @@ use crate::{
     catalog::{pack_fit_of, PackCatalog},
     download::{AppHost, Downloader},
     error::{with_causes, InstallError},
-    fabric, forge,
     history::{DownloadHistory, HistoryError},
     installer::{InstallStatus, Installer, RunningDownload},
     instance::{Instance, InstanceId, Instances},
@@ -148,20 +147,14 @@ impl Installers {
         kind: LoaderKind,
         minecraft_version: &str,
     ) -> Result<Vec<LoaderVersion>, InstallError> {
-        let downloader = &self.shared.downloader;
-        let loaders = &self.shared.loaders;
-        let maven = |family| async move {
-            let url = loaders.maven_url(family);
-            forge::versions(downloader, url, family, minecraft_version).await
-        };
-        let meta =
-            |family| fabric::versions(downloader, loaders.meta_url(family), minecraft_version);
-        match kind {
-            LoaderKind::NeoForge => maven(forge::Family::NeoForge).await,
-            LoaderKind::Forge => maven(forge::Family::Forge).await,
-            LoaderKind::Fabric => meta(fabric::Family::Fabric).await,
-            LoaderKind::Quilt => meta(fabric::Family::Quilt).await,
-        }
+        let shared = &self.shared;
+        kind.family()
+            .versions(
+                &shared.downloader,
+                shared.loaders.url(kind),
+                minecraft_version,
+            )
+            .await
     }
 
     /// What a modpack has to run on for this launcher to install it: NeoForge, Forge, Fabric or Quilt, on a version among `minecraft_versions`.

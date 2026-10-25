@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
@@ -14,7 +15,7 @@ use crate::{
     files::Files,
     hash::Sha1,
     layout::safe_relative,
-    loader::{LoaderMetadata, LoaderVersion},
+    loader::{LoaderFamily, LoaderInstall, LoaderMetadata, LoaderPlan, LoaderVersion},
     marker::{self, InstalledFile, Recorded, Versioned},
     metadata::{fetch_bytes, fetch_bytes_within},
     minecraft::{self, CLIENT_FILE, LIBRARIES_DIR},
@@ -24,8 +25,8 @@ use crate::{
     rules,
 };
 
-pub(crate) const NEOFORGE_MAVEN_URL: &str = "https://maven.neoforged.net/releases";
-pub(crate) const FORGE_MAVEN_URL: &str = "https://maven.minecraftforge.net";
+const NEOFORGE_MAVEN_URL: &str = "https://maven.neoforged.net/releases";
+const FORGE_MAVEN_URL: &str = "https://maven.minecraftforge.net";
 const METADATA_FILE: &str = "version.json";
 const WORK_DIR: &str = "install";
 const INSTALLER_FILE: &str = "installer.jar";
@@ -42,25 +43,91 @@ pub(crate) enum Family {
 }
 
 impl Family {
-    fn name(self) -> &'static str {
+    fn group(self) -> &'static str {
+        match self {
+            Self::Forge => "net/minecraftforge",
+            Self::NeoForge => "net/neoforged",
+        }
+    }
+
+    fn build<'a>(self, version: &'a str, minecraft_version: &'a str) -> Build<'a> {
+        Build {
+            family: self,
+            version,
+            minecraft_version,
+        }
+    }
+}
+
+#[async_trait]
+impl LoaderFamily for Family {
+    fn title(&self) -> &'static str {
         match self {
             Self::Forge => "Forge",
             Self::NeoForge => "NeoForge",
         }
     }
 
-    fn dir(self) -> &'static str {
+    fn id(&self) -> &'static str {
         match self {
             Self::Forge => "forge",
             Self::NeoForge => "neoforge",
         }
     }
 
-    fn group(self) -> &'static str {
+    fn source_url(&self) -> &'static str {
         match self {
-            Self::Forge => "net/minecraftforge",
-            Self::NeoForge => "net/neoforged",
+            Self::Forge => FORGE_MAVEN_URL,
+            Self::NeoForge => NEOFORGE_MAVEN_URL,
         }
+    }
+
+    fn is_own_version(&self, version: &str) -> bool {
+        match self {
+            Self::Forge => !version.contains('-'),
+            Self::NeoForge => true,
+        }
+    }
+
+    async fn installed(
+        &self,
+        shared: &Path,
+        version: &str,
+        minecraft_version: &str,
+    ) -> Result<Option<LoaderMetadata>, InstallError> {
+        installed(shared, &self.build(version, minecraft_version)).await
+    }
+
+    async fn recorded(
+        &self,
+        shared: &Path,
+        version: &str,
+        minecraft_version: &str,
+    ) -> Result<Option<Recorded>, InstallError> {
+        recorded(shared, &self.build(version, minecraft_version)).await
+    }
+
+    async fn versions(
+        &self,
+        downloader: &Downloader,
+        source_url: &str,
+        minecraft_version: &str,
+    ) -> Result<Vec<LoaderVersion>, InstallError> {
+        versions(downloader, source_url, *self, minecraft_version).await
+    }
+
+    async fn plan(
+        &self,
+        shared: &Path,
+        downloader: &Downloader,
+        source_url: &str,
+        version: &str,
+        minecraft_version: &str,
+        minecraft: &VersionMetadata,
+    ) -> Result<Option<LoaderPlan>, InstallError> {
+        let build = self.build(version, minecraft_version);
+        let plan = plan(shared, downloader, source_url, &build, minecraft).await?;
+        Ok(plan.map(|plan| Box::new(plan) as LoaderPlan))
     }
 }
 
@@ -74,7 +141,7 @@ pub(crate) struct Build<'a> {
 
 impl Build<'_> {
     fn name(&self) -> String {
-        format!("{} {}", self.family.name(), self.version)
+        format!("{} {}", self.family.title(), self.version)
     }
 
     fn maven_version(&self) -> String {
@@ -113,7 +180,7 @@ fn place(shared: &Path, build: &Build) -> Result<Place, InstallError> {
     safe_relative(&version)
         .filter(|name| name.components().count() == 1)
         .ok_or(InstallError::UnsafePath)?;
-    let dir = build.family.dir();
+    let dir = build.family.id();
     let family = shared.join(dir);
     let folder = family.join(&version);
     Ok(Place {
@@ -212,7 +279,7 @@ pub(crate) async fn versions(
     family: Family,
     minecraft_version: &str,
 ) -> Result<Vec<LoaderVersion>, InstallError> {
-    let (group, artifact) = (family.group(), family.dir());
+    let (group, artifact) = (family.group(), family.id());
     let url = format!("{maven_url}/{group}/{artifact}/maven-metadata.xml");
     let listed = fetch_bytes(downloader, &url, None).await?;
     Ok(versions_for(
@@ -286,7 +353,7 @@ async fn fetch_installer(
     build: &Build<'_>,
     path: &Path,
 ) -> Result<(), InstallError> {
-    let (group, artifact) = (build.family.group(), build.family.dir());
+    let (group, artifact) = (build.family.group(), build.family.id());
     let version = build.maven_version();
     let url =
         format!("{maven_url}/{group}/{artifact}/{version}/{artifact}-{version}-installer.jar");
@@ -432,11 +499,24 @@ async fn plan_from(
     }))
 }
 
-impl ForgePlan {
-    pub(crate) fn size(&self) -> u64 {
+#[async_trait]
+impl LoaderInstall for ForgePlan {
+    fn size(&self) -> u64 {
         self.batch.size()
     }
 
+    async fn install(
+        self: Box<Self>,
+        downloader: &Downloader,
+        java: &Path,
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
+        (*self).install(downloader, java, progress).await
+    }
+}
+
+impl ForgePlan {
+    /// `java` is the program the version's installer runs on.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,

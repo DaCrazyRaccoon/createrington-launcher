@@ -297,9 +297,16 @@ pub(crate) mod tests {
     use super::*;
     use crate::{
         hash::Sha1,
-        loader::Loader,
+        loader::{Loader, LoaderKind},
         testing::{archive_of, scratch_dir, Site},
     };
+
+    fn loader(kind: LoaderKind, version: &str) -> Loader {
+        Loader {
+            kind,
+            version: version.into(),
+        }
+    }
 
     /// One file of a test pack: the bytes a site serves at `page`, listed at `path` in the game folder.
     #[derive(Clone, Copy)]
@@ -458,7 +465,10 @@ pub(crate) mod tests {
         assert_eq!(index.version, "1.0.0");
         assert_eq!(index.name, "Fabulously Optimized");
         assert_eq!(index.game.minecraft, "1.21.1");
-        assert_eq!(index.game.loader, Some(Loader::Fabric("0.16.5".into())));
+        assert_eq!(
+            index.game.loader,
+            Some(loader(LoaderKind::Fabric, "0.16.5"))
+        );
         let paths: Vec<_> = index
             .files
             .iter()
@@ -480,7 +490,7 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(
             neoforge.game.loader,
-            Some(Loader::NeoForge("21.1.249".into()))
+            Some(loader(LoaderKind::NeoForge, "21.1.249"))
         );
         let forge = index_of_json(index_json(
             "3",
@@ -488,14 +498,17 @@ pub(crate) mod tests {
             vec![],
         ))
         .unwrap();
-        assert_eq!(forge.game.loader, Some(Loader::Forge("47.4.10".into())));
+        assert_eq!(
+            forge.game.loader,
+            Some(loader(LoaderKind::Forge, "47.4.10"))
+        );
         let quilt = index_of_json(index_json(
             "4",
             dependencies("1.20.1", Some(("quilt-loader", "0.29.2"))),
             vec![],
         ))
         .unwrap();
-        assert_eq!(quilt.game.loader, Some(Loader::Quilt("0.29.2".into())));
+        assert_eq!(quilt.game.loader, Some(loader(LoaderKind::Quilt, "0.29.2")));
         let plain = index_of_json(index_json("5", dependencies("1.21.1", None), vec![])).unwrap();
         assert_eq!(plain.game.loader, None);
     }

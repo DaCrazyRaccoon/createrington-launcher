@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::fs;
@@ -10,16 +11,17 @@ use crate::{
     files::Files,
     hash::Sha1,
     layout::safe_relative,
-    loader::{LoaderMetadata, LoaderVersion},
+    loader::{LoaderFamily, LoaderInstall, LoaderMetadata, LoaderPlan, LoaderVersion},
     marker::{self, InstalledFile, Recorded, Versioned},
     maven,
     metadata::{fetch_bytes, fetch_bytes_within, fetch_json},
     minecraft::LIBRARIES_DIR,
+    mojang::VersionMetadata,
     progress::Progress,
 };
 
-pub(crate) const FABRIC_META_URL: &str = "https://meta.fabricmc.net/v2";
-pub(crate) const QUILT_META_URL: &str = "https://meta.quiltmc.org/v3";
+const FABRIC_META_URL: &str = "https://meta.fabricmc.net/v2";
+const QUILT_META_URL: &str = "https://meta.quiltmc.org/v3";
 const METADATA_FILE: &str = "version.json";
 /// Where a library lies when its profile entry names no maven.
 const MOJANG_LIBRARIES_URL: &str = "https://libraries.minecraft.net/";
@@ -41,19 +43,75 @@ pub(crate) enum Family {
     Quilt,
 }
 
-impl Family {
-    fn dir(self) -> &'static str {
+#[async_trait]
+impl LoaderFamily for Family {
+    fn title(&self) -> &'static str {
+        match self {
+            Self::Fabric => "Fabric",
+            Self::Quilt => "Quilt",
+        }
+    }
+
+    fn id(&self) -> &'static str {
         match self {
             Self::Fabric => "fabric",
             Self::Quilt => "quilt",
         }
     }
 
-    fn title(self) -> &'static str {
+    fn source_url(&self) -> &'static str {
         match self {
-            Self::Fabric => "Fabric",
-            Self::Quilt => "Quilt",
+            Self::Fabric => FABRIC_META_URL,
+            Self::Quilt => QUILT_META_URL,
         }
+    }
+
+    async fn installed(
+        &self,
+        shared: &Path,
+        version: &str,
+        minecraft_version: &str,
+    ) -> Result<Option<LoaderMetadata>, InstallError> {
+        installed(shared, *self, version, minecraft_version).await
+    }
+
+    async fn recorded(
+        &self,
+        shared: &Path,
+        version: &str,
+        minecraft_version: &str,
+    ) -> Result<Option<Recorded>, InstallError> {
+        recorded(shared, *self, version, minecraft_version).await
+    }
+
+    async fn versions(
+        &self,
+        downloader: &Downloader,
+        source_url: &str,
+        minecraft_version: &str,
+    ) -> Result<Vec<LoaderVersion>, InstallError> {
+        versions(downloader, source_url, minecraft_version).await
+    }
+
+    async fn plan(
+        &self,
+        shared: &Path,
+        downloader: &Downloader,
+        source_url: &str,
+        version: &str,
+        minecraft_version: &str,
+        _minecraft: &VersionMetadata,
+    ) -> Result<Option<LoaderPlan>, InstallError> {
+        let plan = plan(
+            shared,
+            downloader,
+            source_url,
+            *self,
+            version,
+            minecraft_version,
+        )
+        .await?;
+        Ok(plan.map(|plan| Box::new(plan) as LoaderPlan))
     }
 }
 
@@ -107,9 +165,9 @@ fn place(
     one_name(version)?;
     one_name(minecraft_version)?;
     let id = format!("{version}-{minecraft_version}");
-    let dir = shared.join(family.dir());
+    let dir = shared.join(family.id());
     Ok(Place {
-        name: format!("{}/{id}", family.dir()),
+        name: format!("{}/{id}", family.id()),
         metadata: dir.join(&id).join(METADATA_FILE),
         marker: dir.join(format!("{id}.json")),
     })
@@ -338,10 +396,7 @@ async fn hash_next_to(
 }
 
 impl FabricPlan {
-    pub(crate) fn size(&self) -> u64 {
-        self.batch.size()
-    }
-
+    /// Fabric and Quilt need no program: their libraries are downloaded into place.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,
@@ -356,6 +411,22 @@ impl FabricPlan {
             .map_err(InstallError::Disk)?;
         log::info!("installed {}", self.name);
         Ok(())
+    }
+}
+
+#[async_trait]
+impl LoaderInstall for FabricPlan {
+    fn size(&self) -> u64 {
+        self.batch.size()
+    }
+
+    async fn install(
+        self: Box<Self>,
+        downloader: &Downloader,
+        _java: &Path,
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
+        (*self).install(downloader, progress).await
     }
 }
 

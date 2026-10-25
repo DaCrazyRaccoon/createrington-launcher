@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{atomic::AtomicUsize, Arc},
     time::Duration,
@@ -76,10 +77,12 @@ async fn installers_remembering(
     publish_versions(&site, &[version(&site, "1.21.1", ASSETS)]);
     let maven = publish(&site, VERSION, "1.21.1", json!([]));
     let loaders = LoaderSources {
-        forge_maven_url: maven.url.clone(),
-        neoforge_maven_url: maven.url,
-        fabric_meta_url: site.url("/meta"),
-        quilt_meta_url: site.url("/quilt-meta"),
+        urls: HashMap::from([
+            (LoaderKind::Forge, maven.url.clone()),
+            (LoaderKind::NeoForge, maven.url),
+            (LoaderKind::Fabric, site.url("/meta")),
+            (LoaderKind::Quilt, site.url("/quilt-meta")),
+        ]),
     };
     let sites = PackSites {
         modrinth: Arc::new(Modrinth::at(&site.url("")).unwrap()),
@@ -509,7 +512,10 @@ async fn cancel_is_refused_once_the_installed_release_is_being_replaced() {
 }
 
 fn neoforge() -> Loader {
-    Loader::NeoForge(VERSION.into())
+    Loader {
+        kind: LoaderKind::NeoForge,
+        version: VERSION.into(),
+    }
 }
 
 const PACK_BYTES: u64 = MODS_BYTES + OVERRIDES_BYTES;
