@@ -67,6 +67,7 @@ const STEP_LABELS: Record<Step, string> = {
   pack: "Downloading...",
   remove: "Removing...",
   content: "Downloading...",
+  import: "Copying...",
 };
 
 const WAITING_LABELS: Record<Waiting, string> = {
