@@ -276,7 +276,7 @@ impl Saves {
         .await
     }
 
-    /// Brings the world of a backup back and answers its folder. A copy goes next to the world as `<folder> (1)`, a replacement sends the world there now to the recycle bin first.
+    /// Brings the world of a backup back and answers its folder. A copy goes next to the world as `<folder> (1)`. A replacement sets the world there now aside, puts the backup in its place and only then sends the old one to the recycle bin; when the backup cannot be put in place, the world goes back.
     pub async fn restore(
         &self,
         instance: &Instance,
@@ -315,13 +315,29 @@ impl Saves {
                 let _ = fs::remove_dir_all(&staging);
                 return Err(error);
             }
-            if target.exists() {
-                if let Err(error) = discard(&target) {
+            let aside = files::hidden_next_to(&target, "replaced");
+            let set_aside = target.exists();
+            if set_aside {
+                let _ = fs::remove_dir_all(&aside);
+                if let Err(error) = fs::rename(&target, &aside) {
                     let _ = fs::remove_dir_all(&staging);
-                    return Err(error);
+                    return Err(SavesError::Restore(error));
                 }
             }
-            fs::rename(&staging, &target).map_err(SavesError::Restore)?;
+            if let Err(error) = fs::rename(&staging, &target) {
+                if set_aside {
+                    if let Err(back) = fs::rename(&aside, &target) {
+                        log::error!("the world {wanted} waits in {}: {back}", aside.display());
+                    }
+                }
+                let _ = fs::remove_dir_all(&staging);
+                return Err(SavesError::Restore(error));
+            }
+            if set_aside {
+                if let Err(error) = discard(&aside) {
+                    log::warn!("the replaced world stays in {}: {error}", aside.display());
+                }
+            }
             let restored = name_of(&target);
             if how == Restore::Copy && target != existing {
                 if let Some(name) = layout.level.name.as_deref() {
@@ -761,6 +777,13 @@ mod tests {
             fs::read(base.join("region").join("r.0.0.mca")).unwrap(),
             vec![7u8; 4096]
         );
+        let hidden: Vec<String> = fs::read_dir(Saves::folder(&instance))
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with('.'))
+            .collect();
+        assert!(hidden.is_empty(), "{hidden:?}");
         let names: Vec<String> = saves
             .list(&instance, false)
             .await

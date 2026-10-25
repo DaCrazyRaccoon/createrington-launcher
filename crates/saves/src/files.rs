@@ -204,11 +204,16 @@ pub(crate) fn rename_level(world: &Path, name: &str) -> io::Result<()> {
 
 /// A temporary folder next to `target` for a world that is not whole yet.
 pub(crate) fn staging_next_to(target: &Path) -> PathBuf {
+    hidden_next_to(target, "restoring")
+}
+
+/// A folder next to `target` that no list shows, as `.<name>.<purpose>`.
+pub(crate) fn hidden_next_to(target: &Path, purpose: &str) -> PathBuf {
     let name = target
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    target.with_file_name(format!(".{name}.restoring"))
+    target.with_file_name(format!(".{name}.{purpose}"))
 }
 
 fn bad(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
