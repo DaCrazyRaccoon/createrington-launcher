@@ -13,6 +13,7 @@ export interface ParallelDownloads {
 
 export function useParallelDownloads(): ParallelDownloads {
   const [setting, setSetting] = useState<ParallelDownloadsSetting | null>(null);
+  const stored = useRef<ParallelDownloadsSetting | null>(null);
   const wanted = useRef<ParallelDownloadsSetting | null>(null);
   const request = useRef(0);
 
@@ -20,6 +21,7 @@ export function useParallelDownloads(): ParallelDownloads {
     const current = ++request.current;
     const show = (loaded: ParallelDownloadsSetting | null) => {
       if (current !== request.current) return;
+      stored.current = loaded;
       wanted.current = loaded;
       setSetting(loaded);
     };
@@ -39,8 +41,10 @@ export function useParallelDownloads(): ParallelDownloads {
       wanted.current = wanted.current && { ...wanted.current, count };
       const show = (answer: ParallelDownloadsSetting | null) => {
         if (current !== request.current) return;
-        wanted.current = answer;
-        if (answer) setSetting(answer);
+        const known = answer ?? stored.current;
+        stored.current = known;
+        wanted.current = known;
+        setSetting(known);
       };
       setParallelDownloads(count)
         .then(show)
