@@ -410,9 +410,10 @@ impl Saves {
         blocking(move || discard(&world)).await
     }
 
-    /// Moves the backup to the recycle bin.
+    /// Moves the backup to the recycle bin, never while a change to the instance's worlds runs: it may be restoring this backup.
     pub async fn delete_backup(&self, instance: &Instance, file: &str) -> Result<(), SavesError> {
         let path = self.backup_file(instance, file).await?;
+        let _changing = self.change(instance, || false)?;
         blocking(move || discard(&path)).await
     }
 }
@@ -950,6 +951,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(renamed.kind(), SavesFailureKind::GameRunning);
 
+        let backup = saves.back_up(&instance, "New World", idle).await.unwrap();
         let held = saves.change(&instance, idle).unwrap();
         assert!(saves.is_changing(&instance.id));
         let busy = saves
@@ -957,7 +959,13 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(busy.kind(), SavesFailureKind::Busy);
+        let restoring = saves
+            .delete_backup(&instance, &backup.file)
+            .await
+            .unwrap_err();
+        assert_eq!(restoring.kind(), SavesFailureKind::Busy);
         drop(held);
+        saves.delete_backup(&instance, &backup.file).await.unwrap();
         assert!(!saves.is_changing(&instance.id));
         assert!(saves.backups(&instance).await.unwrap().is_empty());
         let _ = fs::remove_dir_all(&dir);

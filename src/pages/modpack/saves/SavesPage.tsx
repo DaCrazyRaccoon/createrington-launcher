@@ -603,8 +603,14 @@ export function SavesPage({
               Show in Files
             </DropdownMenuItem>
             <DropdownMenuSeparator />
+            {changing && (
+              <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+                {CHANGING_HINT}
+              </DropdownMenuLabel>
+            )}
             <DropdownMenuItem
               variant="destructive"
+              disabled={changing}
               onSelect={() => askDeleteBackup(backup)}
             >
               <Trash2 />
