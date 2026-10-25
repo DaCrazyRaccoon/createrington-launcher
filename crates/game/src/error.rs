@@ -49,7 +49,7 @@ pub enum GameFailureKind {
     ShareRefused,
     /// The server address the game was asked to join is not one.
     Address,
-    /// The world the game was asked to open is not one of the instance.
+    /// The world the game was asked to open is not one of the instance, or came with a server to join as well.
     World,
     WorldInUse,
     #[serde(untagged)]

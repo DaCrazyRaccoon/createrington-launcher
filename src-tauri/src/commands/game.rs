@@ -49,7 +49,13 @@ pub async fn game_start(
             })?;
     }
     let quick_play = match (&server, &world) {
-        (Some(server), _) => Some(QuickPlay::Server(server)),
+        (Some(_), Some(_)) => {
+            return Err(GameFailure {
+                kind: GameFailureKind::World,
+                message: "The game starts on a server or in a world, not both.".to_owned(),
+            })
+        }
+        (Some(server), None) => Some(QuickPlay::Server(server)),
         (None, Some(world)) => Some(QuickPlay::World(world)),
         (None, None) => None,
     };
