@@ -653,6 +653,17 @@ export function SavesPage({
                 className="flex-1 @min-[760px]:w-55 @min-[760px]:flex-none"
                 onChange={changeSearch}
               />
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={
+                  onWorlds ? "Open the saves folder" : "Open the backups folder"
+                }
+                onClick={() => saves.openFolder(!onWorlds)}
+              >
+                <FolderOpen />
+                Files
+              </Button>
               <Hint text="Refresh" side="bottom">
                 <Button
                   variant="outline"
@@ -668,17 +679,6 @@ export function SavesPage({
                   />
                 </Button>
               </Hint>
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label={
-                  onWorlds ? "Open the saves folder" : "Open the backups folder"
-                }
-                onClick={() => saves.openFolder(!onWorlds)}
-              >
-                <FolderOpen />
-                Files
-              </Button>
             </div>
           </>
         }
