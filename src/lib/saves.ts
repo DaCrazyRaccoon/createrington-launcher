@@ -1,13 +1,12 @@
 import type { Backup } from "./generated/Backup";
 import type { GameMode } from "./generated/GameMode";
 import type { Restore } from "./generated/Restore";
-import type { SavesFailure } from "./generated/SavesFailure";
 import type { WorldRow } from "./generated/WorldRow";
 import { invokeFor } from "./instances";
 import { playedLabel } from "./overview";
 import { dayOf } from "./when";
 
-export type { Backup, GameMode, Restore, SavesFailure, WorldRow };
+export type { Backup, GameMode, Restore, WorldRow };
 
 export const MAX_WORLD_NAME = 32;
 
