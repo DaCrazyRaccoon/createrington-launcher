@@ -4592,6 +4592,16 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         .await
         .unwrap();
     assert_eq!(found.origin, held_now("newVers0"));
+    let listed = installer
+        .versions()
+        .pack_versions(&source, ContentPage::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        listed.held.as_deref(),
+        Some("newVers0"),
+        "the list marks the version the instance holds now, not the one its installer was made with"
+    );
     assert_eq!(
         installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "1.1.0", false)
@@ -4620,6 +4630,12 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         .await
         .unwrap();
     assert_eq!(found.origin, held_now("packVers"));
+    let listed = installer
+        .versions()
+        .pack_versions(&source, ContentPage::default())
+        .await
+        .unwrap();
+    assert_eq!(listed.held.as_deref(), Some("packVers"));
     assert_eq!(
         installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "1.0.0", true)

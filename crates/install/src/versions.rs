@@ -320,11 +320,7 @@ impl<'a> Versions<'a> {
         Ok(PackVersions {
             files,
             pagination: listed.pagination,
-            held: installer
-                .instance
-                .origin
-                .pack_version_id()
-                .map(str::to_owned),
+            held: self.held_version().await?,
             newest: newest.map(|file| file.id),
         })
     }
