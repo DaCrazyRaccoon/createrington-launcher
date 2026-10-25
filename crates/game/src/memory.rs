@@ -7,6 +7,7 @@ const DEFAULT_CEILING_MB: u64 = 8 * STEP_MB;
 
 /// The memory the game may use, in megabytes: the launcher's setting, the instance's own when it has one, and the range the player can choose from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct MemorySettings {
     pub launcher_mb: u64,

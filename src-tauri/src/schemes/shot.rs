@@ -1,5 +1,5 @@
 use launcher_install::{InstanceId, Instances};
-use launcher_screenshots::{Screenshot, Screenshots};
+use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsFailureKind};
 use tauri::{
     http::{header, Response, StatusCode, Uri},
     AppHandle, Manager, UriSchemeResponder, Url,
@@ -87,7 +87,7 @@ async fn bytes(app: &AppHandle, uri: &Uri) -> Result<(Vec<u8>, &'static str), St
         Err(error) => {
             log::debug!("no {size} of the screenshot {name}: {error}");
             Err(match error.kind() {
-                "unknown-screenshot" => StatusCode::NOT_FOUND,
+                ScreenshotsFailureKind::UnknownScreenshot => StatusCode::NOT_FOUND,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             })
         }

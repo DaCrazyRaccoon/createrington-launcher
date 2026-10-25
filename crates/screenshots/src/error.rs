@@ -1,6 +1,6 @@
 use std::io;
 
-use launcher_install::InstallError;
+use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
 /// Why the screenshots could not be listed or one of them could not be handled. The text is what the player reads.
@@ -22,24 +22,40 @@ pub enum ScreenshotsError {
     Install(#[from] InstallError),
 }
 
+/// What a `ScreenshotsError` is to the window, which branches on it: its own reasons, or the kind of the install trouble underneath.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "kebab-case")]
+pub enum ScreenshotsFailureKind {
+    Folder,
+    UnknownScreenshot,
+    Read,
+    Decode,
+    Delete,
+    Clipboard,
+    #[serde(untagged)]
+    Install(InstallFailureKind),
+}
+
 impl ScreenshotsError {
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> ScreenshotsFailureKind {
         match self {
-            Self::Folder(_) => "folder",
-            Self::Unknown => "unknown-screenshot",
-            Self::Read(_) => "read",
-            Self::Decode(_) => "decode",
-            Self::Delete(_) => "delete",
-            Self::Clipboard(_) => "clipboard",
-            Self::Install(error) => error.kind(),
+            Self::Folder(_) => ScreenshotsFailureKind::Folder,
+            Self::Unknown => ScreenshotsFailureKind::UnknownScreenshot,
+            Self::Read(_) => ScreenshotsFailureKind::Read,
+            Self::Decode(_) => ScreenshotsFailureKind::Decode,
+            Self::Delete(_) => ScreenshotsFailureKind::Delete,
+            Self::Clipboard(_) => ScreenshotsFailureKind::Clipboard,
+            Self::Install(error) => ScreenshotsFailureKind::Install(error.kind()),
         }
     }
 }
 
 /// What the UI receives when a request about screenshots fails. Carries no path.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ScreenshotsFailure {
-    pub kind: &'static str,
+    pub kind: ScreenshotsFailureKind,
     pub message: String,
 }
 
@@ -65,12 +81,18 @@ mod tests {
     #[test]
     fn failure_carries_the_kind_and_the_text_the_player_reads() {
         let failure = ScreenshotsFailure::from(ScreenshotsError::Unknown);
-        assert_eq!(failure.kind, "unknown-screenshot");
+        assert_eq!(failure.kind, ScreenshotsFailureKind::UnknownScreenshot);
         assert_eq!(failure.message, "There is no such screenshot.");
         let value = serde_json::to_value(failure).unwrap();
+        assert_eq!(value["kind"], "unknown-screenshot");
         assert_eq!(value.as_object().unwrap().len(), 2);
 
         let gone = ScreenshotsFailure::from(InstallError::UnknownInstance);
-        assert_eq!(gone.kind, "unknown-instance");
+        assert_eq!(
+            gone.kind,
+            ScreenshotsFailureKind::Install(InstallFailureKind::UnknownInstance)
+        );
+        let value = serde_json::to_value(gone).unwrap();
+        assert_eq!(value["kind"], "unknown-instance");
     }
 }

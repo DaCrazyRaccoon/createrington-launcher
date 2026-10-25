@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { cn } from "@createrington/ui";
-import type { ContentSite } from "@/lib/contents";
+import type { ProjectSource } from "@/lib/contents";
 import { openLink } from "@/lib/links";
 import {
   parseRichText,
@@ -13,7 +13,7 @@ import { Hint } from "@/components/ui/hint";
 interface RichTextProps {
   source: string;
   format: RichFormat;
-  site: ContentSite;
+  site: ProjectSource;
   className?: string;
 }
 

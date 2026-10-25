@@ -39,9 +39,9 @@ import {
   siteOf,
   updateLabel,
   versionOf,
-  type ContentFolder,
-  type ContentItem,
-  type ContentUpdate,
+  type ContentRow,
+  type ContentUpdateRow,
+  type PackFolder,
 } from "@/lib/contents";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import { AddContentDialog } from "@/pages/modpack/contents/components/AddContentDialog";
@@ -70,7 +70,7 @@ interface ContentsPageProps {
   onOpenSettings: () => void;
 }
 
-type Kind = "all" | ContentFolder;
+type Kind = "all" | PackFolder;
 
 const TABS: { id: Kind; label: string }[] = [
   { id: "all", label: "All" },
@@ -93,7 +93,7 @@ const TOOLS_SLOT =
 const HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
 
-function NameCell({ item }: { item: ContentItem }) {
+function NameCell({ item }: { item: ContentRow }) {
   const site = siteOf(item);
   if (!site) {
     return (
@@ -127,8 +127,8 @@ function VersionCell({
   update,
   updating,
 }: {
-  item: ContentItem;
-  update: ContentUpdate | undefined;
+  item: ContentRow;
+  update: ContentUpdateRow | undefined;
   updating: boolean;
 }) {
   if (updating) {
@@ -160,7 +160,7 @@ function VersionCell({
   );
 }
 
-function OriginCell({ item }: { item: ContentItem }) {
+function OriginCell({ item }: { item: ContentRow }) {
   if (!isCustom(item)) {
     return <span className="text-muted-foreground">Modpack</span>;
   }
@@ -175,9 +175,9 @@ function OriginCell({ item }: { item: ContentItem }) {
 }
 
 interface RowControlsProps {
-  item: ContentItem;
+  item: ContentRow;
   enabled: boolean;
-  update: ContentUpdate | undefined;
+  update: ContentUpdateRow | undefined;
   blocked: boolean;
   onSwitch: ContentActions["switchOn"];
   onUpdate: ContentActions["update"];
@@ -262,14 +262,14 @@ export function ContentsPage({
   const [tab, setTab] = useState<Kind>("all");
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
-  const [detail, setDetail] = useState<ContentItem | null>(null);
+  const [detail, setDetail] = useState<ContentRow | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const blocked = action.contentLocked;
   const { switched, updating, removing, switchOn, update, askDelete } = actions;
   const twins = contents.twins;
   const rowKeyOf = useCallback(
-    (item: ContentItem) => contentKey(item.path, twins),
+    (item: ContentRow) => contentKey(item.path, twins),
     [twins],
   );
 
@@ -293,8 +293,8 @@ export function ContentsPage({
     [contents.items],
   );
 
-  const columns = useMemo<DataTableColumn<ContentItem>[]>(() => {
-    const shown: DataTableColumn<ContentItem>[] = [
+  const columns = useMemo<DataTableColumn<ContentRow>[]>(() => {
+    const shown: DataTableColumn<ContentRow>[] = [
       {
         key: "name",
         header: "Name",
@@ -371,7 +371,7 @@ export function ContentsPage({
   ]);
 
   const rowClass = useCallback(
-    (item: ContentItem) =>
+    (item: ContentRow) =>
       cn(
         !(switched.get(rowKeyOf(item)) ?? item.enabled) && "opacity-60",
         !detailProjectOf(item) && "cursor-default",
@@ -379,7 +379,7 @@ export function ContentsPage({
     [switched, rowKeyOf],
   );
 
-  const openDetail = useCallback((item: ContentItem) => {
+  const openDetail = useCallback((item: ContentRow) => {
     if (detailProjectOf(item)) setDetail(item);
   }, []);
 

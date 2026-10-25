@@ -11,6 +11,7 @@ const STATE_FILE: &str = "launcher.json";
 
 /// What one release of the launcher changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ReleaseNote {
     pub version: String,
     /// The day of the release, as `YYYY-MM-DD`.
@@ -20,6 +21,7 @@ pub struct ReleaseNote {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct Change {
     #[serde(rename = "type")]
     pub kind: ChangeKind,
@@ -29,6 +31,7 @@ pub struct Change {
 
 /// A kind this launcher does not know is read as `Changed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum ChangeKind {
     Added,
@@ -41,6 +44,7 @@ pub enum ChangeKind {
 
 /// The notes of this build with whether they are due to be shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ReleaseNotes {
     /// Newest first. Empty for a build without notes.
     pub notes: Vec<ReleaseNote>,

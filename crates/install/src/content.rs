@@ -28,6 +28,7 @@ pub(crate) const FOLDERS: [PackFolder; 3] = [
 
 /// Where content a player added through the launcher comes from, with the IDs to look it up again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(
     tag = "source",
     rename_all = "lowercase",
@@ -221,6 +222,7 @@ impl Added {
 
 /// Where a file of an instance came from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(
     tag = "origin",
     rename_all = "kebab-case",
@@ -233,8 +235,10 @@ pub enum ContentOrigin {
         project_id: Option<u64>,
         source: Option<PackFileSource>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "bindings", ts(optional))]
         replaced_by: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "bindings", ts(optional))]
         matched: Option<Identified>,
     },
     /// The player added it through the launcher.
@@ -249,6 +253,7 @@ pub enum ContentOrigin {
 
 /// Which project and file a site matched a file to by its hash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Identified {
     pub source: ProjectSource,
@@ -259,6 +264,7 @@ pub struct Identified {
 
 /// What an entry of a content folder is on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum EntryKind {
     File,
@@ -268,6 +274,7 @@ pub enum EntryKind {
 
 /// One mod, resource pack or shader an instance holds, as its folder has it right now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentEntry {
     pub folder: PackFolder,
@@ -284,6 +291,7 @@ pub struct ContentEntry {
 
 /// One entry of the instance as the window shows it: the entry itself, and what the app, the cache and the file say about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentItem {
     #[serde(flatten)]

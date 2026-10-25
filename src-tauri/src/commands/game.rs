@@ -7,7 +7,9 @@ use std::{
 };
 
 use launcher_auth::Auth;
-use launcher_game::{Game, GameError, GameExit, GameFailure, LogShare, Player, Playtime};
+use launcher_game::{
+    Game, GameError, GameExit, GameFailure, GameFailureKind, LogShare, Player, Playtime,
+};
 use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
 use launcher_presence::{Activity, Presence};
 use launcher_servers::ServerAddress;
@@ -30,7 +32,7 @@ pub async fn game_start(
         .map(|server| ServerAddress::parse(&server).map(|address| address.to_string()))
         .transpose()
         .map_err(|error| GameFailure {
-            kind: "address",
+            kind: GameFailureKind::Address,
             message: error.to_string(),
         })?;
     let instance = usable_instance(&instance, &instances).await?;

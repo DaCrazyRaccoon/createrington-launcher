@@ -1,49 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
+import type { Membership } from "./generated/Membership";
+import type { Profile } from "./generated/Profile";
+import type { SignInStep } from "./generated/SignInStep";
 import { invoke } from "./invoke";
 
-export type Membership = "member" | "not-a-member" | "banned" | "unknown";
-
-export interface Profile {
-  name: string;
-  uuid: string;
-  skinUrl: string | null;
-  membership: Membership;
-  appReachable: boolean;
-}
-
-export type AuthFailureKind =
-  | "not-configured"
-  | "in-progress"
-  | "cancelled"
-  | "timed-out"
-  | "browser"
-  | "denied"
-  | "redirect"
-  | "session-expired"
-  | "no-xbox-profile"
-  | "region-not-supported"
-  | "adult-verification"
-  | "child-account"
-  | "xbox"
-  | "not-owned"
-  | "network"
-  | "response"
-  | "service"
-  | "store"
-  | "listener"
-  | "random"
-  | "app-unavailable"
-  | "multiplayer-disabled"
-  | "multiplayer-banned"
-  | "update-required";
-
-export interface AuthFailure {
-  kind: AuthFailureKind;
-  message: string;
-}
-
-export type SignInStep =
-  "microsoft" | "xbox-live" | "xsts" | "minecraft" | "profile" | "membership";
+export type { AuthFailure } from "./generated/AuthFailure";
+export type { Membership, Profile, SignInStep };
 
 const MEMBERSHIP_EVENT = "membership";
 

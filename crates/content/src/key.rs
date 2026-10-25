@@ -27,6 +27,7 @@ const STORE_CRASHED: &str = "Could not use the system credential store";
 
 /// What the window is told about the key: never the key itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum KeyStatus {
     None,
@@ -37,6 +38,7 @@ pub enum KeyStatus {
 
 /// Which way the player's questions to CurseForge go: the one rule the window and the sites share.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum CurseforgeAccess {
     /// The player's own key, asked first while CurseForge accepts it.
@@ -72,22 +74,35 @@ pub enum KeyError {
     Store(#[from] KeyStoreError),
 }
 
+/// What a `KeyError` is to the window, which branches on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyFailureKind {
+    Malformed,
+    Refused,
+    Unreachable,
+    Client,
+    Store,
+}
+
 impl KeyError {
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> KeyFailureKind {
         match self {
-            Self::Malformed => "malformed",
-            Self::Refused => "refused",
-            Self::Unreachable(_) => "unreachable",
-            Self::Client(_) => "client",
-            Self::Store(_) => "store",
+            Self::Malformed => KeyFailureKind::Malformed,
+            Self::Refused => KeyFailureKind::Refused,
+            Self::Unreachable(_) => KeyFailureKind::Unreachable,
+            Self::Client(_) => KeyFailureKind::Client,
+            Self::Store(_) => KeyFailureKind::Store,
         }
     }
 }
 
 /// What the UI receives when a key command fails. Carries no key and no raw response.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct KeyFailure {
-    pub kind: &'static str,
+    pub kind: KeyFailureKind,
     pub message: String,
 }
 
@@ -281,7 +296,7 @@ pub(crate) mod tests {
 
         let refused = key.set("  $2a$10$bad  ").await.unwrap_err();
         assert!(matches!(refused, KeyError::Refused), "{refused:?}");
-        assert_eq!(refused.kind(), "refused");
+        assert_eq!(refused.kind(), KeyFailureKind::Refused);
         assert_eq!(
             *store.key.lock().unwrap(),
             None,
@@ -305,7 +320,8 @@ pub(crate) mod tests {
             "the site asks with the key that was set"
         );
         let failure = KeyFailure::from(KeyError::Refused);
-        assert_eq!(failure.kind, "refused");
+        assert_eq!(failure.kind, KeyFailureKind::Refused);
+        assert_eq!(serde_json::to_value(failure.kind).unwrap(), "refused");
         assert_eq!(failure.message, "CurseForge refused this key");
     }
 
@@ -357,7 +373,7 @@ pub(crate) mod tests {
         assert_eq!(key.status().await, KeyStatus::None);
         let error = key.set("$2a$10$fresh").await.unwrap_err();
         assert!(matches!(error, KeyError::Store(_)), "{error:?}");
-        assert_eq!(error.kind(), "store");
+        assert_eq!(error.kind(), KeyFailureKind::Store);
         assert_eq!(
             key.status().await,
             KeyStatus::None,
@@ -414,7 +430,7 @@ pub(crate) mod tests {
         let key = CurseforgeKey::at(Arc::new(MemoryStore::default()), &site.url());
         let error = key.set("$2a$10$fresh").await.unwrap_err();
         assert!(matches!(error, KeyError::Unreachable(_)), "{error:?}");
-        assert_eq!(error.kind(), "unreachable");
+        assert_eq!(error.kind(), KeyFailureKind::Unreachable);
         assert_eq!(key.status().await, KeyStatus::None);
     }
 }

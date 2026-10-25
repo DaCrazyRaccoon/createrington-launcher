@@ -20,6 +20,7 @@ pub struct InstalledContent {
 
 /// The newest file of a project that fits a target, when it is not the installed one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct NewestFile {
     pub project_id: String,
@@ -111,6 +112,7 @@ impl PackFit {
 
 /// Where a project links to beside its own page.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectLinks {
     pub source: Option<String>,
@@ -121,6 +123,7 @@ pub struct ProjectLinks {
 
 /// Everything a site tells about one project, for its detail. What the site does not answer is `None` or empty.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDetails {
     #[serde(flatten)]

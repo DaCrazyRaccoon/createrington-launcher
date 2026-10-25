@@ -30,6 +30,7 @@ import {
   LOADER_LABELS,
   projectKey,
   SITE_LABELS,
+  siteLabel as sourceLabel,
   type ContentFile,
 } from "@/lib/contents";
 import { LOADER_KINDS } from "@/lib/custom";
@@ -630,7 +631,7 @@ function ImportTab({
                 {preview.name}
               </span>
               <span className="text-muted-foreground truncate text-xs leading-4">
-                {SITE_LABELS[preview.site]} · {preview.version} ·{" "}
+                {sourceLabel(preview.site)} · {preview.version} ·{" "}
                 {packGameLine(preview.game)} · {preview.files}{" "}
                 {preview.files === 1 ? "file" : "files"}
               </span>

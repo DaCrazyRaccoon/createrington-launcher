@@ -3,14 +3,14 @@ import {
   clearCurseforgeKey,
   getCurseforgeKeyStatus,
   setCurseforgeKey,
-  type CurseforgeKeyStatus,
+  type KeyStatus,
 } from "@/lib/curseforge";
 import { isFailure } from "@/lib/failure";
 
 const FAILED = "The key could not be changed";
 
 export interface CurseforgeKey {
-  status: CurseforgeKeyStatus | null;
+  status: KeyStatus | null;
   busy: boolean;
   failure: string | null;
   save: (key: string) => Promise<boolean>;
@@ -18,7 +18,7 @@ export interface CurseforgeKey {
 }
 
 export function useCurseforgeKey(): CurseforgeKey {
-  const [status, setStatus] = useState<CurseforgeKeyStatus | null>(null);
+  const [status, setStatus] = useState<KeyStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const request = useRef(0);
@@ -37,7 +37,7 @@ export function useCurseforgeKey(): CurseforgeKey {
     };
   }, []);
 
-  function change(run: () => Promise<CurseforgeKeyStatus>): Promise<boolean> {
+  function change(run: () => Promise<KeyStatus>): Promise<boolean> {
     const current = ++request.current;
     setBusy(true);
     setFailure(null);

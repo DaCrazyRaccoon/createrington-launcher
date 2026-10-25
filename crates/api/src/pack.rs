@@ -17,6 +17,7 @@ const RESOLVE_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The newest release of the modpack that is ready for the launcher.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Pack {
     /// The modpack itself as its site publishes it: name, icon, summary, page. Its source decides which hosts the zip may come from when the zip does not say who serves it. `None` from an app that does not identify it yet, and when the app describes it in a way this launcher cannot read: such a zip is then only taken from CurseForge's CDN.
@@ -49,6 +50,7 @@ fn blank_as_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<St
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct PackLoader {
     /// The loader as the pack's manifest names it, like `neoforge-21.1.249`.
     pub id: String,
@@ -56,6 +58,7 @@ pub struct PackLoader {
 
 /// The pack zip, in CurseForge's export format.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackZip {
     pub file_id: u64,
@@ -70,6 +73,7 @@ pub struct PackZip {
 
 /// The folder of the game a pack file belongs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum PackFolder {
     Mods,
@@ -89,6 +93,7 @@ impl PackFolder {
 
 /// Which source serves a pack file, as the app picks it. A source this launcher does not know yet is kept by its name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum PackFileSource {
     Curseforge,
@@ -106,6 +111,7 @@ pub enum PackFileSource {
 
 /// Where a project lives. A name this launcher does not know yet is kept as it came.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum ProjectSource {
     Curseforge,
@@ -126,6 +132,7 @@ impl ProjectSource {
 
 /// What the app knows about the project a file belongs to, for showing the file. The same shape for every source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub source: ProjectSource,
@@ -147,6 +154,7 @@ pub struct Project {
 
 /// The newest file of a project for one Minecraft version and loader, as its site lists it next to the project. Enough to tell that a newer file exists; the file itself is asked for by its ID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct LatestFile {
     pub file_id: String,
@@ -211,6 +219,7 @@ pub struct PackFiles {
 
 /// Where the app takes the releases of a pack from. A kind this launcher does not know yet is kept by its name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum PackOrigin {
     /// Releases published on CurseForge.
@@ -223,6 +232,7 @@ pub enum PackOrigin {
 
 /// The Minecraft server a pack is played on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackServer {
     pub id: u64,
@@ -232,6 +242,7 @@ pub struct PackServer {
 
 /// A pack the app offers to the player, as its list names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackOffer {
     /// What the launcher asks for the pack by.
@@ -265,6 +276,7 @@ struct PackOffers {
 
 /// One page of the releases a player can install, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct PackReleases {
     pub releases: Vec<PackRelease>,
     pub pagination: Pagination,
@@ -272,6 +284,7 @@ pub struct PackReleases {
 
 /// A release in the list, with what it changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackRelease {
     pub version: String,
@@ -283,6 +296,7 @@ pub struct PackRelease {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ReleaseLoader {
     /// The loader in lower case, like `neoforge`.
     pub name: String,
@@ -291,6 +305,7 @@ pub struct ReleaseLoader {
 
 /// What a release changed against the one before it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackChangelog {
     /// `None` for the first release, which has nothing to be compared with.
@@ -304,6 +319,7 @@ pub struct PackChangelog {
 
 /// One mod, resource pack or shader a release added, updated or removed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackChange {
     pub project_id: u64,
@@ -322,6 +338,7 @@ pub struct PackChange {
 
 /// Where a page sits in its list. `page` counts from 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Pagination {
     pub page: u32,

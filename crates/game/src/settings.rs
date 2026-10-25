@@ -34,6 +34,7 @@ pub(crate) struct LauncherSettings {
 
 /// What the window showed when the launcher closed, so it opens on it again.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LastView {
     #[default]

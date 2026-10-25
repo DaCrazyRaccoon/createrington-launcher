@@ -19,7 +19,7 @@ use crate::{
     catalog::PackFilePreview,
     content::{self, AddedFile, AddedSource, ContentOrigin},
     download::Downloader,
-    error::manual_names,
+    error::{manual_names, InstallFailureKind},
     fabric,
     forge::tests::{forge_parts, publish, publish_forge_installer, FORGE_VERSION, VERSION},
     hash::Sha1,
@@ -815,7 +815,7 @@ async fn runs_that_download_enter_the_history_and_a_check_that_finds_all_in_plac
     let entries = installer.shared.history.entries().await.unwrap();
     let listed: Vec<_> = entries
         .iter()
-        .map(|entry| (entry.item.action, entry.status, entry.failure.as_deref()))
+        .map(|entry| (entry.item.action, entry.status, entry.failure))
         .collect();
     assert_eq!(
         listed,
@@ -825,7 +825,7 @@ async fn runs_that_download_enter_the_history_and_a_check_that_finds_all_in_plac
             (
                 DownloadAction::Update,
                 DownloadStatus::Failed,
-                Some("download")
+                Some(InstallFailureKind::Download)
             ),
             (DownloadAction::Install, DownloadStatus::Completed, None),
         ]
@@ -859,19 +859,17 @@ async fn file_that_is_in_place_stays_completed_when_its_run_fails_and_one_left_o
     let entries = installer.shared.history.entries().await.unwrap();
     let listed: Vec<_> = entries
         .iter()
-        .map(|entry| {
-            (
-                entry.item.file.as_str(),
-                entry.status,
-                entry.failure.as_deref(),
-            )
-        })
+        .map(|entry| (entry.item.file.as_str(), entry.status, entry.failure))
         .collect();
     assert_eq!(
         listed,
         [
             ("sodium.jar", DownloadStatus::Completed, None),
-            ("iris.jar", DownloadStatus::Failed, Some("content-conflict")),
+            (
+                "iris.jar",
+                DownloadStatus::Failed,
+                Some(InstallFailureKind::ContentConflict)
+            ),
         ]
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -2547,7 +2545,10 @@ async fn repair_needs_the_app_even_when_a_release_is_installed() {
     let result = installer.modpack().repair(&source).await;
 
     assert!(matches!(result, Err(InstallError::RepairUnavailable)));
-    assert_eq!(result.unwrap_err().kind(), "app-unavailable");
+    assert_eq!(
+        result.unwrap_err().kind(),
+        InstallFailureKind::AppUnavailable
+    );
     assert!(installer.profile().await.is_ok());
     let _ = std::fs::remove_dir_all(&root);
 }

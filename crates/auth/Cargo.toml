@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+bindings = ["dep:ts-rs", "launcher-api/bindings", "launcher-core/bindings"]
+
 [dependencies]
 launcher-api = { path = "../api" }
 launcher-core = { path = "../core" }
@@ -15,6 +18,7 @@ serde_json.workspace = true
 sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+ts-rs = { workspace = true, optional = true }
 url = "2"
 log = "0.4"
 

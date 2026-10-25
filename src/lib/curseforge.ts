@@ -1,8 +1,8 @@
+import type { CurseforgeAccess } from "./generated/CurseforgeAccess";
+import type { KeyStatus } from "./generated/KeyStatus";
 import { invoke } from "./invoke";
 
-export type CurseforgeKeyStatus = "none" | "set" | "refused";
-
-export type CurseforgeAccess = "key" | "app" | "none";
+export type { CurseforgeAccess, KeyStatus };
 
 export const CURSEFORGE_UNAVAILABLE = "CurseForge is not available";
 export const CURSEFORGE_NEEDS_KEY =
@@ -10,23 +10,21 @@ export const CURSEFORGE_NEEDS_KEY =
 
 const keyListeners = new Set<() => void>();
 
-function keyChanged(status: CurseforgeKeyStatus): CurseforgeKeyStatus {
+function keyChanged(status: KeyStatus): KeyStatus {
   keyListeners.forEach((listener) => listener());
   return status;
 }
 
-export function getCurseforgeKeyStatus(): Promise<CurseforgeKeyStatus> {
-  return invoke<CurseforgeKeyStatus>("curseforge_key_status");
+export function getCurseforgeKeyStatus(): Promise<KeyStatus> {
+  return invoke<KeyStatus>("curseforge_key_status");
 }
 
-export function setCurseforgeKey(key: string): Promise<CurseforgeKeyStatus> {
-  return invoke<CurseforgeKeyStatus>("curseforge_key_set", { key }).then(
-    keyChanged,
-  );
+export function setCurseforgeKey(key: string): Promise<KeyStatus> {
+  return invoke<KeyStatus>("curseforge_key_set", { key }).then(keyChanged);
 }
 
-export function clearCurseforgeKey(): Promise<CurseforgeKeyStatus> {
-  return invoke<CurseforgeKeyStatus>("curseforge_key_clear").then(keyChanged);
+export function clearCurseforgeKey(): Promise<KeyStatus> {
+  return invoke<KeyStatus>("curseforge_key_clear").then(keyChanged);
 }
 
 export function getCurseforgeAccess(): Promise<CurseforgeAccess> {

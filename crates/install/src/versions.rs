@@ -24,6 +24,7 @@ use crate::{
 
 /// What the main action does to the modpack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum PackAction {
     Install,
@@ -33,6 +34,7 @@ pub enum PackAction {
 
 /// The release that is installed next to the newest one, for the UI to name its main action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackState {
     pub action: PackAction,
@@ -49,6 +51,7 @@ pub struct PackState {
 
 /// One page of a modpack's versions, newest first, each marked whether this launcher installs it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackVersions {
     pub files: Vec<PackVersion>,
@@ -61,6 +64,7 @@ pub struct PackVersions {
 
 /// A version of a modpack as its site lists it, and whether this launcher installs it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackVersion {
     #[serde(flatten)]
@@ -70,6 +74,7 @@ pub struct PackVersion {
 
 /// The Minecraft version an instance runs and the loader it runs on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ReleaseGame {
     pub minecraft_version: String,

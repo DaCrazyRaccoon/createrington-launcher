@@ -13,6 +13,7 @@ const FORMAT: u32 = 1;
 
 /// Whether the signed-in player is a member of Createrington, as the app last said.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum Membership {
     Member,

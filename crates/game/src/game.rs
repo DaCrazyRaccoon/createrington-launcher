@@ -68,6 +68,7 @@ impl From<SignedInPlayer> for Player {
 
 /// How a run of the game ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct GameExit {
     /// The game ended with an error code or was killed, and not by the player's Stop.
@@ -81,6 +82,7 @@ pub struct GameExit {
 
 /// How much an instance has been played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Playtime {
     /// When the game was last started, in seconds since 1970. `None` until it has been.

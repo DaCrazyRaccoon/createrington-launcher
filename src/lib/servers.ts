@@ -1,42 +1,10 @@
+import type { ServerRow } from "./generated/ServerRow";
+import type { ServerStatus } from "./generated/ServerStatus";
+import type { StyledText } from "./generated/StyledText";
 import { invoke } from "./invoke";
 
-export type ServerState = "online" | "offline" | "unknown";
-
-export interface SeenPlayer {
-  name: string;
-  uuid: string;
-  skinUrl: string | null;
-}
-
-export interface StyledText {
-  text: string;
-  color?: string;
-  bold?: boolean;
-  italic?: boolean;
-  underlined?: boolean;
-  strikethrough?: boolean;
-  obfuscated?: boolean;
-}
-
-export interface ServerStatus {
-  state: ServerState;
-  online: number;
-  max: number;
-  players: SeenPlayer[];
-  favicon: string | null;
-  motd: StyledText[][];
-  checkedAt: number | null;
-}
-
-export interface ServerRow {
-  key: string;
-  name: string;
-  address: string;
-  icon: string | null;
-  instances: string[];
-  starred: boolean;
-  status: ServerStatus;
-}
+export type { ServerState } from "./generated/ServerState";
+export type { ServerRow, ServerStatus, StyledText };
 
 export type ServerFilter = "all" | "starred" | "online" | "offline";
 

@@ -4,12 +4,16 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+bindings = ["dep:ts-rs"]
+
 [dependencies]
 log = "0.4"
 serde.workspace = true
 serde_json.workspace = true
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "net", "sync", "time"] }
+ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }

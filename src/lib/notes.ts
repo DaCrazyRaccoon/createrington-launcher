@@ -1,24 +1,9 @@
+import type { ReleaseNotes } from "./generated/ReleaseNotes";
 import { invoke } from "./invoke";
 
-export type NoteKind = "added" | "improved" | "fixed" | "changed" | "removed";
-
-export interface NoteChange {
-  type: NoteKind;
-  title: string;
-  description: string;
-}
-
-export interface ReleaseNote {
-  version: string;
-  date: string;
-  summary: string;
-  changes: NoteChange[];
-}
-
-export interface ReleaseNotes {
-  notes: ReleaseNote[];
-  unseen: boolean;
-}
+export type { ChangeKind } from "./generated/ChangeKind";
+export type { ReleaseNote } from "./generated/ReleaseNote";
+export type { ReleaseNotes };
 
 const DAY: Intl.DateTimeFormatOptions = {
   year: "numeric",

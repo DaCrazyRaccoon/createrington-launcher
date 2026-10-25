@@ -33,6 +33,7 @@ const ELSEWHERE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What installing one file brings along: the file, and every dependency its site names, down the required ones. For the player to confirm; `content_install` plans again from the IDs, so nothing of this comes back from the window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentPlan {
     pub file: ContentFile,
@@ -89,6 +90,7 @@ impl ContentPlan {
 
 /// One project a planned file needs or works with, and what the plan does about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PlannedDependency {
     pub project_id: String,
@@ -102,6 +104,7 @@ pub struct PlannedDependency {
 
 /// What a plan does about one dependency.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(
     tag = "state",
     rename_all = "kebab-case",
@@ -120,6 +123,7 @@ pub enum DependencyState {
 
 /// What `content_install` did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentInstalled {
     /// The paths of the files now in place, relative to the instance.
