@@ -68,6 +68,8 @@ pub struct World {
     pub version: Option<String>,
     /// The longest any player of this folder played in it.
     pub played_seconds: Option<u64>,
+    /// The seed the world was made with, as text: it does not fit a number of the window.
+    pub seed: Option<String>,
     /// When `icon.png` was last written, in seconds since 1970. `None` without an icon.
     pub icon_at: Option<u64>,
     /// Whether the running game has this world open.
@@ -472,6 +474,7 @@ fn world_of(path: &Path, folder: String, game_running: bool) -> World {
         hardcore: level.hardcore,
         cheats: level.cheats,
         version: level.version,
+        seed: level.seed.map(|seed| seed.to_string()),
         played_seconds: played_seconds(&path.join(STATS_DIR)),
         icon_at: fs::metadata(path.join(ICON))
             .ok()
@@ -659,6 +662,7 @@ mod tests {
         assert!(first.cheats && !first.hardcore && !first.damaged && !first.in_game);
         assert_eq!(first.version.as_deref(), Some("1.21.1"));
         assert_eq!(first.played_seconds, Some(3600));
+        assert_eq!(first.seed.as_deref(), Some("-4172144997902289642"));
         assert!(first.icon_at.is_some());
         assert_eq!(worlds[1].folder, "Broken");
         assert_eq!(worlds[1].name, "Broken");
@@ -924,6 +928,7 @@ mod tests {
             cheats: false,
             version: Some("1.21.1".to_owned()),
             played_seconds: None,
+            seed: Some("-4172144997902289642".to_owned()),
             icon_at: Some(9),
             in_game: false,
             damaged: false,
@@ -939,6 +944,7 @@ mod tests {
                 "cheats": false,
                 "version": "1.21.1",
                 "playedSeconds": null,
+                "seed": "-4172144997902289642",
                 "iconAt": 9,
                 "inGame": false,
                 "damaged": false

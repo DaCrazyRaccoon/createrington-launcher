@@ -25,8 +25,10 @@ export interface Saves {
   backups: Backup[] | null;
   sizes: Record<string, number> | null;
   failed: boolean;
+  refreshing: boolean;
   working: Record<string, SaveWork>;
   retry: () => void;
+  refresh: () => void;
   backUp: (folder: string) => Promise<boolean>;
   restore: (file: string, how: Restore) => Promise<boolean>;
   duplicate: (folder: string) => Promise<boolean>;
@@ -56,6 +58,7 @@ export function useSaves(
   const [sizes, setSizes] = useState<Record<string, number> | null>(null);
   const [failed, setFailed] = useState(false);
   const [working, setWorking] = useState<Record<string, SaveWork>>({});
+  const [listing, setListing] = useState(false);
   const [round, setRound] = useState(0);
   const generation = useRef(0);
 
@@ -90,6 +93,9 @@ export function useSaves(
       .catch(() => {
         if (of !== generation.current) return;
         setFailed(true);
+      })
+      .finally(() => {
+        if (of === generation.current) setListing(false);
       });
   }, [instance, active, round]);
 
@@ -102,6 +108,11 @@ export function useSaves(
 
   const retry = useCallback(() => {
     setFailed(false);
+    setRound((now) => now + 1);
+  }, []);
+
+  const refresh = useCallback(() => {
+    setListing(true);
     setRound((now) => now + 1);
   }, []);
 
@@ -134,8 +145,12 @@ export function useSaves(
     backups,
     sizes,
     failed,
+    refreshing: listing,
     working,
     retry,
+    refresh() {
+      if (!listing) refresh();
+    },
     backUp: (folder) =>
       change(worldKey(folder), "backing-up", () =>
         backUpWorld(instance, folder),

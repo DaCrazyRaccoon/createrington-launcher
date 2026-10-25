@@ -27,6 +27,10 @@ export type WorldRow = {
    */
   playedSeconds: number | null;
   /**
+   * The seed the world was made with, as text: it does not fit a number of the window.
+   */
+  seed: string | null;
+  /**
    * When `icon.png` was last written, in seconds since 1970. `None` without an icon.
    */
   iconAt: number | null;

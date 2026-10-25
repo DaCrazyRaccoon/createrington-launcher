@@ -21,6 +21,7 @@ const WORLD: WorldRow = {
   cheats: false,
   version: "1.21.1",
   playedSeconds: null,
+  seed: null,
   iconAt: null,
   iconUrl: null,
   inGame: false,

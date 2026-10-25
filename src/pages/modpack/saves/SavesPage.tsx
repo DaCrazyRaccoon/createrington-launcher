@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Badge,
   Button,
@@ -14,6 +14,7 @@ import {
 } from "@createrington/ui";
 import {
   Archive,
+  Check,
   Copy,
   Earth,
   Ellipsis,
@@ -21,6 +22,8 @@ import {
   History,
   LoaderCircle,
   Pencil,
+  RefreshCw,
+  Sprout,
   Trash2,
 } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
@@ -82,6 +85,7 @@ const BUSY_HINT = "The launcher is busy";
 const CHANGING_HINT = "A world is being changed";
 const NO_WORLD_HINT = "This zip holds no world";
 const LOADING_ROWS = 4;
+const COPIED_FOR_MS = 2000;
 
 const WORK_LINES: Record<SaveWork, string> = {
   "backing-up": "Backing up",
@@ -321,7 +325,13 @@ export function SavesPage({
   const [renaming, setRenaming] = useState<WorldRow | null>(null);
   const [deletion, setDeletion] = useState<SaveDeletion | null>(null);
   const [restoring, setRestoring] = useState<Restoring | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   const scroller = useRef<HTMLDivElement>(null);
+
+  useEffect(() => () => clearTimeout(copiedTimer.current), []);
   const today = useToday();
   const now = new Date(today);
   const { worlds, backups, sizes, working } = saves;
@@ -370,6 +380,18 @@ export function SavesPage({
     setTab("backups");
     setSearch(world.name);
     scroller.current?.scrollTo({ top: 0 });
+  }
+
+  function copySeed(world: WorldRow) {
+    if (!world.seed) return;
+    navigator.clipboard
+      .writeText(world.seed)
+      .then(() => {
+        setCopied(world.folder);
+        clearTimeout(copiedTimer.current);
+        copiedTimer.current = setTimeout(() => setCopied(null), COPIED_FOR_MS);
+      })
+      .catch(() => undefined);
   }
 
   function askDeleteWorld(world: WorldRow) {
@@ -498,6 +520,20 @@ export function SavesPage({
               <Pencil />
               Rename
             </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!world.seed}
+              onSelect={(event) => {
+                event.preventDefault();
+                copySeed(world);
+              }}
+            >
+              {copied === world.folder ? (
+                <Check className="text-success" />
+              ) : (
+                <Sprout />
+              )}
+              {copied === world.folder ? "Seed copied" : "Copy seed"}
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => saves.openWorld(world.folder)}>
               <FolderOpen />
               Open folder
@@ -617,6 +653,21 @@ export function SavesPage({
                 className="flex-1 @min-[760px]:w-55 @min-[760px]:flex-none"
                 onChange={changeSearch}
               />
+              <Hint text="Refresh" side="bottom">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={
+                    onWorlds ? "Refresh the worlds" : "Refresh the backups"
+                  }
+                  aria-disabled={saves.refreshing || undefined}
+                  onClick={saves.refresh}
+                >
+                  <RefreshCw
+                    className={cn(saves.refreshing && "animate-spin")}
+                  />
+                </Button>
+              </Hint>
               <Button
                 variant="outline"
                 size="sm"

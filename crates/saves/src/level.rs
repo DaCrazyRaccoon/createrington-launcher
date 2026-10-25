@@ -29,6 +29,7 @@ pub(crate) struct Level {
     pub(crate) hardcore: bool,
     pub(crate) cheats: bool,
     pub(crate) version: Option<String>,
+    pub(crate) seed: Option<i64>,
     name_span: Option<Range<usize>>,
 }
 
@@ -291,6 +292,15 @@ impl Reader<'_> {
                         }
                     }
                 }
+                (LONG, "RandomSeed") => level.seed = Some(self.i64()?),
+                (COMPOUND, "WorldGenSettings") => {
+                    while let Some((kind, name)) = self.entry()? {
+                        match (kind, name.as_str()) {
+                            (LONG, "seed") => level.seed = Some(self.i64()?),
+                            _ => self.skip(kind, 3)?,
+                        }
+                    }
+                }
                 (COMPOUND, "difficulty_settings") => {
                     while let Some((kind, name)) = self.entry()? {
                         match (kind, name.as_str()) {
@@ -343,7 +353,16 @@ pub(crate) mod tests {
         player.extend(entry(7, "Seed", &[0, 0, 0, 2, 9, 9]));
         player.extend(entry(11, "UUID", &[0, 0, 0, 1, 1, 2, 3, 4]));
         player.push(END);
+        let mut settings = entry(COMPOUND, "dimensions", &[END]);
+        settings.extend(entry(
+            LONG,
+            "seed",
+            &(-4_172_144_997_902_289_642i64).to_be_bytes(),
+        ));
+        settings.extend(entry(BYTE, "generate_features", &[1]));
+        settings.push(END);
         let mut data = entry(COMPOUND, "Player", &player);
+        data.extend(entry(COMPOUND, "WorldGenSettings", &settings));
         data.extend(entry(STRING, "LevelName", &string(name)));
         data.extend(entry(INT, "GameType", &1i32.to_be_bytes()));
         data.extend(entry(BYTE, "hardcore", &[0]));
@@ -370,6 +389,7 @@ pub(crate) mod tests {
         assert!(!level.hardcore);
         assert!(level.cheats);
         assert_eq!(level.version.as_deref(), Some("1.21.1"));
+        assert_eq!(level.seed, Some(-4_172_144_997_902_289_642));
     }
 
     #[test]
@@ -382,6 +402,16 @@ pub(crate) mod tests {
         bytes.extend(entry(COMPOUND, "Data", &data));
         bytes.push(END);
         assert!(read(&bytes).unwrap().hardcore);
+    }
+
+    #[test]
+    fn the_seed_of_a_world_from_before_1_16_is_read_where_it_kept_it() {
+        let mut data = entry(LONG, "RandomSeed", &42i64.to_be_bytes());
+        data.push(END);
+        let mut bytes = vec![COMPOUND, 0, 0];
+        bytes.extend(entry(COMPOUND, "Data", &data));
+        bytes.push(END);
+        assert_eq!(read(&bytes).unwrap().seed, Some(42));
     }
 
     #[test]
