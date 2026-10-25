@@ -59,6 +59,10 @@ function filesOf(dir) {
   }
 }
 
+function textOf(dir, name) {
+  return readFileSync(join(dir, name), "utf8").replace(/\r\n/g, "\n");
+}
+
 function differences(fresh) {
   const problems = [];
   const before = filesOf(committed);
@@ -66,10 +70,7 @@ function differences(fresh) {
   for (const name of after) {
     if (!before.includes(name)) {
       problems.push(`${name} is new`);
-    } else if (
-      readFileSync(join(fresh, name), "utf8") !==
-      readFileSync(join(committed, name), "utf8")
-    ) {
+    } else if (textOf(fresh, name) !== textOf(committed, name)) {
       problems.push(`${name} changed`);
     }
   }
