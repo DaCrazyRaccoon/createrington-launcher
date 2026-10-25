@@ -1,0 +1,279 @@
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{atomic::AtomicUsize, Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
+
+use launcher_content::{CurseforgeKey, Modrinth, PackFit};
+
+use crate::{
+    cache::{CacheError, ProjectCache},
+    catalog::{pack_fit_of, PackCatalog},
+    download::{AppHost, Downloader},
+    error::{with_causes, InstallError},
+    fabric, forge,
+    history::{DownloadHistory, HistoryError},
+    installer::{InstallStatus, Installer, RunningDownload},
+    instance::{Instance, InstanceId, Instances},
+    latest::Latest,
+    layout::Layout,
+    loader::{LoaderKind, LoaderSources, LoaderVersion},
+    mojang::{Mojang, Releases},
+};
+
+/// How long Mojang's list of versions is taken without asking again. A release comes out a few times a year.
+const RELEASES_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
+/// How long the app's word on the newest release of a pack serves again before the app is asked anew. The app keeps its own answer for a minute, so asking sooner would not see a newer release either.
+pub(crate) const LATEST_FRESH_FOR: Duration = Duration::from_secs(60);
+
+/// The sites the installers ask about the modpacks that are not the app's: Modrinth for a byte-identical copy of a file CurseForge blocks, and the player's CurseForge key when one is set.
+#[derive(Clone)]
+pub struct PackSites {
+    pub modrinth: Arc<Modrinth>,
+    pub curseforge_key: Option<Arc<CurseforgeKey>>,
+}
+
+/// Why the installers could not be set up.
+#[derive(Debug, thiserror::Error)]
+pub enum SetupError {
+    #[error("the HTTP client could not be made")]
+    Client(#[from] reqwest::Error),
+    #[error(transparent)]
+    Cache(#[from] CacheError),
+    #[error(transparent)]
+    History(#[from] HistoryError),
+}
+
+/// What the installers of every instance share: the launcher's folders and instances, the sources every install downloads from, the caches, and what the sources last said.
+pub(crate) struct Shared {
+    pub(crate) layout: Layout,
+    pub(crate) instances: Instances,
+    pub(crate) downloader: Downloader,
+    pub(crate) mojang: Mojang,
+    pub(crate) loaders: LoaderSources,
+    pub(crate) cache: ProjectCache,
+    pub(crate) history: DownloadHistory,
+    /// How many installers of this launcher hold the lock on the shared folder: one at most, since the lock is a file lock that a second claim in this process does not get either.
+    pub(crate) holding: AtomicUsize,
+    pub(crate) latest: Latest,
+    pub(crate) sites: PackSites,
+}
+
+impl Shared {
+    /// Mojang's releases, read once an hour. When Mojang cannot be reached, the last answer of this run serves.
+    pub(crate) async fn releases(&self) -> Result<Releases, InstallError> {
+        let kept = self.latest.remembered_releases();
+        if let Some((read_at, releases)) = &kept {
+            if read_at.elapsed() < RELEASES_FRESH_FOR {
+                return Ok(releases.clone());
+            }
+        }
+        match self.mojang.releases(&self.downloader).await {
+            Ok(releases) => {
+                self.latest.remember_releases(&releases);
+                Ok(releases)
+            }
+            Err(error) => match kept {
+                Some((_, releases)) => {
+                    log::warn!(
+                        "Mojang's list of versions could not be read again, the one from before serves: {}",
+                        with_causes(&error)
+                    );
+                    Ok(releases)
+                }
+                None => Err(error),
+            },
+        }
+    }
+
+    /// What a modpack has to run on for this launcher to install it: NeoForge, Forge, Fabric or Quilt, on a release among `releases`.
+    pub(crate) async fn pack_fit(&self) -> Result<PackFit, InstallError> {
+        Ok(pack_fit_of(&self.releases().await?))
+    }
+}
+
+/// Hands out the installer of each instance. Every instance has one of its own, so an install into one instance runs next to an install into another.
+pub struct Installers {
+    pub(crate) shared: Arc<Shared>,
+    installers: Mutex<HashMap<InstanceId, Arc<Installer>>>,
+}
+
+impl Installers {
+    /// `root` is the launcher's local data folder and `instances` the instances in it. The project cache and the download history are opened in their folders there; one that cannot be opened lives in memory for this run. `app` is where the files the app serves itself are downloaded from, `sites` what the installs of modpacks that are not the app's ask.
+    pub fn new(
+        root: impl Into<PathBuf>,
+        instances: Instances,
+        app: AppHost,
+        sites: PackSites,
+    ) -> Result<Self, SetupError> {
+        let layout = Layout::new(root);
+        for folder in [layout.data(), layout.cache()] {
+            if let Err(error) = std::fs::create_dir_all(&folder) {
+                log::warn!("could not make {}: {error}", folder.display());
+            }
+        }
+        let cache = ProjectCache::open(&layout.projects())?;
+        let history = DownloadHistory::open(&layout.downloads())?;
+        Ok(Self::with(Shared {
+            layout,
+            instances,
+            downloader: Downloader::new(app)?,
+            mojang: Mojang::default(),
+            loaders: LoaderSources::default(),
+            cache,
+            history,
+            holding: AtomicUsize::new(0),
+            latest: Latest::new(LATEST_FRESH_FOR),
+            sites,
+        }))
+    }
+
+    pub(crate) fn with(shared: Shared) -> Self {
+        shared.instances.remove_unfinished_adds();
+        Self {
+            shared: Arc::new(shared),
+            installers: Mutex::default(),
+        }
+    }
+
+    /// The versions of Minecraft an instance can be made for, the newest first: Mojang's full releases from 1.19 on.
+    pub async fn minecraft_versions(&self) -> Result<Vec<String>, InstallError> {
+        Ok(self.shared.releases().await?.offered().to_vec())
+    }
+
+    /// The versions of a loader an instance for Minecraft `minecraft_version` can be made with, the stable ones first and each group the newest first: NeoForge and Forge as their Mavens publish them for that Minecraft version, Fabric and Quilt as their meta servers list them (a version of those runs on every Minecraft version the server has mappings for).
+    pub async fn loader_versions(
+        &self,
+        kind: LoaderKind,
+        minecraft_version: &str,
+    ) -> Result<Vec<LoaderVersion>, InstallError> {
+        let downloader = &self.shared.downloader;
+        let loaders = &self.shared.loaders;
+        let maven = |family| async move {
+            let url = loaders.maven_url(family);
+            forge::versions(downloader, url, family, minecraft_version).await
+        };
+        let meta =
+            |family| fabric::versions(downloader, loaders.meta_url(family), minecraft_version);
+        match kind {
+            LoaderKind::NeoForge => maven(forge::Family::NeoForge).await,
+            LoaderKind::Forge => maven(forge::Family::Forge).await,
+            LoaderKind::Fabric => meta(fabric::Family::Fabric).await,
+            LoaderKind::Quilt => meta(fabric::Family::Quilt).await,
+        }
+    }
+
+    /// What a modpack has to run on for this launcher to install it: NeoForge, Forge, Fabric or Quilt, on a version among `minecraft_versions`.
+    pub async fn pack_fit(&self) -> Result<PackFit, InstallError> {
+        self.shared.pack_fit().await
+    }
+
+    /// The modpacks of the sites: searched, listed, and made into instances.
+    pub fn catalog(&self) -> PackCatalog<'_> {
+        PackCatalog::new(self)
+    }
+
+    /// A new instance without a pack, as `Instances::create_custom` makes it, for a version among `minecraft_versions`: an older release is refused as too old, a version Mojang does not list as not existing.
+    pub async fn create_custom(
+        &self,
+        name: &str,
+        minecraft_version: &str,
+        loader: Option<&str>,
+    ) -> Result<Instance, InstallError> {
+        self.shared.releases().await?.check(minecraft_version)?;
+        self.shared
+            .instances
+            .create_custom(name, minecraft_version, loader)
+            .await
+    }
+
+    /// Whether a repair of any instance is on. It rewrites what the game runs on, so no game starts meanwhile.
+    pub fn repairing(&self) -> bool {
+        let installers: Vec<Arc<Installer>> = self.installers().values().cloned().collect();
+        installers.iter().any(|installer| installer.repairing())
+    }
+
+    /// Whether the game of `instance` may start now. Refused with `InstallError::Repairing` while a repair of any instance rewrites what the game runs on, and with `InstallError::InProgress` while any run of this instance (an install, a content change, a removal) rewrites or deletes its folder. Ask it after the game counts as running, as `Game::play_when` does: a repair counts in `repairing` before it asks about the game, so of a repair and a game that start in the same moment one always loses. The other runs ask about the game before they claim the installer, so such a run and a game that start in the same moment can both get through.
+    pub fn game_allowed(&self, instance: &Instance) -> Result<(), InstallError> {
+        if self.repairing() {
+            return Err(InstallError::Repairing);
+        }
+        let running = self
+            .known(&instance.id)
+            .is_some_and(|installer| installer.running.is_claimed());
+        match running {
+            true => Err(InstallError::InProgress),
+            false => Ok(()),
+        }
+    }
+
+    /// What the installers of every instance downloaded, and how it ended.
+    pub fn history(&self) -> &DownloadHistory {
+        &self.shared.history
+    }
+
+    /// The runs of every instance that are on and said what they download, in the order of their instances.
+    pub fn running(&self) -> Vec<RunningDownload> {
+        let installers: Vec<Arc<Installer>> = self.installers().values().cloned().collect();
+        let mut running: Vec<RunningDownload> = installers
+            .iter()
+            .filter_map(|installer| installer.download())
+            .collect();
+        running.sort_by_cached_key(|download| download.instance.to_string());
+        running
+    }
+
+    /// The installer of this instance: the same one for as long as the instance stays in its folder, so what it is doing can be asked and stopped at any time. An instance whose folder was renamed gets a new one, for where it is now.
+    pub fn of(&self, instance: &Instance) -> Arc<Installer> {
+        let mut installers = self.installers();
+        let known = installers
+            .get(&instance.id)
+            .filter(|known| known.instance.folder() == instance.folder());
+        if let Some(known) = known {
+            return Arc::clone(known);
+        }
+        let installer = Arc::new(self.new_for(instance));
+        installers.insert(instance.id.clone(), Arc::clone(&installer));
+        installer
+    }
+
+    /// What the installer of the instance with this ID is doing. Nothing, when the instance was never installed into or is gone.
+    pub fn status(&self, id: &InstanceId) -> InstallStatus {
+        self.known(id)
+            .map_or_else(InstallStatus::idle, |installer| installer.status())
+    }
+
+    /// Stops the run of the instance with this ID, as `Installer::cancel` does.
+    pub fn cancel(&self, id: &InstanceId) -> bool {
+        self.known(id).is_some_and(|installer| installer.cancel())
+    }
+
+    /// Deletes the instance, as `Modpack::remove` does. An instance that is gone no longer has an installer.
+    pub async fn remove(&self, instance: &Instance) -> Result<(), InstallError> {
+        let installer = self.of(instance);
+        installer.modpack().remove().await?;
+        let mut installers = self.installers();
+        let still_this_one = installers
+            .get(&instance.id)
+            .is_some_and(|kept| Arc::ptr_eq(kept, &installer));
+        if still_this_one {
+            installers.remove(&instance.id);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn new_for(&self, instance: &Instance) -> Installer {
+        Installer::new(Arc::clone(&self.shared), instance)
+    }
+
+    fn known(&self, id: &InstanceId) -> Option<Arc<Installer>> {
+        self.installers().get(id).cloned()
+    }
+
+    fn installers(&self) -> MutexGuard<'_, HashMap<InstanceId, Arc<Installer>>> {
+        self.installers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}

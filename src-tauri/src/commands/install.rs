@@ -16,7 +16,11 @@ pub async fn install_start(
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
-    Ok(installers.of(&instance).install(auth.inner()).await?)
+    Ok(installers
+        .of(&instance)
+        .modpack()
+        .install(auth.inner())
+        .await?)
 }
 
 #[tauri::command]
@@ -30,7 +34,10 @@ pub async fn install_release(
 ) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
     let installer = installers.of(&instance);
-    Ok(installer.install_release(auth.inner(), &version).await?)
+    Ok(installer
+        .modpack()
+        .install_release(auth.inner(), &version)
+        .await?)
 }
 
 #[tauri::command]
@@ -44,6 +51,7 @@ pub async fn install_newest(
     let instance = instance_at_rest(&instance, &instances, &game).await?;
     Ok(installers
         .of(&instance)
+        .modpack()
         .install_newest(auth.inner())
         .await?)
 }
@@ -63,6 +71,7 @@ pub async fn install_repair(
     };
     Ok(installers
         .of(&instance)
+        .modpack()
         .repair_when(auth.inner(), no_game)
         .await?)
 }

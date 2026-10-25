@@ -26,6 +26,7 @@ pub async fn pack_search(
 ) -> Result<PackHits, InstallFailure> {
     let site = site_of(&app, source)?;
     Ok(installers
+        .catalog()
         .search_packs(&site, &text, filters, page_of(page))
         .await?)
 }
@@ -39,7 +40,10 @@ pub async fn pack_count(
     installers: State<'_, Installers>,
 ) -> Result<u32, InstallFailure> {
     let site = site_of(&app, source)?;
-    Ok(installers.count_packs(&site, &text, filters).await?)
+    Ok(installers
+        .catalog()
+        .count_packs(&site, &text, filters)
+        .await?)
 }
 
 #[tauri::command]
@@ -50,7 +54,10 @@ pub async fn pack_details(
     installers: State<'_, Installers>,
 ) -> Result<ProjectDetails, InstallFailure> {
     let site = site_of(&app, source)?;
-    Ok(installers.pack_details(&site, &project_id).await?)
+    Ok(installers
+        .catalog()
+        .pack_details(&site, &project_id)
+        .await?)
 }
 
 #[tauri::command]
@@ -63,6 +70,7 @@ pub async fn pack_versions(
 ) -> Result<PackVersions, InstallFailure> {
     let site = site_of(&app, source)?;
     Ok(installers
+        .catalog()
         .pack_versions(&site, &project_id, page_of(page))
         .await?)
 }
@@ -78,6 +86,7 @@ pub async fn pack_newest(
 ) -> Result<ContentFile, InstallFailure> {
     let site = site_of(&app, source)?;
     Ok(installers
+        .catalog()
         .pack_newest(&site, &project_id, loader, minecraft_version)
         .await?)
 }
@@ -90,7 +99,10 @@ pub async fn instance_add_pack_version(
     installers: State<'_, Installers>,
 ) -> Result<Instance, InstallFailure> {
     let site = site_of(&app, source)?;
-    Ok(installers.add_pack_version(&site, &version_id).await?)
+    Ok(installers
+        .catalog()
+        .add_pack_version(&site, &version_id)
+        .await?)
 }
 
 #[tauri::command]
@@ -103,7 +115,9 @@ pub async fn instance_pack_versions(
 ) -> Result<PackVersions, InstallFailure> {
     let instance = instances.find(&instance).await?;
     Ok(installers
-        .instance_pack_versions(&instance, auth.inner(), page_of(page))
+        .of(&instance)
+        .versions()
+        .pack_versions(auth.inner(), page_of(page))
         .await?)
 }
 
@@ -129,10 +143,11 @@ pub async fn pack_state(
     installers: State<'_, Installers>,
 ) -> Result<PackState, InstallFailure> {
     let installer = installers.of(&instances.find(&instance).await?);
+    let versions = installer.versions();
     if !ask_app {
-        return Ok(installer.installed_state().await?);
+        return Ok(versions.installed_state().await?);
     }
-    Ok(installer.pack_state(auth.inner()).await?)
+    Ok(versions.pack_state(auth.inner()).await?)
 }
 
 #[tauri::command]

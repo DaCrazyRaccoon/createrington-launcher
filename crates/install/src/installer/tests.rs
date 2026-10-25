@@ -1,27 +1,53 @@
-use std::{sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{atomic::AtomicUsize, Arc},
+    time::Duration,
+};
 
-use launcher_api::{ContentKind, PackFile, PackFileSource, PackFolder, Project, ProjectSource};
+use launcher_api::{
+    ContentFilters, ContentKind, ContentLoader, ContentPage, ErrorCode, PackFile, PackFileSource,
+    PackFolder, Project, ProjectSource,
+};
+use launcher_content::{ContentSource, Modrinth};
 use launcher_core::config::Channel;
 use serde_json::json;
 
 use super::*;
 use crate::{
+    cache::ProjectCache,
+    catalog::PackFilePreview,
+    content::{self, AddedFile, AddedSource, ContentOrigin},
+    download::Downloader,
     error::manual_names,
+    fabric,
     forge::tests::{forge_parts, publish, publish_forge_installer, FORGE_VERSION, VERSION},
-    history::DownloadStatus,
+    hash::Sha1,
+    history::{DownloadAction, DownloadHistory, DownloadKind, DownloadStatus},
+    installers::{Installers, PackSites, Shared, LATEST_FRESH_FOR},
     instance::{
         tests::{another_instance, first_instance},
-        Instances,
+        InstanceProject, Instances,
     },
     java::tests::{publish_runtime, COMPONENT},
+    latest::Latest,
+    layout::Layout,
+    loader::{Loader, LoaderKind, LoaderSources, LoaderVersion},
+    lock::SharedLock,
     manage::tests::FakeContent,
     marker,
     minecraft::tests::{publish_versions, version, ASSETS},
-    pack::tests::{
-        listed_with, publish_pack, released_as, set_aside, FakeSource, Listed, MODS, MODS_BYTES,
-        OVERRIDES, OVERRIDES_BYTES,
+    mojang::Mojang,
+    mrpack,
+    pack::{
+        tests::{
+            listed_with, publish_pack, released_as, set_aside, FakeSource, Listed, MODS,
+            MODS_BYTES, OVERRIDES, OVERRIDES_BYTES,
+        },
+        InstallOutcome,
     },
+    runtime::LOADER_WORK_BYTES,
     testing::{archive_of, scratch_dir, Site},
+    versions::{PackAction, PackState, ReleaseGame},
 };
 
 const JAVA_BYTES: u64 = 5;
@@ -36,6 +62,14 @@ pub(crate) fn test_sites() -> PackSites {
 }
 
 async fn installers(test: &str) -> (Installers, Site, PathBuf, u64) {
+    installers_remembering(test, Duration::ZERO).await
+}
+
+/// `installers`, remembering the newest release of a pack for `fresh_for` as the launcher does.
+async fn installers_remembering(
+    test: &str,
+    fresh_for: Duration,
+) -> (Installers, Site, PathBuf, u64) {
     let root = scratch_dir(test);
     let site = Site::open().await;
     let mojang = publish_runtime(&site, &[("bin/javaw.exe", b"javaw")]);
@@ -51,28 +85,35 @@ async fn installers(test: &str) -> (Installers, Site, PathBuf, u64) {
         modrinth: Arc::new(Modrinth::at(&site.url("")).unwrap()),
         curseforge_key: None,
     };
-    let mut installers = Installers::with(
-        Layout::new(&root),
-        Instances::new(&root, Channel::Dev),
-        Downloader::for_tests(),
+    let installers = Installers::with(Shared {
+        layout: Layout::new(&root),
+        instances: Instances::new(&root, Channel::Dev),
+        downloader: Downloader::for_tests(),
         mojang,
         loaders,
-        ProjectCache::in_memory().unwrap(),
-        DownloadHistory::in_memory().unwrap(),
+        cache: ProjectCache::in_memory().unwrap(),
+        history: DownloadHistory::in_memory().unwrap(),
+        holding: AtomicUsize::new(0),
+        latest: Latest::new(fresh_for),
         sites,
-    );
-    installers.latest = Arc::new(LatestPacks::new(Duration::ZERO));
+    });
     (installers, site, root, maven.size)
 }
 
-/// `installers`, remembering the newest release of a pack for `fresh_for` as the launcher does.
-async fn installers_remembering(
-    test: &str,
-    fresh_for: Duration,
-) -> (Installers, Site, PathBuf, u64) {
-    let (mut installers, site, root, loader_bytes) = installers(test).await;
-    installers.latest = Arc::new(LatestPacks::new(fresh_for));
-    (installers, site, root, loader_bytes)
+/// What the installers of a later run of the launcher share: the same root and `instances`, `cache` as given, nothing remembered in memory, and Mojang and the loaders at their real addresses.
+fn fresh_shared(root: &Path, instances: Instances, cache: ProjectCache) -> Shared {
+    Shared {
+        layout: Layout::new(root),
+        instances,
+        downloader: Downloader::for_tests(),
+        mojang: Mojang::default(),
+        loaders: LoaderSources::default(),
+        cache,
+        history: DownloadHistory::in_memory().unwrap(),
+        holding: AtomicUsize::new(0),
+        latest: Latest::new(LATEST_FRESH_FOR),
+        sites: test_sites(),
+    }
 }
 
 /// The slugs the fake app was asked about a release of, in order.
@@ -145,6 +186,7 @@ async fn install_brings_java_and_the_client_and_then_asks_the_servers_nothing() 
     assert_eq!(installer.status(), idle(0, 0));
 
     installer
+        .modpack()
         .install_game("1.21.1", None, Some(21))
         .await
         .unwrap();
@@ -157,7 +199,11 @@ async fn install_brings_java_and_the_client_and_then_asks_the_servers_nothing() 
     assert_eq!(installer.status(), idle(all, all));
 
     let requests = site.requests().len();
-    installer.install_game("1.21.1", None, None).await.unwrap();
+    installer
+        .modpack()
+        .install_game("1.21.1", None, None)
+        .await
+        .unwrap();
     assert_eq!(site.requests().len(), requests);
     assert_eq!(installer.status(), idle(0, 0));
     let _ = std::fs::remove_dir_all(&root);
@@ -166,12 +212,20 @@ async fn install_brings_java_and_the_client_and_then_asks_the_servers_nothing() 
 #[tokio::test]
 async fn only_the_missing_part_is_installed() {
     let (installer, site, root, _) = installer("installer-part").await;
-    installer.install_game("1.21.1", None, None).await.unwrap();
+    installer
+        .modpack()
+        .install_game("1.21.1", None, None)
+        .await
+        .unwrap();
     let shared = root.join("shared");
     std::fs::remove_file(shared.join("java").join(format!("{COMPONENT}.json"))).unwrap();
     let requests = site.requests().len();
 
-    installer.install_game("1.21.1", None, None).await.unwrap();
+    installer
+        .modpack()
+        .install_game("1.21.1", None, None)
+        .await
+        .unwrap();
 
     assert_eq!(installer.status(), idle(JAVA_BYTES, JAVA_BYTES));
     let asked: Vec<_> = site.requests().split_off(requests);
@@ -183,12 +237,20 @@ async fn only_the_missing_part_is_installed() {
 async fn installed_game_has_a_launch_profile() {
     let (installer, _site, root, _) = installer("installer-profile").await;
     assert!(matches!(
-        installer.profile_of(&game("1.21.1", None)).await,
+        installer.runtime().profile_of(&game("1.21.1", None)).await,
         Err(InstallError::NotInstalled)
     ));
 
-    installer.install_game("1.21.1", None, None).await.unwrap();
-    let profile = installer.profile_of(&game("1.21.1", None)).await.unwrap();
+    installer
+        .modpack()
+        .install_game("1.21.1", None, None)
+        .await
+        .unwrap();
+    let profile = installer
+        .runtime()
+        .profile_of(&game("1.21.1", None))
+        .await
+        .unwrap();
 
     let shared = root.join("shared");
     assert!(profile
@@ -204,18 +266,30 @@ async fn installed_game_has_a_launch_profile() {
 #[tokio::test]
 async fn damaged_game_is_repaired_by_the_next_install() {
     let (installer, _site, root, _) = installer("installer-damaged").await;
-    installer.install_game("1.21.1", None, None).await.unwrap();
+    installer
+        .modpack()
+        .install_game("1.21.1", None, None)
+        .await
+        .unwrap();
     let client = root.join("shared/minecraft/1.21.1/client.jar");
     std::fs::remove_file(&client).unwrap();
 
     assert!(matches!(
-        installer.profile_of(&game("1.21.1", None)).await,
+        installer.runtime().profile_of(&game("1.21.1", None)).await,
         Err(InstallError::NotInstalled)
     ));
-    installer.install_game("1.21.1", None, None).await.unwrap();
+    installer
+        .modpack()
+        .install_game("1.21.1", None, None)
+        .await
+        .unwrap();
 
     assert!(client.is_file());
-    assert!(installer.profile_of(&game("1.21.1", None)).await.is_ok());
+    assert!(installer
+        .runtime()
+        .profile_of(&game("1.21.1", None))
+        .await
+        .is_ok());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -223,7 +297,7 @@ async fn damaged_game_is_repaired_by_the_next_install() {
 async fn version_mojang_does_not_know_is_reported() {
     let (installer, _site, root, _) = installer("installer-unknown").await;
 
-    let result = installer.install_game("1.99", None, None).await;
+    let result = installer.modpack().install_game("1.99", None, None).await;
 
     assert!(matches!(result, Err(InstallError::UnknownVersion(id)) if id == "1.99"));
     assert_eq!(installer.status(), idle(0, 0));
@@ -235,7 +309,7 @@ async fn second_install_is_refused_while_one_runs() {
     let (installer, _site, root, _) = installer("installer-twice").await;
     let running = installer.running.claim().unwrap();
 
-    let result = installer.install_game("1.21.1", None, None).await;
+    let result = installer.modpack().install_game("1.21.1", None, None).await;
 
     assert!(matches!(result, Err(InstallError::InProgress)));
     assert!(installer.status().running);
@@ -254,7 +328,7 @@ async fn install_waits_for_another_launcher_and_says_so() {
 
     let install = tokio::spawn({
         let installer = installer.clone();
-        async move { installer.install_game("1.21.1", None, None).await }
+        async move { installer.modpack().install_game("1.21.1", None, None).await }
     });
     until(|| installer.status().waiting.is_some()).await;
     assert_eq!(
@@ -285,12 +359,12 @@ async fn install_that_waits_for_another_modpack_of_this_launcher_says_so() {
 
     let one = tokio::spawn({
         let first = first.clone();
-        async move { first.install_game("1.21.1", None, None).await }
+        async move { first.modpack().install_game("1.21.1", None, None).await }
     });
     until(|| site.requests().iter().any(|path| path == "/all.json")).await;
     let two = tokio::spawn({
         let second = second.clone();
-        async move { second.install_game("1.21.1", None, None).await }
+        async move { second.modpack().install_game("1.21.1", None, None).await }
     });
     until(|| second.status().waiting.is_some()).await;
 
@@ -300,7 +374,7 @@ async fn install_that_waits_for_another_modpack_of_this_launcher_says_so() {
     one.await.unwrap().unwrap();
     two.await.unwrap().unwrap();
     assert_eq!(second.status().waiting, None);
-    assert_eq!(installers.holding.load(Ordering::Acquire), 0);
+    assert_eq!(installers.shared.holding.load(Ordering::Acquire), 0);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -362,6 +436,7 @@ async fn a_repair_that_is_not_allowed_is_asked_about_while_it_counts_as_repairin
     let source = pack(&site);
 
     let result = installer
+        .modpack()
         .repair_when(&source, || {
             assert!(installers.repairing());
             Err(InstallError::GameRunning)
@@ -383,11 +458,14 @@ async fn cancel_ends_an_install_that_waits_for_another_launcher() {
         .unwrap();
     assert!(!installer.cancel());
 
-    let (result, cancelled) = tokio::join!(installer.install_game("1.21.1", None, None), async {
-        until(|| installer.status().waiting.is_some()).await;
-        assert!(installer.status().cancellable);
-        installer.cancel()
-    });
+    let (result, cancelled) = tokio::join!(
+        installer.modpack().install_game("1.21.1", None, None),
+        async {
+            until(|| installer.status().waiting.is_some()).await;
+            assert!(installer.status().cancellable);
+            installer.cancel()
+        }
+    );
 
     assert!(cancelled);
     assert!(matches!(result, Err(InstallError::Cancelled)));
@@ -396,7 +474,11 @@ async fn cancel_ends_an_install_that_waits_for_another_launcher() {
     assert!(!installer.cancel());
 
     drop(other);
-    installer.install_game("1.21.1", None, None).await.unwrap();
+    installer
+        .modpack()
+        .install_game("1.21.1", None, None)
+        .await
+        .unwrap();
     let all = JAVA_BYTES + CLIENT_BYTES;
     assert_eq!(installer.status(), idle(all, all));
     let _ = std::fs::remove_dir_all(&root);
@@ -471,7 +553,7 @@ async fn the_instance_is_named_after_the_project_the_app_answers() {
     assert_eq!(instance_file(&root)["name"], "Createrington");
     assert_eq!(instance_file(&root).get("project"), None);
 
-    installer.pack_state(&source).await.unwrap();
+    installer.versions().pack_state(&source).await.unwrap();
 
     let described = instance_file(&root);
     assert_eq!(described["name"], "Createrington Pack");
@@ -491,7 +573,7 @@ async fn the_instance_is_named_after_the_project_the_app_answers() {
     );
 
     source.pack.lock().unwrap().project = None;
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(instance_file(&root)["name"], "Createrington Pack");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -503,9 +585,9 @@ async fn the_install_that_names_the_instance_is_listed_under_the_new_name_and_pi
     assert_eq!(installer.instance.name, "Createrington");
     assert_eq!(installer.instance.icon_url(), None);
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
-    let entries = installer.history.entries().await.unwrap();
+    let entries = installer.shared.history.entries().await.unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].item.kind, DownloadKind::Modpack);
     assert_eq!(entries[0].item.name, "Createrington Pack");
@@ -529,9 +611,9 @@ async fn a_check_and_a_run_that_describe_the_instance_at_once_both_end_well() {
     let source = pack(&site);
 
     let (checked, also_checked, installed) = tokio::join!(
-        installer.pack_state(&source),
-        installer.pack_state(&source),
-        installer.install(&source)
+        installer.versions().pack_state(&source),
+        installer.versions().pack_state(&source),
+        installer.modpack().install(&source)
     );
 
     checked.unwrap();
@@ -557,14 +639,14 @@ async fn the_folder_of_the_created_instance_is_named_after_the_modpack_before_th
     let (instances, created) = created_instance(&root).await;
     let before = installers.of(&created);
 
-    before.pack_state(&source).await.unwrap();
+    before.versions().pack_state(&source).await.unwrap();
 
     let named = instances.find(&created.id).await.unwrap();
     let folder = root.join("instances/Createrington Pack");
     assert_eq!(named.folder(), folder);
     assert_eq!(named.name, "Createrington Pack");
     assert!(matches!(
-        before.install(&source).await,
+        before.modpack().install(&source).await,
         Err(InstallError::InProgress)
     ));
     assert!(matches!(before.claim(), Err(InstallError::InProgress)));
@@ -572,8 +654,8 @@ async fn the_folder_of_the_created_instance_is_named_after_the_modpack_before_th
 
     let installer = installers.of(&named);
     assert!(!Arc::ptr_eq(&installer, &before));
-    installer.install(&source).await.unwrap();
-    installer.pack_state(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
+    installer.versions().pack_state(&source).await.unwrap();
 
     assert!(folder.join("mods/create.jar").is_file());
     assert_eq!(instances.find(&created.id).await.unwrap(), named);
@@ -592,8 +674,8 @@ async fn a_folder_that_was_installed_into_keeps_its_name() {
     assert!(created.waits_for_its_name());
     let installer = installers.of(&created);
 
-    installer.install(&source).await.unwrap();
-    installer.pack_state(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
+    installer.versions().pack_state(&source).await.unwrap();
 
     let installed = instances.find(&created.id).await.unwrap();
     assert_eq!(installed.name, "Createrington Pack");
@@ -601,21 +683,16 @@ async fn a_folder_that_was_installed_into_keeps_its_name() {
     assert!(!installed.waits_for_its_name());
     assert!(created.folder().join("mods/create.jar").is_file());
     assert!(Arc::ptr_eq(&installer, &installers.of(&installed)));
-    installer.repair(&source).await.unwrap();
+    installer.modpack().repair(&source).await.unwrap();
 
     std::fs::remove_file(created.folder().join("pack.json")).unwrap();
-    let started_again = Installers::with(
-        Layout::new(&root),
+    let started_again = Installers::with(fresh_shared(
+        &root,
         instances.clone(),
-        Downloader::for_tests(),
-        Mojang::default(),
-        LoaderSources::default(),
         ProjectCache::in_memory().unwrap(),
-        DownloadHistory::in_memory().unwrap(),
-        test_sites(),
-    );
+    ));
     let without_record = started_again.of(&installed);
-    without_record.pack_state(&source).await.unwrap();
+    without_record.versions().pack_state(&source).await.unwrap();
 
     let still = instances.find(&created.id).await.unwrap();
     assert_eq!(still.folder(), created.folder());
@@ -640,17 +717,17 @@ async fn a_folder_is_not_named_while_something_works_in_it() {
     };
 
     let running = installer.running.claim().unwrap();
-    installer.pack_state(&source).await.unwrap();
+    installer.versions().pack_state(&source).await.unwrap();
     assert_eq!(folder_now().await, created.folder());
     drop(running);
 
     let staging = created.folder().join("pack.new");
     std::fs::create_dir_all(&staging).unwrap();
-    installer.pack_state(&source).await.unwrap();
+    installer.versions().pack_state(&source).await.unwrap();
     assert_eq!(folder_now().await, created.folder());
     std::fs::remove_dir(&staging).unwrap();
 
-    installer.pack_state(&source).await.unwrap();
+    installer.versions().pack_state(&source).await.unwrap();
     assert_eq!(
         folder_now().await,
         root.join("instances/Createrington Pack")
@@ -667,7 +744,7 @@ async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked()
         Err(InstallError::NotInstalled)
     ));
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
     assert_eq!(installer.status(), idle(all, all));
@@ -686,7 +763,7 @@ async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked()
 
     let requests = site.requests().len();
     let questions = asked(&source);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
     assert_eq!(asked(&source), questions + 1);
     assert_eq!(installer.status(), idle(0, 0));
@@ -699,10 +776,10 @@ async fn runs_that_download_enter_the_history_and_a_check_that_finds_all_in_plac
     let source = pack(&site);
     let zip = source.pack.lock().unwrap().zip.file_name.clone();
 
-    installer.install(&source).await.unwrap();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
-    let entries = installer.history.entries().await.unwrap();
+    let entries = installer.shared.history.entries().await.unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(
         entries[0].item,
@@ -724,12 +801,12 @@ async fn runs_that_download_enter_the_history_and_a_check_that_finds_all_in_plac
     let newer = publish_pack(&site, "1.21.1", &loader, &files, OVERRIDES);
     let newer = released_as(newer, "1.3.4", 9020000);
     site.remove("/files/41");
-    assert!(installer.install(&newer).await.is_err());
+    assert!(installer.modpack().install(&newer).await.is_err());
     site.page("/files/41", b"added");
-    installer.install(&newer).await.unwrap();
-    installer.repair(&newer).await.unwrap();
+    installer.modpack().install(&newer).await.unwrap();
+    installer.modpack().repair(&newer).await.unwrap();
 
-    let entries = installer.history.entries().await.unwrap();
+    let entries = installer.shared.history.entries().await.unwrap();
     let listed: Vec<_> = entries
         .iter()
         .map(|entry| (entry.item.action, entry.status, entry.failure.as_deref()))
@@ -773,7 +850,7 @@ async fn file_that_is_in_place_stays_completed_when_its_run_fails_and_one_left_o
     assert!(installer.finish(failed).await.is_err());
     drop(running);
 
-    let entries = installer.history.entries().await.unwrap();
+    let entries = installer.shared.history.entries().await.unwrap();
     let listed: Vec<_> = entries
         .iter()
         .map(|entry| {
@@ -803,7 +880,7 @@ async fn run_is_listed_as_running_from_when_it_says_what_it_downloads_until_it_e
     assert!(installers.running().is_empty());
     site.hold("/files/13");
 
-    let (result, ()) = tokio::join!(installer.install(&source), async {
+    let (result, ()) = tokio::join!(installer.modpack().install(&source), async {
         until(|| site.requests().iter().any(|request| request == "/files/13")).await;
         let running = installers.running();
         assert_eq!(running.len(), 1);
@@ -835,7 +912,7 @@ async fn install_that_does_not_fit_on_the_drive_is_refused_before_its_downloads(
     let downloaded = |page: &str| site.requests().iter().any(|request| request == page);
 
     installer.ask_free_space = |_| Ok(250_000_000);
-    let refused = installer.install(&source).await;
+    let refused = installer.modpack().install(&source).await;
 
     let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
     let expected = all + LOADER_WORK_BYTES + SPARE_BYTES;
@@ -860,7 +937,7 @@ async fn install_goes_on_when_the_free_space_cannot_be_asked() {
     let source = pack(&site);
 
     installer.ask_free_space = |_| Err(io::ErrorKind::Unsupported.into());
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
     assert_eq!(installer.status(), idle(all, all));
@@ -871,10 +948,10 @@ async fn install_goes_on_when_the_free_space_cannot_be_asked() {
 async fn complete_install_is_ready_on_a_full_drive() {
     let (mut installer, site, root, _) = installer("installer-disk-full-ready").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     installer.ask_free_space = |_| Ok(0);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert!(installer.profile().await.is_ok());
     let _ = std::fs::remove_dir_all(&root);
@@ -885,11 +962,11 @@ async fn lost_file_needs_its_own_room_and_the_spare() {
     let (mut installer, site, root, _) = installer("installer-disk-full-mend").await;
     let source = pack(&site);
     let instance = root.join("instances/dev");
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     std::fs::remove_file(instance.join("mods/create.jar")).unwrap();
     installer.ask_free_space = |_| Ok(50_000_000);
-    let refused = installer.install(&source).await;
+    let refused = installer.modpack().install(&source).await;
     let expected = 10 + OVERRIDES_BYTES + SPARE_BYTES;
     assert!(
         matches!(
@@ -901,7 +978,7 @@ async fn lost_file_needs_its_own_room_and_the_spare() {
     assert!(!instance.join("mods/create.jar").exists());
 
     installer.ask_free_space = |_| Ok(200_000_000);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(instance.join("mods/create.jar").is_file());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -977,7 +1054,7 @@ async fn cancelled_install_keeps_its_downloads_and_the_next_one_brings_only_the_
     };
     site.hold("/files/13");
 
-    let (result, cancelled) = tokio::join!(installer.install(&source), async {
+    let (result, cancelled) = tokio::join!(installer.modpack().install(&source), async {
         until(|| {
             asked_for("/files/13") == 1
                 && staged.join("mods/create.jar").is_file()
@@ -1003,7 +1080,7 @@ async fn cancelled_install_keeps_its_downloads_and_the_next_one_brings_only_the_
 
     site.release("/files/13");
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(site.requests().split_off(requests), ["/files/13"]);
     assert!(instance.join("resourcepacks/faithful.zip").is_file());
@@ -1026,19 +1103,27 @@ fn written_by_a_newer_launcher(path: &Path) -> Vec<u8> {
 async fn modpack_of_a_newer_launcher_is_neither_started_nor_changed_but_can_be_removed() {
     let (installer, site, root, _) = installer("installer-newer-pack").await;
     let source = two_releases(&site);
-    installer.install_release(&source, "1.3.3").await.unwrap();
+    installer
+        .modpack()
+        .install_release(&source, "1.3.3")
+        .await
+        .unwrap();
     let instance = root.join("instances/dev");
     let record = written_by_a_newer_launcher(&instance.join("pack.json"));
     let requests = site.requests().len();
 
     let refused = [
-        installer.pack_state(&source).await.map(|_| ()),
-        installer.installed_state().await.map(|_| ()),
+        installer.versions().pack_state(&source).await.map(|_| ()),
+        installer.versions().installed_state().await.map(|_| ()),
         installer.profile().await.map(|_| ()),
-        installer.install(&source).await.map(drop),
-        installer.install_newest(&source).await.map(drop),
-        installer.install_release(&source, "1.3.4").await.map(drop),
-        installer.repair(&source).await.map(drop),
+        installer.modpack().install(&source).await.map(drop),
+        installer.modpack().install_newest(&source).await.map(drop),
+        installer
+            .modpack()
+            .install_release(&source, "1.3.4")
+            .await
+            .map(drop),
+        installer.modpack().repair(&source).await.map(drop),
     ];
 
     for refusal in refused {
@@ -1053,7 +1138,7 @@ async fn modpack_of_a_newer_launcher_is_neither_started_nor_changed_but_can_be_r
     assert!(!instance.join("pack.new").exists());
     assert_eq!(installer.status(), idle(0, 0));
 
-    installer.remove().await.unwrap();
+    installer.modpack().remove().await.unwrap();
     assert!(!instance.exists());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1070,11 +1155,11 @@ async fn unfinished_install_of_a_newer_launcher_is_left_alone() {
     let questions = asked(&source);
 
     let refused = [
-        installer.pack_state(&source).await.map(|_| ()),
-        installer.installed_state().await.map(|_| ()),
+        installer.versions().pack_state(&source).await.map(|_| ()),
+        installer.versions().installed_state().await.map(|_| ()),
         installer.profile().await.map(|_| ()),
-        installer.install(&source).await.map(drop),
-        installer.repair(&source).await.map(drop),
+        installer.modpack().install(&source).await.map(drop),
+        installer.modpack().repair(&source).await.map(drop),
     ];
 
     for refusal in refused {
@@ -1093,7 +1178,7 @@ async fn unfinished_install_of_a_newer_launcher_is_left_alone() {
     assert!(!instance.join("mods").exists());
     assert!(!root.join("shared").exists());
 
-    installer.remove().await.unwrap();
+    installer.modpack().remove().await.unwrap();
     assert!(!instance.exists());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1102,7 +1187,7 @@ async fn unfinished_install_of_a_newer_launcher_is_left_alone() {
 async fn game_files_of_a_newer_launcher_are_used_and_never_installed_again() {
     let (installer, site, root, _) = installer("installer-newer-shared").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let shared = root.join("shared");
     let markers = [
         shared.join("java").join(format!("{COMPONENT}.json")),
@@ -1120,19 +1205,19 @@ async fn game_files_of_a_newer_launcher_are_used_and_never_installed_again() {
     };
     let requests = site.requests().len();
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(installer.profile().await.is_ok());
-    installer.repair(&source).await.unwrap();
+    installer.modpack().repair(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
     assert!(untouched());
 
     let java = shared.join("java").join(COMPONENT).join("bin/javaw.exe");
     std::fs::write(&java, b"JAVAW").unwrap();
-    let damaged = installer.repair(&source).await;
+    let damaged = installer.modpack().repair(&source).await;
     assert!(matches!(damaged, Err(InstallError::NewerLauncher)));
 
     std::fs::remove_file(&java).unwrap();
-    let lost = installer.install(&source).await;
+    let lost = installer.modpack().install(&source).await;
     assert!(matches!(lost, Err(InstallError::NewerLauncher)));
     assert_eq!(site.requests().len(), requests);
     assert!(untouched());
@@ -1143,12 +1228,12 @@ async fn game_files_of_a_newer_launcher_are_used_and_never_installed_again() {
 async fn removed_modpack_leaves_what_it_runs_on_and_is_installed_again_from_the_pack_alone() {
     let (installer, site, root, _) = installer("installer-remove").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     std::fs::create_dir_all(instance.join("saves/world")).unwrap();
     std::fs::write(instance.join("saves/world/level.dat"), b"a world").unwrap();
 
-    installer.remove().await.unwrap();
+    installer.modpack().remove().await.unwrap();
 
     assert!(!instance.exists());
     assert_eq!(installer.status(), idle(0, 0));
@@ -1157,13 +1242,13 @@ async fn removed_modpack_leaves_what_it_runs_on_and_is_installed_again_from_the_
         Err(InstallError::NotInstalled)
     ));
     assert_eq!(
-        installer.installed_state().await.unwrap().action,
+        installer.versions().installed_state().await.unwrap().action,
         PackAction::Install
     );
     assert!(root.join("shared/minecraft/1.21.1/client.jar").is_file());
 
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     let asked = site.requests().split_off(requests);
     assert!(!asked.is_empty());
@@ -1183,7 +1268,7 @@ async fn remove_is_refused_while_an_install_runs_and_cannot_be_cancelled() {
     {
         let _running = installer.running.claim().unwrap();
         assert!(matches!(
-            installer.remove().await,
+            installer.modpack().remove().await,
             Err(InstallError::InProgress)
         ));
     }
@@ -1201,41 +1286,41 @@ async fn installed_release_is_ready_while_the_app_cannot_be_asked() {
 
     unreachable(&source, true);
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::AppUnavailable)
     ));
     assert!(site.requests().is_empty());
 
     unreachable(&source, false);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let requests = site.requests().len();
 
     unreachable(&source, true);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
     assert!(installer.profile().await.is_ok());
 
     unreachable(&source, false);
     for status in [502, 503, 429] {
         *source.refusal.lock().unwrap() = Some((status, None));
-        installer.install(&source).await.unwrap();
+        installer.modpack().install(&source).await.unwrap();
     }
     assert_eq!(site.requests().len(), requests);
 
     std::fs::remove_file(root.join("instances/dev/mods/create.jar")).unwrap();
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::RateLimited { wait: None })
     ));
     *source.refusal.lock().unwrap() = Some((503, None));
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::App(_))
     ));
     *source.refusal.lock().unwrap() = None;
     unreachable(&source, true);
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::AppUnavailable)
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -1256,38 +1341,38 @@ async fn pack_state_names_the_main_action_and_downloads_nothing() {
     };
 
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         state(PackAction::Install, None, Some(&release))
     );
     unreachable(&source, true);
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         state(PackAction::Install, None, None)
     );
     let questions = asked(&source);
     assert_eq!(
-        installer.installed_state().await.unwrap(),
+        installer.versions().installed_state().await.unwrap(),
         state(PackAction::Install, None, None)
     );
     assert_eq!(asked(&source), questions);
     assert!(site.requests().is_empty());
 
     unreachable(&source, false);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let requests = site.requests().len();
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         state(PackAction::Play, Some(&release), Some(&release))
     );
     unreachable(&source, true);
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         state(PackAction::Play, Some(&release), None)
     );
 
     let questions = asked(&source);
     assert_eq!(
-        installer.installed_state().await.unwrap(),
+        installer.versions().installed_state().await.unwrap(),
         state(PackAction::Play, Some(&release), None)
     );
     assert_eq!(asked(&source), questions);
@@ -1295,17 +1380,17 @@ async fn pack_state_names_the_main_action_and_downloads_nothing() {
     unreachable(&source, false);
     let source = released_as(source, &release, 9020000);
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         state(PackAction::Update, Some(&release), Some(&release))
     );
     let source = released_as(source, "1.3.4", 9020000);
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         state(PackAction::Update, Some(&release), Some("1.3.4"))
     );
     *source.refusal.lock().unwrap() = Some((404, Some(ErrorCode::PackUnavailable)));
     assert!(matches!(
-        installer.pack_state(&source).await,
+        installer.versions().pack_state(&source).await,
         Err(InstallError::NoPack)
     ));
     assert_eq!(site.requests().len(), requests);
@@ -1321,11 +1406,11 @@ async fn the_newest_release_is_asked_once_a_minute_and_shared_by_checks_and_runs
     let installer = installers.new_for(&first_instance(&root).await);
     let twin = installers.new_for(&another_instance(&root, "Twin").await);
 
-    let first = installer.pack_state(&source).await.unwrap();
-    installer.pack_state(&source).await.unwrap();
-    twin.pack_state(&source).await.unwrap();
-    installer.install(&source).await.unwrap();
-    let after = installer.pack_state(&source).await.unwrap();
+    let first = installer.versions().pack_state(&source).await.unwrap();
+    installer.versions().pack_state(&source).await.unwrap();
+    twin.versions().pack_state(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
+    let after = installer.versions().pack_state(&source).await.unwrap();
 
     assert_eq!(asked_latest(&source).len(), 1);
     assert_eq!(first.action, PackAction::Install);
@@ -1340,12 +1425,12 @@ async fn a_release_prepared_meanwhile_shows_once_the_last_answer_is_old() {
         installers_remembering("installer-latest-renewed", Duration::from_millis(500)).await;
     let installer = installers.new_for(&first_instance(&root).await);
     let source = pack(&site);
-    let before = installer.pack_state(&source).await.unwrap();
+    let before = installer.versions().pack_state(&source).await.unwrap();
     let source = released_as(source, "9.9.9", 9_099_999);
 
-    let meanwhile = installer.pack_state(&source).await.unwrap();
+    let meanwhile = installer.versions().pack_state(&source).await.unwrap();
     tokio::time::sleep(Duration::from_millis(600)).await;
-    let after = installer.pack_state(&source).await.unwrap();
+    let after = installer.versions().pack_state(&source).await.unwrap();
 
     assert_eq!(meanwhile.latest, before.latest);
     assert_eq!(after.latest.as_deref(), Some("9.9.9"));
@@ -1361,10 +1446,10 @@ async fn an_app_that_did_not_answer_is_asked_again_right_away() {
     let source = pack(&site);
     unreachable(&source, true);
 
-    let unanswered = installer.pack_state(&source).await.unwrap();
+    let unanswered = installer.versions().pack_state(&source).await.unwrap();
     unreachable(&source, false);
-    let answered = installer.pack_state(&source).await.unwrap();
-    installer.pack_state(&source).await.unwrap();
+    let answered = installer.versions().pack_state(&source).await.unwrap();
+    installer.versions().pack_state(&source).await.unwrap();
 
     assert_eq!(unanswered.latest, None);
     assert!(answered.latest.is_some());
@@ -1382,9 +1467,9 @@ async fn checks_that_meet_on_an_empty_memo_ask_the_app_once() {
     let twin = installers.new_for(&another_instance(&root, "Twin").await);
 
     let (one, two, three) = tokio::join!(
-        installer.pack_state(&source),
-        twin.pack_state(&source),
-        installer.pack_state(&source)
+        installer.versions().pack_state(&source),
+        twin.versions().pack_state(&source),
+        installer.versions().pack_state(&source)
     );
 
     let latest = one.unwrap().latest;
@@ -1408,7 +1493,10 @@ async fn an_answer_that_does_not_come_lets_each_asker_ask_on_its_own() {
     let installer = installers.new_for(&first_instance(&root).await);
     let twin = installers.new_for(&another_instance(&root, "Twin").await);
 
-    let (one, two) = tokio::join!(installer.pack_state(&source), twin.pack_state(&source));
+    let (one, two) = tokio::join!(
+        installer.versions().pack_state(&source),
+        twin.versions().pack_state(&source)
+    );
 
     assert_eq!(one.unwrap().latest, None);
     assert_eq!(two.unwrap().latest, None);
@@ -1426,7 +1514,7 @@ async fn pack_is_asked_for_by_the_slug_of_its_instance_and_one_no_longer_offered
     let installer = installers.new_for(&instance);
     let source = pack(&site);
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     let slugs = source.slugs.lock().unwrap().clone();
     assert!(!slugs.is_empty());
@@ -1435,11 +1523,11 @@ async fn pack_is_asked_for_by_the_slug_of_its_instance_and_one_no_longer_offered
     *source.refusal.lock().unwrap() = Some((404, Some(ErrorCode::PackNotFound)));
     let requests = site.requests().len();
     assert!(matches!(
-        installer.pack_state(&source).await,
+        installer.versions().pack_state(&source).await,
         Err(InstallError::PackGone)
     ));
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::PackGone)
     ));
     assert_eq!(site.requests().len(), requests);
@@ -1450,7 +1538,7 @@ async fn pack_is_asked_for_by_the_slug_of_its_instance_and_one_no_longer_offered
 async fn newer_release_is_installed_over_the_one_that_is_there() {
     let (installer, site, root, _) = installer("installer-pack-update").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let mods = root.join("instances/dev/mods");
 
     let loader = format!("neoforge-{VERSION}");
@@ -1462,19 +1550,19 @@ async fn newer_release_is_installed_over_the_one_that_is_there() {
     let source = released_as(source, "1.3.4", 9020000);
     site.remove("/files/41");
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::Downloads(names)) if names == ["added.jar"]
     ));
     assert!(!mods.join("added.jar").exists());
 
     unreachable(&source, true);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(installer.profile().await.is_ok());
     assert!(mods.join("optional.jar.disabled").is_file());
 
     unreachable(&source, false);
     site.page("/files/41", b"added");
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(
         installer.status(),
@@ -1486,7 +1574,7 @@ async fn newer_release_is_installed_over_the_one_that_is_there() {
     assert!(installer.profile().await.is_ok());
 
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1526,13 +1614,17 @@ fn neoforge_game() -> Option<ReleaseGame> {
 async fn older_release_replaces_the_newest_and_stays_until_the_newest_is_picked() {
     let (installer, site, root, _) = installer("installer-pack-older").await;
     let source = two_releases(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let mods = root.join("instances/dev/mods");
     assert!(mods.join("added.jar").is_file());
     assert!(!mods.join("optional.jar.disabled").exists());
 
     let requests = site.requests().len();
-    installer.install_release(&source, "1.3.3").await.unwrap();
+    installer
+        .modpack()
+        .install_release(&source, "1.3.3")
+        .await
+        .unwrap();
 
     let mut asked = site.requests().split_off(requests);
     asked.sort();
@@ -1544,32 +1636,32 @@ async fn older_release_replaces_the_newest_and_stays_until_the_newest_is_picked(
     assert!(mods.join("optional.jar.disabled").is_file());
     assert!(!mods.join("added.jar").exists());
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         kept("1.3.3", Some("1.3.4"))
     );
     assert_eq!(
-        installer.installed_state().await.unwrap(),
+        installer.versions().installed_state().await.unwrap(),
         kept("1.3.3", None)
     );
 
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     unreachable(&source, true);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     unreachable(&source, false);
     assert_eq!(site.requests().len(), requests);
     assert!(installer.profile().await.is_ok());
 
     std::fs::remove_file(mods.join("create.jar")).unwrap();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(mods.join("create.jar").is_file());
-    installer.repair(&source).await.unwrap();
+    installer.modpack().repair(&source).await.unwrap();
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         kept("1.3.3", Some("1.3.4"))
     );
 
-    installer.install_newest(&source).await.unwrap();
+    installer.modpack().install_newest(&source).await.unwrap();
 
     assert!(mods.join("added.jar").is_file());
     assert!(!mods.join("optional.jar.disabled").exists());
@@ -1581,9 +1673,12 @@ async fn older_release_replaces_the_newest_and_stays_until_the_newest_is_picked(
         behind: false,
         game: neoforge_game(),
     };
-    assert_eq!(installer.pack_state(&source).await.unwrap(), newest);
+    assert_eq!(
+        installer.versions().pack_state(&source).await.unwrap(),
+        newest
+    );
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1592,38 +1687,52 @@ async fn older_release_replaces_the_newest_and_stays_until_the_newest_is_picked(
 async fn kept_release_that_left_the_list_is_started_as_it_is_and_installed_no_more() {
     let (installer, site, root, _) = installer("installer-pack-archived").await;
     let source = two_releases(&site);
-    installer.install_release(&source, "1.3.3").await.unwrap();
+    installer
+        .modpack()
+        .install_release(&source, "1.3.3")
+        .await
+        .unwrap();
     let mods = root.join("instances/dev/mods");
     assert!(mods.join("optional.jar.disabled").is_file());
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         kept("1.3.3", Some("1.3.4"))
     );
     let unavailable = |result: Result<InstallOutcome, InstallError>, release: &str| matches!(result, Err(InstallError::ReleaseUnavailable(version)) if version == release);
 
     source.older.lock().unwrap().clear();
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
-    assert!(unavailable(installer.repair(&source).await, "1.3.3"));
+    installer.modpack().install(&source).await.unwrap();
     assert!(unavailable(
-        installer.install_release(&source, "1.3.2").await,
+        installer.modpack().repair(&source).await,
+        "1.3.3"
+    ));
+    assert!(unavailable(
+        installer.modpack().install_release(&source, "1.3.2").await,
         "1.3.2"
     ));
     assert!(installer.profile().await.is_ok());
 
     std::fs::remove_file(mods.join("create.jar")).unwrap();
-    assert!(unavailable(installer.install(&source).await, "1.3.3"));
+    assert!(unavailable(
+        installer.modpack().install(&source).await,
+        "1.3.3"
+    ));
     assert_eq!(site.requests().len(), requests);
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         kept("1.3.3", Some("1.3.4"))
     );
 
-    installer.install_release(&source, "1.3.4").await.unwrap();
+    installer
+        .modpack()
+        .install_release(&source, "1.3.4")
+        .await
+        .unwrap();
 
     assert!(mods.join("create.jar").is_file());
     assert!(mods.join("added.jar").is_file());
-    assert!(!installer.pack_state(&source).await.unwrap().kept);
+    assert!(!installer.versions().pack_state(&source).await.unwrap().kept);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1631,24 +1740,28 @@ async fn kept_release_that_left_the_list_is_started_as_it_is_and_installed_no_mo
 async fn release_installed_without_its_manifest_gets_it_from_the_check_before_the_game() {
     let (installer, site, root, _) = installer("installer-pack-manifest").await;
     let source = two_releases(&site);
-    installer.install_release(&source, "1.3.3").await.unwrap();
+    installer
+        .modpack()
+        .install_release(&source, "1.3.3")
+        .await
+        .unwrap();
     let manifest = root.join("instances/dev/manifest.json");
     let shipped = std::fs::read(&manifest).unwrap();
     let requests = site.requests().len();
 
     std::fs::remove_file(&manifest).unwrap();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(std::fs::read(&manifest).unwrap(), shipped);
 
     std::fs::remove_file(&manifest).unwrap();
     unreachable(&source, true);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(std::fs::read(&manifest).unwrap(), shipped);
 
     std::fs::remove_file(&manifest).unwrap();
     unreachable(&source, false);
     source.older.lock().unwrap().clear();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(std::fs::read(&manifest).unwrap(), shipped);
     assert_eq!(site.requests().len(), requests);
     let _ = std::fs::remove_dir_all(&root);
@@ -1658,7 +1771,11 @@ async fn release_installed_without_its_manifest_gets_it_from_the_check_before_th
 async fn kept_release_that_became_the_newest_is_followed_like_any_other() {
     let (installer, site, root, _) = installer("installer-pack-kept-newest").await;
     let source = two_releases(&site);
-    installer.install_release(&source, "1.3.3").await.unwrap();
+    installer
+        .modpack()
+        .install_release(&source, "1.3.3")
+        .await
+        .unwrap();
     let newer = source.pack();
     let older = source.older.lock().unwrap()[0].clone();
     let state = |action, latest: &str| PackState {
@@ -1674,30 +1791,30 @@ async fn kept_release_that_became_the_newest_is_followed_like_any_other() {
     republished.zip.file_id = 7;
     *source.pack.lock().unwrap() = republished;
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         state(PackAction::Update, "1.3.3")
     );
 
     *source.pack.lock().unwrap() = older;
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         state(PackAction::Play, "1.3.3")
     );
-    assert!(installer.installed_state().await.unwrap().kept);
+    assert!(installer.versions().installed_state().await.unwrap().kept);
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
-    assert!(!installer.installed_state().await.unwrap().kept);
+    assert!(!installer.versions().installed_state().await.unwrap().kept);
 
     *source.pack.lock().unwrap() = Pack {
         version: "1.3.5".into(),
         ..newer
     };
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         state(PackAction::Update, "1.3.5")
     );
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(root.join("instances/dev/mods/added.jar").is_file());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1729,14 +1846,14 @@ async fn check_before_the_game_records_the_projects_of_an_install_from_before_an
 ) {
     let (installer, site, root, _) = installer("installer-pack-details").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     forget_details(&instance).await;
     let kept = game_files(&instance);
     let requests = site.requests().len();
 
     unreachable(&source, true);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(pack::record(&instance)
         .await
         .unwrap()
@@ -1745,7 +1862,7 @@ async fn check_before_the_game_records_the_projects_of_an_install_from_before_an
 
     unreachable(&source, false);
     let asked_before = asked(&source);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     let after = pack::record(&instance).await.unwrap().unwrap();
     assert!(!after.lacks_details());
@@ -1755,10 +1872,11 @@ async fn check_before_the_game_records_the_projects_of_an_install_from_before_an
     assert_eq!(site.requests().len(), requests);
     assert_eq!(game_files(&instance), kept);
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(asked(&source) - asked_before, 3);
 
     let contents = installer
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap()
@@ -1797,13 +1915,13 @@ async fn check_before_the_game_records_the_projects_of_an_install_from_before_an
 async fn file_the_app_cannot_place_is_asked_about_once_per_run_of_the_launcher() {
     let (installer, site, root, _) = installer("installer-pack-details-unplaced").await;
     let mut source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     forget_details(&instance).await;
     source.files.retain(|file| file.file_id != 13);
     let before = asked(&source);
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(asked(&source) - before, 2);
     let record = pack::record(&instance).await.unwrap().unwrap();
@@ -1815,7 +1933,7 @@ async fn file_the_app_cannot_place_is_asked_about_once_per_run_of_the_launcher()
         .count();
     assert_eq!(placed, 3);
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(asked(&source) - before, 3);
     assert_eq!(pack::record(&instance).await.unwrap().unwrap(), record);
     let _ = std::fs::remove_dir_all(&root);
@@ -1825,14 +1943,18 @@ async fn file_the_app_cannot_place_is_asked_about_once_per_run_of_the_launcher()
 async fn kept_release_that_became_the_newest_again_loses_its_mark_and_gets_its_projects() {
     let (installer, site, root, _) = installer("installer-pack-kept-details").await;
     let source = two_releases(&site);
-    installer.install_release(&source, "1.3.3").await.unwrap();
+    installer
+        .modpack()
+        .install_release(&source, "1.3.3")
+        .await
+        .unwrap();
     let instance = root.join("instances/dev");
     forget_details(&instance).await;
     assert!(pack::record(&instance).await.unwrap().unwrap().kept);
     let older = source.older.lock().unwrap()[0].clone();
     *source.pack.lock().unwrap() = older;
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     let record = pack::record(&instance).await.unwrap().unwrap();
     assert!(!record.kept);
@@ -1850,6 +1972,7 @@ async fn contents_of_an_empty_instance_are_what_the_player_put_there() {
     let before = asked(&source);
 
     let contents = installer
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
@@ -1882,7 +2005,12 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     let (installers, site, root, _) = installers("installer-contents-named").await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
-    installers.of(&instance).install(&source).await.unwrap();
+    installers
+        .of(&instance)
+        .modpack()
+        .install(&source)
+        .await
+        .unwrap();
     let folder = instance.folder();
     std::fs::write(
         folder.join("mods/handmade.jar"),
@@ -1925,6 +2053,7 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     .await
     .unwrap();
     installers
+        .shared
         .cache
         .remember(vec![sodium.clone()])
         .await
@@ -1933,6 +2062,7 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
 
     let contents = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap()
@@ -1984,18 +2114,14 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
         ContentOrigin::Added { .. }
     ));
 
-    let fresh = Installers::with(
-        Layout::new(&root),
+    let fresh = Installers::with(fresh_shared(
+        &root,
         Instances::new(&root, Channel::Dev),
-        Downloader::for_tests(),
-        Mojang::default(),
-        LoaderSources::default(),
         ProjectCache::in_memory().unwrap(),
-        DownloadHistory::in_memory().unwrap(),
-        test_sites(),
-    );
+    ));
     let contents = fresh
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
@@ -2005,14 +2131,20 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     assert_eq!(contents.items[3].title, "sodium");
     fresh
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
     assert_eq!(asked(&source), before + 1);
 
-    installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+    installers
+        .shared
+        .cache
+        .backdate(PROJECTS_FRESH_FOR_SECS + 1)
+        .await;
     let contents = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
@@ -2021,6 +2153,7 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     assert_eq!(contents.items[0].title, "Project create.jar");
     let contents = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), true)
         .await
         .unwrap();
@@ -2028,6 +2161,7 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     assert!(!contents.stale);
     let contents = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
@@ -2035,10 +2169,15 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     assert!(!contents.stale);
 
     unreachable(&source, true);
-    installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+    installers
+        .shared
+        .cache
+        .backdate(PROJECTS_FRESH_FOR_SECS + 1)
+        .await;
     let next_run = another_run(&installers, &root);
     let contents = next_run
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), true)
         .await
         .unwrap();
@@ -2047,6 +2186,7 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     assert_eq!(contents.items[0].title, "Project create.jar");
     next_run
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), true)
         .await
         .unwrap();
@@ -2056,16 +2196,11 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
 
 /// The installers of a later run of the launcher: the same folders and cache, nothing remembered in memory.
 fn another_run(installers: &Installers, root: &Path) -> Installers {
-    Installers::with(
-        Layout::new(root),
+    Installers::with(fresh_shared(
+        root,
         Instances::new(root, Channel::Dev),
-        Downloader::for_tests(),
-        Mojang::default(),
-        LoaderSources::default(),
-        installers.cache.clone(),
-        DownloadHistory::in_memory().unwrap(),
-        test_sites(),
-    )
+        installers.shared.cache.clone(),
+    ))
 }
 
 #[tokio::test]
@@ -2073,12 +2208,22 @@ async fn aged_projects_are_asked_about_once_a_day_per_instance_and_run() {
     let (installers, site, root, _) = installers("installer-contents-refresh-daily").await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
-    installers.of(&instance).install(&source).await.unwrap();
+    installers
+        .of(&instance)
+        .modpack()
+        .install(&source)
+        .await
+        .unwrap();
     let before = asked(&source);
 
-    installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+    installers
+        .shared
+        .cache
+        .backdate(PROJECTS_FRESH_FOR_SECS + 1)
+        .await;
     let listed = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
@@ -2086,21 +2231,28 @@ async fn aged_projects_are_asked_about_once_a_day_per_instance_and_run() {
     assert_eq!(asked(&source), before);
     let refreshed = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), true)
         .await
         .unwrap();
     assert!(!refreshed.stale);
     assert_eq!(asked(&source), before + 1);
 
-    installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+    installers
+        .shared
+        .cache
+        .backdate(PROJECTS_FRESH_FOR_SECS + 1)
+        .await;
     let listed = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
     assert!(!listed.stale, "the day's refresh is spent");
     installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), true)
         .await
         .unwrap();
@@ -2109,12 +2261,14 @@ async fn aged_projects_are_asked_about_once_a_day_per_instance_and_run() {
     let next_run = another_run(&installers, &root);
     let listed = next_run
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
     assert!(listed.stale);
     next_run
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), true)
         .await
         .unwrap();
@@ -2127,25 +2281,36 @@ async fn a_placed_pack_file_does_not_age_while_its_project_is_fresh() {
     let (installers, site, root, _) = installers("installer-contents-file-rows-keep").await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
-    installers.of(&instance).install(&source).await.unwrap();
+    installers
+        .of(&instance)
+        .modpack()
+        .install(&source)
+        .await
+        .unwrap();
     let before = asked(&source);
 
-    installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+    installers
+        .shared
+        .cache
+        .backdate(PROJECTS_FRESH_FOR_SECS + 1)
+        .await;
     let projects: Vec<Project> = source
         .files
         .iter()
         .filter_map(|file| file.project.clone())
         .collect();
-    installers.cache.remember(projects).await.unwrap();
+    installers.shared.cache.remember(projects).await.unwrap();
 
     let listed = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
     assert!(!listed.stale);
     installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), true)
         .await
         .unwrap();
@@ -2159,13 +2324,27 @@ async fn aged_files_ride_along_with_files_the_cache_never_saw() {
     let (installers, site, root, _) = installers("installer-contents-ride-along").await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
-    installers.of(&instance).install(&source).await.unwrap();
+    installers
+        .of(&instance)
+        .modpack()
+        .install(&source)
+        .await
+        .unwrap();
     let before = asked(&source);
 
-    installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
-    installers.cache.forget_file(source.files[0].file_id).await;
+    installers
+        .shared
+        .cache
+        .backdate(PROJECTS_FRESH_FOR_SECS + 1)
+        .await;
+    installers
+        .shared
+        .cache
+        .forget_file(source.files[0].file_id)
+        .await;
     let listed = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
@@ -2173,15 +2352,21 @@ async fn aged_files_ride_along_with_files_the_cache_never_saw() {
     assert!(!listed.stale);
     assert_eq!(listed.items[0].title, "Project create.jar");
 
-    installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+    installers
+        .shared
+        .cache
+        .backdate(PROJECTS_FRESH_FOR_SECS + 1)
+        .await;
     let listed = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
     assert!(!listed.stale, "the day's refresh went with the batch");
     installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), true)
         .await
         .unwrap();
@@ -2207,11 +2392,17 @@ async fn file_the_app_knows_no_project_for_is_asked_about_once_a_day() {
         latest_files: Vec::new(),
     });
     let instance = first_instance(&root).await;
-    installers.of(&instance).install(&source).await.unwrap();
+    installers
+        .of(&instance)
+        .modpack()
+        .install(&source)
+        .await
+        .unwrap();
     let before = asked(&source);
 
     let contents = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
@@ -2234,14 +2425,20 @@ async fn file_the_app_knows_no_project_for_is_asked_about_once_a_day() {
     );
     installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
     assert_eq!(asked(&source), before);
 
-    installers.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+    installers
+        .shared
+        .cache
+        .backdate(PROJECTS_FRESH_FOR_SECS + 1)
+        .await;
     let contents = installers
         .of(&instance)
+        .listing()
         .contents(&source, &no_site(), &no_site(), true)
         .await
         .unwrap();
@@ -2254,7 +2451,7 @@ async fn file_the_app_knows_no_project_for_is_asked_about_once_a_day() {
 #[tokio::test]
 async fn release_that_was_withdrawn_leaves_nothing_next_to_the_installed_one() {
     let (installer, site, root, _) = installer("installer-pack-withdrawn").await;
-    installer.install(&pack(&site)).await.unwrap();
+    installer.modpack().install(&pack(&site)).await.unwrap();
     let instance = root.join("instances/dev");
 
     let loader = format!("neoforge-{VERSION}");
@@ -2269,14 +2466,14 @@ async fn release_that_was_withdrawn_leaves_nothing_next_to_the_installed_one() {
     let withdrawn = publish_pack(&site, "1.21.1", &loader, &files, OVERRIDES);
     let withdrawn = released_as(withdrawn, "1.3.4", 9020000);
     assert!(matches!(
-        installer.install(&withdrawn).await,
+        installer.modpack().install(&withdrawn).await,
         Err(InstallError::ManualFiles(_))
     ));
     std::fs::write(instance.join("mods/blocked.jar"), b"blocked mod").unwrap();
     assert!(instance.join("pack.new/mods/added.jar").is_file());
 
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert!(!instance.join("mods/blocked.jar").exists());
     assert!(!instance.join("mods/added.jar").exists());
@@ -2286,7 +2483,7 @@ async fn release_that_was_withdrawn_leaves_nothing_next_to_the_installed_one() {
     assert!(installer.profile().await.is_ok());
 
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
     assert_eq!(installer.status(), idle(0, 0));
     let _ = std::fs::remove_dir_all(&root);
@@ -2296,7 +2493,7 @@ async fn release_that_was_withdrawn_leaves_nothing_next_to_the_installed_one() {
 async fn repair_finds_the_files_that_kept_their_size_in_every_part() {
     let (installer, site, root, _) = installer("installer-repair").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let javaw = root
         .join("shared/java")
         .join(COMPONENT)
@@ -2311,11 +2508,11 @@ async fn repair_finds_the_files_that_kept_their_size_in_every_part() {
     }
 
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
     assert_eq!(std::fs::read(&javaw).unwrap(), b"xxxxx");
 
-    installer.repair(&source).await.unwrap();
+    installer.modpack().repair(&source).await.unwrap();
 
     for (file, contents) in [&javaw, &client, &create].into_iter().zip(&sound) {
         assert_eq!(&std::fs::read(file).unwrap(), contents);
@@ -2328,7 +2525,7 @@ async fn repair_finds_the_files_that_kept_their_size_in_every_part() {
     assert!(installer.profile().await.is_ok());
 
     let requests = site.requests().len();
-    installer.repair(&source).await.unwrap();
+    installer.modpack().repair(&source).await.unwrap();
     let asked: Vec<_> = site.requests().split_off(requests);
     assert!(asked.is_empty(), "{asked:?}");
     let _ = std::fs::remove_dir_all(&root);
@@ -2338,10 +2535,10 @@ async fn repair_finds_the_files_that_kept_their_size_in_every_part() {
 async fn repair_needs_the_app_even_when_a_release_is_installed() {
     let (installer, site, root, _) = installer("installer-repair-offline").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     unreachable(&source, true);
-    let result = installer.repair(&source).await;
+    let result = installer.modpack().repair(&source).await;
 
     assert!(matches!(result, Err(InstallError::RepairUnavailable)));
     assert_eq!(result.unwrap_err().kind(), "app-unavailable");
@@ -2353,20 +2550,20 @@ async fn repair_needs_the_app_even_when_a_release_is_installed() {
 async fn installed_release_is_not_started_once_the_app_refuses_the_build() {
     let (installer, site, root, _) = installer("installer-pack-outdated").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let requests = site.requests().len();
 
     *source.refusal.lock().unwrap() = Some((426, Some(ErrorCode::UpdateRequired)));
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::UpdateRequired)
     ));
     assert!(matches!(
-        installer.pack_state(&source).await,
+        installer.versions().pack_state(&source).await,
         Err(InstallError::UpdateRequired)
     ));
     assert!(matches!(
-        installer.repair(&source).await,
+        installer.modpack().repair(&source).await,
         Err(InstallError::UpdateRequired)
     ));
     assert_eq!(site.requests().len(), requests);
@@ -2381,23 +2578,23 @@ async fn refusal_of_the_app_is_told_apart_from_an_app_that_is_down() {
 
     *source.refusal.lock().unwrap() = Some((401, Some(ErrorCode::AuthRequired)));
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::SignedOut)
     ));
     *source.refusal.lock().unwrap() = Some((403, Some(ErrorCode::Banned)));
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::Banned)
     ));
     *source.refusal.lock().unwrap() = Some((404, Some(ErrorCode::PackUnavailable)));
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::NoPack)
     ));
     *source.refusal.lock().unwrap() = None;
 
     source.pack.lock().unwrap().mod_loader.id = "liteloader-1.12.2".into();
-    let result = installer.install(&source).await;
+    let result = installer.modpack().install(&source).await;
     assert!(
         matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "liteloader-1.12.2")
     );
@@ -2419,7 +2616,7 @@ async fn file_the_player_has_to_fetch_stops_the_install_after_the_game_is_there(
     ];
     let source = publish_pack(&site, "1.21.1", &loader, &files, OVERRIDES);
 
-    let result = installer.install(&source).await;
+    let result = installer.modpack().install(&source).await;
 
     assert!(
         matches!(&result, Err(InstallError::ManualFiles(files)) if manual_names(files) == "blocked.jar")
@@ -2434,7 +2631,7 @@ async fn file_the_player_has_to_fetch_stops_the_install_after_the_game_is_there(
     let mods = root.join("instances/dev/mods");
     std::fs::create_dir_all(&mods).unwrap();
     std::fs::write(mods.join("blocked.jar"), b"blocked mod").unwrap();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(installer.profile().await.is_ok());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -2445,6 +2642,7 @@ async fn loader_is_installed_after_the_game_and_changes_how_it_starts() {
     let loader = neoforge();
 
     installer
+        .modpack()
         .install_game("1.21.1", Some(&loader), None)
         .await
         .unwrap();
@@ -2456,6 +2654,7 @@ async fn loader_is_installed_after_the_game_and_changes_how_it_starts() {
         .join(format!("{VERSION}.json"))
         .is_file());
     let with_loader = installer
+        .runtime()
         .profile_of(&game("1.21.1", Some(&loader)))
         .await
         .unwrap();
@@ -2467,11 +2666,16 @@ async fn loader_is_installed_after_the_game_and_changes_how_it_starts() {
         with_loader.values["version_name"],
         format!("neoforge-{VERSION}")
     );
-    let plain = installer.profile_of(&game("1.21.1", None)).await.unwrap();
+    let plain = installer
+        .runtime()
+        .profile_of(&game("1.21.1", None))
+        .await
+        .unwrap();
     assert_eq!(plain.main_class, "net.minecraft.client.main.Main");
 
     let requests = site.requests().len();
     installer
+        .modpack()
         .install_game("1.21.1", Some(&loader), None)
         .await
         .unwrap();
@@ -2483,14 +2687,22 @@ async fn loader_is_installed_after_the_game_and_changes_how_it_starts() {
 async fn loader_is_added_to_a_game_that_is_already_installed() {
     let (installer, site, root, loader_bytes) = installer("installer-loader-later").await;
     let loader = neoforge();
-    installer.install_game("1.21.1", None, None).await.unwrap();
+    installer
+        .modpack()
+        .install_game("1.21.1", None, None)
+        .await
+        .unwrap();
     assert!(matches!(
-        installer.profile_of(&game("1.21.1", Some(&loader))).await,
+        installer
+            .runtime()
+            .profile_of(&game("1.21.1", Some(&loader)))
+            .await,
         Err(InstallError::NotInstalled)
     ));
     let requests = site.requests().len();
 
     installer
+        .modpack()
         .install_game("1.21.1", Some(&loader), None)
         .await
         .unwrap();
@@ -2499,6 +2711,7 @@ async fn loader_is_added_to_a_game_that_is_already_installed() {
     let asked: Vec<_> = site.requests().split_off(requests);
     assert!(asked.iter().all(|page| page.starts_with("/maven/")));
     assert!(installer
+        .runtime()
         .profile_of(&game("1.21.1", Some(&loader)))
         .await
         .is_ok());
@@ -2517,7 +2730,10 @@ async fn loader_made_for_another_minecraft_version_is_refused() {
     );
     let loader = neoforge();
 
-    let planned = installer.install_game("1.21.4", Some(&loader), None).await;
+    let planned = installer
+        .modpack()
+        .install_game("1.21.4", Some(&loader), None)
+        .await;
     assert!(matches!(
         planned,
         Err(InstallError::LoaderMismatch { loader, minecraft })
@@ -2525,11 +2741,19 @@ async fn loader_made_for_another_minecraft_version_is_refused() {
     ));
 
     installer
+        .modpack()
         .install_game("1.21.1", Some(&loader), None)
         .await
         .unwrap();
-    installer.install_game("1.21.4", None, None).await.unwrap();
-    let installed = installer.install_game("1.21.4", Some(&loader), None).await;
+    installer
+        .modpack()
+        .install_game("1.21.4", None, None)
+        .await
+        .unwrap();
+    let installed = installer
+        .modpack()
+        .install_game("1.21.4", Some(&loader), None)
+        .await;
     assert!(matches!(
         installed,
         Err(InstallError::LoaderMismatch { .. })
@@ -2544,11 +2768,11 @@ async fn custom_instance_installs_plain_minecraft_without_asking_the_app() {
     let instance = installer.instance.folder().to_owned();
 
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         custom_state(PackAction::Install, None)
     );
     assert_eq!(
-        installer.installed_state().await.unwrap(),
+        installer.versions().installed_state().await.unwrap(),
         custom_state(PackAction::Install, None)
     );
     assert!(matches!(
@@ -2556,7 +2780,7 @@ async fn custom_instance_installs_plain_minecraft_without_asking_the_app() {
         Err(InstallError::NotInstalled)
     ));
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(asked(&source), 0);
     assert!(source.slugs.lock().unwrap().is_empty());
@@ -2564,7 +2788,7 @@ async fn custom_instance_installs_plain_minecraft_without_asking_the_app() {
     assert_eq!(installer.status(), idle(all, all));
     assert!(root.join("shared/minecraft/1.21.1/client.jar").is_file());
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         custom_state(PackAction::Play, None)
     );
     assert!(installer.record().await.unwrap().is_none());
@@ -2579,22 +2803,22 @@ async fn custom_instance_installs_plain_minecraft_without_asking_the_app() {
     assert!(profile.values["classpath"].ends_with("client.jar"));
 
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
     assert_eq!(installer.status(), idle(0, 0));
 
     std::fs::remove_file(root.join("shared/minecraft/1.21.1/client.jar")).unwrap();
     assert_eq!(
-        installer.installed_state().await.unwrap().action,
+        installer.versions().installed_state().await.unwrap().action,
         PackAction::Install
     );
     assert!(matches!(
         installer.profile().await,
         Err(InstallError::NotInstalled)
     ));
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(
-        installer.installed_state().await.unwrap().action,
+        installer.versions().installed_state().await.unwrap().action,
         PackAction::Play
     );
     assert_eq!(asked(&source), 0);
@@ -2608,12 +2832,12 @@ async fn custom_instance_with_a_loader_installs_it_and_a_repair_checks_everythin
         custom_installer("installer-custom-loader", "1.21.1", Some(&loader)).await;
     let source = pack(&site);
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes;
     assert_eq!(installer.status(), idle(all, all));
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         custom_state(PackAction::Play, Some(&loader))
     );
     let profile = installer.profile().await.unwrap();
@@ -2624,7 +2848,7 @@ async fn custom_instance_with_a_loader_installs_it_and_a_repair_checks_everythin
     assert_eq!(profile.values["version_name"], loader);
 
     let requests = site.requests().len();
-    installer.repair(&source).await.unwrap();
+    installer.modpack().repair(&source).await.unwrap();
     let checked = installer.status().progress;
     assert_eq!(checked.done, checked.total);
     assert!(checked.total >= all, "every file was hashed: {checked:?}");
@@ -2644,12 +2868,12 @@ async fn custom_instance_with_forge_installs_it_beside_neoforge_and_starts_throu
     publish_forge_installer(&site, "1.21.1", &profile, &version);
     let source = pack(&site);
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + size;
     assert_eq!(installer.status(), idle(all, all));
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         custom_state(PackAction::Play, Some(&loader))
     );
     assert!(root.join("shared/forge/1.21.1-52.1.0.json").is_file());
@@ -2672,12 +2896,12 @@ async fn custom_instance_with_fabric_installs_it_without_a_program_and_starts_th
     let meta = fabric::tests::publish(&site, "0.16.5", "1.21.1");
     let source = pack(&site);
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + meta.size;
     assert_eq!(installer.status(), idle(all, all));
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         custom_state(PackAction::Play, Some("fabric-0.16.5"))
     );
     assert!(root.join("shared/fabric/0.16.5-1.21.1.json").is_file());
@@ -2702,7 +2926,7 @@ async fn custom_instance_with_fabric_installs_it_without_a_program_and_starts_th
     assert!(profile.values["classpath"].contains("intermediary-1.21.1.jar"));
 
     let requests = site.requests().len();
-    installer.repair(&source).await.unwrap();
+    installer.modpack().repair(&source).await.unwrap();
     let checked = installer.status().progress;
     assert_eq!(checked.done, checked.total);
     assert!(checked.total >= all, "every file was hashed: {checked:?}");
@@ -2713,11 +2937,11 @@ async fn custom_instance_with_fabric_installs_it_without_a_program_and_starts_th
     )
     .unwrap();
     assert_eq!(
-        installer.installed_state().await.unwrap().action,
+        installer.versions().installed_state().await.unwrap().action,
         PackAction::Install
     );
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(installer.status(), idle(meta.size, meta.size));
     let asked_again: Vec<_> = site.requests().split_off(requests);
     assert!(
@@ -2739,12 +2963,12 @@ async fn custom_instance_with_quilt_installs_it_beside_fabric_and_starts_through
     let meta = fabric::tests::publish_quilt(&site, fabric::tests::QUILT_VERSION, "1.21.1");
     let source = pack(&site);
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + meta.size;
     assert_eq!(installer.status(), idle(all, all));
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         custom_state(PackAction::Play, Some(&loader))
     );
     assert!(root.join("shared/quilt/0.29.2-1.21.1.json").is_file());
@@ -2774,7 +2998,7 @@ async fn fabric_made_for_another_minecraft_version_is_refused_by_name() {
     );
     let source = pack(&site);
 
-    let result = installer.install(&source).await;
+    let result = installer.modpack().install(&source).await;
 
     assert!(matches!(
         result,
@@ -2782,7 +3006,7 @@ async fn fabric_made_for_another_minecraft_version_is_refused_by_name() {
             if loader == "Fabric 0.16.5" && minecraft == "1.21.1"
     ));
     assert_eq!(
-        installer.installed_state().await.unwrap().action,
+        installer.versions().installed_state().await.unwrap().action,
         PackAction::Install
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -2925,8 +3149,12 @@ async fn custom_instance_made_for_a_loader_this_launcher_does_not_install_is_rep
     let source = pack(&site);
 
     let refused = |result: Result<_, InstallError>| matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "liteloader-1.12.2");
-    assert!(refused(installer.install(&source).await.map(|_| ())));
-    assert!(refused(installer.pack_state(&source).await.map(|_| ())));
+    assert!(refused(
+        installer.modpack().install(&source).await.map(|_| ())
+    ));
+    assert!(refused(
+        installer.versions().pack_state(&source).await.map(|_| ())
+    ));
     assert!(refused(installer.profile().await.map(|_| ())));
     assert_eq!(asked(&source), 0);
     assert!(site.requests().is_empty());
@@ -3034,12 +3262,12 @@ async fn pack_file_instance_installs_its_release_and_starts_without_asking_anyon
     let source = pack(&site);
     let instance = installer.instance.folder().to_owned();
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         pack_file_state(PackAction::Install, None, Some("1.0.0"))
     );
     assert_eq!(asked(&source), 0);
 
-    let outcome = installer.install(&source).await.unwrap();
+    let outcome = installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(outcome, InstallOutcome::default());
     let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
@@ -3073,24 +3301,24 @@ async fn pack_file_instance_installs_its_release_and_starts_without_asking_anyon
         ]
     );
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         pack_file_state(PackAction::Play, Some("1.0.0"), Some("1.0.0"))
     );
     assert_eq!(
-        installer.installed_state().await.unwrap().action,
+        installer.versions().installed_state().await.unwrap().action,
         PackAction::Play
     );
     let profile = installer.profile().await.unwrap();
     assert!(profile.values["classpath"].contains("client.jar"));
 
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(
         site.requests().split_off(requests).is_empty(),
         "an install of what is installed asks nobody"
     );
     assert_eq!(asked(&source), 0);
-    let history = installer.history.entries().await.unwrap();
+    let history = installer.shared.history.entries().await.unwrap();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].item.file, "Fabulously Optimized-1.0.0.mrpack");
     assert_eq!(history[0].item.kind, DownloadKind::Modpack);
@@ -3104,7 +3332,7 @@ async fn newer_pack_file_updates_the_instance_and_keeps_what_the_player_switched
         pack_file_installer("installer-pack-file-update", "1.0.0").await;
     let source = pack(&site);
     let instance = installer.instance.folder().to_owned();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     std::fs::rename(
         instance.join("mods/sodium.jar"),
         instance.join("mods/sodium.jar.disabled"),
@@ -3113,7 +3341,7 @@ async fn newer_pack_file_updates_the_instance_and_keeps_what_the_player_switched
     std::fs::write(instance.join("options.txt"), b"my options").unwrap();
     std::fs::write(instance.join("mods/own.jar"), b"the player's own").unwrap();
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(instance.join("mods/sodium.jar.disabled").is_file());
     assert!(!instance.join("mods/sodium.jar").exists());
     let record = pack::record(&instance).await.unwrap().unwrap();
@@ -3144,11 +3372,11 @@ async fn newer_pack_file_updates_the_instance_and_keeps_what_the_player_switched
     );
     std::fs::write(instance.join("pack.mrpack"), newer).unwrap();
     assert_eq!(
-        installer.installed_state().await.unwrap(),
+        installer.versions().installed_state().await.unwrap(),
         pack_file_state(PackAction::Update, Some("1.0.0"), Some("1.1.0"))
     );
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
     assert_eq!(read("mods/iris.jar"), b"iris mod");
@@ -3166,16 +3394,16 @@ async fn newer_pack_file_updates_the_instance_and_keeps_what_the_player_switched
     let record = pack::record(&instance).await.unwrap().unwrap();
     assert_eq!(record.version, "1.1.0");
     assert_eq!(
-        installer.installed_state().await.unwrap(),
+        installer.versions().installed_state().await.unwrap(),
         pack_file_state(PackAction::Play, Some("1.1.0"), Some("1.1.0"))
     );
-    let history = installer.history.entries().await.unwrap();
+    let history = installer.shared.history.entries().await.unwrap();
     assert_eq!(history[0].item.action, DownloadAction::Update);
     assert_eq!(history[0].item.file, "Fabulously Optimized-1.1.0.mrpack");
 
     std::fs::remove_file(instance.join("mods/iris.jar")).unwrap();
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(read("mods/iris.jar"), b"iris mod");
     let asked_for: Vec<_> = site.requests().split_off(requests);
     assert_eq!(
@@ -3184,7 +3412,7 @@ async fn newer_pack_file_updates_the_instance_and_keeps_what_the_player_switched
         "the switched-off file is not asked for again"
     );
 
-    installer.repair(&source).await.unwrap();
+    installer.modpack().repair(&source).await.unwrap();
     assert_eq!(read("mods/sodium.jar"), b"sodium mod two");
     assert!(!instance.join("mods/sodium.jar.disabled").exists());
     assert_eq!(asked(&source), 0);
@@ -3198,7 +3426,7 @@ async fn pack_file_with_a_wrong_hash_fails_with_the_file_named() {
     let source = pack(&site);
     site.page("/pack/lithium.jar", b"not the lithium the index names");
 
-    let failed = installer.install(&source).await;
+    let failed = installer.modpack().install(&source).await;
 
     assert!(
         matches!(&failed, Err(InstallError::Downloads(names)) if names == &["lithium.jar"]),
@@ -3208,7 +3436,7 @@ async fn pack_file_with_a_wrong_hash_fails_with_the_file_named() {
     assert_eq!(pack::record(instance).await.unwrap(), None);
     assert!(!instance.join("mods/lithium.jar").exists());
     assert_eq!(
-        installer.installed_state().await.unwrap().action,
+        installer.versions().installed_state().await.unwrap().action,
         PackAction::Install
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -3223,11 +3451,11 @@ async fn pack_file_that_is_gone_is_reported_unless_its_release_is_installed() {
     std::fs::remove_file(instance.join("pack.mrpack")).unwrap();
 
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::PackFileGone)
     ));
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         PackState {
             action: PackAction::Install,
             installed: None,
@@ -3243,23 +3471,23 @@ async fn pack_file_that_is_gone_is_reported_unless_its_release_is_installed() {
     ));
 
     std::fs::write(instance.join("pack.mrpack"), kept).unwrap();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     std::fs::remove_file(instance.join("pack.mrpack")).unwrap();
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         pack_file_state(PackAction::Play, Some("1.0.0"), None)
     );
     assert!(installer.profile().await.is_ok());
     std::fs::remove_file(instance.join("mods/lithium.jar")).unwrap();
     assert!(matches!(
-        installer.install(&source).await,
+        installer.modpack().install(&source).await,
         Err(InstallError::PackFileGone)
     ));
     assert!(matches!(
-        installer.repair(&source).await,
+        installer.modpack().repair(&source).await,
         Err(InstallError::PackFileGone)
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -3292,10 +3520,10 @@ async fn pack_file_with_fabric_installs_the_loader_and_starts_through_knot() {
     let installer = installers.new_for(&instance);
     let source = pack(&site);
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert!(instance.folder().join("mods/sodium.jar").is_file());
-    let state = installer.installed_state().await.unwrap();
+    let state = installer.versions().installed_state().await.unwrap();
     assert_eq!(state.action, PackAction::Play);
     assert_eq!(state.game.unwrap().loader, Some(LoaderKind::Fabric));
     let profile = installer.profile().await.unwrap();
@@ -3313,10 +3541,11 @@ async fn pack_file_instance_lists_its_files_as_the_packs_and_switches_them_witho
         pack_file_installer("installer-pack-file-contents", "1.0.0").await;
     let source = pack(&site);
     let instance = installer.instance.folder().to_owned();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     std::fs::write(instance.join("mods/own.jar"), b"the player's own").unwrap();
 
     let contents = installer
+        .listing()
         .contents(&source, &no_site(), &no_site(), false)
         .await
         .unwrap();
@@ -3346,15 +3575,17 @@ async fn pack_file_instance_lists_its_files_as_the_packs_and_switches_them_witho
     assert_eq!(asked(&source), 0, "the app is not asked to place the files");
 
     installer
+        .manage()
         .content_switch("mods/lithium.jar", false)
         .await
         .unwrap();
     assert!(instance.join("mods/lithium.jar.disabled").is_file());
     assert!(!instance.join("added.json").exists());
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(instance.join("mods/lithium.jar.disabled").is_file());
 
     let refused = installer
+        .manage()
         .content_remove(&["mods/sodium.jar".to_owned()])
         .await;
     assert!(
@@ -3363,6 +3594,7 @@ async fn pack_file_instance_lists_its_files_as_the_packs_and_switches_them_witho
     );
     assert!(instance.join("mods/sodium.jar").is_file());
     installer
+        .manage()
         .content_remove(&["mods/own.jar".to_owned()])
         .await
         .unwrap();
@@ -3388,6 +3620,7 @@ async fn pack_file_is_imported_as_an_instance_named_by_modrinth_or_by_its_index(
     let modrinth = Modrinth::at(&site.url("")).unwrap();
 
     let imported = installers
+        .catalog()
         .import_pack_file(&known_path, &modrinth, &no_site())
         .await
         .unwrap();
@@ -3417,7 +3650,7 @@ async fn pack_file_is_imported_as_an_instance_named_by_modrinth_or_by_its_index(
     assert!(known_path.is_file(), "the picked file is left where it was");
     let installer = installers.of(&imported);
     assert_eq!(
-        installer.installed_state().await.unwrap(),
+        installer.versions().installed_state().await.unwrap(),
         pack_file_state(PackAction::Install, None, Some("1.0.0"))
     );
 
@@ -3428,6 +3661,7 @@ async fn pack_file_is_imported_as_an_instance_named_by_modrinth_or_by_its_index(
     let own_path = picked.join("own.mrpack");
     std::fs::write(&own_path, own).unwrap();
     let unknown = installers
+        .catalog()
         .import_pack_file(&own_path, &modrinth, &no_site())
         .await
         .unwrap();
@@ -3451,6 +3685,7 @@ async fn pack_file_is_imported_as_an_instance_named_by_modrinth_or_by_its_index(
     std::fs::write(&text, b"not a pack").unwrap();
     assert!(matches!(
         installers
+            .catalog()
             .import_pack_file(&text, &modrinth, &no_site())
             .await,
         Err(InstallError::NotAPack)
@@ -3467,13 +3702,14 @@ async fn pack_file_is_imported_as_an_instance_named_by_modrinth_or_by_its_index(
     std::fs::write(&unsafe_path, unsafe_loader).unwrap();
     assert!(matches!(
         installers
-            .import_pack_file(&unsafe_path, &modrinth, &no_site())
+            .catalog().import_pack_file(&unsafe_path, &modrinth, &no_site())
             .await,
         Err(InstallError::UnsupportedLoader(id)) if id == "quilt-../0.29.2"
     ));
     let unreachable = Modrinth::at("http://127.0.0.1:1").unwrap();
     assert!(matches!(
         installers
+            .catalog()
             .import_pack_file(&known_path, &unreachable, &no_site())
             .await,
         Err(InstallError::ContentSite(_))
@@ -3556,20 +3792,30 @@ async fn the_newest_version_of_a_pack_is_asked_for_once_a_minute_per_game() {
     let asked = || source.asked.load(std::sync::atomic::Ordering::SeqCst);
 
     let versions = installers
-        .instance_pack_versions(&instance, &source, ContentPage::default())
+        .of(&instance)
+        .versions()
+        .pack_versions(&source, ContentPage::default())
         .await
         .unwrap();
     assert_eq!(versions.newest.as_deref(), Some("9010443"));
     assert_eq!(asked(), 1, "the first page names the newest version itself");
-    let newest = installer.newest_pack_version(&source, &game).await.unwrap();
+    let newest = installer
+        .versions()
+        .newest_pack_version(&source, &game)
+        .await
+        .unwrap();
     assert_eq!(newest.map(|file| file.id), Some("9010443".to_owned()));
     assert_eq!(asked(), 1, "what the page said is kept for the next check");
 
     let other_game = GameVersion::parse("1.20.1", Some(&format!("neoforge-{VERSION}"))).unwrap();
     source.slow.store(true, std::sync::atomic::Ordering::SeqCst);
     let (first, second) = tokio::join!(
-        installer.newest_pack_version(&source, &other_game),
-        installer.newest_pack_version(&source, &other_game)
+        installer
+            .versions()
+            .newest_pack_version(&source, &other_game),
+        installer
+            .versions()
+            .newest_pack_version(&source, &other_game)
     );
     source
         .slow
@@ -3578,6 +3824,7 @@ async fn the_newest_version_of_a_pack_is_asked_for_once_a_minute_per_game() {
     assert_eq!(second.unwrap(), None);
     assert_eq!(asked(), 2, "two askers at once share one listing");
     installer
+        .versions()
         .newest_pack_version(&source, &other_game)
         .await
         .unwrap();
@@ -3597,7 +3844,7 @@ async fn curseforge_pack_instance_follows_the_newest_file_the_app_lists_and_keep
         ],
     );
     let folder = installer.instance.folder().to_owned();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     std::fs::write(folder.join("mods/own.jar"), b"the player's own").unwrap();
     let old = std::fs::read(folder.join("pack.zip")).unwrap();
     let fewer = [
@@ -3639,12 +3886,12 @@ async fn curseforge_pack_instance_follows_the_newest_file_the_app_lists_and_keep
         }),
     };
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "2.0.0", true)
     );
     let read = |path: &str| std::fs::read(folder.join(path)).unwrap();
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(
         read("pack.zip"),
@@ -3653,7 +3900,7 @@ async fn curseforge_pack_instance_follows_the_newest_file_the_app_lists_and_keep
     );
     assert!(folder.join("resourcepacks/faithful.zip").is_file());
 
-    installer.install_newest(&source).await.unwrap();
+    installer.modpack().install_newest(&source).await.unwrap();
 
     assert_eq!(read("mods/create.jar"), b"create mod");
     assert_eq!(read("shaderpacks/shader.zip"), b"shader");
@@ -3665,6 +3912,7 @@ async fn curseforge_pack_instance_follows_the_newest_file_the_app_lists_and_keep
     assert_eq!(record.version, "2.1.0");
     assert_eq!(pack::tests::file_ids(&record), [11, 14]);
     let found = installer
+        .shared
         .instances
         .find(&installer.instance.id)
         .await
@@ -3677,11 +3925,15 @@ async fn curseforge_pack_instance_follows_the_newest_file_the_app_lists_and_keep
         }
     );
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "2.1.0", false)
     );
 
-    installer.install_release(&source, "9010443").await.unwrap();
+    installer
+        .modpack()
+        .install_release(&source, "9010443")
+        .await
+        .unwrap();
 
     assert_eq!(read("resourcepacks/faithful.zip"), b"textures");
     assert_eq!(read("mods/own.jar"), b"the player's own");
@@ -3689,7 +3941,7 @@ async fn curseforge_pack_instance_follows_the_newest_file_the_app_lists_and_keep
     assert_eq!(record.version, "2.0.0");
     assert!(record.kept);
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "2.0.0", true)
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -3713,12 +3965,12 @@ async fn curseforge_pack_zip_instance_installs_its_files_through_the_app_and_sta
         }),
     };
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Install, None)
     );
     assert_eq!(asked(&source), 0, "the state needs nobody");
 
-    let outcome = installer.install(&source).await.unwrap();
+    let outcome = installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(outcome, InstallOutcome::default());
     let read = |path: &str| std::fs::read(folder.join(path)).unwrap();
@@ -3738,7 +3990,7 @@ async fn curseforge_pack_zip_instance_installs_its_files_through_the_app_and_sta
     assert_eq!(record.loader, format!("neoforge-{VERSION}"));
     assert_eq!(pack::tests::file_ids(&record), [11, 12, 13, 14]);
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, Some("2.0.0"))
     );
     assert!(
@@ -3752,7 +4004,7 @@ async fn curseforge_pack_zip_instance_installs_its_files_through_the_app_and_sta
     );
     assert!(installer.profile().await.is_ok());
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(asked(&source), 2, "a complete release asks nothing again");
     assert!(site
         .requests()
@@ -3774,7 +4026,7 @@ async fn curseforge_pack_zip_stops_before_a_blocked_file_and_names_its_page_and_
         curseforge_pack_installer("installer-cf-pack-manual", "1.0.0", &files).await;
     let folder = installer.instance.folder().to_owned();
 
-    let held = installer.install(&source).await;
+    let held = installer.modpack().install(&source).await;
 
     let Err(InstallError::ManualFiles(manual)) = &held else {
         panic!("{held:?}");
@@ -3791,7 +4043,7 @@ async fn curseforge_pack_zip_stops_before_a_blocked_file_and_names_its_page_and_
 
     std::fs::create_dir_all(folder.join("mods")).unwrap();
     std::fs::write(folder.join("mods/blocked.jar"), b"blocked mod").unwrap();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(
         std::fs::read(folder.join("mods/create.jar")).unwrap(),
@@ -3832,7 +4084,7 @@ async fn curseforge_pack_zip_that_lists_a_file_nobody_places_names_it_and_instal
     write_pack_zip(instance.folder(), "1.0.0", &listed);
     let installer = installers.new_for(&instance);
 
-    let refused = installer.install(&source).await;
+    let refused = installer.modpack().install(&source).await;
 
     assert!(
         matches!(&refused, Err(InstallError::PackFilesUnresolved(ids)) if ids == &["file 99"]),
@@ -3870,7 +4122,7 @@ async fn file_curseforge_blocks_comes_from_modrinth_when_it_has_the_same_bytes()
         br#"{"hits":[{"project_id":"mirrorP1","project_type":"mod","slug":"blocked","author":"someone","title":"Blocked","description":"","categories":["neoforge"],"downloads":1,"icon_url":null}],"offset":0,"limit":1,"total_hits":1}"#,
     );
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(
         std::fs::read(folder.join("mods/blocked.jar")).unwrap(),
@@ -3908,7 +4160,11 @@ async fn curseforge_pack_zip_is_imported_as_an_instance_named_by_curseforge_or_b
             &[],
         );
 
-    let preview = installers.peek_pack_file(&zip_path).await.unwrap();
+    let preview = installers
+        .catalog()
+        .peek_pack_file(&zip_path)
+        .await
+        .unwrap();
     assert_eq!(
         preview,
         PackFilePreview {
@@ -3925,6 +4181,7 @@ async fn curseforge_pack_zip_is_imported_as_an_instance_named_by_curseforge_or_b
     );
 
     let imported = installers
+        .catalog()
         .import_pack_file(&zip_path, &modrinth, &curseforge)
         .await
         .unwrap();
@@ -3956,6 +4213,7 @@ async fn curseforge_pack_zip_is_imported_as_an_instance_named_by_curseforge_or_b
     );
 
     let unknown = installers
+        .catalog()
         .import_pack_file(&zip_path, &modrinth, &no_site())
         .await
         .unwrap();
@@ -3974,6 +4232,7 @@ async fn curseforge_pack_zip_is_imported_as_an_instance_named_by_curseforge_or_b
     let down = FakeContent::new(ProjectSource::Curseforge).down();
     assert!(matches!(
         installers
+            .catalog()
             .import_pack_file(&zip_path, &modrinth, &down)
             .await,
         Err(InstallError::ContentSite(_))
@@ -4006,6 +4265,7 @@ async fn curseforge_pack_version_is_added_from_its_zip_or_refused_when_its_autho
         .file(&site, "995001", "9010444", "cr-pack-1.3.4.zip", None, &[]);
 
     let added = installers
+        .catalog()
         .add_pack_version(&curseforge, "9010443")
         .await
         .unwrap();
@@ -4023,6 +4283,7 @@ async fn curseforge_pack_version_is_added_from_its_zip_or_refused_when_its_autho
     assert_eq!(
         installers
             .of(&added)
+            .versions()
             .installed_state()
             .await
             .unwrap()
@@ -4030,7 +4291,10 @@ async fn curseforge_pack_version_is_added_from_its_zip_or_refused_when_its_autho
         Some("1.3.3".into())
     );
 
-    let blocked = installers.add_pack_version(&curseforge, "9010444").await;
+    let blocked = installers
+        .catalog()
+        .add_pack_version(&curseforge, "9010444")
+        .await;
     assert!(
         matches!(&blocked, Err(InstallError::ContentManual { name, .. }) if name == "cr-pack-1.3.4.zip"),
         "{blocked:?}"
@@ -4062,6 +4326,7 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
     site.page("/version/packVers", &serde_json::to_vec(&fitting).unwrap());
     let modrinth = Modrinth::at(&site.url("")).unwrap();
     installers
+        .catalog()
         .search_packs(
             &modrinth,
             "fab",
@@ -4079,19 +4344,22 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
 
     let before = folders();
     site.hold("/files/fo.mrpack");
-    let (result, seen) = tokio::join!(installers.add_pack_version(&modrinth, "packVers"), async {
-        until(|| {
-            installers
-                .running()
-                .first()
-                .is_some_and(|run| run.status.progress.total > 0)
-        })
-        .await;
-        let run = installers.running().remove(0);
-        assert!(installers.cancel(&run.instance));
-        site.release("/files/fo.mrpack");
-        run
-    });
+    let (result, seen) = tokio::join!(
+        installers.catalog().add_pack_version(&modrinth, "packVers"),
+        async {
+            until(|| {
+                installers
+                    .running()
+                    .first()
+                    .is_some_and(|run| run.status.progress.total > 0)
+            })
+            .await;
+            let run = installers.running().remove(0);
+            assert!(installers.cancel(&run.instance));
+            site.release("/files/fo.mrpack");
+            run
+        }
+    );
 
     assert!(matches!(result, Err(InstallError::Cancelled)), "{result:?}");
     assert_eq!(seen.item.kind, DownloadKind::Modpack);
@@ -4111,7 +4379,7 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
     tokio::select! {
         biased;
         () = until(|| !installers.running().is_empty()) => {}
-        _ = installers.add_pack_version(&modrinth, "packVers") => {
+        _ = installers.catalog().add_pack_version(&modrinth, "packVers") => {
             panic!("the add must still be under way")
         }
     }
@@ -4123,22 +4391,18 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
         .map(|entry| entry.path())
         .find(|folder| folder.join("pack.adding").is_file())
         .expect("the abandoned instance is marked");
-    let fresh = Installers::with(
-        Layout::new(&root),
+    let fresh = Installers::with(fresh_shared(
+        &root,
         Instances::new(&root, Channel::Dev),
-        Downloader::for_tests(),
-        Mojang::default(),
-        LoaderSources::default(),
         ProjectCache::in_memory().unwrap(),
-        DownloadHistory::in_memory().unwrap(),
-        test_sites(),
-    );
+    ));
     assert!(
         !left.exists(),
         "the next start removes the abandoned instance"
     );
     assert_eq!(folders(), before);
     assert!(fresh
+        .shared
         .instances
         .list()
         .await
@@ -4150,7 +4414,10 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
     site.page("/files/fo.mrpack", not_a_pack);
     let wrong = pack_version_on_modrinth(&site, "notPack0", "neoforge", "1.21.1", not_a_pack);
     site.page("/version/notPack0", &serde_json::to_vec(&wrong).unwrap());
-    let result = installers.add_pack_version(&modrinth, "notPack0").await;
+    let result = installers
+        .catalog()
+        .add_pack_version(&modrinth, "notPack0")
+        .await;
 
     assert!(matches!(result, Err(InstallError::NotAPack)), "{result:?}");
     assert_eq!(
@@ -4162,6 +4429,7 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
 
     site.page("/files/fo.mrpack", &pack);
     let added = installers
+        .catalog()
         .add_pack_version(&modrinth, "packVers")
         .await
         .unwrap();
@@ -4271,22 +4539,22 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
     };
 
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         pack_file_state(PackAction::Install, None, Some("1.0.0")),
         "the version the instance was made with is installed first"
     );
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
     assert_eq!(read("mods/lithium.jar"), b"lithium mod");
     std::fs::write(instance.join("mods/own.jar"), b"the player's own").unwrap();
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "1.0.0", true),
         "the Fabric version is not for this instance, the NeoForge one is the newer version"
     );
     let requests = site.requests().len();
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(
         site.requests().len(),
@@ -4296,7 +4564,7 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
     assert_eq!(read("mods/lithium.jar"), b"lithium mod");
     assert_eq!(read("pack.mrpack"), old);
 
-    installer.install_newest(&source).await.unwrap();
+    installer.modpack().install_newest(&source).await.unwrap();
 
     assert_eq!(read("mods/iris.jar"), b"iris mod");
     assert_eq!(read("mods/sodium.jar"), b"sodium mod");
@@ -4318,20 +4586,22 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         version_id: Some(id.into()),
     };
     let found = installer
+        .shared
         .instances
         .find(&installer.instance.id)
         .await
         .unwrap();
     assert_eq!(found.origin, held_now("newVers0"));
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "1.1.0", false)
     );
-    let history = installer.history.entries().await.unwrap();
+    let history = installer.shared.history.entries().await.unwrap();
     assert_eq!(history[0].item.action, DownloadAction::Update);
     assert_eq!(history[0].item.file, "fo-new.mrpack");
 
     installer
+        .modpack()
         .install_release(&source, "packVers")
         .await
         .unwrap();
@@ -4344,17 +4614,18 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
     assert_eq!(record.version, "1.0.0");
     assert!(record.kept, "a version picked over the newest is kept");
     let found = installer
+        .shared
         .instances
         .find(&installer.instance.id)
         .await
         .unwrap();
     assert_eq!(found.origin, held_now("packVers"));
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "1.0.0", true)
     );
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(
         !site
             .requests()
@@ -4367,17 +4638,20 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         "1.0.0"
     );
 
-    installer.install_newest(&source).await.unwrap();
+    installer.modpack().install_newest(&source).await.unwrap();
 
     let record = pack::record(&instance).await.unwrap().unwrap();
     assert_eq!(record.version, "1.1.0");
     assert!(!record.kept);
     assert_eq!(
-        installer.pack_state(&source).await.unwrap(),
+        installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "1.1.0", false)
     );
     assert!(matches!(
-        installer.install_release(&source, "notPack0").await,
+        installer
+            .modpack()
+            .install_release(&source, "notPack0")
+            .await,
         Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
     ));
 
@@ -4403,6 +4677,7 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         &serde_json::to_vec(&same_version).unwrap(),
     );
     installer
+        .modpack()
         .install_release(&source, "sameVers")
         .await
         .unwrap();
@@ -4416,6 +4691,7 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
     assert_eq!(record.version, "1.1.0");
     assert!(record.kept);
     let found = installer
+        .shared
         .instances
         .find(&installer.instance.id)
         .await
@@ -4433,12 +4709,16 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
     );
     site.page("/version/brokenV0", &serde_json::to_vec(&broken).unwrap());
     assert!(matches!(
-        installer.install_release(&source, "brokenV0").await,
+        installer
+            .modpack()
+            .install_release(&source, "brokenV0")
+            .await,
         Err(InstallError::NotAPack)
     ));
     assert_eq!(read("pack.mrpack"), same, "the kept file stays");
     assert!(!instance.join("pack.mrpack.new").exists());
     let found = installer
+        .shared
         .instances
         .find(&installer.instance.id)
         .await
@@ -4455,18 +4735,24 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
     );
     site.page("/version/oldVers0", &serde_json::to_vec(&ancient).unwrap());
     assert!(matches!(
-        installer.install_release(&source, "oldVers0").await,
+        installer
+            .modpack()
+            .install_release(&source, "oldVers0")
+            .await,
         Err(InstallError::PackUnfit)
     ));
     site.page("/version/fabVers0", &serde_json::to_vec(&fabric).unwrap());
     assert!(matches!(
-        installer.install_release(&source, "fabVers0").await,
+        installer
+            .modpack()
+            .install_release(&source, "fabVers0")
+            .await,
         Err(InstallError::PackForAnotherGame)
     ));
     assert_eq!(read("pack.mrpack"), same);
 
     std::fs::write(instance.join("pack.mrpack.new"), &newer).unwrap();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(
         read("pack.mrpack"),
         newer,
@@ -4510,13 +4796,19 @@ async fn pack_swap_stops_before_the_rename_when_the_instance_file_cannot_be_read
         &newer,
     );
     site.page("/version/newVers0", &serde_json::to_vec(&newest).unwrap());
-    let file = installer.sites.modrinth.file("newVers0").await.unwrap();
+    let file = installer
+        .shared
+        .sites
+        .modrinth
+        .file("newVers0")
+        .await
+        .unwrap();
     let instance_file = instance.join("instance.json");
     let written = std::fs::read(&instance_file).unwrap();
     std::fs::remove_file(&instance_file).unwrap();
     std::fs::create_dir(&instance_file).unwrap();
 
-    let refused = installer.fetch_pack_file(&file).await;
+    let refused = installer.versions().fetch_pack_file(&file).await;
 
     assert!(matches!(refused, Err(InstallError::Disk(_))), "{refused:?}");
     assert_eq!(
@@ -4531,10 +4823,11 @@ async fn pack_swap_stops_before_the_rename_when_the_instance_file_cannot_be_read
 
     std::fs::remove_dir(&instance_file).unwrap();
     std::fs::write(&instance_file, &written).unwrap();
-    installer.fetch_pack_file(&file).await.unwrap();
+    installer.versions().fetch_pack_file(&file).await.unwrap();
 
     assert_eq!(std::fs::read(&kept).unwrap(), newer);
     let found = installer
+        .shared
         .instances
         .find(&installer.instance.id)
         .await
@@ -4571,6 +4864,7 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
     let modrinth = Modrinth::at(&site.url("")).unwrap();
 
     let found = installers
+        .catalog()
         .search_packs(
             &modrinth,
             "fab",
@@ -4594,6 +4888,7 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
     assert_eq!(searches(), 1);
     assert_eq!(
         installers
+            .catalog()
             .count_packs(&modrinth, "", ContentFilters::default())
             .await
             .unwrap(),
@@ -4602,6 +4897,7 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
     assert_eq!(searches(), 2);
 
     let details = installers
+        .catalog()
         .pack_details(&modrinth, "1KVo5zza")
         .await
         .unwrap();
@@ -4615,11 +4911,15 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
             .as_bytes(),
     );
     assert!(matches!(
-        installers.pack_details(&modrinth, "AANobbMI").await,
+        installers
+            .catalog()
+            .pack_details(&modrinth, "AANobbMI")
+            .await,
         Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
     ));
 
     let versions = installers
+        .catalog()
         .pack_versions(&modrinth, "1KVo5zza", ContentPage::default())
         .await
         .unwrap();
@@ -4632,7 +4932,9 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
     assert_eq!(versions.held, None);
 
     let newest = |loader, version: Option<&str>| {
-        installers.pack_newest(&modrinth, "1KVo5zza", loader, version.map(str::to_owned))
+        installers
+            .catalog()
+            .pack_newest(&modrinth, "1KVo5zza", loader, version.map(str::to_owned))
     };
     assert_eq!(newest(None, None).await.unwrap().id, "packVers");
     assert_eq!(
@@ -4650,11 +4952,15 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
     ));
 
     assert!(matches!(
-        installers.add_pack_version(&modrinth, "oldVers0").await,
+        installers
+            .catalog()
+            .add_pack_version(&modrinth, "oldVers0")
+            .await,
         Err(InstallError::PackUnfit)
     ));
     let before = site.requests().len();
     let added = installers
+        .catalog()
         .add_pack_version(&modrinth, "packVers")
         .await
         .unwrap();
@@ -4693,6 +4999,7 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
     );
 
     let found = installers
+        .catalog()
         .search_packs(
             &modrinth,
             "fab",
@@ -4703,12 +5010,14 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
         .unwrap();
     assert_eq!(found.projects[0].instance, Some(added.id.clone()));
     let versions = installers
+        .catalog()
         .pack_versions(&modrinth, "1KVo5zza", ContentPage::default())
         .await
         .unwrap();
     assert_eq!(versions.held.as_deref(), Some("packVers"));
 
     let preview = installers
+        .catalog()
         .peek_pack_file(&picked.join("pack.mrpack"))
         .await
         .unwrap();
@@ -4729,7 +5038,7 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
     let text = picked.join("notes.txt");
     std::fs::write(&text, b"not a pack").unwrap();
     assert!(matches!(
-        installers.peek_pack_file(&text).await,
+        installers.catalog().peek_pack_file(&text).await,
         Err(InstallError::NotAPack)
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -4758,7 +5067,12 @@ async fn install_from_before_there_were_instances_is_started_without_a_download(
     let (installers, site, root, _) = installers("installer-adopted").await;
     let source = pack(&site);
     let before = first_instance(&root).await;
-    installers.of(&before).install(&source).await.unwrap();
+    installers
+        .of(&before)
+        .modpack()
+        .install(&source)
+        .await
+        .unwrap();
     std::fs::remove_file(before.folder().join("instance.json")).unwrap();
     let kept = files_in(before.folder());
 
@@ -4768,7 +5082,7 @@ async fn install_from_before_there_were_instances_is_started_without_a_download(
     assert_ne!(adopted.id, before.id);
     let installer = installers.of(&adopted);
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
     assert!(installer.profile().await.is_ok());
     let mut now = files_in(adopted.folder());
@@ -4785,13 +5099,18 @@ async fn two_instances_in_one_data_folder_do_not_touch_each_other() {
     let second = another_instance(&root, "Createrington").await;
     assert_eq!(second.folder(), root.join("instances/Createrington"));
 
-    installers.of(&first).install(&source).await.unwrap();
+    installers
+        .of(&first)
+        .modpack()
+        .install(&source)
+        .await
+        .unwrap();
 
     assert!(first.folder().join("mods/create.jar").is_file());
     assert_eq!(std::fs::read_dir(second.folder()).unwrap().count(), 1);
     let untouched = installers.of(&second);
     assert_eq!(
-        untouched.installed_state().await.unwrap().action,
+        untouched.versions().installed_state().await.unwrap().action,
         PackAction::Install
     );
     assert!(matches!(
@@ -4802,7 +5121,12 @@ async fn two_instances_in_one_data_folder_do_not_touch_each_other() {
     std::fs::write(first.folder().join("mods/own.jar"), b"the player's own").unwrap();
     let before = files_in(first.folder());
     let requests = site.requests().len();
-    installers.of(&second).install(&source).await.unwrap();
+    installers
+        .of(&second)
+        .modpack()
+        .install(&source)
+        .await
+        .unwrap();
 
     let asked = site.requests().split_off(requests);
     assert!(
@@ -4821,7 +5145,12 @@ async fn two_instances_in_one_data_folder_do_not_touch_each_other() {
     assert!(!first.folder().exists());
     assert_eq!(files_in(second.folder()), kept);
     let requests = site.requests().len();
-    installers.of(&second).install(&source).await.unwrap();
+    installers
+        .of(&second)
+        .modpack()
+        .install(&source)
+        .await
+        .unwrap();
     assert_eq!(site.requests().len(), requests);
     assert!(installers.of(&second).profile().await.is_ok());
     let _ = std::fs::remove_dir_all(&root);
@@ -4840,8 +5169,10 @@ async fn two_instances_install_at_the_same_time_and_one_is_cancelled_alone() {
     };
     site.hold("/files/13");
 
-    let (stopped, finished, ()) =
-        tokio::join!(one.install(&source), other.install(&source), async {
+    let (stopped, finished, ()) = tokio::join!(
+        one.modpack().install(&source),
+        other.modpack().install(&source),
+        async {
             until(|| asked_for("/files/13") == 2).await;
             for id in [&first.id, &second.id] {
                 let status = installers.status(id);
@@ -4853,7 +5184,8 @@ async fn two_instances_install_at_the_same_time_and_one_is_cancelled_alone() {
             until(|| !installers.status(&first.id).running).await;
             assert!(installers.status(&second.id).running);
             site.release("/files/13");
-        });
+        }
+    );
 
     assert!(matches!(stopped, Err(InstallError::Cancelled)));
     finished.unwrap();
@@ -4880,7 +5212,7 @@ async fn an_instance_keeps_its_installer_until_it_is_removed() {
     assert!(Arc::ptr_eq(&installer, &installers.of(&instance)));
     assert!(!Arc::ptr_eq(&installer, &installers.of(&other)));
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_ne!(installers.status(&instance.id), idle(0, 0));
     assert_eq!(installers.status(&instance.id), installer.status());
     assert_eq!(installers.status(&other.id), idle(0, 0));
@@ -4899,7 +5231,7 @@ async fn instance_whose_folder_was_renamed_is_installed_into_where_it_is_now() {
     let source = pack(&site);
     let instance = first_instance(&root).await;
     let before = installers.of(&instance);
-    before.install(&source).await.unwrap();
+    before.modpack().install(&source).await.unwrap();
     let renamed = root.join("instances").join("renamed by hand");
     std::fs::rename(instance.folder(), &renamed).unwrap();
     let instances = Instances::new(&root, Channel::Dev);
@@ -4911,11 +5243,11 @@ async fn instance_whose_folder_was_renamed_is_installed_into_where_it_is_now() {
     assert!(!Arc::ptr_eq(&installer, &before));
     assert!(Arc::ptr_eq(&installer, &installers.of(&moved)));
     assert_eq!(
-        installer.installed_state().await.unwrap().action,
+        installer.versions().installed_state().await.unwrap().action,
         PackAction::Play
     );
     let requests = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
     assert!(installer.profile().await.is_ok());
     assert!(!root.join("instances/dev").exists());
@@ -4943,21 +5275,21 @@ async fn instance_of_a_newer_launcher_is_refused_before_anything_is_asked_and_ca
     let requests = site.requests().len();
 
     let refused = [
-        installer.install(&source).await,
-        installer.install_newest(&source).await,
-        installer.install_release(&source, "1.0.0").await,
-        installer.repair(&source).await,
+        installer.modpack().install(&source).await,
+        installer.modpack().install_newest(&source).await,
+        installer.modpack().install_release(&source, "1.0.0").await,
+        installer.modpack().repair(&source).await,
     ];
 
     for result in refused {
         assert!(matches!(result, Err(InstallError::NewerLauncher)));
     }
     assert!(matches!(
-        installer.pack_state(&source).await,
+        installer.versions().pack_state(&source).await,
         Err(InstallError::NewerLauncher)
     ));
     assert!(matches!(
-        installer.installed_state().await,
+        installer.versions().installed_state().await,
         Err(InstallError::NewerLauncher)
     ));
     assert!(matches!(

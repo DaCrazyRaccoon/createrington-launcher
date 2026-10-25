@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::{path::Path, sync::Mutex};
 
 use launcher_api::{
     ContentCategory, ContentDependency, ContentDownload, ContentFiles, ContentQuery, ContentSearch,
@@ -8,8 +8,10 @@ use launcher_content::{ContentError, HashedFile, IdentifiedFile, PackFit, Projec
 
 use super::*;
 use crate::{
-    content::{ContentItem, Identified, UNKNOWN_FOR_SECS},
+    adding::{DependencyState, Placement},
+    content::{AddedSource, ContentItem, Identified, CONTENT_STAGING_DIR, UNKNOWN_FOR_SECS},
     hash::Sha1,
+    history::DownloadAction,
     installer::tests::{custom_installer, installer, pack, pack_file_installer, pack_of},
     pack::tests::{Listed, MODS},
     testing::{archive_of, Site},
@@ -363,6 +365,7 @@ async fn fabric_and_quilt_instances_ask_for_mods_of_their_loader() {
         let page = ContentPage { page: 0, limit: 20 };
 
         let mods = installer
+            .manage()
             .content_search(
                 &modrinth,
                 ContentKind::Mod,
@@ -408,6 +411,7 @@ async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pac
     let page = ContentPage { page: 0, limit: 20 };
 
     let mods = installer
+        .manage()
         .content_search(
             &modrinth,
             ContentKind::Mod,
@@ -421,11 +425,17 @@ async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pac
         "plain Minecraft loads no mods"
     );
     assert!(matches!(
-        installer.content_plan_newest(&modrinth, "sodium").await,
+        installer
+            .adding()
+            .content_plan_newest(&modrinth, "sodium")
+            .await,
         Err(InstallError::NoLoader)
     ));
     assert!(matches!(
-        installer.content_plan(&modrinth, "sodium-v1").await,
+        installer
+            .adding()
+            .content_plan(&modrinth, "sodium-v1")
+            .await,
         Err(InstallError::NoLoader)
     ));
     assert!(modrinth
@@ -434,6 +444,7 @@ async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pac
         .all(|asked| !asked.starts_with("search")));
 
     let packs = installer
+        .manage()
         .content_search(
             &modrinth,
             ContentKind::Resourcepack,
@@ -454,16 +465,22 @@ async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pac
     assert_eq!(packs.projects[0].installed, None);
 
     installer
+        .adding()
         .content_install(&modrinth, "faithful-v1", &[])
         .await
         .unwrap();
     let versions = installer
+        .manage()
         .content_versions(&modrinth, "faithful", page)
         .await
         .unwrap();
     assert_eq!(versions.installed.as_deref(), Some("faithful-v1"));
     assert_eq!(versions.target.minecraft_version.as_deref(), Some("1.21.1"));
-    let updates = installer.content_updates(&modrinth, false).await.unwrap();
+    let updates = installer
+        .manage()
+        .content_updates(&modrinth, false)
+        .await
+        .unwrap();
     assert!(updates.updates.is_empty());
     assert!(installer.record().await.unwrap().is_none());
 }
@@ -472,7 +489,7 @@ async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pac
 async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instance_holds() {
     let (installer, site, _root, _) = installer("manage-versions").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let curseforge = FakeContent::new(ProjectSource::Curseforge)
         .project("1011", "create", ContentKind::Mod)
         .project("2020", "textures", ContentKind::Resourcepack)
@@ -489,6 +506,7 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
     let page = ContentPage { page: 0, limit: 20 };
 
     let versions = installer
+        .manage()
         .content_versions(&curseforge, "1011", page)
         .await
         .unwrap();
@@ -506,6 +524,7 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
     assert_eq!(versions.pagination.total, 2);
 
     let textures = installer
+        .manage()
         .content_versions(&curseforge, "2020", page)
         .await
         .unwrap();
@@ -516,16 +535,19 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
     );
 
     let missing = installer
+        .manage()
         .content_versions(&curseforge, "9", page)
         .await
         .unwrap_err();
     assert!(matches!(missing, InstallError::ContentNotFound(_)));
 
     installer
+        .adding()
         .content_install(&curseforge, "7000", &[])
         .await
         .unwrap();
     let versions = installer
+        .manage()
         .content_versions(&curseforge, "1011", page)
         .await
         .unwrap();
@@ -536,11 +558,13 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
     );
 
     let details = installer
+        .manage()
         .content_details(&curseforge, "1011")
         .await
         .unwrap();
     assert_eq!(details.project.name, "Project create");
     let cached = installer
+        .shared
         .cache
         .lookup(vec![(ProjectSource::Curseforge, "1011".into())])
         .await
@@ -569,8 +593,12 @@ async fn added_record(instance: &Path) -> Added {
 }
 
 async fn paths_and_origins(installer: &Installer) -> Vec<(String, bool, String)> {
-    let (record, added) = installer.record_and_added().await.unwrap();
-    let entries = installer.entries(record.as_ref(), &added).await.unwrap();
+    let (record, added) = installer.manage().record_and_added().await.unwrap();
+    let entries = installer
+        .manage()
+        .entries(record.as_ref(), &added)
+        .await
+        .unwrap();
     entries
         .iter()
         .map(|entry| {
@@ -592,15 +620,17 @@ async fn a_switched_pack_file_keeps_its_state_through_the_check_and_an_update_an
 {
     let (installer, site, root, _) = installer("manage-switch").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let mods = instance.join("mods");
 
     installer
+        .manage()
         .content_switch("mods/create.jar", false)
         .await
         .unwrap();
     installer
+        .manage()
         .content_switch("mods/optional.jar.disabled", true)
         .await
         .unwrap();
@@ -613,17 +643,24 @@ async fn a_switched_pack_file_keeps_its_state_through_the_check_and_an_update_an
         added.choice_for(Some(&create), 11).unwrap().enabled,
         Some(false)
     );
-    let missing = installer.content_switch("mods/gone.jar", true).await;
+    let missing = installer
+        .manage()
+        .content_switch("mods/gone.jar", true)
+        .await;
     assert!(matches!(missing, Err(InstallError::ContentMissing)));
-    let outside = installer.content_switch("config/x.toml", false).await;
+    let outside = installer
+        .manage()
+        .content_switch("config/x.toml", false)
+        .await;
     assert!(matches!(outside, Err(InstallError::ContentMissing)));
     installer
+        .manage()
         .content_switch("mods/create.jar.disabled", false)
         .await
         .unwrap();
     assert_eq!(names(&mods), ["create.jar.disabled", "optional.jar"]);
 
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(names(&mods), ["create.jar.disabled", "optional.jar"]);
     let record = pack::record(&instance).await.unwrap().unwrap();
     assert!(record
@@ -650,11 +687,11 @@ async fn a_switched_pack_file_keeps_its_state_through_the_check_and_an_update_an
             }
         }
     }
-    installer.install(&newer).await.unwrap();
+    installer.modpack().install(&newer).await.unwrap();
     assert_eq!(names(&mods), ["create-2.jar.disabled", "optional.jar"]);
     assert_eq!(added_record(&instance).await.choices.len(), 2);
 
-    installer.repair(&newer).await.unwrap();
+    installer.modpack().repair(&newer).await.unwrap();
     assert_eq!(names(&mods), ["create-2.jar", "optional.jar.disabled"]);
     assert_eq!(added_record(&instance).await, Added::default());
     assert!(!instance.join("added.json").exists());
@@ -666,18 +703,20 @@ async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_r
 ) {
     let (installer, site, root, _) = installer("manage-remove-pack").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let mods = instance.join("mods");
     let curseforge = FakeContent::new(ProjectSource::Curseforge)
         .project("1099", "addon", ContentKind::Mod)
         .file(&site, "1099", "9000", "addon.jar", Some(&jar("addon")), &[]);
     installer
+        .adding()
         .content_install(&curseforge, "9000", &[])
         .await
         .unwrap();
 
     installer
+        .manage()
         .content_remove(&[
             "mods/create.jar".to_owned(),
             "shaderpacks/shader.zip".to_owned(),
@@ -702,7 +741,7 @@ async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_r
         .all(|(path, _, _)| path != "mods/create.jar" && path != "shaderpacks/shader.zip"));
 
     std::fs::remove_file(instance.join("resourcepacks/faithful.zip")).unwrap();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(instance.join("resourcepacks/faithful.zip").exists());
     assert_eq!(names(&mods), ["addon.jar", "optional.jar.disabled"]);
     assert!(!instance.join("shaderpacks/shader.zip").exists());
@@ -722,12 +761,12 @@ async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_r
             }
         }
     }
-    installer.install(&newer).await.unwrap();
+    installer.modpack().install(&newer).await.unwrap();
     assert_eq!(names(&mods), ["addon.jar", "optional.jar.disabled"]);
     assert!(!instance.join("shaderpacks/shader.zip").exists());
     assert_eq!(added_record(&instance).await.choices.len(), 2);
 
-    installer.repair(&newer).await.unwrap();
+    installer.modpack().repair(&newer).await.unwrap();
     assert_eq!(
         names(&mods),
         ["addon.jar", "create-2.jar", "optional.jar.disabled"]
@@ -742,7 +781,7 @@ async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_r
 #[tokio::test]
 async fn the_jars_that_cannot_run_without_a_jar_are_named_before_it_is_deleted() {
     let (installer, site, root, _) = installer("manage-remove-needed").await;
-    installer.install(&pack(&site)).await.unwrap();
+    installer.modpack().install(&pack(&site)).await.unwrap();
     let mods = root.join("instances/dev/mods");
     let requiring_create = |mod_id: &str| {
         let toml = format!(
@@ -756,6 +795,7 @@ async fn the_jars_that_cannot_run_without_a_jar_are_named_before_it_is_deleted()
     std::fs::write(mods.join("alone.jar"), jar("alone")).unwrap();
 
     let of_pack = installer
+        .manage()
         .content_remove_plan("mods/create.jar")
         .await
         .unwrap();
@@ -767,17 +807,19 @@ async fn the_jars_that_cannot_run_without_a_jar_are_named_before_it_is_deleted()
     assert!(of_pack.only_needed.is_empty());
     for path in ["mods/gears.jar", "mods/alone.jar", "shaderpacks/shader.zip"] {
         assert_eq!(
-            installer.content_remove_plan(path).await.unwrap(),
+            installer.manage().content_remove_plan(path).await.unwrap(),
             RemovePlan::default()
         );
     }
 
     installer
+        .manage()
         .content_switch("mods/create.jar", false)
         .await
         .unwrap();
     assert_eq!(
         installer
+            .manage()
             .content_remove_plan("mods/create.jar.disabled")
             .await
             .unwrap(),
@@ -805,12 +847,13 @@ async fn deleting_one_of_two_pack_files_of_a_project_leaves_the_other() {
             }
         }
     }
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let mods = instance.join("mods");
     assert_eq!(names(&mods), ["create-extras.jar", "create.jar"]);
 
     installer
+        .manage()
         .content_remove(&["mods/create.jar".to_owned()])
         .await
         .unwrap();
@@ -820,7 +863,7 @@ async fn deleting_one_of_two_pack_files_of_a_project_leaves_the_other() {
     assert!(added.choices[0].removed);
 
     std::fs::remove_file(instance.join("resourcepacks/faithful.zip")).unwrap();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert!(instance.join("resourcepacks/faithful.zip").exists());
     assert_eq!(names(&mods), ["create-extras.jar"]);
     let record = pack::record(&instance).await.unwrap().unwrap();
@@ -832,10 +875,11 @@ async fn deleting_one_of_two_pack_files_of_a_project_leaves_the_other() {
 #[tokio::test]
 async fn a_switch_finds_its_file_by_the_name_from_before_an_earlier_switch() {
     let (installer, site, root, _) = installer("manage-switch-twice").await;
-    installer.install(&pack(&site)).await.unwrap();
+    installer.modpack().install(&pack(&site)).await.unwrap();
     let mods = root.join("instances/dev/mods");
 
     installer
+        .manage()
         .content_switch("mods/create.jar", false)
         .await
         .unwrap();
@@ -844,22 +888,28 @@ async fn a_switch_finds_its_file_by_the_name_from_before_an_earlier_switch() {
         ["create.jar.disabled", "optional.jar.disabled"]
     );
     installer
+        .manage()
         .content_switch("mods/create.jar", true)
         .await
         .unwrap();
     assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
     installer
+        .manage()
         .content_switch("mods/optional.jar", true)
         .await
         .unwrap();
     assert_eq!(names(&mods), ["create.jar", "optional.jar"]);
     installer
+        .manage()
         .content_switch("mods/optional.jar.disabled", false)
         .await
         .unwrap();
     assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
 
-    let missing = installer.content_switch("mods/gone.jar", true).await;
+    let missing = installer
+        .manage()
+        .content_switch("mods/gone.jar", true)
+        .await;
     assert!(matches!(missing, Err(InstallError::ContentMissing)));
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -868,7 +918,7 @@ async fn a_switch_finds_its_file_by_the_name_from_before_an_earlier_switch() {
 async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_fitting_file() {
     let (installer, site, _root, _) = installer("manage-search").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let modrinth = FakeContent::new(ProjectSource::Modrinth)
         .project("sodium", "sodium", ContentKind::Mod)
         .project("create-m", "create", ContentKind::Mod)
@@ -918,12 +968,14 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
             &[],
         );
     installer
+        .adding()
         .content_install(&modrinth, "lithium-v1", &[])
         .await
         .unwrap();
 
     let page = ContentPage { page: 0, limit: 20 };
     let mods = installer
+        .manage()
         .content_search(
             &modrinth,
             ContentKind::Mod,
@@ -966,6 +1018,7 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
     assert_eq!(mods.pagination.total, 6);
     assert_eq!(
         installer
+            .manage()
             .content_count(&modrinth, ContentKind::Mod, "", ContentFilters::default())
             .await
             .unwrap(),
@@ -975,6 +1028,7 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
     assert_eq!(mods.target.loader, Some(ContentLoader::Neoforge));
 
     let packs = installer
+        .manage()
         .content_search(
             &modrinth,
             ContentKind::Resourcepack,
@@ -995,20 +1049,28 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
     );
 
     let plan = installer
+        .adding()
         .content_plan_newest(&modrinth, "sodium")
         .await
         .unwrap();
     assert_eq!(plan.file.id, "sodium-v2", "the newest file is planned");
     assert_eq!(plan.project.id, "sodium");
-    let unfit = installer.content_plan_newest(&modrinth, "nofile").await;
+    let unfit = installer
+        .adding()
+        .content_plan_newest(&modrinth, "nofile")
+        .await;
     assert!(matches!(unfit, Err(InstallError::ContentUnfit(name)) if name == "Project nofile"));
-    let missing = installer.content_plan_newest(&modrinth, "none").await;
+    let missing = installer
+        .adding()
+        .content_plan_newest(&modrinth, "none")
+        .await;
     assert!(matches!(
         missing,
         Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
     ));
 
     let updated = installer
+        .adding()
         .content_update(&modrinth, "sodium-v2")
         .await
         .unwrap();
@@ -1025,7 +1087,7 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
 ) {
     let (installer, site, root, _) = installer("manage-add").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let modrinth = FakeContent::new(ProjectSource::Modrinth)
         .project("sodium", "sodium", ContentKind::Mod)
@@ -1090,6 +1152,7 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         );
 
     let plan = installer
+        .adding()
         .content_plan(&modrinth, "sodium-v1")
         .await
         .unwrap();
@@ -1129,15 +1192,16 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         !iris.required,
         "iris is wanted by lithium, which brings it as optional for sodium"
     );
-    let unfit = installer.content_plan(&modrinth, "pack-v1").await;
+    let unfit = installer.adding().content_plan(&modrinth, "pack-v1").await;
     assert!(matches!(unfit, Err(InstallError::ContentUnfit(name)) if name == "Project a-modpack"));
-    let missing = installer.content_plan(&modrinth, "none").await;
+    let missing = installer.adding().content_plan(&modrinth, "none").await;
     assert!(matches!(
         missing,
         Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
     ));
 
     let installed = installer
+        .adding()
         .content_install(&modrinth, "sodium-v1", &["lithium".to_owned()])
         .await
         .unwrap();
@@ -1146,6 +1210,7 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
     assert!(installed.skipped.is_empty());
     assert!(!instance.join(CONTENT_STAGING_DIR).exists());
     let downloaded: Vec<_> = installer
+        .shared
         .history
         .entries()
         .await
@@ -1186,12 +1251,14 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
     assert!(listed.contains(&("mods/lithium.jar".into(), true, "added".into())));
     assert!(!listed.iter().any(|(path, _, _)| path == "mods/iris.jar"));
     let edges = installer
+        .shared
         .cache
         .lookup_dependencies(ProjectSource::Modrinth, "sodium-v1")
         .await
         .unwrap();
     assert_eq!(edges.len(), 6);
     let cached = installer
+        .shared
         .cache
         .lookup(vec![(ProjectSource::Modrinth, "lithium".into())])
         .await
@@ -1199,6 +1266,7 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
     assert_eq!(cached.len(), 1);
 
     let again = installer
+        .adding()
         .content_plan(&modrinth, "sodium-v1")
         .await
         .unwrap();
@@ -1209,6 +1277,7 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
     ));
 
     let installed = installer
+        .adding()
         .content_install(&modrinth, "twin-v1", &[])
         .await
         .unwrap();
@@ -1216,13 +1285,14 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
     assert_eq!(installed.skipped, ["twin.jar"]);
     assert!(!instance.join("mods/twin.jar").exists());
     assert_eq!(added_record(&instance).await.files.len(), 2);
-    let downloaded = installer.history.entries().await.unwrap();
+    let downloaded = installer.shared.history.entries().await.unwrap();
     assert!(
         !downloaded.iter().any(|entry| entry.item.file == "twin.jar"),
         "a file that was left out is no download"
     );
 
     let refused = installer
+        .adding()
         .content_install(&modrinth, "blocked-v1", &[])
         .await;
     assert!(matches!(
@@ -1231,22 +1301,26 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
     ));
 
     installer
+        .adding()
         .content_install(&modrinth, "iris-v1", &[])
         .await
         .unwrap();
     let remove = installer
+        .manage()
         .content_remove_plan("mods/lithium.jar")
         .await
         .unwrap();
     assert_eq!(remove.needed_by, ["mods/sodium.jar"]);
     assert_eq!(remove.only_needed, ["mods/iris.jar"]);
     let remove = installer
+        .manage()
         .content_remove_plan("mods/sodium.jar")
         .await
         .unwrap();
     assert!(remove.needed_by.is_empty());
     assert_eq!(remove.only_needed, ["mods/lithium.jar"]);
     let remove = installer
+        .manage()
         .content_remove_plan("mods/iris.jar")
         .await
         .unwrap();
@@ -1258,22 +1332,26 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
     assert!(remove.only_needed.is_empty());
     assert_eq!(
         installer
+            .manage()
             .content_remove_plan("mods/create.jar")
             .await
             .unwrap(),
         RemovePlan::default()
     );
     let missing = installer
+        .manage()
         .content_remove(&["mods/sodium.jar".to_owned(), "mods/gone.jar".to_owned()])
         .await;
     assert!(matches!(missing, Err(InstallError::ContentMissing)));
     assert!(instance.join("mods/sodium.jar").exists());
 
     installer
+        .manage()
         .content_switch("mods/lithium.jar", false)
         .await
         .unwrap();
     installer
+        .manage()
         .content_remove(&[
             "mods/sodium.jar".to_owned(),
             "mods/lithium.jar.disabled".to_owned(),
@@ -1291,7 +1369,7 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
 async fn dependencies_a_project_lists_next_to_itself_are_read_in_one_request() {
     let (installer, site, _, _) = installer("manage-add-listed").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let curseforge = FakeContent::new(ProjectSource::Curseforge)
         .project("1", "sodium", ContentKind::Mod)
         .project("2", "lithium", ContentKind::Mod)
@@ -1366,7 +1444,11 @@ async fn dependencies_a_project_lists_next_to_itself_are_read_in_one_request() {
         )
         .file(&site, "7", "71", "jade.jar", Some(&jar("jade")), &[]);
 
-    let plan = installer.content_plan(&curseforge, "10").await.unwrap();
+    let plan = installer
+        .adding()
+        .content_plan(&curseforge, "10")
+        .await
+        .unwrap();
 
     let planned = |project_id: &str| {
         plan.dependencies
@@ -1422,7 +1504,7 @@ async fn dependencies_a_project_lists_next_to_itself_are_read_in_one_request() {
 async fn a_switched_off_jar_does_not_hide_a_chosen_dependency() {
     let (installer, site, root, _) = installer("manage-add-off").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     std::fs::write(
         instance.join("mods/lithium-by-hand.jar.disabled"),
@@ -1450,6 +1532,7 @@ async fn a_switched_off_jar_does_not_hide_a_chosen_dependency() {
         );
 
     let plan = installer
+        .adding()
         .content_plan(&modrinth, "sodium-v1")
         .await
         .unwrap();
@@ -1459,6 +1542,7 @@ async fn a_switched_off_jar_does_not_hide_a_chosen_dependency() {
     ));
 
     let installed = installer
+        .adding()
         .content_install(&modrinth, "sodium-v1", &["lithium".to_owned()])
         .await
         .unwrap();
@@ -1473,13 +1557,14 @@ async fn a_switched_off_jar_does_not_hide_a_chosen_dependency() {
 async fn a_jar_is_not_switched_on_while_a_switched_on_jar_carries_its_mod() {
     let (installer, site, root, _) = installer("manage-switch-twin").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let mods = instance.join("mods");
     std::fs::write(mods.join("lithium.jar"), jar("lithium")).unwrap();
     std::fs::write(mods.join("lithium-twin.jar.disabled"), jar("lithium")).unwrap();
 
     let refused = installer
+        .manage()
         .content_switch("mods/lithium-twin.jar.disabled", true)
         .await;
     assert!(matches!(
@@ -1492,16 +1577,19 @@ async fn a_jar_is_not_switched_on_while_a_switched_on_jar_carries_its_mod() {
     assert!(mods.join("lithium.jar").exists());
 
     installer
+        .manage()
         .content_switch("mods/lithium.jar", false)
         .await
         .unwrap();
     installer
+        .manage()
         .content_switch("mods/lithium-twin.jar.disabled", true)
         .await
         .unwrap();
     assert!(mods.join("lithium-twin.jar").exists());
     assert!(mods.join("lithium.jar.disabled").exists());
     installer
+        .manage()
         .content_switch("mods/lithium-twin.jar", false)
         .await
         .unwrap();
@@ -1512,7 +1600,7 @@ async fn a_jar_is_not_switched_on_while_a_switched_on_jar_carries_its_mod() {
 async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
     let (installer, site, root, _) = installer("manage-elsewhere").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let curseforge = FakeContent::new(ProjectSource::Curseforge)
         .project("11", "culling", ContentKind::Mod)
@@ -1538,7 +1626,11 @@ async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
             &[],
         );
 
-    let mut blocked = installer.content_plan(&curseforge, "1101").await.unwrap();
+    let mut blocked = installer
+        .adding()
+        .content_plan(&curseforge, "1101")
+        .await
+        .unwrap();
     assert_eq!(blocked.file.download.url, None);
     assert_eq!(blocked.elsewhere, None);
 
@@ -1572,15 +1664,24 @@ async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
     assert_eq!(twin.sha1, blocked.file.sha1);
     assert_eq!(modrinth.asked(), ["identify 1"]);
 
-    let mut served = installer.content_plan(&curseforge, "1201").await.unwrap();
+    let mut served = installer
+        .adding()
+        .content_plan(&curseforge, "1201")
+        .await
+        .unwrap();
     served.look_elsewhere(&modrinth).await;
     assert_eq!(served.elsewhere, None);
 
     installer
+        .adding()
         .content_install(&curseforge, "1201", &[])
         .await
         .unwrap();
-    let mut update = installer.content_plan(&curseforge, "1202").await.unwrap();
+    let mut update = installer
+        .adding()
+        .content_plan(&curseforge, "1202")
+        .await
+        .unwrap();
     assert_eq!(update.replaces.as_deref(), Some("mods/served-1.jar"));
     update.look_elsewhere(&modrinth).await;
     assert_eq!(update.elsewhere, None);
@@ -1591,6 +1692,7 @@ async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
     );
 
     let installed = installer
+        .adding()
         .content_install(&modrinth, &twin.id, &[])
         .await
         .unwrap();
@@ -1601,6 +1703,7 @@ async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
     );
 
     let folder = installer
+        .manage()
         .content_folder(PackFolder::Shaderpacks)
         .await
         .unwrap();
@@ -1613,7 +1716,7 @@ async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
 async fn an_install_that_cannot_place_every_file_places_none_and_records_nothing() {
     let (installer, site, root, _) = installer("manage-install-conflict").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     std::fs::write(instance.join("mods/lithium.jar"), b"dropped in by hand").unwrap();
     let modrinth = FakeContent::new(ProjectSource::Modrinth)
@@ -1637,6 +1740,7 @@ async fn an_install_that_cannot_place_every_file_places_none_and_records_nothing
         );
 
     let refused = installer
+        .adding()
         .content_install(&modrinth, "sodium-v1", &["lithium".to_owned()])
         .await;
 
@@ -1667,12 +1771,18 @@ async fn placing_create_7(
             Some(b"create seven"),
             &[],
         );
-    let plan = installer.content_plan(&curseforge, "7000").await.unwrap();
-    let (record, added) = installer.record_and_added().await.unwrap();
-    let entries = installer.entries(record.as_ref(), &added).await.unwrap();
-    let replaced = Installer::entry_at(&entries, "mods/create.jar")
-        .cloned()
+    let plan = installer
+        .adding()
+        .content_plan(&curseforge, "7000")
+        .await
         .unwrap();
+    let (record, added) = installer.manage().record_and_added().await.unwrap();
+    let entries = installer
+        .manage()
+        .entries(record.as_ref(), &added)
+        .await
+        .unwrap();
+    let replaced = entry_at(&entries, "mods/create.jar").cloned().unwrap();
     let sha1 = plan.file.sha1.parse().unwrap();
     let staging = instance.join(CONTENT_STAGING_DIR);
     std::fs::create_dir_all(&staging).unwrap();
@@ -1705,14 +1815,17 @@ async fn create_in_record(instance: &Path) -> String {
 async fn a_file_that_cannot_be_moved_in_leaves_the_one_it_replaces_and_its_record() {
     let (installer, site, root, _) = installer("manage-place-fails").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let mods = instance.join("mods");
     let before = std::fs::read(mods.join("create.jar")).unwrap();
     let (placement, mut added, staging) =
         placing_create_7(&installer, &site, &instance, false).await;
 
-    let failed = installer.place(&staging, placement, 1, &mut added).await;
+    let failed = installer
+        .adding()
+        .place(&staging, placement, 1, &mut added)
+        .await;
 
     assert!(matches!(failed, Err(InstallError::Disk(_))));
     assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
@@ -1726,7 +1839,7 @@ async fn a_file_that_cannot_be_moved_in_leaves_the_one_it_replaces_and_its_recor
 async fn a_file_whose_predecessor_cannot_be_removed_is_taken_back_out() {
     let (installer, site, root, _) = installer("manage-place-remove-fails").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let mods = instance.join("mods");
     std::fs::create_dir_all(mods.join("held.jar")).unwrap();
@@ -1735,7 +1848,10 @@ async fn a_file_whose_predecessor_cannot_be_removed_is_taken_back_out() {
         placing_create_7(&installer, &site, &instance, true).await;
     placement.replaced.as_mut().unwrap().path = "mods/held.jar".to_owned();
 
-    let failed = installer.place(&staging, placement, 1, &mut added).await;
+    let failed = installer
+        .adding()
+        .place(&staging, placement, 1, &mut added)
+        .await;
 
     assert!(matches!(failed, Err(InstallError::Disk(_))));
     assert_eq!(
@@ -1755,7 +1871,7 @@ async fn a_file_whose_predecessor_cannot_be_removed_is_taken_back_out() {
 async fn a_pack_file_without_an_id_is_refused_before_the_disk_is_touched() {
     let (installer, site, root, _) = installer("manage-place-pack-file").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let mods = instance.join("mods");
     let (mut placement, mut added, staging) =
@@ -1768,7 +1884,10 @@ async fn a_pack_file_without_an_id_is_refused_before_the_disk_is_touched() {
         matched: None,
     };
 
-    let refused = installer.place(&staging, placement, 1, &mut added).await;
+    let refused = installer
+        .adding()
+        .place(&staging, placement, 1, &mut added)
+        .await;
 
     assert!(matches!(refused, Err(InstallError::PackFile(name)) if name == "create-7.jar"));
     assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
@@ -1782,10 +1901,14 @@ async fn a_pack_file_without_an_id_is_refused_before_the_disk_is_touched() {
 async fn a_site_that_does_not_answer_the_update_check_marks_the_answer_stale_instead_of_failing() {
     let (installer, site, root, _) = installer("manage-updates-site-down").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let down = FakeContent::new(ProjectSource::Curseforge).down();
 
-    let updates = installer.content_updates(&down, false).await.unwrap();
+    let updates = installer
+        .manage()
+        .content_updates(&down, false)
+        .await
+        .unwrap();
     assert!(updates.updates.is_empty());
     assert!(
         updates.stale,
@@ -1803,7 +1926,11 @@ async fn a_site_that_does_not_answer_the_update_check_marks_the_answer_stale_ins
             Some(b"create seven"),
             &[],
         );
-    let updates = installer.content_updates(&curseforge, false).await.unwrap();
+    let updates = installer
+        .manage()
+        .content_updates(&curseforge, false)
+        .await
+        .unwrap();
     assert!(
         updates
             .updates
@@ -1839,7 +1966,7 @@ async fn two_installed_files_of_one_project_each_get_their_own_answer() {
             }
         }
     }
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let curseforge = FakeContent::new(ProjectSource::Curseforge)
         .project("1011", "create", ContentKind::Mod)
         .file(
@@ -1851,7 +1978,11 @@ async fn two_installed_files_of_one_project_each_get_their_own_answer() {
             &[],
         );
 
-    let updates = installer.content_updates(&curseforge, false).await.unwrap();
+    let updates = installer
+        .manage()
+        .content_updates(&curseforge, false)
+        .await
+        .unwrap();
 
     let mut offered: Vec<(String, String, String)> = updates
         .updates
@@ -1885,7 +2016,11 @@ async fn two_installed_files_of_one_project_each_get_their_own_answer() {
         ["newest 5"],
         "every pack row is asked about once"
     );
-    let again = installer.content_updates(&curseforge, false).await.unwrap();
+    let again = installer
+        .manage()
+        .content_updates(&curseforge, false)
+        .await
+        .unwrap();
     assert_eq!(again.updates.len(), 2);
     assert_eq!(curseforge.asked().len(), 1);
     let _ = std::fs::remove_dir_all(&root);
@@ -1896,7 +2031,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
 ) {
     let (installer, site, root, _) = installer("manage-pack-update").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let mods = instance.join("mods");
     let curseforge = FakeContent::new(ProjectSource::Curseforge)
@@ -1910,15 +2045,25 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
             &[],
         );
 
-    let plan = installer.content_plan(&curseforge, "7000").await.unwrap();
+    let plan = installer
+        .adding()
+        .content_plan(&curseforge, "7000")
+        .await
+        .unwrap();
     assert_eq!(plan.replaces.as_deref(), Some("mods/create.jar"));
     installer
+        .manage()
         .content_switch("mods/create.jar", false)
         .await
         .unwrap();
-    let plan = installer.content_plan(&curseforge, "7000").await.unwrap();
+    let plan = installer
+        .adding()
+        .content_plan(&curseforge, "7000")
+        .await
+        .unwrap();
     assert_eq!(plan.replaces.as_deref(), Some("mods/create.jar.disabled"));
     let installed = installer
+        .adding()
         .content_install(&curseforge, "7000", &[])
         .await
         .unwrap();
@@ -1953,7 +2098,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
     )));
 
     let before = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(
         names(&mods),
         ["create-7.jar.disabled", "optional.jar.disabled"]
@@ -1966,10 +2111,11 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
     assert_eq!(downloaded, 0);
 
     installer
+        .manage()
         .content_switch("mods/create-7.jar.disabled", true)
         .await
         .unwrap();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(names(&mods), ["create-7.jar", "optional.jar.disabled"]);
 
     let newer_still = FakeContent::new(ProjectSource::Curseforge)
@@ -1992,6 +2138,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
             &[],
         );
     let updates = installer
+        .manage()
         .content_updates(&newer_still, false)
         .await
         .unwrap();
@@ -2001,25 +2148,35 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
     assert_eq!(updates.updates[0].newest.file_id, "7500");
     assert_eq!(newer_still.asked(), ["newest 4"]);
     let again = installer
+        .manage()
         .content_updates(&newer_still, false)
         .await
         .unwrap();
     assert_eq!(again, updates);
     assert_eq!(newer_still.asked().len(), 1);
-    installer.cache.backdate(PROJECTS_FRESH_FOR_SECS + 1).await;
+    installer
+        .shared
+        .cache
+        .backdate(PROJECTS_FRESH_FOR_SECS + 1)
+        .await;
     let aged = installer
+        .manage()
         .content_updates(&newer_still, false)
         .await
         .unwrap();
     assert!(aged.stale);
     assert_eq!(aged.updates, updates.updates);
     assert_eq!(newer_still.asked().len(), 1);
-    let refreshed = installer.content_updates(&newer_still, true).await.unwrap();
+    let refreshed = installer
+        .manage()
+        .content_updates(&newer_still, true)
+        .await
+        .unwrap();
     assert!(!refreshed.stale);
     assert_eq!(newer_still.asked().len(), 2);
 
     std::fs::remove_file(mods.join("create-7.jar")).unwrap();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
     let added = added_record(&instance).await;
     let choice = added
@@ -2029,6 +2186,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
     assert_eq!(choice.enabled, Some(true));
 
     installer
+        .adding()
         .content_install(&curseforge, "7000", &[])
         .await
         .unwrap();
@@ -2044,14 +2202,19 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
             Some(b"create five"),
             &[],
         );
-    installer.content_install(&older, "5", &[]).await.unwrap();
+    installer
+        .adding()
+        .content_install(&older, "5", &[])
+        .await
+        .unwrap();
     assert_eq!(names(&mods), ["create-5.jar", "optional.jar.disabled"]);
     installer
+        .manage()
         .content_switch("mods/optional.jar.disabled", true)
         .await
         .unwrap();
     let before = site.requests().len();
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     assert_eq!(
         names(&mods),
         ["create-5.jar", "optional.jar"],
@@ -2075,7 +2238,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
             file.project_id = 1011;
         }
     }
-    let outcome = installer.install(&release).await.unwrap();
+    let outcome = installer.modpack().install(&release).await.unwrap();
     assert_eq!(names(&mods), ["create-8.jar", "optional.jar"]);
     assert_eq!(
         outcome.replaced,
@@ -2097,7 +2260,7 @@ async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curse
 {
     let (installer, site, root, _) = installer("manage-identify").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let alpha = jar("alpha");
     let beta = jar("beta");
@@ -2133,6 +2296,7 @@ async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curse
     let held = {
         let _running = installer.claim().unwrap();
         installer
+            .listing()
             .contents(&source, &modrinth, &curseforge, false)
             .await
             .unwrap()
@@ -2149,6 +2313,7 @@ async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curse
     assert!(added_record(&instance).await.files.is_empty());
 
     let listed = installer
+        .listing()
         .contents(&source, &modrinth, &curseforge, false)
         .await
         .unwrap()
@@ -2237,13 +2402,21 @@ async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curse
         "the record holds the file as the site described it"
     );
 
-    let plan = installer.content_plan(&modrinth, "alpha-v1").await.unwrap();
+    let plan = installer
+        .adding()
+        .content_plan(&modrinth, "alpha-v1")
+        .await
+        .unwrap();
     assert_eq!(
         plan.replaces.as_deref(),
         Some("mods/alpha.jar"),
         "the recorded file is replaced by an install of its project like any added file"
     );
-    let updates = installer.content_updates(&curseforge, false).await.unwrap();
+    let updates = installer
+        .manage()
+        .content_updates(&curseforge, false)
+        .await
+        .unwrap();
     let newer: Vec<(String, String)> = updates
         .updates
         .iter()
@@ -2255,8 +2428,9 @@ async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curse
         "the recorded file is offered the newer file of its project"
     );
 
-    installer.cache.backdate(UNKNOWN_FOR_SECS + 1).await;
+    installer.shared.cache.backdate(UNKNOWN_FOR_SECS + 1).await;
     installer
+        .listing()
         .contents(&source, &modrinth, &curseforge, false)
         .await
         .unwrap();
@@ -2283,7 +2457,7 @@ async fn files_of_a_pack_listed_by_hash_are_matched_on_modrinth_by_the_hash_of_t
     let (installer, site, root, _) =
         pack_file_installer("manage-identify-pack-file", "1.0.0").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = installer.instance.folder().to_owned();
     std::fs::rename(
         instance.join("mods/sodium.jar"),
@@ -2322,6 +2496,7 @@ async fn files_of_a_pack_listed_by_hash_are_matched_on_modrinth_by_the_hash_of_t
         );
 
     let listed = installer
+        .listing()
         .contents(&source, &modrinth, &curseforge, false)
         .await
         .unwrap()
@@ -2379,6 +2554,7 @@ async fn files_of_a_pack_listed_by_hash_are_matched_on_modrinth_by_the_hash_of_t
     assert!(added_record(&instance).await.files.is_empty());
 
     let again = installer
+        .listing()
         .contents(&source, &modrinth, &curseforge, false)
         .await
         .unwrap()
@@ -2401,7 +2577,7 @@ async fn files_of_a_pack_listed_by_hash_are_matched_on_modrinth_by_the_hash_of_t
 async fn a_site_that_does_not_answer_leaves_the_files_unmatched_until_it_does() {
     let (installer, site, root, _) = installer("manage-identify-failing").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let alpha = jar("alpha");
     std::fs::write(instance.join("mods/alpha.jar"), &alpha).unwrap();
@@ -2421,6 +2597,7 @@ async fn a_site_that_does_not_answer_leaves_the_files_unmatched_until_it_does() 
     };
 
     let listed = installer
+        .listing()
         .contents(&source, &silent, &curseforge, false)
         .await
         .unwrap()
@@ -2435,6 +2612,7 @@ async fn a_site_that_does_not_answer_leaves_the_files_unmatched_until_it_does() 
     assert!(curseforge.asked().is_empty());
 
     installer
+        .listing()
         .contents(&source, &silent, &curseforge, false)
         .await
         .unwrap();
@@ -2445,9 +2623,10 @@ async fn a_site_that_does_not_answer_leaves_the_files_unmatched_until_it_does() 
     );
     assert!(curseforge.asked().is_empty());
 
-    *installer.modrinth_failed_at.lock().unwrap() = None;
+    installer.backoffs().modrinth_failed_at = None;
     let blank = FakeContent::new(ProjectSource::Modrinth);
     let listed = installer
+        .listing()
         .contents(&source, &blank, &curseforge, false)
         .await
         .unwrap()
@@ -2465,6 +2644,7 @@ async fn a_site_that_does_not_answer_leaves_the_files_unmatched_until_it_does() 
     assert_eq!(blank.asked(), ["identify 2"]);
     assert_eq!(curseforge.asked(), ["identify 2"]);
     installer
+        .listing()
         .contents(&source, &blank, &curseforge, false)
         .await
         .unwrap();
@@ -2477,7 +2657,7 @@ async fn a_site_that_does_not_answer_leaves_the_files_unmatched_until_it_does() 
 async fn a_match_of_a_project_the_modpack_holds_already_is_left_as_it_is() {
     let (installer, site, root, _) = installer("manage-identify-held").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let twin_a = jar("twin-a");
     let twin_b = jar("twin-b");
@@ -2500,6 +2680,7 @@ async fn a_match_of_a_project_the_modpack_holds_already_is_left_as_it_is() {
         );
 
     let listed = installer
+        .listing()
         .contents(&source, &modrinth, &curseforge, false)
         .await
         .unwrap()
@@ -2552,7 +2733,7 @@ async fn a_match_of_a_project_the_modpack_holds_already_is_left_as_it_is() {
 async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_says_so() {
     let (installer, site, root, _) = installer("manage-custom-replaced").await;
     let source = pack(&site);
-    installer.install(&source).await.unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     let mods = instance.join("mods");
     let curseforge = FakeContent::new(ProjectSource::Curseforge)
@@ -2587,9 +2768,14 @@ async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_say
             &[],
         );
     for (fake, id) in [(&curseforge, "9000"), (&modrinth, "sodium-v1")] {
-        installer.content_install(fake, id, &[]).await.unwrap();
+        installer
+            .adding()
+            .content_install(fake, id, &[])
+            .await
+            .unwrap();
     }
     let shader_refused = installer
+        .adding()
         .content_install(&modrinth, "shader-m-v1", &[])
         .await;
     assert!(matches!(
@@ -2612,6 +2798,7 @@ async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_say
     });
     content::write_added(&instance, &added).await.unwrap();
     installer
+        .shared
         .cache
         .remember(modrinth.projects.clone())
         .await
@@ -2626,9 +2813,13 @@ async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_say
         ]
     );
     assert_eq!(added_record(&instance).await.files.len(), 3);
-    let in_pack = installer.content_plan(&curseforge, "9000").await.unwrap();
+    let in_pack = installer
+        .adding()
+        .content_plan(&curseforge, "9000")
+        .await
+        .unwrap();
     assert_eq!(in_pack.replaces.as_deref(), Some("mods/extra.jar"));
-    let elsewhere = installer.content_plan(&curseforge, "6000").await;
+    let elsewhere = installer.adding().content_plan(&curseforge, "6000").await;
     assert!(matches!(
         elsewhere,
         Err(InstallError::ContentAddedFrom { name, site: ProjectSource::Modrinth }) if name == "Project sodium"
@@ -2644,7 +2835,7 @@ async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_say
         Listed::new(50, "sodium.jar", sodium_jar),
     ];
     let release = pack_of(&site, &release, "1.3.4");
-    let outcome = installer.install(&release).await.unwrap();
+    let outcome = installer.modpack().install(&release).await.unwrap();
 
     assert_eq!(
         names(&mods),
@@ -2681,7 +2872,10 @@ async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_say
     let listed = paths_and_origins(&installer).await;
     assert!(listed.contains(&("mods/sodium.jar".into(), true, "pack".into())));
     assert!(listed.contains(&("shaderpacks/shader-m.zip".into(), true, "added".into())));
-    let refused = installer.content_plan(&modrinth, "sodium-v1").await;
+    let refused = installer
+        .adding()
+        .content_plan(&modrinth, "sodium-v1")
+        .await;
     assert!(matches!(refused, Err(InstallError::ContentInPack(name)) if name == "Project sodium"));
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -2710,12 +2904,20 @@ async fn live_switch_off_and_add() {
     let (installers, instance) = live_installer().await;
     let installer = installers.of(&instance);
     let switch = std::env::var("LAUNCHER_LIVE_SWITCH").unwrap();
-    installer.content_switch(&switch, false).await.unwrap();
+    installer
+        .manage()
+        .content_switch(&switch, false)
+        .await
+        .unwrap();
     println!("switched off {switch}");
 
     let modrinth = launcher_content::Modrinth::new().unwrap();
     let version = std::env::var("LAUNCHER_LIVE_VERSION").unwrap();
-    let plan = installer.content_plan(&modrinth, &version).await.unwrap();
+    let plan = installer
+        .adding()
+        .content_plan(&modrinth, &version)
+        .await
+        .unwrap();
     println!("plan: {}", serde_json::to_string_pretty(&plan).unwrap());
     let chosen: Vec<String> = plan
         .dependencies
@@ -2726,11 +2928,16 @@ async fn live_switch_off_and_add() {
         .map(|dependency| dependency.project_id.clone())
         .collect();
     let installed = installer
+        .adding()
         .content_install(&modrinth, &version, &chosen)
         .await
         .unwrap();
     println!("installed: {installed:?}");
-    let updates = installer.content_updates(&modrinth, true).await.unwrap();
+    let updates = installer
+        .manage()
+        .content_updates(&modrinth, true)
+        .await
+        .unwrap();
     println!("updates: {updates:?}");
     let record = std::fs::read_to_string(instance.folder().join("added.json")).unwrap();
     println!("added.json: {record}");
@@ -2743,7 +2950,11 @@ async fn live_switch_on_and_remove() {
     let (installers, instance) = live_installer().await;
     let installer = installers.of(&instance);
     let switch = std::env::var("LAUNCHER_LIVE_SWITCH").unwrap();
-    installer.content_switch(&switch, true).await.unwrap();
+    installer
+        .manage()
+        .content_switch(&switch, true)
+        .await
+        .unwrap();
     println!("switched on {switch}");
     let remove: Vec<String> = std::env::var("LAUNCHER_LIVE_REMOVE")
         .unwrap()
@@ -2751,10 +2962,10 @@ async fn live_switch_on_and_remove() {
         .map(str::to_owned)
         .collect();
     for path in &remove {
-        let plan = installer.content_remove_plan(path).await.unwrap();
+        let plan = installer.manage().content_remove_plan(path).await.unwrap();
         println!("removing {path}: {plan:?}");
     }
-    installer.content_remove(&remove).await.unwrap();
+    installer.manage().content_remove(&remove).await.unwrap();
     let record = std::fs::read_to_string(instance.folder().join("added.json"));
     println!("added.json afterwards: {record:?}");
 }

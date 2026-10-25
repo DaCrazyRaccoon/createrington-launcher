@@ -64,6 +64,7 @@ pub async fn instance_contents(
     let curseforge = Curseforge::with_key(auth.inner(), key.inner().clone());
     let contents = installers
         .of(&found)
+        .listing()
         .contents(
             auth.inner(),
             modrinth.inner().as_ref(),
@@ -96,6 +97,7 @@ pub async fn content_switch(
     let instance = instance_at_rest(&instance, &instances, &game).await?;
     Ok(installers
         .of(&instance)
+        .manage()
         .content_switch(&path, enabled)
         .await?)
 }
@@ -112,9 +114,10 @@ pub async fn content_updates(
 ) -> Result<ContentUpdateRows, InstallFailure> {
     let installer = installers.of(&instances.find(&instance).await?);
     let curseforge = Curseforge::with_key(auth.inner(), key.inner().clone());
+    let manager = installer.manage();
     let (from_curseforge, from_modrinth) = tokio::join!(
-        installer.content_updates(&curseforge, refresh),
-        installer.content_updates(modrinth.inner().as_ref(), refresh),
+        manager.content_updates(&curseforge, refresh),
+        manager.content_updates(modrinth.inner().as_ref(), refresh),
     );
     let mut rows = ContentUpdateRows::default();
     let answers = [
@@ -146,6 +149,7 @@ pub async fn content_search(
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
     Ok(installer
+        .manage()
         .content_search(&site, kind, &text, filters, page_of(page))
         .await?)
 }
@@ -162,7 +166,10 @@ pub async fn content_count(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
-    Ok(installer.content_count(&site, kind, &text, filters).await?)
+    Ok(installer
+        .manage()
+        .content_count(&site, kind, &text, filters)
+        .await?)
 }
 
 #[tauri::command]
@@ -190,7 +197,10 @@ pub async fn content_plan_newest(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
-    let mut plan = installer.content_plan_newest(&site, &project_id).await?;
+    let mut plan = installer
+        .adding()
+        .content_plan_newest(&site, &project_id)
+        .await?;
     plan.look_elsewhere(app.state::<Arc<Modrinth>>().inner().as_ref())
         .await;
     Ok(plan)
@@ -206,7 +216,7 @@ pub async fn content_plan(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
-    let mut plan = installer.content_plan(&site, &file_id).await?;
+    let mut plan = installer.adding().content_plan(&site, &file_id).await?;
     plan.look_elsewhere(app.state::<Arc<Modrinth>>().inner().as_ref())
         .await;
     Ok(plan)
@@ -220,7 +230,7 @@ pub async fn content_folder_open(
 ) -> Result<(), OpenFailure> {
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
-    let path = installer.content_folder(folder).await?;
+    let path = installer.manage().content_folder(folder).await?;
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(|error| ShellError::folder(path, error))?;
@@ -237,7 +247,10 @@ pub async fn content_details(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
-    Ok(installer.content_details(&site, &project_id).await?)
+    Ok(installer
+        .manage()
+        .content_details(&site, &project_id)
+        .await?)
 }
 
 #[tauri::command]
@@ -252,6 +265,7 @@ pub async fn content_versions(
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
     Ok(installer
+        .manage()
         .content_versions(&site, &project_id, page_of(page))
         .await?)
 }
@@ -284,7 +298,10 @@ pub async fn content_install(
         instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
-    Ok(installer.content_install(&site, &file_id, &chosen).await?)
+    Ok(installer
+        .adding()
+        .content_install(&site, &file_id, &chosen)
+        .await?)
 }
 
 #[tauri::command]
@@ -298,7 +315,7 @@ pub async fn content_update(
         instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
-    Ok(installer.content_update(&site, &file_id).await?)
+    Ok(installer.adding().content_update(&site, &file_id).await?)
 }
 
 #[tauri::command]
@@ -309,7 +326,11 @@ pub async fn content_remove_plan(
     installers: State<'_, Installers>,
 ) -> Result<RemovePlan, InstallFailure> {
     let instance = instances.find(&instance).await?;
-    Ok(installers.of(&instance).content_remove_plan(&path).await?)
+    Ok(installers
+        .of(&instance)
+        .manage()
+        .content_remove_plan(&path)
+        .await?)
 }
 
 #[tauri::command]
@@ -321,5 +342,9 @@ pub async fn content_remove(
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
-    Ok(installers.of(&instance).content_remove(&paths).await?)
+    Ok(installers
+        .of(&instance)
+        .manage()
+        .content_remove(&paths)
+        .await?)
 }
