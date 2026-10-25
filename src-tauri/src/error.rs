@@ -81,6 +81,7 @@ impl ShellError {
     }
 }
 
+/// What a `ShellError` is to the window, which branches on it: trouble opening a link or a folder, noting the release notes, or installing an update.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
