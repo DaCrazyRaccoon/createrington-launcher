@@ -1,3 +1,64 @@
+## v0.3.9 (2026-10-25)
+
+### ui
+
+- [add] Configurable number of parallel downloads in Settings
+- [fix] Debounce content search: wait for a typing pause and at least two characters before searching, and cache recent results for a few minutes
+- [fix] Show a toast when a folder cannot be opened, and show toasts on every screen
+- [fix] Start the update install only once per click burst and show a running install the shell already owns
+- [fix] Show the stored download count again when a change could not be saved
+- [fix] Do not start the game when the pre-Play check failed
+- [fix] Count the retry wait from the moment it changes
+- [fix] Show the message of a typed update failure
+
+### core
+
+- [add] NeoForge support for Minecraft 1.20.1
+- [add] Cache search results per site for a few minutes so repeated queries skip the network
+- [fix] Set the executable bit on a Java runtime installed on Linux
+- [fix] Extract pack overrides to disk instead of buffering them in memory
+- [fix] Refuse a game start while any installer run holds the instance or a repair is running
+- [fix] Retry a hash mismatch once instead of three times like a network fault
+- [fix] Honour the app's rate limit and recognise HTTP 426 by status
+- [fix] Remember the newest release per pack and re-check on window focus and before Play
+- [fix] Cut a download whose body stops keeping pace instead of hanging
+- [fix] Read the listed files of a dependency level in one request instead of one per file
+- [fix] Resolve Modrinth dependencies named by version in one batch
+- [fix] Ask the app while CurseForge holds the player's key off, keeping its error when the app cannot answer
+- [fix] Hand the listed offer to the instance command when installing from Featured
+- [fix] Check for aged pack projects once a day per instance instead of per file batch
+- [fix] Stop a pack swap when the instance file cannot be read
+- [fix] Keep a cache that is only busy instead of deleting it
+- [fix] Skip an instance folder that vanishes while the list is read
+- [fix] Bound every server-chosen duration before adding it to the clock
+- [fix] Never write defaults over a settings file that could not be read, and keep the older memory setting when it cannot be moved
+- [fix] Move the new content file in before the old one is removed
+- [fix] Refuse switching a jar on while a switched-on jar carries the same mod
+- [fix] A switched-off jar no longer hides a chosen dependency from other mods
+- [fix] Mark the version the instance holds now in its pack versions list
+- [fix] Hold off renewing the app session after it gave none
+- [fix] Renew the Minecraft session before the app session when it has run out
+- [fix] Sign the player out when the stored refresh token is gone at renewal
+- [fix] Keep the Discord Rich Presence pace across window hide and show
+- [fix] Share one lookup of a pack's newest version and take it from the first page
+
+### shell
+
+- [fix] Refuse a second update install while one runs
+- [fix] Return a typed failure when a folder cannot be opened
+- [fix] Log a failed self-update as an error and name the folder that would not open
+- [fix] Hand the installers the stored download count before the window opens
+
+### chore
+
+- [refactor] Generate the TypeScript types from the Rust types instead of maintaining them by hand
+- [refactor] Break the installer into a core and per-concern operations
+- [refactor] One loader trait for the Fabric and Forge families
+- [refactor] Split the shell's lib.rs by domain and move Site into the content crate
+- [security] Update zod and undici past their advisories
+- [chore] Update tokio to 1.54.1
+- [chore] Run the Rust CI jobs on Hetzner with the runner's persistent caches
+
 ## v0.3.8 (2026-10-21)
 
 - [chore] After each staging release prune, tell the app which versions remain on the bucket so it stops offering versions whose files were removed

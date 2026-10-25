@@ -1,5 +1,97 @@
 [
   {
+    "version": "0.3.9",
+    "date": "2026-10-25",
+    "summary": "Parallel downloads can now be configured in Settings, NeoForge works on Minecraft 1.20.1, and many download and stability fixes.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Parallel downloads setting",
+        "description": "A new setting in Settings lets you choose how many files download at the same time. The default stays the same, but you can raise or lower it."
+      },
+      {
+        "type": "added",
+        "title": "NeoForge for Minecraft 1.20.1",
+        "description": "Instances on Minecraft 1.20.1 can now use NeoForge as their mod loader."
+      },
+      {
+        "type": "improved",
+        "title": "Content search waits for you to pause typing",
+        "description": "Searching for mods, resource packs, or shaders now waits until you stop typing and have entered at least two characters. Recent results are cached for a few minutes so going back to an earlier search is instant."
+      },
+      {
+        "type": "improved",
+        "title": "Faster dependency resolution",
+        "description": "Dependencies are now resolved in batches instead of one at a time, making installs and updates faster when a mod has many dependencies."
+      },
+      {
+        "type": "fixed",
+        "title": "Java not working on Linux",
+        "description": "Java runtimes installed on Linux were missing the executable permission. They now get the correct permission when installed."
+      },
+      {
+        "type": "fixed",
+        "title": "Downloads that stall now time out",
+        "description": "A download whose data stops arriving or trickles too slowly is now cut and retried, instead of hanging indefinitely."
+      },
+      {
+        "type": "fixed",
+        "title": "Rate limiting respected",
+        "description": "The launcher now properly respects the rate limit the app sends back, preventing repeated failures during busy periods."
+      },
+      {
+        "type": "fixed",
+        "title": "Folders that fail to open show a toast",
+        "description": "When the game folder, log folder, or screenshots folder cannot be opened, a toast now explains what went wrong instead of failing silently."
+      },
+      {
+        "type": "fixed",
+        "title": "Update install no longer starts twice",
+        "description": "Clicking the update install button several times quickly no longer starts multiple installs. The button also shows a running install that was already started."
+      },
+      {
+        "type": "fixed",
+        "title": "Game blocked while an install or repair is running",
+        "description": "The game can no longer start while an install or repair is still working on the same instance. It waits until the running operation finishes."
+      },
+      {
+        "type": "fixed",
+        "title": "Settings not overwritten when unreadable",
+        "description": "When a settings file cannot be read, the launcher no longer writes defaults over it. The previous values are kept."
+      },
+      {
+        "type": "fixed",
+        "title": "Duplicate mod conflict when switching jars",
+        "description": "Switching a jar on while another active jar already provides the same mod is now refused with a clear message instead of creating a conflict."
+      },
+      {
+        "type": "fixed",
+        "title": "Disabled jars no longer hide dependencies",
+        "description": "A jar that is switched off no longer hides a dependency that other active mods need."
+      },
+      {
+        "type": "fixed",
+        "title": "Pack overrides use less memory",
+        "description": "Pack overrides are now extracted directly to disk instead of being held in memory, reducing memory usage during large installs."
+      },
+      {
+        "type": "fixed",
+        "title": "Discord Rich Presence timing",
+        "description": "Hiding and showing the launcher window no longer resets the elapsed time shown in Discord Rich Presence."
+      },
+      {
+        "type": "fixed",
+        "title": "Content files replaced safely",
+        "description": "When a content file is updated, the new version is placed before the old one is removed, so a crash mid-swap does not lose both files."
+      },
+      {
+        "type": "fixed",
+        "title": "Hash mismatch retried only once",
+        "description": "A file whose hash does not match is now fetched one more time instead of being retried three times like a network error."
+      }
+    ]
+  },
+  {
     "version": "0.3.8",
     "date": "2026-10-21",
     "summary": "This version contains behind-the-scenes improvements to how staging builds are managed.",
