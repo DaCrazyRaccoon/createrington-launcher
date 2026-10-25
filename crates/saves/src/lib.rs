@@ -4,11 +4,11 @@ mod level;
 mod lock;
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
-    time::UNIX_EPOCH,
+    sync::{Arc, Mutex, PoisonError},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use launcher_install::{Instance, InstanceId};
@@ -109,6 +109,23 @@ pub enum Restore {
 #[derive(Debug, Default)]
 pub struct Saves {
     changing: Mutex<HashSet<InstanceId>>,
+    known_backups: Arc<Mutex<HashMap<PathBuf, KnownBackup>>>,
+    known_sizes: Arc<Mutex<HashMap<PathBuf, KnownSize>>>,
+}
+
+/// A backup as it was read, kept while its zip keeps the same time and length.
+#[derive(Debug, Clone)]
+struct KnownBackup {
+    modified: Option<SystemTime>,
+    bytes: u64,
+    backup: Backup,
+}
+
+/// A world's size, kept while its `level.dat` keeps the same time: the game writes it on every save.
+#[derive(Debug, Clone, Copy)]
+struct KnownSize {
+    saved: SystemTime,
+    bytes: u64,
 }
 
 /// Held while a change to a world of one instance runs.
@@ -188,22 +205,18 @@ impl Saves {
         blocking(move || list(&folder, game_running)).await
     }
 
-    /// The size on disk of every world, by its folder.
+    /// The size on disk of every world, by its folder. A world is measured again once the game saved it since the last time.
     pub async fn sizes(&self, instance: &Instance) -> Result<BTreeMap<String, u64>, SavesError> {
         let folder = Self::folder(instance);
-        blocking(move || {
-            Ok(world_folders(&folder)?
-                .into_iter()
-                .map(|(name, path)| (name, files::size_of(&path)))
-                .collect())
-        })
-        .await
+        let known = Arc::clone(&self.known_sizes);
+        blocking(move || sizes(&folder, &known)).await
     }
 
-    /// The zips in the backups folder, newest first.
+    /// The zips in the backups folder, newest first. A zip is read again only once its time or length changed.
     pub async fn backups(&self, instance: &Instance) -> Result<Vec<Backup>, SavesError> {
         let folder = Self::backups_folder(instance);
-        blocking(move || backups(&folder)).await
+        let known = Arc::clone(&self.known_backups);
+        blocking(move || backups(&folder, &known)).await
     }
 
     /// The world's `icon.png`, the picture the game shows in its world list.
@@ -527,22 +540,75 @@ fn played_seconds(stats: &Path) -> Option<u64> {
         .map(|ticks| ticks / TICKS_PER_SECOND)
 }
 
-fn backups(folder: &Path) -> Result<Vec<Backup>, SavesError> {
+fn sizes(
+    saves: &Path,
+    known: &Mutex<HashMap<PathBuf, KnownSize>>,
+) -> Result<BTreeMap<String, u64>, SavesError> {
+    let folders = world_folders(saves)?;
+    let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut seen = HashMap::new();
+    let measured = folders
+        .into_iter()
+        .map(|(name, path)| {
+            let saved = fs::metadata(path.join(files::LEVEL_DAT))
+                .and_then(|metadata| metadata.modified())
+                .ok();
+            let bytes = match (saved, known.get(&path)) {
+                (Some(saved), Some(size)) if size.saved == saved => size.bytes,
+                _ => files::size_of(&path),
+            };
+            if let Some(saved) = saved {
+                seen.insert(path, KnownSize { saved, bytes });
+            }
+            (name, bytes)
+        })
+        .collect();
+    known.retain(|path, _| path.parent() != Some(saves));
+    known.extend(seen);
+    Ok(measured)
+}
+
+fn backups(
+    folder: &Path,
+    known: &Mutex<HashMap<PathBuf, KnownBackup>>,
+) -> Result<Vec<Backup>, SavesError> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(SavesError::Folder(error)),
     };
+    let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut seen = HashMap::new();
     let mut found: Vec<Backup> = entries
         .flatten()
         .filter_map(|entry| {
             let file = entry.file_name().into_string().ok()?;
             let zip = file.to_ascii_lowercase().ends_with(".zip");
-            (zip && files::is_plain_name(&file) && entry.file_type().ok()?.is_file())
-                .then(|| backup_of(&entry.path(), file))
-                .flatten()
+            if !zip || !files::is_plain_name(&file) || !entry.file_type().ok()?.is_file() {
+                return None;
+            }
+            let path = entry.path();
+            let metadata = entry.metadata().ok()?;
+            let modified = metadata.modified().ok();
+            let backup = match known.get(&path) {
+                Some(read) if read.modified == modified && read.bytes == metadata.len() => {
+                    read.backup.clone()
+                }
+                _ => backup_of(&path, file)?,
+            };
+            seen.insert(
+                path,
+                KnownBackup {
+                    modified,
+                    bytes: metadata.len(),
+                    backup: backup.clone(),
+                },
+            );
+            Some(backup)
         })
         .collect();
+    known.retain(|path, _| path.parent() != Some(folder));
+    known.extend(seen);
     found.sort_by(|one, other| {
         other
             .made_at
@@ -968,6 +1034,56 @@ mod tests {
         saves.delete_backup(&instance, &backup.file).await.unwrap();
         assert!(!saves.is_changing(&instance.id));
         assert!(saves.backups(&instance).await.unwrap().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_size_is_measured_again_once_the_game_saved_the_world() {
+        let dir = scratch("sizes");
+        let instance = instance_in(&dir).await;
+        let base = world(&instance, "New World", "Base");
+        let saves = Saves::new();
+        let level = base.join(files::LEVEL_DAT);
+        let saved_at = |seconds: u64| {
+            fs::File::options()
+                .write(true)
+                .open(&level)
+                .unwrap()
+                .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+                .unwrap();
+        };
+        saved_at(1_000);
+
+        let first = saves.sizes(&instance).await.unwrap()["New World"];
+        fs::write(base.join("region").join("r.1.0.mca"), vec![1u8; 8192]).unwrap();
+        saved_at(1_000);
+        assert_eq!(saves.sizes(&instance).await.unwrap()["New World"], first);
+        saved_at(2_000);
+        assert_eq!(
+            saves.sizes(&instance).await.unwrap()["New World"],
+            first + 8192
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_backup_is_read_again_once_its_zip_changed() {
+        let dir = scratch("known-backups");
+        let instance = instance_in(&dir).await;
+        world(&instance, "New World", "Base");
+        world(&instance, "Other", "Other world");
+        let saves = Saves::new();
+        let backup = saves.back_up(&instance, "New World", idle).await.unwrap();
+        assert_eq!(
+            saves.backups(&instance).await.unwrap()[0].name.as_deref(),
+            Some("Base")
+        );
+
+        let path = Saves::backups_folder(&instance).join(&backup.file);
+        files::zip_world(&Saves::folder(&instance).join("Other"), "Other", &path).unwrap();
+        let listed = saves.backups(&instance).await.unwrap();
+        assert_eq!(listed[0].name.as_deref(), Some("Other world"));
+        assert_eq!(listed[0].folder.as_deref(), Some("Other"));
         let _ = fs::remove_dir_all(&dir);
     }
 
