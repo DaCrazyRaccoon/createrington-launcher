@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import { useContentManagement } from "@/pages/modpack/hooks/use-content-management";
+import { useJvm } from "@/pages/modpack/options/hooks/use-jvm";
 import { useContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
 import { useContents } from "@/pages/modpack/contents/hooks/use-contents";
 import { useCurseforgeAccess } from "@/hooks/use-curseforge-access";
@@ -112,6 +113,7 @@ export function MainScreen({
     onInstanceDescribed,
   );
   const memory = useMemory(instance.id, action.removals);
+  const jvm = useJvm(instance.id, action.removals);
   const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
   usePresencePage(instance, navigation.page, navigation.inLibrary);
@@ -261,6 +263,7 @@ export function MainScreen({
       instance={instance.id}
       action={action}
       share={logShare}
+      jvm={jvm}
       session={session}
       appReachable={profile.appReachable}
     />
@@ -345,6 +348,7 @@ export function MainScreen({
               contentActions={contentActions}
               management={management}
               memory={memory}
+              jvm={jvm}
               share={logShare}
               screenshots={screenshots}
               saves={saves}

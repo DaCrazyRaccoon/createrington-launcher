@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import type { ContentManagement } from "@/pages/modpack/hooks/use-content-management";
+import type { Jvm } from "@/pages/modpack/options/hooks/use-jvm";
 import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 import type { LogShare } from "@/hooks/use-log-share";
@@ -34,6 +35,7 @@ interface ModpackPageProps {
   contentActions: ContentActions;
   management: ContentManagement;
   memory: Memory;
+  jvm: Jvm;
   share: LogShare;
   screenshots: Screenshots;
   saves: Saves;
@@ -65,6 +67,7 @@ export function ModpackPage({
   contentActions,
   management,
   memory,
+  jvm,
   share,
   screenshots,
   saves,
@@ -143,6 +146,7 @@ export function ModpackPage({
           action={action}
           management={management}
           memory={memory}
+          jvm={jvm}
           share={share}
           gameElsewhere={gameElsewhere}
           onOpenSettings={onOpenSettings}

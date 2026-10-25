@@ -4,13 +4,20 @@ use launcher_auth::{AuthFailureKind, PlayerError};
 use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
-use crate::share::ShareError;
+use crate::{jvm::FlagRefused, share::ShareError};
 
 /// Why the game did not start or could not be followed. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum GameError {
     #[error("The game is already running.")]
     AlreadyRunning,
+    /// The Java picked for the instance cannot start its game. The text says why.
+    #[error("{0}")]
+    Java(String),
+    #[error(transparent)]
+    Flag(#[from] FlagRefused),
+    #[error("This Java does not have that garbage collector.")]
+    Collector,
     #[error("Your sign-in has expired. Sign in again to play.")]
     SignedOut,
     #[error(transparent)]
@@ -37,6 +44,12 @@ pub enum GameError {
 #[serde(rename_all = "kebab-case")]
 pub enum GameFailureKind {
     AlreadyRunning,
+    /// The Java picked for the instance cannot start its game.
+    Java,
+    /// A JVM flag the player typed is the launcher's to set, or no flag.
+    Flag,
+    /// The Java in effect does not have the garbage collector asked for.
+    Collector,
     SignedOut,
     Folder,
     Start,
@@ -63,6 +76,9 @@ impl GameError {
     pub fn kind(&self) -> GameFailureKind {
         match self {
             Self::AlreadyRunning => GameFailureKind::AlreadyRunning,
+            Self::Java(_) => GameFailureKind::Java,
+            Self::Flag(_) => GameFailureKind::Flag,
+            Self::Collector => GameFailureKind::Collector,
             Self::SignedOut => GameFailureKind::SignedOut,
             Self::Install(error) => GameFailureKind::Install(error.kind()),
             Self::Share(error) => error.kind(),
