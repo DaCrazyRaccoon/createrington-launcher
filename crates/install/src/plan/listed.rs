@@ -35,11 +35,11 @@ pub(crate) async fn plan_listed(
     })
     .await?;
     let placed = place_files(instance, wanted, &before, repair, &mut paths).await;
-    record.files = placed.files;
+    record.files.extend(placed.files);
 
     let shipped = listed_overrides(overrides, &mut paths);
     let (overrides, recorded) = overrides_of(shipped, &before, repair.is_some());
-    record.overrides = recorded;
+    record.overrides.extend(recorded);
 
     let candidates = before
         .files()
