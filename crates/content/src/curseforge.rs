@@ -2,7 +2,8 @@ use std::{collections::HashMap, future::Future, sync::Arc};
 
 use launcher_api::{
     ApiError, AppContent, ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLoader,
-    ContentPage, ContentQuery, ContentSearch, ContentTarget, ErrorCode, Project, ProjectSource,
+    ContentPage, ContentQuery, ContentSearch, ContentTarget, ErrorCode, LatestFile, Project,
+    ProjectSource,
 };
 
 use crate::{
@@ -306,7 +307,35 @@ fn next_loaded(target: &ContentTarget) -> Option<ContentTarget> {
     })
 }
 
-/// For each installed file whose project lists a newer file that fits the target, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one. A mod fits by the target's own loader first, like `files` asks: a file for the next loader it loads is taken only when the project lists none for its own.
+/// The newest file by ID among the project's `latest_files` that fits the target, for content of this kind. A mod fits by the target's own loader first, like `files` asks: a file for the next loader it loads is taken only when the project lists none for its own. `None` when the project lists nothing fitting, as a Modrinth project never lists anything.
+pub fn latest_fitting<'a>(
+    project: &'a Project,
+    kind: &ContentKind,
+    target: &ContentTarget,
+) -> Option<&'a LatestFile> {
+    let loaders: Vec<Option<ContentLoader>> = match &target.loader {
+        Some(loader) if *kind == ContentKind::Mod => loader.loads().into_iter().map(Some).collect(),
+        _ => vec![None],
+    };
+    let newest_for = |loader: &Option<ContentLoader>| {
+        project
+            .latest_files
+            .iter()
+            .filter(|latest| {
+                target
+                    .minecraft_version
+                    .as_ref()
+                    .is_none_or(|version| latest.game_version == *version)
+            })
+            .filter(|latest| loader.is_none() || latest.loader == *loader)
+            .filter_map(|latest| Some((id_of(&latest.file_id)?, latest)))
+            .max_by_key(|(id, _)| *id)
+            .map(|(_, latest)| latest)
+    };
+    loaders.iter().find_map(newest_for)
+}
+
+/// For each installed file whose project lists a newer file that fits the target, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one.
 pub(crate) fn newest_of(
     projects: &[Project],
     installed: &[InstalledContent],
@@ -321,28 +350,10 @@ pub(crate) fn newest_of(
         let Some(project) = by_id.get(file.project_id.as_str()) else {
             continue;
         };
-        let loaders: Vec<Option<ContentLoader>> = match &target.loader {
-            Some(loader) if file.kind == ContentKind::Mod => {
-                loader.loads().into_iter().map(Some).collect()
-            }
-            _ => vec![None],
+        let Some(latest) = latest_fitting(project, &file.kind, target) else {
+            continue;
         };
-        let newest_for = |loader: &Option<ContentLoader>| {
-            project
-                .latest_files
-                .iter()
-                .filter(|latest| {
-                    target
-                        .minecraft_version
-                        .as_ref()
-                        .is_none_or(|version| latest.game_version == *version)
-                })
-                .filter(|latest| loader.is_none() || latest.loader == *loader)
-                .filter_map(|latest| Some((id_of(&latest.file_id)?, latest)))
-                .max_by_key(|(id, _)| *id)
-        };
-        let found = loaders.iter().find_map(newest_for);
-        let Some((id, latest)) = found else {
+        let Some(id) = id_of(&latest.file_id) else {
             continue;
         };
         if id_of(&file.file_id).is_some_and(|installed| installed >= id) {

@@ -9,7 +9,9 @@ use launcher_api::{
     ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
     ContentTarget, PackFolder, Pagination, Project, ProjectHit, ProjectSource,
 };
-use launcher_content::{ContentSource, HashedFile, InstalledContent, NewestFile, ProjectDetails};
+use launcher_content::{
+    latest_fitting, ContentSource, HashedFile, InstalledContent, NewestFile, ProjectDetails,
+};
 use serde::Serialize;
 use tokio::fs;
 
@@ -596,6 +598,9 @@ impl Installer {
                 .into_iter()
                 .map(|project| (project.id.clone(), project))
                 .collect();
+            let mut found = self
+                .latest_fitting_files(source, &asked, &projects, &present, &target)
+                .await?;
             for id in asked {
                 seen.insert(id.clone());
                 let required = required_of.get(&id).copied().unwrap_or(false);
@@ -617,13 +622,18 @@ impl Installer {
                     });
                     continue;
                 }
-                let page = ContentPage { page: 0, limit: 1 };
-                let listed = match source.files(&id, &target, page).await {
-                    Ok(listed) => listed.files,
-                    Err(launcher_content::ContentError::NotFound { .. }) => Vec::new(),
-                    Err(error) => return Err(error.into()),
+                let fitting = match found.remove(&id) {
+                    Some(file) => Some(file),
+                    None => {
+                        let page = ContentPage { page: 0, limit: 1 };
+                        match source.files(&id, &target, page).await {
+                            Ok(listed) => listed.files.into_iter().next(),
+                            Err(launcher_content::ContentError::NotFound { .. }) => None,
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
                 };
-                let state = match listed.into_iter().next() {
+                let state = match fitting {
                     None => DependencyState::Unfit,
                     Some(found) if found.download.url.is_none() => DependencyState::Manual {
                         file_name: found.file_name,
@@ -662,6 +672,45 @@ impl Installer {
             dependencies,
             elsewhere: None,
         })
+    }
+
+    /// For the dependencies among `asked` that are not present and whose project lists a file fitting the target next to it, that file, by project ID, read in one request. A project that lists none, as Modrinth's never do, is left for a `files` call.
+    async fn latest_fitting_files(
+        &self,
+        source: &impl ContentSource,
+        asked: &[String],
+        projects: &HashMap<String, Project>,
+        present: &Present,
+        target: &ContentTarget,
+    ) -> Result<HashMap<String, ContentFile>, InstallError> {
+        let mut listed: Vec<(&String, &str)> = Vec::new();
+        for id in asked {
+            let Some(project) = projects.get(id) else {
+                continue;
+            };
+            if present.path_of(project).is_some() {
+                continue;
+            }
+            if let Some(latest) = latest_fitting(project, &project.kind, target) {
+                listed.push((id, latest.file_id.as_str()));
+            }
+        }
+        if listed.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let file_ids: Vec<&str> = listed.iter().map(|(_, file_id)| *file_id).collect();
+        let mut files = match source.files_by_id(&file_ids).await {
+            Ok(files) => files,
+            Err(launcher_content::ContentError::NotFound { .. }) => Vec::new(),
+            Err(error) => return Err(error.into()),
+        };
+        let mut found = HashMap::new();
+        for (id, file_id) in listed {
+            if let Some(index) = files.iter().position(|file| file.id == file_id) {
+                found.insert(id.clone(), files.swap_remove(index));
+            }
+        }
+        Ok(found)
     }
 
     /// The instance's folder for one kind of content, made when it is not there yet, for the player to put a file into by hand.
@@ -1400,7 +1449,7 @@ pub(crate) mod tests {
 
     use launcher_api::{
         ContentCategory, ContentDependency, ContentDownload, ContentFiles, ContentQuery,
-        ContentSearch, PackFileSource, Pagination, ReleaseType,
+        ContentSearch, LatestFile, PackFileSource, Pagination, ReleaseType,
     };
     use launcher_content::{ContentError, HashedFile, IdentifiedFile, PackFit, ProjectDetails};
 
@@ -1451,6 +1500,28 @@ pub(crate) mod tests {
                 icon_url: None,
                 url: format!("https://site.example/{slug}"),
                 latest_files: Vec::new(),
+            });
+            self
+        }
+
+        /// Lists the file with `file_id` next to its project for 1.21.1 and `loader`, as a CurseForge project lists its latest files.
+        pub(crate) fn latest(
+            mut self,
+            project_id: &str,
+            file_id: &str,
+            loader: Option<ContentLoader>,
+        ) -> Self {
+            let project = self
+                .projects
+                .iter_mut()
+                .find(|project| project.id == project_id)
+                .expect("a listed project");
+            project.latest_files.push(LatestFile {
+                file_id: file_id.into(),
+                file_name: format!("{file_id}.jar"),
+                game_version: "1.21.1".into(),
+                loader,
+                release_type: ReleaseType::Release,
             });
             self
         }
@@ -2669,6 +2740,113 @@ pub(crate) mod tests {
         assert!(!instance.join("mods/lithium.jar.disabled").exists());
         assert!(!instance.join("added.json").exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn dependencies_a_project_lists_next_to_itself_are_read_in_one_request() {
+        let (installer, site, _, _) = installer("manage-add-listed").await;
+        let source = pack(&site);
+        installer.install(&source).await.unwrap();
+        let curseforge = FakeContent::new(ProjectSource::Curseforge)
+            .project("1", "sodium", ContentKind::Mod)
+            .project("2", "lithium", ContentKind::Mod)
+            .project("3", "iris", ContentKind::Mod)
+            .project("4", "architectury", ContentKind::Mod)
+            .project("5", "unlisted", ContentKind::Mod)
+            .project("6", "flywheel", ContentKind::Mod)
+            .latest("2", "19", Some(ContentLoader::Neoforge))
+            .latest("2", "20", Some(ContentLoader::Neoforge))
+            .latest("3", "30", Some(ContentLoader::Neoforge))
+            .latest("4", "40", Some(ContentLoader::Fabric))
+            .latest("6", "60", Some(ContentLoader::Neoforge))
+            .file(
+                &site,
+                "1",
+                "10",
+                "sodium.jar",
+                Some(&jar("sodium")),
+                &[("2", true), ("3", false), ("4", true), ("5", true)],
+            )
+            .file(
+                &site,
+                "2",
+                "20",
+                "lithium.jar",
+                Some(&jar("lithium")),
+                &[("3", true)],
+            )
+            .file(
+                &site,
+                "2",
+                "19",
+                "lithium-old.jar",
+                Some(&jar("lithium-old")),
+                &[],
+            )
+            .file(&site, "3", "30", "iris.jar", Some(&jar("iris")), &[])
+            .file(
+                &site,
+                "4",
+                "41",
+                "architectury.jar",
+                Some(&jar("architectury")),
+                &[("6", true)],
+            )
+            .file(
+                &site,
+                "5",
+                "50",
+                "unlisted.jar",
+                Some(&jar("unlisted")),
+                &[],
+            )
+            .file(
+                &site,
+                "6",
+                "60",
+                "flywheel.jar",
+                Some(&jar("flywheel")),
+                &[],
+            );
+
+        let plan = installer.content_plan(&curseforge, "10").await.unwrap();
+
+        let planned = |project_id: &str| {
+            plan.dependencies
+                .iter()
+                .find(|dependency| dependency.project_id == project_id)
+                .and_then(|dependency| match &dependency.state {
+                    DependencyState::Install { file } => Some(file.id.clone()),
+                    _ => None,
+                })
+        };
+        assert_eq!(
+            planned("2").as_deref(),
+            Some("20"),
+            "the newest listed file is taken"
+        );
+        assert_eq!(planned("3").as_deref(), Some("30"));
+        assert_eq!(
+            planned("4").as_deref(),
+            Some("41"),
+            "a project listing nothing for the loader is asked for its files"
+        );
+        assert_eq!(planned("5").as_deref(), Some("50"));
+        assert_eq!(planned("6").as_deref(), Some("60"));
+        assert_eq!(
+            curseforge.asked(),
+            [
+                "file 10",
+                r#"projects ["1"]"#,
+                r#"projects ["2", "3", "4", "5"]"#,
+                r#"files by id ["20", "30"]"#,
+                "files 4",
+                "files 5",
+                r#"projects ["6"]"#,
+                r#"files by id ["60"]"#,
+            ],
+            "the listed files of a level are read at once, the rest one project at a time"
+        );
     }
 
     #[tokio::test]

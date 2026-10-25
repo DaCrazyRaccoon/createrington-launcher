@@ -14,7 +14,7 @@ mod testing;
 pub use api::{CurseforgeApi, CURSEFORGE_API};
 pub use categories::Categories;
 pub use changelogs::Changelogs;
-pub use curseforge::Curseforge;
+pub use curseforge::{latest_fitting, Curseforge};
 pub use error::ContentError;
 pub use key::{
     CurseforgeAccess, CurseforgeKey, KeyError, KeyFailure, KeyStatus, KeyStore, KeyStoreError,
