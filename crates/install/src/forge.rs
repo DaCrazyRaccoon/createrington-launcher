@@ -189,15 +189,20 @@ pub(crate) struct ForgePlan {
     name: String,
     shared: PathBuf,
     batch: Batch,
+    processing: Processing,
+    metadata_path: PathBuf,
+    metadata: Vec<u8>,
+    marker: PathBuf,
+    record: ForgeRecord,
+}
+
+/// What the version's installer does once the libraries are in place: what is taken out of it, the processors it runs in its working folder, and the files they write.
+struct Processing {
     installer: PathBuf,
     work: PathBuf,
     extracts: Vec<Extract>,
     runs: Vec<Run>,
     outputs: Vec<String>,
-    metadata_path: PathBuf,
-    metadata: Vec<u8>,
-    marker: PathBuf,
-    record: ForgeRecord,
 }
 
 /// The versions of the loader its Maven publishes for `minecraft_version`, the stable ones first and each group the newest first. NeoForge names a version after the Minecraft version it builds on (`21.1.264` for 1.21.1, `26.3.0.94` for 26.3), Forge puts the Minecraft version in front of its own (`1.21.1-52.1.20`), which is left out here.
@@ -411,11 +416,13 @@ async fn plan_from(
         name: build.name(),
         shared: shared.to_owned(),
         batch: Batch::new(files.downloads),
-        installer,
-        work: place.work,
-        extracts: prepared.extracts,
-        runs: prepared.runs,
-        outputs,
+        processing: Processing {
+            installer,
+            work: place.work,
+            extracts: prepared.extracts,
+            runs: prepared.runs,
+            outputs,
+        },
         metadata_path: place.metadata,
         metadata: stored,
         marker: place.marker,
@@ -436,9 +443,16 @@ impl ForgePlan {
         java: &Path,
         progress: &Progress,
     ) -> Result<(), InstallError> {
+        let Processing {
+            installer,
+            work,
+            extracts,
+            runs,
+            outputs,
+        } = self.processing;
         downloader.run(self.batch, progress).await?;
-        archive::extract(&self.installer, self.extracts, |_| {}).await?;
-        for path in &self.outputs {
+        archive::extract(&installer, extracts, |_| {}).await?;
+        for path in &outputs {
             match fs::remove_file(self.shared.join(path)).await {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => {
                     return Err(InstallError::Disk(error));
@@ -446,12 +460,12 @@ impl ForgePlan {
                 _ => {}
             }
         }
-        for run in &self.runs {
-            processors::run(java, &self.work, run).await?;
+        for run in &runs {
+            processors::run(java, &work, run).await?;
         }
 
         let mut record = self.record;
-        for path in self.outputs {
+        for path in outputs {
             let file = self.shared.join(&path);
             let size = fs::metadata(&file)
                 .await
@@ -474,7 +488,7 @@ impl ForgePlan {
         marker::write(&self.marker, &record)
             .await
             .map_err(InstallError::Disk)?;
-        remove_work(&self.work, &self.name).await;
+        remove_work(&work, &self.name).await;
         log::info!("installed {}", self.name);
         Ok(())
     }
