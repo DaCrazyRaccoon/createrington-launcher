@@ -133,10 +133,10 @@ impl LoaderFamily for Family {
 
 /// One version of a loader of the family, installed for one Minecraft version.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Build<'a> {
-    pub family: Family,
-    pub version: &'a str,
-    pub minecraft_version: &'a str,
+struct Build<'a> {
+    family: Family,
+    version: &'a str,
+    minecraft_version: &'a str,
 }
 
 impl Build<'_> {
@@ -208,7 +208,7 @@ fn ignore_client_jar(jvm_arguments: &mut [Argument]) {
     }
 }
 
-pub(crate) async fn installed(
+async fn installed(
     shared: &Path,
     build: &Build<'_>,
 ) -> Result<Option<LoaderMetadata>, InstallError> {
@@ -236,10 +236,7 @@ pub(crate) async fn installed(
     }
 }
 
-pub(crate) async fn recorded(
-    shared: &Path,
-    build: &Build<'_>,
-) -> Result<Option<Recorded>, InstallError> {
+async fn recorded(shared: &Path, build: &Build<'_>) -> Result<Option<Recorded>, InstallError> {
     let place = place(shared, build)?;
     let found = marker::read_shared::<ForgeRecord>(&place.marker).await?;
     Ok(found.map(|found| Recorded {
@@ -252,7 +249,7 @@ pub(crate) async fn recorded(
 }
 
 /// Everything a Forge or NeoForge version still needs, worked out before the first library is downloaded.
-pub(crate) struct ForgePlan {
+struct ForgePlan {
     name: String,
     shared: PathBuf,
     batch: Batch,
@@ -273,7 +270,7 @@ struct Processing {
 }
 
 /// The versions of the loader its Maven publishes for `minecraft_version`, the stable ones first and each group the newest first. NeoForge names a version after the Minecraft version it builds on (`21.1.264` for 1.21.1, `26.3.0.94` for 26.3), Forge puts the Minecraft version in front of its own (`1.21.1-52.1.20`), which is left out here.
-pub(crate) async fn versions(
+async fn versions(
     downloader: &Downloader,
     maven_url: &str,
     family: Family,
@@ -383,7 +380,7 @@ async fn fetch_installer(
 }
 
 /// `None` when this version is made for another Minecraft version.
-pub(crate) async fn plan(
+async fn plan(
     shared: &Path,
     downloader: &Downloader,
     maven_url: &str,
@@ -517,7 +514,7 @@ impl LoaderInstall for ForgePlan {
 
 impl ForgePlan {
     /// `java` is the program the version's installer runs on.
-    pub(crate) async fn install(
+    async fn install(
         self,
         downloader: &Downloader,
         java: &Path,

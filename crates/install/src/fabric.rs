@@ -180,7 +180,7 @@ fn name(family: Family, version: &str, minecraft_version: &str) -> String {
     )
 }
 
-pub(crate) async fn installed(
+async fn installed(
     shared: &Path,
     family: Family,
     version: &str,
@@ -213,7 +213,7 @@ pub(crate) async fn installed(
     }
 }
 
-pub(crate) async fn recorded(
+async fn recorded(
     shared: &Path,
     family: Family,
     version: &str,
@@ -231,7 +231,7 @@ pub(crate) async fn recorded(
 }
 
 /// The loader versions the meta server publishes for Minecraft `minecraft_version`, the stable ones first and each group the newest first: every version it lists, since a loader version runs on any Minecraft version the server has mappings for, and none when it has no mappings for this one.
-pub(crate) async fn versions(
+async fn versions(
     downloader: &Downloader,
     meta_url: &str,
     minecraft_version: &str,
@@ -269,7 +269,7 @@ async fn has_mappings(
 }
 
 /// Everything a Fabric or Quilt version still needs, worked out before the first library is downloaded.
-pub(crate) struct FabricPlan {
+struct FabricPlan {
     name: String,
     batch: Batch,
     metadata_path: PathBuf,
@@ -279,7 +279,7 @@ pub(crate) struct FabricPlan {
 }
 
 /// `None` when the meta server has no mappings for this Minecraft version. The profile it builds is stored in the form Minecraft's own metadata has, so the launch reads both alike. Quilt's profile publishes no hashes: each library is hashed by the one next to it on its maven.
-pub(crate) async fn plan(
+async fn plan(
     shared: &Path,
     downloader: &Downloader,
     meta_url: &str,
@@ -397,7 +397,7 @@ async fn hash_next_to(
 
 impl FabricPlan {
     /// Fabric and Quilt need no program: their libraries are downloaded into place.
-    pub(crate) async fn install(
+    async fn install(
         self,
         downloader: &Downloader,
         progress: &Progress,
