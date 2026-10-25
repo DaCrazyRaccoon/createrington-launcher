@@ -115,6 +115,7 @@ export function useMainAction(
   const gone = useRef(onGone);
   const finished = useRef(onFinished);
   const described = useRef(onDescribed);
+  const startedWorld = useRef<string | null>(null);
 
   if (instance !== shown) {
     setShown(instance);
@@ -314,6 +315,7 @@ export function useMainAction(
   const door = doorOf(ours, membership, actionOf(pack));
 
   function start(world: string | null) {
+    startedWorld.current = world;
     if (door === "apply") {
       openApplyPage().catch(() => undefined);
       return;
@@ -362,6 +364,7 @@ export function useMainAction(
   }
 
   function join(server: string) {
+    startedWorld.current = null;
     setOutcome(null);
     play(server).catch((error: unknown) => fail(error, "action"));
   }
@@ -460,7 +463,7 @@ export function useMainAction(
 
   function retry() {
     if (outcome?.kind !== "failed") return;
-    if (outcome.retry === "action") start(null);
+    if (outcome.retry === "action") start(startedWorld.current);
     else if (outcome.retry === "release") pick(picked);
     else if (outcome.retry === "repair") repair();
     else if (outcome.retry === "remove") remove();
