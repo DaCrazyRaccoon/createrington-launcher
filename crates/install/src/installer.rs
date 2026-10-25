@@ -62,7 +62,7 @@ pub struct InstallStatus {
     pub waiting: Option<Waiting>,
     /// `cancel` would stop the run. No longer the case once the run replaces the installed release.
     pub cancellable: bool,
-    /// Counts every step of the run. The total is known before the first step starts.
+    /// Counts the bytes of every step of the run, whose total is known before the first step starts, and the files of the step that is on.
     pub progress: ProgressSnapshot,
 }
 
@@ -84,7 +84,7 @@ impl InstallStatus {
             step: None,
             waiting: None,
             cancellable: false,
-            progress: ProgressSnapshot { done: 0, total: 0 },
+            progress: ProgressSnapshot::default(),
         }
     }
 }
@@ -466,7 +466,10 @@ impl Installer {
     }
 
     pub(crate) fn update_step(&self, step: Option<Step>) {
-        self.update(|state| state.step = step);
+        self.update(|state| {
+            state.step = step;
+            state.progress.restart_files();
+        });
     }
 
     pub(crate) fn update_waiting(&self, waiting: Option<Waiting>) {

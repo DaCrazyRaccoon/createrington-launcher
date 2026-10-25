@@ -115,6 +115,7 @@ async fn place_files(
     let staging = instance.join(STAGING_DIR);
     if let Some(checked) = repair {
         checked.expect(wanted.iter().map(|file| file.file.size).sum());
+        checked.expect_files(wanted.len());
     }
     let mut placed = Placed::default();
     for ListedFile { file, url, hosts } in wanted {
@@ -127,6 +128,7 @@ async fn place_files(
         let there = is_there(&live, known, repair.is_some()).await;
         if let Some(checked) = repair {
             checked.advance(target.size);
+            checked.advance_file();
         }
         if !there {
             let off = toggled(&target.path);

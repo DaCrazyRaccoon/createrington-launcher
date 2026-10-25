@@ -565,8 +565,14 @@ mod tests {
         Downloader::for_tests()
     }
 
-    fn snapshot(done: u64, total: u64) -> ProgressSnapshot {
-        ProgressSnapshot { done, total }
+    fn bytes(progress: &Progress) -> (u64, u64) {
+        let ProgressSnapshot { done, total, .. } = progress.snapshot();
+        (done, total)
+    }
+
+    fn files(progress: &Progress) -> (u64, u64) {
+        let snapshot = progress.snapshot();
+        (snapshot.files_done, snapshot.files_total)
     }
 
     fn failed_files(result: Result<(), DownloadError>) -> Vec<DownloadError> {
@@ -608,7 +614,8 @@ mod tests {
 
         assert_eq!(std::fs::read(&download.path).unwrap(), b"minecraft");
         assert!(!part_path(&download.path).exists());
-        assert_eq!(progress.snapshot(), snapshot(9, 9));
+        assert_eq!(bytes(&progress), (9, 9));
+        assert_eq!(files(&progress), (1, 1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -623,7 +630,8 @@ mod tests {
         downloader().fetch(vec![download], &progress).await.unwrap();
 
         assert_eq!(server.hits(), 0);
-        assert_eq!(progress.snapshot(), snapshot(9, 9));
+        assert_eq!(bytes(&progress), (9, 9));
+        assert_eq!(files(&progress), (1, 1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -660,7 +668,8 @@ mod tests {
         assert_eq!(server.hits(), 2);
         assert!(!download.path.exists());
         assert!(!part_path(&download.path).exists());
-        assert_eq!(progress.snapshot(), snapshot(0, 9));
+        assert_eq!(bytes(&progress), (0, 9));
+        assert_eq!(files(&progress), (0, 1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -705,7 +714,7 @@ mod tests {
 
         assert_eq!(server.hits(), 2);
         assert_eq!(std::fs::read(&download.path).unwrap(), b"minecraft");
-        assert_eq!(progress.snapshot(), snapshot(9, 9));
+        assert_eq!(bytes(&progress), (9, 9));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -746,7 +755,7 @@ mod tests {
 
         assert_eq!(server.hits(), 3);
         assert_eq!(std::fs::read(&download.path).unwrap(), b"minecraft");
-        assert_eq!(progress.snapshot(), snapshot(9, 9));
+        assert_eq!(bytes(&progress), (9, 9));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -853,7 +862,7 @@ mod tests {
         let default = ParallelDownloads::DEFAULT as usize;
         assert!((2..=default).contains(&peak), "peak was {peak}");
         assert_eq!(server.hits(), 24);
-        assert_eq!(progress.snapshot(), snapshot(120, 120));
+        assert_eq!(bytes(&progress), (120, 120));
 
         server.peak.store(0, Ordering::SeqCst);
         downloader.set_parallel(ParallelDownloads::nearest(3));
@@ -865,7 +874,7 @@ mod tests {
         let peak = server.peak.load(Ordering::SeqCst);
         assert!((2..=3).contains(&peak), "peak was {peak}");
         assert_eq!(server.hits(), 48);
-        assert_eq!(progress.snapshot(), snapshot(240, 240));
+        assert_eq!(bytes(&progress), (240, 240));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -920,7 +929,7 @@ mod tests {
         assert!(started.elapsed() >= Duration::from_secs(2));
         assert!(!part.exists());
         assert!(!download.path.exists());
-        assert_eq!(progress.snapshot(), snapshot(0, STALLED_SIZE));
+        assert_eq!(bytes(&progress), (0, STALLED_SIZE));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -962,8 +971,8 @@ mod tests {
 
         assert_eq!(std::fs::read(&download.path).unwrap(), published);
         assert_eq!(
-            progress.snapshot(),
-            snapshot(published.len() as u64, published.len() as u64)
+            bytes(&progress),
+            (published.len() as u64, published.len() as u64)
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -981,7 +990,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(server.hits(), 1);
-        assert_eq!(progress.snapshot(), snapshot(5, 5));
+        assert_eq!(bytes(&progress), (5, 5));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1106,7 +1115,7 @@ mod tests {
         let result = batch.await.unwrap();
         assert!(matches!(result, Err(DownloadError::Io { .. })));
         assert!(!part_path(&slow.path).exists());
-        assert_eq!(progress.snapshot(), snapshot(0, STALLED_SIZE + 9));
+        assert_eq!(bytes(&progress), (0, STALLED_SIZE + 9));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1163,7 +1172,7 @@ mod tests {
         assert!(matches!(result, Err(DownloadError::Cancelled)));
         assert!(!part.exists());
         assert!(!download.path.exists());
-        assert_eq!(progress.snapshot(), snapshot(0, STALLED_SIZE));
+        assert_eq!(bytes(&progress), (0, STALLED_SIZE));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1181,7 +1190,7 @@ mod tests {
         downloader().fetch(downloads, &progress).await.unwrap();
 
         assert_eq!(server.hits(), 1);
-        assert_eq!(progress.snapshot(), snapshot(5, 5));
+        assert_eq!(bytes(&progress), (5, 5));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1217,7 +1226,7 @@ mod tests {
     async fn nothing_to_download_is_fine() {
         let progress = Progress::new();
         downloader().fetch(Vec::new(), &progress).await.unwrap();
-        assert_eq!(progress.snapshot(), snapshot(0, 0));
+        assert_eq!(bytes(&progress), (0, 0));
     }
 
     fn content_file(

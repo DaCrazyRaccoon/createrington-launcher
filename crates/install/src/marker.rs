@@ -251,6 +251,7 @@ impl Recorded {
                     .is_ok_and(|found| found.is_file() && found.len() == file.size)
                     && Sha1::read(&path).is_ok_and(|sha1| sha1 == file.sha1);
                 progress.advance(file.size);
+                progress.advance_file();
                 if !sound {
                     damaged.push(file.path);
                 }

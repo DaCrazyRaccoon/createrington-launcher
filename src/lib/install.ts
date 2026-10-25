@@ -8,6 +8,7 @@ export type { InstallFailureKind } from "./generated/InstallFailureKind";
 export type { LoaderKind } from "./generated/LoaderKind";
 export type { ManualFile } from "./generated/ManualFile";
 export type { PackAction } from "./generated/PackAction";
+export type { ProgressSnapshot } from "./generated/ProgressSnapshot";
 export type { ReleaseGame } from "./generated/ReleaseGame";
 export type { Step } from "./generated/Step";
 export type { Waiting } from "./generated/Waiting";
