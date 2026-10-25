@@ -1628,7 +1628,7 @@ pub(crate) mod tests {
         /// The files of a CurseForge modpack project that is not the app's, as `content_files` lists them for any project, the newest first. Nothing is listed while empty.
         pub versions: Mutex<Vec<PackFile>>,
         pub unreachable: AtomicBool,
-        /// Answers about the newest release only after a moment, so askers can meet on it.
+        /// Answers about the newest release, and lists a project's files, only after a moment, so askers can meet on it.
         pub slow: AtomicBool,
         pub refusal: Mutex<Option<(u16, Option<ErrorCode>)>>,
         pub asked: AtomicUsize,
@@ -1763,6 +1763,9 @@ pub(crate) mod tests {
             _target: &ContentTarget,
             page: ContentPage,
         ) -> Result<ContentFiles, ApiError> {
+            if self.slow.load(Ordering::SeqCst) {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
             let versions = self.versions.lock().unwrap();
             if versions.is_empty() {
                 return Err(not_answered());
