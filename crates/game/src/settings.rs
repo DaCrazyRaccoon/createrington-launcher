@@ -8,8 +8,6 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::fs;
 
-use crate::jvm::GarbageCollector;
-
 const FORMAT: u32 = 1;
 
 pub(crate) trait Stored: DeserializeOwned + Default {
@@ -139,11 +137,6 @@ pub(crate) struct InstanceSettings {
     /// A Java the player picked for this instance instead of the launcher's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub java_path: Option<PathBuf>,
-    #[serde(
-        skip_serializing_if = "is_default_collector",
-        deserialize_with = "readable_collector"
-    )]
-    pub garbage_collector: GarbageCollector,
     /// The player's own JVM flags as typed, checked when they were saved.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub extra_jvm_flags: String,
@@ -162,10 +155,9 @@ pub(crate) struct InstanceSettings {
 }
 
 impl InstanceSettings {
-    /// Puts the Java, the collector, the flags and the environment back to the defaults, leaving the rest as it is.
+    /// Puts the Java, the flags and the environment back to the defaults, leaving the rest as it is.
     pub(crate) fn reset_jvm(&mut self) {
         self.java_path = None;
-        self.garbage_collector = GarbageCollector::Default;
         self.extra_jvm_flags.clear();
         self.extra_jvm_flags_on = true;
         self.environment.clear();
@@ -182,7 +174,6 @@ impl Default for InstanceSettings {
             last_played_at: None,
             played_seconds: 0,
             java_path: None,
-            garbage_collector: GarbageCollector::Default,
             extra_jvm_flags: String::new(),
             extra_jvm_flags_on: true,
             environment: String::new(),
@@ -191,17 +182,6 @@ impl Default for InstanceSettings {
             unknown: Map::new(),
         }
     }
-}
-
-fn is_default_collector(collector: &GarbageCollector) -> bool {
-    *collector == GarbageCollector::Default
-}
-
-fn readable_collector<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<GarbageCollector, D::Error> {
-    let stored = Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(stored).unwrap_or_default())
 }
 
 impl Stored for InstanceSettings {
@@ -494,7 +474,6 @@ mod tests {
         let path = dir.join("launcher.json");
         let chosen = InstanceSettings {
             java_path: Some(PathBuf::from("C:\\Java\\bin\\javaw.exe")),
-            garbage_collector: GarbageCollector::Zgc,
             extra_jvm_flags: "-XX:+UseStringDeduplication".into(),
             extra_jvm_flags_on: false,
             environment: "MESA_GL_VERSION_OVERRIDE=4.5".into(),
@@ -508,7 +487,6 @@ mod tests {
             serde_json::json!({
                 "format": 1,
                 "javaPath": "C:\\Java\\bin\\javaw.exe",
-                "garbageCollector": "zgc",
                 "extraJvmFlags": "-XX:+UseStringDeduplication",
                 "extraJvmFlagsOn": false,
                 "environment": "MESA_GL_VERSION_OVERRIDE=4.5",
@@ -528,11 +506,11 @@ mod tests {
 
         std::fs::write(
             &path,
-            br#"{"garbageCollector":"epsilon","customMemoryMb":6144}"#,
+            br#"{"garbageCollector":"zgc","customMemoryMb":6144}"#,
         )
         .unwrap();
         let read: InstanceSettings = load(&path).await;
-        assert_eq!(read.garbage_collector, GarbageCollector::Default);
+        assert_eq!(read.unknown["garbageCollector"], "zgc");
         assert!(read.extra_jvm_flags_on);
         assert!(read.environment_on);
         assert_eq!(read.custom_memory_mb, Some(6144));

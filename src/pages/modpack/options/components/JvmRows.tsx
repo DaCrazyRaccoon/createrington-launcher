@@ -13,7 +13,6 @@ import {
 import { RotateCcw } from "lucide-react";
 import type { Jvm, TypedField } from "@/pages/modpack/options/hooks/use-jvm";
 import {
-  COLLECTOR_NAMES,
   isJvmDefault,
   javaName,
   type JavaSetting,
@@ -114,34 +113,6 @@ function JavaRow({ jvm, settings, disabled }: JvmRowsProps) {
   );
 }
 
-function CollectorRow({ jvm, settings, disabled }: JvmRowsProps) {
-  return (
-    <SettingRow
-      name="Garbage collector"
-      hint="How Java frees memory the game no longer uses"
-    >
-      <Select
-        value={settings.collector}
-        disabled={disabled}
-        onValueChange={(value) =>
-          jvm.chooseCollector(value as JvmSettings["collector"])
-        }
-      >
-        <SelectTrigger size="sm" aria-label="Garbage collector">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="end">
-          {settings.collectors.map((collector) => (
-            <SelectItem key={collector} value={collector}>
-              {COLLECTOR_NAMES[collector]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </SettingRow>
-  );
-}
-
 interface TypedRowProps {
   name: string;
   hint: string;
@@ -191,7 +162,6 @@ export function JvmRows({ jvm, settings, disabled }: JvmRowsProps) {
   return (
     <>
       <JavaRow jvm={jvm} settings={settings} disabled={disabled} />
-      <CollectorRow jvm={jvm} settings={settings} disabled={disabled} />
       <TypedRow
         name="Java arguments"
         hint={FLAGS_HINT}
@@ -210,7 +180,7 @@ export function JvmRows({ jvm, settings, disabled }: JvmRowsProps) {
       />
       <SettingRow
         name="Reset"
-        hint="Back to the launcher's Java, Java's default collector, no arguments and no variables"
+        hint="Back to the launcher's Java, no arguments and no variables"
       >
         <Button
           variant="outline"

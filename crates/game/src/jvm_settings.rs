@@ -7,7 +7,7 @@ use crate::{
     error::GameError,
     game::{save_own, settings_of, Game},
     java::{self, JavaInfo},
-    jvm::{self, GarbageCollector},
+    jvm,
     settings::{self, InstanceSettings},
 };
 
@@ -46,16 +46,14 @@ pub struct OtherJava {
     pub java: Option<JavaInfo>,
 }
 
-/// How Java runs the game of an instance, as the window shows it: what is chosen and what can be.
+/// How Java runs the game of an instance, as the window shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct JvmSettings {
     pub java: JavaSetting,
     pub other_javas: Vec<OtherJava>,
-    pub collector: GarbageCollector,
-    /// The collectors the Java in effect has, Java's default first and alone while that Java is unknown.
-    pub collectors: Vec<GarbageCollector>,
+    /// The player's own JVM flags as typed.
     pub extra_flags: String,
     /// Whether the extra flags are passed to the game.
     pub extra_flags_on: bool,
@@ -69,7 +67,7 @@ pub struct JvmSettings {
 /// What a launch starts Java with.
 pub(crate) struct Jvm {
     pub java: PathBuf,
-    /// The flags added after the memory: the collector's, then the player's own.
+    /// The player's own flags, added after the memory.
     pub flags: Vec<String>,
     /// The environment variables the game gets on top of the launcher's.
     pub environment: Vec<(String, String)>,
@@ -87,7 +85,7 @@ impl Game {
         self.jvm_settings(instance, &own, context).await
     }
 
-    /// Picks the Java that starts this instance's game: `None` for the launcher's own, else a `java` or `javaw` executable, which is checked first. A collector the new Java does not have falls back to Java's default.
+    /// Picks the Java that starts this instance's game: `None` for the launcher's own, else a `java` or `javaw` executable, which is checked first.
     pub async fn set_java(
         &self,
         instance: &Instance,
@@ -104,51 +102,11 @@ impl Game {
                 if let Some(problem) = mismatch(&java, context.profile) {
                     return Err(GameError::Java(problem));
                 }
-                Some((path, java))
+                Some(path)
             }
         };
-        let in_effect = match &chosen {
-            Some((_, java)) => Some(java.clone()),
-            None => self.launcher_java(context).await,
-        };
-        let _saving = self.saving.lock().await;
-        let (_, mut own) = self.settings_to_change(instance).await?;
-        own.java_path = chosen.map(|(path, _)| path);
-        if in_effect.is_some_and(|java| !java.supports(own.garbage_collector)) {
-            own.garbage_collector = GarbageCollector::Default;
-        }
-        save_own(instance, &own)
+        self.change(instance, context, |own| own.java_path = chosen)
             .await
-            .map_err(GameError::Settings)?;
-        Ok(self.jvm_settings(instance, &own, context).await)
-    }
-
-    /// Chooses the garbage collector, one the Java in effect has.
-    pub async fn set_collector(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        collector: GarbageCollector,
-    ) -> Result<JvmSettings, GameError> {
-        let own = {
-            let _saving = self.saving.lock().await;
-            self.settings_to_change(instance).await?.1
-        };
-        let java = self.java_in_effect(&own, context).await;
-        let supported = match &java {
-            Some(java) => java.supports(collector),
-            None => collector == GarbageCollector::Default,
-        };
-        if !supported {
-            return Err(GameError::Collector);
-        }
-        let _saving = self.saving.lock().await;
-        let (_, mut own) = self.settings_to_change(instance).await?;
-        own.garbage_collector = collector;
-        save_own(instance, &own)
-            .await
-            .map_err(GameError::Settings)?;
-        Ok(self.jvm_settings(instance, &own, context).await)
     }
 
     /// Stores the player's own JVM flags, once none of them is the launcher's to set.
@@ -201,6 +159,16 @@ impl Game {
             .await
     }
 
+    /// Puts the Java, the flags and the environment of this instance back to the defaults.
+    pub async fn reset_jvm(
+        &self,
+        instance: &Instance,
+        context: JvmContext<'_>,
+    ) -> Result<JvmSettings, GameError> {
+        self.change(instance, context, InstanceSettings::reset_jvm)
+            .await
+    }
+
     async fn change(
         &self,
         instance: &Instance,
@@ -217,22 +185,11 @@ impl Game {
         Ok(self.jvm_settings(instance, &own, context).await)
     }
 
-    /// Puts the Java, the collector, the flags and the environment of this instance back to the defaults.
-    pub async fn reset_jvm(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-    ) -> Result<JvmSettings, GameError> {
-        self.change(instance, context, InstanceSettings::reset_jvm)
-            .await
-    }
-
     pub(crate) async fn jvm_for_launch(
         &self,
         own: &InstanceSettings,
         profile: &LaunchProfile,
     ) -> Result<Jvm, GameError> {
-        let tuned = own.garbage_collector != GarbageCollector::Default;
         let (java, info) = match &own.java_path {
             Some(path) => {
                 let java = self.java.probe(path).await.map_err(|problem| {
@@ -247,31 +204,12 @@ impl Game {
                 }
                 (path.clone(), Some(java))
             }
-            None if tuned => (
-                profile.java.clone(),
-                self.java.probe(&profile.java).await.ok(),
-            ),
             None => (profile.java.clone(), None),
         };
-        let mut flags = Vec::new();
-        if tuned {
-            match &info {
-                Some(java) if java.supports(own.garbage_collector) => {
-                    flags.extend(own.garbage_collector.flags(java));
-                }
-                Some(java) => log::warn!(
-                    "Java {} has no {:?} collector, the game runs on Java's default",
-                    java.version,
-                    own.garbage_collector
-                ),
-                None => log::warn!(
-                    "the launcher's Java did not answer, the game runs on Java's default collector"
-                ),
-            }
-        }
-        if own.extra_jvm_flags_on {
-            flags.extend(jvm::split_flags(&own.extra_jvm_flags));
-        }
+        let flags = match own.extra_jvm_flags_on {
+            true => jvm::split_flags(&own.extra_jvm_flags),
+            false => Vec::new(),
+        };
         let environment = match own.environment_on {
             true => jvm::split_environment(&own.environment).unwrap_or_else(|refused| {
                 log::warn!(
@@ -308,20 +246,6 @@ impl Game {
         own: &InstanceSettings,
         context: JvmContext<'_>,
     ) -> JvmSettings {
-        let java = self.java_setting(own, context).await;
-        let in_effect = match &java {
-            JavaSetting::Launcher { java } => java.as_ref(),
-            JavaSetting::Own {
-                java,
-                problem: None,
-                ..
-            } => java.as_ref(),
-            JavaSetting::Own { .. } => None,
-        };
-        let collectors = in_effect.map_or_else(
-            || vec![GarbageCollector::Default],
-            |java| java.collectors.clone(),
-        );
         let mut other_javas: Vec<OtherJava> = Vec::new();
         for other in context
             .others
@@ -344,10 +268,8 @@ impl Game {
             });
         }
         JvmSettings {
-            java,
+            java: self.java_setting(own, context).await,
             other_javas,
-            collector: own.garbage_collector,
-            collectors,
             extra_flags: own.extra_jvm_flags.clone(),
             extra_flags_on: own.extra_jvm_flags_on,
             environment: own.environment.clone(),
@@ -373,17 +295,6 @@ impl Game {
                 java: None,
                 problem: Some(problem.to_string()),
             },
-        }
-    }
-
-    async fn java_in_effect(
-        &self,
-        own: &InstanceSettings,
-        context: JvmContext<'_>,
-    ) -> Option<JavaInfo> {
-        match &own.java_path {
-            Some(path) => self.java.probe(path).await.ok(),
-            None => self.launcher_java(context).await,
         }
     }
 
@@ -429,8 +340,6 @@ mod tests {
                 instance: "All the Mods 10".into(),
                 java: None,
             }],
-            collector: GarbageCollector::Default,
-            collectors: vec![GarbageCollector::Default],
             extra_flags: String::new(),
             extra_flags_on: true,
             environment: String::new(),
@@ -448,7 +357,6 @@ mod tests {
             })
         );
         assert_eq!(value["otherJavas"][0]["instance"], "All the Mods 10");
-        assert_eq!(value["collectors"], serde_json::json!(["default"]));
         assert_eq!(value["extraFlagsOn"], true);
         assert_eq!(value["environmentOn"], false);
         assert_eq!(value["neededMajor"], 21);
@@ -461,7 +369,7 @@ mod tests {
 
     #[test]
     fn java_of_another_major_does_not_fit() {
-        let java = JavaInfo::for_tests("17.0.15", 17, &[]);
+        let java = JavaInfo::for_tests("17.0.15", 17);
         assert_eq!(mismatch(&java, None), None);
         let mut profile = LaunchProfile {
             java: PathBuf::from("java"),

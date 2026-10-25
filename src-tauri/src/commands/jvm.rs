@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use launcher_game::{Game, GameFailure, GarbageCollector, JvmContext, JvmSettings};
+use launcher_game::{Game, GameFailure, JvmContext, JvmSettings};
 use launcher_install::{Installers, Instance, InstanceId, Instances, LaunchProfile};
 use tauri::State;
 
@@ -49,21 +49,6 @@ pub async fn jvm_set_java(
     let instance = usable_instance(&instance, &instances).await?;
     let context = Context::of(&instance, &instances, &installers).await;
     Ok(game.set_java(&instance, context.as_ref(), path).await?)
-}
-
-#[tauri::command]
-pub async fn jvm_set_collector(
-    instance: InstanceId,
-    collector: GarbageCollector,
-    instances: State<'_, Instances>,
-    installers: State<'_, Installers>,
-    game: State<'_, Game>,
-) -> Result<JvmSettings, GameFailure> {
-    let instance = usable_instance(&instance, &instances).await?;
-    let context = Context::of(&instance, &instances, &installers).await;
-    Ok(game
-        .set_collector(&instance, context.as_ref(), collector)
-        .await?)
 }
 
 #[tauri::command]

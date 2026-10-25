@@ -5,13 +5,11 @@ import {
   chooseJavaFile,
   getJvm,
   resetJvm,
-  setJvmCollector,
   setJvmEnvironment,
   setJvmEnvironmentOn,
   setJvmFlags,
   setJvmFlagsOn,
   setJvmJava,
-  type GarbageCollector,
   type JvmSettings,
 } from "@/lib/jvm";
 import { showFailure } from "@/lib/toasts";
@@ -31,7 +29,6 @@ export interface Jvm {
   javaProblem: string | null;
   chooseJava: (path: string | null) => void;
   pickJava: () => void;
-  chooseCollector: (collector: GarbageCollector) => void;
   reset: () => void;
 }
 
@@ -146,10 +143,6 @@ export function useJvm(instance: string, removals: number): Jvm {
           if (path) store(() => setJvmJava(instance, path));
         })
         .catch(showFailure);
-    },
-    chooseCollector(collector) {
-      if (settings?.collector === collector) return;
-      store(() => setJvmCollector(instance, collector));
     },
     reset() {
       store(() => resetJvm(instance), true);

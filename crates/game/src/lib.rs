@@ -13,7 +13,7 @@ pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind};
 pub use game::{Game, GameExit, Player, Playtime, QuickPlay};
 pub use java::JavaInfo;
-pub use jvm::{EnvironmentRefused, FlagRefused, GarbageCollector};
+pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, OtherJava};
 pub use memory::MemorySettings;
 pub use settings::{LastView, ParallelDownloadsSetting};

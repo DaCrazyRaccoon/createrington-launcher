@@ -1,18 +1,11 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import type { GarbageCollector } from "./generated/GarbageCollector";
 import type { JavaInfo } from "./generated/JavaInfo";
 import type { JavaSetting } from "./generated/JavaSetting";
 import type { JvmSettings } from "./generated/JvmSettings";
 import type { OtherJava } from "./generated/OtherJava";
 import { invokeFor } from "./instances";
 
-export type { GarbageCollector, JavaInfo, JavaSetting, JvmSettings, OtherJava };
-
-export const COLLECTOR_NAMES: Record<GarbageCollector, string> = {
-  default: "Java's default (G1)",
-  zgc: "ZGC, generational",
-  shenandoah: "Shenandoah",
-};
+export type { JavaInfo, JavaSetting, JvmSettings, OtherJava };
 
 export function getJvm(instance: string): Promise<JvmSettings> {
   return invokeFor<JvmSettings>("jvm_get", instance);
@@ -23,13 +16,6 @@ export function setJvmJava(
   path: string | null,
 ): Promise<JvmSettings> {
   return invokeFor<JvmSettings>("jvm_set_java", instance, { path });
-}
-
-export function setJvmCollector(
-  instance: string,
-  collector: GarbageCollector,
-): Promise<JvmSettings> {
-  return invokeFor<JvmSettings>("jvm_set_collector", instance, { collector });
 }
 
 export function setJvmFlags(
@@ -79,7 +65,6 @@ export function javaName(java: JavaInfo): string {
 export function isJvmDefault(settings: JvmSettings): boolean {
   return (
     settings.java.kind === "launcher" &&
-    settings.collector === "default" &&
     settings.extraFlags === "" &&
     settings.extraFlagsOn &&
     settings.environment === "" &&

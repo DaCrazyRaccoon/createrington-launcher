@@ -195,7 +195,6 @@ pub fn run() {
             commands::settings::memory_set_custom,
             commands::jvm::jvm_get,
             commands::jvm::jvm_set_java,
-            commands::jvm::jvm_set_collector,
             commands::jvm::jvm_set_flags,
             commands::jvm::jvm_set_flags_on,
             commands::jvm::jvm_set_environment,

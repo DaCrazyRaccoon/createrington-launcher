@@ -1,9 +1,3 @@
-use serde::{Deserialize, Serialize};
-
-use crate::java::JavaInfo;
-
-const GC_FLAG_START: &str = "-XX:";
-const GC_FLAG_END: &str = "GC";
 /// Flags whose value is the word after them, so that word is no flag of its own.
 const TAKES_A_VALUE: [&str; 9] = [
     "--add-opens",
@@ -17,38 +11,6 @@ const TAKES_A_VALUE: [&str; 9] = [
     "-p",
 ];
 
-/// The garbage collector the game's Java runs with.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "kebab-case")]
-pub enum GarbageCollector {
-    /// Java's own choice, G1 on every Java the game runs on.
-    #[default]
-    Default,
-    /// Generational ZGC, Java 21 and newer.
-    Zgc,
-    /// Shenandoah, where the Java build ships it.
-    Shenandoah,
-}
-
-impl GarbageCollector {
-    pub const ALL: [Self; 3] = [Self::Default, Self::Zgc, Self::Shenandoah];
-
-    pub(crate) fn flags(self, java: &JavaInfo) -> Vec<String> {
-        match self {
-            Self::Default => Vec::new(),
-            Self::Zgc => {
-                let mut flags = vec!["-XX:+UseZGC".to_owned()];
-                if java.has_generational_flag() {
-                    flags.push("-XX:+ZGenerational".to_owned());
-                }
-                flags
-            }
-            Self::Shenandoah => vec!["-XX:+UseShenandoahGC".to_owned()],
-        }
-    }
-}
-
 /// Why a flag the player typed was not kept. The text is what the player reads.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
@@ -58,28 +20,6 @@ pub struct FlagRefused(String);
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct EnvironmentRefused(String);
-
-/// The `NAME=value` pairs in `text`, split as flags are. A name is letters, digits and underscores and does not start with a digit.
-pub(crate) fn split_environment(text: &str) -> Result<Vec<(String, String)>, EnvironmentRefused> {
-    split_flags(text)
-        .into_iter()
-        .map(|entry| {
-            let (name, value) = entry.split_once('=').ok_or_else(|| {
-                EnvironmentRefused(format!("{entry} is not a variable. Write NAME=value."))
-            })?;
-            let mut characters = name.chars();
-            let starts_well = characters
-                .next()
-                .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
-            if !starts_well || !characters.all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                return Err(EnvironmentRefused(format!(
-                    "{entry} has no valid name. A name is letters, digits and underscores."
-                )));
-            }
-            Ok((name.to_owned(), value.to_owned()))
-        })
-        .collect()
-}
 
 /// The flags in `text`, split on whitespace. Double quotes keep what they enclose together and are dropped.
 pub(crate) fn split_flags(text: &str) -> Vec<String> {
@@ -125,8 +65,6 @@ pub(crate) fn check_flags(flags: &[String]) -> Result<(), FlagRefused> {
             format!("{flag} names the game's files. The launcher does that.")
         } else if name == "-Djava.library.path" {
             format!("{flag} names the game's native code. The launcher does that.")
-        } else if picks_collector(flag) {
-            format!("{flag} picks the garbage collector. The row above does that.")
         } else {
             continue;
         };
@@ -135,43 +73,31 @@ pub(crate) fn check_flags(flags: &[String]) -> Result<(), FlagRefused> {
     Ok(())
 }
 
-fn picks_collector(flag: &str) -> bool {
-    let Some(rest) = flag.strip_prefix(GC_FLAG_START) else {
-        return false;
-    };
-    let Some(rest) = rest.strip_prefix(['+', '-']) else {
-        return false;
-    };
-    rest.starts_with("Use") && rest.ends_with(GC_FLAG_END)
+/// The `NAME=value` pairs in `text`, split as flags are. A name is letters, digits and underscores and does not start with a digit.
+pub(crate) fn split_environment(text: &str) -> Result<Vec<(String, String)>, EnvironmentRefused> {
+    split_flags(text)
+        .into_iter()
+        .map(|entry| {
+            let (name, value) = entry.split_once('=').ok_or_else(|| {
+                EnvironmentRefused(format!("{entry} is not a variable. Write NAME=value."))
+            })?;
+            let mut characters = name.chars();
+            let starts_well = characters
+                .next()
+                .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
+            if !starts_well || !characters.all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err(EnvironmentRefused(format!(
+                    "{entry} has no valid name. A name is letters, digits and underscores."
+                )));
+            }
+            Ok((name.to_owned(), value.to_owned()))
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn java(flags: &[&str]) -> JavaInfo {
-        JavaInfo::for_tests("21.0.8", 21, flags)
-    }
-
-    #[test]
-    fn collector_flags_fit_the_java() {
-        let modern = java(&["UseZGC", "ZGenerational", "UseShenandoahGC"]);
-        assert_eq!(
-            GarbageCollector::Default.flags(&modern),
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            GarbageCollector::Zgc.flags(&modern),
-            ["-XX:+UseZGC", "-XX:+ZGenerational"]
-        );
-        assert_eq!(
-            GarbageCollector::Shenandoah.flags(&modern),
-            ["-XX:+UseShenandoahGC"]
-        );
-
-        let newest = java(&["UseZGC"]);
-        assert_eq!(GarbageCollector::Zgc.flags(&newest), ["-XX:+UseZGC"]);
-    }
 
     #[test]
     fn flags_split_on_whitespace_and_quotes_keep_a_value_together() {
@@ -211,14 +137,6 @@ mod tests {
             "-Djava.library.path=natives names the game's native code. The launcher does that."
         );
         assert_eq!(
-            refused("-XX:+UseZGC"),
-            "-XX:+UseZGC picks the garbage collector. The row above does that."
-        );
-        assert_eq!(
-            refused("-XX:-UseG1GC"),
-            "-XX:-UseG1GC picks the garbage collector. The row above does that."
-        );
-        assert_eq!(
             refused("hello -Dfoo"),
             "hello is not a flag. Flags start with a hyphen."
         );
@@ -227,7 +145,7 @@ mod tests {
             "d is not a flag. Flags start with a hyphen."
         );
         check_flags(&split_flags(
-            "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false --add-opens java.base/java.lang=ALL-UNNAMED -XX:+DisableExplicitGC",
+            "-XX:+UseZGC -XX:+ZGenerational -XX:+UseStringDeduplication -Dfml.earlyWindowControl=false --add-opens java.base/java.lang=ALL-UNNAMED -XX:+DisableExplicitGC",
         ))
         .unwrap();
         check_flags(&[]).unwrap();
@@ -264,15 +182,6 @@ mod tests {
         assert_eq!(
             refused("A-B=x"),
             "A-B=x has no valid name. A name is letters, digits and underscores."
-        );
-    }
-
-    #[test]
-    fn collector_serialises_for_the_ui() {
-        assert_eq!(serde_json::to_value(GarbageCollector::Zgc).unwrap(), "zgc");
-        assert_eq!(
-            serde_json::from_str::<GarbageCollector>("\"shenandoah\"").unwrap(),
-            GarbageCollector::Shenandoah
         );
     }
 }

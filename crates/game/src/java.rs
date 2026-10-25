@@ -8,16 +8,10 @@ use std::{
 use serde::Serialize;
 use tokio::{process::Command, sync::Mutex};
 
-use crate::jvm::GarbageCollector;
-
 const PROBE_WAIT: Duration = Duration::from_secs(15);
-const PRINT_FLAGS: &str = "-XX:+PrintFlagsFinal";
 const VERSION: &str = "-version";
 const RELEASE_FILE: &str = "release";
 const IMPLEMENTOR_KEY: &str = "IMPLEMENTOR=";
-const GENERATIONAL_FLAG: &str = "ZGenerational";
-/// ZGC is generational by default from this Java on, without a flag to say so.
-const GENERATIONAL_DEFAULT_FROM: u32 = 24;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -32,56 +26,16 @@ pub struct JavaInfo {
     pub major: u32,
     /// Who built it, from the `release` file next to it, when there is one.
     pub vendor: Option<String>,
-    /// The collectors this Java can run the game with, Java's default first.
-    pub collectors: Vec<GarbageCollector>,
-    #[serde(skip)]
-    generational_flag: bool,
 }
 
 impl JavaInfo {
-    pub(crate) fn has_generational_flag(&self) -> bool {
-        self.generational_flag
-    }
-
-    pub(crate) fn supports(&self, collector: GarbageCollector) -> bool {
-        self.collectors.contains(&collector)
-    }
-
     #[cfg(test)]
-    pub(crate) fn for_tests(version: &str, major: u32, flags: &[&str]) -> Self {
-        let flags: Vec<String> = flags.iter().map(|flag| (*flag).to_owned()).collect();
-        Self::from_parts(
-            PathBuf::from("java"),
-            version.to_owned(),
-            major,
-            None,
-            &flags,
-        )
-    }
-
-    fn from_parts(
-        path: PathBuf,
-        version: String,
-        major: u32,
-        vendor: Option<String>,
-        flags: &[String],
-    ) -> Self {
-        let has = |flag: &str| flags.iter().any(|known| known == flag);
-        let generational_flag = has(GENERATIONAL_FLAG);
-        let mut collectors = vec![GarbageCollector::Default];
-        if has("UseZGC") && (generational_flag || major >= GENERATIONAL_DEFAULT_FROM) {
-            collectors.push(GarbageCollector::Zgc);
-        }
-        if has("UseShenandoahGC") {
-            collectors.push(GarbageCollector::Shenandoah);
-        }
+    pub(crate) fn for_tests(version: &str, major: u32) -> Self {
         Self {
-            path: path.to_string_lossy().into_owned(),
-            version,
+            path: "java".to_owned(),
+            version: version.to_owned(),
             major,
-            vendor,
-            collectors,
-            generational_flag,
+            vendor: None,
         }
     }
 }
@@ -137,9 +91,9 @@ impl JavaProbe {
 async fn run(path: &Path) -> Result<JavaInfo, JavaProblem> {
     let mut command = Command::new(path);
     command
-        .args([PRINT_FLAGS, VERSION])
+        .arg(VERSION)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
+        .stdout(Stdio::null())
         .stderr(Stdio::piped());
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
@@ -150,18 +104,14 @@ async fn run(path: &Path) -> Result<JavaInfo, JavaProblem> {
     if !output.status.success() {
         return Err(JavaProblem::NotJava);
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let (version, major) = version_of(&stderr).ok_or(JavaProblem::NotJava)?;
-    let flags = flags_of(&stdout);
-    let vendor = vendor_of(path).await;
-    Ok(JavaInfo::from_parts(
-        path.to_owned(),
+    Ok(JavaInfo {
+        path: path.to_string_lossy().into_owned(),
         version,
         major,
-        vendor,
-        &flags,
-    ))
+        vendor: vendor_of(path).await,
+    })
 }
 
 /// The version Java prints in quotes on its first line, and its major: `1.8.0_461` is Java 8, `21.0.8` Java 21.
@@ -177,19 +127,6 @@ fn version_of(stderr: &str) -> Option<(String, u32)> {
         major => major,
     };
     Some((version.to_owned(), major))
-}
-
-/// The names of the flags `-XX:+PrintFlagsFinal` lists, one per line as `type Name = value {kind}`.
-fn flags_of(stdout: &str) -> Vec<String> {
-    stdout
-        .lines()
-        .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            let _kind = words.next()?;
-            let name = words.next()?;
-            (words.next()? == "=").then(|| name.to_owned())
-        })
-        .collect()
 }
 
 async fn vendor_of(executable: &Path) -> Option<String> {
@@ -229,7 +166,6 @@ mod tests {
     const VERSION_21: &str = "openjdk version \"21.0.8\" 2025-07-15 LTS\nOpenJDK Runtime Environment Temurin-21.0.8+9 (build 21.0.8+9-LTS)\nOpenJDK 64-Bit Server VM Temurin-21.0.8+9 (build 21.0.8+9-LTS, mixed mode, sharing)\n";
     const VERSION_8: &str =
         "java version \"1.8.0_461\"\nJava(TM) SE Runtime Environment (build 1.8.0_461-b11)\n";
-    const FLAGS: &str = "[Global flags]\n     intx ActiveProcessorCount                     = -1                                        {product} {default}\n     bool UseG1GC                                  = true                                      {product} {ergonomic}\n     bool UseShenandoahGC                          = false                                     {product} {default}\n     bool UseZGC                                   = false                                     {product} {default}\n     bool ZGenerational                            = false                                     {product} {default}\n    ccstr ZStatisticsInterval                      =                                           {product} {default}\nopenjdk version \"21.0.8\" 2025-07-15 LTS\n";
 
     #[test]
     fn version_line_tells_the_major() {
@@ -248,48 +184,8 @@ mod tests {
     }
 
     #[test]
-    fn flags_are_read_by_name_and_decide_the_collectors() {
-        let flags = flags_of(FLAGS);
-        assert_eq!(
-            flags,
-            [
-                "ActiveProcessorCount",
-                "UseG1GC",
-                "UseShenandoahGC",
-                "UseZGC",
-                "ZGenerational",
-                "ZStatisticsInterval"
-            ]
-        );
-        let java = JavaInfo::from_parts(
-            PathBuf::from("javaw.exe"),
-            "21.0.8".into(),
-            21,
-            Some("Eclipse Adoptium".into()),
-            &flags,
-        );
-        assert_eq!(java.collectors, GarbageCollector::ALL);
-        assert!(java.has_generational_flag());
-        assert!(java.supports(GarbageCollector::Zgc));
-
-        let seventeen = JavaInfo::for_tests("17.0.15", 17, &["UseZGC", "UseShenandoahGC"]);
-        assert_eq!(
-            seventeen.collectors,
-            [GarbageCollector::Default, GarbageCollector::Shenandoah]
-        );
-        let eight = JavaInfo::for_tests("1.8.0_461", 8, &["UseG1GC"]);
-        assert_eq!(eight.collectors, [GarbageCollector::Default]);
-        let newest = JavaInfo::for_tests("25", 25, &["UseZGC"]);
-        assert_eq!(
-            newest.collectors,
-            [GarbageCollector::Default, GarbageCollector::Zgc]
-        );
-        assert!(!newest.has_generational_flag());
-    }
-
-    #[test]
-    fn info_serialises_without_the_flag_detail() {
-        let java = JavaInfo::for_tests("21.0.8", 21, &["UseZGC", "ZGenerational"]);
+    fn info_serialises_for_the_ui() {
+        let java = JavaInfo::for_tests("21.0.8", 21);
         let value = serde_json::to_value(&java).unwrap();
         assert_eq!(
             value,
@@ -297,8 +193,7 @@ mod tests {
                 "path": "java",
                 "version": "21.0.8",
                 "major": 21,
-                "vendor": null,
-                "collectors": ["default", "zgc"]
+                "vendor": null
             })
         );
     }

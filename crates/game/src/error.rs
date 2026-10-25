@@ -21,8 +21,6 @@ pub enum GameError {
     Flag(#[from] FlagRefused),
     #[error(transparent)]
     Environment(#[from] EnvironmentRefused),
-    #[error("This Java does not have that garbage collector.")]
-    Collector,
     #[error("Your sign-in has expired. Sign in again to play.")]
     SignedOut,
     #[error(transparent)]
@@ -55,8 +53,6 @@ pub enum GameFailureKind {
     Flag,
     /// An environment variable the player typed is not `NAME=value`.
     Environment,
-    /// The Java in effect does not have the garbage collector asked for.
-    Collector,
     SignedOut,
     Folder,
     Start,
@@ -86,7 +82,6 @@ impl GameError {
             Self::Java(_) => GameFailureKind::Java,
             Self::Flag(_) => GameFailureKind::Flag,
             Self::Environment(_) => GameFailureKind::Environment,
-            Self::Collector => GameFailureKind::Collector,
             Self::SignedOut => GameFailureKind::SignedOut,
             Self::Install(error) => GameFailureKind::Install(error.kind()),
             Self::Share(error) => error.kind(),
