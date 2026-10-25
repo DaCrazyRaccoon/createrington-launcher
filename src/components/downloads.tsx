@@ -10,7 +10,7 @@ import {
 import { ChevronRight, Download } from "lucide-react";
 import type { Downloads as DownloadsView } from "@/hooks/use-downloads";
 import { detailOf } from "@/lib/downloads";
-import { megabytes, percent } from "@/lib/mainAction";
+import { percent, progressFigures } from "@/lib/mainAction";
 import { DownloadIcon, StatusBadge } from "@/components/download-tiles";
 import { Hint } from "@/components/ui/hint";
 
@@ -25,6 +25,7 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
   const first = downloads.active.find((item) => !item.queued) ?? null;
   const progress = first?.progress ?? null;
   const done = progress ? percent(progress) : 0;
+  const figures = progress ? progressFigures(progress) : null;
   const recent = downloads.history.slice(0, RECENT_ENTRIES);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -131,10 +132,9 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
               </div>
               <div className="flex justify-between gap-3 text-xs">
                 <span>{first.progress.label}</span>
-                {first.progress.total > 0 && (
+                {figures && (
                   <span className="text-muted-foreground whitespace-nowrap tabular-nums">
-                    {megabytes(first.progress.done)} of{" "}
-                    {megabytes(first.progress.total)} MB
+                    {figures}
                   </span>
                 )}
               </div>

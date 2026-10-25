@@ -1040,6 +1040,11 @@ async fn override_of_a_hundred_megabytes_installs_from_the_pack_file() {
     let snapshot = progress.snapshot();
     assert_eq!(snapshot.done, snapshot.total);
     assert_eq!(snapshot.total, MODS_BYTES + 13 + BIG as u64);
+    assert_eq!(
+        (snapshot.files_done, snapshot.files_total),
+        (MODS.len() as u64, MODS.len() as u64),
+        "the overrides come out of the pack file and are not counted as files"
+    );
     let record = record(&instance).await.unwrap().unwrap();
     assert_eq!(
         record.shipped("shaderpacks/complementary.zip"),

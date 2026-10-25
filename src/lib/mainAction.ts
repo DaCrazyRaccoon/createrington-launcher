@@ -6,6 +6,7 @@ import type {
   ManualFile,
   PackAction,
   PackState,
+  ProgressSnapshot,
   Step,
   Waiting,
 } from "./install";
@@ -50,10 +51,12 @@ export type Outcome =
       retryAt: number | null;
     };
 
-export interface InstallProgress {
+export interface InstallProgress extends ProgressSnapshot {
   label: string;
-  done: number;
-  total: number;
+}
+
+export function labelOnly(label: string): InstallProgress {
+  return { label, done: 0, total: 0, filesDone: 0, filesTotal: 0 };
 }
 
 const STEP_LABELS: Record<Step, string> = {
@@ -163,10 +166,8 @@ export function installProgress(activity: Activity): InstallProgress | null {
 }
 
 export function statusProgress(current: InstallStatus | null): InstallProgress {
-  if (current?.waiting) {
-    return { label: WAITING_LABELS[current.waiting], done: 0, total: 0 };
-  }
-  if (!current?.step) return { label: "Preparing...", done: 0, total: 0 };
+  if (current?.waiting) return labelOnly(WAITING_LABELS[current.waiting]);
+  if (!current?.step) return labelOnly("Preparing...");
   return { label: STEP_LABELS[current.step], ...current.progress };
 }
 
@@ -199,6 +200,19 @@ export function isWorking(activity: Activity): boolean {
 
 export function megabytes(bytes: number): number {
   return Math.round(bytes / BYTES_PER_MB);
+}
+
+export function progressFigures(progress: InstallProgress): string | null {
+  const figures: string[] = [];
+  if (progress.filesTotal > 0) {
+    figures.push(`${progress.filesDone} of ${progress.filesTotal} files`);
+  }
+  if (progress.total > 0) {
+    figures.push(
+      `${megabytes(progress.done)} of ${megabytes(progress.total)} MB`,
+    );
+  }
+  return figures.length > 0 ? figures.join(" · ") : null;
 }
 
 export function percent(progress: InstallProgress): number {

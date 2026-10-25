@@ -40,7 +40,7 @@ export type RunningDownload = {
    */
   cancellable: boolean;
   /**
-   * Counts every step of the run. The total is known before the first step starts.
+   * Counts the bytes of every step of the run, whose total is known before the first step starts, and the files of the step that is on.
    */
   progress: ProgressSnapshot;
 };
