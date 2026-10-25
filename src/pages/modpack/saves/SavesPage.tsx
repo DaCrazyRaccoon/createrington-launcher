@@ -25,6 +25,7 @@ import {
   RefreshCw,
   Sprout,
   Trash2,
+  X,
 } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
 import { useToday } from "@/hooks/use-today";
@@ -322,6 +323,7 @@ export function SavesPage({
 }: SavesPageProps) {
   const [tab, setTab] = useState<SavesTab>("worlds");
   const [search, setSearch] = useState("");
+  const [backupsOf, setBackupsOf] = useState<WorldRow | null>(null);
   const [renaming, setRenaming] = useState<WorldRow | null>(null);
   const [deletion, setDeletion] = useState<SaveDeletion | null>(null);
   const [restoring, setRestoring] = useState<Restoring | null>(null);
@@ -345,12 +347,14 @@ export function SavesPage({
   const shownWorlds = (worlds ?? []).filter((world) =>
     worldMatches(world, search),
   );
-  const shownBackups = allBackups.filter((backup) =>
-    backupMatches(
-      backup,
-      search,
-      backup.folder ? worldAt.get(backup.folder)?.name : undefined,
-    ),
+  const shownBackups = allBackups.filter(
+    (backup) =>
+      (backupsOf === null || backup.folder === backupsOf.folder) &&
+      backupMatches(
+        backup,
+        search,
+        backup.folder ? worldAt.get(backup.folder)?.name : undefined,
+      ),
   );
   const changeReason = locked ? PLAYING_HINT : changing ? CHANGING_HINT : null;
   const playReason =
@@ -368,6 +372,7 @@ export function SavesPage({
   function changeTab(next: string) {
     setTab(next as SavesTab);
     setSearch("");
+    setBackupsOf(null);
     scroller.current?.scrollTo({ top: 0 });
   }
 
@@ -378,7 +383,8 @@ export function SavesPage({
 
   function showBackupsOf(world: WorldRow) {
     setTab("backups");
-    setSearch(world.name);
+    setSearch("");
+    setBackupsOf(world);
     scroller.current?.scrollTo({ top: 0 });
   }
 
@@ -653,6 +659,21 @@ export function SavesPage({
             </UnderlineTabsList>
             <div className="hidden flex-1 @min-[760px]:block" />
             <div className={TOOLS_SLOT}>
+              {!onWorlds && backupsOf && (
+                <span className="bg-secondary inline-flex h-8 max-w-56 min-w-0 shrink items-center gap-1 rounded-md pr-1 pl-2.5 text-[13px]">
+                  <span className="truncate">Backups of {backupsOf.name}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Show every backup"
+                    className="text-muted-foreground hover:text-foreground hover:bg-transparent dark:hover:bg-transparent"
+                    onClick={() => setBackupsOf(null)}
+                  >
+                    <X />
+                  </Button>
+                </span>
+              )}
               <SearchField
                 value={search}
                 label={onWorlds ? "Search the worlds" : "Search the backups"}
@@ -723,6 +744,11 @@ export function SavesPage({
                 <Message
                   title="No backups yet"
                   text="Back up a world from its menu, or with Make Backup in the game's Edit World screen."
+                />
+              ) : rows.length === 0 && !onWorlds && backupsOf && !search ? (
+                <Message
+                  title={`No backups of ${backupsOf.name} yet`}
+                  text="Back it up from its menu on the Worlds tab."
                 />
               ) : rows.length === 0 ? (
                 <p className="text-muted-foreground px-4 py-8 text-center">
