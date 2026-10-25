@@ -8,6 +8,7 @@ pub mod instances;
 pub mod launcher;
 pub mod packs;
 pub mod presence;
+pub mod saves;
 pub mod screenshots;
 pub mod servers;
 pub mod settings;

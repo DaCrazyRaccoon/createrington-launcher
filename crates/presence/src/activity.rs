@@ -30,6 +30,7 @@ pub enum Page {
     Downloads,
     Servers,
     Screenshots,
+    Saves,
     Library,
 }
 
@@ -44,6 +45,7 @@ impl Page {
             Self::Downloads => "Looking at downloads",
             Self::Servers => "Browsing servers",
             Self::Screenshots => "Looking at screenshots",
+            Self::Saves => "Looking at worlds",
             Self::Library => "Browsing the library",
         }
     }
@@ -230,6 +232,7 @@ mod tests {
             Page::Downloads,
             Page::Servers,
             Page::Screenshots,
+            Page::Saves,
             Page::Library,
         ]
         .into_iter()
@@ -245,6 +248,7 @@ mod tests {
                 "Looking at downloads",
                 "Browsing servers",
                 "Looking at screenshots",
+                "Looking at worlds",
                 "Browsing the library"
             ]
         );

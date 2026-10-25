@@ -698,6 +698,7 @@ dependencies = [
  "launcher-game",
  "launcher-install",
  "launcher-presence",
+ "launcher-saves",
  "launcher-screenshots",
  "launcher-servers",
  "log",
@@ -2558,6 +2559,25 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "ts-rs",
+]
+
+[[package]]
+name = "launcher-saves"
+version = "0.3.9"
+dependencies = [
+ "chrono",
+ "flate2",
+ "launcher-core",
+ "launcher-install",
+ "libc",
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "trash",
+ "ts-rs",
+ "zip",
 ]
 
 [[package]]

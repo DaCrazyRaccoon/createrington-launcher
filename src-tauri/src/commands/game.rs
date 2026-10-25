@@ -8,10 +8,11 @@ use std::{
 
 use launcher_auth::Auth;
 use launcher_game::{
-    Game, GameError, GameExit, GameFailure, GameFailureKind, LogShare, Player, Playtime,
+    Game, GameError, GameExit, GameFailure, GameFailureKind, LogShare, Player, Playtime, QuickPlay,
 };
 use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
 use launcher_presence::{Activity, Presence};
+use launcher_saves::Saves;
 use launcher_servers::ServerAddress;
 use tauri::{AppHandle, Manager, State};
 
@@ -22,12 +23,14 @@ use crate::window;
 pub async fn game_start(
     instance: InstanceId,
     server: Option<String>,
+    world: Option<String>,
     app: AppHandle,
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
-    installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<GameExit, GameFailure> {
+    let installers = app.state::<Installers>();
+    let saves = app.state::<Saves>();
     let server = server
         .map(|server| ServerAddress::parse(&server).map(|address| address.to_string()))
         .transpose()
@@ -36,7 +39,33 @@ pub async fn game_start(
             message: error.to_string(),
         })?;
     let instance = usable_instance(&instance, &instances).await?;
-    let at_rest = || installers.game_allowed(&instance).map_err(GameError::from);
+    if let Some(world) = &world {
+        saves
+            .world(&instance, world)
+            .await
+            .map_err(|error| GameFailure {
+                kind: GameFailureKind::World,
+                message: error.to_string(),
+            })?;
+    }
+    let quick_play = match (&server, &world) {
+        (Some(_), Some(_)) => {
+            return Err(GameFailure {
+                kind: GameFailureKind::World,
+                message: "The game starts on a server or in a world, not both.".to_owned(),
+            })
+        }
+        (Some(server), None) => Some(QuickPlay::Server(server)),
+        (None, Some(world)) => Some(QuickPlay::World(world)),
+        (None, None) => None,
+    };
+    let at_rest = || {
+        installers.game_allowed(&instance)?;
+        match saves.is_changing(&instance.id) {
+            true => Err(GameError::WorldInUse),
+            false => Ok(()),
+        }
+    };
     at_rest()?;
     let player = Player::from(auth.player().await?);
     let installer = installers.of(&instance);
@@ -51,14 +80,7 @@ pub async fn game_start(
         *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
     };
     let exit = game
-        .play_when(
-            &instance,
-            &profile,
-            player,
-            server.as_deref(),
-            at_rest,
-            on_window,
-        )
+        .play_when(&instance, &profile, player, quick_play, at_rest, on_window)
         .await;
     drop(shown);
     if minimized.load(Ordering::Relaxed) {

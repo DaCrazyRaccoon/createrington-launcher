@@ -25,7 +25,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data: https://assets.createrington.com https://textures.minecraft.net https://media.forgecdn.net https://cdn.modrinth.com logo: http://logo.localhost shot: http://shot.localhost; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data: https://assets.createrington.com https://textures.minecraft.net https://media.forgecdn.net https://cdn.modrinth.com logo: http://logo.localhost shot: http://shot.localhost world: http://world.localhost; connect-src ipc: http://ipc.localhost"
     }
   },
   "plugins": {

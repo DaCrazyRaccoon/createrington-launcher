@@ -36,6 +36,7 @@ const SECTIONS: Page[] = [
   "overview",
   "versions",
   "contents",
+  "saves",
   "screenshots",
   "options",
 ];

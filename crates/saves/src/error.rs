@@ -1,0 +1,134 @@
+use std::io;
+
+use launcher_install::{InstallError, InstallFailureKind};
+use serde::Serialize;
+
+use crate::level::{NbtError, MAX_NAME_CHARS};
+
+/// Why the worlds or the backups could not be listed, or a change to one of them was not made. The text is what the player reads.
+#[derive(Debug, thiserror::Error)]
+pub enum SavesError {
+    #[error("The saves folder could not be read.")]
+    Folder(#[source] io::Error),
+    #[error("There is no such world.")]
+    UnknownWorld,
+    #[error("There is no such backup.")]
+    UnknownBackup,
+    #[error("The world could not be read.")]
+    Read(#[source] io::Error),
+    #[error("The world's level.dat could not be read.")]
+    Level(#[source] NbtError),
+    #[error("The game is running. Close it before changing a world.")]
+    GameRunning,
+    #[error("Another world of this modpack is still being changed.")]
+    Busy,
+    #[error("A world name needs 1 to {MAX_NAME_CHARS} characters.")]
+    Name,
+    #[error("The backup could not be made. Check that the disk is not full.")]
+    BackUp(#[source] io::Error),
+    #[error("The backup is not a world the launcher can restore.")]
+    BadBackup(#[source] io::Error),
+    #[error("The backup could not be restored. Check that the disk is not full.")]
+    Restore(#[source] io::Error),
+    #[error("The world could not be duplicated. Check that the disk is not full.")]
+    Copy(#[source] io::Error),
+    #[error("The world could not be renamed.")]
+    Write(#[source] io::Error),
+    #[error("It could not be moved to the recycle bin.")]
+    Delete(#[source] trash::Error),
+    #[error(transparent)]
+    Install(#[from] InstallError),
+}
+
+/// What a `SavesError` is to the window, which branches on it: its own reasons, or the kind of the install trouble underneath.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "kebab-case")]
+pub enum SavesFailureKind {
+    Folder,
+    UnknownWorld,
+    UnknownBackup,
+    Read,
+    Level,
+    GameRunning,
+    Busy,
+    Name,
+    BackUp,
+    BadBackup,
+    Restore,
+    Copy,
+    Write,
+    Delete,
+    #[serde(untagged)]
+    Install(InstallFailureKind),
+}
+
+impl SavesError {
+    pub fn kind(&self) -> SavesFailureKind {
+        match self {
+            Self::Folder(_) => SavesFailureKind::Folder,
+            Self::UnknownWorld => SavesFailureKind::UnknownWorld,
+            Self::UnknownBackup => SavesFailureKind::UnknownBackup,
+            Self::Read(_) => SavesFailureKind::Read,
+            Self::Level(_) => SavesFailureKind::Level,
+            Self::GameRunning => SavesFailureKind::GameRunning,
+            Self::Busy => SavesFailureKind::Busy,
+            Self::Name => SavesFailureKind::Name,
+            Self::BackUp(_) => SavesFailureKind::BackUp,
+            Self::BadBackup(_) => SavesFailureKind::BadBackup,
+            Self::Restore(_) => SavesFailureKind::Restore,
+            Self::Copy(_) => SavesFailureKind::Copy,
+            Self::Write(_) => SavesFailureKind::Write,
+            Self::Delete(_) => SavesFailureKind::Delete,
+            Self::Install(error) => SavesFailureKind::Install(error.kind()),
+        }
+    }
+}
+
+/// What the UI receives when a request about worlds or backups fails. Carries no path.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct SavesFailure {
+    pub kind: SavesFailureKind,
+    pub message: String,
+}
+
+impl From<SavesError> for SavesFailure {
+    fn from(error: SavesError) -> Self {
+        Self {
+            kind: error.kind(),
+            message: error.to_string(),
+        }
+    }
+}
+
+impl From<InstallError> for SavesFailure {
+    fn from(error: InstallError) -> Self {
+        Self::from(SavesError::from(error))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_carries_the_kind_and_the_text_the_player_reads() {
+        let failure = SavesFailure::from(SavesError::GameRunning);
+        assert_eq!(failure.kind, SavesFailureKind::GameRunning);
+        let value = serde_json::to_value(failure).unwrap();
+        assert_eq!(value["kind"], "game-running");
+        assert_eq!(
+            value["message"],
+            "The game is running. Close it before changing a world."
+        );
+        assert_eq!(value.as_object().unwrap().len(), 2);
+
+        let gone = serde_json::to_value(SavesFailure::from(InstallError::UnknownInstance)).unwrap();
+        assert_eq!(gone["kind"], "unknown-instance");
+        assert_eq!(
+            SavesError::Name.to_string(),
+            "A world name needs 1 to 32 characters."
+        );
+    }
+}
