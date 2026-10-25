@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_install::InstanceId;
+use launcher_install::{InstanceId, ParallelDownloads};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::fs;
@@ -24,12 +24,37 @@ pub(crate) struct LauncherSettings {
     #[serde(skip_serializing_if = "is_on")]
     pub discord_presence: bool,
     #[serde(
+        skip_serializing_if = "ParallelDownloads::is_default",
+        deserialize_with = "readable_count"
+    )]
+    pub parallel_downloads: ParallelDownloads,
+    #[serde(
         skip_serializing_if = "LastView::is_library",
         deserialize_with = "readable_view"
     )]
     pub last_view: LastView,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
+}
+
+/// The Parallel downloads setting as the window shows it: the count in effect and the range it can be moved in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct ParallelDownloadsSetting {
+    pub count: u32,
+    pub min: u32,
+    pub max: u32,
+}
+
+impl From<ParallelDownloads> for ParallelDownloadsSetting {
+    fn from(count: ParallelDownloads) -> Self {
+        Self {
+            count: count.count(),
+            min: ParallelDownloads::LEAST,
+            max: ParallelDownloads::MOST,
+        }
+    }
 }
 
 /// What the window showed when the launcher closed, so it opens on it again.
@@ -55,6 +80,17 @@ fn readable_view<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<La
     Ok(serde_json::from_value(stored).unwrap_or_default())
 }
 
+fn readable_count<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<ParallelDownloads, D::Error> {
+    let stored = Value::deserialize(deserializer)?;
+    Ok(stored
+        .as_f64()
+        .map_or_else(ParallelDownloads::default, |count| {
+            ParallelDownloads::nearest(count as u64)
+        }))
+}
+
 fn is_on(setting: &bool) -> bool {
     *setting
 }
@@ -69,6 +105,7 @@ impl Default for LauncherSettings {
             format: FORMAT,
             memory_mb: None,
             discord_presence: true,
+            parallel_downloads: ParallelDownloads::default(),
             last_view: LastView::Library,
             unknown: Map::new(),
         }
@@ -243,6 +280,34 @@ mod tests {
         let read: LauncherSettings = load(&path).await;
         assert_eq!(read.memory_mb, Some(4096));
         assert_eq!(read.last_view, LastView::Library);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn parallel_downloads_are_stored_unless_the_default_and_read_within_the_range() {
+        let dir = scratch_dir("settings-parallel");
+        let path = dir.join("settings.json");
+        let chosen = LauncherSettings {
+            parallel_downloads: ParallelDownloads::nearest(32),
+            ..LauncherSettings::default()
+        };
+        save(&path, &chosen).await.unwrap();
+
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(written["parallelDownloads"], serde_json::json!(32));
+        assert_eq!(load::<LauncherSettings>(&path).await, chosen);
+
+        save(&path, &LauncherSettings::default()).await.unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(written.get("parallelDownloads"), None);
+        let read: LauncherSettings = load(&path).await;
+        assert_eq!(read.parallel_downloads.count(), 16);
+
+        for (stored, count) in [("0", 1), ("999", 64), ("-5", 1), ("\"many\"", 16)] {
+            std::fs::write(&path, format!(r#"{{"parallelDownloads":{stored}}}"#)).unwrap();
+            let read: LauncherSettings = load(&path).await;
+            assert_eq!(read.parallel_downloads.count(), count, "stored {stored}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

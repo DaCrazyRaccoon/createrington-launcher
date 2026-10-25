@@ -8,6 +8,7 @@ use std::{
 
 use launcher_api::{AppSession, Build, ContentFile, PackFileSource};
 use reqwest::Url;
+use serde::Serialize;
 use tokio::{fs, task::JoinError};
 
 use crate::{
@@ -19,7 +20,6 @@ mod fetch;
 
 pub use fetch::Downloader;
 
-const PARALLEL_DOWNLOADS: usize = 8;
 const FAILED_FILES_LIMIT: usize = 8;
 /// A file that does not match its published hash or size is fetched once more, for a corrupted transfer, and then given up: a wrong publication does not mend itself.
 const MISMATCH_RETRIES: u32 = 1;
@@ -46,6 +46,39 @@ const MODRINTH_PACK_HOSTS: [&str; 6] = [
     "gitlab.com",
 ];
 const TEST_HOST: &str = "127.0.0.1";
+
+/// How many files a batch downloads at once: each one holds a connection from its first byte to its last. A count outside the range is moved to its nearest end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct ParallelDownloads(u32);
+
+impl ParallelDownloads {
+    /// The count a launcher starts with.
+    pub const DEFAULT: u32 = 16;
+    /// The fewest files in flight a player can choose.
+    pub const LEAST: u32 = 1;
+    /// The most files in flight a player can choose.
+    pub const MOST: u32 = 64;
+
+    /// The count within the range nearest to `wanted`.
+    pub fn nearest(wanted: u64) -> Self {
+        Self(wanted.clamp(Self::LEAST.into(), Self::MOST.into()) as u32)
+    }
+
+    pub fn count(self) -> u32 {
+        self.0
+    }
+
+    pub fn is_default(&self) -> bool {
+        self.0 == Self::DEFAULT
+    }
+}
+
+impl Default for ParallelDownloads {
+    fn default() -> Self {
+        Self(Self::DEFAULT)
+    }
+}
 
 /// Which hosts a file may be fetched from, by the source that serves it. A listed host is asked over `https` on its usual port only, and a redirect has to stay with the hosts of the source it started from. Every other address is refused before anything is asked of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -803,21 +836,46 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_more_than_eight_downloads_run_at_once() {
+    async fn no_more_downloads_run_at_once_than_the_count_chosen() {
         let dir = scratch_dir("download-parallel");
         let server = serve(|_| (200, b"asset".to_vec())).await;
-        let downloads: Vec<_> = (0..24)
-            .map(|index| server.download(&dir, &format!("asset-{index}"), b"asset"))
-            .collect();
+        let downloads = |folder: &Path| -> Vec<_> {
+            (0..24)
+                .map(|index| server.download(folder, &format!("asset-{index}"), b"asset"))
+                .collect()
+        };
         let progress = Progress::new();
+        let downloader = downloader();
 
-        downloader().fetch(downloads, &progress).await.unwrap();
+        downloader.fetch(downloads(&dir), &progress).await.unwrap();
 
         let peak = server.peak.load(Ordering::SeqCst);
-        assert!((2..=PARALLEL_DOWNLOADS).contains(&peak), "peak was {peak}");
+        let default = ParallelDownloads::DEFAULT as usize;
+        assert!((2..=default).contains(&peak), "peak was {peak}");
         assert_eq!(server.hits(), 24);
         assert_eq!(progress.snapshot(), snapshot(120, 120));
+
+        server.peak.store(0, Ordering::SeqCst);
+        downloader.set_parallel(ParallelDownloads::nearest(3));
+        downloader
+            .fetch(downloads(&dir.join("few")), &progress)
+            .await
+            .unwrap();
+
+        let peak = server.peak.load(Ordering::SeqCst);
+        assert!((2..=3).contains(&peak), "peak was {peak}");
+        assert_eq!(server.hits(), 48);
+        assert_eq!(progress.snapshot(), snapshot(240, 240));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn count_outside_the_range_is_moved_to_its_nearest_end() {
+        assert_eq!(ParallelDownloads::nearest(0).count(), 1);
+        assert_eq!(ParallelDownloads::nearest(3).count(), 3);
+        assert_eq!(ParallelDownloads::nearest(999).count(), 64);
+        assert!(ParallelDownloads::nearest(16).is_default());
+        assert_eq!(ParallelDownloads::default().count(), 16);
     }
 
     #[tokio::test]

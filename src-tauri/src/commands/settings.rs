@@ -1,5 +1,5 @@
-use launcher_game::{Game, GameFailure, LastView, MemorySettings};
-use launcher_install::{InstanceId, Instances};
+use launcher_game::{Game, GameFailure, LastView, MemorySettings, ParallelDownloadsSetting};
+use launcher_install::{Installers, InstanceId, Instances, ParallelDownloads};
 use tauri::State;
 
 use super::usable_instance;
@@ -55,6 +55,26 @@ pub async fn content_management_set(
 ) -> Result<bool, GameFailure> {
     let instance = usable_instance(&instance, &instances).await?;
     Ok(game.set_content_management(&instance, on).await?)
+}
+
+#[tauri::command]
+pub async fn parallel_downloads_get(
+    game: State<'_, Game>,
+) -> Result<ParallelDownloadsSetting, GameFailure> {
+    Ok(game.parallel_downloads().await.into())
+}
+
+#[tauri::command]
+pub async fn parallel_downloads_set(
+    count: u32,
+    game: State<'_, Game>,
+    installers: State<'_, Installers>,
+) -> Result<ParallelDownloadsSetting, GameFailure> {
+    let stored = game
+        .set_parallel_downloads(ParallelDownloads::nearest(count.into()))
+        .await?;
+    installers.set_parallel_downloads(stored);
+    Ok(stored.into())
 }
 
 #[tauri::command]

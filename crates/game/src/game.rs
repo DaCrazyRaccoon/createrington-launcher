@@ -8,7 +8,7 @@ use std::{
 };
 
 use launcher_auth::SignedInPlayer;
-use launcher_install::{Instance, InstanceId, LaunchProfile};
+use launcher_install::{Instance, InstanceId, LaunchProfile, ParallelDownloads};
 use serde::Serialize;
 use tokio::{
     fs::{self, File},
@@ -357,6 +357,29 @@ impl Game {
                 .map_err(GameError::Settings)?;
         }
         Ok(on)
+    }
+
+    /// How many files download at once. The default until chosen otherwise.
+    pub async fn parallel_downloads(&self) -> ParallelDownloads {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.parallel_downloads
+    }
+
+    /// Chooses how many files download at once and answers with what is stored.
+    pub async fn set_parallel_downloads(
+        &self,
+        count: ParallelDownloads,
+    ) -> Result<ParallelDownloads, GameError> {
+        let _saving = self.saving.lock().await;
+        let mut launcher = self.launcher_settings_to_change().await?;
+        if launcher.parallel_downloads != count {
+            launcher.parallel_downloads = count;
+            settings::save(&self.settings, &launcher)
+                .await
+                .map_err(GameError::Settings)?;
+        }
+        Ok(count)
     }
 
     /// Starts the game of this instance and returns when it has ended. With `server`, the game connects to that address instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.
@@ -1317,6 +1340,37 @@ mod tests {
         );
         assert!(game_in(&dir).set_discord_presence(true).await.unwrap());
         assert!(game.discord_presence().await);
+        assert_eq!(
+            std::fs::read_to_string(&settings_file).unwrap(),
+            "{\n  \"format\": 1\n}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn parallel_downloads_are_the_default_until_chosen() {
+        let dir = scratch_dir("play-parallel-downloads");
+        let game = game_in(&dir);
+        let settings_file = dir.join("settings.json");
+        assert_eq!(game.parallel_downloads().await.count(), 16);
+        assert!(!settings_file.exists());
+
+        let chosen = game
+            .set_parallel_downloads(ParallelDownloads::nearest(32))
+            .await
+            .unwrap();
+
+        assert_eq!(chosen.count(), 32);
+        assert_eq!(game.parallel_downloads().await, chosen);
+        assert_eq!(
+            std::fs::read_to_string(&settings_file).unwrap(),
+            "{\n  \"format\": 1,\n  \"parallelDownloads\": 32\n}"
+        );
+        game_in(&dir)
+            .set_parallel_downloads(ParallelDownloads::default())
+            .await
+            .unwrap();
+        assert_eq!(game.parallel_downloads().await.count(), 16);
         assert_eq!(
             std::fs::read_to_string(&settings_file).unwrap(),
             "{\n  \"format\": 1\n}"

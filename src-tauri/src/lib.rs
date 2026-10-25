@@ -97,6 +97,9 @@ pub fn run() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let game = handle.state::<Game>();
+                handle
+                    .state::<Installers>()
+                    .set_parallel_downloads(game.parallel_downloads().await);
                 let stored = async { Ok::<_, Infallible>(game.discord_presence().await) };
                 let _ = handle.state::<Presence>().switch_with(stored).await;
             });
@@ -190,6 +193,8 @@ pub fn run() {
             commands::settings::memory_set_custom,
             commands::settings::content_management_get,
             commands::settings::content_management_set,
+            commands::settings::parallel_downloads_get,
+            commands::settings::parallel_downloads_set,
             commands::settings::view_last_get,
             commands::settings::view_last_set,
             commands::presence::discord_presence_get,

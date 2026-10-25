@@ -2,7 +2,10 @@ use std::{
     future::Future,
     mem,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc, Mutex, PoisonError,
+    },
     time::{Duration, Instant},
 };
 
@@ -24,8 +27,8 @@ use crate::{
 
 use super::{
     is_in_place, move_into_place, name_of, part_path, AppHost, Batch, Download, DownloadError,
-    Guard, Hosts, CONNECT_TIMEOUT, FAILED_FILES_LIMIT, LEAST_PACE, MISMATCH_RETRIES, PACE_WINDOW,
-    PARALLEL_DOWNLOADS, READ_TIMEOUT, REDIRECT_LIMIT,
+    Guard, Hosts, ParallelDownloads, CONNECT_TIMEOUT, FAILED_FILES_LIMIT, LEAST_PACE,
+    MISMATCH_RETRIES, PACE_WINDOW, READ_TIMEOUT, REDIRECT_LIMIT,
 };
 
 /// The client for the app itself: it names the build in every request, carries the player's session, and follows no redirect, so the session never leaves the app.
@@ -152,6 +155,7 @@ pub struct Downloader {
     clients: Clients,
     waits: Waits,
     pace: Pace,
+    parallel: AtomicU32,
 }
 
 impl Downloader {
@@ -178,7 +182,13 @@ impl Downloader {
             clients: Clients::new(guard, Some((app.build, app.session)), builder)?,
             waits: Waits::new(),
             pace: Pace::new(),
+            parallel: AtomicU32::new(ParallelDownloads::DEFAULT),
         })
+    }
+
+    /// Chooses how many files the batches from now on download at once. A batch under way keeps its count.
+    pub fn set_parallel(&self, count: ParallelDownloads) {
+        self.parallel.store(count.count(), Ordering::Relaxed);
     }
 
     pub(crate) fn http(&self) -> &Client {
@@ -215,6 +225,7 @@ impl Downloader {
             clients: Clients::new(guard, app, Client::builder).unwrap(),
             waits: Waits::for_tests(),
             pace: Pace::for_tests(),
+            parallel: AtomicU32::new(ParallelDownloads::DEFAULT),
         }
     }
 
@@ -252,7 +263,8 @@ impl Downloader {
         progress: &Progress,
         stop: impl Future<Output = ()>,
     ) -> Result<(), DownloadError> {
-        let workers = PARALLEL_DOWNLOADS.min(batch.downloads.len());
+        let parallel = self.parallel.load(Ordering::Relaxed) as usize;
+        let workers = parallel.min(batch.downloads.len());
         let queue = Arc::new(Mutex::new(batch.downloads.into_iter()));
         let failed = Arc::new(Mutex::new(Vec::new()));
         let mut running = JoinSet::new();
