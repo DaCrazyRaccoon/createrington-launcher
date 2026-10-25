@@ -1614,14 +1614,23 @@ mod tests {
             .seeing_windows(|_| true)
             .saving_playtime_every(Duration::from_millis(300));
 
-        let run = game.play(&instance, &profile, player("sleeper"), None, || {});
-        let read = async {
-            tokio::time::sleep(Duration::from_millis(1600)).await;
-            game.playtime(&instance).await.played_seconds
+        let game = std::sync::Arc::new(game);
+        let run = tokio::spawn({
+            let (game, instance, profile) = (game.clone(), instance.clone(), profile.clone());
+            async move {
+                game.play(&instance, &profile, player("sleeper"), None, || {})
+                    .await
+            }
+        });
+        let while_running = loop {
+            let played = game.playtime(&instance).await.played_seconds;
+            if played >= 1 || run.is_finished() {
+                break played;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
         };
-        let (exit, while_running) = tokio::join!(run, read);
 
-        exit.unwrap();
+        run.await.unwrap().unwrap();
         assert!(while_running >= 1, "{while_running}");
         assert!(game.playtime(&instance).await.played_seconds >= while_running);
         let _ = std::fs::remove_dir_all(&dir);
