@@ -29,14 +29,20 @@ use crate::{
         tests::{another_instance, first_instance},
         InstanceProject, Instances,
     },
-    java::tests::{publish_runtime, COMPONENT},
+    java::{
+        self,
+        tests::{publish_runtime, COMPONENT},
+    },
     latest::Latest,
     layout::Layout,
     loader::{Loader, LoaderKind, LoaderSources, LoaderVersion},
     lock::SharedLock,
     manage::tests::FakeContent,
     marker,
-    minecraft::tests::{publish_versions, version, ASSETS},
+    minecraft::{
+        self,
+        tests::{publish_versions, version, ASSETS},
+    },
     mojang::Mojang,
     mrpack,
     pack::{
@@ -196,7 +202,7 @@ fn without_files(mut status: InstallStatus) -> InstallStatus {
 #[tokio::test]
 async fn install_brings_java_and_the_client_and_then_asks_the_servers_nothing() {
     let (installer, site, root, _) = installer("installer-all").await;
-    assert_eq!(without_files(installer.status()), idle(0, 0));
+    assert_eq!(installer.status(), idle(0, 0));
 
     installer
         .modpack()
@@ -218,7 +224,40 @@ async fn install_brings_java_and_the_client_and_then_asks_the_servers_nothing() 
         .await
         .unwrap();
     assert_eq!(site.requests().len(), requests);
-    assert_eq!(without_files(installer.status()), idle(0, 0));
+    assert_eq!(installer.status(), idle(0, 0));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn check_counts_every_file_of_the_parts_it_hashes() {
+    let (installer, _site, root, _) = installer("installer-check-files").await;
+    installer
+        .modpack()
+        .install_game("1.21.1", None, Some(21))
+        .await
+        .unwrap();
+    let shared = root.join("shared");
+    let java = java::recorded(&shared, COMPONENT).await.unwrap().unwrap();
+    let client = minecraft::recorded(&shared, "1.21.1")
+        .await
+        .unwrap()
+        .unwrap();
+    let every_file = (java.files.len() + client.files.len()) as u64;
+    let progress = Progress::new();
+
+    installer
+        .runtime()
+        .check(&shared, &game("1.21.1", None), &progress)
+        .await
+        .unwrap();
+
+    let checked = progress.snapshot();
+    let all = java.size() + client.size();
+    assert_eq!((checked.done, checked.total), (all, all));
+    assert_eq!(
+        (checked.files_done, checked.files_total),
+        (every_file, every_file)
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -316,7 +355,7 @@ async fn version_mojang_does_not_know_is_reported() {
     let result = installer.modpack().install_game("1.99", None, None).await;
 
     assert!(matches!(result, Err(InstallError::UnknownVersion(id)) if id == "1.99"));
-    assert_eq!(without_files(installer.status()), idle(0, 0));
+    assert_eq!(installer.status(), idle(0, 0));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -485,7 +524,7 @@ async fn cancel_ends_an_install_that_waits_for_another_launcher() {
 
     assert!(cancelled);
     assert!(matches!(result, Err(InstallError::Cancelled)));
-    assert_eq!(without_files(installer.status()), idle(0, 0));
+    assert_eq!(installer.status(), idle(0, 0));
     assert!(site.requests().is_empty());
     assert!(!installer.cancel());
 
@@ -785,7 +824,7 @@ async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked()
     installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
     assert_eq!(asked(&source), questions + 1);
-    assert_eq!(without_files(installer.status()), idle(0, 0));
+    assert_eq!(installer.status(), idle(0, 0));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -940,7 +979,7 @@ async fn install_that_does_not_fit_on_the_drive_is_refused_before_its_downloads(
         ),
         "{refused:?}"
     );
-    assert_eq!(without_files(installer.status()), idle(0, 0));
+    assert_eq!(installer.status(), idle(0, 0));
     assert!(!downloaded("/files/11"));
     assert!(!root.join("shared/minecraft/1.21.1/client.jar").exists());
     assert!(!instance.join("pack.new").exists());
@@ -1153,7 +1192,7 @@ async fn modpack_of_a_newer_launcher_is_neither_started_nor_changed_but_can_be_r
     assert_eq!(std::fs::read(instance.join("pack.json")).unwrap(), record);
     assert!(!instance.join("pack.installing.json").exists());
     assert!(!instance.join("pack.new").exists());
-    assert_eq!(without_files(installer.status()), idle(0, 0));
+    assert_eq!(installer.status(), idle(0, 0));
 
     installer.modpack().remove().await.unwrap();
     assert!(!instance.exists());
@@ -1253,7 +1292,7 @@ async fn removed_modpack_leaves_what_it_runs_on_and_is_installed_again_from_the_
     installer.modpack().remove().await.unwrap();
 
     assert!(!instance.exists());
-    assert_eq!(without_files(installer.status()), idle(0, 0));
+    assert_eq!(installer.status(), idle(0, 0));
     assert!(matches!(
         installer.profile().await,
         Err(InstallError::NotInstalled)
@@ -2508,7 +2547,7 @@ async fn release_that_was_withdrawn_leaves_nothing_next_to_the_installed_one() {
     let requests = site.requests().len();
     installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
-    assert_eq!(without_files(installer.status()), idle(0, 0));
+    assert_eq!(installer.status(), idle(0, 0));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2625,7 +2664,7 @@ async fn refusal_of_the_app_is_told_apart_from_an_app_that_is_down() {
         matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "liteloader-1.12.2")
     );
     assert!(site.requests().is_empty());
-    assert_eq!(without_files(installer.status()), idle(0, 0));
+    assert_eq!(installer.status(), idle(0, 0));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2834,7 +2873,7 @@ async fn custom_instance_installs_plain_minecraft_without_asking_the_app() {
     let requests = site.requests().len();
     installer.modpack().install(&source).await.unwrap();
     assert_eq!(site.requests().len(), requests);
-    assert_eq!(without_files(installer.status()), idle(0, 0));
+    assert_eq!(installer.status(), idle(0, 0));
 
     std::fs::remove_file(root.join("shared/minecraft/1.21.1/client.jar")).unwrap();
     assert_eq!(
@@ -3460,6 +3499,26 @@ async fn newer_pack_file_updates_the_instance_and_keeps_what_the_player_switched
     assert_eq!(read("mods/sodium.jar"), b"sodium mod two");
     assert!(!instance.join("mods/sodium.jar.disabled").exists());
     assert_eq!(asked(&source), 0);
+
+    let index = mrpack::read_kept_index(&instance).await.unwrap();
+    let listing = mrpack::listing(
+        &instance.join(mrpack::PACK_FILE),
+        index,
+        &installer.shared.downloader,
+    )
+    .await
+    .unwrap();
+    let every_file = listing.files.len() as u64;
+    let progress = Progress::new();
+    crate::plan::plan_listed(&instance, listing, Some(&progress))
+        .await
+        .unwrap();
+    let checked = progress.snapshot();
+    assert_eq!(
+        (checked.files_done, checked.files_total),
+        (every_file, every_file)
+    );
+    assert_eq!(every_file, 2);
     let _ = std::fs::remove_dir_all(&root);
 }
 
