@@ -341,7 +341,7 @@ impl Saves {
             let restored = name_of(&target);
             if how == Restore::Copy && target != existing {
                 if let Some(name) = layout.level.name.as_deref() {
-                    rename_quietly(&target, &format!("{name} (restored)"));
+                    rename_quietly(&target, &suffixed(name, " (restored)"));
                 }
             }
             log::info!("restored {} into the world {restored}", zip.display());
@@ -374,7 +374,7 @@ impl Saves {
                 .ok()
                 .and_then(|level| level.name)
                 .unwrap_or_else(|| folder.clone());
-            rename_quietly(&copy, &format!("{name} (copy)"));
+            rename_quietly(&copy, &suffixed(&name, " (copy)"));
             Ok(name_of(&copy))
         })
         .await
@@ -572,6 +572,13 @@ fn backup_of(path: &Path, file: String) -> Option<Backup> {
     })
 }
 
+/// The name with the suffix, cut so the whole stays within what the game's world screens take.
+fn suffixed(name: &str, suffix: &str) -> String {
+    let room = level::MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
+    let kept: String = name.chars().take(room).collect();
+    format!("{}{suffix}", kept.trim_end())
+}
+
 fn rename_quietly(world: &Path, name: &str) {
     if let Err(error) = files::rename_level(world, name) {
         log::warn!("the world in {} keeps its name: {error}", world.display());
@@ -642,6 +649,22 @@ mod tests {
 
     fn idle() -> bool {
         false
+    }
+
+    #[test]
+    fn a_name_with_a_suffix_stays_within_the_limit() {
+        assert_eq!(suffixed("Base", " (copy)"), "Base (copy)");
+        let long = suffixed(&"x".repeat(30), " (restored)");
+        assert_eq!(long.chars().count(), level::MAX_NAME_CHARS);
+        assert!(long.ends_with(" (restored)"));
+        assert_eq!(
+            suffixed("Twenty one characters ok", " (copy)"),
+            "Twenty one characters ok (copy)"
+        );
+        assert_eq!(
+            suffixed("Base world with a space at cut", " (copy)"),
+            "Base world with a space a (copy)"
+        );
     }
 
     #[tokio::test]
