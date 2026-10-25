@@ -72,8 +72,11 @@ export function deleteBackup(instance: string, file: string): Promise<void> {
   return invokeFor<void>("save_backup_delete", instance, { file });
 }
 
-export function revealWorld(instance: string, folder: string): Promise<void> {
-  return invokeFor<void>("save_reveal", instance, { folder });
+export function openWorldFolder(
+  instance: string,
+  folder: string,
+): Promise<void> {
+  return invokeFor<void>("save_folder_open", instance, { folder });
 }
 
 export function revealBackup(instance: string, file: string): Promise<void> {

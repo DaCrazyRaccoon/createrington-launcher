@@ -498,9 +498,9 @@ export function SavesPage({
               <Pencil />
               Rename
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => saves.reveal(world.folder)}>
+            <DropdownMenuItem onSelect={() => saves.openWorld(world.folder)}>
               <FolderOpen />
-              Show in Files
+              Open folder
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem

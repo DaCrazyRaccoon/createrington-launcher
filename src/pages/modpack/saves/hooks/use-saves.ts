@@ -7,10 +7,10 @@ import {
   listBackups,
   listWorlds,
   openSavesFolder,
+  openWorldFolder,
   renameWorld,
   restoreBackup,
   revealBackup,
-  revealWorld,
   worldSizes,
   type Backup,
   type Restore,
@@ -33,7 +33,7 @@ export interface Saves {
   rename: (folder: string, name: string) => Promise<boolean>;
   remove: (folder: string) => Promise<boolean>;
   removeBackup: (file: string) => Promise<boolean>;
-  reveal: (folder: string) => void;
+  openWorld: (folder: string) => void;
   revealBackup: (file: string) => void;
   openFolder: (backups: boolean) => void;
 }
@@ -153,8 +153,8 @@ export function useSaves(
     remove: (folder) => change(null, null, () => deleteWorld(instance, folder)),
     removeBackup: (file) =>
       change(null, null, () => deleteBackup(instance, file)),
-    reveal(folder) {
-      revealWorld(instance, folder).catch(showFailure);
+    openWorld(folder) {
+      openWorldFolder(instance, folder).catch(showFailure);
     },
     revealBackup(file) {
       revealBackup(instance, file).catch(showFailure);

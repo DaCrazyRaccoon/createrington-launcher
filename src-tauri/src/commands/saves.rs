@@ -145,7 +145,7 @@ pub async fn save_backup_delete(
 }
 
 #[tauri::command]
-pub async fn save_reveal(
+pub async fn save_folder_open(
     instance: InstanceId,
     folder: String,
     app: AppHandle,
@@ -155,7 +155,7 @@ pub async fn save_reveal(
     let found = instances.find(&instance).await?;
     let path = saves.world(&found, &folder).await?;
     app.opener()
-        .reveal_item_in_dir(&path)
+        .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(|error| ShellError::folder(path, error))?;
     Ok(())
 }

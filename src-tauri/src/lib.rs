@@ -220,7 +220,7 @@ pub fn run() {
             commands::saves::save_rename,
             commands::saves::save_delete,
             commands::saves::save_backup_delete,
-            commands::saves::save_reveal,
+            commands::saves::save_folder_open,
             commands::saves::save_backup_reveal,
             commands::saves::saves_folder_open
         ])
