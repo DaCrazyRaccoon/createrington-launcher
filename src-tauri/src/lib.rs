@@ -82,7 +82,10 @@ pub fn run() {
                 modrinth: Arc::clone(&modrinth),
                 curseforge_key: Some(Arc::clone(&curseforge_key)),
             };
-            app.manage(Installers::new(root, instances, app_host, sites)?);
+            let installers = Installers::new(root, instances, app_host, sites)?;
+            let parallel = tauri::async_runtime::block_on(app.state::<Game>().parallel_downloads());
+            installers.set_parallel_downloads(parallel);
+            app.manage(installers);
             app.manage(Servers::new(&layout)?);
             app.manage(Screenshots::new(&layout));
             app.manage(modrinth);
@@ -97,9 +100,6 @@ pub fn run() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let game = handle.state::<Game>();
-                handle
-                    .state::<Installers>()
-                    .set_parallel_downloads(game.parallel_downloads().await);
                 let stored = async { Ok::<_, Infallible>(game.discord_presence().await) };
                 let _ = handle.state::<Presence>().switch_with(stored).await;
             });
