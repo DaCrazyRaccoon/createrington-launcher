@@ -20,12 +20,14 @@ pub struct PendingUpdate(Mutex<Option<Update>>);
 pub struct UpdateProgress(Mutex<Option<UpdateDownload>>);
 
 #[derive(Debug, Clone, Copy, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct UpdateDownload {
     downloaded: u64,
     total: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateOffer {
     version: String,

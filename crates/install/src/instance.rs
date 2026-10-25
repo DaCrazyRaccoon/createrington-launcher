@@ -33,6 +33,7 @@ const PORT_NAMES: [&str; 2] = ["COM", "LPT"];
 
 /// What tells one instance from another. It is made up when the instance is created and says nothing about what the instance holds.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(transparent)]
 pub struct InstanceId(String);
 
@@ -58,6 +59,7 @@ impl std::str::FromStr for InstanceId {
 
 /// Where an instance comes from: the pack it holds, or what the player made it for when it holds none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "source", rename_all = "lowercase")]
 pub enum Origin {
     /// A pack the main app offers under this slug.
@@ -222,6 +224,7 @@ enum StoredOrigin {
 
 /// What an instance keeps of its modpack's project, for showing the instance: the name, the summary, the icon and the page as the pack's site publishes them. A shape of its own, so the instance file does not follow what the app answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct InstanceProject {
     pub name: String,
@@ -304,6 +307,7 @@ fn readable_project<'de, D: Deserializer<'de>>(
 
 /// One modpack on this computer: a game folder of its own, and what the file in that folder says about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Instance {
     pub id: InstanceId,

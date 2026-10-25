@@ -1,26 +1,10 @@
 import { isFailure, type Failure } from "./failure";
+import type { Instance } from "./generated/Instance";
+import type { InstanceProject } from "./generated/InstanceProject";
+import type { Origin } from "./generated/Origin";
 import { invoke } from "./invoke";
 
-export type Origin =
-  | { source: "createrington"; slug: string }
-  | { source: "custom"; minecraftVersion: string; loader: string | null }
-  | { source: "modrinth"; projectId: string | null; versionId: string | null }
-  | { source: "curseforge"; projectId: string | null; fileId: string | null };
-
-export interface InstanceProject {
-  name: string;
-  summary: string | null;
-  iconUrl: string | null;
-  url: string;
-}
-
-export interface Instance {
-  id: string;
-  name: string;
-  origin: Origin;
-  createdAt: number;
-  project: InstanceProject | null;
-}
+export type { Instance, Origin };
 
 const goneListeners = new Set<(instance: string) => void>();
 

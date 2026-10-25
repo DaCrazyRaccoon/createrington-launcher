@@ -54,17 +54,17 @@ impl ShellError {
         }
     }
 
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> ShellFailureKind {
         match self {
-            Self::NotAWebLink => "not-a-web-link",
-            Self::Browser(_) => "browser",
-            Self::Folder { .. } => "folder",
-            Self::Notes(_) => "notes",
-            Self::NoUpdate => "no-update",
-            Self::UpdateRunning => "update-running",
-            Self::ManualUpdate => "manual-update",
-            Self::Update(_) => "update",
-            Self::Tauri(_) => "launcher",
+            Self::NotAWebLink => ShellFailureKind::NotAWebLink,
+            Self::Browser(_) => ShellFailureKind::Browser,
+            Self::Folder { .. } => ShellFailureKind::Folder,
+            Self::Notes(_) => ShellFailureKind::Notes,
+            Self::NoUpdate => ShellFailureKind::NoUpdate,
+            Self::UpdateRunning => ShellFailureKind::UpdateRunning,
+            Self::ManualUpdate => ShellFailureKind::ManualUpdate,
+            Self::Update(_) => ShellFailureKind::Update,
+            Self::Tauri(_) => ShellFailureKind::Launcher,
         }
     }
 
@@ -81,9 +81,26 @@ impl ShellError {
     }
 }
 
+/// What a `ShellError` is to the window, which branches on it: trouble opening a link or a folder, noting the release notes, or installing an update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "kebab-case")]
+pub enum ShellFailureKind {
+    NotAWebLink,
+    Browser,
+    Folder,
+    Notes,
+    NoUpdate,
+    UpdateRunning,
+    ManualUpdate,
+    Update,
+    Launcher,
+}
+
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ShellFailure {
-    pub kind: &'static str,
+    pub kind: ShellFailureKind,
     pub message: String,
 }
 
@@ -98,6 +115,7 @@ impl From<ShellError> for ShellFailure {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(untagged)]
 pub enum OpenFailure {
     Install(InstallFailure),

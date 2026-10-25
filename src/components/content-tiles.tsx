@@ -4,26 +4,40 @@ import { Package } from "lucide-react";
 import { StillImage } from "@/components/ui/still-image";
 import {
   formatSize,
-  SITE_LABELS,
+  siteLabel,
+  siteNamed,
   type ContentFile,
-  type ContentProject,
   type ContentSite,
+  type Project,
+  type ProjectSource,
 } from "@/lib/contents";
 
 const SITE_CLASSES: Record<ContentSite, string> = {
   curseforge: "border-[#f16436]/40 bg-[#f16436]/15 text-[#f16436]",
   modrinth: "border-[#1bd96a]/35 bg-[#1bd96a]/12 text-[#1bd96a]",
 };
+const OTHER_SITE_CLASSES = "border-border bg-muted text-muted-foreground";
 
 const SITE_DOT_CLASSES: Record<ContentSite, string> = {
   curseforge: "bg-[#f16436]",
   modrinth: "bg-[#1bd96a]",
 };
+const OTHER_SITE_DOT_CLASSES = "bg-muted-foreground";
 
 const SITE_NOTE_CLASSES: Record<ContentSite, string> = {
   curseforge: "border-[#f16436]/40 bg-[#f16436]/8",
   modrinth: "border-[#1bd96a]/35 bg-[#1bd96a]/8",
 };
+const OTHER_SITE_NOTE_CLASSES = "border-border bg-muted/40";
+
+function siteClasses(
+  site: ProjectSource,
+  known: Record<ContentSite, string>,
+  other: string,
+): string {
+  const named = siteNamed(site);
+  return named ? known[named] : other;
+}
 
 interface TileProps {
   className?: string;
@@ -62,24 +76,27 @@ export function ContentIcon({ sources, className }: ContentIconProps) {
   );
 }
 
-export function SitePill({ site }: { site: ContentSite }) {
+export function SitePill({ site }: { site: ProjectSource }) {
   return (
     <span
       className={cn(
         "shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium",
-        SITE_CLASSES[site],
+        siteClasses(site, SITE_CLASSES, OTHER_SITE_CLASSES),
       )}
     >
-      {SITE_LABELS[site]}
+      {siteLabel(site)}
     </span>
   );
 }
 
-export function SiteDot({ site }: { site: ContentSite }) {
+export function SiteDot({ site }: { site: ProjectSource }) {
   return (
     <span
       aria-hidden="true"
-      className={cn("size-2 shrink-0 rounded-full", SITE_DOT_CLASSES[site])}
+      className={cn(
+        "size-2 shrink-0 rounded-full",
+        siteClasses(site, SITE_DOT_CLASSES, OTHER_SITE_DOT_CLASSES),
+      )}
     />
   );
 }
@@ -88,14 +105,14 @@ export function SiteNote({
   site,
   children,
 }: {
-  site: ContentSite;
+  site: ProjectSource;
   children: ReactNode;
 }) {
   return (
     <div
       className={cn(
         "flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-[13px]",
-        SITE_NOTE_CLASSES[site],
+        siteClasses(site, SITE_NOTE_CLASSES, OTHER_SITE_NOTE_CLASSES),
       )}
     >
       <SiteDot site={site} />
@@ -105,7 +122,7 @@ export function SiteNote({
 }
 
 interface PlannedFileProps {
-  project: Pick<ContentProject, "name" | "author" | "iconUrl">;
+  project: Pick<Project, "name" | "author" | "iconUrl">;
   file: ContentFile;
 }
 

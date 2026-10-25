@@ -67,6 +67,7 @@ pub(crate) fn incoming_pack_file(kept: &Path) -> PathBuf {
 
 /// Content of the player's that a pack install replaced with the pack's own copy, for the player to be told.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Replaced {
     /// The project's name, else the file's.
@@ -77,6 +78,7 @@ pub struct Replaced {
 
 /// What a pack install did beyond putting the release in place.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct InstallOutcome {
     pub replaced: Vec<Replaced>,

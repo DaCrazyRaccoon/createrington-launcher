@@ -24,6 +24,7 @@ const UNNAMED_PACK: &str = "Modpack";
 
 /// One page of the modpacks of a site this launcher can install, each marked with the instance that already holds its pack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackHits {
     pub projects: Vec<PackHit>,
@@ -32,6 +33,7 @@ pub struct PackHits {
 
 /// A modpack a search found, and the instance made from it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackHit {
     #[serde(flatten)]
@@ -42,6 +44,7 @@ pub struct PackHit {
 
 /// What a pack file says of itself, for the player to see before the file becomes an instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackFilePreview {
     /// Whose format the file is in: Modrinth's, or CurseForge's.

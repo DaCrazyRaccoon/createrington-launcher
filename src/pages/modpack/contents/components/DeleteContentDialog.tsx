@@ -12,13 +12,13 @@ import {
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { TriangleAlert } from "lucide-react";
 import type { Deletion } from "@/pages/modpack/contents/hooks/use-content-actions";
-import { displayName, type ContentItem } from "@/lib/contents";
+import { displayName, type ContentRow } from "@/lib/contents";
 
 const NAMED_AT_MOST = 3;
 
 interface DeleteContentDialogProps {
   deletion: Deletion | null;
-  itemAt: (path: string) => ContentItem | undefined;
+  itemAt: (path: string) => ContentRow | undefined;
   onToggle: (path: string) => void;
   onCancel: () => void;
   onConfirm: () => void;

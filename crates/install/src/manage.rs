@@ -21,6 +21,7 @@ use crate::{
 
 /// One page of a site's search, each result marked with the instance's file of the same project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentHits {
     pub projects: Vec<ContentHit>,
@@ -31,6 +32,7 @@ pub struct ContentHits {
 
 /// A search result and what the instance holds of its project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentHit {
     #[serde(flatten)]
@@ -41,6 +43,7 @@ pub struct ContentHit {
 
 /// The instance's file that holds a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledProject {
     pub path: String,
@@ -50,6 +53,7 @@ pub struct InstalledProject {
 
 /// What removing a file would leave behind, and what else could go with it. Only what is named as required counts; what merely works with a file does not.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct RemovePlan {
     /// Paths of the files that need this one: jars that say they cannot run without its mod, and the player's files whose record names its project as required.
@@ -60,6 +64,7 @@ pub struct RemovePlan {
 
 /// A newer file of an installed entry's project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentUpdate {
     pub path: String,
@@ -78,6 +83,7 @@ pub struct ContentUpdates {
 
 /// One page of a project's files that fit the instance's modpack, newest first, for the Versions tab of its detail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentVersions {
     pub files: Vec<ContentFile>,

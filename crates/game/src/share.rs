@@ -9,6 +9,8 @@ use std::{
 use launcher_core::link::is_web_link;
 use serde::{Deserialize, Serialize};
 
+use crate::error::GameFailureKind;
+
 const UPLOAD_URL: &str = "https://api.mclo.gs/1/log";
 const LOG_URL_START: &str = "https://mclo.gs/";
 const SOURCE: &str = "Createrington Launcher";
@@ -38,12 +40,12 @@ pub enum ShareError {
 }
 
 impl ShareError {
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> GameFailureKind {
         match self {
-            Self::NoLog => "no-log",
-            Self::Read(_) => "log-read",
-            Self::Network(_) => "share-network",
-            Self::Refused => "share-refused",
+            Self::NoLog => GameFailureKind::NoLog,
+            Self::Read(_) => GameFailureKind::LogRead,
+            Self::Network(_) => GameFailureKind::ShareNetwork,
+            Self::Refused => GameFailureKind::ShareRefused,
         }
     }
 }
@@ -687,7 +689,7 @@ mod tests {
 
         let missing = share.share(&dir.join("game.log")).await;
         assert!(matches!(missing, Err(ShareError::NoLog)));
-        assert_eq!(ShareError::NoLog.kind(), "no-log");
+        assert_eq!(ShareError::NoLog.kind(), GameFailureKind::NoLog);
 
         std::fs::write(dir.join("game.log"), "").unwrap();
         let empty = share.share(&dir.join("game.log")).await;

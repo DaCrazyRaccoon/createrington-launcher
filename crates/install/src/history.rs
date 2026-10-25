@@ -12,7 +12,7 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    error::InstallError,
+    error::{InstallError, InstallFailureKind},
     installer::seconds_now,
     sqlite::{open_or_recreate, SqliteError},
 };
@@ -78,6 +78,7 @@ impl SqliteError for HistoryError {
 
 /// What a download is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadKind {
     Modpack,
@@ -123,6 +124,7 @@ impl DownloadKind {
 
 /// What a run does with what it downloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadAction {
     Install,
@@ -148,6 +150,7 @@ impl DownloadAction {
 
 /// How a download ended. `Interrupted` is a run the launcher did not see the end of: it was closed, or it crashed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadStatus {
     Completed,
@@ -180,6 +183,7 @@ impl DownloadStatus {
 
 /// One thing a run downloads, as the player knows it: a modpack, or one mod, resource pack or shader.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadItem {
     pub kind: DownloadKind,
@@ -209,14 +213,15 @@ impl DownloadItem {
 
 /// A download that ended, as the history lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadEntry {
     pub id: i64,
     #[serde(flatten)]
     pub item: DownloadItem,
     pub status: DownloadStatus,
-    /// The kind of the `InstallError` a failed run ended with.
-    pub failure: Option<String>,
+    /// The kind of the `InstallError` a failed run ended with. `None` for a run that did not fail, and for a kind this launcher no longer knows.
+    pub failure: Option<InstallFailureKind>,
     /// In seconds since 1970. For an interrupted run, when it started.
     pub finished_at: u64,
 }
@@ -226,7 +231,19 @@ pub struct DownloadEntry {
 pub(crate) enum Ending {
     Completed,
     Cancelled,
-    Failed(&'static str),
+    Failed(InstallFailureKind),
+}
+
+/// The name the history keeps a failure by: the kind as it travels to the window, like `disk-full`.
+fn failure_name(kind: InstallFailureKind) -> Option<String> {
+    match serde_json::to_value(kind) {
+        Ok(serde_json::Value::String(name)) => Some(name),
+        _ => None,
+    }
+}
+
+fn failure_named(name: &str) -> Option<InstallFailureKind> {
+    serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()
 }
 
 impl Ending {
@@ -246,9 +263,9 @@ impl Ending {
         }
     }
 
-    fn failure(self) -> Option<&'static str> {
+    fn failure(self) -> Option<String> {
         match self {
-            Self::Failed(kind) => Some(kind),
+            Self::Failed(kind) => failure_name(kind),
             Self::Completed | Self::Cancelled => None,
         }
     }
@@ -405,6 +422,7 @@ impl DownloadHistory {
                 let kind: String = row.get(1)?;
                 let action: String = row.get(2)?;
                 let status: String = row.get(6)?;
+                let failure: Option<String> = row.get(7)?;
                 let finished_at: Option<i64> = row.get(8)?;
                 let item = DownloadKind::parse(&kind)
                     .zip(DownloadAction::parse(&action))
@@ -422,7 +440,7 @@ impl DownloadHistory {
                         icon_url: row.get(5)?,
                     },
                     status,
-                    failure: row.get(7)?,
+                    failure: failure.as_deref().and_then(failure_named),
                     finished_at: finished_at
                         .and_then(|at| u64::try_from(at).ok())
                         .unwrap_or(0),
@@ -546,7 +564,16 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(of("jade").status, DownloadStatus::Failed);
-        assert_eq!(of("jade").failure.as_deref(), Some("mismatch"));
+        assert_eq!(of("jade").failure, Some(InstallFailureKind::Mismatch));
+        assert_eq!(
+            failure_name(InstallFailureKind::Mismatch).as_deref(),
+            Some("mismatch")
+        );
+        assert_eq!(
+            failure_named("mismatch"),
+            Some(InstallFailureKind::Mismatch)
+        );
+        assert_eq!(failure_named("something-newer"), None);
         assert_eq!(of("sodium").status, DownloadStatus::Cancelled);
         assert_eq!(of("sodium").failure, None);
     }
@@ -770,7 +797,7 @@ mod tests {
         let ended = vec![
             (sodium, Some(Ending::Completed)),
             (lithium, None),
-            (iris, Some(Ending::Failed("disk"))),
+            (iris, Some(Ending::Failed(InstallFailureKind::Disk))),
         ];
         history.ended("one", ended).await;
 

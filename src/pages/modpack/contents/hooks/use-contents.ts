@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { getContents, twinKeys, type ContentItem } from "@/lib/contents";
+import { getContents, twinKeys, type ContentRow } from "@/lib/contents";
 import type { MainAction } from "@/hooks/use-main-action";
 
 export interface Contents {
-  items: ContentItem[];
+  items: ContentRow[];
   twins: ReadonlySet<string>;
   loading: boolean;
   failed: boolean;
@@ -13,7 +13,7 @@ export interface Contents {
 }
 
 interface Loaded {
-  items: ContentItem[];
+  items: ContentRow[];
   round: number;
 }
 

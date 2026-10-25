@@ -10,6 +10,8 @@
     "build": "infisical run --env=prod -- tauri build --config src-tauri/tauri.production.conf.json",
     "build:staging": "infisical run --env=staging -- tauri build --config src-tauri/tauri.staging.conf.json",
     "build:web": "tsc && vite build",
+    "bindings": "node scripts/bindings.mjs",
+    "bindings:check": "node scripts/bindings.mjs --check",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

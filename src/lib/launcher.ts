@@ -1,11 +1,8 @@
-import type { Page } from "../hooks/use-navigation";
+import type { LauncherInfo } from "./generated/LauncherInfo";
+import type { Page } from "./generated/Page";
 import { invoke } from "./invoke";
 
-export interface LauncherInfo {
-  version: string;
-  channel: "dev" | "staging" | "production";
-  apiBaseUrl: string;
-}
+export type { LauncherInfo };
 
 export function getLauncherInfo(): Promise<LauncherInfo> {
   return invoke<LauncherInfo>("launcher_info");

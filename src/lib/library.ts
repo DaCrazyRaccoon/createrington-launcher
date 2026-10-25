@@ -1,8 +1,12 @@
-import { refreshed, type Instance } from "./instances";
-import type { LoaderKind, PackAction, ReleaseGame } from "./install";
+import type { Instance } from "./generated/Instance";
+import type { LastView } from "./generated/LastView";
+import type { LoaderKind } from "./generated/LoaderKind";
+import type { PackAction } from "./generated/PackAction";
+import type { ReleaseGame } from "./generated/ReleaseGame";
+import { refreshed } from "./instances";
 import { invoke } from "./invoke";
 
-export type LastView = { kind: "library" } | { kind: "instance"; id: string };
+export type { LastView };
 
 export type StatusTone = "ready" | "missing" | "busy";
 

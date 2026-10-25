@@ -14,6 +14,7 @@ const OUT_OF_MEMORY: [&str; 2] = [
 
 /// What made the game crash, as far as its output tells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum CrashCause {
     /// The game used up the memory it was given.

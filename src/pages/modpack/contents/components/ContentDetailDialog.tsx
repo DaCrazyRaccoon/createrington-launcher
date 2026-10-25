@@ -4,7 +4,7 @@ import {
   detailProjectOf,
   detailsOfInstance,
   type ContentFile,
-  type ContentItem,
+  type ContentRow,
 } from "@/lib/contents";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
@@ -12,13 +12,13 @@ import { DialogContent } from "@/components/ui/dialog";
 
 interface ContentDetailDialogProps {
   instance: string;
-  item: ContentItem | null;
+  item: ContentRow | null;
   blocked: boolean;
   readOnly: boolean;
   installing: boolean;
   failure: string | null;
   refreshKey: unknown;
-  onInstall: (item: ContentItem, file: ContentFile) => void;
+  onInstall: (item: ContentRow, file: ContentFile) => void;
   onDismissFailure: () => void;
   onClose: () => void;
 }

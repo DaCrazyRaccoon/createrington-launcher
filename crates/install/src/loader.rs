@@ -88,6 +88,7 @@ macro_rules! known_loaders {
     ($($kind:ident => $family:expr,)+) => {
         /// Which mod loader a release runs on, without its version.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
         #[serde(rename_all = "lowercase")]
         pub enum LoaderKind {
             $($kind,)+
@@ -187,6 +188,7 @@ impl fmt::Display for GameVersion {
 
 /// One version of a loader an instance can be made with, as its publisher lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct LoaderVersion {
     pub version: String,
     pub stable: bool,

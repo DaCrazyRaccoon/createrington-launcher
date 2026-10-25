@@ -3,13 +3,13 @@ import {
   contentKey,
   getContentUpdates,
   pathKey,
-  type ContentUpdate,
+  type ContentUpdateRow,
 } from "@/lib/contents";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 
-export type ContentUpdatesByPath = ReadonlyMap<string, ContentUpdate>;
+export type ContentUpdatesByPath = ReadonlyMap<string, ContentUpdateRow>;
 
-const NONE: ContentUpdate[] = [];
+const NONE: ContentUpdateRow[] = [];
 const NONE_BY_PATH: ContentUpdatesByPath = new Map();
 
 export function useContentUpdates(

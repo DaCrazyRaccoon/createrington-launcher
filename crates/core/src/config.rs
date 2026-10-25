@@ -9,6 +9,7 @@ const UPDATE_CHECK_PATH: &str = "/api/launcher/updates/{{target}}-{{arch}}/{{cur
 
 /// Which audience a build is for. Decided at build time by `LAUNCHER_CHANNEL`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum Channel {
     Dev,
@@ -115,6 +116,7 @@ fn update_source_for(
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherInfo {
     pub version: &'static str,

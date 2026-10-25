@@ -35,6 +35,7 @@ use crate::{
 
 /// The part of the install that is running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum Step {
     /// A repair is hashing what is installed.
@@ -51,6 +52,7 @@ pub enum Step {
 
 /// What an install is doing right now, for the UI to show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct InstallStatus {
     pub running: bool,
@@ -66,6 +68,7 @@ pub struct InstallStatus {
 
 /// Whose install a run waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum Waiting {
     /// The install of another instance of this launcher.
@@ -88,6 +91,7 @@ impl InstallStatus {
 
 /// A run that said what it downloads, for the UI to list while it is on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct RunningDownload {
     pub instance: InstanceId,

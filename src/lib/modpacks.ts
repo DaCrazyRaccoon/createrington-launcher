@@ -1,47 +1,21 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import {
-  LOADER_LABELS,
-  type ContentFile,
-  type ContentFilters,
-  type ContentProject,
-  type ContentSite,
-  type ContentVersions,
-  type DetailSource,
-  type ProjectDetails,
-} from "./contents";
-import type { ReleaseGame } from "./install";
-import { invokeFor, type Instance } from "./instances";
+import { LOADER_LABELS, type ContentSite, type DetailSource } from "./contents";
+import type { ContentFile } from "./generated/ContentFile";
+import type { ContentFilters } from "./generated/ContentFilters";
+import type { ContentVersions } from "./generated/ContentVersions";
+import type { Instance } from "./generated/Instance";
+import type { PackFilePreview } from "./generated/PackFilePreview";
+import type { PackHits } from "./generated/PackHits";
+import type { PackVersion } from "./generated/PackVersion";
+import type { PackVersions } from "./generated/PackVersions";
+import type { ProjectDetails } from "./generated/ProjectDetails";
+import type { ProjectSource } from "./generated/ProjectSource";
+import type { ReleaseGame } from "./generated/ReleaseGame";
+import { invokeFor } from "./instances";
 import { invoke } from "./invoke";
-import type { Pagination } from "./releases";
 
-export interface PackHit extends ContentProject {
-  downloads: number;
-  instance: string | null;
-}
-
-export interface PackHits {
-  projects: PackHit[];
-  pagination: Pagination;
-}
-
-export interface PackVersion extends ContentFile {
-  fits: boolean;
-}
-
-export interface PackVersions {
-  files: PackVersion[];
-  pagination: Pagination;
-  held: string | null;
-  newest: string | null;
-}
-
-export interface PackFilePreview {
-  site: ContentSite;
-  name: string;
-  version: string;
-  game: ReleaseGame;
-  files: number;
-}
+export type { PackHit } from "./generated/PackHit";
+export type { PackFilePreview, PackHits, PackVersion, PackVersions };
 
 const PACK_FILE_EXTENSIONS = ["mrpack", "zip"];
 
@@ -63,14 +37,14 @@ export function countPacks(
 }
 
 export function getPackDetails(
-  source: ContentSite,
+  source: ProjectSource,
   projectId: string,
 ): Promise<ProjectDetails> {
   return invoke<ProjectDetails>("pack_details", { source, projectId });
 }
 
 export function getPackVersions(
-  source: ContentSite,
+  source: ProjectSource,
   projectId: string,
   page: number,
 ): Promise<PackVersions> {

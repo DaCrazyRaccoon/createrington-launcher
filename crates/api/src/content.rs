@@ -32,6 +32,7 @@ pub const CONTENT_CATEGORIES_MAX: usize = 10;
 
 /// What a project is. A kind this launcher does not know is kept by its name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum ContentKind {
     Mod,
@@ -82,6 +83,7 @@ impl ContentKind {
 
 /// A mod loader as a content site names it. A loader this launcher does not know is kept by its name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum ContentLoader {
     Neoforge,
@@ -124,6 +126,7 @@ impl ContentLoader {
 
 /// How finished a file is, as its author marked it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum ReleaseType {
     Release,
@@ -150,6 +153,7 @@ impl ReleaseType {
 
 /// Where a content file is downloaded from. `url` is `None` when no source serves it and the player has to download it in the browser.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentDownload {
     pub served_by: PackFileSource,
@@ -158,6 +162,7 @@ pub struct ContentDownload {
 
 /// Another project a file needs, or works with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentDependency {
     pub source: ProjectSource,
@@ -167,6 +172,7 @@ pub struct ContentDependency {
 
 /// One file of a project, with where to get it and what its site says about it. The same shape for every source; `sha1` is always the one the site publishes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentFile {
     pub source: ProjectSource,
@@ -201,6 +207,7 @@ pub struct ContentFile {
 
 /// A project as a search lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ProjectHit {
     #[serde(flatten)]
     pub project: Project,
@@ -295,6 +302,7 @@ pub struct ContentProjectDetails {
 
 /// Which files of a project fit: those for a Minecraft version, those for a loader, or all of them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentTarget {
     pub minecraft_version: Option<String>,
@@ -335,6 +343,7 @@ impl ContentPage {
 
 /// The order of a search, always the most first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum ContentSort {
     /// CurseForge has no relevance order and answers its popularity order.
@@ -357,6 +366,7 @@ impl ContentSort {
 
 /// The side a mod is for. Only Modrinth knows it: CurseForge ignores it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum ContentEnvironment {
     /// Mods that work in the game without the server having them.
@@ -367,6 +377,7 @@ pub enum ContentEnvironment {
 
 /// How recently a project was last changed. Only Modrinth knows it: CurseForge ignores it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum ContentAge {
     Week,
@@ -390,6 +401,7 @@ impl ContentAge {
 
 /// What narrows a search beyond its text, kind and target. The default narrows nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase", default)]
 pub struct ContentFilters {
     /// IDs as the asked site's `ContentCategory::id`, at most `CONTENT_CATEGORIES_MAX`.
@@ -410,6 +422,7 @@ pub struct ContentFilters {
 
 /// A category a site sorts projects of a kind into.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentCategory {
     /// What a search takes: CurseForge's number, Modrinth's name.

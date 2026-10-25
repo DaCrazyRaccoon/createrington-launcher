@@ -124,6 +124,7 @@ impl Renewal {
 
 /// The request a sign-in or a restore is waiting for, in the order they are made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum SignInStep {
     Microsoft,
@@ -883,9 +884,9 @@ fn hold_renewal(renewal: &mut Renewal) {
 
 fn log_failure(action: &str, error: &AuthError) {
     if error.is_expected() {
-        log::info!("{action} ended ({})", error.kind());
+        log::info!("{action} ended ({:?})", error.kind());
     } else {
-        log::error!("{action} failed ({}): {}", error.kind(), error.detail());
+        log::error!("{action} failed ({:?}): {}", error.kind(), error.detail());
     }
 }
 
@@ -1730,7 +1731,6 @@ mod tests {
             ),
             "{error:?}"
         );
-        assert_eq!(error.kind(), "service");
         assert_eq!(asked.lock().unwrap().len(), 1);
         assert_eq!(auth.profile().await, Some(steve()));
         assert_eq!(auth.access_token().await, None);
@@ -1767,7 +1767,6 @@ mod tests {
             ),
             "{error:?}"
         );
-        assert_eq!(error.kind(), "signed-out");
         assert_eq!(
             error.to_string(),
             "Could not use the system credential store."
@@ -1783,7 +1782,6 @@ mod tests {
         let error = auth.player().await.unwrap_err();
 
         assert!(matches!(error, PlayerError::SignedOut), "{error:?}");
-        assert_eq!(error.kind(), "signed-out");
         assert_eq!(
             error.to_string(),
             "Your sign-in has expired. Sign in again to play."

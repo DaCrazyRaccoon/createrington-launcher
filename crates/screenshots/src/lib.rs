@@ -16,7 +16,7 @@ use serde::Serialize;
 
 use crate::thumbs::{Key, Thumbnails};
 
-pub use error::{ScreenshotsError, ScreenshotsFailure};
+pub use error::{ScreenshotsError, ScreenshotsFailure, ScreenshotsFailureKind};
 pub use name::Taken;
 
 /// The folder of an instance the game writes screenshots to.
@@ -25,6 +25,7 @@ const THUMBNAILS_DIR: &str = "thumbnails";
 
 /// One screenshot of an instance, as the page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Screenshot {
     /// The file name, which tells the screenshots of one instance apart.
@@ -412,7 +413,11 @@ mod tests {
             "notes.txt",
         ] {
             let error = screenshots.original(&instance, name).await.unwrap_err();
-            assert_eq!(error.kind(), "unknown-screenshot", "{name}");
+            assert_eq!(
+                error.kind(),
+                ScreenshotsFailureKind::UnknownScreenshot,
+                "{name}"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

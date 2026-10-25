@@ -19,6 +19,7 @@ pub struct Modpack {
 
 /// The page of the launcher the player is on, as the window names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum Page {
     Overview,

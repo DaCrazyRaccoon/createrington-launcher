@@ -9,7 +9,9 @@ mod session;
 mod store;
 mod xbox;
 
-pub use error::{AuthError, AuthFailure, PlayerError, RedirectError, StoreError, XstsError};
+pub use error::{
+    AuthError, AuthFailure, AuthFailureKind, PlayerError, RedirectError, StoreError, XstsError,
+};
 pub use launcher_api::{Build, PackReleases};
 pub use membership::{Membership, MembershipFile, MembershipStore};
 pub use minecraft::Profile;

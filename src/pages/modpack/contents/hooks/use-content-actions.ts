@@ -7,22 +7,22 @@ import {
   switchContent,
   updateContent,
   updateDownloadOf,
-  type ContentItem,
   type ContentPlan,
-  type ContentUpdate,
+  type ContentRow,
+  type ContentUpdateRow,
   type RemovePlan,
 } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 
 export interface Deletion {
-  item: ContentItem;
+  item: ContentRow;
   plan: RemovePlan;
   chosen: ReadonlySet<string>;
 }
 
 export type ChosenFile = Pick<
-  ContentUpdate,
+  ContentUpdateRow,
   "source" | "fileId" | "fileName"
 > & { manual?: boolean };
 
@@ -35,9 +35,9 @@ export interface ContentActions {
   manual: ContentPlan | null;
   track: <T>(operation: Promise<T>) => Promise<T>;
   reportFailure: (message: string) => void;
-  switchOn: (item: ContentItem, enabled: boolean) => void;
-  update: (item: ContentItem, update: ChosenFile) => void;
-  askDelete: (item: ContentItem) => void;
+  switchOn: (item: ContentRow, enabled: boolean) => void;
+  update: (item: ContentRow, update: ChosenFile) => void;
+  askDelete: (item: ContentRow) => void;
   toggleChosen: (path: string) => void;
   cancelDelete: () => void;
   confirmDelete: () => void;
@@ -48,22 +48,22 @@ export interface ContentActions {
 interface Flip {
   enabled: boolean;
   turn: number;
-  settled: ContentItem[] | null;
+  settled: ContentRow[] | null;
 }
 
 type Flips = ReadonlyMap<string, Flip>;
-type Pending = ReadonlyMap<string, ContentItem[] | null>;
+type Pending = ReadonlyMap<string, ContentRow[] | null>;
 
 const UNKNOWN_FAILURE = "The change could not be made.";
 const NO_FLIPS: Flips = new Map();
 const NONE_PENDING: Pending = new Map();
 
-function isPending(settled: ContentItem[] | null, items: ContentItem[]) {
+function isPending(settled: ContentRow[] | null, items: ContentRow[]) {
   return settled === null || settled === items;
 }
 
-function started(now: Pending, keys: string[], items: ContentItem[]): Pending {
-  const next = new Map<string, ContentItem[] | null>();
+function started(now: Pending, keys: string[], items: ContentRow[]): Pending {
+  const next = new Map<string, ContentRow[] | null>();
   for (const [key, settled] of now) {
     if (isPending(settled, items)) next.set(key, settled);
   }
@@ -71,11 +71,7 @@ function started(now: Pending, keys: string[], items: ContentItem[]): Pending {
   return next;
 }
 
-function settledAt(
-  now: Pending,
-  keys: string[],
-  items: ContentItem[],
-): Pending {
+function settledAt(now: Pending, keys: string[], items: ContentRow[]): Pending {
   const next = new Map(now);
   for (const key of keys) {
     if (next.has(key)) next.set(key, items);
@@ -91,7 +87,7 @@ function dropped(now: Pending, keys: string[]): Pending {
 
 function shownOf(
   pending: Pending,
-  items: ContentItem[],
+  items: ContentRow[],
   reloaded: boolean,
 ): ReadonlySet<string> {
   const shown = new Set<string>();
@@ -147,12 +143,12 @@ export function useContentActions(
   );
 
   const switchOn = useCallback(
-    (item: ContentItem, enabled: boolean) => {
+    (item: ContentRow, enabled: boolean) => {
       const of = instance;
       const { items, twins } = latest.current.contents;
       const key = contentKey(item.path, twins);
       const turn = ++turns.current;
-      const settle = (settled: ContentItem[] | null, kept: boolean) =>
+      const settle = (settled: ContentRow[] | null, kept: boolean) =>
         setFlips((now) => {
           const flip = now.get(key);
           if (flip?.turn !== turn) return now;
@@ -184,7 +180,7 @@ export function useContentActions(
   );
 
   const update = useCallback(
-    (item: ContentItem, update: ChosenFile) => {
+    (item: ContentRow, update: ChosenFile) => {
       const of = instance;
       const { items, twins } = latest.current.contents;
       const keys = [contentKey(item.path, twins)];
@@ -249,7 +245,7 @@ export function useContentActions(
   }, []);
 
   const askDelete = useCallback(
-    (item: ContentItem) => {
+    (item: ContentRow) => {
       const of = instance;
       const request = ++plans.current;
       setFailure(null);

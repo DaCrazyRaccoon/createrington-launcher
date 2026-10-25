@@ -1,4 +1,5 @@
-import type { ContentSite } from "./contents";
+import { siteNamed, type ContentSite } from "./contents";
+import type { ProjectSource } from "./generated/ProjectSource";
 import { parseInline } from "./markdown";
 import { isWebLink } from "./webLink";
 
@@ -89,7 +90,7 @@ const ENTITIES: Record<string, string> = {
 const LAST_CODE_POINT = 0x10ffff;
 const QUOTE_DEPTH = 8;
 
-export function formatOf(site: ContentSite): RichFormat {
+export function formatOf(site: ProjectSource): RichFormat {
   return site === "curseforge" ? "html" : "markdown";
 }
 
@@ -103,14 +104,15 @@ export function pictureUrl(raw: string | null | undefined): string | null {
 
 export function linkUrl(
   raw: string | null | undefined,
-  site: ContentSite,
+  site: ProjectSource,
 ): string | null {
   if (!raw) return null;
   let url = raw.trim();
+  const origin = siteNamed(site);
   if (url.startsWith("//")) {
     url = `https:${url}`;
-  } else if (url.startsWith("/")) {
-    url = `${SITE_ORIGINS[site]}${url}`;
+  } else if (url.startsWith("/") && origin) {
+    url = `${SITE_ORIGINS[origin]}${url}`;
   }
   const linkout = `${SITE_ORIGINS.curseforge}/linkout?`;
   if (url.startsWith(linkout)) {
@@ -204,7 +206,7 @@ class Blocks {
   }
 }
 
-function inlineOf(node: Node, site: ContentSite): RichInline[] {
+function inlineOf(node: Node, site: ProjectSource): RichInline[] {
   const nodes: RichInline[] = [];
   const push = (child: RichInline) => nodes.push(child);
   for (const child of node.childNodes) convertNode(child, site, null, push);
@@ -213,7 +215,7 @@ function inlineOf(node: Node, site: ContentSite): RichInline[] {
 
 function convertNode(
   node: Node,
-  site: ContentSite,
+  site: ProjectSource,
   blocks: Blocks | null,
   inline: (node: RichInline) => void,
 ) {
@@ -362,7 +364,7 @@ function hostOf(url: string): string {
   return url.slice("https://".length).split(/[/?#]/)[0];
 }
 
-export function parseHtml(html: string, site: ContentSite): RichBlock[] {
+export function parseHtml(html: string, site: ProjectSource): RichBlock[] {
   const document = new DOMParser().parseFromString(html, "text/html");
   const blocks = new Blocks();
   for (const child of document.body.childNodes) {
@@ -604,7 +606,7 @@ export function parseMarkdownRich(source: string): RichBlock[] {
 export function parseRichText(
   source: string,
   format: RichFormat,
-  site: ContentSite,
+  site: ProjectSource,
 ): RichBlock[] {
   return format === "html"
     ? parseHtml(source, site)

@@ -3,11 +3,11 @@ import type { Crash } from "./crash";
 import type { CurseforgeAccess } from "./curseforge";
 import type {
   InstallStatus,
-  InstallStep,
-  InstallWaiting,
   ManualFile,
   PackAction,
   PackState,
+  Step,
+  Waiting,
 } from "./install";
 import type { Origin } from "./instances";
 
@@ -56,7 +56,7 @@ export interface InstallProgress {
   total: number;
 }
 
-const STEP_LABELS: Record<InstallStep, string> = {
+const STEP_LABELS: Record<Step, string> = {
   verify: "Checking...",
   java: "Downloading...",
   minecraft: "Downloading...",
@@ -66,7 +66,7 @@ const STEP_LABELS: Record<InstallStep, string> = {
   content: "Downloading...",
 };
 
-const WAITING_LABELS: Record<InstallWaiting, string> = {
+const WAITING_LABELS: Record<Waiting, string> = {
   modpack: "Waiting for another modpack to finish",
   launcher: "Waiting for another launcher to finish",
 };

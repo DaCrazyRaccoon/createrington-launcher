@@ -6,14 +6,14 @@ import {
   checkForUpdate,
   getUpdateProgress,
   installUpdate,
-  type UpdateProgress,
+  type UpdateDownload,
 } from "@/lib/update";
 
 export interface AvailableUpdate {
   version: string;
   downloadUrl: string | null;
   installing: boolean;
-  progress: UpdateProgress | null;
+  progress: UpdateDownload | null;
   error: string | null;
 }
 

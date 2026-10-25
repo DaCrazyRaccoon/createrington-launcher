@@ -17,7 +17,8 @@ pub use changelogs::Changelogs;
 pub use curseforge::{latest_fitting, Curseforge};
 pub use error::ContentError;
 pub use key::{
-    CurseforgeAccess, CurseforgeKey, KeyError, KeyFailure, KeyStatus, KeyStore, KeyStoreError,
+    CurseforgeAccess, CurseforgeKey, KeyError, KeyFailure, KeyFailureKind, KeyStatus, KeyStore,
+    KeyStoreError,
 };
 pub use modrinth::{Modrinth, MODRINTH_API};
 pub use searches::{Remembering, Searches};

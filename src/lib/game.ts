@@ -1,47 +1,11 @@
-import type { InstallFailureKind } from "./install";
+import type { GameExit } from "./generated/GameExit";
+import type { MemorySettings } from "./generated/MemorySettings";
+import type { Playtime } from "./generated/Playtime";
 import { invokeFor } from "./instances";
 
-export type CrashCause = "out-of-memory";
-
-export interface GameExit {
-  crashed: boolean;
-  stopped: boolean;
-  code: number | null;
-  cause: CrashCause | null;
-}
-
-export type GameFailureKind =
-  | InstallFailureKind
-  | "already-running"
-  | "signed-out"
-  | "not-installed"
-  | "folder"
-  | "start"
-  | "wait"
-  | "settings"
-  | "settings-unreadable"
-  | "no-log"
-  | "log-read"
-  | "share-network"
-  | "share-refused";
-
-export interface GameFailure {
-  kind: GameFailureKind;
-  message: string;
-}
-
-export interface MemorySettings {
-  launcherMb: number;
-  customMb: number | null;
-  minMb: number;
-  maxMb: number;
-  stepMb: number;
-}
-
-export interface Playtime {
-  lastPlayedAt: number | null;
-  playedSeconds: number;
-}
+export type { CrashCause } from "./generated/CrashCause";
+export type { GameFailure } from "./generated/GameFailure";
+export type { GameExit, MemorySettings, Playtime };
 
 export function startGame(
   instance: string,

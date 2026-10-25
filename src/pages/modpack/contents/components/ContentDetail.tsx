@@ -28,7 +28,7 @@ import {
   formatSize,
   releaseTypeClasses,
   releaseTypeLabel,
-  SITE_LABELS,
+  siteLabel,
   targetLabel,
   type ContentFile,
   type ContentKind,
@@ -438,7 +438,7 @@ function Overview({
             onClick={() => openPage(pageUrl)}
           >
             <ExternalLink />
-            Open on {SITE_LABELS[site]}
+            Open on {siteLabel(site)}
           </Button>
         )}
         <span className="flex-1" />
@@ -806,7 +806,7 @@ export function ContentDetail({
           {project.name}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          What {SITE_LABELS[project.source]} says about {project.name}, and its
+          What {siteLabel(project.source)} says about {project.name}, and its
           versions
         </DialogDescription>
         <Tabs

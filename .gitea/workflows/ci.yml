@@ -182,6 +182,9 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      - name: Check the generated TypeScript types
+        run: pnpm bindings:check
+
       - name: Show the compile cache statistics
         if: always() && env.RUSTC_WRAPPER == 'sccache'
         run: sccache --show-stats

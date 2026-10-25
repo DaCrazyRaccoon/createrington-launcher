@@ -1,29 +1,13 @@
-import { packSlug, type Instance, type InstanceProject } from "./instances";
-import type { LoaderKind, ReleaseGame } from "./install";
+import type { Instance } from "./generated/Instance";
+import type { InstanceProject } from "./generated/InstanceProject";
+import type { LoaderKind } from "./generated/LoaderKind";
+import type { Pack } from "./generated/Pack";
+import type { PackOffer } from "./generated/PackOffer";
+import type { ReleaseGame } from "./generated/ReleaseGame";
+import { packSlug } from "./instances";
 import { invoke } from "./invoke";
 
-export interface PackServer {
-  id: number;
-  name: string;
-  identifier: string;
-}
-
-export interface OfferedRelease {
-  project: InstanceProject | null;
-  version: string;
-  minecraftVersion: string;
-  modLoader: { id: string };
-}
-
-export interface PackOffer {
-  slug: string;
-  source: string;
-  name: string;
-  summary: string | null;
-  iconUrl: string | null;
-  server: PackServer | null;
-  latest: OfferedRelease | null;
-}
+export type { Pack, PackOffer };
 
 export interface FeaturedPack {
   slug: string;
@@ -88,7 +72,7 @@ export function instanceOfPack(pack: FeaturedPack): Promise<Instance> {
   });
 }
 
-export function gameOf(release: OfferedRelease | null): ReleaseGame | null {
+export function gameOf(release: Pack | null): ReleaseGame | null {
   if (!release) return null;
   const [name, ...version] = release.modLoader.id.split("-");
   const loader = LOADERS[name.toLowerCase()] ?? null;

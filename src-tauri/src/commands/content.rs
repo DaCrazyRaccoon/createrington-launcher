@@ -21,6 +21,7 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentRow {
     #[serde(flatten)]
@@ -29,6 +30,7 @@ pub struct ContentRow {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentRows {
     items: Vec<ContentRow>,
@@ -36,6 +38,7 @@ pub struct ContentRows {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentUpdateRow {
     source: ProjectSource,
@@ -44,6 +47,7 @@ pub struct ContentUpdateRow {
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentUpdateRows {
     updates: Vec<ContentUpdateRow>,

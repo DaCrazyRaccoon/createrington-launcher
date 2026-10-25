@@ -4,6 +4,14 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+bindings = [
+  "dep:ts-rs",
+  "launcher-auth/bindings",
+  "launcher-core/bindings",
+  "launcher-install/bindings",
+]
+
 [dependencies]
 launcher-auth = { path = "../auth" }
 launcher-core = { path = "../core" }
@@ -14,6 +22,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
+ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }

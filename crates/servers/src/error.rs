@@ -1,4 +1,4 @@
-use launcher_install::InstallError;
+use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
 use crate::{address::InvalidAddress, list::ListError};
@@ -18,22 +18,36 @@ pub enum ServersError {
     Install(#[from] InstallError),
 }
 
+/// What a `ServersError` is to the window, which branches on it: its own reasons, or the kind of the install trouble underneath.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "kebab-case")]
+pub enum ServersFailureKind {
+    Store,
+    Client,
+    List,
+    Address,
+    #[serde(untagged)]
+    Install(InstallFailureKind),
+}
+
 impl ServersError {
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> ServersFailureKind {
         match self {
-            Self::Store(_) => "store",
-            Self::Client(_) => "client",
-            Self::List(_) => "list",
-            Self::Address(_) => "address",
-            Self::Install(error) => error.kind(),
+            Self::Store(_) => ServersFailureKind::Store,
+            Self::Client(_) => ServersFailureKind::Client,
+            Self::List(_) => ServersFailureKind::List,
+            Self::Address(_) => ServersFailureKind::Address,
+            Self::Install(error) => ServersFailureKind::Install(error.kind()),
         }
     }
 }
 
 /// What the UI receives when a request about servers fails. Carries no path.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ServersFailure {
-    pub kind: &'static str,
+    pub kind: ServersFailureKind,
     pub message: String,
 }
 
@@ -59,15 +73,21 @@ mod tests {
     #[test]
     fn failure_carries_the_kind_and_the_text_the_player_reads() {
         let failure = ServersFailure::from(ServersError::Address(InvalidAddress::BadPort));
-        assert_eq!(failure.kind, "address");
+        assert_eq!(failure.kind, ServersFailureKind::Address);
         assert_eq!(
             failure.message,
             "The port has to be a number from 1 to 65535."
         );
         let value = serde_json::to_value(failure).unwrap();
+        assert_eq!(value["kind"], "address");
         assert_eq!(value.as_object().unwrap().len(), 2);
 
         let gone = ServersFailure::from(InstallError::UnknownInstance);
-        assert_eq!(gone.kind, "unknown-instance");
+        assert_eq!(
+            gone.kind,
+            ServersFailureKind::Install(InstallFailureKind::UnknownInstance)
+        );
+        let value = serde_json::to_value(gone).unwrap();
+        assert_eq!(value["kind"], "unknown-instance");
     }
 }

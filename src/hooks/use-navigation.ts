@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import type { Page } from "@/lib/generated/Page";
 import {
   canGoBack,
   canGoForward,
@@ -9,11 +10,12 @@ import {
   wentForward,
 } from "@/lib/history";
 
-export type ModpackSection =
-  "overview" | "versions" | "contents" | "screenshots" | "options";
+export type { Page };
 
-export type Page =
-  ModpackSection | "settings" | "downloads" | "servers" | "library";
+export type ModpackSection = Exclude<
+  Page,
+  "settings" | "downloads" | "servers" | "library"
+>;
 
 interface View {
   page: Page;
