@@ -2754,18 +2754,29 @@ pub(crate) mod tests {
             .project("4", "architectury", ContentKind::Mod)
             .project("5", "unlisted", ContentKind::Mod)
             .project("6", "flywheel", ContentKind::Mod)
+            .project("7", "jade", ContentKind::Mod)
+            .project("1011", "create", ContentKind::Mod)
             .latest("2", "19", Some(ContentLoader::Neoforge))
             .latest("2", "20", Some(ContentLoader::Neoforge))
             .latest("3", "30", Some(ContentLoader::Neoforge))
             .latest("4", "40", Some(ContentLoader::Fabric))
             .latest("6", "60", Some(ContentLoader::Neoforge))
+            .latest("7", "70", Some(ContentLoader::Neoforge))
+            .latest("1011", "99", Some(ContentLoader::Neoforge))
             .file(
                 &site,
                 "1",
                 "10",
                 "sodium.jar",
                 Some(&jar("sodium")),
-                &[("2", true), ("3", false), ("4", true), ("5", true)],
+                &[
+                    ("2", true),
+                    ("3", false),
+                    ("4", true),
+                    ("5", true),
+                    ("7", true),
+                    ("1011", true),
+                ],
             )
             .file(
                 &site,
@@ -2807,7 +2818,8 @@ pub(crate) mod tests {
                 "flywheel.jar",
                 Some(&jar("flywheel")),
                 &[],
-            );
+            )
+            .file(&site, "7", "71", "jade.jar", Some(&jar("jade")), &[]);
 
         let plan = installer.content_plan(&curseforge, "10").await.unwrap();
 
@@ -2834,18 +2846,30 @@ pub(crate) mod tests {
         assert_eq!(planned("5").as_deref(), Some("50"));
         assert_eq!(planned("6").as_deref(), Some("60"));
         assert_eq!(
+            planned("7").as_deref(),
+            Some("71"),
+            "a project whose listed file the batch does not return is asked for its files"
+        );
+        let present = plan
+            .dependencies
+            .iter()
+            .find(|dependency| dependency.project_id == "1011")
+            .map(|dependency| matches!(dependency.state, DependencyState::Present { .. }));
+        assert_eq!(present, Some(true));
+        assert_eq!(
             curseforge.asked(),
             [
                 "file 10",
                 r#"projects ["1"]"#,
-                r#"projects ["2", "3", "4", "5"]"#,
-                r#"files by id ["20", "30"]"#,
+                r#"projects ["2", "3", "4", "5", "7", "1011"]"#,
+                r#"files by id ["20", "30", "70"]"#,
                 "files 4",
                 "files 5",
+                "files 7",
                 r#"projects ["6"]"#,
                 r#"files by id ["60"]"#,
             ],
-            "the listed files of a level are read at once, the rest one project at a time"
+            "the listed files of a level are read at once, a present one never, the rest one project at a time"
         );
     }
 
