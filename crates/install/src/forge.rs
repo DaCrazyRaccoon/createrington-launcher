@@ -211,7 +211,11 @@ fn before_neoforge(minecraft_version: &str) -> bool {
     let mut parts = minecraft_version.split('.').map(str::parse::<u32>);
     match (parts.next(), parts.next(), parts.next()) {
         (Some(Ok(1)), Some(Ok(major)), minor) => {
-            let minor = minor.and_then(Result::ok).unwrap_or(0);
+            let minor = match minor {
+                None => 0,
+                Some(Ok(minor)) => minor,
+                Some(Err(_)) => return false,
+            };
             (major, minor) < (20, 1)
         }
         _ => false,
@@ -734,7 +738,15 @@ pub(crate) mod tests {
             assert!(!Family::NeoForge.made_for(minecraft), "{minecraft}");
             assert!(Family::Forge.made_for(minecraft), "{minecraft}");
         }
-        for minecraft in ["1.20.1", "1.20.2", "1.21", "1.21.1", "26.1", "26.3.1"] {
+        for minecraft in [
+            "1.20.1",
+            "1.20.2",
+            "1.20.2-rc1",
+            "1.21",
+            "1.21.1",
+            "26.1",
+            "26.3.1",
+        ] {
             assert!(Family::NeoForge.made_for(minecraft), "{minecraft}");
         }
     }
