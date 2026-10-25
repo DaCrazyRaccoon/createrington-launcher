@@ -121,7 +121,7 @@ impl LoaderFamily for Family {
     fn is_own_version(&self, version: &str) -> bool {
         match self {
             Self::Forge => !version.contains('-'),
-            Self::NeoForge => true,
+            Self::NeoForge => !version.starts_with("1."),
         }
     }
 
