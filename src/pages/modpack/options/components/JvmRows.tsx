@@ -27,7 +27,6 @@ const LAUNCHER = "launcher";
 const PICK = "pick";
 const LAUNCHER_HINT = "Installed by the launcher for this version of Minecraft";
 const NOT_INSTALLED_HINT = "Installed with the modpack";
-const OFF_HINT = "Kept, but the game starts without them";
 const FLAGS_HINT = "Added after the launcher's own flags";
 const FLAGS_EXAMPLE =
   "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
@@ -160,7 +159,7 @@ function TypedRow({ name, hint, example, field, on, disabled }: TypedRowProps) {
       <div className="flex min-h-9 items-center justify-between gap-4">
         <SettingText
           name={name}
-          hint={problem ?? (on ? hint : OFF_HINT)}
+          hint={problem ?? hint}
           problem={problem !== null}
         />
         <Switch
