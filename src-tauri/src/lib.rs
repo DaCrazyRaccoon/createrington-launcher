@@ -82,7 +82,10 @@ pub fn run() {
                 modrinth: Arc::clone(&modrinth),
                 curseforge_key: Some(Arc::clone(&curseforge_key)),
             };
-            app.manage(Installers::new(root, instances, app_host, sites)?);
+            let installers = Installers::new(root, instances, app_host, sites)?;
+            let parallel = tauri::async_runtime::block_on(app.state::<Game>().parallel_downloads());
+            installers.set_parallel_downloads(parallel);
+            app.manage(installers);
             app.manage(Servers::new(&layout)?);
             app.manage(Screenshots::new(&layout));
             app.manage(modrinth);
@@ -190,6 +193,8 @@ pub fn run() {
             commands::settings::memory_set_custom,
             commands::settings::content_management_get,
             commands::settings::content_management_set,
+            commands::settings::parallel_downloads_get,
+            commands::settings::parallel_downloads_set,
             commands::settings::view_last_get,
             commands::settings::view_last_set,
             commands::presence::discord_presence_get,

@@ -10,7 +10,7 @@ use launcher_content::{CurseforgeKey, Modrinth, PackFit};
 use crate::{
     cache::{CacheError, ProjectCache},
     catalog::{pack_fit_of, PackCatalog},
-    download::{AppHost, Downloader},
+    download::{AppHost, Downloader, ParallelDownloads},
     error::{with_causes, InstallError},
     history::{DownloadHistory, HistoryError},
     installer::{InstallStatus, Installer, RunningDownload},
@@ -254,6 +254,11 @@ impl Installers {
             installers.remove(&instance.id);
         }
         Ok(())
+    }
+
+    /// Chooses how many files every installer downloads at once, from its next batch on.
+    pub fn set_parallel_downloads(&self, count: ParallelDownloads) {
+        self.shared.downloader.set_parallel(count);
     }
 
     pub(crate) fn new_for(&self, instance: &Instance) -> Installer {
