@@ -1,7 +1,6 @@
 mod error;
 mod files;
 mod level;
-mod lock;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -510,7 +509,7 @@ fn world_of(path: &Path, folder: String, game_running: bool) -> World {
             .ok()
             .filter(fs::Metadata::is_file)
             .map(|metadata| modified_at(&metadata)),
-        in_game: game_running && lock::held(&path.join(files::SESSION_LOCK)),
+        in_game: game_running && launcher_install::world_open(path),
         damaged,
         folder,
     }

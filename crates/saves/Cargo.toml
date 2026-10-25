@@ -20,9 +20,6 @@ trash = "5"
 ts-rs = { workspace = true, optional = true }
 zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
 [dev-dependencies]
 launcher-core = { path = "../core" }
 tokio = { version = "1", features = ["fs", "macros", "rt", "rt-multi-thread"] }

@@ -1,8 +1,15 @@
 use std::path::Path;
 
-/// Whether a running game holds the world's session lock, which it does while the world is open.
+/// The file a running game holds locked while a world is open.
+pub const SESSION_LOCK: &str = "session.lock";
+
+/// Whether a running game, of this launcher or another, has the world in this folder open: it holds the world's session lock while it does.
+pub fn world_open(world: &Path) -> bool {
+    held(&world.join(SESSION_LOCK))
+}
+
 #[cfg(windows)]
-pub(crate) fn held(path: &Path) -> bool {
+fn held(path: &Path) -> bool {
     use std::fs::{OpenOptions, TryLockError};
 
     let Ok(file) = OpenOptions::new().read(true).write(true).open(path) else {
@@ -18,9 +25,9 @@ pub(crate) fn held(path: &Path) -> bool {
     }
 }
 
-/// Whether a running game holds the world's session lock. Java takes it as a record lock, which is asked about here without taking it.
+/// Java takes the session lock as a record lock, which is asked about here without taking it.
 #[cfg(unix)]
-pub(crate) fn held(path: &Path) -> bool {
+fn held(path: &Path) -> bool {
     use std::os::fd::AsRawFd;
 
     let Ok(file) = std::fs::File::open(path) else {
@@ -41,27 +48,26 @@ mod tests {
 
     #[test]
     fn a_lock_nobody_holds_is_not_held_and_a_missing_file_neither() {
-        let dir = std::env::temp_dir().join(format!("launcher-saves-lock-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("launcher-world-lock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("session.lock");
-        std::fs::write(&path, "\u{2603}").unwrap();
-        assert!(!held(&path));
-        assert!(!held(&dir.join("missing.lock")));
+        std::fs::write(dir.join(SESSION_LOCK), "\u{2603}").unwrap();
+        assert!(!world_open(&dir));
+        assert!(!world_open(&dir.join("missing")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(windows)]
     #[test]
     fn a_lock_another_handle_holds_is_held() {
-        let dir = std::env::temp_dir().join(format!("launcher-saves-held-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("launcher-world-held-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("session.lock");
+        let path = dir.join(SESSION_LOCK);
         std::fs::write(&path, "\u{2603}").unwrap();
         let game = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         game.lock().unwrap();
-        assert!(held(&path));
+        assert!(world_open(&dir));
         game.unlock().unwrap();
-        assert!(!held(&path));
+        assert!(!world_open(&dir));
         drop(game);
         let _ = std::fs::remove_dir_all(&dir);
     }

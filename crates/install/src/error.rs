@@ -158,6 +158,11 @@ pub enum InstallError {
     ContentSite(#[source] ContentError),
     #[error("The download history is not available right now.")]
     History(#[from] HistoryError),
+    /// The game of the launcher named, as the player calls it, has a world open that the import brings.
+    #[error("The game of the {0} has a world open. Close it, then try again.")]
+    WorldOpen(String),
+    #[error("The instance to import from is no longer on this computer.")]
+    ImportSourceGone,
 }
 
 /// What an `InstallError` is to the window, which branches on it: several errors share a kind when the player acts on them alike. Travels in kebab-case, `InProgress` as `in-progress`.
@@ -219,6 +224,8 @@ pub enum InstallFailureKind {
     ContentNotFound,
     ContentSite,
     History,
+    WorldOpen,
+    ImportSourceGone,
 }
 
 /// A file of a pack that the player downloads by hand: its author does not let a launcher do it.
@@ -343,6 +350,8 @@ impl InstallError {
             Self::ContentNotFound(_) => Kind::ContentNotFound,
             Self::ContentSite(_) => Kind::ContentSite,
             Self::History(_) => Kind::History,
+            Self::WorldOpen(_) => Kind::WorldOpen,
+            Self::ImportSourceGone => Kind::ImportSourceGone,
         }
     }
 }
