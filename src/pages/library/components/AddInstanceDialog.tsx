@@ -30,6 +30,7 @@ import {
   LOADER_LABELS,
   projectKey,
   SITE_LABELS,
+  siteLabel as sourceLabel,
   type ContentFile,
 } from "@/lib/contents";
 import { LOADER_KINDS } from "@/lib/custom";
@@ -44,6 +45,7 @@ import {
   packVersionLine,
   type PackHit,
 } from "@/lib/modpacks";
+import type { FeaturedPack } from "@/lib/packs";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ContentIcon, PackageTile, SiteDot } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
@@ -90,7 +92,7 @@ interface AddInstanceDialogProps {
   featuredFailed: boolean;
   membership: Membership;
   curseforge: CurseforgeAccess | null;
-  onInstallPack: (slug: string) => Promise<void>;
+  onInstallPack: (pack: FeaturedPack) => Promise<void>;
   onCreated: (instance: Instance) => Promise<void>;
   onClose: () => void;
   onOpenSettings: () => void;
@@ -302,7 +304,7 @@ function FeaturedRows({
   search: string;
   creating: string | null;
   failure: { slug: string; message: string } | null;
-  onInstall: (slug: string) => void;
+  onInstall: (pack: FeaturedPack) => void;
 }) {
   if (membership === "not-a-member" || membership === "banned") {
     return <MembersOnly membership={membership} />;
@@ -353,7 +355,7 @@ function FeaturedRows({
                 size="sm"
                 aria-label={`Install ${pack.name}`}
                 disabled={creating !== null}
-                onClick={() => onInstall(pack.slug)}
+                onClick={() => onInstall(pack)}
               >
                 Install
               </Button>
@@ -419,7 +421,7 @@ function ModpacksTab({
   noCurseforge: boolean;
   creating: string | null;
   failed: FeaturedFailure | null;
-  onInstallPack: (slug: string) => void;
+  onInstallPack: (pack: FeaturedPack) => void;
   onOpen: (hit: PackHit) => void;
   onOpenSettings: () => void;
 }) {
@@ -629,7 +631,7 @@ function ImportTab({
                 {preview.name}
               </span>
               <span className="text-muted-foreground truncate text-xs leading-4">
-                {SITE_LABELS[preview.site]} · {preview.version} ·{" "}
+                {sourceLabel(preview.site)} · {preview.version} ·{" "}
                 {packGameLine(preview.game)} · {preview.files}{" "}
                 {preview.files === 1 ? "file" : "files"}
               </span>
@@ -842,13 +844,13 @@ function AddInstanceBody({
   const file = usePackFile(tab === "import", onCreated);
   const custom = useCustomInstance(tab === "custom", onCreated);
 
-  function installPack(slug: string) {
-    setCreating(slug);
+  function installPack(pack: FeaturedPack) {
+    setCreating(pack.slug);
     setFailed(null);
-    onInstallPack(slug)
+    onInstallPack(pack)
       .catch((error: unknown) =>
         setFailed({
-          slug,
+          slug: pack.slug,
           message: isFailure(error) ? error.message : INSTALL_FAILED,
         }),
       )

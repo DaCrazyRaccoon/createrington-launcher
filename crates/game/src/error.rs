@@ -1,6 +1,7 @@
 use std::io;
 
-use launcher_install::InstallError;
+use launcher_auth::{AuthFailureKind, PlayerError};
+use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
 use crate::share::ShareError;
@@ -24,27 +25,56 @@ pub enum GameError {
     Wait(#[source] io::Error),
     #[error("Could not save the setting.")]
     Settings(#[source] io::Error),
+    #[error("Could not read the stored settings, so the setting was not changed.")]
+    UnreadableSettings(#[source] io::Error),
+}
+
+/// What a failure of a game command is to the window, which branches on it: the game's own reasons, or the kind of the install or sign-in trouble underneath. Travels in kebab-case, `AlreadyRunning` as `already-running`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "kebab-case")]
+pub enum GameFailureKind {
+    AlreadyRunning,
+    SignedOut,
+    Folder,
+    Start,
+    Wait,
+    Settings,
+    SettingsUnreadable,
+    NoLog,
+    LogRead,
+    ShareNetwork,
+    ShareRefused,
+    /// The server address the game was asked to join is not one.
+    Address,
+    #[serde(untagged)]
+    Install(InstallFailureKind),
+    /// Renewing the sign-in failed for a reason of its own while the player stays signed in.
+    #[serde(untagged)]
+    Auth(AuthFailureKind),
 }
 
 impl GameError {
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> GameFailureKind {
         match self {
-            Self::AlreadyRunning => "already-running",
-            Self::SignedOut => "signed-out",
-            Self::Install(error) => error.kind(),
+            Self::AlreadyRunning => GameFailureKind::AlreadyRunning,
+            Self::SignedOut => GameFailureKind::SignedOut,
+            Self::Install(error) => GameFailureKind::Install(error.kind()),
             Self::Share(error) => error.kind(),
-            Self::Folder(_) => "folder",
-            Self::Start(_) => "start",
-            Self::Wait(_) => "wait",
-            Self::Settings(_) => "settings",
+            Self::Folder(_) => GameFailureKind::Folder,
+            Self::Start(_) => GameFailureKind::Start,
+            Self::Wait(_) => GameFailureKind::Wait,
+            Self::Settings(_) => GameFailureKind::Settings,
+            Self::UnreadableSettings(_) => GameFailureKind::SettingsUnreadable,
         }
     }
 }
 
 /// What the UI receives when the game cannot be started. Carries no token and no path.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct GameFailure {
-    pub kind: &'static str,
+    pub kind: GameFailureKind,
     pub message: String,
 }
 
@@ -57,15 +87,48 @@ impl From<GameError> for GameFailure {
     }
 }
 
+impl From<PlayerError> for GameFailure {
+    fn from(error: PlayerError) -> Self {
+        let kind = match &error {
+            PlayerError::SignedOut | PlayerError::Lost(_) => GameFailureKind::SignedOut,
+            PlayerError::Renewal(error) => GameFailureKind::Auth(error.kind()),
+        };
+        Self {
+            kind,
+            message: error.to_string(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use launcher_auth::AuthError;
+
     use super::*;
 
     #[test]
     fn install_failure_keeps_its_own_kind_and_message() {
         let failure = GameFailure::from(GameError::from(InstallError::NotInstalled));
-        assert_eq!(failure.kind, "not-installed");
+        assert_eq!(
+            failure.kind,
+            GameFailureKind::Install(InstallFailureKind::NotInstalled)
+        );
         assert_eq!(failure.message, "The game is not installed yet.");
+        let value = serde_json::to_value(failure).unwrap();
+        assert_eq!(value["kind"], "not-installed");
+    }
+
+    #[test]
+    fn player_failure_is_signed_out_unless_the_renewal_alone_failed() {
+        let lost = GameFailure::from(PlayerError::Lost(AuthError::NotOwned));
+        assert_eq!(lost.kind, GameFailureKind::SignedOut);
+        let renewal = GameFailure::from(PlayerError::Renewal(AuthError::AppUnavailable));
+        assert_eq!(
+            renewal.kind,
+            GameFailureKind::Auth(AuthFailureKind::AppUnavailable)
+        );
+        let value = serde_json::to_value(renewal).unwrap();
+        assert_eq!(value["kind"], "app-unavailable");
     }
 
     #[test]

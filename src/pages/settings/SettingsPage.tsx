@@ -4,8 +4,10 @@ import { FolderOpen } from "lucide-react";
 import type { Memory } from "@/hooks/use-memory";
 import type { LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
+import { showFailure } from "@/lib/toasts";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import { DiscordPresenceRow } from "@/pages/settings/components/DiscordPresenceRow";
+import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
 import { MemorySlider } from "@/components/ui/memory-slider";
 import { TitledPage } from "@/components/page-frame";
 import { SettingRow } from "@/components/ui/setting-rows";
@@ -88,13 +90,14 @@ export function SettingsPage({
         </TabPanel>
         <TabPanel id="launcher">
           <DiscordPresenceRow />
+          <ParallelDownloadsRow />
           <CurseforgeKeyRow />
           <SettingRow name="Launcher log">
             <Button
               variant="outline"
               size="sm"
               className="mb-1"
-              onClick={() => openLogFolder().catch(() => undefined)}
+              onClick={() => openLogFolder().catch(showFailure)}
             >
               <FolderOpen />
               Open log folder

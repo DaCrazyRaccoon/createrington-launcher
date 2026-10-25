@@ -241,7 +241,7 @@ mod tests {
             .of(&source, Key::of(&source, 1, 2))
             .await
             .unwrap_err();
-        assert_eq!(error.kind(), "decode");
+        assert_eq!(error.kind(), crate::ScreenshotsFailureKind::Decode);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

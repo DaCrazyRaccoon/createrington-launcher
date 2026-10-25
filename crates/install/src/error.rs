@@ -1,12 +1,13 @@
-use std::{error::Error, io};
+use std::{error::Error, io, time::Duration};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use launcher_api::{ApiError, ContentFile, ErrorCode, PackFolder, ProjectSource};
 use launcher_content::ContentError;
 
 use crate::{
     download::{file_names, ContentDownloadError, DownloadError},
+    history::HistoryError,
     marker::Newer,
 };
 
@@ -34,6 +35,13 @@ pub enum InstallError {
     Response(#[source] serde_json::Error),
     #[error("The download servers sent more data than this launcher accepts. Try again.")]
     Oversized,
+    /// A pack whose overrides hold more than `limit` bytes together: `entry` is where they go past it.
+    #[error("{pack} ships more than this launcher takes from one modpack: {entry} takes its files past {}.", at_most(.limit))]
+    OversizedPack {
+        pack: String,
+        entry: String,
+        limit: u64,
+    },
     #[error("The download servers listed a file outside the game folder.")]
     UnsafePath,
     #[error("Minecraft {0} does not exist.")]
@@ -48,6 +56,9 @@ pub enum InstallError {
     UnknownLoader(String),
     #[error("{loader} is not made for Minecraft {minecraft}.")]
     LoaderMismatch { loader: String, minecraft: String },
+    /// `loader` is the loader's name without a version: no version of it exists for this Minecraft version.
+    #[error("{loader} was never made for Minecraft {minecraft}.")]
+    LoaderNeverMade { loader: String, minecraft: String },
     #[error("The mod loader's installer is in a form this launcher does not understand. Check for a launcher update.")]
     Profile,
     #[error("A downloaded file is damaged. Try again.")]
@@ -76,6 +87,9 @@ pub enum InstallError {
     AppUnavailable,
     #[error("Createrington answered with an error. Try again in a moment.")]
     App(#[source] ApiError),
+    /// The app is getting too many requests. `wait` is how long it asked for before the next one, when it said.
+    #[error("{}", rate_limited_text(.wait))]
+    RateLimited { wait: Option<Duration> },
     #[error("There is no modpack release to install yet.")]
     NoPack,
     #[error("Createrington no longer offers this modpack.")]
@@ -119,6 +133,9 @@ pub enum InstallError {
     ContentMissing,
     #[error("A file with this name is already in the folder.")]
     ContentConflict,
+    /// The switched on jar at `path` carries `mod_id` already.
+    #[error("{} already carries this mod ({mod_id}). Switch it off first.", file_name(.path))]
+    ContentDuplicateMod { mod_id: String, path: String },
     #[error("{0} is already part of the modpack.")]
     ContentInPack(String),
     /// The player added the same project from the other site.
@@ -139,10 +156,74 @@ pub enum InstallError {
     ContentNotFound(ProjectSource),
     #[error("{} cannot be reached right now. Try again in a moment.", site_name(.0.site()))]
     ContentSite(#[source] ContentError),
+    #[error("The download history is not available right now.")]
+    History(#[from] HistoryError),
+}
+
+/// What an `InstallError` is to the window, which branches on it: several errors share a kind when the player acts on them alike. Travels in kebab-case, `InProgress` as `in-progress`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "kebab-case")]
+pub enum InstallFailureKind {
+    InProgress,
+    Cancelled,
+    Network,
+    Service,
+    Mismatch,
+    Download,
+    Refused,
+    Response,
+    OversizedPack,
+    UnknownVersion,
+    UnsupportedVersion,
+    NoRuntime,
+    UnknownLoader,
+    LoaderMismatch,
+    UnsupportedLoader,
+    Processor,
+    NotInstalled,
+    Disk,
+    DiskFull,
+    Stopped,
+    SignedOut,
+    NotAMember,
+    Banned,
+    CurseforgeUnavailable,
+    AppUnavailable,
+    App,
+    RateLimited,
+    NoPack,
+    PackGone,
+    NotAPack,
+    PackFileGone,
+    PackFile,
+    ReleaseUnavailable,
+    GameRunning,
+    Repairing,
+    Remove,
+    ManualFiles,
+    PackFilesUnresolved,
+    NewerLauncher,
+    UnknownInstance,
+    UpdateRequired,
+    ContentMissing,
+    ContentConflict,
+    ContentDuplicateMod,
+    ContentInPack,
+    ContentAddedFrom,
+    ContentUnfit,
+    NoLoader,
+    PackUnfit,
+    PackForAnotherGame,
+    ContentManual,
+    ContentNotFound,
+    ContentSite,
+    History,
 }
 
 /// A file of a pack that the player downloads by hand: its author does not let a launcher do it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ManualFile {
     pub name: String,
@@ -155,6 +236,22 @@ pub struct ManualFile {
 pub(crate) fn manual_names(files: &[ManualFile]) -> String {
     let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
     names.join(", ")
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+fn rate_limited_text(wait: &Option<Duration>) -> &'static str {
+    match wait {
+        Some(_) => "Createrington is getting too many requests right now.",
+        None => "Createrington is getting too many requests right now. Try again in a moment.",
+    }
+}
+
+/// Whole seconds, with any part of one counted as a full second.
+fn whole_seconds(wait: Duration) -> u64 {
+    wait.as_secs() + u64::from(wait.subsec_nanos() > 0)
 }
 
 fn site_name(site: &ProjectSource) -> &'static str {
@@ -185,62 +282,67 @@ fn size(bytes: u64, rounded: fn(u64, u64) -> u64) -> String {
 }
 
 impl InstallError {
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> InstallFailureKind {
+        use InstallFailureKind as Kind;
         match self {
-            Self::InProgress => "in-progress",
-            Self::Cancelled => "cancelled",
-            Self::Network(_) => "network",
-            Self::Service { .. } => "service",
-            Self::Mismatch => "mismatch",
-            Self::Downloads(_) => "download",
-            Self::Refused(_) => "refused",
+            Self::InProgress => Kind::InProgress,
+            Self::Cancelled => Kind::Cancelled,
+            Self::Network(_) => Kind::Network,
+            Self::Service { .. } => Kind::Service,
+            Self::Mismatch => Kind::Mismatch,
+            Self::Downloads(_) => Kind::Download,
+            Self::Refused(_) => Kind::Refused,
             Self::Response(_)
             | Self::Oversized
             | Self::UnsafePath
             | Self::Archive(_)
-            | Self::Pack => "response",
-            Self::UnknownVersion(_) => "unknown-version",
-            Self::UnsupportedVersion(_) => "unsupported-version",
-            Self::NoRuntime => "no-runtime",
-            Self::UnknownLoader(_) => "unknown-loader",
-            Self::LoaderMismatch { .. } => "loader-mismatch",
-            Self::UnsupportedLoader(_) | Self::Profile => "unsupported-loader",
-            Self::Processor(_) => "processor",
-            Self::NotInstalled => "not-installed",
-            Self::Disk(_) => "disk",
-            Self::DiskFull { .. } => "disk-full",
-            Self::Stopped => "stopped",
-            Self::SignedOut => "signed-out",
-            Self::NotAMember => "not-a-member",
-            Self::Banned => "banned",
-            Self::CurseforgeUnavailable => "curseforge-unavailable",
-            Self::AppUnavailable | Self::RepairUnavailable => "app-unavailable",
-            Self::App(_) => "app",
-            Self::NoPack => "no-pack",
-            Self::PackGone => "pack-gone",
-            Self::NotAPack => "not-a-pack",
-            Self::PackFileGone => "pack-file-gone",
-            Self::PackFile(_) => "pack-file",
-            Self::ReleaseUnavailable(_) => "release-unavailable",
-            Self::GameRunning => "game-running",
-            Self::Repairing => "repairing",
-            Self::Remove(_) => "remove",
-            Self::ManualFiles(_) => "manual-files",
-            Self::PackFilesUnresolved(_) => "pack-files-unresolved",
-            Self::NewerLauncher => "newer-launcher",
-            Self::UnknownInstance => "unknown-instance",
-            Self::UpdateRequired => "update-required",
-            Self::ContentMissing => "content-missing",
-            Self::ContentConflict => "content-conflict",
-            Self::ContentInPack(_) => "content-in-pack",
-            Self::ContentAddedFrom { .. } => "content-added-from",
-            Self::ContentUnfit(_) => "content-unfit",
-            Self::NoLoader => "no-loader",
-            Self::PackUnfit => "pack-unfit",
-            Self::PackForAnotherGame => "pack-for-another-game",
-            Self::ContentManual { .. } => "content-manual",
-            Self::ContentNotFound(_) => "content-not-found",
-            Self::ContentSite(_) => "content-site",
+            | Self::Pack => Kind::Response,
+            Self::OversizedPack { .. } => Kind::OversizedPack,
+            Self::UnknownVersion(_) => Kind::UnknownVersion,
+            Self::UnsupportedVersion(_) => Kind::UnsupportedVersion,
+            Self::NoRuntime => Kind::NoRuntime,
+            Self::UnknownLoader(_) => Kind::UnknownLoader,
+            Self::LoaderMismatch { .. } | Self::LoaderNeverMade { .. } => Kind::LoaderMismatch,
+            Self::UnsupportedLoader(_) | Self::Profile => Kind::UnsupportedLoader,
+            Self::Processor(_) => Kind::Processor,
+            Self::NotInstalled => Kind::NotInstalled,
+            Self::Disk(_) => Kind::Disk,
+            Self::DiskFull { .. } => Kind::DiskFull,
+            Self::Stopped => Kind::Stopped,
+            Self::SignedOut => Kind::SignedOut,
+            Self::NotAMember => Kind::NotAMember,
+            Self::Banned => Kind::Banned,
+            Self::CurseforgeUnavailable => Kind::CurseforgeUnavailable,
+            Self::AppUnavailable | Self::RepairUnavailable => Kind::AppUnavailable,
+            Self::App(_) => Kind::App,
+            Self::RateLimited { .. } => Kind::RateLimited,
+            Self::NoPack => Kind::NoPack,
+            Self::PackGone => Kind::PackGone,
+            Self::NotAPack => Kind::NotAPack,
+            Self::PackFileGone => Kind::PackFileGone,
+            Self::PackFile(_) => Kind::PackFile,
+            Self::ReleaseUnavailable(_) => Kind::ReleaseUnavailable,
+            Self::GameRunning => Kind::GameRunning,
+            Self::Repairing => Kind::Repairing,
+            Self::Remove(_) => Kind::Remove,
+            Self::ManualFiles(_) => Kind::ManualFiles,
+            Self::PackFilesUnresolved(_) => Kind::PackFilesUnresolved,
+            Self::NewerLauncher => Kind::NewerLauncher,
+            Self::UnknownInstance => Kind::UnknownInstance,
+            Self::UpdateRequired => Kind::UpdateRequired,
+            Self::ContentMissing => Kind::ContentMissing,
+            Self::ContentConflict => Kind::ContentConflict,
+            Self::ContentDuplicateMod { .. } => Kind::ContentDuplicateMod,
+            Self::ContentInPack(_) => Kind::ContentInPack,
+            Self::ContentAddedFrom { .. } => Kind::ContentAddedFrom,
+            Self::ContentUnfit(_) => Kind::ContentUnfit,
+            Self::NoLoader => Kind::NoLoader,
+            Self::PackUnfit => Kind::PackUnfit,
+            Self::PackForAnotherGame => Kind::PackForAnotherGame,
+            Self::ContentManual { .. } => Kind::ContentManual,
+            Self::ContentNotFound(_) => Kind::ContentNotFound,
+            Self::ContentSite(_) => Kind::ContentSite,
+            Self::History(_) => Kind::History,
         }
     }
 }
@@ -289,6 +391,11 @@ impl From<ApiError> for InstallError {
                 ApiError::SignedOut { .. } => Self::SignedOut,
                 ApiError::Network(_) | ApiError::NoSession => Self::AppUnavailable,
                 ApiError::Response(_) => Self::Pack,
+                ApiError::Refused {
+                    status: 429,
+                    retry_after,
+                    ..
+                } => Self::RateLimited { wait: retry_after },
                 refused => Self::App(refused),
             },
         }
@@ -305,9 +412,9 @@ impl From<DownloadError> for InstallError {
     fn from(error: DownloadError) -> Self {
         match error {
             DownloadError::Network { source, .. } => Self::Network(source),
-            DownloadError::Status { name, .. } | DownloadError::Mismatch { name } => {
-                Self::Downloads(vec![name])
-            }
+            DownloadError::Status { name, .. }
+            | DownloadError::Mismatch { name }
+            | DownloadError::TooSlow { name } => Self::Downloads(vec![name]),
             DownloadError::Address { name } => Self::Refused(vec![name]),
             DownloadError::Files(failed) => {
                 let (refused, failed): (Vec<_>, Vec<_>) = failed
@@ -328,19 +435,28 @@ impl From<DownloadError> for InstallError {
     }
 }
 
-/// What the UI receives when an install fails. Carries no download address and no path of this computer; the pages of files the player fetches by hand go along for a `manual-files` failure.
+/// What the UI receives when an install fails. Carries no download address and no path of this computer; the pages of files the player fetches by hand go along for a `manual-files` failure, the seconds to wait for a `rate-limited` one.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
 pub struct InstallFailure {
-    pub kind: &'static str,
+    pub kind: InstallFailureKind,
     pub message: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub manual: Vec<ManualFile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub retry_after: Option<u64>,
 }
 
 impl From<InstallError> for InstallFailure {
     fn from(error: InstallError) -> Self {
         let kind = error.kind();
         let message = error.to_string();
+        let retry_after = match error {
+            InstallError::RateLimited { wait } => wait.map(whole_seconds),
+            _ => None,
+        };
         let manual = match error {
             InstallError::ManualFiles(files) => files,
             _ => Vec::new(),
@@ -349,6 +465,7 @@ impl From<InstallError> for InstallFailure {
             kind,
             message,
             manual,
+            retry_after,
         }
     }
 }
@@ -379,16 +496,24 @@ mod tests {
         let mismatch = || DownloadError::Mismatch {
             name: "create.jar".into(),
         };
+        let slow = || DownloadError::TooSlow {
+            name: "pack.zip".into(),
+        };
         for (failed, names) in [
             (status(), "java.exe"),
             (mismatch(), "create.jar"),
+            (slow(), "pack.zip"),
             (
                 DownloadError::Files(vec![status(), mismatch(), status()]),
                 "create.jar, java.exe",
             ),
+            (
+                DownloadError::Files(vec![slow(), status()]),
+                "java.exe, pack.zip",
+            ),
         ] {
             let error = InstallError::from(failed);
-            assert_eq!(error.kind(), "download");
+            assert_eq!(error.kind(), InstallFailureKind::Download);
             assert_eq!(
                 error.to_string(),
                 format!("Could not download {names}. Try again in a moment.")
@@ -403,7 +528,7 @@ mod tests {
             DownloadError::Files(vec![status(), address(), mismatch()]),
         ] {
             let error = InstallError::from(failed);
-            assert_eq!(error.kind(), "refused");
+            assert_eq!(error.kind(), InstallFailureKind::Refused);
             assert_eq!(
                 error.to_string(),
                 "Could not download pack.zip: this launcher does not download from that address. Check for a launcher update."
@@ -432,6 +557,7 @@ mod tests {
             status,
             code,
             message: String::new(),
+            retry_after: None,
         };
         assert!(matches!(
             InstallError::from(refused(404, Some(ErrorCode::PackUnavailable))),
@@ -439,7 +565,7 @@ mod tests {
         ));
         let gone = InstallError::from(refused(404, Some(ErrorCode::PackNotFound)));
         assert!(matches!(gone, InstallError::PackGone));
-        assert_eq!(gone.kind(), "pack-gone");
+        assert_eq!(gone.kind(), InstallFailureKind::PackGone);
         for code in [ErrorCode::AuthRequired, ErrorCode::TokenExpired] {
             assert!(matches!(
                 InstallError::from(refused(401, Some(code))),
@@ -458,27 +584,39 @@ mod tests {
             code: Some(ErrorCode::Banned),
         });
         assert!(matches!(banned, InstallError::Banned));
-        assert_eq!(banned.kind(), "banned");
+        assert_eq!(banned.kind(), InstallFailureKind::Banned);
         let no_access = InstallError::from(ContentError::NoAccess {
             site: ProjectSource::Curseforge,
         });
         assert!(matches!(no_access, InstallError::CurseforgeUnavailable));
-        assert_eq!(no_access.kind(), "curseforge-unavailable");
+        assert_eq!(no_access.kind(), InstallFailureKind::CurseforgeUnavailable);
         assert!(matches!(
             InstallError::from(refused(503, Some(ErrorCode::FileSourcesUnavailable))),
             InstallError::App(_)
         ));
-        assert!(matches!(
-            InstallError::from(refused(429, None)),
-            InstallError::App(_)
-        ));
+        let limited = InstallError::from(refused(429, None));
+        assert!(matches!(limited, InstallError::RateLimited { wait: None }));
+        assert_eq!(limited.kind(), InstallFailureKind::RateLimited);
+        assert!(limited.to_string().ends_with("Try again in a moment."));
+        let failure = serde_json::to_value(InstallFailure::from(limited)).unwrap();
+        assert!(failure.get("retryAfter").is_none(), "no wait travels");
+        let limited = InstallError::from(ApiError::Refused {
+            status: 429,
+            code: None,
+            message: String::new(),
+            retry_after: Some(Duration::from_millis(6500)),
+        });
+        assert!(!limited.to_string().contains("Try again"));
+        let failure = serde_json::to_value(InstallFailure::from(limited)).unwrap();
+        assert_eq!(failure["kind"], "rate-limited");
+        assert_eq!(failure["retryAfter"], 7);
         assert!(matches!(
             InstallError::from(ApiError::NoSession),
             InstallError::AppUnavailable
         ));
         let outdated = InstallError::from(ApiError::UpdateRequired);
         assert!(matches!(outdated, InstallError::UpdateRequired));
-        assert_eq!(outdated.kind(), "update-required");
+        assert_eq!(outdated.kind(), InstallFailureKind::UpdateRequired);
 
         let by_hand = |name: &str| ManualFile {
             name: name.into(),
@@ -487,9 +625,9 @@ mod tests {
         };
         let manual = InstallError::ManualFiles(vec![by_hand("a.jar"), by_hand("b.jar")]);
         assert!(manual.to_string().ends_with("by itself: a.jar, b.jar."));
-        assert_eq!(manual.kind(), "manual-files");
+        assert_eq!(manual.kind(), InstallFailureKind::ManualFiles);
         let failure = InstallFailure::from(manual);
-        assert_eq!(failure.kind, "manual-files");
+        assert_eq!(failure.kind, InstallFailureKind::ManualFiles);
         assert_eq!(failure.manual.len(), 2);
         assert_eq!(
             serde_json::to_value(&failure).unwrap()["manual"][1],
@@ -509,13 +647,13 @@ mod tests {
         let missing = InstallError::from(ContentError::NotFound {
             site: modrinth.clone(),
         });
-        assert_eq!(missing.kind(), "content-not-found");
+        assert_eq!(missing.kind(), InstallFailureKind::ContentNotFound);
         assert_eq!(missing.to_string(), "Modrinth has no such project or file.");
         let down = InstallError::from(ContentError::Unavailable {
             site: ProjectSource::Curseforge,
             status: 503,
         });
-        assert_eq!(down.kind(), "content-site");
+        assert_eq!(down.kind(), InstallFailureKind::ContentSite);
         assert!(down.to_string().starts_with("CurseForge cannot be reached"));
         assert!(matches!(
             InstallError::from(ContentError::UpdateRequired {
@@ -532,8 +670,17 @@ mod tests {
             name: "x.jar".into(),
             page_url: "https://example.com/x".into(),
         };
-        assert_eq!(manual.kind(), "content-manual");
+        assert_eq!(manual.kind(), InstallFailureKind::ContentManual);
         assert!(manual.to_string().starts_with("x.jar cannot be downloaded"));
+        let duplicate = InstallError::ContentDuplicateMod {
+            mod_id: "lithium".into(),
+            path: "mods/lithium.jar".into(),
+        };
+        assert_eq!(duplicate.kind(), InstallFailureKind::ContentDuplicateMod);
+        assert_eq!(
+            duplicate.to_string(),
+            "lithium.jar already carries this mod (lithium). Switch it off first."
+        );
     }
 
     #[test]
@@ -548,6 +695,10 @@ mod tests {
         assert!(full(999_000_001, 999_000_000).contains("needs 1000 MB and only 999 MB"));
         assert_eq!(
             InstallError::DiskFull { needed: 1, free: 0 }.kind(),
+            InstallFailureKind::DiskFull
+        );
+        assert_eq!(
+            serde_json::to_value(InstallFailureKind::DiskFull).unwrap(),
             "disk-full"
         );
     }

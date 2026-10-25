@@ -1,34 +1,20 @@
-import { packSlug, type Instance } from "./instances";
-import type { LoaderKind, ReleaseGame } from "./install";
+import type { Instance } from "./generated/Instance";
+import type { InstanceProject } from "./generated/InstanceProject";
+import type { LoaderKind } from "./generated/LoaderKind";
+import type { Pack } from "./generated/Pack";
+import type { PackOffer } from "./generated/PackOffer";
+import type { ReleaseGame } from "./generated/ReleaseGame";
+import { packSlug } from "./instances";
 import { invoke } from "./invoke";
 
-export interface PackServer {
-  id: number;
-  name: string;
-  identifier: string;
-}
-
-export interface OfferedRelease {
-  version: string;
-  minecraftVersion: string;
-  modLoader: { id: string };
-}
-
-export interface PackOffer {
-  slug: string;
-  source: string;
-  name: string;
-  summary: string | null;
-  iconUrl: string | null;
-  server: PackServer | null;
-  latest: OfferedRelease | null;
-}
+export type { Pack, PackOffer };
 
 export interface FeaturedPack {
   slug: string;
   name: string;
   summary: string | null;
   iconUrl: string | null;
+  project: InstanceProject | null;
   game: ReleaseGame | null;
   instance: Instance | null;
 }
@@ -70,11 +56,23 @@ export function forgetPacks() {
   asking = null;
 }
 
-export function instanceOfPack(slug: string): Promise<Instance> {
-  return invoke<Instance>("instance_of_pack", { slug });
+export function instanceOfPack(pack: FeaturedPack): Promise<Instance> {
+  const project = pack.project
+    ? {
+        name: pack.project.name,
+        summary: pack.project.summary,
+        iconUrl: pack.project.iconUrl,
+        url: pack.project.url,
+      }
+    : null;
+  return invoke<Instance>("instance_of_pack", {
+    slug: pack.slug,
+    name: pack.name,
+    project,
+  });
 }
 
-export function gameOf(release: OfferedRelease | null): ReleaseGame | null {
+export function gameOf(release: Pack | null): ReleaseGame | null {
   if (!release) return null;
   const [name, ...version] = release.modLoader.id.split("-");
   const loader = LOADERS[name.toLowerCase()] ?? null;
@@ -94,6 +92,7 @@ export function featuredOf(
     name: offer.name,
     summary: offer.summary,
     iconUrl: offer.iconUrl,
+    project: offer.latest?.project ?? null,
     game: gameOf(offer.latest),
     instance:
       instances.find((instance) => packSlug(instance) === offer.slug) ?? null,

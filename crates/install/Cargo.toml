@@ -4,10 +4,19 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+bindings = [
+  "dep:ts-rs",
+  "launcher-api/bindings",
+  "launcher-content/bindings",
+  "launcher-core/bindings",
+]
+
 [dependencies]
 launcher-api = { path = "../api" }
 launcher-content = { path = "../content" }
 launcher-core = { path = "../core" }
+async-trait = "0.1"
 log = "0.4"
 reqwest.workspace = true
 rusqlite = { version = "0.40", features = ["bundled"] }
@@ -17,6 +26,7 @@ sha1 = "0.10"
 thiserror = "2"
 toml = "1"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
+ts-rs = { workspace = true, optional = true }
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

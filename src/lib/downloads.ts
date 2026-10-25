@@ -1,43 +1,27 @@
-import type { InstallStatus } from "./install";
+import type { ContentKind } from "./generated/ContentKind";
+import type { DownloadAction } from "./generated/DownloadAction";
+import type { DownloadEntry } from "./generated/DownloadEntry";
+import type { DownloadItem } from "./generated/DownloadItem";
+import type { DownloadKind } from "./generated/DownloadKind";
+import type { DownloadStatus } from "./generated/DownloadStatus";
+import type { InstallFailureKind } from "./generated/InstallFailureKind";
+import type { RunningDownload } from "./generated/RunningDownload";
+import type { RunningDownloads } from "./generated/RunningDownloads";
 import { isInTurn, wasDropped } from "./instances";
 import { invoke } from "./invoke";
 import { statusProgress, type InstallProgress } from "./mainAction";
 import { whenLabel } from "./when";
 
 export { dayOf } from "./when";
-
-export type DownloadKind =
-  "modpack" | "mod" | "resourcepack" | "shader" | "other";
-
-export type DownloadAction = "install" | "update" | "repair";
-
-export type DownloadStatus =
-  "completed" | "cancelled" | "failed" | "interrupted";
-
-export interface DownloadItem {
-  kind: DownloadKind;
-  action: DownloadAction;
-  name: string;
-  file: string;
-  iconUrl: string | null;
-}
-
-export interface DownloadEntry extends DownloadItem {
-  id: number;
-  status: DownloadStatus;
-  failure: string | null;
-  finishedAt: number;
-}
-
-export interface RunningDownload extends DownloadItem, InstallStatus {
-  instance: string;
-  more: number;
-}
-
-export interface RunningDownloads {
-  runs: RunningDownload[];
-  revision: number;
-}
+export type {
+  DownloadAction,
+  DownloadEntry,
+  DownloadItem,
+  DownloadKind,
+  DownloadStatus,
+  RunningDownload,
+  RunningDownloads,
+};
 
 export interface PendingDownload extends DownloadItem {
   id: number;
@@ -86,7 +70,18 @@ export const STATUS_LABELS: Record<DownloadStatus, string> = {
   interrupted: "Interrupted",
 };
 
-const FAILURE_REASONS: Record<string, string> = {
+const DOWNLOAD_KINDS: DownloadKind[] = [
+  "modpack",
+  "mod",
+  "resourcepack",
+  "shader",
+];
+
+export function downloadKindOf(kind: ContentKind): DownloadKind {
+  return DOWNLOAD_KINDS.find((known) => known === kind) ?? "other";
+}
+
+const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {
   network: "No connection",
   service: "Server error",
   mismatch: "File did not match",

@@ -7,7 +7,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Button,
 } from "@createrington/ui";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { Download, FileText, Wrench } from "lucide-react";
@@ -24,6 +23,7 @@ import {
 } from "@/components/ui/data-table";
 import { Hint } from "@/components/ui/hint";
 import { Paginator } from "@/components/ui/paginator";
+import { RetryButton } from "@/components/ui/retry-button";
 import { VersionBadges } from "@/pages/modpack/versions/components/VersionBadges";
 
 interface VersionsTabProps {
@@ -168,14 +168,11 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
           {list.failed ? (
             <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
               <p>The versions could not be loaded.</p>
-              <Button
-                variant="outline"
-                size="sm"
+              <RetryButton
+                at={list.retryAt}
                 className="mb-1"
                 onClick={list.retry}
-              >
-                Try again
-              </Button>
+              />
             </div>
           ) : !list.loading && total === 0 ? (
             <p className="text-muted-foreground px-4 py-8 text-center">

@@ -1,199 +1,82 @@
-import { announced, type DownloadAction, type DownloadItem } from "./downloads";
+import {
+  announced,
+  downloadKindOf,
+  type DownloadAction,
+  type DownloadItem,
+} from "./downloads";
+import type { ContentAge } from "./generated/ContentAge";
+import type { ContentCategory } from "./generated/ContentCategory";
+import type { ContentEnvironment } from "./generated/ContentEnvironment";
+import type { ContentFile } from "./generated/ContentFile";
+import type { ContentFilters } from "./generated/ContentFilters";
+import type { ContentHits } from "./generated/ContentHits";
+import type { ContentInstalled } from "./generated/ContentInstalled";
+import type { ContentKind } from "./generated/ContentKind";
+import type { ContentPlan } from "./generated/ContentPlan";
+import type { ContentRow } from "./generated/ContentRow";
+import type { ContentRows } from "./generated/ContentRows";
+import type { ContentSort } from "./generated/ContentSort";
+import type { ContentTarget } from "./generated/ContentTarget";
+import type { ContentUpdateRow } from "./generated/ContentUpdateRow";
+import type { ContentUpdateRows } from "./generated/ContentUpdateRows";
+import type { ContentVersions } from "./generated/ContentVersions";
+import type { PackFolder } from "./generated/PackFolder";
+import type { Project } from "./generated/Project";
+import type { ProjectDetails } from "./generated/ProjectDetails";
+import type { ProjectSource } from "./generated/ProjectSource";
+import type { ReleaseType } from "./generated/ReleaseType";
+import type { RemovePlan } from "./generated/RemovePlan";
 import { invokeFor, invokeInTurn } from "./instances";
 import { invoke } from "./invoke";
-import type { Pagination } from "./releases";
 
-export type ContentFolder = "mods" | "resourcepacks" | "shaderpacks";
-
-export type ContentOrigin =
-  | {
-      origin: "pack";
-      fileId: number | null;
-      projectId: number | null;
-      source: string | null;
-      matched?: { source: ContentSite; projectId: string; fileId: string };
-    }
-  | {
-      origin: "added";
-      source: "curseforge" | "modrinth";
-      projectId: number | string;
-      fileId?: number;
-      versionId?: string;
-      addedAt: number;
-    }
-  | { origin: "by-hand" };
-
-export interface ContentItem {
-  folder: ContentFolder;
-  kind: "file" | "folder";
-  name: string;
-  path: string;
-  size: number;
-  enabled: boolean;
-  origin: ContentOrigin;
-  title: string;
-  version: string | null;
-  author: string | null;
-  summary: string | null;
-  iconUrl: string | null;
-  logo: string | null;
-  logoUrl: string | null;
-  pageUrl: string | null;
-}
-
-export interface ContentsAnswer {
-  items: ContentItem[];
-  stale: boolean;
-}
+export type { ContentHit } from "./generated/ContentHit";
+export type { ContentOrigin } from "./generated/ContentOrigin";
+export type { InstalledProject } from "./generated/InstalledProject";
+export type { PlannedDependency } from "./generated/PlannedDependency";
+export type { ProjectLinks } from "./generated/ProjectLinks";
+export type {
+  ContentAge,
+  ContentCategory,
+  ContentEnvironment,
+  ContentFile,
+  ContentFilters,
+  ContentHits,
+  ContentInstalled,
+  ContentKind,
+  ContentPlan,
+  ContentRow,
+  ContentRows,
+  ContentSort,
+  ContentTarget,
+  ContentUpdateRow,
+  ContentUpdateRows,
+  ContentVersions,
+  PackFolder,
+  Project,
+  ProjectDetails,
+  ProjectSource,
+  ReleaseType,
+  RemovePlan,
+};
 
 export type ContentSite = "curseforge" | "modrinth";
 
-export interface ContentUpdate {
-  source: ContentSite;
-  path: string;
-  projectId: string;
-  installedId: string;
-  fileId: string;
-  fileName: string;
-  version: string | null;
+export function siteNamed(source: ProjectSource): ContentSite | null {
+  return source === "curseforge" || source === "modrinth" ? source : null;
 }
 
-export interface ContentUpdates {
-  updates: ContentUpdate[];
-  stale: boolean;
+export const SITE_LABELS: Record<ContentSite, string> = {
+  curseforge: "CurseForge",
+  modrinth: "Modrinth",
+};
+
+export function siteLabel(source: ProjectSource): string {
+  const site = siteNamed(source);
+  return site ? SITE_LABELS[site] : source;
 }
-
-export interface RemovePlan {
-  neededBy: string[];
-  onlyNeeded: string[];
-}
-
-export interface ContentInstalled {
-  installed: string[];
-  skipped: string[];
-}
-
-export type ContentKind = "mod" | "resourcepack" | "shader" | "modpack";
-
-export interface ContentProject {
-  source: ContentSite;
-  id: string;
-  slug: string;
-  kind: ContentKind;
-  name: string;
-  summary: string | null;
-  author: string | null;
-  iconUrl: string | null;
-  url: string;
-}
-
-export interface InstalledProject {
-  path: string;
-  custom: boolean;
-}
-
-export interface ContentHit extends ContentProject {
-  downloads: number;
-  installed: InstalledProject | null;
-}
-
-export interface ContentTarget {
-  minecraftVersion: string | null;
-  loader: string | null;
-}
-
-export interface ContentHits {
-  projects: ContentHit[];
-  pagination: Pagination;
-  target: ContentTarget;
-}
-
-export type ReleaseType = "release" | "beta" | "alpha" | (string & {});
-
-export interface ContentFile {
-  source: ContentSite;
-  projectId: string;
-  id: string;
-  fileName: string;
-  size: number;
-  pageUrl: string;
-  download: { url: string | null };
-  displayName: string;
-  version: string | null;
-  releaseType: ReleaseType;
-  publishedAt: string | null;
-  gameVersions: string[];
-  loaders: string[];
-  downloads: number | null;
-  changelog: string | null;
-}
-
-export interface ProjectLinks {
-  source: string | null;
-  issues: string | null;
-  wiki: string | null;
-  discord: string | null;
-}
-
-export interface ProjectDetails extends ContentProject {
-  description: string | null;
-  downloads: number | null;
-  followers: number | null;
-  categories: string[];
-  license: string | null;
-  links: ProjectLinks;
-  createdAt: string | null;
-  updatedAt: string | null;
-  gallery: string[];
-}
-
-export interface ContentVersions {
-  files: ContentFile[];
-  pagination: Pagination;
-  target: ContentTarget;
-  installed: string | null;
-}
-
-export type DependencyState =
-  | { state: "install"; file: ContentFile }
-  | { state: "present"; path: string }
-  | { state: "manual"; fileName: string; pageUrl: string }
-  | { state: "unfit" };
-
-export type PlannedDependency = {
-  projectId: string;
-  project: ContentProject | null;
-  required: boolean;
-} & DependencyState;
-
-export interface ContentPlan {
-  file: ContentFile;
-  project: ContentProject;
-  folder: ContentFolder;
-  replaces: string | null;
-  dependencies: PlannedDependency[];
-  elsewhere: ContentFile | null;
-}
-
-export type ContentSort = "relevance" | "downloads" | "newest" | "updated";
-
-export type ContentEnvironment = "client" | "server";
-
-export type ContentAge = "week" | "month" | "quarter" | "year";
 
 export interface Narrowing {
   categories: readonly string[];
-  environment: ContentEnvironment | null;
-  updatedWithin: ContentAge | null;
-  license: string | null;
-  openSource: boolean;
-  loader: string | null;
-  minecraftVersion: string | null;
-}
-
-export interface ContentFilters {
-  categories: string[];
-  sort: ContentSort | null;
   environment: ContentEnvironment | null;
   updatedWithin: ContentAge | null;
   license: string | null;
@@ -214,13 +97,14 @@ export const NO_NARROWING: Narrowing = {
 
 export const CURSEFORGE_MOST_RESULTS = 10_000;
 
-export interface ContentCategory {
-  id: string;
-  name: string;
-  parentId: string | null;
-}
-
 export const CATEGORIES_MAX = 10;
+
+export const SHORTEST_SEARCH = 2;
+
+export function searchQueryOf(text: string): string {
+  const trimmed = text.trim();
+  return trimmed.length < SHORTEST_SEARCH ? "" : trimmed;
+}
 
 export function searchContent(
   instance: string,
@@ -314,7 +198,7 @@ export function getContentCategories(
 
 export function planContent(
   instance: string,
-  source: ContentSite,
+  source: ProjectSource,
   projectId: string,
 ): Promise<ContentPlan> {
   return invokeFor<ContentPlan>("content_plan_newest", instance, {
@@ -325,7 +209,7 @@ export function planContent(
 
 export function planContentFile(
   instance: string,
-  source: ContentSite,
+  source: ProjectSource,
   fileId: string,
 ): Promise<ContentPlan> {
   return invokeFor<ContentPlan>("content_plan", instance, { source, fileId });
@@ -333,14 +217,14 @@ export function planContentFile(
 
 export function openContentFolder(
   instance: string,
-  folder: ContentFolder,
+  folder: PackFolder,
 ): Promise<void> {
   return invokeFor<void>("content_folder_open", instance, { folder });
 }
 
 export function getContentDetails(
   instance: string,
-  source: ContentSite,
+  source: ProjectSource,
   projectId: string,
 ): Promise<ProjectDetails> {
   return invokeFor<ProjectDetails>("content_details", instance, {
@@ -351,7 +235,7 @@ export function getContentDetails(
 
 export function getContentVersions(
   instance: string,
-  source: ContentSite,
+  source: ProjectSource,
   projectId: string,
   page: number,
 ): Promise<ContentVersions> {
@@ -363,9 +247,9 @@ export function getContentVersions(
 }
 
 export interface DetailSource {
-  details: (site: ContentSite, projectId: string) => Promise<ProjectDetails>;
+  details: (site: ProjectSource, projectId: string) => Promise<ProjectDetails>;
   versions: (
-    site: ContentSite,
+    site: ProjectSource,
     projectId: string,
     page: number,
   ) => Promise<ContentVersions>;
@@ -380,7 +264,7 @@ export function detailsOfInstance(instance: string): DetailSource {
 }
 
 export function getContentChangelog(
-  source: ContentSite,
+  source: ProjectSource,
   projectId: string,
   fileId: string,
 ): Promise<string | null> {
@@ -438,7 +322,7 @@ export function fileVersion(
 
 export function installContent(
   instance: string,
-  source: ContentSite,
+  source: ProjectSource,
   fileId: string,
   chosen: string[],
   shownAs?: DownloadItem,
@@ -453,11 +337,6 @@ export function installContent(
     ),
   );
 }
-
-export const SITE_LABELS: Record<ContentSite, string> = {
-  curseforge: "CurseForge",
-  modrinth: "Modrinth",
-};
 
 export const LOADER_LABELS: Record<string, string> = {
   neoforge: "NeoForge",
@@ -477,7 +356,7 @@ export function targetLabel(target: ContentTarget): string {
   return parts.join(" and ");
 }
 
-export function projectKey(project: Pick<ContentProject, "source" | "id">) {
+export function projectKey(project: Pick<Project, "source" | "id">) {
   return `${project.source}:${project.id}`;
 }
 
@@ -519,7 +398,7 @@ export function contentKey(path: string, twins: ReadonlySet<string>): string {
   return twins.has(key) ? path : key;
 }
 
-export function twinKeys(items: ContentItem[]): ReadonlySet<string> {
+export function twinKeys(items: ContentRow[]): ReadonlySet<string> {
   const seen = new Set<string>();
   const twins = new Set<string>();
   for (const item of items) {
@@ -533,8 +412,8 @@ export function twinKeys(items: ContentItem[]): ReadonlySet<string> {
 export function getContents(
   instance: string,
   refresh: boolean,
-): Promise<ContentsAnswer> {
-  return invokeFor<ContentsAnswer>("instance_contents", instance, { refresh });
+): Promise<ContentRows> {
+  return invokeFor<ContentRows>("instance_contents", instance, { refresh });
 }
 
 export function switchContent(
@@ -548,13 +427,15 @@ export function switchContent(
 export function getContentUpdates(
   instance: string,
   refresh: boolean,
-): Promise<ContentUpdates> {
-  return invokeFor<ContentUpdates>("content_updates", instance, { refresh });
+): Promise<ContentUpdateRows> {
+  return invokeFor<ContentUpdateRows>("content_updates", instance, {
+    refresh,
+  });
 }
 
 export function updateContent(
   instance: string,
-  source: ContentSite,
+  source: ProjectSource,
   fileId: string,
   shownAs?: DownloadItem,
 ): Promise<ContentInstalled> {
@@ -584,7 +465,7 @@ export function removeContent(
 }
 
 export interface DetailProject {
-  source: ContentSite;
+  source: ProjectSource;
   id: string;
   kind: ContentKind;
   name: string;
@@ -594,13 +475,13 @@ export interface DetailProject {
   url: string | null;
 }
 
-export const KIND_OF_FOLDER: Record<ContentFolder, ContentKind> = {
+export const KIND_OF_FOLDER: Record<PackFolder, ContentKind> = {
   mods: "mod",
   resourcepacks: "resourcepack",
   shaderpacks: "shader",
 };
 
-export function detailProjectOf(item: ContentItem): DetailProject | null {
+export function detailProjectOf(item: ContentRow): DetailProject | null {
   const source = siteOf(item);
   const id = projectIdOf(item);
   if (!source || id === null) return null;
@@ -616,11 +497,11 @@ export function detailProjectOf(item: ContentItem): DetailProject | null {
   };
 }
 
-export function siteOf(item: ContentItem): ContentSite | null {
+export function siteOf(item: ContentRow): ContentSite | null {
   switch (item.origin.origin) {
     case "pack":
       if (item.origin.projectId !== null) return "curseforge";
-      return item.origin.matched?.source ?? null;
+      return item.origin.matched ? siteNamed(item.origin.matched.source) : null;
     case "added":
       return item.origin.source;
     case "by-hand":
@@ -628,7 +509,7 @@ export function siteOf(item: ContentItem): ContentSite | null {
   }
 }
 
-function projectIdOf(item: ContentItem): string | null {
+function projectIdOf(item: ContentRow): string | null {
   switch (item.origin.origin) {
     case "pack":
       if (item.origin.projectId !== null) return String(item.origin.projectId);
@@ -640,24 +521,24 @@ function projectIdOf(item: ContentItem): string | null {
   }
 }
 
-export function isCustom(item: ContentItem): boolean {
+export function isCustom(item: ContentRow): boolean {
   return item.origin.origin !== "pack";
 }
 
-export function isReplaceable(item: ContentItem): boolean {
+export function isReplaceable(item: ContentRow): boolean {
   return item.origin.origin !== "pack" || item.origin.fileId !== null;
 }
 
-export function displayName(item: ContentItem): string {
+export function displayName(item: ContentRow): string {
   return siteOf(item) ? item.title : item.name;
 }
 
 export function updateDownloadOf(
-  item: ContentItem,
+  item: ContentRow,
   fileName: string,
 ): DownloadItem {
   return {
-    kind: KIND_OF_FOLDER[item.folder],
+    kind: downloadKindOf(KIND_OF_FOLDER[item.folder]),
     action: "update",
     name: displayName(item),
     file: fileName,
@@ -666,12 +547,12 @@ export function updateDownloadOf(
 }
 
 export function projectDownloadOf(
-  project: ContentProject,
+  project: Project,
   file: ContentFile,
   action: DownloadAction,
 ): DownloadItem {
   return {
-    kind: project.kind,
+    kind: downloadKindOf(project.kind),
     action,
     name: project.name,
     file: file.fileName,
@@ -755,13 +636,16 @@ function versionFromWords(
   return VERSION_SHAPE.test(version) ? version : null;
 }
 
-export function versionOf(item: ContentItem): string | null {
+export function versionOf(item: ContentRow): string | null {
   if (item.version) return item.version;
   if (!siteOf(item)) return null;
   return versionFromName(item.name, item.title);
 }
 
-export function updateLabel(update: ContentUpdate, installed: string): string {
+export function updateLabel(
+  update: ContentUpdateRow,
+  installed: string,
+): string {
   if (update.version) return update.version;
   const newer = withoutExtension(update.fileName);
   const older = withoutExtension(installed);
@@ -782,7 +666,7 @@ export function updateLabel(update: ContentUpdate, installed: string): string {
   return middle || newer;
 }
 
-export function matches(item: ContentItem, search: string): boolean {
+export function matches(item: ContentRow, search: string): boolean {
   const needle = search.trim().toLowerCase();
   if (!needle) return true;
   return [item.title, item.name, item.author ?? ""].some((text) =>

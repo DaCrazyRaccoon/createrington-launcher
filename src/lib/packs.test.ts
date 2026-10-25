@@ -33,9 +33,19 @@ function offer(slug: string, loader: string | null): PackOffer {
     server: null,
     latest: loader
       ? {
+          project: null,
           version: "1.0.0",
           minecraftVersion: "1.21.1",
           modLoader: { id: loader },
+          javaMajorVersion: 21,
+          zip: {
+            fileId: 1,
+            fileName: "pack.zip",
+            url: "https://example.com/pack.zip",
+            size: 1,
+            sha1: "0".repeat(40),
+            servedBy: "curseforge",
+          },
         }
       : null,
   };

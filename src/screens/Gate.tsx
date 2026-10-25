@@ -5,6 +5,7 @@ import backdrop from "@/assets/sign-in-backdrop.webp";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
+import { showFailure } from "@/lib/toasts";
 import { TitleBar } from "@/components/title-bar";
 
 interface GateProps {
@@ -77,7 +78,7 @@ export function Gate({ info, update, loading, children }: GateProps) {
             <button
               type="button"
               className="hover:text-foreground underline underline-offset-2"
-              onClick={() => openLogFolder().catch(() => undefined)}
+              onClick={() => openLogFolder().catch(showFailure)}
             >
               Open log folder
             </button>

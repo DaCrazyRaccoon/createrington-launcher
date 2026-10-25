@@ -8,11 +8,11 @@ import {
   FolderOpen,
   Trash2,
 } from "lucide-react";
-import type { Screenshot } from "@/lib/screenshots";
+import type { ScreenshotRow } from "@/lib/screenshots";
 import { CloseButton } from "@/components/ui/close-button";
 
 interface ScreenshotViewerProps {
-  screenshot: Screenshot;
+  screenshot: ScreenshotRow;
   label: string;
   position: number;
   count: number;

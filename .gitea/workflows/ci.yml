@@ -99,7 +99,7 @@ jobs:
         run: pnpm audit --audit-level=high
 
   rust-format:
-    runs-on: ubuntu-latest
+    runs-on: hetzner
     steps:
       - uses: actions/checkout@v4
 
@@ -112,7 +112,7 @@ jobs:
         run: cargo fmt --all --check
 
   rust-deps:
-    runs-on: ubuntu-latest
+    runs-on: hetzner
     env:
       CARGO_DENY_VERSION: "0.20.2"
       CARGO_MACHETE_VERSION: "0.9.2"
@@ -125,7 +125,7 @@ jobs:
           cache-target: "false"
 
       - name: Cache dependency tools
-        id: tools-cache
+        if: env.CI_PERSISTENT_RUST != '1'
         uses: actions/cache@v4
         with:
           path: |
@@ -134,10 +134,11 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-deps-tools-${{ env.CARGO_DENY_VERSION }}-${{ env.CARGO_MACHETE_VERSION }}
 
       - name: Install dependency tools
-        if: steps.tools-cache.outputs.cache-hit != 'true'
         run: |
-          cargo install --locked "cargo-deny@$CARGO_DENY_VERSION"
-          cargo install --locked "cargo-machete@$CARGO_MACHETE_VERSION"
+          cargo-deny --version 2> /dev/null | grep -qF "$CARGO_DENY_VERSION" \
+            || cargo install --locked "cargo-deny@$CARGO_DENY_VERSION"
+          cargo-machete --version 2> /dev/null | grep -qF "$CARGO_MACHETE_VERSION" \
+            || cargo install --locked "cargo-machete@$CARGO_MACHETE_VERSION"
 
       - name: Check advisories, licences, bans and sources
         run: cargo deny --locked check
@@ -146,25 +147,22 @@ jobs:
         run: cargo machete
 
   rust:
-    runs-on: ubuntu-latest
+    runs-on: hetzner
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Tauri system packages
         run: |
+          PACKAGES="build-essential pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libdbus-1-dev"
+          if dpkg -s $PACKAGES > /dev/null 2>&1; then
+            echo "Already installed"
+            exit 0
+          fi
           SUDO=""
           if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
           $SUDO apt-get update
-          $SUDO apt-get install -y --no-install-recommends \
-            build-essential \
-            pkg-config \
-            libssl-dev \
-            libgtk-3-dev \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libxdo-dev \
-            libdbus-1-dev
+          $SUDO apt-get install -y --no-install-recommends $PACKAGES
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -184,8 +182,15 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      - name: Check the generated TypeScript types
+        run: pnpm bindings:check
+
+      - name: Show the compile cache statistics
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        run: sccache --show-stats
+
   rust-windows:
-    runs-on: ubuntu-latest
+    runs-on: hetzner
     env:
       WINDOWS_TARGET: x86_64-pc-windows-msvc
     steps:
@@ -193,15 +198,15 @@ jobs:
 
       - name: Install cross-compile packages
         run: |
+          PACKAGES="build-essential pkg-config clang llvm lld"
+          if dpkg -s $PACKAGES > /dev/null 2>&1; then
+            echo "Already installed"
+            exit 0
+          fi
           SUDO=""
           if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
           $SUDO apt-get update
-          $SUDO apt-get install -y --no-install-recommends \
-            build-essential \
-            pkg-config \
-            clang \
-            llvm \
-            lld
+          $SUDO apt-get install -y --no-install-recommends $PACKAGES
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -215,6 +220,7 @@ jobs:
         run: rustup target add "$WINDOWS_TARGET"
 
       - name: Cache target directory
+        if: env.CI_PERSISTENT_RUST != '1'
         uses: actions/cache@v4
         with:
           path: target
@@ -223,7 +229,7 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-cargo-target-windows-check-${{ hashFiles('rust-toolchain.toml') }}-
 
       - name: Cache cargo-xwin
-        id: xwin-cache
+        if: env.CI_PERSISTENT_RUST != '1'
         uses: actions/cache@v4
         with:
           path: |
@@ -232,8 +238,7 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-xwin-v1
 
       - name: Install cargo-xwin
-        if: steps.xwin-cache.outputs.cache-hit != 'true'
-        run: cargo install --locked cargo-xwin
+        run: command -v cargo-xwin > /dev/null || cargo install --locked cargo-xwin
 
       - name: Build UI
         run: pnpm build:web
@@ -243,3 +248,7 @@ jobs:
 
       - name: Lint
         run: cargo xwin clippy --workspace --all-targets --target "$WINDOWS_TARGET" --locked -- -D warnings
+
+      - name: Show the compile cache statistics
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        run: sccache --show-stats

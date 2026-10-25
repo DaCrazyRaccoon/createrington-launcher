@@ -92,6 +92,26 @@ pub async fn read_shared<T: Versioned>(path: &Path) -> Result<Option<Shared<T>>,
     }))
 }
 
+/// Reads a record of a shared part again, for a change to it: a file that is gone, cannot be read or is no longer a record is an error that says why, since the record was there, instead of `None`. The caller changes nothing for a record it did not get.
+pub async fn reread_shared<T: Versioned>(path: &Path) -> Result<Shared<T>, InstallError> {
+    let (format, json) = read_stored(path)
+        .await
+        .map_err(|unread| InstallError::Disk(unread.into_io(path)))?;
+    if format > T::FORMAT {
+        let record = serde_json::from_value(json).map_err(|_| newer::<T>(path, format))?;
+        return Ok(Shared {
+            record,
+            newer: true,
+        });
+    }
+    let record = parse(format, json)
+        .map_err(|error| InstallError::Disk(Unread::NotARecord(error).into_io(path)))?;
+    Ok(Shared {
+        record,
+        newer: false,
+    })
+}
+
 /// Refuses a record in a newer format without reading it. A file that is missing or unreadable passes.
 pub async fn refuse_newer<T: Versioned>(path: &Path) -> Result<(), Newer> {
     match stored(path).await {
@@ -109,38 +129,67 @@ fn newer<T: Versioned>(path: &Path, format: u32) -> Newer {
     Newer { format }
 }
 
-async fn stored(path: &Path) -> Option<(u32, Value)> {
-    let bytes = match fs::read(path).await {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
-        Err(error) => {
-            log::warn!("could not read {}: {error}", path.display());
-            return None;
+enum Unread {
+    Io(io::Error),
+    NotARecord(serde_json::Error),
+    NoFormat,
+}
+
+impl Unread {
+    fn warn(&self, path: &Path) {
+        match self {
+            Self::Io(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Self::Io(error) => log::warn!("could not read {}: {error}", path.display()),
+            Self::NotARecord(error) => {
+                log::warn!("{} is not a valid record: {error}", path.display())
+            }
+            Self::NoFormat => log::warn!("{} has no readable format number", path.display()),
         }
-    };
-    let json: Value = serde_json::from_slice(&bytes)
-        .inspect_err(|error| log::warn!("{} is not a valid record: {error}", path.display()))
-        .ok()?;
+    }
+
+    fn into_io(self, path: &Path) -> io::Error {
+        let invalid = |what: String| io::Error::new(io::ErrorKind::InvalidData, what);
+        match self {
+            Self::Io(error) => error,
+            Self::NotARecord(error) => {
+                invalid(format!("{} is not a valid record: {error}", path.display()))
+            }
+            Self::NoFormat => invalid(format!("{} has no readable format number", path.display())),
+        }
+    }
+}
+
+async fn stored(path: &Path) -> Option<(u32, Value)> {
+    read_stored(path)
+        .await
+        .inspect_err(|unread| unread.warn(path))
+        .ok()
+}
+
+async fn read_stored(path: &Path) -> Result<(u32, Value), Unread> {
+    let bytes = fs::read(path).await.map_err(Unread::Io)?;
+    let json: Value = serde_json::from_slice(&bytes).map_err(Unread::NotARecord)?;
     let format = match json.get(FORMAT_KEY) {
         None => Some(launcher_core::format::FIRST),
         Some(format) => format
             .as_u64()
             .and_then(|format| u32::try_from(format).ok()),
     };
-    if format.is_none() {
-        log::warn!("{} has no readable format number", path.display());
-    }
-    Some((format?, json))
+    Ok((format.ok_or(Unread::NoFormat)?, json))
 }
 
 fn known<T: Versioned>(path: &Path, format: u32, json: Value) -> Option<T> {
-    let record = match format < T::FORMAT {
+    parse(format, json)
+        .map_err(Unread::NotARecord)
+        .inspect_err(|unread| unread.warn(path))
+        .ok()
+}
+
+fn parse<T: Versioned>(format: u32, json: Value) -> serde_json::Result<T> {
+    match format < T::FORMAT {
         true => T::from_older(format, json),
         false => serde_json::from_value(json),
-    };
-    record
-        .inspect_err(|error| log::warn!("{} is not a valid record: {error}", path.display()))
-        .ok()
+    }
 }
 
 /// Takes away the marker of a part that has to be installed again. A part that a newer launcher installed is left as it is: that is an error.

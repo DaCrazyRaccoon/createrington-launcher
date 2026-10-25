@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde::Deserialize;
 
 /// The `code` of an error answer from the launcher endpoints of the main app.
@@ -45,6 +47,8 @@ pub enum ApiError {
         /// `None` when the answer carried no code, as for a rate limit or a server error.
         code: Option<ErrorCode>,
         message: String,
+        /// The wait the app asked for before the next request, from the `Retry-After` of a rate limit.
+        retry_after: Option<Duration>,
     },
     /// The app no longer serves this version of the launcher. Only an update helps.
     #[error("the app no longer serves this version of the launcher")]

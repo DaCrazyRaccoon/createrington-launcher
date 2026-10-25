@@ -35,10 +35,55 @@ impl JavaRuntime {
 struct JavaRecord {
     version: String,
     files: Vec<InstalledFile>,
+    /// The paths of the files that must carry the executable bit. A record written before the bit was set has none: on Unix such a runtime counts as not installed, so it is checked and installed again, which downloads nothing that is in place.
+    #[serde(default)]
+    executables: Option<Vec<String>>,
 }
 
 impl Versioned for JavaRecord {
     const FORMAT: u32 = 1;
+}
+
+/// Whether every file that was recorded as a program still has its executable bit. A record that names no programs cannot say, so it fails.
+#[cfg(unix)]
+async fn executables_in_place(home: &Path, executables: Option<&[String]>) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some(executables) = executables else {
+        return false;
+    };
+    for path in executables {
+        let executable = fs::metadata(home.join(path))
+            .await
+            .is_ok_and(|found| found.permissions().mode() & 0o100 != 0);
+        if !executable {
+            return false;
+        }
+    }
+    true
+}
+
+/// Windows has no executable bit.
+#[cfg(windows)]
+async fn executables_in_place(_home: &Path, _executables: Option<&[String]>) -> bool {
+    true
+}
+
+#[cfg(unix)]
+async fn make_executable(home: &Path, executables: &[String]) -> Result<(), InstallError> {
+    use std::os::unix::fs::PermissionsExt;
+
+    for path in executables {
+        fs::set_permissions(home.join(path), std::fs::Permissions::from_mode(0o755))
+            .await
+            .map_err(InstallError::Disk)?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+async fn make_executable(_home: &Path, _executables: &[String]) -> Result<(), InstallError> {
+    Ok(())
 }
 
 struct Place {
@@ -67,6 +112,11 @@ pub(crate) async fn installed(
     };
     if !marker::files_in_place(&place.home, found.record.files).await {
         log::warn!("Java ({component}) has lost files");
+        marker::discard(&place.marker, found.newer).await?;
+        return Ok(None);
+    }
+    if !executables_in_place(&place.home, found.record.executables.as_deref()).await {
+        log::warn!("Java ({component}) has a program without the executable bit");
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);
     }
@@ -117,13 +167,20 @@ pub(crate) async fn plan(
     let mut folders = Vec::new();
     let mut downloads = Vec::new();
     let mut files = Vec::new();
+    let mut executables = Vec::new();
     for (path, entry) in manifest.files {
         let target = place
             .home
             .join(safe_relative(&path).ok_or(InstallError::UnsafePath)?);
         match entry {
             RuntimeEntry::Directory => folders.push(target),
-            RuntimeEntry::File { downloads: sources } => {
+            RuntimeEntry::File {
+                executable,
+                downloads: sources,
+            } => {
+                if executable {
+                    executables.push(path.clone());
+                }
                 files.push(InstalledFile {
                     path,
                     size: sources.raw.size,
@@ -152,7 +209,11 @@ pub(crate) async fn plan(
             version: version.clone(),
             home: place.home,
         },
-        record: JavaRecord { version, files },
+        record: JavaRecord {
+            version,
+            files,
+            executables: Some(executables),
+        },
     }))
 }
 
@@ -172,6 +233,9 @@ impl JavaPlan {
                 .map_err(InstallError::Disk)?;
         }
         downloader.run(self.batch, progress).await?;
+        if let Some(executables) = &self.record.executables {
+            make_executable(&self.runtime.home, executables).await?;
+        }
         marker::write(&self.marker, &self.record)
             .await
             .map_err(InstallError::Disk)?;
@@ -256,6 +320,20 @@ pub(crate) mod tests {
         ("lib/modules", b"modules of the runtime"),
     ];
 
+    #[cfg(unix)]
+    fn mode(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[cfg(unix)]
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
     #[tokio::test]
     async fn record_written_before_formats_were_numbered_is_still_read() {
         let dir = scratch_dir("java-format-1");
@@ -264,6 +342,7 @@ pub(crate) mod tests {
 
         let record = marker::read::<JavaRecord>(&path).await.unwrap().unwrap();
 
+        assert_eq!(record.executables, None);
         assert_eq!(record.version, "21.0.7");
         assert_eq!(record.files.len(), 2);
         assert_eq!(
@@ -364,6 +443,95 @@ pub(crate) mod tests {
 
         std::fs::write(runtime.home.join("bin/java.exe"), b"shorter").unwrap();
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn program_gets_the_executable_bit_and_a_runtime_without_it_is_installed_again() {
+        let shared = scratch_dir("java-executable");
+        let site = Site::open().await;
+        let (java, modules): (&[u8], &[u8]) = (b"java", b"modules of the runtime");
+        site.page("/objects/bin/java", java);
+        site.page("/objects/lib/modules", modules);
+        let published = |page: &str, body: &[u8]| {
+            json!({
+                "url": site.url(page),
+                "size": body.len(),
+                "sha1": Sha1::of(body).to_string(),
+            })
+        };
+        let mojang = publish_manifest(
+            &site,
+            &json!({"files": {
+                "bin": {"type": "directory"},
+                "lib": {"type": "directory"},
+                "bin/java": {"type": "file", "executable": true, "downloads": {
+                    "raw": published("/objects/bin/java", java),
+                }},
+                "lib/modules": {"type": "file", "downloads": {
+                    "raw": published("/objects/lib/modules", modules),
+                }},
+            }}),
+        );
+        let downloader = Downloader::for_tests();
+
+        let runtime = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new())
+            .await
+            .unwrap();
+
+        assert_eq!(mode(&runtime.executable()), 0o755);
+        assert_eq!(mode(&runtime.home.join("lib/modules")) & 0o111, 0);
+        let requests = site.requests().len();
+
+        set_mode(&runtime.executable(), 0o644);
+        assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
+        assert!(!shared
+            .join("java")
+            .join(format!("{COMPONENT}.json"))
+            .exists());
+
+        install(&shared, &downloader, &mojang, COMPONENT, &Progress::new())
+            .await
+            .unwrap();
+        assert_eq!(mode(&runtime.executable()), 0o755);
+        let asked: Vec<_> = site.requests().split_off(requests);
+        assert_eq!(asked, ["/all.json", "/runtime/manifest.json"]);
+        assert_eq!(installed(&shared, COMPONENT).await.unwrap(), Some(runtime));
+        let _ = std::fs::remove_dir_all(&shared);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn runtime_recorded_before_the_bit_was_kept_is_installed_again() {
+        let shared = scratch_dir("java-before-the-bit");
+        let site = Site::open().await;
+        let mojang = publish_runtime(&site, FILES);
+        let downloader = Downloader::for_tests();
+        let runtime = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new())
+            .await
+            .unwrap();
+        let marker = shared.join("java").join(format!("{COMPONENT}.json"));
+        let mut record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+        record.as_object_mut().unwrap().remove("executables");
+        std::fs::write(&marker, serde_json::to_vec(&record).unwrap()).unwrap();
+        set_mode(&runtime.home.join("bin/java.exe"), 0o644);
+
+        assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
+        let again = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new())
+            .await
+            .unwrap();
+
+        assert_eq!(again, runtime);
+        assert_eq!(mode(&runtime.home.join("bin/java.exe")), 0o755);
+        let record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+        assert_eq!(record["format"], json!(1));
+        assert_eq!(
+            record["executables"],
+            json!(["bin/java.exe", "bin/javaw.exe", "lib/modules"])
+        );
         let _ = std::fs::remove_dir_all(&shared);
     }
 

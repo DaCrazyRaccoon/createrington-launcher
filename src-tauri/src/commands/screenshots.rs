@@ -1,0 +1,94 @@
+use launcher_install::{InstanceId, Instances};
+use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsFailure};
+use serde::Serialize;
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::{
+    error::{OpenFailure, ShellError},
+    schemes::shot,
+};
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenshotRow {
+    #[serde(flatten)]
+    screenshot: Screenshot,
+    thumbnail_url: String,
+    url: String,
+}
+
+fn screenshot_row(instance: &InstanceId, screenshot: Screenshot) -> ScreenshotRow {
+    ScreenshotRow {
+        thumbnail_url: shot::thumbnail_url(instance, &screenshot),
+        url: shot::original_url(instance, &screenshot),
+        screenshot,
+    }
+}
+
+#[tauri::command]
+pub async fn screenshots_list(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    screenshots: State<'_, Screenshots>,
+) -> Result<Vec<ScreenshotRow>, ScreenshotsFailure> {
+    let found = instances.find(&instance).await?;
+    let listed = screenshots.list(&found).await?;
+    Ok(listed
+        .into_iter()
+        .map(|screenshot| screenshot_row(&instance, screenshot))
+        .collect())
+}
+
+#[tauri::command]
+pub async fn screenshot_delete(
+    instance: InstanceId,
+    name: String,
+    instances: State<'_, Instances>,
+    screenshots: State<'_, Screenshots>,
+) -> Result<(), ScreenshotsFailure> {
+    let found = instances.find(&instance).await?;
+    Ok(screenshots.delete(&found, &name).await?)
+}
+
+#[tauri::command]
+pub async fn screenshot_copy(
+    instance: InstanceId,
+    name: String,
+    instances: State<'_, Instances>,
+    screenshots: State<'_, Screenshots>,
+) -> Result<(), ScreenshotsFailure> {
+    let found = instances.find(&instance).await?;
+    Ok(screenshots.copy(&found, &name).await?)
+}
+
+#[tauri::command]
+pub async fn screenshot_reveal(
+    instance: InstanceId,
+    name: String,
+    app: AppHandle,
+    instances: State<'_, Instances>,
+    screenshots: State<'_, Screenshots>,
+) -> Result<(), OpenFailure> {
+    let found = instances.find(&instance).await?;
+    let path = screenshots.file(&found, &name).await?;
+    app.opener()
+        .reveal_item_in_dir(&path)
+        .map_err(|error| ShellError::folder(path, error))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn screenshots_folder_open(
+    instance: InstanceId,
+    app: AppHandle,
+    instances: State<'_, Instances>,
+) -> Result<(), OpenFailure> {
+    let found = instances.find(&instance).await?;
+    let folder = Screenshots::folder_made(&found).await?;
+    app.opener()
+        .open_path(folder.to_string_lossy(), None::<&str>)
+        .map_err(|error| ShellError::folder(folder, error))?;
+    Ok(())
+}

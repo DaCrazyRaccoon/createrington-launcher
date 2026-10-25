@@ -36,6 +36,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const SEARCH_MAX_LIMIT: u32 = 100;
 /// Longer than this, and a request is refused instead of waiting for Modrinth's rate limit window.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
+/// Modrinth holds the client off this long at most, whatever its headers say: an absurd value would overflow the clock.
+const LONGEST_HOLD: Duration = Duration::from_secs(60 * 60);
 const WAIT_WHEN_NOT_TOLD: Duration = Duration::from_secs(1);
 const LIMIT_REMAINING: &str = "x-ratelimit-remaining";
 const LIMIT_RESET: &str = "x-ratelimit-reset";
@@ -494,7 +496,8 @@ impl Modrinth {
                 let wait = header_seconds(&response, LIMIT_RESET)
                     .or_else(|| header_seconds(&response, RETRY_AFTER))
                     .map(Duration::from_secs)
-                    .unwrap_or(WAIT_WHEN_NOT_TOLD);
+                    .unwrap_or(WAIT_WHEN_NOT_TOLD)
+                    .min(LONGEST_HOLD);
                 log::info!("Modrinth refused {path} for its rate limit, asking again in {wait:?}");
                 self.hold(wait);
                 continue;
@@ -533,7 +536,7 @@ impl Modrinth {
     }
 
     fn hold(&self, wait: Duration) {
-        let until = Instant::now() + wait;
+        let until = Instant::now() + wait.min(LONGEST_HOLD);
         let mut not_before = self
             .not_before
             .lock()
@@ -566,38 +569,46 @@ impl Modrinth {
         Ok(())
     }
 
-    /// Fills in the dependencies a version named only by another version, by asking for that version's project. One whose version is gone is left out and logged.
+    /// Fills in the dependencies a version named only by another version, by asking for those versions' projects in one batch. One whose version is gone is left out and logged.
     async fn with_dependencies(
         &self,
         listed: Vec<Listed>,
     ) -> Result<Vec<ContentFile>, ContentError> {
-        let mut projects: HashMap<String, Option<String>> = HashMap::new();
+        let mut named: Vec<String> = Vec::new();
         for (version_id, _) in listed.iter().flat_map(|entry| &entry.by_version) {
-            if projects.contains_key(version_id) {
-                continue;
+            if !named.contains(version_id) {
+                named.push(version_id.clone());
             }
-            let project_id = if well_formed(version_id) {
-                match self
-                    .get::<Version>(&format!("/version/{version_id}"), &[])
-                    .await
-                {
-                    Ok(version) => Some(version.project_id),
-                    Err(ContentError::NotFound { .. }) => None,
+        }
+        let asked: Vec<String> = named
+            .iter()
+            .filter(|version_id| well_formed(version_id))
+            .cloned()
+            .collect();
+        let mut projects: HashMap<String, String> = HashMap::new();
+        for chunk in asked.chunks(VERSIONS_BATCH) {
+            let versions: Vec<Version> =
+                match self.get("/versions", &[("ids", json_list(chunk))]).await {
+                    Ok(versions) => versions,
+                    Err(ContentError::NotFound { .. }) => Vec::new(),
                     Err(error) => return Err(error),
-                }
-            } else {
-                None
-            };
-            if project_id.is_none() {
+                };
+            projects.extend(
+                versions
+                    .into_iter()
+                    .map(|version| (version.id, version.project_id)),
+            );
+        }
+        for version_id in &named {
+            if !projects.contains_key(version_id) {
                 log::warn!("a dependency named by the version {version_id} is gone from Modrinth and is left out");
             }
-            projects.insert(version_id.clone(), project_id);
         }
         Ok(listed
             .into_iter()
             .map(|mut entry| {
                 for (version_id, required) in entry.by_version {
-                    let Some(Some(project_id)) = projects.get(&version_id) else {
+                    let Some(project_id) = projects.get(&version_id) else {
                         continue;
                     };
                     if entry
@@ -1591,7 +1602,7 @@ mod tests {
         let site = Site::open().await;
         site.page("/project/AANobbMI", PROJECT);
         site.page("/project/AANobbMI/version", VERSIONS);
-        site.page("/version/someVers", DEPENDENCY_VERSION);
+        site.page("/versions", &format!("[{DEPENDENCY_VERSION}]"));
         let target = ContentTarget {
             minecraft_version: Some("1.21.1".into()),
             loader: Some(ContentLoader::Neoforge),
@@ -1656,7 +1667,7 @@ mod tests {
             [
                 "GET /project/AANobbMI",
                 r#"GET /project/AANobbMI/version?game_versions=["1.21.1"]&loaders=["neoforge"]"#,
-                "GET /version/someVers"
+                r#"GET /versions?ids=["someVers"]"#
             ]
         );
 
@@ -1686,7 +1697,7 @@ mod tests {
             [
                 "GET /project/AANobbMI".to_owned(),
                 "GET /project/AANobbMI/version".to_owned(),
-                "GET /version/someVers".to_owned(),
+                r#"GET /versions?ids=["someVers"]"#.to_owned(),
             ],
             "another target is listed anew"
         );
@@ -1697,13 +1708,14 @@ mod tests {
         let site = Site::open().await;
         let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
         site.page("/version/uMOpc5uV", &versions[0].to_string());
+        site.page("/versions", "[]");
 
         let file = modrinth(&site).file("uMOpc5uV").await.unwrap();
 
         assert_eq!(file.dependencies.len(), 2);
         assert_eq!(
             site.targets(),
-            ["GET /version/uMOpc5uV", "GET /version/someVers"]
+            ["GET /version/uMOpc5uV", r#"GET /versions?ids=["someVers"]"#]
         );
     }
 
@@ -1926,9 +1938,78 @@ mod tests {
             requests[0], r#"GET /versions?ids=["uMOpc5uV","noFiles0","zzzzzzzz"]"#,
             "each ID once, a malformed one never"
         );
-        assert_eq!(requests[1], "GET /version/someVers");
+        assert_eq!(requests[1], r#"GET /versions?ids=["someVers"]"#);
         assert!(modrinth(&site).files_by_id(&[]).await.unwrap().is_empty());
         assert_eq!(site.requests().len(), 2, "nothing is asked for no IDs");
+    }
+
+    #[tokio::test]
+    async fn dependencies_named_by_version_are_looked_up_in_one_batch() {
+        let site = Site::open().await;
+        let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+        let naming = |id: &str, needed: &[&str]| {
+            let mut version = versions[0].clone();
+            version["id"] = id.into();
+            version["dependencies"] = needed
+                .iter()
+                .map(|needed| {
+                    serde_json::json!({
+                        "version_id": needed,
+                        "project_id": null,
+                        "file_name": null,
+                        "dependency_type": "required"
+                    })
+                })
+                .collect();
+            version
+        };
+        let listed = serde_json::Value::Array(vec![
+            naming("aaaaaaaa", &["someVers", "gone0000"]),
+            naming("bbbbbbbb", &["someVers", "otherVer"]),
+            naming("cccccccc", &["otherVer", "bad id!"]),
+        ]);
+        let mut other: serde_json::Value = serde_json::from_str(DEPENDENCY_VERSION).unwrap();
+        other["id"] = "otherVer".into();
+        other["project_id"] = "OtherPrj".into();
+        let needed: serde_json::Value = serde_json::from_str(DEPENDENCY_VERSION).unwrap();
+        site.page(
+            "/versions?ids=%5B%22aaaaaaaa%22%2C%22bbbbbbbb%22%2C%22cccccccc%22%5D",
+            &listed.to_string(),
+        );
+        site.page(
+            "/versions",
+            &serde_json::Value::Array(vec![needed, other]).to_string(),
+        );
+
+        let files = modrinth(&site)
+            .files_by_id(&["aaaaaaaa", "bbbbbbbb", "cccccccc"])
+            .await
+            .unwrap();
+
+        let projects = |file: &ContentFile| {
+            file.dependencies
+                .iter()
+                .map(|dependency| dependency.project_id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(files.len(), 3);
+        assert_eq!(
+            projects(&files[0]),
+            ["ByVersio"],
+            "a gone version is left out"
+        );
+        assert_eq!(projects(&files[1]), ["ByVersio", "OtherPrj"]);
+        assert_eq!(projects(&files[2]), ["OtherPrj"]);
+        let requests = site.targets();
+        assert_eq!(
+            requests.len(),
+            2,
+            "the dependencies of every file are asked for at once"
+        );
+        assert_eq!(
+            requests[1], r#"GET /versions?ids=["someVers","gone0000","otherVer"]"#,
+            "each version once, a malformed one never"
+        );
     }
 
     #[tokio::test]
@@ -2043,7 +2124,7 @@ mod tests {
             STRAY: versions[2],
         });
         site.page("/version_files", &answer.to_string());
-        site.page("/version/someVers", DEPENDENCY_VERSION);
+        site.page("/versions", &format!("[{DEPENDENCY_VERSION}]"));
         site.page("/search", SEARCH);
         let hashed = |sha1: &str| HashedFile {
             sha1: sha1.into(),
@@ -2199,6 +2280,42 @@ mod tests {
             ContentError::Unavailable { status: 429, .. }
         ));
         assert_eq!(site.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_absurd_reset_is_refused_instead_of_overflowing_the_clock() {
+        let site = Site::open().await;
+        let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+        site.once(
+            "/version/jfHZ5pyN",
+            429,
+            "X-Ratelimit-Reset: 18446744073709551615\r\n",
+            "",
+        );
+        site.answer(
+            "/version/jfHZ5pyN",
+            200,
+            "X-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 18446744073709551615\r\n",
+            &versions[1].to_string(),
+        );
+        let refused = modrinth(&site);
+
+        let error = refused.file("jfHZ5pyN").await.unwrap_err();
+
+        assert!(matches!(
+            error,
+            ContentError::Unavailable { status: 429, .. }
+        ));
+        assert_eq!(site.requests().len(), 1);
+
+        let fresh = modrinth(&site);
+        fresh.file("jfHZ5pyN").await.unwrap();
+        let error = fresh.file("jfHZ5pyN").await.unwrap_err();
+        assert!(matches!(
+            error,
+            ContentError::Unavailable { status: 429, .. }
+        ));
+        assert_eq!(site.requests().len(), 2);
     }
 
     #[tokio::test]

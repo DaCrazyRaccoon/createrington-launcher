@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::fs;
@@ -10,16 +11,17 @@ use crate::{
     files::Files,
     hash::Sha1,
     layout::safe_relative,
-    loader::{LoaderMetadata, LoaderVersion},
+    loader::{LoaderFamily, LoaderInstall, LoaderMetadata, LoaderPlan, LoaderVersion},
     marker::{self, InstalledFile, Recorded, Versioned},
     maven,
     metadata::{fetch_bytes, fetch_bytes_within, fetch_json},
     minecraft::LIBRARIES_DIR,
+    mojang::VersionMetadata,
     progress::Progress,
 };
 
-pub(crate) const FABRIC_META_URL: &str = "https://meta.fabricmc.net/v2";
-pub(crate) const QUILT_META_URL: &str = "https://meta.quiltmc.org/v3";
+const FABRIC_META_URL: &str = "https://meta.fabricmc.net/v2";
+const QUILT_META_URL: &str = "https://meta.quiltmc.org/v3";
 const METADATA_FILE: &str = "version.json";
 /// Where a library lies when its profile entry names no maven.
 const MOJANG_LIBRARIES_URL: &str = "https://libraries.minecraft.net/";
@@ -41,19 +43,75 @@ pub(crate) enum Family {
     Quilt,
 }
 
-impl Family {
-    fn dir(self) -> &'static str {
+#[async_trait]
+impl LoaderFamily for Family {
+    fn title(&self) -> &'static str {
+        match self {
+            Self::Fabric => "Fabric",
+            Self::Quilt => "Quilt",
+        }
+    }
+
+    fn id(&self) -> &'static str {
         match self {
             Self::Fabric => "fabric",
             Self::Quilt => "quilt",
         }
     }
 
-    fn title(self) -> &'static str {
+    fn source_url(&self) -> &'static str {
         match self {
-            Self::Fabric => "Fabric",
-            Self::Quilt => "Quilt",
+            Self::Fabric => FABRIC_META_URL,
+            Self::Quilt => QUILT_META_URL,
         }
+    }
+
+    async fn installed(
+        &self,
+        shared: &Path,
+        version: &str,
+        minecraft_version: &str,
+    ) -> Result<Option<LoaderMetadata>, InstallError> {
+        installed(shared, *self, version, minecraft_version).await
+    }
+
+    async fn recorded(
+        &self,
+        shared: &Path,
+        version: &str,
+        minecraft_version: &str,
+    ) -> Result<Option<Recorded>, InstallError> {
+        recorded(shared, *self, version, minecraft_version).await
+    }
+
+    async fn versions(
+        &self,
+        downloader: &Downloader,
+        source_url: &str,
+        minecraft_version: &str,
+    ) -> Result<Vec<LoaderVersion>, InstallError> {
+        versions(downloader, source_url, minecraft_version).await
+    }
+
+    async fn plan(
+        &self,
+        shared: &Path,
+        downloader: &Downloader,
+        source_url: &str,
+        version: &str,
+        minecraft_version: &str,
+        _minecraft: &VersionMetadata,
+    ) -> Result<Option<LoaderPlan>, InstallError> {
+        let plan = plan(
+            shared,
+            downloader,
+            source_url,
+            *self,
+            version,
+            minecraft_version,
+        )
+        .await?;
+        Ok(plan.map(|plan| Box::new(plan) as LoaderPlan))
     }
 }
 
@@ -107,9 +165,9 @@ fn place(
     one_name(version)?;
     one_name(minecraft_version)?;
     let id = format!("{version}-{minecraft_version}");
-    let dir = shared.join(family.dir());
+    let dir = shared.join(family.id());
     Ok(Place {
-        name: format!("{}/{id}", family.dir()),
+        name: format!("{}/{id}", family.id()),
         metadata: dir.join(&id).join(METADATA_FILE),
         marker: dir.join(format!("{id}.json")),
     })
@@ -122,7 +180,7 @@ fn name(family: Family, version: &str, minecraft_version: &str) -> String {
     )
 }
 
-pub(crate) async fn installed(
+async fn installed(
     shared: &Path,
     family: Family,
     version: &str,
@@ -155,7 +213,7 @@ pub(crate) async fn installed(
     }
 }
 
-pub(crate) async fn recorded(
+async fn recorded(
     shared: &Path,
     family: Family,
     version: &str,
@@ -173,7 +231,7 @@ pub(crate) async fn recorded(
 }
 
 /// The loader versions the meta server publishes for Minecraft `minecraft_version`, the stable ones first and each group the newest first: every version it lists, since a loader version runs on any Minecraft version the server has mappings for, and none when it has no mappings for this one.
-pub(crate) async fn versions(
+async fn versions(
     downloader: &Downloader,
     meta_url: &str,
     minecraft_version: &str,
@@ -211,7 +269,7 @@ async fn has_mappings(
 }
 
 /// Everything a Fabric or Quilt version still needs, worked out before the first library is downloaded.
-pub(crate) struct FabricPlan {
+struct FabricPlan {
     name: String,
     batch: Batch,
     metadata_path: PathBuf,
@@ -221,7 +279,7 @@ pub(crate) struct FabricPlan {
 }
 
 /// `None` when the meta server has no mappings for this Minecraft version. The profile it builds is stored in the form Minecraft's own metadata has, so the launch reads both alike. Quilt's profile publishes no hashes: each library is hashed by the one next to it on its maven.
-pub(crate) async fn plan(
+async fn plan(
     shared: &Path,
     downloader: &Downloader,
     meta_url: &str,
@@ -338,11 +396,8 @@ async fn hash_next_to(
 }
 
 impl FabricPlan {
-    pub(crate) fn size(&self) -> u64 {
-        self.batch.size()
-    }
-
-    pub(crate) async fn install(
+    /// Fabric and Quilt need no program: their libraries are downloaded into place.
+    async fn install(
         self,
         downloader: &Downloader,
         progress: &Progress,
@@ -356,6 +411,22 @@ impl FabricPlan {
             .map_err(InstallError::Disk)?;
         log::info!("installed {}", self.name);
         Ok(())
+    }
+}
+
+#[async_trait]
+impl LoaderInstall for FabricPlan {
+    fn size(&self) -> u64 {
+        self.batch.size()
+    }
+
+    async fn install(
+        self: Box<Self>,
+        downloader: &Downloader,
+        _java: &Path,
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
+        (*self).install(downloader, progress).await
     }
 }
 

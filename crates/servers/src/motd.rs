@@ -5,10 +5,12 @@ const FORMAT_MARK: char = '§';
 
 /// One run of a server's message of the day with the formatting the game would draw it in. The colour is `#rrggbb`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct StyledText {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(optional))]
     pub color: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bold: bool,

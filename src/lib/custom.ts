@@ -1,12 +1,10 @@
 import { LOADER_LABELS } from "./contents";
-import type { LoaderKind } from "./install";
-import type { Instance } from "./instances";
+import type { Instance } from "./generated/Instance";
+import type { LoaderKind } from "./generated/LoaderKind";
+import type { LoaderVersion } from "./generated/LoaderVersion";
 import { invoke } from "./invoke";
 
-export interface LoaderVersion {
-  version: string;
-  stable: boolean;
-}
+export type { LoaderVersion };
 
 export interface LoaderChoice {
   kind: LoaderKind;

@@ -17,6 +17,7 @@ const RESOLVE_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The newest release of the modpack that is ready for the launcher.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Pack {
     /// The modpack itself as its site publishes it: name, icon, summary, page. Its source decides which hosts the zip may come from when the zip does not say who serves it. `None` from an app that does not identify it yet, and when the app describes it in a way this launcher cannot read: such a zip is then only taken from CurseForge's CDN.
@@ -49,6 +50,7 @@ fn blank_as_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<St
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct PackLoader {
     /// The loader as the pack's manifest names it, like `neoforge-21.1.249`.
     pub id: String,
@@ -56,6 +58,7 @@ pub struct PackLoader {
 
 /// The pack zip, in CurseForge's export format.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackZip {
     pub file_id: u64,
@@ -70,6 +73,7 @@ pub struct PackZip {
 
 /// The folder of the game a pack file belongs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum PackFolder {
     Mods,
@@ -89,6 +93,7 @@ impl PackFolder {
 
 /// Which source serves a pack file, as the app picks it. A source this launcher does not know yet is kept by its name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum PackFileSource {
     Curseforge,
@@ -106,6 +111,7 @@ pub enum PackFileSource {
 
 /// Where a project lives. A name this launcher does not know yet is kept as it came.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum ProjectSource {
     Curseforge,
@@ -126,6 +132,7 @@ impl ProjectSource {
 
 /// What the app knows about the project a file belongs to, for showing the file. The same shape for every source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub source: ProjectSource,
@@ -147,6 +154,7 @@ pub struct Project {
 
 /// The newest file of a project for one Minecraft version and loader, as its site lists it next to the project. Enough to tell that a newer file exists; the file itself is asked for by its ID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct LatestFile {
     pub file_id: String,
@@ -211,6 +219,7 @@ pub struct PackFiles {
 
 /// Where the app takes the releases of a pack from. A kind this launcher does not know yet is kept by its name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum PackOrigin {
     /// Releases published on CurseForge.
@@ -223,6 +232,7 @@ pub enum PackOrigin {
 
 /// The Minecraft server a pack is played on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackServer {
     pub id: u64,
@@ -232,6 +242,7 @@ pub struct PackServer {
 
 /// A pack the app offers to the player, as its list names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackOffer {
     /// What the launcher asks for the pack by.
@@ -265,6 +276,7 @@ struct PackOffers {
 
 /// One page of the releases a player can install, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct PackReleases {
     pub releases: Vec<PackRelease>,
     pub pagination: Pagination,
@@ -272,6 +284,7 @@ pub struct PackReleases {
 
 /// A release in the list, with what it changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackRelease {
     pub version: String,
@@ -283,6 +296,7 @@ pub struct PackRelease {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ReleaseLoader {
     /// The loader in lower case, like `neoforge`.
     pub name: String,
@@ -291,6 +305,7 @@ pub struct ReleaseLoader {
 
 /// What a release changed against the one before it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackChangelog {
     /// `None` for the first release, which has nothing to be compared with.
@@ -304,6 +319,7 @@ pub struct PackChangelog {
 
 /// One mod, resource pack or shader a release added, updated or removed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PackChange {
     pub project_id: u64,
@@ -322,6 +338,7 @@ pub struct PackChange {
 
 /// Where a page sits in its list. `page` counts from 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Pagination {
     pub page: u32,
@@ -377,9 +394,10 @@ impl ApiClient {
         Ok(offers.packs)
     }
 
-    /// `PackNotFound` when the app offers no pack by this slug, `PackUnavailable` when the pack has no release ready yet.
+    /// `PackNotFound` when the app offers no pack by this slug, `PackUnavailable` when the pack has no release ready yet. The app marks its answer with an ETag and is asked with it from then on, so an unchanged answer costs it no body.
     pub async fn latest_pack(&self, access_token: &str, slug: &str) -> Result<Pack, ApiError> {
-        self.get_as(&pack_path(slug, "latest"), access_token).await
+        self.get_as_validated(&pack_path(slug, "latest"), access_token)
+            .await
     }
 
     /// One page of the installable releases. `page` counts from 0.
@@ -394,7 +412,7 @@ impl ApiClient {
         self.get_as(&path, access_token).await
     }
 
-    /// The installable release with this version, looked up in the list of releases. `None` when the list does not hold it.
+    /// The installable release with this version, looked up in the list of releases. The list is asked for with the version as a filter: an app that honours it answers the one release on the first page, one that does not is paged through until the version is found. `None` when the list does not hold it.
     pub async fn pack_release(
         &self,
         access_token: &str,
@@ -402,9 +420,16 @@ impl ApiClient {
         version: &str,
     ) -> Result<Option<Pack>, ApiError> {
         let releases = pack_path(slug, "releases");
+        let limit = RELEASES_MAX_LIMIT.to_string();
         let mut page = 0;
         loop {
-            let path = format!("{releases}?page={page}&limit={RELEASES_MAX_LIMIT}");
+            let page_number = page.to_string();
+            let pairs = [
+                ("version", version),
+                ("page", page_number.as_str()),
+                ("limit", limit.as_str()),
+            ];
+            let path = crate::content::with_query(&releases, &pairs);
             let listed: InstallableReleases = self.get_as(&path, access_token).await?;
             page += 1;
             let last = listed.releases.is_empty() || page >= listed.pagination.total_pages;
@@ -442,9 +467,17 @@ impl ApiClient {
 mod tests {
     use super::*;
     use crate::{
-        client::tests::{serve, serve_all},
+        client::tests::{serve, serve_all, serve_each},
         error::ErrorCode,
     };
+
+    fn if_none_match(request: &str) -> Option<&str> {
+        request.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("if-none-match")
+                .then(|| value.trim())
+        })
+    }
 
     const LATEST: &str = r#"{"success":true,"data":{"version":"1.3.3","releasedAt":"2026-09-29T15:57:50.123Z","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"project":{"source":"curseforge","id":"1234567","slug":"createrington","kind":"modpack","name":"Createrington","summary":"Rails and sails","author":"matejhozlar","iconUrl":"https://media.forgecdn.net/avatars/1/2/3.png","url":"https://www.curseforge.com/minecraft/modpacks/createrington"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"cr-rails-n-sails-1.3.3.zip","url":"https://edge.forgecdn.net/files/9010/443/cr-rails-n-sails-1.3.3.zip","size":4521337,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","servedBy":"curseforge"}}}"#;
     const FILES: &str = r#"{"success":true,"data":{"files":[
@@ -557,6 +590,70 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn latest_pack_is_asked_with_the_last_etag_and_an_unchanged_answer_is_read_again() {
+        let newer: &'static str = LATEST
+            .replace(r#""version":"1.3.3""#, r#""version":"1.3.4""#)
+            .leak();
+        let (api, requests) = serve_each(vec![
+            (200, "ETag: \"first\"\r\n", LATEST),
+            (304, "ETag: \"first\"\r\n", ""),
+            (200, "ETag: \"second\"\r\n", newer),
+            (304, "ETag: \"second\"\r\n", ""),
+            (200, "", LATEST),
+            (200, "", LATEST),
+        ])
+        .await;
+
+        let mut versions = Vec::new();
+        for _ in 0..6 {
+            let pack = api.latest_pack("app-token", "createrington").await.unwrap();
+            versions.push(pack.version);
+        }
+
+        assert_eq!(
+            versions,
+            ["1.3.3", "1.3.3", "1.3.4", "1.3.4", "1.3.3", "1.3.3"]
+        );
+        let requests = requests.await.unwrap();
+        let tags: Vec<_> = requests
+            .iter()
+            .map(|request| if_none_match(request))
+            .collect();
+        assert_eq!(
+            tags,
+            [
+                None,
+                Some("\"first\""),
+                Some("\"first\""),
+                Some("\"second\""),
+                Some("\"second\""),
+                None
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_etag_of_one_pack_is_not_sent_for_another() {
+        let (api, requests) = serve_each(vec![
+            (200, "ETag: \"first\"\r\n", LATEST),
+            (200, "ETag: \"other\"\r\n", LATEST),
+            (304, "", ""),
+        ])
+        .await;
+
+        api.latest_pack("app-token", "createrington").await.unwrap();
+        api.latest_pack("app-token", "other").await.unwrap();
+        api.latest_pack("app-token", "other").await.unwrap();
+
+        let requests = requests.await.unwrap();
+        let tags: Vec<_> = requests
+            .iter()
+            .map(|request| if_none_match(request))
+            .collect();
+        assert_eq!(tags, [None, None, Some("\"other\"")]);
+    }
+
+    #[tokio::test]
     async fn page_of_releases_is_asked_for_and_read_with_its_changelogs() {
         let body = r#"{"success":true,"data":{"releases":[
             {"version":"1.3.4","releasedAt":"2026-10-01T09:12:00.000Z","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249","name":"neoforge","version":"21.1.249"},"javaMajorVersion":21,"zip":{"fileId":9010999,"fileName":"cr-rails-n-sails-1.3.4.zip","url":"https://edge.forgecdn.net/files/9010/999/cr-rails-n-sails-1.3.4.zip","size":4521999,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},
@@ -648,7 +745,10 @@ mod tests {
         assert_eq!(pack.zip.served_by, None);
         let request = request.await.unwrap();
         assert!(
-            request.starts_with("GET /api/launcher/packs/createrington/releases?page=0&limit=25 ")
+            request.starts_with(
+                "GET /api/launcher/packs/createrington/releases?version=1.3.3&page=0&limit=25 "
+            ),
+            "{request}"
         );
         assert!(request
             .to_ascii_lowercase()
@@ -674,12 +774,11 @@ mod tests {
         {"version":"1.3.3","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.200","name":"neoforge","version":"21.1.200"},"javaMajorVersion":21,"zip":{"fileId":9010443,"fileName":"a.zip","url":"https://edge.forgecdn.net/a.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},"changelog":{"previousVersion":null,"notes":null,"added":[],"updated":[],"removed":[]}}
     ],"pagination":{"page":1,"limit":25,"total":2,"totalPages":2}}}"#;
 
-    fn asked_for_both_pages(requests: &[String]) -> bool {
+    fn asked_for_both_pages(requests: &[String], version: &str) -> bool {
+        let releases = "GET /api/launcher/packs/createrington/releases";
         requests.len() == 2
-            && requests[0]
-                .starts_with("GET /api/launcher/packs/createrington/releases?page=0&limit=25 ")
-            && requests[1]
-                .starts_with("GET /api/launcher/packs/createrington/releases?page=1&limit=25 ")
+            && requests[0].starts_with(&format!("{releases}?version={version}&page=0&limit=25 "))
+            && requests[1].starts_with(&format!("{releases}?version={version}&page=1&limit=25 "))
     }
 
     #[tokio::test]
@@ -692,7 +791,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(pack.map(|pack| pack.zip.file_id), Some(9010443));
-        assert!(asked_for_both_pages(&requests.await.unwrap()));
+        assert!(asked_for_both_pages(&requests.await.unwrap(), "1.3.3"));
     }
 
     #[tokio::test]
@@ -705,7 +804,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(pack, None);
-        assert!(asked_for_both_pages(&requests.await.unwrap()));
+        assert!(asked_for_both_pages(&requests.await.unwrap(), "1.3.2"));
     }
 
     #[tokio::test]

@@ -12,6 +12,20 @@ ignored = ["serde_json"]
 name = "createrington_launcher_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+bindings = [
+  "dep:ts-rs",
+  "launcher-api/bindings",
+  "launcher-auth/bindings",
+  "launcher-content/bindings",
+  "launcher-core/bindings",
+  "launcher-game/bindings",
+  "launcher-install/bindings",
+  "launcher-presence/bindings",
+  "launcher-screenshots/bindings",
+  "launcher-servers/bindings",
+]
+
 [build-dependencies]
 launcher-core = { path = "../crates/core" }
 serde_json.workspace = true
@@ -36,3 +50,5 @@ serde.workspace = true
 serde_json.workspace = true
 log = "0.4"
 tauri-plugin-log = "2"
+thiserror = "2"
+ts-rs = { workspace = true, optional = true }

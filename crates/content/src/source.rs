@@ -20,6 +20,7 @@ pub struct InstalledContent {
 
 /// The newest file of a project that fits a target, when it is not the installed one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct NewestFile {
     pub project_id: String,
@@ -111,6 +112,7 @@ impl PackFit {
 
 /// Where a project links to beside its own page.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectLinks {
     pub source: Option<String>,
@@ -121,6 +123,7 @@ pub struct ProjectLinks {
 
 /// Everything a site tells about one project, for its detail. What the site does not answer is `None` or empty.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDetails {
     #[serde(flatten)]
@@ -172,6 +175,29 @@ pub trait ContentSource: Sync {
         query: &ContentQuery,
         fit: &PackFit,
     ) -> impl Future<Output = Result<ContentSearch, ContentError>> + Send;
+
+    /// How many projects `search` finds for the query, whatever its page: asked as one page of a single result.
+    fn count(
+        &self,
+        query: &ContentQuery,
+    ) -> impl Future<Output = Result<u32, ContentError>> + Send {
+        async move { Ok(self.search(&counting(query)).await?.pagination.total) }
+    }
+
+    /// How many modpacks `search_packs` finds for the query, whatever its page: asked as one page of a single result.
+    fn count_packs(
+        &self,
+        query: &ContentQuery,
+        fit: &PackFit,
+    ) -> impl Future<Output = Result<u32, ContentError>> + Send {
+        async move {
+            Ok(self
+                .search_packs(&counting(query), fit)
+                .await?
+                .pagination
+                .total)
+        }
+    }
 
     /// The categories a search of this kind can narrow to, as the site lists them. Empty for a kind the site does not have.
     fn categories(
@@ -227,4 +253,11 @@ pub trait ContentSource: Sync {
         &self,
         files: &[HashedFile],
     ) -> impl Future<Output = Result<Vec<IdentifiedFile>, ContentError>> + Send;
+}
+
+pub(crate) fn counting(query: &ContentQuery) -> ContentQuery {
+    ContentQuery {
+        page: ContentPage { page: 0, limit: 1 },
+        ..query.clone()
+    }
 }

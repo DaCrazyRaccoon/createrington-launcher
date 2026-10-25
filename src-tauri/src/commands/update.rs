@@ -1,0 +1,207 @@
+use std::{
+    sync::{Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
+
+use launcher_core::config;
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+use crate::error::{ShellError, ShellFailure};
+
+const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+
+#[derive(Default)]
+pub struct PendingUpdate(Mutex<Option<Update>>);
+
+#[derive(Default)]
+pub struct UpdateProgress(Mutex<Option<UpdateDownload>>);
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct UpdateDownload {
+    downloaded: u64,
+    total: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateOffer {
+    version: String,
+    required: bool,
+    download_url: Option<String>,
+}
+
+async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
+    let Some(source) = config::update_source() else {
+        return Ok(None);
+    };
+    let updater = app
+        .updater_builder()
+        .endpoints(vec![source.endpoint.parse()?])?
+        .timeout(CHECK_TIMEOUT)
+        .build()?;
+    updater.check().await
+}
+
+fn manual_download_url(update: &Update) -> Option<String> {
+    use tauri::utils::{config::BundleType, platform::bundle_type};
+
+    if !cfg!(target_os = "linux") || matches!(bundle_type(), Some(BundleType::AppImage)) {
+        return None;
+    }
+    let url = update.download_url.to_string();
+    Some(launcher_core::update::deb_next_to(&url).unwrap_or(url))
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn set_progress(app: &AppHandle, progress: Option<UpdateDownload>) {
+    *locked(&app.state::<UpdateProgress>().0) = progress;
+}
+
+struct Claimed<'a>(&'a AppHandle);
+
+impl Drop for Claimed<'_> {
+    fn drop(&mut self) {
+        set_progress(self.0, None);
+    }
+}
+
+fn claim<U: Clone>(
+    progress: &mut Option<UpdateDownload>,
+    pending: Option<&U>,
+    manual: impl FnOnce(&U) -> bool,
+) -> Result<U, ShellError> {
+    if progress.is_some() {
+        return Err(ShellError::UpdateRunning);
+    }
+    let update = pending.ok_or(ShellError::NoUpdate)?;
+    if manual(update) {
+        return Err(ShellError::ManualUpdate);
+    }
+    *progress = Some(UpdateDownload {
+        downloaded: 0,
+        total: None,
+    });
+    Ok(update.clone())
+}
+
+#[tauri::command]
+pub async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
+    let mut update = match find_update(&app).await {
+        Ok(update) => update?,
+        Err(error) => {
+            log::warn!("update check failed: {error}");
+            return None;
+        }
+    };
+    update.timeout = Some(DOWNLOAD_TIMEOUT);
+    let version = update.version.clone();
+    let required = update.raw_json["required"].as_bool().unwrap_or(false);
+    let download_url = manual_download_url(&update);
+    match (required, &download_url) {
+        (true, None) => log::info!("version {version} is available and required"),
+        (false, None) => log::info!("version {version} is available"),
+        (_, Some(url)) => log::info!(
+            "version {version} is available at {url}, this build does not replace itself"
+        ),
+    }
+    *locked(&app.state::<PendingUpdate>().0) = Some(update);
+    Some(UpdateOffer {
+        version,
+        required,
+        download_url,
+    })
+}
+
+#[tauri::command]
+pub async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
+    let update = {
+        let progress = app.state::<UpdateProgress>();
+        let pending = app.state::<PendingUpdate>();
+        let mut progress = locked(&progress.0);
+        let pending = locked(&pending.0);
+        claim(&mut progress, pending.as_ref(), |update| {
+            manual_download_url(update).is_some()
+        })?
+    };
+    let _claimed = Claimed(&app);
+    let downloaded = Mutex::new(0u64);
+    let on_chunk = |chunk: usize, total: Option<u64>| {
+        let mut downloaded = locked(&downloaded);
+        *downloaded += chunk as u64;
+        set_progress(
+            &app,
+            Some(UpdateDownload {
+                downloaded: *downloaded,
+                total,
+            }),
+        );
+    };
+    update
+        .download_and_install(on_chunk, || {})
+        .await
+        .map_err(ShellError::from)?;
+    app.restart()
+}
+
+#[tauri::command]
+pub fn update_progress(progress: State<'_, UpdateProgress>) -> Option<UpdateDownload> {
+    *locked(&progress.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AUTOMATIC: fn(&&str) -> bool = |_| false;
+
+    #[test]
+    fn second_install_is_refused_while_the_first_downloads() {
+        let mut progress = None;
+        let pending = Some("1.2.3");
+
+        let first = claim(&mut progress, pending.as_ref(), AUTOMATIC);
+        let second = claim(&mut progress, pending.as_ref(), AUTOMATIC);
+
+        assert_eq!(first.unwrap(), "1.2.3");
+        assert!(
+            matches!(second, Err(ShellError::UpdateRunning)),
+            "{second:?}"
+        );
+        assert!(progress.is_some());
+    }
+
+    #[test]
+    fn install_is_open_again_once_the_download_ended() {
+        let mut progress = None;
+        let pending = Some("1.2.3");
+        claim(&mut progress, pending.as_ref(), AUTOMATIC).unwrap();
+
+        progress = None;
+        let again = claim(&mut progress, pending.as_ref(), AUTOMATIC);
+
+        assert_eq!(again.unwrap(), "1.2.3");
+    }
+
+    #[test]
+    fn nothing_pending_and_a_manual_update_are_told_apart_and_claim_nothing() {
+        let mut progress = None;
+
+        let none = claim(&mut progress, None::<&&str>, AUTOMATIC);
+        let manual = claim(&mut progress, Some(&"1.2.3"), |_| true);
+
+        assert!(matches!(none, Err(ShellError::NoUpdate)), "{none:?}");
+        assert!(
+            matches!(manual, Err(ShellError::ManualUpdate)),
+            "{manual:?}"
+        );
+        assert!(progress.is_none());
+    }
+}

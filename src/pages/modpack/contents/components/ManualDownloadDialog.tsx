@@ -11,12 +11,13 @@ import { ExternalLink, FolderOpen } from "lucide-react";
 import {
   openContentFolder,
   replacedFileOf,
-  SITE_LABELS,
+  siteLabel,
   type ContentFile,
   type ContentPlan,
 } from "@/lib/contents";
 import { openPage } from "@/lib/links";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
+import { showFailure } from "@/lib/toasts";
 import { PlannedFile, SiteNote } from "@/components/content-tiles";
 import { DialogContent } from "@/components/ui/dialog";
 
@@ -67,7 +68,7 @@ export function ManualDownloadDialog({
 
   const { file, project, folder } = shown;
   const replaced = replacedFileOf(shown);
-  const site = SITE_LABELS[file.source];
+  const site = siteLabel(file.source);
   const twin = onInstallElsewhere ? shown.elsewhere : null;
 
   return (
@@ -89,14 +90,14 @@ export function ManualDownloadDialog({
         {twin && (
           <SiteNote site={twin.source}>
             <p className="min-w-0 flex-1">
-              The same file is available on {SITE_LABELS[twin.source]}.
+              The same file is available on {siteLabel(twin.source)}.
             </p>
             <Button
               size="sm"
               disabled={blocked}
               onClick={() => onInstallElsewhere?.(twin)}
             >
-              Install from {SITE_LABELS[twin.source]}
+              Install from {siteLabel(twin.source)}
             </Button>
           </SiteNote>
         )}
@@ -131,7 +132,7 @@ export function ManualDownloadDialog({
                   size="sm"
                   className={STEP_BUTTON}
                   onClick={() => {
-                    openContentFolder(instance, folder).catch(() => undefined);
+                    openContentFolder(instance, folder).catch(showFailure);
                   }}
                 >
                   <FolderOpen />

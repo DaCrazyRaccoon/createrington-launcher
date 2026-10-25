@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isFailure } from "@/lib/failure";
 import { onUpdateRequired } from "@/lib/invoke";
 import { openPage } from "@/lib/links";
 import {
   checkForUpdate,
   getUpdateProgress,
   installUpdate,
-  type UpdateProgress,
+  type UpdateDownload,
 } from "@/lib/update";
 
 export interface AvailableUpdate {
   version: string;
   downloadUrl: string | null;
   installing: boolean;
-  progress: UpdateProgress | null;
+  progress: UpdateDownload | null;
   error: string | null;
 }
 
@@ -33,6 +34,7 @@ export function useLauncherUpdate(): LauncherUpdate {
   const [checking, setChecking] = useState(true);
   const refused = useRef(false);
   const inFlight = useRef<Promise<void> | null>(null);
+  const starting = useRef(false);
 
   const check = useCallback(() => {
     if (inFlight.current) return inFlight.current;
@@ -104,21 +106,25 @@ export function useLauncherUpdate(): LauncherUpdate {
         openPage(available.downloadUrl);
         return;
       }
+      if (starting.current || available?.installing) return;
+      starting.current = true;
       setAvailable(
         (now) =>
           now && { ...now, installing: true, progress: null, error: null },
       );
-      installUpdate().catch((error: unknown) =>
+      installUpdate().catch((error: unknown) => {
+        if (isFailure(error) && error.kind === "update-running") return;
+        starting.current = false;
         setAvailable(
           (now) =>
             now && {
               ...now,
               installing: false,
               progress: null,
-              error: typeof error === "string" ? error : UNKNOWN_FAILURE,
+              error: isFailure(error) ? error.message : UNKNOWN_FAILURE,
             },
-        ),
-      );
+        );
+      });
     },
     recheck() {
       setChecking(true);

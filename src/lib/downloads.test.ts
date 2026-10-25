@@ -13,7 +13,7 @@ import {
   type RunningDownload,
   type ShownRun,
 } from "./downloads";
-import { cancelInstall } from "./install";
+import { cancelInstall, type InstallFailureKind } from "./install";
 import { invoke } from "./invoke";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
@@ -37,7 +37,7 @@ function item(name: string, action: DownloadItem["action"]): DownloadItem {
 
 function entry(
   status: DownloadEntry["status"],
-  failure: string | null,
+  failure: DownloadEntry["failure"],
 ): DownloadEntry {
   return { ...item("jade", "install"), id: 1, status, failure, finishedAt: 0 };
 }
@@ -100,7 +100,8 @@ describe("reasonOf", () => {
   });
 
   test("says nothing for a failure it has no words for, and for a download that went well", () => {
-    expect(reasonOf(entry("failed", "something-new"))).toBeNull();
+    const newer = "something-new" as InstallFailureKind;
+    expect(reasonOf(entry("failed", newer))).toBeNull();
     expect(reasonOf(entry("failed", null))).toBeNull();
     expect(reasonOf(entry("completed", null))).toBeNull();
     expect(reasonOf(entry("cancelled", null))).toBeNull();

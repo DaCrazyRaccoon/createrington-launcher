@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use reqwest::{header::RETRY_AFTER, Response};
+use reqwest::Response;
 
 pub(crate) const RETRIES: u32 = 3;
 const FIRST_WAIT: Duration = Duration::from_secs(2);
@@ -56,10 +56,9 @@ pub(crate) fn is_temporary(status: u16) -> bool {
     matches!(status, 408 | 425 | 429 | 500..=599)
 }
 
-/// The wait a server asks for with `Retry-After`. Only the form in seconds is read, a date counts as not asked.
+/// The wait a server asks for with `Retry-After`, in seconds or as a date.
 pub(crate) fn asked_wait(response: &Response) -> Option<Duration> {
-    let seconds = response.headers().get(RETRY_AFTER)?.to_str().ok()?;
-    seconds.trim().parse().ok().map(Duration::from_secs)
+    launcher_api::retry_after(response.headers())
 }
 
 #[cfg(test)]

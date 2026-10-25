@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+bindings = ["dep:ts-rs", "launcher-install/bindings"]
+
 [dependencies]
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
@@ -13,6 +16,7 @@ serde.workspace = true
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "macros", "rt", "sync"] }
 trash = "5"
+ts-rs = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }

@@ -4,8 +4,8 @@ use serde_json::json;
 
 use crate::error::{log_service_failure, AuthError, XstsError};
 
-const USER_AUTHENTICATE_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
-const XSTS_AUTHORIZE_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
+pub(crate) const USER_AUTHENTICATE_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
+pub(crate) const XSTS_AUTHORIZE_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
 const MINECRAFT_RELYING_PARTY: &str = "rp://api.minecraftservices.com/";
 const SERVICE: &str = "Xbox Live";
 
@@ -37,9 +37,13 @@ struct Refusal {
     code: u64,
 }
 
-pub async fn authenticate(http: &Client, microsoft_token: &str) -> Result<String, AuthError> {
+pub async fn authenticate(
+    http: &Client,
+    url: &str,
+    microsoft_token: &str,
+) -> Result<String, AuthError> {
     let user = http
-        .post(USER_AUTHENTICATE_URL)
+        .post(url)
         .json(&json!({
             "Properties": {
                 "AuthMethod": "RPS",
@@ -58,9 +62,9 @@ pub async fn authenticate(http: &Client, microsoft_token: &str) -> Result<String
     Ok(user.token)
 }
 
-pub async fn authorize(http: &Client, user_token: &str) -> Result<XstsToken, AuthError> {
+pub async fn authorize(http: &Client, url: &str, user_token: &str) -> Result<XstsToken, AuthError> {
     let xsts = http
-        .post(XSTS_AUTHORIZE_URL)
+        .post(url)
         .json(&json!({
             "Properties": {
                 "SandboxId": "RETAIL",

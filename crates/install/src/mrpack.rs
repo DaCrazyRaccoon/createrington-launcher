@@ -14,7 +14,8 @@ use crate::{
     layout::safe_relative,
     loader::GameVersion,
     marker::InstalledFile,
-    pack::{self, ListedFile, Listing, PackRecord},
+    pack::{self, PackRecord},
+    plan::{self, ListedFile, Listing},
 };
 
 /// The pack file an instance of a Modrinth modpack keeps, as it was given to the launcher.
@@ -274,15 +275,11 @@ pub(crate) async fn listing(
         .map(|(relative, entry, _)| (relative, entry))
         .collect();
     shipped.sort();
-    let entries: Vec<&str> = shipped.iter().map(|(_, entry)| entry.as_str()).collect();
-    let contents = archive::read(path, &entries).await?;
-    let overrides = shipped
-        .into_iter()
-        .zip(contents)
-        .map(|((relative, _), contents)| (relative, contents))
-        .collect();
+    let overrides =
+        plan::measure_overrides(path, &index.name, shipped, pack::MAX_OVERRIDES_BYTES).await?;
     Ok(Listing {
         record: PackRecord::of_pack_file(&index.version, &index.game),
+        archive: path.to_owned(),
         files,
         overrides,
     })
@@ -300,9 +297,16 @@ pub(crate) mod tests {
     use super::*;
     use crate::{
         hash::Sha1,
-        loader::Loader,
+        loader::{Loader, LoaderKind},
         testing::{archive_of, scratch_dir, Site},
     };
+
+    fn loader(kind: LoaderKind, version: &str) -> Loader {
+        Loader {
+            kind,
+            version: version.into(),
+        }
+    }
 
     /// One file of a test pack: the bytes a site serves at `page`, listed at `path` in the game folder.
     #[derive(Clone, Copy)]
@@ -461,7 +465,10 @@ pub(crate) mod tests {
         assert_eq!(index.version, "1.0.0");
         assert_eq!(index.name, "Fabulously Optimized");
         assert_eq!(index.game.minecraft, "1.21.1");
-        assert_eq!(index.game.loader, Some(Loader::Fabric("0.16.5".into())));
+        assert_eq!(
+            index.game.loader,
+            Some(loader(LoaderKind::Fabric, "0.16.5"))
+        );
         let paths: Vec<_> = index
             .files
             .iter()
@@ -483,7 +490,7 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(
             neoforge.game.loader,
-            Some(Loader::NeoForge("21.1.249".into()))
+            Some(loader(LoaderKind::NeoForge, "21.1.249"))
         );
         let forge = index_of_json(index_json(
             "3",
@@ -491,14 +498,17 @@ pub(crate) mod tests {
             vec![],
         ))
         .unwrap();
-        assert_eq!(forge.game.loader, Some(Loader::Forge("47.4.10".into())));
+        assert_eq!(
+            forge.game.loader,
+            Some(loader(LoaderKind::Forge, "47.4.10"))
+        );
         let quilt = index_of_json(index_json(
             "4",
             dependencies("1.20.1", Some(("quilt-loader", "0.29.2"))),
             vec![],
         ))
         .unwrap();
-        assert_eq!(quilt.game.loader, Some(Loader::Quilt("0.29.2".into())));
+        assert_eq!(quilt.game.loader, Some(loader(LoaderKind::Quilt, "0.29.2")));
         let plain = index_of_json(index_json("5", dependencies("1.21.1", None), vec![])).unwrap();
         assert_eq!(plain.game.loader, None);
     }
@@ -627,11 +637,22 @@ pub(crate) mod tests {
                 ),
             ]
         );
+        assert_eq!(listing.archive, folder.join(PACK_FILE));
         assert_eq!(
             listing.overrides,
             [
-                ("config/sodium.toml".to_owned(), b"client settings".to_vec()),
-                ("options.txt".to_owned(), b"pack options".to_vec()),
+                plan::Shipped {
+                    path: "config/sodium.toml".into(),
+                    entry: "client-overrides/config/sodium.toml".into(),
+                    size: 15,
+                    sha1: Sha1::of(b"client settings"),
+                },
+                plan::Shipped {
+                    path: "options.txt".into(),
+                    entry: "overrides/options.txt".into(),
+                    size: 12,
+                    sha1: Sha1::of(b"pack options"),
+                },
             ]
         );
         let _ = std::fs::remove_dir_all(&folder);

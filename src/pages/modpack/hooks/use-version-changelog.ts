@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import {
   getContentChangelog,
   type ContentFile,
-  type ContentSite,
+  type ProjectSource,
 } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
 
@@ -19,7 +19,7 @@ export interface VersionChangelog {
   close: () => void;
 }
 
-const ASKED_FOR_CHANGELOGS: ContentSite[] = ["curseforge"];
+const ASKED_FOR_CHANGELOGS: ProjectSource[] = ["curseforge"];
 const UNKNOWN_FAILURE = "The site could not be asked.";
 
 export function useVersionChangelog(): VersionChangelog {

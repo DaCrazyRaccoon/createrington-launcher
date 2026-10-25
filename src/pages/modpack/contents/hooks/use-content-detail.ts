@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
   ContentFile,
-  ContentSite,
   ContentVersions,
   DetailSource,
   ProjectDetails,
+  ProjectSource,
 } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
 import {
@@ -46,7 +46,7 @@ function messageOf(error: unknown): string {
 
 export function useContentDetail(
   asked: DetailSource,
-  source: ContentSite,
+  source: ProjectSource,
   projectId: string,
   refreshKey: unknown,
   fits: (file: ContentFile) => boolean,

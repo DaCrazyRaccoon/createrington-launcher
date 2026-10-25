@@ -50,34 +50,66 @@ pub enum AuthError {
     UpdateRequired,
 }
 
+/// What an `AuthError` is to the window, which branches on it. Travels in kebab-case, `NotOwned` as `not-owned`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "kebab-case")]
+pub enum AuthFailureKind {
+    NotConfigured,
+    InProgress,
+    Cancelled,
+    TimedOut,
+    Browser,
+    Denied,
+    Redirect,
+    SessionExpired,
+    NoXboxProfile,
+    RegionNotSupported,
+    AdultVerification,
+    ChildAccount,
+    Xbox,
+    NotOwned,
+    Network,
+    Response,
+    Service,
+    Store,
+    Listener,
+    Random,
+    AppUnavailable,
+    MultiplayerDisabled,
+    MultiplayerBanned,
+    UpdateRequired,
+}
+
 impl AuthError {
     /// Stable identifier the UI can branch on.
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> AuthFailureKind {
+        use AuthFailureKind as Kind;
         match self {
-            Self::NotConfigured => "not-configured",
-            Self::InProgress => "in-progress",
-            Self::Cancelled => "cancelled",
-            Self::TimedOut => "timed-out",
-            Self::Browser(_) => "browser",
-            Self::Denied { .. } => "denied",
-            Self::Redirect(_) => "redirect",
-            Self::SessionExpired => "session-expired",
-            Self::Xsts(XstsError::NoXboxProfile) => "no-xbox-profile",
-            Self::Xsts(XstsError::RegionNotSupported) => "region-not-supported",
-            Self::Xsts(XstsError::AdultVerification) => "adult-verification",
-            Self::Xsts(XstsError::ChildAccount) => "child-account",
-            Self::Xsts(XstsError::Other(_)) => "xbox",
-            Self::NotOwned => "not-owned",
-            Self::Network(_) => "network",
-            Self::Response(_) => "response",
-            Self::Service { .. } => "service",
-            Self::Store(_) => "store",
-            Self::Listener(_) => "listener",
-            Self::Random => "random",
-            Self::AppUnavailable => "app-unavailable",
-            Self::MultiplayerDisabled => "multiplayer-disabled",
-            Self::MultiplayerBanned => "multiplayer-banned",
-            Self::UpdateRequired => "update-required",
+            Self::NotConfigured => Kind::NotConfigured,
+            Self::InProgress => Kind::InProgress,
+            Self::Cancelled => Kind::Cancelled,
+            Self::TimedOut => Kind::TimedOut,
+            Self::Browser(_) => Kind::Browser,
+            Self::Denied { .. } => Kind::Denied,
+            Self::Redirect(_) => Kind::Redirect,
+            Self::SessionExpired => Kind::SessionExpired,
+            Self::Xsts(XstsError::NoXboxProfile) => Kind::NoXboxProfile,
+            Self::Xsts(XstsError::RegionNotSupported) => Kind::RegionNotSupported,
+            Self::Xsts(XstsError::AdultVerification) => Kind::AdultVerification,
+            Self::Xsts(XstsError::ChildAccount) => Kind::ChildAccount,
+            Self::Xsts(XstsError::Other(_)) => Kind::Xbox,
+            Self::NotOwned => Kind::NotOwned,
+            Self::Network(_) => Kind::Network,
+            Self::Response(_) => Kind::Response,
+            Self::Service { .. } => Kind::Service,
+            Self::Store(_) => Kind::Store,
+            Self::Listener(_) => Kind::Listener,
+            Self::Random => Kind::Random,
+            Self::AppUnavailable => Kind::AppUnavailable,
+            Self::MultiplayerDisabled => Kind::MultiplayerDisabled,
+            Self::MultiplayerBanned => Kind::MultiplayerBanned,
+            Self::UpdateRequired => Kind::UpdateRequired,
         }
     }
 
@@ -222,8 +254,9 @@ pub enum StoreError {
 
 /// What the UI receives when a command fails. Carries no token and no raw response.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct AuthFailure {
-    pub kind: &'static str,
+    pub kind: AuthFailureKind,
     pub message: String,
 }
 
@@ -234,6 +267,20 @@ impl From<AuthError> for AuthFailure {
             message: error.to_string(),
         }
     }
+}
+
+/// Why there is nobody to start the game as.
+#[derive(Debug, thiserror::Error)]
+pub enum PlayerError {
+    /// Nobody is signed in, or the sign-in had run out and could not be renewed.
+    #[error("Your sign-in has expired. Sign in again to play.")]
+    SignedOut,
+    /// Renewing the sign-in failed and ended it: the player signs in again, and reads why.
+    #[error(transparent)]
+    Lost(AuthError),
+    /// Renewing the sign-in failed while the player stays signed in: what failed is the reason, not the sign-in.
+    #[error(transparent)]
+    Renewal(AuthError),
 }
 
 #[cfg(test)]
@@ -282,12 +329,16 @@ mod tests {
         assert_eq!(
             kinds,
             [
-                "no-xbox-profile",
-                "region-not-supported",
-                "adult-verification",
-                "child-account",
-                "not-owned"
+                AuthFailureKind::NoXboxProfile,
+                AuthFailureKind::RegionNotSupported,
+                AuthFailureKind::AdultVerification,
+                AuthFailureKind::ChildAccount,
+                AuthFailureKind::NotOwned,
             ]
+        );
+        assert_eq!(
+            serde_json::to_value(AuthFailureKind::NoXboxProfile).unwrap(),
+            "no-xbox-profile"
         );
         for (index, failure) in failures.iter().enumerate() {
             assert!(!failure.message.is_empty());
@@ -327,10 +378,10 @@ mod tests {
 
         let response = reqwest::get(format!("http://{address}")).await.unwrap();
         let error = response.json::<serde_json::Value>().await.unwrap_err();
-        assert_eq!(AuthError::from(error).kind(), "response");
+        assert_eq!(AuthError::from(error).kind(), AuthFailureKind::Response);
 
         let error = reqwest::get(format!("http://{address}")).await.unwrap_err();
-        assert_eq!(AuthError::from(error).kind(), "network");
+        assert_eq!(AuthError::from(error).kind(), AuthFailureKind::Network);
     }
 
     #[test]
@@ -339,10 +390,10 @@ mod tests {
             error: "access_denied".into(),
             description: None,
         });
-        assert_eq!(error.kind(), "denied");
+        assert_eq!(error.kind(), AuthFailureKind::Denied);
         assert_eq!(
             AuthError::from(RedirectError::StateMismatch).kind(),
-            "redirect"
+            AuthFailureKind::Redirect
         );
     }
 

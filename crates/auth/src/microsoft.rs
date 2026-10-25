@@ -33,8 +33,14 @@ pub fn authorize_url(client_id: &str, redirect_uri: &str, challenge: &str, state
     format!("{MSA_AUTHORITY}/authorize?{query}")
 }
 
+/// Where Microsoft hands out tokens for a code or a refresh token.
+pub(crate) fn token_url() -> String {
+    format!("{MSA_AUTHORITY}/token")
+}
+
 pub async fn exchange_code(
     http: &Client,
+    token_url: &str,
     client_id: &str,
     redirect_uri: &str,
     code: &str,
@@ -48,7 +54,7 @@ pub async fn exchange_code(
         ("code_verifier", verifier),
         ("scope", MSA_SCOPE),
     ];
-    match request_tokens(http, &form).await? {
+    match request_tokens(http, token_url, &form).await? {
         Ok(tokens) => Ok(tokens),
         Err((_, refusal)) => Err(AuthError::Denied {
             error: refusal.error,
@@ -59,6 +65,7 @@ pub async fn exchange_code(
 
 pub async fn refresh(
     http: &Client,
+    token_url: &str,
     client_id: &str,
     refresh_token: &str,
 ) -> Result<Tokens, AuthError> {
@@ -68,7 +75,7 @@ pub async fn refresh(
         ("refresh_token", refresh_token),
         ("scope", MSA_SCOPE),
     ];
-    match request_tokens(http, &form).await? {
+    match request_tokens(http, token_url, &form).await? {
         Ok(tokens) => Ok(tokens),
         Err((_, refusal)) if is_dead_grant(&refusal.error) => {
             log::info!("stored sign-in is no longer valid ({})", refusal.error);
@@ -94,13 +101,10 @@ fn is_dead_grant(error: &str) -> bool {
 
 async fn request_tokens(
     http: &Client,
+    token_url: &str,
     form: &[(&str, &str)],
 ) -> Result<Result<Tokens, (u16, TokenError)>, AuthError> {
-    let response = http
-        .post(format!("{MSA_AUTHORITY}/token"))
-        .form(form)
-        .send()
-        .await?;
+    let response = http.post(token_url).form(form).send().await?;
     let status = response.status();
     if status.is_success() {
         return Ok(Ok(response.json().await?));

@@ -10,11 +10,12 @@ import {
   NO_NARROWING,
   pathKey,
   replacedFileOf,
+  searchQueryOf,
   siteOf,
   twinKeys,
   type ContentFile,
-  type ContentItem,
   type ContentOrigin,
+  type ContentRow,
 } from "./contents";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
@@ -30,14 +31,16 @@ function siteFile(
     id: "bf2aWUzR",
     fileName,
     size: 1,
+    sha1: "0".repeat(40),
     pageUrl: "https://modrinth.com/modpack/optimized-fps",
-    download: { url: null },
+    download: { servedBy: "manual", url: null },
     displayName,
     version,
     releaseType: "release",
     publishedAt: null,
     gameVersions: ["1.20.1"],
     loaders: ["forge"],
+    dependencies: [],
     downloads: null,
     changelog: null,
   };
@@ -86,11 +89,11 @@ describe("fileVersion", () => {
   });
 });
 
-function item(path: string): ContentItem {
+function item(path: string): ContentRow {
   const enabled = !path.endsWith(".disabled");
   const [folder, file] = path.split("/");
   return {
-    folder: folder as ContentItem["folder"],
+    folder: folder as ContentRow["folder"],
     kind: "file",
     name: enabled ? file : file.slice(0, -".disabled".length),
     path,
@@ -239,7 +242,7 @@ describe("siteOf and detailProjectOf", () => {
   const ofPack = (
     projectId: number | null,
     matched?: Extract<ContentOrigin, { origin: "pack" }>["matched"],
-  ): ContentItem => ({
+  ): ContentRow => ({
     ...item("mods/sodium.jar"),
     origin: { origin: "pack", fileId: null, projectId, source: null, matched },
   });
@@ -269,9 +272,22 @@ describe("siteOf and detailProjectOf", () => {
   });
 });
 
+describe("searchQueryOf", () => {
+  test("one character is not a search", () => {
+    expect(searchQueryOf("s")).toBe("");
+    expect(searchQueryOf("  s ")).toBe("");
+    expect(searchQueryOf("")).toBe("");
+  });
+
+  test("two characters are, without the space around them", () => {
+    expect(searchQueryOf(" so ")).toBe("so");
+    expect(searchQueryOf("sodium")).toBe("sodium");
+  });
+});
+
 describe("isReplaceable", () => {
   test("a pack file listed by hash cannot be replaced yet", () => {
-    const listed: ContentItem = {
+    const listed: ContentRow = {
       ...item("mods/sodium.jar"),
       origin: { origin: "pack", fileId: null, projectId: null, source: null },
     };
@@ -279,7 +295,7 @@ describe("isReplaceable", () => {
   });
 
   test("a pack file with a CurseForge ID and a custom file can", () => {
-    const shipped: ContentItem = {
+    const shipped: ContentRow = {
       ...item("mods/create.jar"),
       origin: { origin: "pack", fileId: 11, projectId: 1011, source: null },
     };

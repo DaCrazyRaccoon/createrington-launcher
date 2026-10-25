@@ -5,11 +5,12 @@ import {
   listScreenshots,
   openScreenshotsFolder,
   revealScreenshot,
-  type Screenshot,
+  type ScreenshotRow,
 } from "@/lib/screenshots";
+import { showFailure } from "@/lib/toasts";
 
 export interface Screenshots {
-  rows: Screenshot[] | null;
+  rows: ScreenshotRow[] | null;
   failed: boolean;
   retry: () => void;
   remove: (name: string) => Promise<boolean>;
@@ -23,7 +24,7 @@ export function useScreenshots(
   active: boolean,
   playing: boolean,
 ): Screenshots {
-  const [rows, setRows] = useState<Screenshot[] | null>(null);
+  const [rows, setRows] = useState<ScreenshotRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [round, setRound] = useState(0);
   const generation = useRef(0);
@@ -82,10 +83,10 @@ export function useScreenshots(
       }
     },
     reveal(name) {
-      revealScreenshot(instance, name).catch(() => undefined);
+      revealScreenshot(instance, name).catch(showFailure);
     },
     openFolder() {
-      openScreenshotsFolder(instance).catch(() => undefined);
+      openScreenshotsFolder(instance).catch(showFailure);
     },
   };
 }

@@ -1,8 +1,8 @@
 use std::{
-    collections::HashSet,
-    fmt, io,
+    fmt,
+    fs::Metadata,
+    io,
     path::{Path, PathBuf},
-    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -14,11 +14,12 @@ use uuid::Uuid;
 
 use crate::{
     error::InstallError,
-    layout::Layout,
-    loader::GameVersion,
     marker::{self, Shared, Versioned},
-    pack::ADDING_FILE,
 };
+
+mod instances;
+
+pub use instances::Instances;
 
 pub(crate) const INSTANCE_FILE: &str = "instance.json";
 const CREATERINGTON: &str = "Createrington";
@@ -32,6 +33,7 @@ const PORT_NAMES: [&str; 2] = ["COM", "LPT"];
 
 /// What tells one instance from another. It is made up when the instance is created and says nothing about what the instance holds.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(transparent)]
 pub struct InstanceId(String);
 
@@ -57,6 +59,7 @@ impl std::str::FromStr for InstanceId {
 
 /// Where an instance comes from: the pack it holds, or what the player made it for when it holds none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "source", rename_all = "lowercase")]
 pub enum Origin {
     /// A pack the main app offers under this slug.
@@ -221,6 +224,7 @@ enum StoredOrigin {
 
 /// What an instance keeps of its modpack's project, for showing the instance: the name, the summary, the icon and the page as the pack's site publishes them. A shape of its own, so the instance file does not follow what the app answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct InstanceProject {
     pub name: String,
@@ -233,10 +237,19 @@ pub struct InstanceProject {
 impl InstanceProject {
     fn of(project: &Project) -> Self {
         Self {
-            name: project.name.trim().to_owned(),
+            name: project.name.clone(),
             summary: project.summary.clone(),
-            icon_url: project.icon_url.clone().filter(|url| !url.is_empty()),
+            icon_url: project.icon_url.clone(),
             url: project.url.clone(),
+        }
+        .tidied()
+    }
+
+    fn tidied(self) -> Self {
+        Self {
+            name: self.name.trim().to_owned(),
+            icon_url: self.icon_url.filter(|url| !url.is_empty()),
+            ..self
         }
     }
 }
@@ -294,6 +307,7 @@ fn readable_project<'de, D: Deserializer<'de>>(
 
 /// One modpack on this computer: a game folder of its own, and what the file in that folder says about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Instance {
     pub id: InstanceId,
@@ -352,19 +366,13 @@ impl Instance {
         self.unnamed_folder && !self.newer
     }
 
-    /// Names the instance after this project and keeps what it shows of the project, as the app describes the pack. A project without a name leaves the instance its own. Answers whether the file changed. An instance of a newer launcher is left as it is. The instance file is read and written without the lock `Instances` lists under, which an instance cannot reach: the caller keeps two calls for one instance apart, and an ID a listing gave a copied folder in between is given again by the next listing.
-    pub(crate) async fn describe(&self, project: &Project) -> io::Result<bool> {
+    /// Names the instance after this project and keeps what it shows of the project, as the app describes the pack. A project without a name leaves the instance its own. Answers whether the file changed. An instance of a newer launcher is left as it is. An instance file that cannot be read, or that a newer launcher wrote since, is an error and stays as it is. The instance file is read and written without the lock `Instances` lists under, which an instance cannot reach: the caller keeps two calls for one instance apart, and an ID a listing gave a copied folder in between is given again by the next listing.
+    pub(crate) async fn describe(&self, project: &Project) -> Result<bool, InstallError> {
         if self.newer {
             return Ok(false);
         }
         let file = self.folder.join(INSTANCE_FILE);
-        let Ok(Some(Shared {
-            record,
-            newer: false,
-        })) = marker::read_shared::<Stored>(&file).await
-        else {
-            return Ok(false);
-        };
+        let record = reread(&file).await?;
         let shown = InstanceProject::of(project);
         let name = match shown.name.as_str() {
             "" => record.name.clone(),
@@ -378,24 +386,20 @@ impl Instance {
             project: Some(shown),
             ..record.healed()
         };
-        marker::write(&file, &described).await?;
+        marker::write(&file, &described)
+            .await
+            .map_err(InstallError::Disk)?;
         log::info!("the instance {} is {} now", self.id, described.name);
         Ok(true)
     }
 
-    /// Notes that the pack file in the folder is the one of this version on its site now, as `Origin::holding` says. Answers whether the file changed. An instance of a newer launcher, and one that installs from no pack file, is left as it is. The file is read and written as `describe` does it, and the caller keeps the two apart.
-    pub(crate) async fn hold_pack_version(&self, version_id: &str) -> io::Result<bool> {
+    /// Notes that the pack file in the folder is the one of this version on its site now, as `Origin::holding` says. Answers whether the file changed. An instance of a newer launcher, and one that installs from no pack file, is left as it is. The file is read and written as `describe` does it, with the same errors, and the caller keeps the two apart.
+    pub(crate) async fn hold_pack_version(&self, version_id: &str) -> Result<bool, InstallError> {
         if self.newer || self.origin.pack_site().is_none() {
             return Ok(false);
         }
         let file = self.folder.join(INSTANCE_FILE);
-        let Ok(Some(Shared {
-            record,
-            newer: false,
-        })) = marker::read_shared::<Stored>(&file).await
-        else {
-            return Ok(false);
-        };
+        let record = reread(&file).await?;
         let (origin, slug) = Origin::of_stored(record.origin.clone(), record.slug.clone())
             .holding(version_id)
             .stored();
@@ -407,7 +411,9 @@ impl Instance {
             slug,
             ..record
         };
-        marker::write(&file, &held).await?;
+        marker::write(&file, &held)
+            .await
+            .map_err(InstallError::Disk)?;
         log::info!(
             "the instance {} holds version {version_id} of its modpack now",
             self.id
@@ -415,19 +421,13 @@ impl Instance {
         Ok(true)
     }
 
-    /// Notes that the folder keeps the name it has, because something is installed into it from now on: it no longer waits for the name of its modpack. Answers whether the file changed. The file is read and written as `describe` does it, and the caller keeps the two apart.
-    pub(crate) async fn keep_folder(&self) -> io::Result<bool> {
+    /// Notes that the folder keeps the name it has, because something is installed into it from now on: it no longer waits for the name of its modpack. Answers whether the file changed. The file is read and written as `describe` does it, with the same errors, and the caller keeps the two apart.
+    pub(crate) async fn keep_folder(&self) -> Result<bool, InstallError> {
         if self.newer {
             return Ok(false);
         }
         let file = self.folder.join(INSTANCE_FILE);
-        let Ok(Some(Shared {
-            record,
-            newer: false,
-        })) = marker::read_shared::<Stored>(&file).await
-        else {
-            return Ok(false);
-        };
+        let record = reread(&file).await?;
         if !record.unnamed_folder {
             return Ok(false);
         }
@@ -435,7 +435,9 @@ impl Instance {
             unnamed_folder: false,
             ..record.healed()
         };
-        marker::write(&file, &kept).await?;
+        marker::write(&file, &kept)
+            .await
+            .map_err(InstallError::Disk)?;
         log::info!(
             "the instance {} keeps the folder {}",
             self.id,
@@ -481,325 +483,24 @@ impl Instance {
     }
 }
 
-/// The instances of one channel. Their folders are the only list of them: a folder with an instance file is an instance, and a folder that is deleted is gone. A clone is the same list.
-#[derive(Clone)]
-pub struct Instances {
-    folder: PathBuf,
-    channel: Channel,
-    changing: Arc<tokio::sync::Mutex<()>>,
+async fn reread(file: &Path) -> Result<Stored, InstallError> {
+    match marker::reread_shared::<Stored>(file).await? {
+        Shared { newer: true, .. } => Err(InstallError::NewerLauncher),
+        Shared { record, .. } => Ok(record),
+    }
 }
 
-impl Instances {
-    /// `root` is the launcher's local data folder.
-    pub fn new(root: impl Into<PathBuf>, channel: Channel) -> Self {
-        Self {
-            folder: Layout::new(root).instances(),
-            channel,
-            changing: Arc::default(),
-        }
-    }
-
-    /// Removes every instance whose pack file was still being downloaded when the launcher last ran: it is marked as such and holds no pack, so it would only fail. For the start of the launcher, before any add runs.
-    pub(crate) fn remove_unfinished_adds(&self) {
-        let Ok(entries) = std::fs::read_dir(&self.folder) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let folder = entry.path();
-            if !folder.join(ADDING_FILE).is_file() {
-                continue;
-            }
-            match std::fs::remove_dir_all(&folder) {
-                Ok(()) => log::info!(
-                    "removed {}, whose pack file never finished downloading",
-                    folder.display()
-                ),
-                Err(error) => log::warn!(
-                    "{} never got its pack file and could not be removed: {error}",
-                    folder.display()
-                ),
-            }
-        }
-    }
-
-    /// Every instance of this channel, the oldest first. A copied folder gets an ID of its own and the folder it was copied from keeps its ID. A channel without an instance gets an empty one for Createrington, in a folder that waits for the name of its modpack.
-    pub async fn list(&self) -> Result<Vec<Instance>, InstallError> {
-        let _changing = self.changing.lock().await;
-        let listed = async {
-            let mut instances = self.told_apart(self.read().await?).await?;
-            if instances.is_empty() {
-                instances.push(self.create_main_pack().await?);
-            }
-            Ok(instances)
-        };
-        listed.await.map_err(|error| {
-            log::error!(
-                "the instances in {} could not be listed: {error}",
-                self.folder.display()
-            );
-            InstallError::Disk(error)
-        })
-    }
-
-    /// The instance of the pack with this slug: the oldest one there is, or else a new one, empty, in a folder named after the pack. `name` is what the app's list calls the pack and `project` the pack's project, when the app described one: its name wins, as in `Instance::describe`. A channel without an instance gets the one for Createrington first, as `list` gives it.
-    pub async fn of_pack(
-        &self,
-        slug: &str,
-        name: &str,
-        project: Option<&Project>,
-    ) -> Result<Instance, InstallError> {
-        let _changing = self.changing.lock().await;
-        let found = async {
-            let mut instances = self.told_apart(self.read().await?).await?;
-            if instances.is_empty() {
-                instances.push(self.create_main_pack().await?);
-            }
-            let of_pack = instances
-                .into_iter()
-                .find(|instance| instance.pack_slug() == Some(slug));
-            if let Some(instance) = of_pack {
-                return Ok(instance);
-            }
-            let project = project.map(InstanceProject::of);
-            let name = match project.as_ref().map(|project| project.name.as_str()) {
-                Some("") | None => name.trim(),
-                Some(named) => named,
-            };
-            let name = name.to_owned();
-            let origin = Origin::Createrington {
-                slug: slug.to_owned(),
-            };
-            self.create(&name, origin, project, false).await
-        };
-        found.await.map_err(|error| {
-            log::error!("no instance of the pack {slug} could be made: {error}");
-            InstallError::Disk(error)
-        })
-    }
-
-    /// A new instance without a pack, in a folder named after `name` that stays: it runs Minecraft `minecraft_version`, plain or with `loader` as a pack manifest names it. A loader this launcher does not install is refused; the version is the caller's to check, as `Installers::create_custom` does. An empty name is the game's.
-    pub(crate) async fn create_custom(
-        &self,
-        name: &str,
-        minecraft_version: &str,
-        loader: Option<&str>,
-    ) -> Result<Instance, InstallError> {
-        let game = GameVersion::parse(minecraft_version, loader)?;
-        let name = match name.trim() {
-            "" => game.to_string(),
-            name => name.to_owned(),
-        };
-        let origin = Origin::Custom {
-            minecraft_version: minecraft_version.to_owned(),
-            loader: loader.map(str::to_owned),
-        };
-        let _changing = self.changing.lock().await;
-        self.create(&name, origin, None, false)
-            .await
-            .map_err(|error| {
-                log::error!("no instance for {game} could be made: {error}");
-                InstallError::Disk(error)
-            })
-    }
-
-    /// A new instance for a modpack of a content site, in a folder named after `name` that stays, with `origin` and what the pack's project shows of itself. The caller puts the pack file into the folder.
-    pub(crate) async fn create_pack(
-        &self,
-        name: &str,
-        origin: Origin,
-        project: Option<InstanceProject>,
-    ) -> Result<Instance, InstallError> {
-        let _changing = self.changing.lock().await;
-        self.create(name, origin, project, false)
-            .await
-            .map_err(|error| {
-                log::error!("no instance for the modpack {name} could be made: {error}");
-                InstallError::Disk(error)
-            })
-    }
-
-    /// The instance with this ID, as its folder says right now. Changes nothing on disk.
-    pub async fn find(&self, id: &InstanceId) -> Result<Instance, InstallError> {
-        let _changing = self.changing.lock().await;
-        let instances = self.read().await.map_err(InstallError::Disk)?;
-        instances
-            .into_iter()
-            .find(|instance| instance.id == *id)
-            .ok_or(InstallError::UnknownInstance)
-    }
-
-    /// Names the folder of the instance with this ID after its modpack, once. An instance whose folder waits for its name moves into the folder named after it and is noted as named, so it stays there whatever it is called later. Every other instance stays where it is. The caller makes sure that nothing works in the folder meanwhile, and that the instance file is not written by anything else.
-    pub(crate) async fn name_folder(&self, id: &InstanceId) -> io::Result<Named> {
-        let _changing = self.changing.lock().await;
-        let instances = self.read().await?;
-        let Some(mut instance) = instances.into_iter().find(|instance| instance.id == *id) else {
-            return Ok(Named::InPlace);
-        };
-        if !instance.waits_for_its_name() {
-            return Ok(Named::InPlace);
-        }
-        if instance.project.is_none() {
-            return Ok(Named::NotYet);
-        }
-        let first = folder_name(&instance.name);
-        let current = instance.folder_name();
-        let mut number = 1;
-        let free = loop {
-            let candidate = numbered(&first, number);
-            if is_same_name(&candidate, &current) {
-                break None;
-            }
-            let folder = self.folder.join(candidate);
-            if !fs::try_exists(&folder).await? {
-                break Some(folder);
-            }
-            number += 1;
-        };
-        let named = match free {
-            Some(folder) => {
-                fs::rename(&instance.folder, &folder).await?;
-                log::info!(
-                    "the instance {} moved from {} to {}",
-                    instance.id,
-                    instance.folder.display(),
-                    folder.display()
-                );
-                instance.folder = folder;
-                Named::Moved
-            }
-            None => Named::InPlace,
-        };
-        instance.unnamed_folder = false;
-        let file = instance.folder.join(INSTANCE_FILE);
-        if let Err(error) = marker::write(&file, &instance.stored(self.channel)).await {
+async fn found_metadata(entry: &fs::DirEntry) -> Option<Metadata> {
+    match entry.metadata().await {
+        Ok(found) => Some(found),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => {
             log::warn!(
-                "the folder of the instance {} could not be noted as named: {error}",
-                instance.id
+                "{} could not be looked at and is left out of the instances: {error}",
+                entry.path().display()
             );
+            None
         }
-        Ok(named)
-    }
-
-    async fn read(&self) -> io::Result<Vec<Instance>> {
-        let mut entries = match fs::read_dir(&self.folder).await {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(error),
-        };
-        let mut instances = Vec::new();
-        while let Some(entry) = entries.next_entry().await? {
-            let found = entry.metadata().await?;
-            if !found.is_dir() {
-                continue;
-            }
-            if let Some(instance) = self.read_one(entry.path()).await {
-                instances.push((instance, found.created().ok()));
-            }
-        }
-        instances.sort_by(|(one, one_made), (other, other_made)| {
-            (one.created_at, one_made, &one.folder).cmp(&(
-                other.created_at,
-                other_made,
-                &other.folder,
-            ))
-        });
-        Ok(instances
-            .into_iter()
-            .map(|(instance, _)| instance)
-            .collect())
-    }
-
-    async fn read_one(&self, folder: PathBuf) -> Option<Instance> {
-        let file = folder.join(INSTANCE_FILE);
-        let Shared { record, newer } = marker::read_shared::<Stored>(&file).await.ok()??;
-        (record.channel == self.channel).then_some(Instance {
-            id: record.id,
-            name: record.name,
-            origin: Origin::of_stored(record.origin, record.slug),
-            created_at: record.created_at,
-            project: record.project,
-            folder,
-            newer,
-            unnamed_folder: record.unnamed_folder,
-        })
-    }
-
-    async fn told_apart(&self, instances: Vec<Instance>) -> io::Result<Vec<Instance>> {
-        let mut seen = HashSet::new();
-        let mut apart = Vec::with_capacity(instances.len());
-        for mut instance in instances {
-            if !seen.insert(instance.id.clone()) {
-                if instance.newer {
-                    log::warn!(
-                        "{} is a copy of another instance and was made by a newer launcher, it is left out",
-                        instance.folder.display()
-                    );
-                    continue;
-                }
-                instance.id = InstanceId::new();
-                instance.unnamed_folder = false;
-                let file = instance.folder.join(INSTANCE_FILE);
-                marker::write(&file, &instance.stored(self.channel)).await?;
-                log::info!(
-                    "{} is a copy of another instance and is now the instance {}",
-                    instance.folder.display(),
-                    instance.id
-                );
-                seen.insert(instance.id.clone());
-            }
-            apart.push(instance);
-        }
-        Ok(apart)
-    }
-
-    async fn create_main_pack(&self) -> io::Result<Instance> {
-        let origin = Origin::Createrington {
-            slug: main_pack_slug(),
-        };
-        self.create(CREATERINGTON, origin, None, true).await
-    }
-
-    async fn create(
-        &self,
-        name: &str,
-        origin: Origin,
-        project: Option<InstanceProject>,
-        unnamed_folder: bool,
-    ) -> io::Result<Instance> {
-        fs::create_dir_all(&self.folder).await?;
-        let first = folder_name(name);
-        let mut number = 1;
-        let folder = loop {
-            let folder = self.folder.join(numbered(&first, number));
-            match fs::create_dir(&folder).await {
-                Ok(()) => break folder,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                    if is_empty_folder(&folder).await {
-                        break folder;
-                    }
-                    number += 1;
-                }
-                Err(error) => return Err(error),
-            }
-        };
-        let instance = Instance {
-            id: InstanceId::new(),
-            name: name.into(),
-            origin,
-            created_at: now(),
-            project,
-            folder,
-            newer: false,
-            unnamed_folder,
-        };
-        let file = instance.folder.join(INSTANCE_FILE);
-        marker::write(&file, &instance.stored(self.channel)).await?;
-        log::info!(
-            "created the instance {} in {}",
-            instance.id,
-            instance.folder.display()
-        );
-        Ok(instance)
     }
 }
 
@@ -1113,7 +814,11 @@ pub(crate) mod tests {
         let pack = project("Createrington Test: Snapshot");
 
         let test = instances
-            .of_pack("test-server", "Test server", Some(&pack))
+            .of_pack(
+                "test-server",
+                "Test server",
+                Some(InstanceProject::of(&pack)),
+            )
             .await
             .unwrap();
 
@@ -1127,11 +832,50 @@ pub(crate) mod tests {
         assert!(!test.describe(&pack).await.unwrap());
 
         let nameless = instances
-            .of_pack("nameless", "Nameless", Some(&project(" ")))
+            .of_pack(
+                "nameless",
+                "Nameless",
+                Some(InstanceProject {
+                    name: " ".into(),
+                    summary: None,
+                    icon_url: Some(String::new()),
+                    url: "https://www.curseforge.com/minecraft/modpacks/nameless".into(),
+                }),
+            )
             .await
             .unwrap();
         assert_eq!(nameless.name, "Nameless");
         assert_eq!(nameless.folder(), root.join("instances/Nameless"));
+        assert_eq!(
+            nameless
+                .project
+                .as_ref()
+                .map(|project| project.name.as_str()),
+            Some("")
+        );
+        assert_eq!(
+            nameless
+                .project
+                .as_ref()
+                .and_then(|project| project.icon_url.as_deref()),
+            None
+        );
+
+        let padded = instances
+            .of_pack(
+                "padded",
+                "Padded",
+                Some(InstanceProject {
+                    name: " Padded Pack ".into(),
+                    summary: None,
+                    icon_url: None,
+                    url: "https://www.curseforge.com/minecraft/modpacks/padded".into(),
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(padded.name, "Padded Pack");
+        assert_eq!(padded.folder(), root.join("instances/Padded Pack"));
     }
 
     #[tokio::test]
@@ -1474,6 +1218,19 @@ pub(crate) mod tests {
         ));
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_folder_that_vanishes_while_the_list_is_read_is_left_out() {
+        let root = scratch_dir("instance-vanished");
+        let folder = root.join("instances").join("Createrington");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut entries = fs::read_dir(root.join("instances")).await.unwrap();
+        let entry = entries.next_entry().await.unwrap().unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+
+        assert!(found_metadata(&entry).await.is_none());
+    }
+
     #[tokio::test]
     async fn an_instance_of_a_newer_launcher_is_listed_and_left_as_it_is() {
         let root = scratch_dir("instance-newer");
@@ -1501,6 +1258,73 @@ pub(crate) mod tests {
         ));
         assert_eq!(std::fs::read(folder.join(INSTANCE_FILE)).unwrap(), written);
         assert_eq!(folders(&root), ["Createrington"]);
+    }
+
+    #[tokio::test]
+    async fn an_instance_file_that_cannot_be_read_is_an_error_and_stays_as_it_is() {
+        let root = scratch_dir("instance-reread");
+        let origin = Origin::Modrinth {
+            project_id: Some("1KVo5zza".into()),
+            version_id: Some("packVers".into()),
+        };
+        let instance = Instances::new(&root, Channel::Dev)
+            .create_pack("Fabulously Optimized", origin, None)
+            .await
+            .unwrap();
+        let file = instance.folder().join(INSTANCE_FILE);
+        let written = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+
+        let unreadable = [
+            instance.hold_pack_version("newVers0").await,
+            instance.describe(&project("Fabulously Optimized")).await,
+            instance.keep_folder().await,
+        ];
+
+        for result in unreadable {
+            assert!(matches!(result, Err(InstallError::Disk(_))), "{result:?}");
+        }
+        std::fs::remove_dir(&file).unwrap();
+        assert!(matches!(
+            instance.hold_pack_version("newVers0").await,
+            Err(InstallError::Disk(error)) if error.kind() == io::ErrorKind::NotFound
+        ));
+
+        let damaged: [&[u8]; 3] = [
+            b"{ not json",
+            br#"{"format":"two","id":"kept"}"#,
+            br#"{"id":"kept"}"#,
+        ];
+        for bytes in damaged {
+            std::fs::write(&file, bytes).unwrap();
+            let result = instance.hold_pack_version("newVers0").await;
+            assert!(
+                matches!(
+                    result,
+                    Err(InstallError::Disk(ref error)) if error.kind() == io::ErrorKind::InvalidData
+                ),
+                "{result:?}"
+            );
+            assert_eq!(std::fs::read(&file).unwrap(), bytes);
+        }
+
+        let mut newer: Value = serde_json::from_slice(&written).unwrap();
+        newer["format"] = json!(Stored::FORMAT + 1);
+        let newer = serde_json::to_vec(&newer).unwrap();
+        std::fs::write(&file, &newer).unwrap();
+        assert!(matches!(
+            instance.hold_pack_version("newVers0").await,
+            Err(InstallError::NewerLauncher)
+        ));
+        assert_eq!(std::fs::read(&file).unwrap(), newer);
+
+        std::fs::write(&file, &written).unwrap();
+        assert!(instance.hold_pack_version("newVers0").await.unwrap());
+        assert_eq!(
+            file_of(instance.folder())["origin"]["versionId"],
+            json!("newVers0")
+        );
     }
 
     #[tokio::test]

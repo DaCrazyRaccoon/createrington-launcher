@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthFailure, Membership } from "@/lib/auth";
-import { isFailure } from "@/lib/failure";
+import { isFailure, retryAtOf } from "@/lib/failure";
 import { isGameRunning, startGame, type GameFailure } from "@/lib/game";
 import {
   cancelInstall,
@@ -141,6 +141,7 @@ export function useMainAction(
         message: UNKNOWN_FAILURES[retry],
         retry: again,
         manual: [],
+        retryAt: null,
       });
       return;
     }
@@ -175,6 +176,7 @@ export function useMainAction(
         message: error.message,
         retry: again,
         manual: manualFilesOf(error),
+        retryAt: retryAtOf(error),
       });
     }
   }, []);
@@ -224,6 +226,14 @@ export function useMainAction(
   useEffect(() => {
     void check();
   }, [check]);
+
+  const idle = activity.status === "idle";
+  useEffect(() => {
+    if (!idle) return;
+    const recheck = () => void check();
+    window.addEventListener("focus", recheck);
+    return () => window.removeEventListener("focus", recheck);
+  }, [idle, check]);
 
   const installing = activity.status === "installing";
   const joinedInstall = installing && activity.joined;
@@ -318,8 +328,20 @@ export function useMainAction(
       joined: false,
       watchedMs: 0,
     });
-    startInstall(instance)
+    const started: Promise<InstallOutcome | null> =
+      action === "play"
+        ? check().then((state) =>
+            state !== null && state.action === "play"
+              ? startInstall(instance)
+              : null,
+          )
+        : startInstall(instance);
+    started
       .then((outcome) => {
+        if (outcome === null) {
+          setActivity(IDLE);
+          return;
+        }
         const replaced = replacedNames(outcome);
         if (action !== "play") {
           return check().then((state) => {

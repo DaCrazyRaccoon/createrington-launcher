@@ -1,25 +1,10 @@
+import type { ScreenshotRow } from "./generated/ScreenshotRow";
 import { invoke } from "./invoke";
 
-export interface Taken {
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-  minute: number;
-  second: number;
-}
+export type { ScreenshotRow };
 
-export interface Screenshot {
-  name: string;
-  taken: Taken | null;
-  modifiedAt: number;
-  bytes: number;
-  thumbnailUrl: string;
-  url: string;
-}
-
-export function listScreenshots(instance: string): Promise<Screenshot[]> {
-  return invoke<Screenshot[]>("screenshots_list", { instance });
+export function listScreenshots(instance: string): Promise<ScreenshotRow[]> {
+  return invoke<ScreenshotRow[]>("screenshots_list", { instance });
 }
 
 export function deleteScreenshot(
@@ -44,7 +29,7 @@ export function openScreenshotsFolder(instance: string): Promise<void> {
   return invoke<void>("screenshots_folder_open", { instance });
 }
 
-export function takenAt(screenshot: Screenshot): Date {
+export function takenAt(screenshot: ScreenshotRow): Date {
   const { taken } = screenshot;
   if (taken === null) return new Date(screenshot.modifiedAt * 1000);
   return new Date(

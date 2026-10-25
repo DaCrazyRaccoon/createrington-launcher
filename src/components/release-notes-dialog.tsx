@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import icon from "../../src-tauri/icons/icon.png";
 import type { ReleaseNotesView } from "@/hooks/use-release-notes";
-import { releaseDay, type NoteKind } from "@/lib/notes";
+import { releaseDay, type ChangeKind } from "@/lib/notes";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 
 interface ReleaseNotesDialogProps {
@@ -27,7 +27,7 @@ interface ReleaseNotesDialogProps {
 }
 
 const GROUPS: {
-  kind: NoteKind;
+  kind: ChangeKind;
   title: string;
   icon: LucideIcon;
   tone: string;

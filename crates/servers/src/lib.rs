@@ -24,7 +24,7 @@ use crate::{
 };
 
 pub use address::{InvalidAddress, ServerAddress, DEFAULT_PORT};
-pub use error::{ServersError, ServersFailure};
+pub use error::{ServersError, ServersFailure, ServersFailureKind};
 pub use list::{read_server_list, ListedServer, SERVERS_FILE};
 pub use motd::StyledText;
 pub use ping::{PingError, SampledPlayer, Status};
@@ -37,6 +37,7 @@ const USER_AGENT: &str = concat!("createrington-launcher/", env!("CARGO_PKG_VERS
 const PNG_DATA_URL: &str = "data:image/png;base64,";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum ServerState {
     Online,
@@ -47,6 +48,7 @@ pub enum ServerState {
 
 /// A player a server named as online.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct SeenPlayer {
     pub name: String,
@@ -56,6 +58,7 @@ pub struct SeenPlayer {
 
 /// What a server last said, as the page draws it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ServerStatus {
     pub state: ServerState,
@@ -86,6 +89,7 @@ impl ServerStatus {
 
 /// One row of the Servers page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ServerRow {
     /// The address every server is told apart by.

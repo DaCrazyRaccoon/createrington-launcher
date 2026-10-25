@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { AuthFailure } from "@/lib/auth";
-import { isFailure } from "@/lib/failure";
+import { isFailure, retryAtOf } from "@/lib/failure";
 import type { InstallFailure } from "@/lib/install";
 import { loadingRowCount } from "@/lib/paging";
 import {
@@ -18,6 +18,7 @@ export interface Releases {
   loading: boolean;
   loadingRows: number;
   failed: boolean;
+  retryAt: number | null;
   goTo: (page: number) => void;
   retry: () => void;
 }
@@ -32,6 +33,7 @@ interface Failure {
   page: number;
   round: number;
   attempt: number;
+  retryAt: number | null;
 }
 
 const PAGE_SIZE = 10;
@@ -104,7 +106,7 @@ export function useReleases(
       })
       .catch((error: unknown) => {
         if (stale) return;
-        setFailure({ page, round, attempt });
+        setFailure({ page, round, attempt, retryAt: retryAtOf(error) });
         if (!isFailure<InstallFailure>(error)) return;
         if (error.kind === "signed-out") {
           refused.current({ kind: "session-expired", message: error.message });
@@ -130,6 +132,7 @@ export function useReleases(
     loading: shown === undefined && !failed,
     loadingRows: loadingRowCount(page, PAGE_SIZE, pagination?.total ?? 0),
     failed,
+    retryAt: failed && failure ? failure.retryAt : null,
     goTo: setPage,
     retry() {
       setAttempt(attempt + 1);
