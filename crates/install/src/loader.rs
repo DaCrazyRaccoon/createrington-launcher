@@ -356,6 +356,7 @@ mod tests {
             "quilt-loader-0.29.2",
             "quilt-../0.29.2",
             "forge-1.20.1-47.4.10",
+            "neoforge-1.20.1-47.1.106",
             "forge-47.4.10-beta",
             "forge-../47.4.10",
             "fabric-loader-0.16.5",

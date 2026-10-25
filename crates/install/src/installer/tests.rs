@@ -3092,6 +3092,10 @@ async fn neoforge_and_forge_versions_are_listed_from_their_mavens_for_the_minecr
         "/maven/net/minecraftforge/forge/maven-metadata.xml",
         b"<metadata><versioning><versions><version>1.21.1-52.1.2</version><version>1.21.10-60.1.18</version><version>1.21.1-52.1.20</version></versions></versioning></metadata>",
     );
+    site.page(
+        "/maven/net/neoforged/forge/maven-metadata.xml",
+        b"<metadata><versioning><versions><version>1.20.1-47.1.5</version><version>1.20.1-47.1.106</version></versions></versioning></metadata>",
+    );
 
     let neoforge = installers
         .loader_versions(LoaderKind::NeoForge, "1.21.1")
@@ -3120,8 +3124,16 @@ async fn neoforge_and_forge_versions_are_listed_from_their_mavens_for_the_minecr
         names(&forge),
         [("52.1.20".to_owned(), true), ("52.1.2".to_owned(), true)]
     );
-    assert!(installers
+    let first_line = installers
         .loader_versions(LoaderKind::NeoForge, "1.20.1")
+        .await
+        .unwrap();
+    assert_eq!(
+        names(&first_line),
+        [("47.1.106".to_owned(), true), ("47.1.5".to_owned(), true)]
+    );
+    assert!(installers
+        .loader_versions(LoaderKind::NeoForge, "1.19.4")
         .await
         .unwrap()
         .is_empty());
