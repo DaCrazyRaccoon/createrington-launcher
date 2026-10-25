@@ -1,6 +1,8 @@
 mod abandon;
+mod adding;
 mod archive;
 mod cache;
+mod catalog;
 mod cfpack;
 mod content;
 mod disk;
@@ -11,12 +13,17 @@ mod files;
 mod forge;
 mod hash;
 mod history;
+mod identify;
 mod inspect;
 mod installer;
+mod installers;
 mod instance;
 mod java;
 mod job;
+mod kept;
+mod latest;
 mod layout;
+mod listing;
 mod loader;
 mod lock;
 mod manage;
@@ -24,19 +31,27 @@ pub mod marker;
 mod maven;
 mod metadata;
 mod minecraft;
+mod modpack;
 mod mojang;
 mod mrpack;
 mod pack;
+mod plan;
 mod processors;
 mod profile;
 mod progress;
 mod retry;
 mod rules;
+mod runtime;
 pub mod sqlite;
+mod versions;
 
+pub use adding::{
+    ContentAdding, ContentInstalled, ContentPlan, DependencyState, PlannedDependency,
+};
 pub use cache::{
     CacheError, CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache,
 };
+pub use catalog::{PackCatalog, PackFilePreview, PackHit, PackHits};
 pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
     EntryKind, Replacement,
@@ -50,24 +65,24 @@ pub use history::{
     HistoryError,
 };
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
-pub use installer::{
-    Contents, InstallStatus, Installer, Installers, PackAction, PackFilePreview, PackHit, PackHits,
-    PackSites, PackState, PackVersion, PackVersions, ReleaseGame, RunningDownload, SetupError,
-    Step, Waiting,
-};
+pub use installer::{InstallStatus, Installer, RunningDownload, Step, Waiting};
+pub use installers::{Installers, PackSites, SetupError};
 pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
 pub use java::JavaRuntime;
 pub use layout::Layout;
+pub use listing::{Contents, ContentsListing};
 pub use loader::{Loader, LoaderKind, LoaderVersion};
 pub use lock::SharedLock;
 pub use manage::{
-    ContentHit, ContentHits, ContentInstalled, ContentPlan, ContentUpdate, ContentUpdates,
-    ContentVersions, DependencyState, InstalledProject, PlannedDependency, RemovePlan,
+    ContentHit, ContentHits, ContentManager, ContentUpdate, ContentUpdates, ContentVersions,
+    InstalledProject, RemovePlan,
 };
 pub use marker::InstalledFile;
+pub use modpack::Modpack;
 pub use pack::{InstallOutcome, Replaced};
 pub use profile::LaunchProfile;
 pub use progress::{Progress, ProgressSnapshot};
+pub use versions::{PackAction, PackState, PackVersion, PackVersions, ReleaseGame, Versions};
 
 #[cfg(test)]
 pub(crate) mod testing {

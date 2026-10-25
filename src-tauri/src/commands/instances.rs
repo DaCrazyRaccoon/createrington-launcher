@@ -82,6 +82,7 @@ pub async fn instance_import_pack_file(
 ) -> Result<Instance, InstallFailure> {
     let curseforge = site_of(&app, ProjectSource::Curseforge)?;
     Ok(installers
+        .catalog()
         .import_pack_file(Path::new(&path), modrinth.inner().as_ref(), &curseforge)
         .await?)
 }
@@ -91,5 +92,8 @@ pub async fn pack_file_peek(
     path: String,
     installers: State<'_, Installers>,
 ) -> Result<PackFilePreview, InstallFailure> {
-    Ok(installers.peek_pack_file(Path::new(&path)).await?)
+    Ok(installers
+        .catalog()
+        .peek_pack_file(Path::new(&path))
+        .await?)
 }
