@@ -8,7 +8,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::fs;
 
-use crate::jvm::{FlagPreset, GarbageCollector};
+use crate::jvm::GarbageCollector;
 
 const FORMAT: u32 = 1;
 
@@ -144,14 +144,17 @@ pub(crate) struct InstanceSettings {
         deserialize_with = "readable_collector"
     )]
     pub garbage_collector: GarbageCollector,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "readable_preset"
-    )]
-    pub flag_preset: Option<FlagPreset>,
     /// The player's own JVM flags as typed, checked when they were saved.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub extra_jvm_flags: String,
+    /// Whether the player's flags are passed to the game. Off keeps them for later.
+    #[serde(skip_serializing_if = "is_on")]
+    pub extra_jvm_flags_on: bool,
+    /// Environment variables for the game as typed, `NAME=value` pairs, checked when they were saved.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub environment: String,
+    #[serde(skip_serializing_if = "is_on")]
+    pub environment_on: bool,
     #[serde(rename = "memoryMb", skip_serializing)]
     pub memory_before_launcher_settings: Option<u64>,
     #[serde(flatten)]
@@ -159,12 +162,14 @@ pub(crate) struct InstanceSettings {
 }
 
 impl InstanceSettings {
-    /// Puts the Java, the collector and the flags back to the defaults, leaving the rest as it is.
+    /// Puts the Java, the collector, the flags and the environment back to the defaults, leaving the rest as it is.
     pub(crate) fn reset_jvm(&mut self) {
         self.java_path = None;
         self.garbage_collector = GarbageCollector::Default;
-        self.flag_preset = None;
         self.extra_jvm_flags.clear();
+        self.extra_jvm_flags_on = true;
+        self.environment.clear();
+        self.environment_on = true;
     }
 }
 
@@ -178,8 +183,10 @@ impl Default for InstanceSettings {
             played_seconds: 0,
             java_path: None,
             garbage_collector: GarbageCollector::Default,
-            flag_preset: None,
             extra_jvm_flags: String::new(),
+            extra_jvm_flags_on: true,
+            environment: String::new(),
+            environment_on: true,
             memory_before_launcher_settings: None,
             unknown: Map::new(),
         }
@@ -195,13 +202,6 @@ fn readable_collector<'de, D: serde::Deserializer<'de>>(
 ) -> Result<GarbageCollector, D::Error> {
     let stored = Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(stored).unwrap_or_default())
-}
-
-fn readable_preset<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<FlagPreset>, D::Error> {
-    let stored = Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(stored).ok())
 }
 
 impl Stored for InstanceSettings {
@@ -495,8 +495,10 @@ mod tests {
         let chosen = InstanceSettings {
             java_path: Some(PathBuf::from("C:\\Java\\bin\\javaw.exe")),
             garbage_collector: GarbageCollector::Zgc,
-            flag_preset: Some(FlagPreset::Brucethemoose),
             extra_jvm_flags: "-XX:+UseStringDeduplication".into(),
+            extra_jvm_flags_on: false,
+            environment: "MESA_GL_VERSION_OVERRIDE=4.5".into(),
+            environment_on: false,
             ..InstanceSettings::default()
         };
         save(&path, &chosen).await.unwrap();
@@ -507,8 +509,10 @@ mod tests {
                 "format": 1,
                 "javaPath": "C:\\Java\\bin\\javaw.exe",
                 "garbageCollector": "zgc",
-                "flagPreset": "brucethemoose",
-                "extraJvmFlags": "-XX:+UseStringDeduplication"
+                "extraJvmFlags": "-XX:+UseStringDeduplication",
+                "extraJvmFlagsOn": false,
+                "environment": "MESA_GL_VERSION_OVERRIDE=4.5",
+                "environmentOn": false
             })
         );
         assert_eq!(load::<InstanceSettings>(&path).await, chosen);
@@ -524,12 +528,13 @@ mod tests {
 
         std::fs::write(
             &path,
-            br#"{"garbageCollector":"epsilon","flagPreset":"aikar","customMemoryMb":6144}"#,
+            br#"{"garbageCollector":"epsilon","customMemoryMb":6144}"#,
         )
         .unwrap();
         let read: InstanceSettings = load(&path).await;
         assert_eq!(read.garbage_collector, GarbageCollector::Default);
-        assert_eq!(read.flag_preset, None);
+        assert!(read.extra_jvm_flags_on);
+        assert!(read.environment_on);
         assert_eq!(read.custom_memory_mb, Some(6144));
         let _ = std::fs::remove_dir_all(&dir);
     }

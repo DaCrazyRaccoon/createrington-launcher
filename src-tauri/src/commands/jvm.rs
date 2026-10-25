@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use launcher_game::{FlagPreset, Game, GameFailure, GarbageCollector, JvmContext, JvmSettings};
+use launcher_game::{Game, GameFailure, GarbageCollector, JvmContext, JvmSettings};
 use launcher_install::{Installers, Instance, InstanceId, Instances, LaunchProfile};
 use tauri::State;
 
@@ -67,19 +67,6 @@ pub async fn jvm_set_collector(
 }
 
 #[tauri::command]
-pub async fn jvm_set_preset(
-    instance: InstanceId,
-    preset: Option<FlagPreset>,
-    instances: State<'_, Instances>,
-    installers: State<'_, Installers>,
-    game: State<'_, Game>,
-) -> Result<JvmSettings, GameFailure> {
-    let instance = usable_instance(&instance, &instances).await?;
-    let context = Context::of(&instance, &instances, &installers).await;
-    Ok(game.set_preset(&instance, context.as_ref(), preset).await?)
-}
-
-#[tauri::command]
 pub async fn jvm_set_flags(
     instance: InstanceId,
     flags: String,
@@ -91,6 +78,51 @@ pub async fn jvm_set_flags(
     let context = Context::of(&instance, &instances, &installers).await;
     Ok(game
         .set_extra_flags(&instance, context.as_ref(), flags)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn jvm_set_flags_on(
+    instance: InstanceId,
+    on: bool,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+) -> Result<JvmSettings, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    let context = Context::of(&instance, &instances, &installers).await;
+    Ok(game
+        .set_extra_flags_on(&instance, context.as_ref(), on)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn jvm_set_environment(
+    instance: InstanceId,
+    environment: String,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+) -> Result<JvmSettings, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    let context = Context::of(&instance, &instances, &installers).await;
+    Ok(game
+        .set_environment(&instance, context.as_ref(), environment)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn jvm_set_environment_on(
+    instance: InstanceId,
+    on: bool,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+) -> Result<JvmSettings, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    let context = Context::of(&instance, &instances, &installers).await;
+    Ok(game
+        .set_environment_on(&instance, context.as_ref(), on)
         .await?)
 }
 

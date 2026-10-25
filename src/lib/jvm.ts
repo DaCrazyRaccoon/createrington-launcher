@@ -1,22 +1,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import type { FlagPreset } from "./generated/FlagPreset";
 import type { GarbageCollector } from "./generated/GarbageCollector";
 import type { JavaInfo } from "./generated/JavaInfo";
 import type { JavaSetting } from "./generated/JavaSetting";
 import type { JvmSettings } from "./generated/JvmSettings";
 import type { OtherJava } from "./generated/OtherJava";
-import type { PresetInfo } from "./generated/PresetInfo";
 import { invokeFor } from "./instances";
 
-export type {
-  FlagPreset,
-  GarbageCollector,
-  JavaInfo,
-  JavaSetting,
-  JvmSettings,
-  OtherJava,
-  PresetInfo,
-};
+export type { GarbageCollector, JavaInfo, JavaSetting, JvmSettings, OtherJava };
 
 export const COLLECTOR_NAMES: Record<GarbageCollector, string> = {
   default: "Java's default (G1)",
@@ -42,18 +32,34 @@ export function setJvmCollector(
   return invokeFor<JvmSettings>("jvm_set_collector", instance, { collector });
 }
 
-export function setJvmPreset(
-  instance: string,
-  preset: FlagPreset | null,
-): Promise<JvmSettings> {
-  return invokeFor<JvmSettings>("jvm_set_preset", instance, { preset });
-}
-
 export function setJvmFlags(
   instance: string,
   flags: string,
 ): Promise<JvmSettings> {
   return invokeFor<JvmSettings>("jvm_set_flags", instance, { flags });
+}
+
+export function setJvmFlagsOn(
+  instance: string,
+  on: boolean,
+): Promise<JvmSettings> {
+  return invokeFor<JvmSettings>("jvm_set_flags_on", instance, { on });
+}
+
+export function setJvmEnvironment(
+  instance: string,
+  environment: string,
+): Promise<JvmSettings> {
+  return invokeFor<JvmSettings>("jvm_set_environment", instance, {
+    environment,
+  });
+}
+
+export function setJvmEnvironmentOn(
+  instance: string,
+  on: boolean,
+): Promise<JvmSettings> {
+  return invokeFor<JvmSettings>("jvm_set_environment_on", instance, { on });
 }
 
 export function resetJvm(instance: string): Promise<JvmSettings> {
@@ -74,7 +80,9 @@ export function isJvmDefault(settings: JvmSettings): boolean {
   return (
     settings.java.kind === "launcher" &&
     settings.collector === "default" &&
-    settings.preset === null &&
-    settings.extraFlags === ""
+    settings.extraFlags === "" &&
+    settings.extraFlagsOn &&
+    settings.environment === "" &&
+    settings.environmentOn
   );
 }

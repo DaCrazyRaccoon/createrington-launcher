@@ -8,9 +8,10 @@ import {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
+  Switch,
 } from "@createrington/ui";
 import { RotateCcw } from "lucide-react";
-import type { Jvm } from "@/pages/modpack/options/hooks/use-jvm";
+import type { Jvm, TypedField } from "@/pages/modpack/options/hooks/use-jvm";
 import {
   COLLECTOR_NAMES,
   isJvmDefault,
@@ -24,12 +25,14 @@ import { SettingRow, SettingText } from "@/components/ui/setting-rows";
 
 const LAUNCHER = "launcher";
 const PICK = "pick";
-const NONE = "none";
 const LAUNCHER_HINT = "Installed by the launcher for this version of Minecraft";
 const NOT_INSTALLED_HINT = "Installed with the modpack";
+const OFF_HINT = "Kept, but the game starts without them";
 const FLAGS_HINT = "Added after the launcher's own flags";
 const FLAGS_EXAMPLE =
   "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
+const ENVIRONMENT_HINT = "NAME=value pairs the game starts with";
+const ENVIRONMENT_EXAMPLE = "MESA_GL_VERSION_OVERRIDE=4.5";
 
 interface JvmRowsProps {
   jvm: Jvm;
@@ -140,79 +143,45 @@ function CollectorRow({ jvm, settings, disabled }: JvmRowsProps) {
   );
 }
 
-function PresetRow({ jvm, settings, disabled }: JvmRowsProps) {
-  const shown =
-    settings.presets.find((preset) => preset.id === settings.preset) ??
-    settings.presets[0] ??
-    null;
-
-  return (
-    <div className="flex flex-col gap-2">
-      <SettingRow
-        name="Flag preset"
-        hint="A known set of flags for a modded client"
-      >
-        <Select
-          value={settings.preset ?? NONE}
-          disabled={disabled || settings.presets.length === 0}
-          onValueChange={(value) =>
-            jvm.choosePreset(
-              value === NONE
-                ? null
-                : (value as JvmSettings["presets"][number]["id"]),
-            )
-          }
-        >
-          <SelectTrigger size="sm" aria-label="Flag preset">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="end">
-            <SelectItem value={NONE}>None</SelectItem>
-            {settings.presets.map((preset) => (
-              <SelectItem key={preset.id} value={preset.id}>
-                {preset.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </SettingRow>
-      {shown && (
-        <div className="bg-muted/40 rounded-md px-3 py-2">
-          <p className="text-muted-foreground text-xs">
-            {shown.name} {shown.id === settings.preset ? "adds" : "would add"}{" "}
-            {shown.flags.length} flags for {COLLECTOR_NAMES[settings.collector]}
-          </p>
-          <p className="text-muted-foreground mt-1 font-mono text-[11.5px] leading-relaxed break-all select-text">
-            {shown.flags.join(" ")}
-          </p>
-        </div>
-      )}
-    </div>
-  );
+interface TypedRowProps {
+  name: string;
+  hint: string;
+  example: string;
+  field: TypedField;
+  on: boolean;
+  disabled: boolean;
 }
 
-function FlagsField({ jvm, disabled }: JvmRowsProps) {
-  const problem = jvm.flagsProblem;
+function TypedRow({ name, hint, example, field, on, disabled }: TypedRowProps) {
+  const problem = field.problem;
 
   return (
     <div className="flex flex-col gap-2">
-      <SettingText
-        name="Extra JVM flags"
-        hint={problem ?? FLAGS_HINT}
-        problem={problem !== null}
-      />
+      <div className="flex min-h-9 items-center justify-between gap-4">
+        <SettingText
+          name={name}
+          hint={problem ?? (on ? hint : OFF_HINT)}
+          problem={problem !== null}
+        />
+        <Switch
+          checked={on}
+          disabled={disabled}
+          aria-label={`${name} on`}
+          onCheckedChange={field.turn}
+        />
+      </div>
       <Input
-        aria-label="Extra JVM flags"
+        aria-label={name}
         aria-invalid={problem !== null || undefined}
-        className="h-8 font-mono text-xs md:text-xs"
-        placeholder={FLAGS_EXAMPLE}
+        className={cn("h-8 font-mono text-xs md:text-xs", !on && "opacity-50")}
+        placeholder={example}
         spellCheck={false}
-        value={jvm.flags}
+        value={field.text}
         disabled={disabled}
-        onChange={(event) => jvm.typeFlags(event.target.value)}
-        onBlur={jvm.saveFlags}
+        onChange={(event) => field.type(event.target.value)}
+        onBlur={field.save}
         onKeyDown={(event) => {
-          if (event.key === "Enter") jvm.saveFlags();
+          if (event.key === "Enter") field.save();
         }}
       />
     </div>
@@ -224,11 +193,25 @@ export function JvmRows({ jvm, settings, disabled }: JvmRowsProps) {
     <>
       <JavaRow jvm={jvm} settings={settings} disabled={disabled} />
       <CollectorRow jvm={jvm} settings={settings} disabled={disabled} />
-      <PresetRow jvm={jvm} settings={settings} disabled={disabled} />
-      <FlagsField jvm={jvm} settings={settings} disabled={disabled} />
+      <TypedRow
+        name="Java arguments"
+        hint={FLAGS_HINT}
+        example={FLAGS_EXAMPLE}
+        field={jvm.flags}
+        on={settings.extraFlagsOn}
+        disabled={disabled}
+      />
+      <TypedRow
+        name="Environment variables"
+        hint={ENVIRONMENT_HINT}
+        example={ENVIRONMENT_EXAMPLE}
+        field={jvm.environment}
+        on={settings.environmentOn}
+        disabled={disabled}
+      />
       <SettingRow
         name="Reset"
-        hint="Back to the launcher's Java, Java's default collector and no flags"
+        hint="Back to the launcher's Java, Java's default collector, no arguments and no variables"
       >
         <Button
           variant="outline"

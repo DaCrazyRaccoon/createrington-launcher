@@ -487,6 +487,7 @@ impl Game {
             .args(arguments(
                 profile, &player, folder, memory_mb, &jvm.flags, quick_play,
             ))
+            .envs(jvm.environment.iter().map(|(name, value)| (name, value)))
             .current_dir(folder)
             .stdin(Stdio::null())
             .stdout(output)

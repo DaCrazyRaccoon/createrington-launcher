@@ -49,109 +49,37 @@ impl GarbageCollector {
     }
 }
 
-/// A known set of flags for a modded client.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "kebab-case")]
-pub enum FlagPreset {
-    /// Brucethemoose's client flags: the shared set plus the ones for the collector in use.
-    Brucethemoose,
-}
-
-impl FlagPreset {
-    pub const ALL: [Self; 1] = [Self::Brucethemoose];
-    /// The oldest Java the presets were checked on. They are not for Java 8.
-    pub const LEAST_JAVA: u32 = 17;
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Brucethemoose => "Brucethemoose, client",
-        }
-    }
-
-    /// The flags this preset adds when the game runs on `collector`, before the player's own flags.
-    pub fn flags(self, collector: GarbageCollector) -> Vec<String> {
-        match self {
-            Self::Brucethemoose => {
-                let shared = [
-                    "-XX:+UnlockExperimentalVMOptions",
-                    "-XX:+UnlockDiagnosticVMOptions",
-                    "-XX:+AlwaysActAsServerClassMachine",
-                    "-XX:+AlwaysPreTouch",
-                    "-XX:+DisableExplicitGC",
-                    "-XX:+UseNUMA",
-                    "-XX:NmethodSweepActivity=1",
-                    "-XX:ReservedCodeCacheSize=400M",
-                    "-XX:NonNMethodCodeHeapSize=12M",
-                    "-XX:ProfiledCodeHeapSize=194M",
-                    "-XX:NonProfiledCodeHeapSize=194M",
-                    "-XX:-DontCompileHugeMethods",
-                    "-XX:MaxNodeLimit=240000",
-                    "-XX:NodeLimitFudgeFactor=8000",
-                    "-XX:+UseVectorCmov",
-                    "-XX:+PerfDisableSharedMem",
-                    "-XX:+UseFastUnorderedTimeStamps",
-                    "-XX:+UseCriticalJavaThreadPriority",
-                    "-XX:ThreadPriorityPolicy=1",
-                ];
-                let collector: &[&str] = match collector {
-                    GarbageCollector::Default => &[
-                        "-XX:AllocatePrefetchStyle=3",
-                        "-XX:MaxGCPauseMillis=37",
-                        "-XX:G1HeapRegionSize=16M",
-                        "-XX:G1NewSizePercent=23",
-                        "-XX:G1ReservePercent=20",
-                        "-XX:SurvivorRatio=32",
-                        "-XX:G1MixedGCCountTarget=3",
-                        "-XX:G1HeapWastePercent=20",
-                        "-XX:InitiatingHeapOccupancyPercent=10",
-                        "-XX:G1RSetUpdatingPauseTimePercent=0",
-                        "-XX:MaxTenuringThreshold=1",
-                        "-XX:G1SATBBufferEnqueueingThresholdPercent=30",
-                        "-XX:G1ConcMarkStepDurationMillis=5.0",
-                        "-XX:GCTimeRatio=99",
-                    ],
-                    GarbageCollector::Zgc => &["-XX:AllocatePrefetchStyle=1", "-XX:-ZProactive"],
-                    GarbageCollector::Shenandoah => &[
-                        "-XX:ShenandoahGCMode=iu",
-                        "-XX:ShenandoahGuaranteedGCInterval=1000000",
-                        "-XX:AllocatePrefetchStyle=1",
-                    ],
-                };
-                shared
-                    .iter()
-                    .chain(collector)
-                    .map(|flag| (*flag).to_owned())
-                    .collect()
-            }
-        }
-    }
-}
-
-/// A preset as the window offers it: its name and the flags it adds for the collector in use.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct PresetInfo {
-    pub id: FlagPreset,
-    pub name: String,
-    pub flags: Vec<String>,
-}
-
-impl PresetInfo {
-    pub(crate) fn of(preset: FlagPreset, collector: GarbageCollector) -> Self {
-        Self {
-            id: preset,
-            name: preset.name().to_owned(),
-            flags: preset.flags(collector),
-        }
-    }
-}
-
 /// Why a flag the player typed was not kept. The text is what the player reads.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct FlagRefused(String);
+
+/// Why an environment variable the player typed was not kept. The text is what the player reads.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct EnvironmentRefused(String);
+
+/// The `NAME=value` pairs in `text`, split as flags are. A name is letters, digits and underscores and does not start with a digit.
+pub(crate) fn split_environment(text: &str) -> Result<Vec<(String, String)>, EnvironmentRefused> {
+    split_flags(text)
+        .into_iter()
+        .map(|entry| {
+            let (name, value) = entry.split_once('=').ok_or_else(|| {
+                EnvironmentRefused(format!("{entry} is not a variable. Write NAME=value."))
+            })?;
+            let mut characters = name.chars();
+            let starts_well = characters
+                .next()
+                .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
+            if !starts_well || !characters.all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err(EnvironmentRefused(format!(
+                    "{entry} has no valid name. A name is letters, digits and underscores."
+                )));
+            }
+            Ok((name.to_owned(), value.to_owned()))
+        })
+        .collect()
+}
 
 /// The flags in `text`, split on whitespace. Double quotes keep what they enclose together and are dropped.
 pub(crate) fn split_flags(text: &str) -> Vec<String> {
@@ -246,26 +174,6 @@ mod tests {
     }
 
     #[test]
-    fn preset_adds_the_flags_of_the_collector_in_use() {
-        let g1 = FlagPreset::Brucethemoose.flags(GarbageCollector::Default);
-        let zgc = FlagPreset::Brucethemoose.flags(GarbageCollector::Zgc);
-        assert!(g1.contains(&"-XX:G1NewSizePercent=23".to_owned()));
-        assert!(g1.contains(&"-XX:+UnlockExperimentalVMOptions".to_owned()));
-        assert!(!g1.iter().any(|flag| flag.contains("ZProactive")));
-        assert!(zgc.contains(&"-XX:-ZProactive".to_owned()));
-        assert!(!zgc.iter().any(|flag| flag.starts_with("-XX:G1")));
-        assert!(!zgc.iter().any(|flag| picks_collector(flag)));
-        assert_eq!(
-            PresetInfo::of(FlagPreset::Brucethemoose, GarbageCollector::Zgc),
-            PresetInfo {
-                id: FlagPreset::Brucethemoose,
-                name: "Brucethemoose, client".to_owned(),
-                flags: zgc,
-            }
-        );
-    }
-
-    #[test]
     fn flags_split_on_whitespace_and_quotes_keep_a_value_together() {
         assert_eq!(split_flags(""), Vec::<String>::new());
         assert_eq!(split_flags("   \n "), Vec::<String>::new());
@@ -326,12 +234,42 @@ mod tests {
     }
 
     #[test]
-    fn collector_and_preset_serialise_for_the_ui() {
-        assert_eq!(serde_json::to_value(GarbageCollector::Zgc).unwrap(), "zgc");
+    fn environment_is_name_value_pairs_with_a_valid_name() {
         assert_eq!(
-            serde_json::to_value(FlagPreset::Brucethemoose).unwrap(),
-            "brucethemoose"
+            split_environment("").unwrap(),
+            Vec::<(String, String)>::new()
         );
+        assert_eq!(
+            split_environment(r#"MESA_GL_VERSION_OVERRIDE=4.5 _X= "JAVA_TOOL_OPTIONS=-Da=b c""#)
+                .unwrap(),
+            [
+                ("MESA_GL_VERSION_OVERRIDE".to_owned(), "4.5".to_owned()),
+                ("_X".to_owned(), String::new()),
+                ("JAVA_TOOL_OPTIONS".to_owned(), "-Da=b c".to_owned()),
+            ]
+        );
+        let refused = |text: &str| split_environment(text).unwrap_err().to_string();
+        assert_eq!(
+            refused("FOO=1 BAR"),
+            "BAR is not a variable. Write NAME=value."
+        );
+        assert_eq!(
+            refused("1ST=x"),
+            "1ST=x has no valid name. A name is letters, digits and underscores."
+        );
+        assert_eq!(
+            refused("=x"),
+            "=x has no valid name. A name is letters, digits and underscores."
+        );
+        assert_eq!(
+            refused("A-B=x"),
+            "A-B=x has no valid name. A name is letters, digits and underscores."
+        );
+    }
+
+    #[test]
+    fn collector_serialises_for_the_ui() {
+        assert_eq!(serde_json::to_value(GarbageCollector::Zgc).unwrap(), "zgc");
         assert_eq!(
             serde_json::from_str::<GarbageCollector>("\"shenandoah\"").unwrap(),
             GarbageCollector::Shenandoah

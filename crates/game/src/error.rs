@@ -4,7 +4,10 @@ use launcher_auth::{AuthFailureKind, PlayerError};
 use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
-use crate::{jvm::FlagRefused, share::ShareError};
+use crate::{
+    jvm::{EnvironmentRefused, FlagRefused},
+    share::ShareError,
+};
 
 /// Why the game did not start or could not be followed. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
@@ -16,6 +19,8 @@ pub enum GameError {
     Java(String),
     #[error(transparent)]
     Flag(#[from] FlagRefused),
+    #[error(transparent)]
+    Environment(#[from] EnvironmentRefused),
     #[error("This Java does not have that garbage collector.")]
     Collector,
     #[error("Your sign-in has expired. Sign in again to play.")]
@@ -48,6 +53,8 @@ pub enum GameFailureKind {
     Java,
     /// A JVM flag the player typed is the launcher's to set, or no flag.
     Flag,
+    /// An environment variable the player typed is not `NAME=value`.
+    Environment,
     /// The Java in effect does not have the garbage collector asked for.
     Collector,
     SignedOut,
@@ -78,6 +85,7 @@ impl GameError {
             Self::AlreadyRunning => GameFailureKind::AlreadyRunning,
             Self::Java(_) => GameFailureKind::Java,
             Self::Flag(_) => GameFailureKind::Flag,
+            Self::Environment(_) => GameFailureKind::Environment,
             Self::Collector => GameFailureKind::Collector,
             Self::SignedOut => GameFailureKind::SignedOut,
             Self::Install(error) => GameFailureKind::Install(error.kind()),

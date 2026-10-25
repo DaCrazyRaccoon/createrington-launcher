@@ -9,6 +9,7 @@ export type GameFailureKind =
   | "already-running"
   | "java"
   | "flag"
+  | "environment"
   | "collector"
   | "signed-out"
   | "folder"
