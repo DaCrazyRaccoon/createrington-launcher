@@ -164,6 +164,7 @@ pub fn holdings(found: &Found) -> io::Result<Vec<Holding>> {
             let entries: Vec<String> = names
                 .iter()
                 .filter(|name| Kind::of_entry(name) == Some(*kind))
+                .filter(|name| holds_a_file(&folder.join(name)))
                 .cloned()
                 .collect();
             holding_of(*kind, entries, found, folder)
@@ -206,9 +207,6 @@ fn holding_of(kind: Kind, entries: Vec<String>, found: &Found, folder: &Path) ->
             let (count, off) = added_mods(found, folder);
             holding.count = count;
             holding.off = off;
-            if count == Some(0) {
-                holding.entries.clear();
-            }
         }
         Kind::Memory => {
             holding.count = found.memory_mb.map(|mb| mb as u32);
@@ -216,7 +214,42 @@ fn holding_of(kind: Kind, entries: Vec<String>, found: &Found, folder: &Path) ->
         }
         _ => {}
     }
+    let none_counted = match kind {
+        Kind::Worlds | Kind::Screenshots | Kind::Schematics | Kind::Mods => {
+            holding.count == Some(0)
+        }
+        Kind::Packs => holding.count == Some(0) && holding.second == 0,
+        _ => false,
+    };
+    if none_counted {
+        holding.entries.clear();
+        holding.names.clear();
+    }
     holding
+}
+
+/// Whether `path` is a file, or a folder with a file somewhere in it. Links are not followed.
+fn holds_a_file(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !metadata.is_dir() {
+        return metadata.is_file();
+    }
+    let mut folders = vec![path.to_owned()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            match entry.file_type() {
+                Ok(kind) if kind.is_file() => return true,
+                Ok(kind) if kind.is_dir() => folders.push(entry.path()),
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 /// The mods of `found` its modpack does not ship and how many of them are switched off: as the CurseForge app's instance file says, every jar of an instance without a modpack, unknown for the rest.
@@ -368,6 +401,32 @@ mod tests {
         ] {
             assert_eq!(Kind::of_entry(name), kind, "{name}");
         }
+    }
+
+    #[test]
+    fn empty_folders_and_nothing_counted_hold_nothing() {
+        let game = scratch_dir("holdings-empty");
+        std::fs::create_dir_all(game.join("schematics")).unwrap();
+        std::fs::create_dir_all(game.join("kubejs").join("server_scripts")).unwrap();
+        write(&game.join("saves").join("readme.txt"), "not a world");
+        write(&game.join("screenshots").join("notes.txt"), "not a picture");
+        std::fs::create_dir_all(game.join("resourcepacks")).unwrap();
+        write(&game.join("config").join("deep").join("a.toml"), "a = 1");
+
+        let held = holdings(&found(&game, Launcher::Curseforge, false)).unwrap();
+        let of = |kind: Kind| held.iter().find(|holding| holding.kind == kind).unwrap();
+        for kind in [
+            Kind::Schematics,
+            Kind::Kubejs,
+            Kind::Worlds,
+            Kind::Screenshots,
+            Kind::Packs,
+            Kind::Mods,
+        ] {
+            assert!(of(kind).entries.is_empty(), "{kind:?}");
+        }
+        assert_eq!(of(Kind::Configs).entries, vec!["config"]);
+        let _ = std::fs::remove_dir_all(&game);
     }
 
     #[test]

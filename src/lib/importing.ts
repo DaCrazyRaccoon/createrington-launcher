@@ -164,7 +164,7 @@ export function holdingAmount(
   }
   if (sizes === null) return null;
   const size = sizes.find((one) => one.kind === holding.kind);
-  return size ? sizeLabel(size.bytes) : "";
+  return size && size.bytes > 0 ? sizeLabel(size.bytes) : "";
 }
 
 export function copiedBytes(

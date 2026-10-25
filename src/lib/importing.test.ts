@@ -153,6 +153,11 @@ describe("holdings", () => {
       holdingAmount(worlds, [{ kind: "worlds", bytes: 4_900_000_000 }]),
     ).toBe("4.9 GB");
     expect(holdingAmount(holding("servers", []), null)).toBe("");
+    expect(
+      holdingAmount(holding("options", ["options.txt"]), [
+        { kind: "options", bytes: 0 },
+      ]),
+    ).toBe("");
   });
 
   it("are ticked when present, except other files", () => {
