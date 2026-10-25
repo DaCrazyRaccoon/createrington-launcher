@@ -61,7 +61,7 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    /// Mojang's releases, read once an hour. When Mojang cannot be reached, the last answer of this run serves.
+    /// Mojang's releases, read once an hour and shared by the registry and the installers of every instance: a version a pack is checked against was listed within the hour, or longer ago when Mojang cannot be reached, since the last answer of this run serves then.
     pub(crate) async fn releases(&self) -> Result<Releases, InstallError> {
         let kept = self.latest.remembered_releases();
         if let Some((read_at, releases)) = &kept {
