@@ -56,6 +56,9 @@ pub enum InstallError {
     UnknownLoader(String),
     #[error("{loader} is not made for Minecraft {minecraft}.")]
     LoaderMismatch { loader: String, minecraft: String },
+    /// `loader` is the loader's name without a version: no version of it exists for this Minecraft version.
+    #[error("{loader} was never made for Minecraft {minecraft}.")]
+    LoaderNeverMade { loader: String, minecraft: String },
     #[error("The mod loader's installer is in a form this launcher does not understand. Check for a launcher update.")]
     Profile,
     #[error("A downloaded file is damaged. Try again.")]
@@ -236,7 +239,7 @@ impl InstallError {
             Self::UnsupportedVersion(_) => "unsupported-version",
             Self::NoRuntime => "no-runtime",
             Self::UnknownLoader(_) => "unknown-loader",
-            Self::LoaderMismatch { .. } => "loader-mismatch",
+            Self::LoaderMismatch { .. } | Self::LoaderNeverMade { .. } => "loader-mismatch",
             Self::UnsupportedLoader(_) | Self::Profile => "unsupported-loader",
             Self::Processor(_) => "processor",
             Self::NotInstalled => "not-installed",

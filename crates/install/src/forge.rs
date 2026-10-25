@@ -42,11 +42,47 @@ pub(crate) enum Family {
     NeoForge,
 }
 
+/// Where a family's builds for a Minecraft version lie on its Maven, and how a build is named there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Line {
+    group: &'static str,
+    artifact: &'static str,
+    /// A build is named with the Minecraft version in front of the loader's own, like `1.20.1-47.1.106`, Forge's way. NeoForge names its own builds after the Minecraft version instead, like `21.1.249`.
+    forge_named: bool,
+}
+
+const FORGE_LINE: Line = Line {
+    group: "net/minecraftforge",
+    artifact: "forge",
+    forge_named: true,
+};
+const NEOFORGE_LINE: Line = Line {
+    group: "net/neoforged",
+    artifact: "neoforge",
+    forge_named: false,
+};
+/// NeoForge's first line, for Minecraft 1.20.1: a fork of Forge 47 under its own `forge` artifact, named like Forge's builds.
+const NEOFORGE_FORGE_LINE: Line = Line {
+    group: "net/neoforged",
+    artifact: "forge",
+    forge_named: true,
+};
+const NEOFORGE_FORGE_MINECRAFT: &str = "1.20.1";
+
 impl Family {
-    fn group(self) -> &'static str {
+    fn line(self, minecraft_version: &str) -> Line {
         match self {
-            Self::Forge => "net/minecraftforge",
-            Self::NeoForge => "net/neoforged",
+            Self::Forge => FORGE_LINE,
+            Self::NeoForge if minecraft_version == NEOFORGE_FORGE_MINECRAFT => NEOFORGE_FORGE_LINE,
+            Self::NeoForge => NEOFORGE_LINE,
+        }
+    }
+
+    /// Whether the family ever published a build for `minecraft_version`: NeoForge began at Minecraft 1.20.1, Forge long before any version this launcher installs.
+    fn made_for(self, minecraft_version: &str) -> bool {
+        match self {
+            Self::Forge => true,
+            Self::NeoForge => !before_neoforge(minecraft_version),
         }
     }
 
@@ -144,18 +180,41 @@ impl Build<'_> {
         format!("{} {}", self.family.title(), self.version)
     }
 
+    fn line(&self) -> Line {
+        self.family.line(self.minecraft_version)
+    }
+
     fn maven_version(&self) -> String {
-        match self.family {
-            Family::Forge => format!("{}-{}", self.minecraft_version, self.version),
-            Family::NeoForge => self.version.to_owned(),
+        match self.line().forge_named {
+            true => format!("{}-{}", self.minecraft_version, self.version),
+            false => self.version.to_owned(),
         }
     }
 
     fn unknown(&self) -> InstallError {
-        InstallError::UnknownLoader(match self.family {
-            Family::Forge => format!("{} for Minecraft {}", self.name(), self.minecraft_version),
-            Family::NeoForge => self.name(),
+        InstallError::UnknownLoader(match self.line().forge_named {
+            true => format!("{} for Minecraft {}", self.name(), self.minecraft_version),
+            false => self.name(),
         })
+    }
+
+    fn never_made(&self) -> InstallError {
+        InstallError::LoaderNeverMade {
+            loader: self.family.title().to_owned(),
+            minecraft: self.minecraft_version.to_owned(),
+        }
+    }
+}
+
+/// Minecraft 1.20 and older: they came out before NeoForge's first release, for 1.20.1.
+fn before_neoforge(minecraft_version: &str) -> bool {
+    let mut parts = minecraft_version.split('.').map(str::parse::<u32>);
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(Ok(1)), Some(Ok(major)), minor) => {
+            let minor = minor.and_then(Result::ok).unwrap_or(0);
+            (major, minor) < (20, 1)
+        }
+        _ => false,
     }
 }
 
@@ -269,27 +328,33 @@ struct Processing {
     outputs: Vec<String>,
 }
 
-/// The versions of the loader its Maven publishes for `minecraft_version`, the stable ones first and each group the newest first. NeoForge names a version after the Minecraft version it builds on (`21.1.264` for 1.21.1, `26.3.0.94` for 26.3), Forge puts the Minecraft version in front of its own (`1.21.1-52.1.20`), which is left out here.
+/// The versions of the loader its Maven publishes for `minecraft_version`, the stable ones first and each group the newest first, none for a Minecraft version the loader was never made for. NeoForge names a version after the Minecraft version it builds on (`21.1.264` for 1.21.1, `26.3.0.94` for 26.3), Forge puts the Minecraft version in front of its own (`1.21.1-52.1.20`), which is left out here, as it is for NeoForge's builds for 1.20.1 (`1.20.1-47.1.106`).
 async fn versions(
     downloader: &Downloader,
     maven_url: &str,
     family: Family,
     minecraft_version: &str,
 ) -> Result<Vec<LoaderVersion>, InstallError> {
-    let (group, artifact) = (family.group(), family.id());
-    let url = format!("{maven_url}/{group}/{artifact}/maven-metadata.xml");
+    if !family.made_for(minecraft_version) {
+        return Ok(Vec::new());
+    }
+    let line = family.line(minecraft_version);
+    let url = format!(
+        "{maven_url}/{}/{}/maven-metadata.xml",
+        line.group, line.artifact
+    );
     let listed = fetch_bytes(downloader, &url, None).await?;
     Ok(versions_for(
         &String::from_utf8_lossy(&listed),
-        family,
+        line,
         minecraft_version,
     ))
 }
 
-fn versions_for(metadata: &str, family: Family, minecraft_version: &str) -> Vec<LoaderVersion> {
-    let prefix = match family {
-        Family::Forge => Some(format!("{minecraft_version}-")),
-        Family::NeoForge => neoforge_prefix(minecraft_version),
+fn versions_for(metadata: &str, line: Line, minecraft_version: &str) -> Vec<LoaderVersion> {
+    let prefix = match line.forge_named {
+        true => Some(format!("{minecraft_version}-")),
+        false => neoforge_prefix(minecraft_version),
     };
     let Some(prefix) = prefix else {
         return Vec::new();
@@ -301,9 +366,9 @@ fn versions_for(metadata: &str, family: Family, minecraft_version: &str) -> Vec<
         .map(|(version, _)| version.trim())
         .filter_map(|version| {
             let own = version.strip_prefix(&prefix)?;
-            let listed = match family {
-                Family::Forge => own,
-                Family::NeoForge => version,
+            let listed = match line.forge_named {
+                true => own,
+                false => version,
             };
             Some(LoaderVersion {
                 version: listed.to_owned(),
@@ -350,7 +415,9 @@ async fn fetch_installer(
     build: &Build<'_>,
     path: &Path,
 ) -> Result<(), InstallError> {
-    let (group, artifact) = (build.family.group(), build.family.id());
+    let Line {
+        group, artifact, ..
+    } = build.line();
     let version = build.maven_version();
     let url =
         format!("{maven_url}/{group}/{artifact}/{version}/{artifact}-{version}-installer.jar");
@@ -387,6 +454,9 @@ async fn plan(
     build: &Build<'_>,
     minecraft: &VersionMetadata,
 ) -> Result<Option<ForgePlan>, InstallError> {
+    if !build.family.made_for(build.minecraft_version) {
+        return Err(build.never_made());
+    }
     let place = place(shared, build)?;
     let installer = place.work.join(INSTALLER_FILE);
     fetch_installer(downloader, maven_url, build, &installer).await?;
@@ -588,6 +658,7 @@ pub(crate) mod tests {
     pub(crate) const FORGE_VERSION: &str = "52.1.0";
     const NEOFORGE_METADATA: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<metadata>\n  <groupId>net.neoforged</groupId>\n  <artifactId>neoforge</artifactId>\n  <versioning>\n    <latest>26.3.0.94</latest>\n    <versions>\n      <version>21.0.167</version>\n      <version>21.1.0-beta</version>\n      <version>21.1.9</version>\n      <version>21.1.100</version>\n      <version>21.10.64</version>\n      <version>26.1.0.0-alpha.1+snapshot-1</version>\n      <version>26.1.2.122</version>\n      <version>26.3.0.0-beta</version>\n      <version>26.3.0.94</version>\n      <version>21.1.99</version>\n    </versions>\n  </versioning>\n</metadata>\n";
     const FORGE_METADATA: &str = "<metadata><versioning><versions><version>1.21-51.0.33</version><version>1.21.1-52.1.2</version><version>1.21.10-60.1.18</version><version>1.21.1-52.1.20</version><version>26.3-66.0.13</version></versions></versioning></metadata>";
+    const NEOFORGE_FORGE_METADATA: &str = "<metadata><groupId>net.neoforged</groupId><artifactId>forge</artifactId><versioning><versions><version>1.20.1-47.1.5</version><version>1.20.1-47.1.106</version><version>1.20.1-47.1.99</version></versions></versioning></metadata>";
 
     fn listed(found: &[LoaderVersion]) -> Vec<(&str, bool)> {
         found
@@ -598,7 +669,7 @@ pub(crate) mod tests {
 
     #[test]
     fn neoforge_versions_of_a_minecraft_version_are_told_apart_by_name_and_ordered_newest_first() {
-        let of = |minecraft| versions_for(NEOFORGE_METADATA, Family::NeoForge, minecraft);
+        let of = |minecraft| versions_for(NEOFORGE_METADATA, NEOFORGE_LINE, minecraft);
 
         assert_eq!(
             listed(&of("1.21.1")),
@@ -620,19 +691,52 @@ pub(crate) mod tests {
             listed(&of("26.1")),
             [("26.1.0.0-alpha.1+snapshot-1", false)]
         );
-        assert!(of("1.20.1").is_empty());
         assert!(of("1").is_empty());
         assert!(of("1.21.1.1").is_empty());
     }
 
     #[test]
     fn forge_versions_of_a_minecraft_version_lose_its_name_and_are_ordered_newest_first() {
-        let of = |minecraft| versions_for(FORGE_METADATA, Family::Forge, minecraft);
+        let of = |minecraft| versions_for(FORGE_METADATA, FORGE_LINE, minecraft);
 
         assert_eq!(listed(&of("1.21.1")), [("52.1.20", true), ("52.1.2", true)]);
         assert_eq!(listed(&of("1.21")), [("51.0.33", true)]);
         assert_eq!(listed(&of("26.3")), [("66.0.13", true)]);
         assert!(of("1.20.1").is_empty());
+    }
+
+    #[test]
+    fn neoforge_for_minecraft_1_20_1_lies_under_the_forge_artifact_named_like_forge() {
+        assert_eq!(Family::NeoForge.line("1.20.1"), NEOFORGE_FORGE_LINE);
+        assert_eq!(Family::NeoForge.line("1.20.2"), NEOFORGE_LINE);
+        assert_eq!(Family::NeoForge.line("1.21.1"), NEOFORGE_LINE);
+        assert_eq!(Family::Forge.line("1.20.1"), FORGE_LINE);
+
+        let of = |minecraft| versions_for(NEOFORGE_FORGE_METADATA, NEOFORGE_FORGE_LINE, minecraft);
+        assert_eq!(
+            listed(&of("1.20.1")),
+            [("47.1.106", true), ("47.1.99", true), ("47.1.5", true)]
+        );
+        assert!(of("1.20.2").is_empty());
+
+        let build = Build {
+            family: Family::NeoForge,
+            version: "47.1.106",
+            minecraft_version: "1.20.1",
+        };
+        assert_eq!(build.maven_version(), "1.20.1-47.1.106");
+        assert_eq!(neoforge("21.1.249").maven_version(), "21.1.249");
+    }
+
+    #[test]
+    fn neoforge_was_never_made_before_minecraft_1_20_1() {
+        for minecraft in ["1.20", "1.19.4", "1.19", "1.16.5", "1.12.2", "1.7.10"] {
+            assert!(!Family::NeoForge.made_for(minecraft), "{minecraft}");
+            assert!(Family::Forge.made_for(minecraft), "{minecraft}");
+        }
+        for minecraft in ["1.20.1", "1.20.2", "1.21", "1.21.1", "26.1", "26.3.1"] {
+            assert!(Family::NeoForge.made_for(minecraft), "{minecraft}");
+        }
     }
     const UNIVERSAL: &str = "net.neoforged:neoforge:21.1.249:universal";
     const LOADER: &str = "net.neoforged.fancymodloader:loader:4.0.44";
@@ -701,6 +805,17 @@ pub(crate) mod tests {
         let sha1 = Sha1::of(&installer).to_string();
         site.page(&format!("{page}.sha1"), sha1.as_bytes());
         page
+    }
+
+    fn publish_installer_at(site: &Site, page: &str, profile: &Value, metadata: &Value) {
+        let installer = archive_of(&[
+            (PROFILE_ENTRY, &serde_json::to_vec(profile).unwrap()),
+            (VERSION_ENTRY, &serde_json::to_vec(metadata).unwrap()),
+            ("data/client.lzma", b"patches"),
+        ]);
+        site.page(page, &installer);
+        let sha1 = Sha1::of(&installer).to_string();
+        site.page(&format!("{page}.sha1"), sha1.as_bytes());
     }
 
     pub(crate) fn publish(
@@ -1253,6 +1368,61 @@ pub(crate) mod tests {
             setup.plan_of(&escape).await,
             Err(InstallError::UnsafePath)
         ));
+        setup.clean();
+    }
+
+    #[tokio::test]
+    async fn neoforge_for_minecraft_1_20_1_is_planned_from_its_forge_named_installer() {
+        let setup = Setup::new("neoforge-1-20-1", json!([])).await;
+        let (profile, version, _) = parts(&setup.site, "1.20.1", json!([]));
+        let page = "/maven/net/neoforged/forge/1.20.1-47.1.106/forge-1.20.1-47.1.106-installer.jar";
+        publish_installer_at(&setup.site, page, &profile, &version);
+        let build = Build {
+            family: Family::NeoForge,
+            version: "47.1.106",
+            minecraft_version: "1.20.1",
+        };
+
+        let plan = setup.plan_of(&build).await.unwrap().unwrap();
+
+        assert_eq!(plan.name, "NeoForge 47.1.106");
+        assert_eq!(
+            plan.metadata_path,
+            setup
+                .shared
+                .join("neoforge")
+                .join("1.20.1-47.1.106")
+                .join(METADATA_FILE)
+        );
+        assert_eq!(setup.asked_for(page), 1);
+        let unpublished = Build {
+            version: "47.1.999",
+            ..build
+        };
+        assert!(matches!(
+            setup.plan_of(&unpublished).await,
+            Err(InstallError::UnknownLoader(name)) if name == "NeoForge 47.1.999 for Minecraft 1.20.1"
+        ));
+        setup.clean();
+    }
+
+    #[tokio::test]
+    async fn neoforge_for_a_minecraft_version_before_its_first_is_reported_as_never_made() {
+        let setup = Setup::new("neoforge-never-made", json!([])).await;
+        let before = Build {
+            family: Family::NeoForge,
+            version: "47.1.106",
+            minecraft_version: "1.19.4",
+        };
+
+        let result = setup.plan_of(&before).await.map(|plan| plan.is_some());
+
+        assert!(matches!(
+            result,
+            Err(InstallError::LoaderNeverMade { loader, minecraft })
+                if loader == "NeoForge" && minecraft == "1.19.4"
+        ));
+        assert!(setup.site.requests().is_empty());
         setup.clean();
     }
 }
