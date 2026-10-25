@@ -36,16 +36,17 @@ function generate(into) {
       },
     },
   );
-  if (result.status !== 0) process.exit(result.status ?? 1);
+  return result.status ?? 1;
 }
 
 async function format(dir) {
   for (const name of readdirSync(dir)) {
     const file = join(dir, name);
-    const config = await prettier.resolveConfig(file);
+    const destination = join(committed, name);
+    const config = await prettier.resolveConfig(destination);
     const formatted = await prettier.format(readFileSync(file, "utf8"), {
       ...config,
-      filepath: file,
+      filepath: destination,
     });
     writeFileSync(file, formatted);
   }
@@ -80,27 +81,33 @@ function differences(fresh) {
   return problems;
 }
 
-const scratch = mkdtempSync(join(tmpdir(), "launcher-bindings-"));
-try {
-  generate(scratch);
+async function run(scratch) {
+  const status = generate(scratch);
+  if (status !== 0) return status;
   await format(scratch);
-  if (check) {
-    const problems = differences(scratch);
-    if (problems.length > 0) {
-      console.error(
-        "The generated TypeScript types are stale, run pnpm bindings:",
-      );
-      for (const problem of problems) console.error(`  ${problem}`);
-      process.exit(1);
-    }
-    console.log("The generated TypeScript types are up to date");
-  } else {
+  if (!check) {
     rmSync(committed, { recursive: true, force: true });
     cpSync(scratch, committed, { recursive: true });
     console.log(
       `Wrote ${filesOf(committed).length} files to src/lib/generated`,
     );
+    return 0;
   }
+  const problems = differences(scratch);
+  if (problems.length > 0) {
+    console.error(
+      "The generated TypeScript types are stale, run pnpm bindings:",
+    );
+    for (const problem of problems) console.error(`  ${problem}`);
+    return 1;
+  }
+  console.log("The generated TypeScript types are up to date");
+  return 0;
+}
+
+const scratch = mkdtempSync(join(tmpdir(), "launcher-bindings-"));
+try {
+  process.exitCode = await run(scratch);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
