@@ -11,11 +11,11 @@ use crate::{
     error::InstallError,
     history::{DownloadAction, DownloadItem, DownloadKind},
     installer::{Installer, Step, Stop},
-    instance::Origin,
     layout::safe_relative,
     marker::{self, Versioned},
     pack::{self, DISABLED_SUFFIX},
     progress::Progress,
+    runtime::is_ready,
     world_lock::{world_open, SESSION_LOCK},
 };
 
@@ -88,12 +88,13 @@ impl<'a> Carrying<'a> {
         Ok(())
     }
 
-    /// Whether the files have to wait for an install: the instance's modpack is not installed yet, or it has no modpack and its game is checked by an install, which is quick once the game is in place.
+    /// Whether the files have to wait for an install: the instance's modpack is not installed yet, or the game it runs on is not in the shared folder, as for a new instance without a modpack whose Minecraft version or loader no other instance installed. Otherwise `run` copies them now: the window starts no install for an instance that is ready to play.
     pub async fn waits_for_install(self) -> Result<bool, InstallError> {
-        Ok(match self.installer.instance.origin {
-            Origin::Custom { .. } => true,
-            _ => self.installer.record().await?.is_none(),
-        })
+        let Some(game) = self.installer.game().await? else {
+            return Ok(true);
+        };
+        let shared = self.installer.shared.layout.shared();
+        Ok(!is_ready(&shared, &game).await?)
     }
 
     /// Copies what `prepare` noted, as a run of its own that shows its progress and can be cancelled. For an instance whose modpack is installed already: any other gets the files at the end of its install. Nothing noted ends at once.

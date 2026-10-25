@@ -80,6 +80,18 @@ async fn an_instance_without_a_pack_gets_the_files_at_the_end_of_its_install() {
     assert!(!instance.join(CARRY_FILE).exists());
     let status = installer.status();
     assert!(!status.running);
+
+    write(&other.join("servers.dat"), b"player servers");
+    carrying
+        .prepare(carry_of(&other, &["servers.dat"]))
+        .await
+        .unwrap();
+    assert!(!carrying.waits_for_install().await.unwrap());
+    carrying.run().await.unwrap();
+    assert_eq!(
+        std::fs::read(instance.join("servers.dat")).unwrap(),
+        b"player servers"
+    );
     let _ = std::fs::remove_dir_all(&other);
 }
 
