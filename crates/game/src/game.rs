@@ -33,10 +33,49 @@ const LOG_SUFFIX: &str = "log";
 const PREVIOUS_LOG_SUFFIX: &str = "previous.log";
 const LAUNCHER_NAME: &str = "createrington-launcher";
 const USER_TYPE: &str = "msa";
-const QUICK_PLAY_MULTIPLAYER: &str = "is_quick_play_multiplayer";
 const WINDOW_POLL: Duration = Duration::from_millis(500);
 const WINDOW_WAIT: Duration = Duration::from_secs(300);
 const PLAYTIME_SAVE: Duration = Duration::from_secs(300);
+
+/// Where the game goes on start instead of its title screen, when its version can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickPlay<'a> {
+    /// Joins the server at this address.
+    Server(&'a str),
+    /// Opens the world in this folder of the instance's `saves`.
+    World(&'a str),
+}
+
+impl<'a> QuickPlay<'a> {
+    fn feature(self) -> &'static str {
+        match self {
+            Self::Server(_) => "is_quick_play_multiplayer",
+            Self::World(_) => "is_quick_play_singleplayer",
+        }
+    }
+
+    fn placeholder(self) -> &'static str {
+        match self {
+            Self::Server(_) => "quickPlayMultiplayer",
+            Self::World(_) => "quickPlaySingleplayer",
+        }
+    }
+
+    fn target(self) -> &'a str {
+        match self {
+            Self::Server(target) | Self::World(target) => target,
+        }
+    }
+}
+
+impl fmt::Display for QuickPlay<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Server(server) => write!(formatter, "on {server}"),
+            Self::World(world) => write!(formatter, "in the world {world}"),
+        }
+    }
+}
 
 /// Who plays. The access token is handed to the game and to nothing else.
 #[derive(Clone)]
@@ -382,16 +421,16 @@ impl Game {
         Ok(count)
     }
 
-    /// Starts the game of this instance and returns when it has ended. With `server`, the game connects to that address instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.
+    /// Starts the game of this instance and returns when it has ended. With `quick_play`, the game joins that server or opens that world instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.
     pub async fn play(
         &self,
         instance: &Instance,
         profile: &LaunchProfile,
         player: Player,
-        server: Option<&str>,
+        quick_play: Option<QuickPlay<'_>>,
         on_window: impl FnOnce(),
     ) -> Result<GameExit, GameError> {
-        self.play_when(instance, profile, player, server, || Ok(()), on_window)
+        self.play_when(instance, profile, player, quick_play, || Ok(()), on_window)
             .await
     }
 
@@ -401,7 +440,7 @@ impl Game {
         instance: &Instance,
         profile: &LaunchProfile,
         player: Player,
-        server: Option<&str>,
+        quick_play: Option<QuickPlay<'_>>,
         allowed: impl FnOnce() -> Result<(), GameError>,
         on_window: impl FnOnce(),
     ) -> Result<GameExit, GameError> {
@@ -419,9 +458,9 @@ impl Game {
             .values
             .get("version_name")
             .map_or("", String::as_str);
-        let headline = match server {
-            Some(server) => format!(
-                "Starting Minecraft {version} for {} with {memory_mb} MB on {server}",
+        let headline = match quick_play {
+            Some(quick_play) => format!(
+                "Starting Minecraft {version} for {} with {memory_mb} MB {quick_play}",
                 player.name
             ),
             None => format!(
@@ -432,7 +471,7 @@ impl Game {
         let (output, errors) = open_log(&log, &headline).await;
 
         let mut game = Command::new(&profile.java)
-            .args(arguments(profile, &player, folder, memory_mb, server))
+            .args(arguments(profile, &player, folder, memory_mb, quick_play))
             .current_dir(folder)
             .stdin(Stdio::null())
             .stdout(output)
@@ -666,7 +705,7 @@ fn arguments(
     player: &Player,
     game_directory: &Path,
     memory_mb: u64,
-    server: Option<&str>,
+    quick_play: Option<QuickPlay<'_>>,
 ) -> Vec<String> {
     let mut values: HashMap<&str, &str> = profile
         .values
@@ -685,12 +724,14 @@ fn arguments(
         ("launcher_name", LAUNCHER_NAME),
         ("launcher_version", env!("CARGO_PKG_VERSION")),
     ]);
-    let joining = server.and_then(|server| {
-        let arguments = profile.feature_arguments.get(QUICK_PLAY_MULTIPLAYER);
+    let joining = quick_play.and_then(|quick_play| {
+        let arguments = profile.feature_arguments.get(quick_play.feature());
         if arguments.is_none() {
-            log::warn!("this version of Minecraft cannot join a server on start, it opens on the title screen");
+            log::warn!(
+                "this version of Minecraft cannot start {quick_play}, it opens on the title screen"
+            );
         }
-        values.insert("quickPlayMultiplayer", server);
+        values.insert(quick_play.placeholder(), quick_play.target());
         arguments
     });
 
@@ -885,7 +926,7 @@ mod tests {
             &player("matej"),
             &instance,
             6144,
-            Some("mc.createrington.com"),
+            Some(QuickPlay::Server("mc.createrington.com")),
         );
         let title_screen = arguments(&profile, &player("matej"), &instance, 6144, None);
         assert_eq!(
@@ -900,9 +941,43 @@ mod tests {
             &player("matej"),
             &instance,
             6144,
-            Some("mc.createrington.com"),
+            Some(QuickPlay::Server("mc.createrington.com")),
         );
         assert_eq!(too_old, title_screen);
+    }
+
+    #[test]
+    fn a_world_is_opened_through_the_singleplayer_quick_play_arguments() {
+        let mut profile = profile(PathBuf::from("java"), PathBuf::from("natives"));
+        profile.feature_arguments.insert(
+            "is_quick_play_singleplayer".to_owned(),
+            vec![
+                "--quickPlaySingleplayer".to_owned(),
+                "${quickPlaySingleplayer}".to_owned(),
+            ],
+        );
+        let instance = Path::new("instances").join("staging");
+
+        let opening = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            Some(QuickPlay::World("New World (1)")),
+        );
+        let title_screen = arguments(&profile, &player("matej"), &instance, 6144, None);
+        assert_eq!(
+            opening[title_screen.len()..],
+            ["--quickPlaySingleplayer", "New World (1)"]
+        );
+        assert_eq!(
+            QuickPlay::World("New World").to_string(),
+            "in the world New World"
+        );
+        assert_eq!(
+            QuickPlay::Server("mc.createrington.com").to_string(),
+            "on mc.createrington.com"
+        );
     }
 
     #[test]

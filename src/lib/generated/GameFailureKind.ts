@@ -18,5 +18,7 @@ export type GameFailureKind =
   | "share-network"
   | "share-refused"
   | "address"
+  | "world"
+  | "world-in-use"
   | InstallFailureKind
   | AuthFailureKind;

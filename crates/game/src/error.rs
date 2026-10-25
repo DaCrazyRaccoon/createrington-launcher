@@ -27,6 +27,8 @@ pub enum GameError {
     Settings(#[source] io::Error),
     #[error("Could not read the stored settings, so the setting was not changed.")]
     UnreadableSettings(#[source] io::Error),
+    #[error("A world of this modpack is still being changed. Play once it is done.")]
+    WorldInUse,
 }
 
 /// What a failure of a game command is to the window, which branches on it: the game's own reasons, or the kind of the install or sign-in trouble underneath. Travels in kebab-case, `AlreadyRunning` as `already-running`.
@@ -47,6 +49,9 @@ pub enum GameFailureKind {
     ShareRefused,
     /// The server address the game was asked to join is not one.
     Address,
+    /// The world the game was asked to open is not one of the instance.
+    World,
+    WorldInUse,
     #[serde(untagged)]
     Install(InstallFailureKind),
     /// Renewing the sign-in failed for a reason of its own while the player stays signed in.
@@ -66,6 +71,7 @@ impl GameError {
             Self::Wait(_) => GameFailureKind::Wait,
             Self::Settings(_) => GameFailureKind::Settings,
             Self::UnreadableSettings(_) => GameFailureKind::SettingsUnreadable,
+            Self::WorldInUse => GameFailureKind::WorldInUse,
         }
     }
 }

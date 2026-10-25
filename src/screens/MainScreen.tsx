@@ -16,6 +16,7 @@ import { usePresencePage } from "@/screens/hooks/use-presence-page";
 import { useReleaseNotes } from "@/hooks/use-release-notes";
 import { usePackVersions } from "@/pages/modpack/versions/hooks/use-pack-versions";
 import { useReleases } from "@/pages/modpack/versions/hooks/use-releases";
+import { useSaves } from "@/pages/modpack/saves/hooks/use-saves";
 import { useScreenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useServers } from "@/pages/servers/hooks/use-servers";
 import type { Session } from "@/hooks/use-session";
@@ -152,6 +153,11 @@ export function MainScreen({
   const screenshots = useScreenshots(
     instance.id,
     navigation.page === "screenshots",
+    action.playing,
+  );
+  const saves = useSaves(
+    instance.id,
+    navigation.page === "saves",
     action.playing,
   );
   const logShare = useLogShare(instance.id, action.playing);
@@ -341,6 +347,7 @@ export function MainScreen({
               memory={memory}
               share={logShare}
               screenshots={screenshots}
+              saves={saves}
               gameElsewhere={
                 library.playing !== null && library.playing !== instance.id
               }

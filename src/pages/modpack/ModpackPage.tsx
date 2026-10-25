@@ -9,6 +9,7 @@ import type { Memory } from "@/hooks/use-memory";
 import type { ModpackSection } from "@/hooks/use-navigation";
 import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-versions";
 import type { Releases } from "@/pages/modpack/versions/hooks/use-releases";
+import type { Saves } from "@/pages/modpack/saves/hooks/use-saves";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { Modpack } from "@/lib/modpack";
@@ -16,6 +17,7 @@ import { ContentsPage } from "@/pages/modpack/contents/ContentsPage";
 import { OptionsPage } from "@/pages/modpack/options/OptionsPage";
 import { OverviewPage } from "@/pages/modpack/overview/OverviewPage";
 import { TitledPage } from "@/components/page-frame";
+import { SavesPage } from "@/pages/modpack/saves/SavesPage";
 import { ScreenshotsPage } from "@/pages/modpack/screenshots/ScreenshotsPage";
 import { PackVersionsTab } from "@/pages/modpack/versions/PackVersionsTab";
 import { VersionsTab } from "@/pages/modpack/versions/VersionsTab";
@@ -34,6 +36,7 @@ interface ModpackPageProps {
   memory: Memory;
   share: LogShare;
   screenshots: Screenshots;
+  saves: Saves;
   gameElsewhere: boolean;
   curseforge: CurseforgeAccess | null;
   packSiteUnavailable: boolean;
@@ -43,7 +46,7 @@ interface ModpackPageProps {
 }
 
 const TITLES: Record<
-  Exclude<ModpackSection, "overview" | "contents" | "screenshots">,
+  Exclude<ModpackSection, "overview" | "contents" | "screenshots" | "saves">,
   string
 > = {
   versions: "Versions",
@@ -64,6 +67,7 @@ export function ModpackPage({
   memory,
   share,
   screenshots,
+  saves,
   gameElsewhere,
   curseforge,
   packSiteUnavailable,
@@ -71,6 +75,17 @@ export function ModpackPage({
   onOpenSettings,
   onOpenKeySettings,
 }: ModpackPageProps) {
+  if (page === "saves") {
+    return (
+      <SavesPage
+        key={instance}
+        saves={saves}
+        action={action}
+        gameElsewhere={gameElsewhere}
+        notice={notice}
+      />
+    );
+  }
   if (page === "screenshots") {
     return (
       <ScreenshotsPage

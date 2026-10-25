@@ -13,6 +13,7 @@ use launcher_core::config;
 use launcher_game::{Game, LogShare};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
 use launcher_presence::Presence;
+use launcher_saves::Saves;
 use launcher_screenshots::Screenshots;
 use launcher_servers::Servers;
 use tauri::{Manager, WebviewWindowBuilder};
@@ -88,6 +89,7 @@ pub fn run() {
             app.manage(installers);
             app.manage(Servers::new(&layout)?);
             app.manage(Screenshots::new(&layout));
+            app.manage(Saves::new());
             app.manage(modrinth);
             app.manage(Changelogs::new());
             app.manage(Categories::new());
@@ -208,7 +210,19 @@ pub fn run() {
             commands::screenshots::screenshot_delete,
             commands::screenshots::screenshot_copy,
             commands::screenshots::screenshot_reveal,
-            commands::screenshots::screenshots_folder_open
+            commands::screenshots::screenshots_folder_open,
+            commands::saves::saves_list,
+            commands::saves::saves_sizes,
+            commands::saves::saves_backups,
+            commands::saves::save_back_up,
+            commands::saves::save_restore,
+            commands::saves::save_duplicate,
+            commands::saves::save_rename,
+            commands::saves::save_delete,
+            commands::saves::save_backup_delete,
+            commands::saves::save_reveal,
+            commands::saves::save_backup_reveal,
+            commands::saves::saves_folder_open
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,0 +1,28 @@
+[package]
+name = "launcher-saves"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+bindings = ["dep:ts-rs", "launcher-install/bindings"]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+launcher-install = { path = "../install" }
+log = "0.4"
+serde.workspace = true
+serde_json.workspace = true
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "rt"] }
+trash = "5"
+ts-rs = { workspace = true, optional = true }
+zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+launcher-core = { path = "../core" }
+tokio = { version = "1", features = ["fs", "macros", "rt", "rt-multi-thread"] }

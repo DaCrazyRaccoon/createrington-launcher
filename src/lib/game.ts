@@ -10,8 +10,9 @@ export type { GameExit, MemorySettings, Playtime };
 export function startGame(
   instance: string,
   server: string | null = null,
+  world: string | null = null,
 ): Promise<GameExit> {
-  return invokeFor<GameExit>("game_start", instance, { server });
+  return invokeFor<GameExit>("game_start", instance, { server, world });
 }
 
 export function isGameRunning(instance: string): Promise<boolean> {
