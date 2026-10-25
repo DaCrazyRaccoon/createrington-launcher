@@ -643,12 +643,14 @@ fn named(name: &str) -> Option<String> {
     }
 }
 
-/// The newest release of each of the app's packs as the app last said, shared by the installers of every instance: a Library full of instances, a check on every window focus and the check right before the game ask the app once a minute per pack, not once per look. While the app is being asked about a pack, a second asker waits for that answer instead of asking too.
+/// The newest release of each of the app's packs as the app last said, and the newest version of each other modpack that runs on a game as its site last said, shared by the installers of every instance: a Library full of instances, a check on every window focus and the check right before the game ask once a minute per pack, not once per look. While a pack or a version is being asked about, a second asker waits for that answer instead of asking too.
 struct LatestPacks {
     fresh_for: Duration,
     packs: Mutex<HashMap<String, (Instant, Pack)>>,
     /// The packs the app is being asked about right now. A receiver closes once its asker is done.
     asking: Mutex<HashMap<String, watch::Receiver<()>>>,
+    /// By site, project and game: the site's answer, also when nothing fits, since that answer costs every page of the pack's files.
+    versions: Mutex<HashMap<String, (Instant, Option<ContentFile>)>>,
 }
 
 impl LatestPacks {
@@ -657,6 +659,7 @@ impl LatestPacks {
             fresh_for,
             packs: Mutex::default(),
             asking: Mutex::default(),
+            versions: Mutex::default(),
         }
     }
 
@@ -671,6 +674,19 @@ impl LatestPacks {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(slug.to_owned(), (Instant::now(), pack.clone()));
+    }
+
+    fn remembered_version(&self, key: &str) -> Option<Option<ContentFile>> {
+        let versions = self.versions.lock().unwrap_or_else(PoisonError::into_inner);
+        let (asked_at, newest) = versions.get(key)?;
+        (asked_at.elapsed() < self.fresh_for).then(|| newest.clone())
+    }
+
+    fn remember_version(&self, key: &str, newest: &Option<ContentFile>) {
+        self.versions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key.to_owned(), (Instant::now(), newest.clone()));
     }
 
     /// Claims the asking about `slug`, or hands out what to wait on while another asker holds it.
@@ -894,7 +910,7 @@ impl Installers {
         })
     }
 
-    /// One page of the versions of the modpack `instance` installs from, as `pack_versions` lists them, with the version the instance holds and the newest one that runs on its game. `NoPack` for an instance whose pack no site knows. CurseForge is asked with the player's key when one is set, through `app` otherwise.
+    /// One page of the versions of the modpack `instance` installs from, as `pack_versions` lists them, with the version the instance holds and the newest one that runs on its game. The first page names the newest one itself, and what it says is kept for the next check; a later page asks `newest_pack_version`. `NoPack` for an instance whose pack no site knows. CurseForge is asked with the player's key when one is set, through `app` otherwise.
     pub async fn instance_pack_versions(
         &self,
         instance: &Instance,
@@ -919,6 +935,22 @@ impl Installers {
             other @ ProjectSource::Other(_) => return Err(InstallError::ContentNotFound(other)),
         };
         let newest = match &game {
+            Some(game) if page.page == 0 => {
+                let on_page = listed
+                    .files
+                    .iter()
+                    .find(|file| fits_target(file, &target))
+                    .cloned();
+                match on_page {
+                    None if listed.pagination.total_pages > 1 => {
+                        installer.newest_pack_version(app, game).await?
+                    }
+                    found => {
+                        installer.remember_newest_pack_version(game, found.as_ref());
+                        found
+                    }
+                }
+            }
             Some(game) => installer.newest_pack_version(app, game).await?,
             None => None,
         };
@@ -1604,7 +1636,31 @@ impl Installer {
         Ok(kept.map(|kept| kept.game().clone()))
     }
 
-    /// The newest version of the modpack on its site that runs on `game`, for an instance that installs from a pack file the site knows. `None` when the site has none, and for every other instance. CurseForge is asked with the player's key when one is set, through `app` otherwise.
+    /// What the newest version of the instance's modpack for `game` is remembered under: the site, the project and the game. `None` for an instance that installs from no pack file a site knows.
+    fn newest_version_key(&self, game: &GameVersion) -> Option<String> {
+        let (site, Some(project_id)) = self.instance.origin.pack_site()? else {
+            return None;
+        };
+        let site_name = match site {
+            ProjectSource::Modrinth => "modrinth",
+            ProjectSource::Curseforge => "curseforge",
+            ProjectSource::Other(_) => return None,
+        };
+        let target = manage::target_of(game);
+        Some(format!(
+            "{site_name}/{project_id}/{}",
+            manage::target_key(&target)
+        ))
+    }
+
+    /// Keeps `newest` as the site's word on the newest version of the instance's modpack for `game`, as `newest_pack_version` would have found it.
+    fn remember_newest_pack_version(&self, game: &GameVersion, newest: Option<&ContentFile>) {
+        if let Some(key) = self.newest_version_key(game) {
+            self.latest.remember_version(&key, &newest.cloned());
+        }
+    }
+
+    /// The newest version of the modpack on its site that runs on `game`, for an instance that installs from a pack file the site knows. `None` when the site has none, and for every other instance. CurseForge is asked with the player's key when one is set, through `app` otherwise. The site's answer is kept for a minute per pack and game, shared by every installer, since it costs every page of the pack's files until one fits. A second asker waits for the answer under way and takes it; when that answer does not come, it asks on its own.
     pub(crate) async fn newest_pack_version(
         &self,
         app: &impl AppContent,
@@ -1613,8 +1669,24 @@ impl Installer {
         let Some((site, Some(project_id))) = self.instance.origin.pack_site() else {
             return Ok(None);
         };
+        let Some(key) = self.newest_version_key(game) else {
+            return Ok(None);
+        };
+        if let Some(newest) = self.latest.remembered_version(&key) {
+            return Ok(newest);
+        }
+        let asking = match self.latest.ask(&format!("version:{key}")) {
+            Ok(asking) => Some(asking),
+            Err(mut waiting) => {
+                let _ = waiting.changed().await;
+                if let Some(newest) = self.latest.remembered_version(&key) {
+                    return Ok(newest);
+                }
+                None
+            }
+        };
         let target = manage::target_of(game);
-        match site {
+        let answer = match site {
             ProjectSource::Modrinth => {
                 newest_fitting(&*self.sites.modrinth, project_id, &target, |_| true).await
             }
@@ -1622,7 +1694,12 @@ impl Installer {
                 newest_fitting(&self.curseforge(app), project_id, &target, |_| true).await
             }
             ProjectSource::Other(_) => Ok(None),
+        };
+        if let Ok(newest) = &answer {
+            self.latest.remember_version(&key, newest);
         }
+        drop(asking);
+        answer
     }
 
     /// The version with this ID of the modpack the instance installs from, as its site describes it. `ContentNotFound` for a version of another project, `PackUnfit` for one this launcher does not install.
@@ -6544,6 +6621,73 @@ displayURL = "https://example.com/handmade"
             .unwrap();
         write_pack_zip(instance.folder(), version, files);
         (installers.new_for(&instance), source, site, root)
+    }
+
+    #[tokio::test]
+    async fn the_newest_version_of_a_pack_is_asked_for_once_a_minute_per_game() {
+        let (installers, site, root, _) =
+            installers_remembering("installer-cf-pack-newest-kept", LATEST_FRESH_FOR).await;
+        let source = publish_pack(
+            &site,
+            "1.21.1",
+            &format!("neoforge-{VERSION}"),
+            &MODS,
+            OVERRIDES,
+        );
+        let origin = Origin::Curseforge {
+            project_id: Some("995001".into()),
+            file_id: Some("9010443".into()),
+        };
+        let instance = Instances::new(&root, Channel::Dev)
+            .create_pack("Createrington Pack", origin, None)
+            .await
+            .unwrap();
+        let zip = write_pack_zip(instance.folder(), "2.0.0", &MODS);
+        let installer = installers.new_for(&instance);
+        site.page("/packs/old.zip", &zip);
+        *source.versions.lock().unwrap() = vec![PackFile {
+            project_id: 995001,
+            file_id: 9_010_443,
+            file_name: "pack-2.0.0.zip".into(),
+            size: zip.len() as u64,
+            sha1: Sha1::of(&zip).to_string(),
+            folder: PackFolder::Mods,
+            source: Some(PackFileSource::Curseforge),
+            url: Some(site.url("/packs/old.zip")),
+            page_url: None,
+            project: None,
+        }];
+        let game = GameVersion::parse("1.21.1", Some(&format!("neoforge-{VERSION}"))).unwrap();
+        let asked = || source.asked.load(std::sync::atomic::Ordering::SeqCst);
+
+        let versions = installers
+            .instance_pack_versions(&instance, &source, ContentPage::default())
+            .await
+            .unwrap();
+        assert_eq!(versions.newest.as_deref(), Some("9010443"));
+        assert_eq!(asked(), 1, "the first page names the newest version itself");
+        let newest = installer.newest_pack_version(&source, &game).await.unwrap();
+        assert_eq!(newest.map(|file| file.id), Some("9010443".to_owned()));
+        assert_eq!(asked(), 1, "what the page said is kept for the next check");
+
+        let other_game =
+            GameVersion::parse("1.20.1", Some(&format!("neoforge-{VERSION}"))).unwrap();
+        source.slow.store(true, std::sync::atomic::Ordering::SeqCst);
+        let (first, second) = tokio::join!(
+            installer.newest_pack_version(&source, &other_game),
+            installer.newest_pack_version(&source, &other_game)
+        );
+        source
+            .slow
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(first.unwrap(), None, "nothing fits the other game");
+        assert_eq!(second.unwrap(), None);
+        assert_eq!(asked(), 2, "two askers at once share one listing");
+        installer
+            .newest_pack_version(&source, &other_game)
+            .await
+            .unwrap();
+        assert_eq!(asked(), 2, "an answer that nothing fits is kept too");
     }
 
     #[tokio::test]

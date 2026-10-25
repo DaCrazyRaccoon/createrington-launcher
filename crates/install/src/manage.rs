@@ -248,7 +248,7 @@ fn target_for(game: &GameVersion, kind: &ContentKind) -> Result<ContentTarget, I
 }
 
 /// The target as the cache keys answers by it, so an answer given for one release is not served for another.
-fn target_key(target: &ContentTarget) -> String {
+pub(crate) fn target_key(target: &ContentTarget) -> String {
     format!(
         "{}/{}",
         target.minecraft_version.as_deref().unwrap_or_default(),

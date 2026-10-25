@@ -581,7 +581,7 @@ impl<A: AppContent + ?Sized> AppContent for &A {
     }
 }
 
-fn with_query(path: &str, pairs: &[(&str, &str)]) -> String {
+pub(crate) fn with_query(path: &str, pairs: &[(&str, &str)]) -> String {
     let mut url = Url::parse("http://app.invalid/").unwrap_or_else(|_| unreachable!());
     url.query_pairs_mut().extend_pairs(pairs);
     match url.query() {
