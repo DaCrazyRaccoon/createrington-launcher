@@ -93,8 +93,8 @@ impl ReleaseGame {
     fn of_loader(minecraft_version: &str, loader: Option<&Loader>) -> Self {
         Self {
             minecraft_version: minecraft_version.to_owned(),
-            loader: loader.map(Loader::kind),
-            loader_version: loader.map(|loader| loader.version().to_owned()),
+            loader: loader.map(|loader| loader.kind),
+            loader_version: loader.map(|loader| loader.version.clone()),
         }
     }
 }

@@ -31,7 +31,7 @@ impl Plans {
     pub(crate) fn size(&self) -> u64 {
         self.java.as_ref().map_or(0, JavaPlan::size)
             + self.client.as_ref().map_or(0, ClientPlan::size)
-            + self.loader.as_ref().map_or(0, LoaderPlan::size)
+            + self.loader.as_ref().map_or(0, |loader| loader.size())
     }
 
     /// What the plans take on the drive, the loader's working files included.

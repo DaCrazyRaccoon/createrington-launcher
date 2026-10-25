@@ -15,7 +15,7 @@ use crate::{
     hash::Sha1,
     identify, inspect,
     installer::{seconds_now, Installer, PROJECTS_FRESH_FOR_SECS},
-    loader::{GameVersion, Loader},
+    loader::{GameVersion, Loader, LoaderKind},
     pack::{self, key, toggled, PackRecord},
 };
 
@@ -97,11 +97,11 @@ fn kind_of(folder: PackFolder) -> ContentKind {
 }
 
 fn content_loader(loader: &Loader) -> ContentLoader {
-    match loader {
-        Loader::NeoForge(_) => ContentLoader::Neoforge,
-        Loader::Forge(_) => ContentLoader::Forge,
-        Loader::Fabric(_) => ContentLoader::Fabric,
-        Loader::Quilt(_) => ContentLoader::Quilt,
+    match loader.kind {
+        LoaderKind::NeoForge => ContentLoader::Neoforge,
+        LoaderKind::Forge => ContentLoader::Forge,
+        LoaderKind::Fabric => ContentLoader::Fabric,
+        LoaderKind::Quilt => ContentLoader::Quilt,
     }
 }
 
