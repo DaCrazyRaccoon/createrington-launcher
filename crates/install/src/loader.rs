@@ -83,28 +83,34 @@ pub(crate) trait LoaderInstall: Send {
 /// Everything a loader still needs, worked out before the first file is downloaded.
 pub(crate) type LoaderPlan = Box<dyn LoaderInstall>;
 
-/// Which mod loader a release runs on, without its version: every loader this launcher installs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LoaderKind {
-    NeoForge,
-    Forge,
-    Fabric,
-    Quilt,
+/// Every loader this launcher installs, each as the value of its family that stands for it. A new loader is one line here and one file with its family's `LoaderFamily` impl.
+macro_rules! known_loaders {
+    ($($kind:ident => $family:expr,)+) => {
+        /// Which mod loader a release runs on, without its version.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        pub enum LoaderKind {
+            $($kind,)+
+        }
+
+        impl LoaderKind {
+            const ALL: &'static [Self] = &[$(Self::$kind,)+];
+
+            /// The loader's family, as the value of it that stands for this loader.
+            pub(crate) fn family(self) -> &'static dyn LoaderFamily {
+                match self {
+                    $(Self::$kind => $family,)+
+                }
+            }
+        }
+    };
 }
 
-impl LoaderKind {
-    const ALL: [Self; 4] = [Self::NeoForge, Self::Forge, Self::Fabric, Self::Quilt];
-
-    /// The loader's family, as the value of it that stands for this loader.
-    pub(crate) fn family(self) -> &'static dyn LoaderFamily {
-        match self {
-            Self::NeoForge => &forge::Family::NeoForge,
-            Self::Forge => &forge::Family::Forge,
-            Self::Fabric => &fabric::Family::Fabric,
-            Self::Quilt => &fabric::Family::Quilt,
-        }
-    }
+known_loaders! {
+    NeoForge => &forge::Family::NeoForge,
+    Forge => &forge::Family::Forge,
+    Fabric => &fabric::Family::Fabric,
+    Quilt => &fabric::Family::Quilt,
 }
 
 /// The mod loader a pack runs on, with its version.
@@ -119,7 +125,8 @@ impl Loader {
     /// Reads the name a CurseForge pack manifest gives its loader, like `neoforge-21.1.249`, `forge-47.4.10`, `fabric-0.16.5` or `quilt-0.29.2`. A loader this launcher does not install is an error, so it is never taken for a pack without a loader. A Forge name that carries the Minecraft version too, like Forge's Maven name `forge-1.20.1-47.4.10`, is refused rather than read as a version.
     pub fn parse(id: &str) -> Result<Self, InstallError> {
         LoaderKind::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .find_map(|kind| {
                 let family = kind.family();
                 id.strip_prefix(family.id())?
