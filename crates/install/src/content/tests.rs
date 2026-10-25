@@ -2,11 +2,15 @@ use serde_json::json;
 
 use super::*;
 use crate::{
+    cache::{CachedInspection, ProjectCache},
     download::Downloader,
+    identify::inspect_entries,
+    inspect::FileInfo,
     pack::{
         self,
         tests::{publish_pack, MODS, OVERRIDES},
     },
+    plan,
     progress::Progress,
     testing::{archive_of, scratch_dir, Site},
 };
@@ -58,7 +62,7 @@ async fn install_pack(instance: &Path, site: &Site) -> PackRecord {
     let source = publish_pack(site, "1.21.1", LOADER, &MODS, OVERRIDES);
     let downloader = Downloader::for_tests();
     let progress = Progress::new();
-    let plan = pack::plan(
+    let plan = plan::plan_release(
         instance,
         &downloader,
         &source,

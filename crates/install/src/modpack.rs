@@ -13,6 +13,7 @@ use crate::{
     loader::GameVersion,
     manage, mrpack,
     pack::{self, InstallOutcome, PackRecord},
+    plan,
     progress::Progress,
     runtime::is_ready,
 };
@@ -303,7 +304,7 @@ impl<'a> Modpack<'a> {
         }
         let checked = repair.then_some(progress);
         let kept = kept.is_some();
-        let pack = pack::plan(
+        let pack = plan::plan_release(
             instance,
             &installer.shared.downloader,
             source,
@@ -433,7 +434,7 @@ impl<'a> Modpack<'a> {
                 )
                 .await?;
                 listing.record.kept = keeps;
-                pack::plan_listed(instance, listing, repair.then_some(progress)).await?
+                plan::plan_listed(instance, listing, repair.then_some(progress)).await?
             }
             KeptPack::Curseforge(manifest) => {
                 let curseforge = installer.curseforge(app);
@@ -445,7 +446,7 @@ impl<'a> Modpack<'a> {
                 .await?;
                 let mut release = PackRecord::of_pack_file(manifest.version(), &game);
                 release.kept = keeps;
-                pack::plan_zip(
+                plan::plan_zip(
                     instance,
                     &instance.join(cfpack::PACK_ZIP),
                     manifest.shipped,

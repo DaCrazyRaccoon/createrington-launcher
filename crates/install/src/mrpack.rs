@@ -14,7 +14,8 @@ use crate::{
     layout::safe_relative,
     loader::GameVersion,
     marker::InstalledFile,
-    pack::{self, ListedFile, Listing, PackRecord},
+    pack::{self, PackRecord},
+    plan::{self, ListedFile, Listing},
 };
 
 /// The pack file an instance of a Modrinth modpack keeps, as it was given to the launcher.
@@ -275,7 +276,7 @@ pub(crate) async fn listing(
         .collect();
     shipped.sort();
     let overrides =
-        pack::measure_overrides(path, &index.name, shipped, pack::MAX_OVERRIDES_BYTES).await?;
+        plan::measure_overrides(path, &index.name, shipped, pack::MAX_OVERRIDES_BYTES).await?;
     Ok(Listing {
         record: PackRecord::of_pack_file(&index.version, &index.game),
         archive: path.to_owned(),
@@ -627,13 +628,13 @@ pub(crate) mod tests {
         assert_eq!(
             listing.overrides,
             [
-                pack::Shipped {
+                plan::Shipped {
                     path: "config/sodium.toml".into(),
                     entry: "client-overrides/config/sodium.toml".into(),
                     size: 15,
                     sha1: Sha1::of(b"client settings"),
                 },
-                pack::Shipped {
+                plan::Shipped {
                     path: "options.txt".into(),
                     entry: "overrides/options.txt".into(),
                     size: 12,

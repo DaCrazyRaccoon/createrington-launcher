@@ -13,7 +13,7 @@ use crate::{
     download::move_into_place,
     error::{with_causes, InstallError},
     hash::Sha1,
-    inspect,
+    identify, inspect,
     installer::{seconds_now, Installer, PROJECTS_FRESH_FOR_SECS},
     loader::{GameVersion, Loader},
     pack::{self, key, toggled, PackRecord},
@@ -484,7 +484,7 @@ impl<'a> ContentManager<'a> {
         if !is_jar(entry) || !entry.enabled {
             return Vec::new();
         }
-        let inspected = content::inspect_entries(
+        let inspected = identify::inspect_entries(
             self.installer.instance.folder(),
             entries.to_vec(),
             &self.installer.shared.cache,

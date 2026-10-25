@@ -9,6 +9,7 @@ use crate::{
     cfpack,
     content::{self, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin},
     error::{with_causes, InstallError},
+    identify::{self, Matched},
     installer::{seconds_now, Installer, DETAILS_TIMEOUT, PROJECTS_FRESH_FOR_SECS},
     instance::Origin,
 };
@@ -116,7 +117,7 @@ impl<'a> ContentsListing<'a> {
             wanted.extend(aged.iter().copied());
         }
         let stale = !aged.is_empty() && !refreshing && ask_app && installer.may_refresh_contents();
-        let identifying = content::identify_entries(
+        let identifying = identify::identify_entries(
             instance,
             &entries,
             record.as_ref(),
@@ -219,9 +220,9 @@ impl<'a> ContentsListing<'a> {
                 installer.projects_failed();
             }
         }
-        let inspected = content::inspect_entries(instance, entries, cache).await;
+        let inspected = identify::inspect_entries(instance, entries, cache).await;
         Ok(Contents {
-            items: content::describe(inspected, projects, by_file_id),
+            items: identify::describe(inspected, projects, by_file_id),
             stale,
         })
     }
@@ -230,7 +231,7 @@ impl<'a> ContentsListing<'a> {
     async fn record_matched(
         self,
         entries: &mut [ContentEntry],
-        matched: Vec<content::Matched>,
+        matched: Vec<Matched>,
         pack_projects: &HashSet<(ProjectSource, String)>,
     ) {
         if matched.is_empty() {
@@ -274,7 +275,7 @@ impl<'a> ContentsListing<'a> {
                 );
                 continue;
             }
-            let unchanged = content::stat(instance, entry)
+            let unchanged = identify::stat(instance, entry)
                 .is_some_and(|(size, modified)| size == found.size && modified == found.modified);
             if !unchanged {
                 log::debug!(

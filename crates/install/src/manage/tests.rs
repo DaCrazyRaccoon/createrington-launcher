@@ -9,9 +9,10 @@ use launcher_content::{ContentError, HashedFile, IdentifiedFile, PackFit, Projec
 use super::*;
 use crate::{
     adding::{DependencyState, Placement},
-    content::{AddedSource, ContentItem, Identified, CONTENT_STAGING_DIR, UNKNOWN_FOR_SECS},
+    content::{AddedSource, ContentItem, Identified, CONTENT_STAGING_DIR},
     hash::Sha1,
     history::DownloadAction,
+    identify::UNKNOWN_FOR_SECS,
     installer::tests::{custom_installer, installer, pack, pack_file_installer, pack_of},
     pack::tests::{Listed, MODS},
     testing::{archive_of, Site},

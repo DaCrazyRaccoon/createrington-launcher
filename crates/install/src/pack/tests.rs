@@ -7,13 +7,17 @@ use launcher_api::{
     ApiError, AppContent, ContentCategory, ContentDownload, ContentFile, ContentFileBatch,
     ContentFiles, ContentFingerprints, ContentKind, ContentLoader, ContentPage,
     ContentProjectDetails, ContentProjects, ContentQuery, ContentSearch, ContentTarget, ErrorCode,
-    PackFolder, PackLoader, PackZip, Pagination, Project, ProjectSource, ReleaseType,
+    PackFiles, PackFolder, PackLoader, PackZip, Pagination, Project, ProjectSource, ReleaseType,
 };
 use serde_json::json;
 
 use super::*;
 use crate::{
+    cache::ProjectCache,
+    download::{Downloader, Hosts},
     error::manual_names,
+    plan::{measure_overrides, plan_release, zip_hosts, Shipped},
+    progress::Progress,
     testing::{archive_of, deflated_archive_of, scratch_dir, Site},
 };
 
@@ -451,7 +455,7 @@ async fn install(
     progress: &Progress,
 ) -> Result<(), InstallError> {
     let downloader = Downloader::for_tests();
-    let plan = plan(
+    let plan = plan_release(
         instance,
         &downloader,
         source,
@@ -470,7 +474,7 @@ async fn install(
 async fn repair(instance: &Path, source: &FakeSource) -> Result<(), InstallError> {
     let downloader = Downloader::for_tests();
     let progress = Progress::new();
-    let plan = plan(
+    let plan = plan_release(
         instance,
         &downloader,
         source,
@@ -1136,7 +1140,7 @@ async fn update_stages_only_the_overrides_it_writes_and_brings_back_one_that_wen
     let source = next(&site, &MODS, overrides);
     let downloader = Downloader::for_tests();
     let progress = Progress::new();
-    let plan = plan(
+    let plan = plan_release(
         &instance,
         &downloader,
         &source,
@@ -1258,7 +1262,7 @@ async fn update_stopped_before_the_swap_leaves_the_installed_release_as_it_was()
     ];
     let source = next(&site, &files, OVERRIDES);
     let downloader = Downloader::for_tests();
-    let update = plan(
+    let update = plan_release(
         &instance,
         &downloader,
         &source,
