@@ -22,6 +22,7 @@ pub struct Instances {
     folder: PathBuf,
     channel: Channel,
     changing: Arc<tokio::sync::Mutex<()>>,
+    creating: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Instances {
@@ -31,6 +32,7 @@ impl Instances {
             folder: Layout::new(root).instances(),
             channel,
             changing: Arc::default(),
+            creating: Arc::default(),
         }
     }
 
@@ -215,24 +217,37 @@ impl Instances {
         Ok(named)
     }
 
-    /// Whether a folder holds an instance file this launcher cannot read, so what that instance runs on is not known. A readable file of another channel is not this channel's instance.
-    pub(crate) async fn any_unreadable(&self) -> io::Result<bool> {
-        let _changing = self.changing.lock().await;
+    /// Keeps new instances from being made until the guard is dropped, so a snapshot stays the whole list. A creation that waits for it holds the lock `list` and `find` take, so they wait as well; the holder must not take that lock itself.
+    pub(crate) async fn hold_creations(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        Arc::clone(&self.creating).lock_owned().await
+    }
+
+    /// Every instance of this channel as the folders hold them now, read without the lock `list` takes and without making, numbering or moving any. `None` when a folder holds an instance file this launcher cannot read, or cannot be looked at, so what its instance runs on is not known. A readable file of another channel is not this channel's instance.
+    pub(crate) async fn snapshot(&self) -> io::Result<Option<Vec<Instance>>> {
         let mut entries = match fs::read_dir(&self.folder).await {
             Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Some(Vec::new())),
             Err(error) => return Err(error),
         };
         while let Some(entry) = entries.next_entry().await? {
+            match entry.metadata().await {
+                Ok(found) if !found.is_dir() => continue,
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    log::warn!("{} could not be looked at: {error}", entry.path().display());
+                    return Ok(None);
+                }
+            }
             let file = entry.path().join(INSTANCE_FILE);
             if !fs::try_exists(&file).await? {
                 continue;
             }
             if !matches!(marker::read_shared::<Stored>(&file).await, Ok(Some(_))) {
-                return Ok(true);
+                return Ok(None);
             }
         }
-        Ok(false)
+        self.read().await.map(Some)
     }
 
     async fn read(&self) -> io::Result<Vec<Instance>> {
@@ -323,6 +338,7 @@ impl Instances {
         project: Option<InstanceProject>,
         unnamed_folder: bool,
     ) -> io::Result<Instance> {
+        let _creating = self.creating.lock().await;
         fs::create_dir_all(&self.folder).await?;
         let first = folder_name(name);
         let mut number = 1;

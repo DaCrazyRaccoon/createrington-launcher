@@ -87,9 +87,10 @@ struct Doomed {
     paths: Vec<String>,
 }
 
-/// Removes from the shared folder every part no instance of the channel runs on, with the files only those parts listed. A file a remaining part lists stays, and so does whatever no record lists. Nothing is removed when what an instance runs on cannot be read, or when a part that stays was recorded by a newer launcher in a way this one cannot read. The caller holds the lock on the shared folder and makes sure that nothing runs.
+/// Removes from the shared folder every part no instance of the channel runs on, with the files only those parts listed. A file a remaining part lists stays, and so does whatever no record lists. Nothing is removed when what an instance runs on cannot be read, or when a part that stays was recorded by a newer launcher in a way this one cannot read. The caller holds the lock on the shared folder and makes sure that nothing runs. No instance is made until the tidy ends: a new one could find a part ready that is about to go.
 pub(crate) async fn tidy(installers: &Shared) -> Result<Tidied, InstallError> {
     let shared = installers.layout.shared();
+    let _creations = installers.instances.hold_creations().await;
     let Some(needed) = needed(installers, &shared).await? else {
         return Ok(Tidied::default());
     };
@@ -154,17 +155,17 @@ async fn needed(
     installers: &Shared,
     shared: &Path,
 ) -> Result<Option<HashSet<String>>, InstallError> {
-    if installers
+    let snapshot = installers
         .instances
-        .any_unreadable()
+        .snapshot()
         .await
-        .map_err(InstallError::Disk)?
-    {
+        .map_err(InstallError::Disk)?;
+    let Some(instances) = snapshot else {
         log::info!("an instance file cannot be read, the shared folder stays as it is");
         return Ok(None);
-    }
+    };
     let mut needed = HashSet::new();
-    for instance in installers.instances.list().await? {
+    for instance in instances {
         let markers = match runs_on(&instance).await {
             Some(games) => markers_of(shared, &games).await,
             None => None,
@@ -512,6 +513,40 @@ mod tests {
         for folder in ["java", "minecraft", "libraries", "assets"] {
             assert!(is_empty(&setup.shared.join(folder)), "{folder}");
         }
+        assert!(is_empty(&setup.root.join("instances")));
+        let _ = std::fs::remove_dir_all(&setup.root);
+    }
+
+    #[tokio::test]
+    async fn a_file_among_the_instance_folders_is_no_instance() {
+        let setup = two_versions("tidy-stray-file").await;
+        setup.installers.remove(&setup.old).await.unwrap();
+        std::fs::write(setup.root.join("instances/notes.txt"), b"notes").unwrap();
+
+        let tidied = tidy(&setup.installers).await.unwrap();
+
+        assert_eq!(tidied.parts, [format!("minecraft/{OLD}")]);
+        let _ = std::fs::remove_dir_all(&setup.root);
+    }
+
+    #[tokio::test]
+    async fn no_instance_is_made_while_creations_are_held() {
+        let setup = two_versions("tidy-creations").await;
+        let instances = setup.installers.shared.instances.clone();
+        let held = instances.hold_creations().await;
+
+        let create = tokio::spawn({
+            let instances = instances.clone();
+            async move { instances.create_custom("Later", OLD, None).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!create.is_finished());
+        let snapshot = instances.snapshot().await.unwrap().unwrap();
+        assert_eq!(snapshot.len(), 2);
+
+        drop(held);
+        let made = tokio::time::timeout(std::time::Duration::from_secs(5), create).await;
+        assert_eq!(made.unwrap().unwrap().unwrap().name, "Later");
         let _ = std::fs::remove_dir_all(&setup.root);
     }
 
