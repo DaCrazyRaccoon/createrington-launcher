@@ -1,5 +1,102 @@
 [
   {
+    "version": "0.4.0",
+    "date": "2026-10-26",
+    "summary": "Import instances from the CurseForge app, Modrinth App, or Prism Launcher, manage worlds and backups on a new Saves page, and configure Java settings per modpack.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Import instances from other launchers",
+        "description": "A new Import tab lists every instance found in the CurseForge app, Modrinth App, and Prism Launcher. Pick one, choose which content to bring along (worlds, mods, settings, screenshots, and more), and the launcher copies it into a new Createrington instance."
+      },
+      {
+        "type": "added",
+        "title": "Saves page with world management",
+        "description": "A new Saves page shows every world in an instance with its icon, name, game mode, version, play time, and size. From the menu you can back up, duplicate, rename, delete, copy the seed, or open the folder."
+      },
+      {
+        "type": "added",
+        "title": "Backups and restore",
+        "description": "Create a backup of any world from the Saves page. Backups appear in a separate tab and can be restored as a copy alongside the original or as a replacement. Deleted worlds and backups go to the recycle bin."
+      },
+      {
+        "type": "added",
+        "title": "Play a world directly",
+        "description": "Each world on the Saves page has a Play button that launches the game and opens that world right away, skipping the main menu. The active world shows an \"In game\" badge."
+      },
+      {
+        "type": "added",
+        "title": "Java runtime per modpack",
+        "description": "On the Options page you can now pick which Java to use for a specific modpack: the launcher's own, one from another instance, or any Java binary on your computer."
+      },
+      {
+        "type": "added",
+        "title": "JVM arguments and environment variables",
+        "description": "The Options page has new fields for extra JVM flags and environment variables, each with an on/off toggle so you can disable them without losing what you typed. A reset button puts everything back to defaults."
+      },
+      {
+        "type": "added",
+        "title": "File count in download progress",
+        "description": "The progress bar now shows how many files have been processed alongside the download size, making it easier to follow imports and repairs."
+      },
+      {
+        "type": "improved",
+        "title": "Crash notice names the refused flag",
+        "description": "When the game cannot start because of a JVM flag, the crash notice now names the specific flag and offers a button to turn off your custom arguments without removing them."
+      },
+      {
+        "type": "improved",
+        "title": "Secrets hidden in the game log",
+        "description": "If your JVM flags set a system property whose name contains secret, token, password, key, or auth, the value is replaced with stars in the startup log."
+      },
+      {
+        "type": "improved",
+        "title": "Import tab redesigned",
+        "description": "The Import tab now has a sidebar listing each supported launcher and a separate option for modpack files. The old single-purpose file drop zone is still available under the Modpack file option."
+      },
+      {
+        "type": "fixed",
+        "title": "CurseForge instances found when the folder was moved",
+        "description": "If you moved your CurseForge Minecraft folder to a different location, the launcher now reads the CurseForge app's settings to find your instances there."
+      },
+      {
+        "type": "fixed",
+        "title": "Modrinth App instances in the new layout",
+        "description": "The launcher now reads instances from both the older and newer Modrinth App database layouts, and can read the database even while the Modrinth App is running."
+      },
+      {
+        "type": "fixed",
+        "title": "Only player-added mods imported from CurseForge",
+        "description": "When importing from the CurseForge app, only the mods you added yourself are offered for import. Mods that came with the modpack are downloaded fresh during installation."
+      },
+      {
+        "type": "fixed",
+        "title": "Imported files placed safely",
+        "description": "Files being copied during an import are written under a temporary name and renamed into place only once fully written, so a partial copy never appears."
+      },
+      {
+        "type": "fixed",
+        "title": "No duplicate import into the same instance",
+        "description": "Starting an import for a modpack that already has an import waiting is now refused, preventing accidental double copies."
+      },
+      {
+        "type": "fixed",
+        "title": "Custom arguments blamed only when present",
+        "description": "The crash cause only mentions custom JVM flags when you actually have custom flags turned on."
+      },
+      {
+        "type": "fixed",
+        "title": "Unclosed quotes in JVM flags rejected",
+        "description": "A JVM flag with an opening quote that is never closed is now refused with a clear error message."
+      },
+      {
+        "type": "fixed",
+        "title": "Server and world cannot be requested at once",
+        "description": "The launcher no longer allows a game start that asks for both a server and a world, preventing conflicting startup parameters."
+      }
+    ]
+  },
+  {
     "version": "0.3.9",
     "date": "2026-10-25",
     "summary": "Parallel downloads can now be configured in Settings, NeoForge works on Minecraft 1.20.1, and many download and stability fixes.",
