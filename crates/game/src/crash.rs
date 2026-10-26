@@ -33,20 +33,18 @@ pub enum CrashCause {
     BadFlag { flag: Option<String> },
 }
 
-/// Reads the end of the game's output for a cause the launcher knows. `flags` are the ones the launch added, so a flag Java names is reported as the player wrote it.
+/// Reads the end of the game's output for a cause the launcher knows. `flags` are the player's own that the launch added: a flag Java names is reported as the player wrote it, and a Java that would not start is blamed on the flags only while there are some.
 pub(crate) async fn cause(log: &Path, flags: &[String]) -> Option<CrashCause> {
     let tail = tail(log).await.ok()?;
     let tail = String::from_utf8_lossy(&tail);
-    if let Some(named) = refused_flag(&tail) {
-        let flag = flags
-            .iter()
-            .find(|flag| flag.contains(named))
-            .cloned()
-            .unwrap_or_else(|| named.to_owned());
-        return Some(CrashCause::BadFlag { flag: Some(flag) });
-    }
-    if NO_VM.iter().any(|sign| tail.contains(sign)) {
-        return Some(CrashCause::BadFlag { flag: None });
+    if !flags.is_empty() {
+        if let Some(named) = refused_flag(&tail) {
+            let flag = flags.iter().find(|flag| flag.contains(named)).cloned();
+            return Some(CrashCause::BadFlag { flag });
+        }
+        if NO_VM.iter().any(|sign| tail.contains(sign)) {
+            return Some(CrashCause::BadFlag { flag: None });
+        }
     }
     OUT_OF_MEMORY
         .iter()
@@ -125,10 +123,14 @@ mod tests {
 
         write("Starting Minecraft\nUnrecognized VM option 'NoSuchFlag'\nError: Could not create the Java Virtual Machine.\nError: A fatal exception has occurred. Program will exit.\n");
         assert_eq!(cause(&log, &flags).await, bad("-XX:+NoSuchFlag"));
-        assert_eq!(cause(&log, &[]).await, bad("NoSuchFlag"));
+        assert_eq!(cause(&log, &[]).await, None);
+        assert_eq!(
+            cause(&log, &["-Dfoo=bar".to_owned()]).await,
+            Some(CrashCause::BadFlag { flag: None })
+        );
 
         write("Unrecognized option: -Xfoo\nError: Could not create the Java Virtual Machine.\n");
-        assert_eq!(cause(&log, &flags).await, bad("-Xfoo"));
+        assert_eq!(cause(&log, &["-Xfoo".to_owned()]).await, bad("-Xfoo"));
 
         write("Improperly specified VM option 'MaxGCPauseMillis=abc'\nError: Could not create the Java Virtual Machine.\n");
         assert_eq!(
@@ -147,6 +149,9 @@ mod tests {
             cause(&log, &flags).await,
             Some(CrashCause::BadFlag { flag: None })
         );
+
+        write("Error occurred during initialization of VM\nCould not reserve enough space for 8388608KB object heap\n");
+        assert_eq!(cause(&log, &[]).await, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
