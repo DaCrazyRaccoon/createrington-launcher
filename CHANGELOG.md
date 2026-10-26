@@ -4,48 +4,31 @@
 
 - [add] Import instances from the CurseForge app, Modrinth App, or Prism Launcher via a new Import tab with a launcher sidebar, instance list, and per-category content picker
 - [add] Saves page listing every world in an instance with its icon, name, game mode, version, play time, and size, plus backup, duplicate, rename, delete, seed copy, and open-folder actions
-- [add] Backups tab on the saves page with per-world filtering, restore as copy or replace, and delete to recycle bin
+- [add] Backups tab on the saves page with per-world filtering by folder name, restore as copy or replace, and delete to recycle bin
 - [add] Play a world directly from the saves page using QuickPlay, with an "In game" badge on the active world and retry on failure
 - [add] Search worlds and backups by name or folder
 - [add] Java runtime picker, extra JVM arguments, and environment variables per modpack on the Options page, each with an on/off toggle and a reset-to-defaults button
+- [add] Crash notice names the specific refused JVM flag and offers a "Turn off arguments" button
+- [add] Discord Rich Presence shows "Looking at worlds" on the saves page
 - [add] Show file count alongside download size on the progress bar during installs, imports, and repairs
 
 ### core
 
-- [add] Scan the CurseForge app, Modrinth App, and Prism Launcher for their instances, reading each app's database or config to list worlds, mods, settings, and other content with item counts and sizes
-- [add] Copy selected categories (worlds, options, servers, screenshots, resource packs, shaders, configs, schematics, KubeJS scripts, mods, memory, other files) from another launcher into a new Createrington instance
+- [add] Scan the CurseForge app, Modrinth App, and Prism Launcher for their instances, reading each app's database or config to list worlds, mods, settings, and other content with item counts and sizes; find the CurseForge app's instances even when the player moved their Minecraft folder, and read the Modrinth App through its write-ahead log while it is running
+- [add] Copy selected categories (worlds, options, servers, screenshots, resource packs, shaders, configs, schematics, KubeJS scripts, mods, memory, other files) from another launcher into a new Createrington instance, staging each file under a temporary name until fully written
 - [add] Smart mod filtering for CurseForge imports: carry only player-added jars when the source tracks which mods belong to the modpack
 - [add] World management crate with level.dat parsing, backup creation as timestamped zips, restore, duplicate, rename within 32 characters, and delete to recycle bin
 - [add] World icon serving through a custom "world://" protocol with caching
 - [add] Java probing that detects version and vendor from a chosen binary, preferring javaw on Windows
-- [add] JVM argument validation rejecting conflicts with launcher-managed flags, unclosed quotes, and naming the specific refused flag
+- [add] JVM argument validation rejecting conflicts with launcher-managed flags and unclosed quotes, naming the specific refused flag and blaming custom arguments only when they are turned on
 - [add] Secret-value masking in the game startup log for system properties whose name contains secret, token, password, key, or auth
-- [fix] Find the CurseForge app's instances when the player moved their Minecraft folder by reading storage.json
-- [fix] Read the Modrinth App's instances in both the newer "instances" layout and the older "profiles" layout, and through its write-ahead log while the app is running
-- [fix] Stage imported files under a temporary name and rename into place only once fully written
-- [fix] Refuse an import into an instance whose earlier import is still waiting
-- [fix] Copy imported content immediately when the modpack is already installed
-- [fix] Keep world copy names within 32 characters and never delete a backup while a world operation runs
-- [fix] Keep the existing world until a restored backup is fully extracted into place
-- [fix] Blame custom arguments for a refused game start only when custom arguments are turned on
-- [fix] Refuse an unclosed quote in JVM flags with a clear error
-- [fix] Refuse a game start that asks for both a server and a world at once
 
 ### shell
 
 - [add] Tauri commands for scanning other launchers, starting an import, listing worlds, backing up, restoring, duplicating, renaming, deleting worlds, and copying seeds
 - [add] Tauri commands for reading and writing JVM settings per modpack
-- [refactor] Take the session lock name from the install crate instead of duplicating it
 - [add] World lock preventing an import into an instance whose previous import has not finished
-
-### ui (continued)
-
-- [fix] Crash notice names the specific refused JVM flag and offers a "Turn off arguments" button instead of resetting everything
-- [fix] Keep typed arguments and the refusal reason visible when the launcher refuses JVM flags
-- [fix] Show the hint text below Java arguments and environment variables when their toggle is off
-- [fix] Retry a world's game start when it failed
-- [fix] Show backups of a world by its folder name so renamed worlds still match their old backups
-- [fix] Discord Rich Presence shows "Looking at worlds" on the saves page
+- [refactor] Take the session lock name from the install crate instead of duplicating it
 
 ## v0.3.9 (2026-10-25)
 
