@@ -147,6 +147,27 @@ async fn an_installed_modpack_keeps_its_content_and_takes_the_players_settings()
 }
 
 #[tokio::test]
+async fn only_the_jars_named_come_along_when_the_import_names_them() {
+    let (installer, site, _root, _) = installer("carry-jars").await;
+    installer.modpack().install(&pack(&site)).await.unwrap();
+    let instance = installer.instance.folder().to_owned();
+    let other = other_instance("carry-jars-other");
+    write(&other.join("mods/old-pack-mod.jar"), &jar("dropped"));
+    let carrying = installer.carrying();
+    carrying
+        .prepare(carry_of(&other, &["mods/iris.jar.disabled"]))
+        .await
+        .unwrap();
+
+    carrying.run().await.unwrap();
+
+    assert!(instance.join("mods/iris.jar.disabled").is_file());
+    assert!(!instance.join("mods/sodium.jar").exists());
+    assert!(!instance.join("mods/old-pack-mod.jar").exists());
+    let _ = std::fs::remove_dir_all(&other);
+}
+
+#[tokio::test]
 async fn what_a_copy_that_was_cut_off_left_of_a_world_is_taken_away() {
     let (installer, site, _root, _) = installer("carry-staged").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
@@ -257,4 +278,9 @@ fn a_worlds_files_go_under_its_staging_name_and_nothing_else_does() {
     assert!(!is_entry("instance.json"));
     assert!(!is_entry("saves/world"));
     assert!(!is_entry(".."));
+    assert!(is_entry("mods/sodium.jar"));
+    assert!(is_entry("mods/iris.jar.disabled"));
+    assert!(!is_entry("mods/readme.txt"));
+    assert!(!is_entry("config/create.toml"));
+    assert!(!is_entry("mods/../pack.json"));
 }

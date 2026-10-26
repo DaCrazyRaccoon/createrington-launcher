@@ -9,6 +9,8 @@ const INSTANCES: [&str; 3] = ["curseforge", "minecraft", "Instances"];
 pub(crate) const INSTANCE_FILE: &str = "minecraftinstance.json";
 /// CurseForge's class of mods, as an installed addon names it.
 const MODS_CLASS: u64 = 6;
+const MODS: &str = "mods";
+const DISABLED_SUFFIX: &str = ".disabled";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,14 +71,16 @@ struct Addon {
     addon_id: Option<u64>,
     #[serde(rename = "categoryClassID")]
     category_class_id: Option<u64>,
-    is_enabled: Option<bool>,
+    file_name_on_disk: Option<String>,
     thumbnail_url: Option<String>,
     installed_file: Option<AddonFile>,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct AddonFile {
     id: Option<u64>,
+    file_name: Option<String>,
 }
 
 /// Whether the CurseForge app's instances folder is under `home`, and its instances. A folder without an instance file it can read is left out, which is logged.
@@ -169,8 +173,8 @@ fn found_of(instance: Instance, folder: &Path) -> Found {
     }
 }
 
-/// How many of the mods the CurseForge app installed into the instance in `folder` its modpack does not ship, and how many of those are switched off. `None` when the instance file does not say which files the modpack ships.
-pub(crate) fn added_mods(folder: &Path) -> Option<(u32, u32)> {
+/// The jars in `mods` of the CurseForge app's instance in `folder` that its modpack does not ship, by their names there, a switched off one with its `.disabled` ending. `None` when the instance file does not say which files the modpack ships.
+pub(crate) fn added_mods(folder: &Path) -> Option<Vec<String>> {
     let instance = read(&folder.join(INSTANCE_FILE)).ok()?;
     let shipped: HashSet<u64> = instance
         .manifest?
@@ -178,18 +182,38 @@ pub(crate) fn added_mods(folder: &Path) -> Option<(u32, u32)> {
         .into_iter()
         .map(|file| file.project_id)
         .collect();
-    let added: Vec<Addon> = instance
+    let mods = folder.join(MODS);
+    let mut added: Vec<String> = instance
         .installed_addons
         .unwrap_or_default()
         .into_iter()
         .filter(|addon| addon.category_class_id == Some(MODS_CLASS))
         .filter(|addon| addon.addon_id.is_some_and(|id| !shipped.contains(&id)))
+        .filter_map(|addon| on_disk(&addon, &mods))
         .collect();
-    let off = added
-        .iter()
-        .filter(|addon| addon.is_enabled == Some(false))
-        .count();
-    Some((added.len() as u32, off as u32))
+    added.sort_by_key(|name| name.to_lowercase());
+    added.dedup();
+    Some(added)
+}
+
+/// The name the addon's file has in `mods`, as the app notes it or as the file is called switched on or off. `None` when no such file is there.
+fn on_disk(addon: &Addon, mods: &Path) -> Option<String> {
+    let noted = addon.file_name_on_disk.as_deref();
+    let installed = addon
+        .installed_file
+        .as_ref()
+        .and_then(|file| file.file_name.as_deref());
+    noted
+        .into_iter()
+        .chain(installed)
+        .flat_map(|name| {
+            let other = match name.strip_suffix(DISABLED_SUFFIX) {
+                Some(enabled) => enabled.to_owned(),
+                None => format!("{name}{DISABLED_SUFFIX}"),
+            };
+            [name.to_owned(), other]
+        })
+        .find(|name| mods.join(name).is_file())
 }
 
 #[cfg(test)]
@@ -214,11 +238,12 @@ mod tests {
         "isMemoryOverride": false,
         "allocatedMemory": 0,
         "installedAddons": [
-            { "addonID": 10, "categoryClassID": 6, "isEnabled": true },
-            { "addonID": 11, "categoryClassID": 6, "isEnabled": false },
-            { "addonID": 20, "categoryClassID": 6, "isEnabled": true },
-            { "addonID": 21, "categoryClassID": 6, "isEnabled": false },
-            { "addonID": 30, "categoryClassID": 12, "isEnabled": true }
+            { "addonID": 10, "categoryClassID": 6, "isEnabled": true, "fileNameOnDisk": "create.jar", "installedFile": { "id": 100, "fileName": "create.jar" } },
+            { "addonID": 11, "categoryClassID": 6, "isEnabled": false, "fileNameOnDisk": "jei.jar.disabled", "installedFile": { "id": 110, "fileName": "jei.jar" } },
+            { "addonID": 20, "categoryClassID": 6, "isEnabled": true, "fileNameOnDisk": "sodium.jar", "installedFile": { "id": 200, "fileName": "sodium.jar" } },
+            { "addonID": 21, "categoryClassID": 6, "isEnabled": false, "installedFile": { "id": 210, "fileName": "iris.jar" } },
+            { "addonID": 22, "categoryClassID": 6, "isEnabled": true, "fileNameOnDisk": "gone.jar", "installedFile": { "id": 220, "fileName": "gone.jar" } },
+            { "addonID": 30, "categoryClassID": 12, "isEnabled": true, "fileNameOnDisk": "fresh.zip" }
         ]
     }"#;
 
@@ -300,7 +325,21 @@ mod tests {
         let home = scratch_dir("cf-added");
         let rails = home.join("Rails");
         write(&rails.join(INSTANCE_FILE), RAILS);
-        assert_eq!(added_mods(&rails), Some((2, 1)));
+        for jar in [
+            "create.jar",
+            "jei.jar.disabled",
+            "sodium.jar",
+            "iris.jar.disabled",
+        ] {
+            write(&rails.join(MODS).join(jar), "jar");
+        }
+        assert_eq!(
+            added_mods(&rails),
+            Some(vec![
+                "iris.jar.disabled".to_owned(),
+                "sodium.jar".to_owned()
+            ])
+        );
         let custom = home.join("Custom");
         write(&custom.join(INSTANCE_FILE), CUSTOM);
         assert_eq!(added_mods(&custom), None);

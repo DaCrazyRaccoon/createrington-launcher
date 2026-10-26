@@ -102,6 +102,7 @@ export function tickedAtFirst(holdings: ImportHolding[]): Set<ImportKind> {
   return new Set(
     holdings
       .filter((holding) => isPresent(holding))
+      .filter((holding) => holding.kind !== "mods" || holding.count !== null)
       .map((holding) => holding.kind)
       .filter((kind) => !UNTICKED.includes(kind)),
   );

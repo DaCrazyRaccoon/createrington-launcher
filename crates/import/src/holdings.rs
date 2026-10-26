@@ -204,6 +204,9 @@ fn holding_of(kind: Kind, entries: Vec<String>, found: &Found, folder: &Path) ->
             holding.count = Some(files_in(&folder.join(SCHEMATICS)).count() as u32);
         }
         Kind::Mods => {
+            if let Some(jars) = curseforge_added(found, folder) {
+                holding.entries = jars.iter().map(|jar| format!("{MODS}/{jar}")).collect();
+            }
             let (count, off) = added_mods(found, folder);
             holding.count = count;
             holding.off = off;
@@ -252,18 +255,23 @@ fn holds_a_file(path: &Path) -> bool {
     false
 }
 
+/// The jars a CurseForge app's instance of a linked modpack holds beyond the modpack, as its instance file says. `None` for every other instance, and when the file does not say.
+fn curseforge_added(found: &Found, folder: &Path) -> Option<Vec<String>> {
+    match found.launcher == Launcher::Curseforge && found.pack.is_some() {
+        true => curseforge::added_mods(folder),
+        false => None,
+    }
+}
+
 /// The mods of `found` its modpack does not ship and how many of them are switched off: as the CurseForge app's instance file says, every jar of an instance without a modpack, unknown for the rest.
 fn added_mods(found: &Found, folder: &Path) -> (Option<u32>, u32) {
-    if found.launcher == Launcher::Curseforge && found.pack.is_some() {
-        return match curseforge::added_mods(folder) {
-            Some((count, off)) => (Some(count), off),
-            None => (None, 0),
-        };
-    }
-    if found.pack.is_some() {
-        return (None, 0);
-    }
-    let jars: Vec<String> = files_in(&folder.join(MODS))
+    let jars: Vec<String> = match (curseforge_added(found, folder), &found.pack) {
+        (Some(jars), _) => jars,
+        (None, Some(_)) => return (None, 0),
+        (None, None) => files_in(&folder.join(MODS)).collect(),
+    };
+    let jars: Vec<String> = jars
+        .into_iter()
         .map(|name| name.to_lowercase())
         .filter(|name| name.ends_with(".jar") || name.ends_with(".jar.disabled"))
         .collect();
@@ -401,6 +409,41 @@ mod tests {
         ] {
             assert_eq!(Kind::of_entry(name), kind, "{name}");
         }
+    }
+
+    #[test]
+    fn a_curseforge_pack_brings_only_the_jars_the_player_added() {
+        let game = scratch_dir("holdings-cf-mods");
+        write(
+            &game.join(curseforge::INSTANCE_FILE),
+            r#"{
+                "name": "Pack", "gameVersion": "1.21.1",
+                "manifest": { "files": [{ "projectID": 10, "fileID": 100 }] },
+                "installedAddons": [
+                    { "addonID": 10, "categoryClassID": 6, "fileNameOnDisk": "create.jar" },
+                    { "addonID": 20, "categoryClassID": 6, "fileNameOnDisk": "sodium.jar" },
+                    { "addonID": 21, "categoryClassID": 6, "fileNameOnDisk": "iris.jar.disabled" }
+                ]
+            }"#,
+        );
+        for jar in [
+            "create.jar",
+            "sodium.jar",
+            "iris.jar.disabled",
+            "old-pack-mod.jar",
+        ] {
+            write(&game.join("mods").join(jar), "jar");
+        }
+
+        let held = holdings(&found(&game, Launcher::Curseforge, true)).unwrap();
+        let mods = held
+            .iter()
+            .find(|holding| holding.kind == Kind::Mods)
+            .unwrap();
+        assert_eq!(mods.entries, ["mods/iris.jar.disabled", "mods/sodium.jar"]);
+        assert_eq!(mods.count, Some(2));
+        assert_eq!(mods.off, 1);
+        let _ = std::fs::remove_dir_all(&game);
     }
 
     #[test]

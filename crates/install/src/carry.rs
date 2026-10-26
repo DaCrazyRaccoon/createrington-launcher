@@ -229,10 +229,16 @@ impl<'a> Carrying<'a> {
     }
 }
 
-/// Whether `entry` is one plain name of a game folder that is not one of the launcher's own files.
+/// Whether `entry` is one plain name of a game folder that is not one of the launcher's own files, or one jar in `mods`, as an import of only the mods a modpack does not ship names them.
 fn is_entry(entry: &str) -> bool {
-    safe_relative(entry).is_some_and(|path| path.components().count() == 1)
-        && !pack::is_launcher_file(entry)
+    let Some(path) = safe_relative(entry) else {
+        return false;
+    };
+    match path.components().count() {
+        1 => !pack::is_launcher_file(entry),
+        2 => is_mod_jar(&path),
+        _ => false,
+    }
 }
 
 fn staging_name(world: &str) -> String {
@@ -311,11 +317,17 @@ fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
             Err(error) => return Err(error),
         };
         if metadata.is_file() {
+            let relative = Path::new(entry);
+            let to = instance.join(entry);
+            let content = in_content_folder(relative);
+            if content && held_already(&to) {
+                continue;
+            }
             planned.copies.push(Copy {
-                to: instance.join(entry),
+                jar: content && is_mod_jar(relative),
+                to,
                 from,
                 size: metadata.len(),
-                jar: false,
             });
         } else if metadata.is_dir() {
             let mut folders = vec![(from, PathBuf::from(entry))];

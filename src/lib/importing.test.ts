@@ -170,6 +170,15 @@ describe("holdings", () => {
     expect([...ticked]).toEqual(["worlds", "memory"]);
   });
 
+  it("leave added mods unticked when only the install can tell which they are", () => {
+    expect([
+      ...tickedAtFirst([holding("mods", ["mods"], { count: null })]),
+    ]).toEqual([]);
+    expect([
+      ...tickedAtFirst([holding("mods", ["mods/sodium.jar"], { count: 1 })]),
+    ]).toEqual(["mods"]);
+  });
+
   it("add up what is ticked", () => {
     const sizes = [
       { kind: "worlds" as const, bytes: 4_900_000_000 },
