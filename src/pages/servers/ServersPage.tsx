@@ -22,6 +22,7 @@ import { trackWidths } from "@/lib/trackWidths";
 import { ContentIcon } from "@/components/content-tiles";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { Hint } from "@/components/ui/hint";
+import { StillImage } from "@/components/ui/still-image";
 import { JoinServerDialog } from "@/pages/servers/components/JoinServerDialog";
 import { Motd } from "@/pages/servers/components/Motd";
 import { TitledPage } from "@/components/page-frame";
@@ -84,14 +85,16 @@ const ROW_STYLE = {
 
 function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
   const icon = iconOf(row);
+  const [failed, setFailed] = useState<string | null>(null);
   return (
     <span className="relative block size-14 shrink-0">
-      {icon ? (
-        <img
+      {icon && failed !== icon ? (
+        <StillImage
           src={icon}
           alt=""
           draggable={false}
           className="size-14 rounded-md [image-rendering:pixelated]"
+          onError={() => setFailed(icon)}
         />
       ) : (
         <span className="bg-muted text-muted-foreground flex size-14 items-center justify-center rounded-md">

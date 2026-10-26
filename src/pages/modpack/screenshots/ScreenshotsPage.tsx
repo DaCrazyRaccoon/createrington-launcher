@@ -7,6 +7,7 @@ import { takenAt, type ScreenshotRow } from "@/lib/screenshots";
 import { tileColumns } from "@/lib/trackWidths";
 import { whenLabel } from "@/lib/when";
 import { DataTableScroller } from "@/components/ui/data-table";
+import { StillImage } from "@/components/ui/still-image";
 import { TitledPage } from "@/components/page-frame";
 import { ScreenshotViewer } from "@/pages/modpack/screenshots/components/ScreenshotViewer";
 
@@ -38,16 +39,16 @@ function Tile({
     <button
       type="button"
       aria-label={`Screenshot from ${label}`}
-      className="group flex min-w-0 flex-col gap-1.5 text-left"
+      className="group flex w-full min-w-0 flex-col gap-1.5 text-left"
       onClick={onOpen}
     >
-      <span className="bg-background block aspect-video w-full overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent ring-1 ring-white/8 transition-[outline-color] group-hover:outline-white/35 group-focus-visible:outline-white/35">
-        <img
+      <span className="bg-background relative block aspect-video w-full overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent ring-1 ring-white/8 transition-[outline-color] group-hover:outline-white/35 group-focus-visible:outline-white/35">
+        <StillImage
           src={screenshot.thumbnailUrl}
           alt=""
           draggable={false}
           loading="lazy"
-          className="size-full object-cover"
+          className="absolute inset-0 size-full object-cover"
         />
       </span>
       <span className="text-muted-foreground group-hover:text-foreground text-xs tabular-nums transition-colors">
@@ -70,7 +71,9 @@ function LoadingTile() {
   return (
     <div className="flex flex-col gap-1.5">
       <Skeleton className="aspect-video w-full rounded-md" />
-      <Skeleton className="h-3 w-24" />
+      <div className="flex h-4 items-center">
+        <Skeleton className="h-3 w-24" />
+      </div>
     </div>
   );
 }

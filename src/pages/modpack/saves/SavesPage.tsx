@@ -54,6 +54,7 @@ import { whenLabel } from "@/lib/when";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { Hint } from "@/components/ui/hint";
 import { SearchField } from "@/components/ui/search-field";
+import { StillImage } from "@/components/ui/still-image";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { TitledPage } from "@/components/page-frame";
 import {
@@ -122,12 +123,14 @@ const ROW_STYLE = {
 };
 
 function WorldIcon({ url }: { url: string | null }) {
-  return url ? (
-    <img
+  const [failed, setFailed] = useState<string | null>(null);
+  return url && failed !== url ? (
+    <StillImage
       src={url}
       alt=""
       draggable={false}
       className="size-14 rounded-md object-cover ring-1 ring-white/8"
+      onError={() => setFailed(url)}
     />
   ) : (
     <span className="bg-muted text-muted-foreground flex size-14 items-center justify-center rounded-md">

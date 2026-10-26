@@ -41,9 +41,13 @@ const SECTIONS: Page[] = [
   "options",
 ];
 
+export function isSection(page: Page): page is ModpackSection {
+  return SECTIONS.includes(page);
+}
+
 function viewOf(page: Page, from: View): View {
   if (page === "library") return { page, library: true };
-  if (SECTIONS.includes(page)) return { page, library: false };
+  if (isSection(page)) return { page, library: false };
   return { page, library: from.library };
 }
 

@@ -25,6 +25,26 @@ body {
   margin-bottom: -0.125rem;
 }
 
+[data-slot="skeleton"] {
+  animation:
+    skeleton-in 300ms ease-out 200ms both,
+    var(--animate-pulse);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="skeleton"] {
+    animation:
+      skeleton-in 0s 200ms both,
+      var(--animate-pulse);
+  }
+}
+
+@keyframes skeleton-in {
+  from {
+    filter: opacity(0);
+  }
+}
+
 .gate-blur {
   mask-image: linear-gradient(to right, #000 24%, transparent 56%);
 }

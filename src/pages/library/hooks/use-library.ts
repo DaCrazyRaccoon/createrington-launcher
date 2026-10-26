@@ -89,6 +89,7 @@ export function useLibrary(
   const [offersFailed, setOffersFailed] = useState(false);
   const [states, setStates] = useState<Record<string, PackState>>({});
   const [played, setPlayed] = useState<Record<string, number>>({});
+  const [playsRead, setPlaysRead] = useState(false);
   const [polled, setPolled] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
   const working = workingKey(downloads);
@@ -182,20 +183,23 @@ export function useLibrary(
   }
 
   useEffect(() => {
-    if (!shown) return;
+    if (!shown && asked === 0) return;
     let stale = false;
     getLastPlayed()
       .then((listed) => {
         if (!stale) setPlayed((now) => newestPlays(now, listed));
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (!stale) setPlaysRead(true);
+      });
     return () => {
       stale = true;
     };
   }, [shown, asked, playing]);
 
   const listed =
-    instances === null
+    instances === null || !playsRead
       ? null
       : instances.some((instance) => instance.id === open.id)
         ? instances
