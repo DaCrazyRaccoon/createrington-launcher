@@ -18,6 +18,8 @@ import { useReleaseNotes } from "@/hooks/use-release-notes";
 import { usePackVersions } from "@/pages/modpack/versions/hooks/use-pack-versions";
 import { useReleases } from "@/pages/modpack/versions/hooks/use-releases";
 import { useSaves } from "@/pages/modpack/saves/hooks/use-saves";
+import { useSchematics } from "@/pages/modpack/schematics/hooks/use-schematics";
+import { useSchematicsShown } from "@/pages/modpack/schematics/hooks/use-schematics-shown";
 import { useScreenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useServers } from "@/pages/servers/hooks/use-servers";
 import type { Session } from "@/hooks/use-session";
@@ -163,6 +165,12 @@ export function MainScreen({
     navigation.page === "saves",
     action.playing,
   );
+  const schematics = useSchematics(
+    instance.id,
+    navigation.page === "schematics",
+    action.playing,
+  );
+  const schematicsShown = useSchematicsShown(instance.id, action.playing);
   const logShare = useLogShare(instance.id, action.playing);
   const downloads = useDownloads(instance.id, modpack.name, action);
   const library = useLibrary(
@@ -295,6 +303,7 @@ export function MainScreen({
           update={update}
           profile={profile}
           version={info?.version ?? null}
+          schematics={schematicsShown}
           onToggle={sidebar.toggle}
           onOpenInstance={(id) => openInstance(id, "open")}
           onStop={() => setStopping({ id: instance.id, name: modpack.name })}
@@ -364,6 +373,7 @@ export function MainScreen({
               jvm={jvm}
               share={logShare}
               screenshots={screenshots}
+              schematics={schematics}
               saves={saves}
               gameElsewhere={
                 library.playing !== null && library.playing !== instance.id

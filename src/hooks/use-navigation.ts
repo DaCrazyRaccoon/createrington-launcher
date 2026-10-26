@@ -38,6 +38,7 @@ const SECTIONS: Page[] = [
   "contents",
   "saves",
   "screenshots",
+  "schematics",
   "options",
 ];
 

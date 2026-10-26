@@ -14,6 +14,7 @@ import {
   ChevronsUpDown,
   CircleArrowUp,
   Download,
+  DraftingCompass,
   Earth,
   ExternalLink,
   History,
@@ -50,6 +51,7 @@ const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: "contents", label: "Contents", icon: Package },
   { page: "saves", label: "Saves", icon: Earth },
   { page: "screenshots", label: "Screenshots", icon: Images },
+  { page: "schematics", label: "Schematics", icon: DraftingCompass },
   { page: "options", label: "Options", icon: SlidersHorizontal },
 ];
 
@@ -63,6 +65,7 @@ interface SidebarProps {
   update: LauncherUpdate;
   profile: Profile;
   version: string | null;
+  schematics: boolean;
   onToggle: () => void;
   onOpenInstance: (id: string) => void;
   onStop: () => void;
@@ -228,6 +231,7 @@ export function Sidebar({
   update,
   profile,
   version,
+  schematics,
   onToggle,
   onOpenInstance,
   onStop,
@@ -348,7 +352,9 @@ export function Sidebar({
           aria-label="Sections of this modpack"
           className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
         >
-          {SECTIONS.map((section) => {
+          {SECTIONS.filter(
+            (section) => section.page !== "schematics" || schematics,
+          ).map((section) => {
             const newer = section.page === "versions" && action.behind;
             return (
               <SidebarItem

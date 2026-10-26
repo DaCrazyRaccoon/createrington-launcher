@@ -85,6 +85,10 @@ pub struct SchematicView {
     pub translucent: Vec<String>,
     /// The block IDs no jar of the instance describes.
     pub missing: Vec<String>,
+    /// The English name of each block ID whose mod names it.
+    pub names: BTreeMap<String, String>,
+    /// The texture that stands for each block ID in a list, one of `textures`.
+    pub icons: BTreeMap<String, String>,
 }
 
 /// A schematic as it was read, kept while its file keeps the same time and length.
@@ -349,6 +353,17 @@ fn view(path: &Path, index: &Index) -> Result<SchematicView, SchematicsError> {
             translucent.push(block.clone());
         }
     }
+    let icons = resolved
+        .blockstates
+        .iter()
+        .filter_map(|(block, state)| {
+            let texture = assets::icon_texture(state, &resolved.models)?;
+            atlas
+                .uv
+                .contains_key(&texture)
+                .then(|| (block.clone(), texture))
+        })
+        .collect();
     Ok(SchematicView {
         size: structure.size,
         palette: structure
@@ -367,6 +382,8 @@ fn view(path: &Path, index: &Index) -> Result<SchematicView, SchematicsError> {
         opaque,
         translucent,
         missing: resolved.missing,
+        names: resolved.names,
+        icons,
     })
 }
 
@@ -510,6 +527,10 @@ mod tests {
                     br##"{"textures":{"all":"block/stone"},"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"down":{"texture":"#all"},"up":{"texture":"#all"},"north":{"texture":"#all"},"south":{"texture":"#all"},"west":{"texture":"#all"},"east":{"texture":"#all"}}}]}"##,
                 ),
                 ("assets/minecraft/textures/block/stone.png", &stone),
+                (
+                    "assets/minecraft/lang/en_us.json",
+                    br#"{"block.minecraft.stone":"Stone","item.minecraft.stone":"x"}"#,
+                ),
             ],
         );
         shared
@@ -609,6 +630,12 @@ mod tests {
         assert_eq!(view.opaque, ["minecraft:stone"]);
         assert!(view.translucent.is_empty());
         assert!(view.missing.is_empty());
+        assert_eq!(
+            view.names.into_iter().collect::<Vec<_>>(),
+            [("minecraft:stone".to_owned(), "Stone".to_owned())]
+        );
+        assert_eq!(view.icons["minecraft:stone"], "minecraft:block/stone");
+        assert_eq!(view.icons["create:shaft"], "create:block/axis");
         assert!(schematics.shown(&instance, Some("1.21.1")).await);
 
         let refused = schematics

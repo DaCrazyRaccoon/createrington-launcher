@@ -42,4 +42,12 @@ export type SchematicView = {
    * The block IDs no jar of the instance describes.
    */
   missing: Array<string>;
+  /**
+   * The English name of each block ID whose mod names it.
+   */
+  names: { [key in string]: string };
+  /**
+   * The texture that stands for each block ID in a list, one of `textures`.
+   */
+  icons: { [key in string]: string };
 };

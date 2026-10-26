@@ -11,6 +11,7 @@ import type { ModpackSection } from "@/hooks/use-navigation";
 import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-versions";
 import type { Releases } from "@/pages/modpack/versions/hooks/use-releases";
 import type { Saves } from "@/pages/modpack/saves/hooks/use-saves";
+import type { Schematics } from "@/pages/modpack/schematics/hooks/use-schematics";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { Modpack } from "@/lib/modpack";
@@ -19,6 +20,7 @@ import { OptionsPage } from "@/pages/modpack/options/OptionsPage";
 import { OverviewPage } from "@/pages/modpack/overview/OverviewPage";
 import { TitledPage } from "@/components/page-frame";
 import { SavesPage } from "@/pages/modpack/saves/SavesPage";
+import { SchematicsPage } from "@/pages/modpack/schematics/SchematicsPage";
 import { ScreenshotsPage } from "@/pages/modpack/screenshots/ScreenshotsPage";
 import { PackVersionsTab } from "@/pages/modpack/versions/PackVersionsTab";
 import { VersionsTab } from "@/pages/modpack/versions/VersionsTab";
@@ -38,6 +40,7 @@ interface ModpackPageProps {
   jvm: Jvm;
   share: LogShare;
   screenshots: Screenshots;
+  schematics: Schematics;
   saves: Saves;
   gameElsewhere: boolean;
   curseforge: CurseforgeAccess | null;
@@ -48,7 +51,10 @@ interface ModpackPageProps {
 }
 
 const TITLES: Record<
-  Exclude<ModpackSection, "overview" | "contents" | "screenshots" | "saves">,
+  Exclude<
+    ModpackSection,
+    "overview" | "contents" | "screenshots" | "schematics" | "saves"
+  >,
   string
 > = {
   versions: "Versions",
@@ -70,6 +76,7 @@ export function ModpackPage({
   jvm,
   share,
   screenshots,
+  schematics,
   saves,
   gameElsewhere,
   curseforge,
@@ -94,6 +101,15 @@ export function ModpackPage({
       <ScreenshotsPage
         instance={instance}
         screenshots={screenshots}
+        notice={notice}
+      />
+    );
+  }
+  if (page === "schematics") {
+    return (
+      <SchematicsPage
+        instance={instance}
+        schematics={schematics}
         notice={notice}
       />
     );

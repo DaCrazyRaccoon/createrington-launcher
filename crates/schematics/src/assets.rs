@@ -22,6 +22,11 @@ const DRAWN_TEXTURES: [&str; 4] = [
     "minecraft:block/lava_still",
     "minecraft:block/lava_flow",
 ];
+const ENGLISH: &str = "en_us";
+/// The texture names a model's look is best told by, in order.
+const ICON_KEYS: [&str; 8] = [
+    "all", "side", "texture", "front", "top", "end", "particle", "0",
+];
 const CHEST_TEXTURES: [(&str, &str); 3] = [
     ("minecraft:chest", "normal"),
     ("minecraft:trapped_chest", "trapped"),
@@ -275,6 +280,8 @@ pub(crate) struct Resolved {
     pub(crate) textures: BTreeMap<String, Vec<u8>>,
     /// The blocks no jar describes.
     pub(crate) missing: Vec<String>,
+    /// The English name of every block whose mod names it.
+    pub(crate) names: BTreeMap<String, String>,
 }
 
 /// An ID with its namespace, `minecraft` when it names none, as the game reads it.
@@ -338,7 +345,53 @@ pub(crate) fn resolve(index: &Index, blocks: &BTreeSet<String>) -> Resolved {
             resolved.textures.insert(texture, png);
         }
     }
+    resolved.names = names(index, &mut files, blocks);
     resolved
+}
+
+/// The names the mods' English language files give the blocks, under `block.<namespace>.<path>`.
+fn names(index: &Index, files: &mut Files, blocks: &BTreeSet<String>) -> BTreeMap<String, String> {
+    let mut languages: HashMap<String, Option<Value>> = HashMap::new();
+    let mut names = BTreeMap::new();
+    for block in blocks {
+        let Some((namespace, path)) = block.split_once(':') else {
+            continue;
+        };
+        let language = languages.entry(namespace.to_owned()).or_insert_with(|| {
+            files
+                .read(index, &format!("{namespace}:{ENGLISH}"), "lang", "json")
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        });
+        let key = format!("block.{namespace}.{}", path.replace('/', "."));
+        if let Some(name) = language
+            .as_ref()
+            .and_then(|language| language.get(&key))
+            .and_then(Value::as_str)
+        {
+            names.insert(block.clone(), name.to_owned());
+        }
+    }
+    names
+}
+
+/// The texture that stands for a block in a list: the one its first model shows on its side, else on any face.
+pub(crate) fn icon_texture(state: &Value, models: &BTreeMap<String, Value>) -> Option<String> {
+    let model = models_of_blockstate(state).into_iter().next()?;
+    let Flattened { textures, .. } = flattened(&model, models)?;
+    let resolve = |key: &str| {
+        let mut reference = textures.get(key)?.clone();
+        for _ in 0..MAX_PARENTS {
+            match reference.strip_prefix('#') {
+                Some(next) => reference = textures.get(next)?.clone(),
+                None => return Some(full_id(&reference)),
+            }
+        }
+        None
+    };
+    ICON_KEYS
+        .iter()
+        .find_map(|key| resolve(key))
+        .or_else(|| textures.keys().find_map(|key| resolve(key)))
 }
 
 fn models_of_blockstate(state: &Value) -> Vec<String> {
