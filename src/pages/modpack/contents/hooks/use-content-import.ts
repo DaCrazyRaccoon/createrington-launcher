@@ -16,7 +16,6 @@ export interface ContentImport {
   canAdd: boolean;
   take: (paths: string[]) => void;
   choose: () => void;
-  clear: () => void;
   add: () => void;
   dismissFailure: () => void;
 }
@@ -31,6 +30,7 @@ function messageOf(error: unknown, fallback: string): string {
 export function useContentImport(
   instance: string,
   track: <T>(operation: Promise<T>) => Promise<T>,
+  onReload: () => void,
   onAdded: () => void,
 ): ContentImport {
   const [paths, setPaths] = useState<string[]>([]);
@@ -48,27 +48,34 @@ export function useContentImport(
     };
   }, []);
 
-  const take = useCallback(
-    (picked: string[]) => {
-      const merged = [...new Set([...paths, ...picked])];
-      const plan = ++plans.current;
-      setPaths(merged);
-      setFailure(null);
+  const plan = useCallback(
+    (planned: string[]) => {
+      const turn = ++plans.current;
+      setPaths(planned);
       setReading(true);
-      planImport(instance, merged)
+      planImport(instance, planned)
         .then((found) => {
-          if (plans.current === plan) setFiles(found);
+          if (plans.current === turn) setFiles(found);
         })
         .catch((error: unknown) => {
-          if (plans.current === plan) {
+          if (plans.current === turn) {
             setFailure(messageOf(error, READ_FAILURE));
           }
         })
         .finally(() => {
-          if (plans.current === plan) setReading(false);
+          if (plans.current === turn) setReading(false);
         });
     },
-    [instance, paths],
+    [instance],
+  );
+
+  const take = useCallback(
+    (picked: string[]) => {
+      if (adding) return;
+      setFailure(null);
+      plan([...new Set([...paths, ...picked])]);
+    },
+    [adding, paths, plan],
   );
 
   const choose = useCallback(() => {
@@ -79,14 +86,6 @@ export function useContentImport(
       .catch(() => setFailure(READ_FAILURE));
   }, [take]);
 
-  const clear = useCallback(() => {
-    plans.current += 1;
-    setPaths([]);
-    setFiles(null);
-    setReading(false);
-    setFailure(null);
-  }, []);
-
   const add = useCallback(() => {
     if (adding || !files || !addsAny(files)) return;
     setAdding(true);
@@ -96,12 +95,15 @@ export function useContentImport(
         if (mounted.current) onAdded();
       })
       .catch((error: unknown) => {
-        if (mounted.current) setFailure(messageOf(error, ADD_FAILURE));
+        onReload();
+        if (!mounted.current) return;
+        setFailure(messageOf(error, ADD_FAILURE));
+        plan(paths);
       })
       .finally(() => {
         if (mounted.current) setAdding(false);
       });
-  }, [adding, files, track, instance, paths, onAdded]);
+  }, [adding, files, track, instance, paths, onAdded, onReload, plan]);
 
   const dismissFailure = useCallback(() => setFailure(null), []);
 
@@ -113,7 +115,6 @@ export function useContentImport(
     canAdd: files !== null && addsAny(files) && !reading,
     take,
     choose,
-    clear,
     add,
     dismissFailure,
   };

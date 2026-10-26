@@ -450,7 +450,7 @@ function AddContentBody({
   onOpenSettings,
 }: Omit<AddContentDialogProps, "open">) {
   const noCurseforge = curseforge === "none";
-  const importing = useContentImport(instance, track, onClose);
+  const importing = useContentImport(instance, track, onReload, onClose);
   const [importOpen, setImportOpen] = useState(dropped !== null);
   const handled = useRef<number | null>(null);
 
