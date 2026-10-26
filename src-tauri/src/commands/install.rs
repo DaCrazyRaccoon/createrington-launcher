@@ -3,30 +3,34 @@ use launcher_game::Game;
 use launcher_install::{
     InstallError, InstallFailure, InstallOutcome, InstallStatus, Installers, InstanceId, Instances,
 };
-use tauri::State;
+use tauri::{AppHandle, State};
 
-use super::{all_at_rest, instance_at_rest};
+use super::{all_at_rest, instance_at_rest, tidy_shared};
 
 #[tauri::command]
 pub async fn install_start(
     instance: InstanceId,
+    app: AppHandle,
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
-    Ok(installers
+    let outcome = installers
         .of(&instance)
         .modpack()
         .install(auth.inner())
-        .await?)
+        .await?;
+    tidy_shared(&app);
+    Ok(outcome)
 }
 
 #[tauri::command]
 pub async fn install_release(
     instance: InstanceId,
     version: String,
+    app: AppHandle,
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
@@ -34,26 +38,31 @@ pub async fn install_release(
 ) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
     let installer = installers.of(&instance);
-    Ok(installer
+    let outcome = installer
         .modpack()
         .install_release(auth.inner(), &version)
-        .await?)
+        .await?;
+    tidy_shared(&app);
+    Ok(outcome)
 }
 
 #[tauri::command]
 pub async fn install_newest(
     instance: InstanceId,
+    app: AppHandle,
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
-    Ok(installers
+    let outcome = installers
         .of(&instance)
         .modpack()
         .install_newest(auth.inner())
-        .await?)
+        .await?;
+    tidy_shared(&app);
+    Ok(outcome)
 }
 
 #[tauri::command]

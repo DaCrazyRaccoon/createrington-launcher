@@ -68,7 +68,7 @@ pub(crate) fn test_sites() -> PackSites {
     }
 }
 
-async fn installers(test: &str) -> (Installers, Site, PathBuf, u64) {
+pub(crate) async fn installers(test: &str) -> (Installers, Site, PathBuf, u64) {
     installers_remembering(test, Duration::ZERO).await
 }
 

@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.4.2",
+    "date": "2026-10-26",
+    "summary": "You can now add mods, resource packs, and shaders from files on your computer, and the launcher automatically frees disk space by removing shared game files that no instance needs anymore.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Import content from files",
+        "description": "A new Import tab in the Add Content dialog lets you drag and drop .jar or .zip files onto the window, or pick them with a file chooser. The launcher identifies each file against Modrinth and CurseForge, shows its name and version, and tells you whether it replaces something already installed."
+      },
+      {
+        "type": "improved",
+        "title": "Automatic shared file cleanup",
+        "description": "After every install, update, or removal the launcher removes Java runtimes, Minecraft versions, and loader libraries that no instance uses anymore, freeing disk space without any action on your part."
+      },
+      {
+        "type": "fixed",
+        "title": "Import list stays accurate after a partial failure",
+        "description": "If adding imported files fails part way through, the file list is re-planned so you can see what still needs to be added and try again."
+      },
+      {
+        "type": "fixed",
+        "title": "Duplicate mods no longer appear during import",
+        "description": "When an imported file has the same name as one already in the instance, the existing entry is replaced instead of creating a duplicate."
+      }
+    ]
+  },
+  {
     "version": "0.4.1",
     "date": "2026-10-26",
     "summary": "Smoother page transitions, text rendering fixes, and several small visual corrections.",

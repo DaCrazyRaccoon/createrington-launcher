@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeMap,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -12,7 +13,7 @@ use crate::{
     files::Files,
     hash::Sha1,
     layout::safe_relative,
-    marker::{self, InstalledFile, Recorded, Versioned},
+    marker::{self, InstalledFile, Newer, Recorded, Shared, Versioned},
     mojang::{AssetIndex, Mojang, VersionMetadata},
     progress::Progress,
     rules,
@@ -91,6 +92,30 @@ pub(crate) async fn recorded(shared: &Path, id: &str) -> Result<Option<Recorded>
         files: found.record.files,
         newer: found.newer,
     }))
+}
+
+/// Where the marker of the client of version `id` is.
+pub(crate) fn marker_of(shared: &Path, id: &str) -> Result<PathBuf, InstallError> {
+    Ok(place(shared, id)?.marker)
+}
+
+/// The files the marker at `marker` lists, relative to the shared folder.
+pub(crate) async fn listed(marker: &Path) -> Result<Option<Shared<Vec<InstalledFile>>>, Newer> {
+    let found = marker::read_shared::<ClientRecord>(marker).await?;
+    Ok(found.map(|found| found.map(|record| record.files)))
+}
+
+/// The Java runtime the stored metadata of version `id` asks for. `None` when no metadata of it is stored; an error when it is and cannot be read.
+pub(crate) async fn java_of(shared: &Path, id: &str) -> Result<Option<String>, InstallError> {
+    let place = place(shared, id)?;
+    let stored = match fs::read(&place.metadata).await {
+        Ok(stored) => stored,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(InstallError::Disk(error)),
+    };
+    let metadata: VersionMetadata =
+        serde_json::from_slice(&stored).map_err(InstallError::Response)?;
+    Ok(Some(metadata.java_version.component))
 }
 
 /// Everything a Minecraft client still needs, worked out before the first file is downloaded.

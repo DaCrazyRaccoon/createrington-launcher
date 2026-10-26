@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    io,
     path::PathBuf,
     sync::{atomic::AtomicUsize, Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
@@ -18,7 +19,10 @@ use crate::{
     latest::Latest,
     layout::Layout,
     loader::{LoaderKind, LoaderSources, LoaderVersion},
+    lock::SharedLock,
     mojang::{Mojang, Releases},
+    runtime::Held,
+    tidy::{self, Tidied},
 };
 
 /// How long Mojang's list of versions is taken without asking again. A release comes out a few times a year.
@@ -254,6 +258,44 @@ impl Installers {
             installers.remove(&instance.id);
         }
         Ok(())
+    }
+
+    /// Removes from the shared folder what no instance runs on anymore, as after an install, an update or a removal. Not while another install holds the shared folder, a run of any instance is on, or `game_running` says a game is: then `None`. An install that starts meanwhile waits for it as for another modpack's. A failure is in the log too.
+    pub async fn tidy_shared(
+        &self,
+        game_running: impl FnOnce() -> bool,
+    ) -> Result<Option<Tidied>, InstallError> {
+        self.tidy_shared_now(game_running)
+            .await
+            .inspect_err(|error| {
+                log::warn!(
+                    "the shared folder could not be tidied: {}",
+                    with_causes(error)
+                )
+            })
+    }
+
+    async fn tidy_shared_now(
+        &self,
+        game_running: impl FnOnce() -> bool,
+    ) -> Result<Option<Tidied>, InstallError> {
+        let folder = self.shared.layout.shared();
+        let claimed = tokio::task::spawn_blocking(move || SharedLock::try_claim(&folder))
+            .await
+            .map_err(|error| InstallError::Disk(io::Error::other(error)))?
+            .map_err(InstallError::Disk)?;
+        let Some(lock) = claimed else {
+            return Ok(None);
+        };
+        let _held = Held::new(lock, &self.shared.holding);
+        let running = self
+            .installers()
+            .values()
+            .any(|installer| installer.running.is_claimed());
+        if running || game_running() {
+            return Ok(None);
+        }
+        tidy::tidy(&self.shared).await.map(Some)
     }
 
     /// Chooses how many files every installer downloads at once, from its next batch on.

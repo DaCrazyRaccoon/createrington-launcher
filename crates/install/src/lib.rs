@@ -6,6 +6,7 @@ mod carry;
 mod catalog;
 mod cfpack;
 mod content;
+mod content_import;
 mod disk;
 mod download;
 mod error;
@@ -44,6 +45,7 @@ mod retry;
 mod rules;
 mod runtime;
 pub mod sqlite;
+mod tidy;
 mod versions;
 mod world_lock;
 
@@ -59,6 +61,7 @@ pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
     EntryKind, Replacement,
 };
+pub use content_import::{ContentImport, ImportFile, ImportVerdict};
 pub use download::{
     AppHost, ContentDownloadError, Download, DownloadError, Downloader, Hosts, ParallelDownloads,
 };
@@ -87,6 +90,7 @@ pub use modpack::Modpack;
 pub use pack::{InstallOutcome, Replaced};
 pub use profile::LaunchProfile;
 pub use progress::{Progress, ProgressSnapshot};
+pub use tidy::Tidied;
 pub use versions::{PackAction, PackState, PackVersion, PackVersions, ReleaseGame, Versions};
 pub use world_lock::{world_open, SESSION_LOCK};
 

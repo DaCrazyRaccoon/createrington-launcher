@@ -8,7 +8,7 @@ use launcher_content::{
 use launcher_game::Game;
 use launcher_install::{
     ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
-    InstallError, InstallFailure, Installers, InstanceId, Instances, RemovePlan,
+    ImportFile, InstallError, InstallFailure, Installers, InstanceId, Instances, RemovePlan,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -305,6 +305,49 @@ pub async fn content_install(
     Ok(installer
         .adding()
         .content_install(&site, &file_id, &chosen)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn content_import_plan(
+    instance: InstanceId,
+    paths: Vec<String>,
+    auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    modrinth: State<'_, Arc<Modrinth>>,
+    key: State<'_, Arc<CurseforgeKey>>,
+) -> Result<Vec<ImportFile>, InstallFailure> {
+    let found = instances.find(&instance).await?;
+    let curseforge = Curseforge::with_key(auth.inner(), key.inner().clone());
+    Ok(installers
+        .of(&found)
+        .content_import()
+        .plan(&paths, modrinth.inner().as_ref(), &curseforge)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn content_import(
+    instance: InstanceId,
+    paths: Vec<String>,
+    app: AppHandle,
+) -> Result<ContentInstalled, InstallFailure> {
+    let found =
+        instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    let curseforge = Curseforge::with_key(
+        app.state::<Auth>().inner(),
+        app.state::<Arc<CurseforgeKey>>().inner().clone(),
+    );
+    Ok(app
+        .state::<Installers>()
+        .of(&found)
+        .content_import()
+        .add(
+            &paths,
+            app.state::<Arc<Modrinth>>().inner().as_ref(),
+            &curseforge,
+        )
         .await?)
 }
 
