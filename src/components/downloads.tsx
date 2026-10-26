@@ -114,7 +114,9 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
                   className="size-8"
                 />
                 <div className="min-w-0 flex-1 leading-tight">
-                  <p className="truncate font-semibold">{first.name}</p>
+                  <p className="keep-descenders truncate font-semibold">
+                    {first.name}
+                  </p>
                   <p className="text-muted-foreground truncate text-xs">
                     {first.detail}
                   </p>
@@ -155,7 +157,9 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
             >
               <DownloadIcon kind={entry.kind} iconUrl={entry.iconUrl} />
               <div className="min-w-0 flex-1 leading-tight">
-                <p className="truncate text-[13px] font-medium">{entry.name}</p>
+                <p className="keep-descenders truncate text-[13px] font-medium">
+                  {entry.name}
+                </p>
                 <p className="text-muted-foreground truncate text-xs">
                   {detailOf(entry)}
                 </p>

@@ -20,6 +20,11 @@ body {
   overflow: hidden;
 }
 
+@utility keep-descenders {
+  padding-bottom: 0.125rem;
+  margin-bottom: -0.125rem;
+}
+
 .gate-blur {
   mask-image: linear-gradient(to right, #000 24%, transparent 56%);
 }
