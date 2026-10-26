@@ -1,11 +1,18 @@
-use std::{collections::HashSet, io, path::Path};
+use std::{
+    collections::HashSet,
+    io,
+    path::{Path, PathBuf},
+};
 
 use launcher_api::ProjectSource;
 use serde::Deserialize;
 
 use crate::{seconds_of, worlds_in, Found, Launcher, LinkedPack};
 
-const INSTANCES: [&str; 3] = ["curseforge", "minecraft", "Instances"];
+const DEFAULT_ROOT: [&str; 2] = ["curseforge", "minecraft"];
+const INSTANCES: &str = "Instances";
+const SETTINGS_FOLDER: &str = "CurseForge";
+const STORAGE_FILE: &str = "storage.json";
 pub(crate) const INSTANCE_FILE: &str = "minecraftinstance.json";
 /// CurseForge's class of mods, as an installed addon names it.
 const MODS_CLASS: u64 = 6;
@@ -83,11 +90,38 @@ struct AddonFile {
     file_name: Option<String>,
 }
 
-/// Whether the CurseForge app's instances folder is under `home`, and its instances. A folder without an instance file it can read is left out, which is logged.
-pub(crate) fn scan(home: &Path) -> io::Result<(bool, Vec<Found>)> {
-    let root = INSTANCES
-        .iter()
-        .fold(home.to_owned(), |path, part| path.join(part));
+#[derive(Deserialize)]
+struct Storage {
+    #[serde(rename = "minecraft-settings")]
+    minecraft: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MinecraftSettings {
+    minecraft_root: Option<String>,
+}
+
+/// The folder the CurseForge app keeps Minecraft in, as its settings under `data` name it when the player moved it, `curseforge/minecraft` in `home` otherwise.
+fn minecraft_root(home: &Path, data: &Path) -> PathBuf {
+    let moved = std::fs::read(data.join(SETTINGS_FOLDER).join(STORAGE_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_slice::<Storage>(&text).ok())
+        .and_then(|storage| storage.minecraft)
+        .and_then(|settings| serde_json::from_str::<MinecraftSettings>(&settings).ok())
+        .and_then(|settings| settings.minecraft_root)
+        .filter(|root| !root.trim().is_empty())
+        .map(PathBuf::from);
+    moved.unwrap_or_else(|| {
+        DEFAULT_ROOT
+            .iter()
+            .fold(home.to_owned(), |path, part| path.join(part))
+    })
+}
+
+/// Whether the CurseForge app's instances folder is there, in the Minecraft folder its settings under `data` name or the default one in `home`, and its instances. A folder without an instance file it can read is left out, which is logged.
+pub(crate) fn scan(home: &Path, data: &Path) -> io::Result<(bool, Vec<Found>)> {
+    let root = minecraft_root(home, data).join(INSTANCES);
     let entries = match std::fs::read_dir(&root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((false, Vec::new())),
@@ -260,15 +294,46 @@ mod tests {
     }"#;
 
     fn instances(home: &Path) -> std::path::PathBuf {
-        INSTANCES
-            .iter()
-            .fold(home.to_owned(), |path, part| path.join(part))
+        home.join("curseforge").join("minecraft").join(INSTANCES)
     }
 
     #[test]
     fn a_home_without_the_app_has_nothing_and_says_so() {
         let home = scratch_dir("cf-none");
-        assert_eq!(scan(&home).unwrap(), (false, Vec::new()));
+        assert_eq!(scan(&home, &home).unwrap(), (false, Vec::new()));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_minecraft_folder_the_player_moved_is_read_from_the_apps_settings() {
+        let home = scratch_dir("cf-moved");
+        let data = home.join("AppData");
+        let moved = home.join("D").join("Games").join("CurseForge Minecraft");
+        let settings = serde_json::json!({
+            "minecraft-settings": serde_json::json!({
+                "minecraftRoot": moved.to_string_lossy(),
+                "javaVersionsPaths": { "java8": "" }
+            })
+            .to_string()
+        });
+        write(
+            &data.join(SETTINGS_FOLDER).join(STORAGE_FILE),
+            &settings.to_string(),
+        );
+        write(
+            &moved.join(INSTANCES).join("Rails").join(INSTANCE_FILE),
+            RAILS,
+        );
+        write(&instances(&home).join("Old").join(INSTANCE_FILE), CUSTOM);
+
+        let (installed, found) = scan(&home, &data).unwrap();
+
+        assert!(installed);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "Createrington Rails 'n Sails");
+        write(&data.join(SETTINGS_FOLDER).join(STORAGE_FILE), "{");
+        let (_, found) = scan(&home, &data).unwrap();
+        assert_eq!(found[0].name, "My Fabric");
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -284,7 +349,7 @@ mod tests {
         std::fs::create_dir_all(instances(&home).join("No file")).unwrap();
         write(&instances(&home).join("Broken").join(INSTANCE_FILE), "{");
 
-        let (installed, mut found) = scan(&home).unwrap();
+        let (installed, mut found) = scan(&home, &home).unwrap();
         assert!(installed);
         found.sort_by(|a, b| a.name.cmp(&b.name));
         assert_eq!(found.len(), 2);

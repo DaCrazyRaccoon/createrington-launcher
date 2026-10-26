@@ -143,7 +143,7 @@ pub async fn scan(
 ) -> Result<Scan, ImportError> {
     let roots = roots.clone();
     let scanned = tokio::task::spawn_blocking(move || match launcher {
-        Launcher::Curseforge => curseforge::scan(&roots.home),
+        Launcher::Curseforge => curseforge::scan(&roots.home, &roots.data),
         Launcher::Modrinth => modrinth::scan(&roots.data),
         Launcher::Prism => prism::scan(&roots.data),
     })
