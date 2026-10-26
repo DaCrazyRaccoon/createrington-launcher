@@ -18,6 +18,7 @@ use tokio::sync::watch;
 use crate::{
     adding::ContentAdding,
     carry::Carrying,
+    content_import::ContentImport,
     disk,
     error::{with_causes, InstallError},
     history::{DownloadItem, Ending},
@@ -235,6 +236,11 @@ impl Installer {
     /// Content the player brings into the instance: planned and installed.
     pub fn adding(&self) -> ContentAdding<'_> {
         ContentAdding::new(self)
+    }
+
+    /// Content the player brings into the instance from files on the computer: matched, then copied.
+    pub fn content_import(&self) -> ContentImport<'_> {
+        ContentImport::new(self)
     }
 
     /// Every mod, resource pack and shader the instance holds, listed.

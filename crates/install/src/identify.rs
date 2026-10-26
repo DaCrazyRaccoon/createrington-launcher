@@ -45,6 +45,15 @@ pub(crate) struct Identification {
     pub app_failed: bool,
 }
 
+/// What `match_hashes` gave: each hash the cache or a site knows with its match and dependencies, the projects the sites described, and which site failed to answer.
+#[derive(Debug, Default)]
+pub(crate) struct HashMatches {
+    pub found: HashMap<String, (Identified, Vec<ContentDependency>)>,
+    pub projects: Vec<Project>,
+    pub modrinth_failed: bool,
+    pub app_failed: bool,
+}
+
 /// A hash to ask the sites about, with what is still believed about it.
 struct Asking {
     file: HashedFile,
@@ -100,7 +109,68 @@ pub(crate) async fn identify_entries(
             sha1s.push(sha1.clone());
         }
     }
-    let known: HashMap<String, CachedIdentity> = match cache.lookup_identities(sha1s.clone()).await
+    let read: HashMap<String, u32> = hashed
+        .values()
+        .map(|hashes| (hashes.sha1.clone(), hashes.fingerprint))
+        .collect();
+    let matches = match_hashes(
+        &sha1s,
+        &read,
+        cache,
+        modrinth,
+        curseforge,
+        ask_modrinth,
+        ask_app,
+    )
+    .await;
+    identification.projects = matches.projects;
+    identification.modrinth_failed = matches.modrinth_failed;
+    identification.app_failed = matches.app_failed;
+    let found = matches.found;
+
+    for index in candidates {
+        let Some(hashes) = hashed.get(&index) else {
+            continue;
+        };
+        let Some((identified, dependencies)) = found.get(&hashes.sha1) else {
+            continue;
+        };
+        let Ok(sha1) = hashes.sha1.parse::<Sha1>() else {
+            continue;
+        };
+        identification.matched.push(Matched {
+            index,
+            size: hashes.size,
+            modified: hashes.modified,
+            sha1,
+            identified: identified.clone(),
+            dependencies: dependencies.clone(),
+        });
+    }
+    for (index, sha1) in pack_files {
+        if let Some((identified, _)) = found.get(&sha1) {
+            identification.pack_files.push((index, identified.clone()));
+        }
+    }
+    identification
+}
+
+/// Which project and file each of `sha1s` is, as `identify_entries` says: from the cache, else Modrinth first and CurseForge through the app for the rest, within `IDENTIFY_TIMEOUT` together. `read` holds CurseForge's fingerprint of every hash read off a file: only those are asked on CurseForge, and only theirs come with the dependencies the cache keeps.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn match_hashes(
+    sha1s: &[String],
+    read: &HashMap<String, u32>,
+    cache: &ProjectCache,
+    modrinth: &impl ContentSource,
+    curseforge: &impl ContentSource,
+    ask_modrinth: bool,
+    ask_app: bool,
+) -> HashMatches {
+    let mut matches = HashMatches::default();
+    if sha1s.is_empty() {
+        return matches;
+    }
+    let known: HashMap<String, CachedIdentity> = match cache.lookup_identities(sha1s.to_vec()).await
     {
         Ok(found) => found
             .into_iter()
@@ -112,16 +182,15 @@ pub(crate) async fn identify_entries(
         }
     };
     let now = crate::installer::seconds_now();
-    let mut found: HashMap<String, (Identified, Vec<ContentDependency>)> = HashMap::new();
+    let found = &mut matches.found;
     let mut to_ask: Vec<Asking> = Vec::new();
-    for sha1 in &sha1s {
+    for sha1 in sha1s {
         match known.get(sha1) {
             Some(CachedIdentity {
                 identified: Some(identified),
                 ..
             }) => {
-                let by_hand = hashed.values().any(|hashes| hashes.sha1 == *sha1);
-                let dependencies = match by_hand {
+                let dependencies = match read.contains_key(sha1) {
                     true => cache
                         .lookup_dependencies(identified.source.clone(), &identified.file_id)
                         .await
@@ -139,15 +208,15 @@ pub(crate) async fn identify_entries(
                 let unknown_on = fresh
                     .map(|known| known.unknown_on.clone())
                     .unwrap_or_default();
-                let read = hashed.values().find(|hashes| hashes.sha1 == *sha1);
+                let fingerprint = read.get(sha1).copied();
                 let asking = Asking {
                     file: HashedFile {
                         sha1: sha1.clone(),
-                        fingerprint: read.map_or(0, |hashes| hashes.fingerprint),
+                        fingerprint: fingerprint.unwrap_or_default(),
                     },
                     unknown_on,
                     since: fresh.map(|known| known.seen_at),
-                    by_hand: read.is_some(),
+                    by_hand: fingerprint.is_some(),
                 };
                 if asking.may_ask(&ProjectSource::Modrinth)
                     || asking.may_ask(&ProjectSource::Curseforge)
@@ -171,14 +240,9 @@ pub(crate) async fn identify_entries(
             match ask_site(modrinth, &on_modrinth, deadline).await {
                 Some(answers) => {
                     answered.push(ProjectSource::Modrinth);
-                    learned(
-                        &mut found,
-                        &mut identification.projects,
-                        &mut files,
-                        answers,
-                    );
+                    learned(found, &mut matches.projects, &mut files, answers);
                 }
-                None => identification.modrinth_failed = true,
+                None => matches.modrinth_failed = true,
             }
         }
         let modrinth_answered = answered.contains(&ProjectSource::Modrinth);
@@ -197,14 +261,9 @@ pub(crate) async fn identify_entries(
             match ask_site(curseforge, &on_curseforge, deadline).await {
                 Some(answers) => {
                     answered.push(ProjectSource::Curseforge);
-                    learned(
-                        &mut found,
-                        &mut identification.projects,
-                        &mut files,
-                        answers,
-                    );
+                    learned(found, &mut matches.projects, &mut files, answers);
                 }
-                None => identification.app_failed = true,
+                None => matches.app_failed = true,
             }
         }
         let mut remembered = Vec::new();
@@ -237,36 +296,11 @@ pub(crate) async fn identify_entries(
         }
         cache.remember_identities(remembered).await;
         cache.remember_dependencies(&files).await;
-        if let Err(error) = cache.remember(identification.projects.clone()).await {
+        if let Err(error) = cache.remember(matches.projects.clone()).await {
             log::warn!("the project cache did not keep the matched projects: {error}");
         }
     }
-
-    for index in candidates {
-        let Some(hashes) = hashed.get(&index) else {
-            continue;
-        };
-        let Some((identified, dependencies)) = found.get(&hashes.sha1) else {
-            continue;
-        };
-        let Ok(sha1) = hashes.sha1.parse::<Sha1>() else {
-            continue;
-        };
-        identification.matched.push(Matched {
-            index,
-            size: hashes.size,
-            modified: hashes.modified,
-            sha1,
-            identified: identified.clone(),
-            dependencies: dependencies.clone(),
-        });
-    }
-    for (index, sha1) in pack_files {
-        if let Some((identified, _)) = found.get(&sha1) {
-            identification.pack_files.push((index, identified.clone()));
-        }
-    }
-    identification
+    matches
 }
 
 /// The pack files among the entries that the record names by path and hash alone, each by its index with the SHA-1 the record has for it.
@@ -621,7 +655,7 @@ fn inspect_one(instance: &Path, entry: &ContentEntry) -> Option<FileInfo> {
     }
 }
 
-fn without_ending(name: &str) -> String {
+pub(crate) fn without_ending(name: &str) -> String {
     let lower = name.to_lowercase();
     for ending in [".jar", ".zip"] {
         if lower.ends_with(ending) {

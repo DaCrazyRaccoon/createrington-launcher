@@ -186,6 +186,8 @@ pub fn run() {
             commands::content::content_versions,
             commands::content::content_changelog,
             commands::content::content_install,
+            commands::content::content_import_plan,
+            commands::content::content_import,
             commands::content::content_remove_plan,
             commands::content::content_remove,
             commands::game::game_start,

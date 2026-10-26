@@ -6,6 +6,7 @@ mod carry;
 mod catalog;
 mod cfpack;
 mod content;
+mod content_import;
 mod disk;
 mod download;
 mod error;
@@ -59,6 +60,7 @@ pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
     EntryKind, Replacement,
 };
+pub use content_import::{ContentImport, ImportFile, ImportVerdict};
 pub use download::{
     AppHost, ContentDownloadError, Download, DownloadError, Downloader, Hosts, ParallelDownloads,
 };

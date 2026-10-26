@@ -56,17 +56,29 @@ import {
 import { ContentIcon, PlannedFile, SiteDot } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
+import { ImportContentTab } from "@/pages/modpack/contents/components/ImportContentTab";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
+import {
+  useContentImport,
+  type ContentImport,
+} from "@/pages/modpack/contents/hooks/use-content-import";
 import { Notice } from "@/components/ui/notice";
 import {
   FiltersButton,
   SortMenu,
 } from "@/pages/modpack/contents/components/SearchFilters";
 
+export interface DroppedFiles {
+  paths: string[];
+  turn: number;
+}
+
 interface AddContentDialogProps {
   instance: string;
   kind: ContentKind;
   open: boolean;
+  dropped: DroppedFiles | null;
+  dragging: boolean;
   blocked: boolean;
   curseforge: CurseforgeAccess | null;
   contents: unknown;
@@ -83,6 +95,8 @@ const KINDS: { id: ContentKind; label: string; noun: string }[] = [
   { id: "resourcepack", label: "Resource packs", noun: "resource packs" },
   { id: "shader", label: "Shaders", noun: "shaders" },
 ];
+
+const IMPORT_TAB = "import";
 
 const SITES: ContentSite[] = ["curseforge", "modrinth"];
 
@@ -423,6 +437,8 @@ function ConfirmationStep({
 function AddContentBody({
   instance,
   kind,
+  dropped,
+  dragging,
   blocked,
   curseforge,
   contents,
@@ -430,9 +446,21 @@ function AddContentBody({
   onInstallStart,
   onLostFailure,
   onReload,
+  onClose,
   onOpenSettings,
-}: Omit<AddContentDialogProps, "open" | "onClose">) {
+}: Omit<AddContentDialogProps, "open">) {
   const noCurseforge = curseforge === "none";
+  const importing = useContentImport(instance, track, onReload, onClose);
+  const [importOpen, setImportOpen] = useState(dropped !== null);
+  const handled = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!dropped || handled.current === dropped.turn) return;
+    handled.current = dropped.turn;
+    setImportOpen(true);
+    importing.take(dropped.paths);
+  }, [dropped, importing]);
+
   const add = useAddContent(
     instance,
     kind,
@@ -451,6 +479,11 @@ function AddContentBody({
         blocked={blocked}
         noCurseforge={noCurseforge}
         add={add}
+        importing={importing}
+        importOpen={importOpen}
+        dragging={dragging}
+        onImportOpen={setImportOpen}
+        onClose={onClose}
         onOpenSettings={onOpenSettings}
       />
       <ManualDownloadDialog
@@ -469,12 +502,22 @@ function AddContentSteps({
   blocked,
   noCurseforge,
   add,
+  importing,
+  importOpen,
+  dragging,
+  onImportOpen,
+  onClose,
   onOpenSettings,
 }: {
   instance: string;
   blocked: boolean;
   noCurseforge: boolean;
   add: AddContent;
+  importing: ContentImport;
+  importOpen: boolean;
+  dragging: boolean;
+  onImportOpen: (open: boolean) => void;
+  onClose: () => void;
   onOpenSettings: () => void;
 }) {
   const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
@@ -492,6 +535,50 @@ function AddContentSteps({
   const pagination = add.results?.pagination ?? null;
   const isFirst = add.page === 0;
   const isLast = pagination === null || add.page >= pagination.totalPages - 1;
+
+  const header = (
+    <Header>
+      <DialogTitle className="text-base font-semibold">Add content</DialogTitle>
+      <DialogDescription className="sr-only">
+        {importOpen
+          ? "Add mods, resource packs and shaders from files on this computer"
+          : `Search ${SITE_LABELS[add.site]} and install content into the modpack`}
+      </DialogDescription>
+      <Tabs
+        value={importOpen ? IMPORT_TAB : add.kind}
+        className="contents"
+        onValueChange={(next) => {
+          onImportOpen(next === IMPORT_TAB);
+          if (next !== IMPORT_TAB && next !== add.kind) {
+            add.setKind(next as ContentKind);
+          }
+        }}
+      >
+        <UnderlineTabsList className="ml-7">
+          {KINDS.map(({ id, label }) => (
+            <UnderlineTab key={id} value={id}>
+              {label}
+            </UnderlineTab>
+          ))}
+          <UnderlineTab value={IMPORT_TAB}>Import</UnderlineTab>
+        </UnderlineTabsList>
+      </Tabs>
+    </Header>
+  );
+
+  if (importOpen) {
+    return (
+      <>
+        {header}
+        <ImportContentTab
+          importing={importing}
+          dragging={dragging}
+          blocked={blocked}
+          onClose={onClose}
+        />
+      </>
+    );
+  }
 
   if (add.confirmation) {
     return (
@@ -544,27 +631,7 @@ function AddContentSteps({
 
   return (
     <>
-      <Header>
-        <DialogTitle className="text-base font-semibold">
-          Add content
-        </DialogTitle>
-        <DialogDescription className="sr-only">
-          Search {SITE_LABELS[add.site]} and install content into the modpack
-        </DialogDescription>
-        <Tabs
-          value={add.kind}
-          className="contents"
-          onValueChange={(next) => add.setKind(next as ContentKind)}
-        >
-          <UnderlineTabsList className="ml-7">
-            {KINDS.map(({ id, label }) => (
-              <UnderlineTab key={id} value={id}>
-                {label}
-              </UnderlineTab>
-            ))}
-          </UnderlineTabsList>
-        </Tabs>
-      </Header>
+      {header}
       <div className="flex shrink-0 items-center gap-3 px-5 py-3">
         <Tabs
           value={add.site}
@@ -684,6 +751,8 @@ export function AddContentDialog({
   instance,
   kind,
   open,
+  dropped,
+  dragging,
   blocked,
   curseforge,
   contents,
@@ -712,6 +781,8 @@ export function AddContentDialog({
             key={instance}
             instance={instance}
             kind={kind}
+            dropped={dropped}
+            dragging={dragging}
             blocked={blocked}
             curseforge={curseforge}
             contents={contents}
@@ -719,6 +790,7 @@ export function AddContentDialog({
             onInstallStart={onInstallStart}
             onLostFailure={onLostFailure}
             onReload={onReload}
+            onClose={onClose}
             onOpenSettings={onOpenSettings}
           />
         )}
