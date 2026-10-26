@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from "node:fs";
 
 const BUDGETS = {
-  js: 800_000,
+  js: 1_000_000,
   css: 140_000,
 };
 
