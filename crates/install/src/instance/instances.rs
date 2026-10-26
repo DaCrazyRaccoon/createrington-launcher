@@ -215,6 +215,26 @@ impl Instances {
         Ok(named)
     }
 
+    /// Whether a folder holds an instance file this launcher cannot read, so what that instance runs on is not known. A readable file of another channel is not this channel's instance.
+    pub(crate) async fn any_unreadable(&self) -> io::Result<bool> {
+        let _changing = self.changing.lock().await;
+        let mut entries = match fs::read_dir(&self.folder).await {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        while let Some(entry) = entries.next_entry().await? {
+            let file = entry.path().join(INSTANCE_FILE);
+            if !fs::try_exists(&file).await? {
+                continue;
+            }
+            if !matches!(marker::read_shared::<Stored>(&file).await, Ok(Some(_))) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     async fn read(&self) -> io::Result<Vec<Instance>> {
         let mut entries = match fs::read_dir(&self.folder).await {
             Ok(entries) => entries,

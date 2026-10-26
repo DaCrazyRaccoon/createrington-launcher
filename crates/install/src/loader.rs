@@ -1,4 +1,8 @@
-use std::{collections::HashMap, fmt, path::Path};
+use std::{
+    collections::HashMap,
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -7,7 +11,7 @@ use crate::{
     download::Downloader,
     error::InstallError,
     fabric, forge,
-    marker::Recorded,
+    marker::{InstalledFile, Newer, Recorded, Shared},
     mojang::{Arguments, Library, VersionMetadata},
     progress::Progress,
 };
@@ -44,6 +48,17 @@ pub(crate) trait LoaderFamily: Sync {
         version: &str,
         minecraft_version: &str,
     ) -> Result<Option<Recorded>, InstallError>;
+
+    /// Where the marker of the loader version for `minecraft_version` is, installed or not.
+    fn marker(
+        &self,
+        shared: &Path,
+        version: &str,
+        minecraft_version: &str,
+    ) -> Result<PathBuf, InstallError>;
+
+    /// The files the marker at `marker`, one of this family's, lists relative to the shared folder.
+    async fn listed(&self, marker: &Path) -> Result<Option<Shared<Vec<InstalledFile>>>, Newer>;
 
     /// The versions `source_url` publishes for `minecraft_version`, the stable ones first and each group the newest first.
     async fn versions(
@@ -95,7 +110,7 @@ macro_rules! known_loaders {
         }
 
         impl LoaderKind {
-            const ALL: &'static [Self] = &[$(Self::$kind,)+];
+            pub(crate) const ALL: &'static [Self] = &[$(Self::$kind,)+];
 
             /// The loader's family, as the value of it that stands for this loader.
             pub(crate) fn family(self) -> &'static dyn LoaderFamily {
@@ -258,6 +273,17 @@ pub(crate) async fn recorded(
         .family()
         .recorded(shared, &loader.version, minecraft_version)
         .await
+}
+
+pub(crate) fn marker_of(
+    shared: &Path,
+    loader: &Loader,
+    minecraft_version: &str,
+) -> Result<PathBuf, InstallError> {
+    loader
+        .kind
+        .family()
+        .marker(shared, &loader.version, minecraft_version)
 }
 
 pub(crate) async fn plan(
