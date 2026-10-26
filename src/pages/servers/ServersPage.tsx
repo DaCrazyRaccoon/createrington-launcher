@@ -85,14 +85,16 @@ const ROW_STYLE = {
 
 function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
   const icon = iconOf(row);
+  const [failed, setFailed] = useState<string | null>(null);
   return (
     <span className="relative block size-14 shrink-0">
-      {icon ? (
+      {icon && failed !== icon ? (
         <StillImage
           src={icon}
           alt=""
           draggable={false}
           className="size-14 rounded-md [image-rendering:pixelated]"
+          onError={() => setFailed(icon)}
         />
       ) : (
         <span className="bg-muted text-muted-foreground flex size-14 items-center justify-center rounded-md">
