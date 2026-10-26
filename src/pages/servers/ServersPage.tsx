@@ -22,6 +22,7 @@ import { trackWidths } from "@/lib/trackWidths";
 import { ContentIcon } from "@/components/content-tiles";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { Hint } from "@/components/ui/hint";
+import { StillImage } from "@/components/ui/still-image";
 import { JoinServerDialog } from "@/pages/servers/components/JoinServerDialog";
 import { Motd } from "@/pages/servers/components/Motd";
 import { TitledPage } from "@/components/page-frame";
@@ -87,7 +88,7 @@ function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
   return (
     <span className="relative block size-14 shrink-0">
       {icon ? (
-        <img
+        <StillImage
           src={icon}
           alt=""
           draggable={false}

@@ -4,10 +4,14 @@ import { cn } from "@createrington/ui";
 interface PageFrameProps {
   picture: string;
   dimmed: boolean;
+  view: string;
   children: ReactNode;
 }
 
-export function PageFrame({ picture, dimmed, children }: PageFrameProps) {
+const SHADE =
+  "absolute inset-0 transition-opacity duration-200 motion-reduce:transition-none";
+
+export function PageFrame({ picture, dimmed, view, children }: PageFrameProps) {
   return (
     <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden text-sm">
       <img
@@ -16,13 +20,14 @@ export function PageFrame({ picture, dimmed, children }: PageFrameProps) {
         draggable={false}
         className="absolute inset-0 size-full object-cover"
       />
+      <div className={cn(SHADE, "picture-shade", dimmed && "opacity-0")} />
+      <div className={cn(SHADE, "bg-background/82", !dimmed && "opacity-0")} />
       <div
-        className={cn(
-          "absolute inset-0",
-          dimmed ? "bg-background/82" : "picture-shade",
-        )}
-      />
-      {children}
+        key={view}
+        className="animate-in fade-in relative flex min-h-0 flex-1 flex-col motion-reduce:animate-none"
+      >
+        {children}
+      </div>
     </main>
   );
 }

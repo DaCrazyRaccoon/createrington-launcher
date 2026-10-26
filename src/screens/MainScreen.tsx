@@ -306,6 +306,7 @@ export function MainScreen({
         <PageFrame
           picture={modpack.picture}
           dimmed={navigation.page !== "overview"}
+          view={`${instance.id}:${navigation.page}`}
         >
           {navigation.page === "library" ? (
             <LibraryPage
