@@ -59,6 +59,16 @@ async fn an_instance_without_a_pack_gets_the_files_at_the_end_of_its_install() {
     carrying.prepare(carry_of(&other, &entries)).await.unwrap();
     assert!(carrying.waits_for_install().await.unwrap());
     assert!(instance.join(CARRY_FILE).is_file());
+    let second = carrying.prepare(carry_of(&other, &["config"])).await;
+    assert!(matches!(second, Err(InstallError::ImportWaiting)));
+    let noted: Carry = marker::read(&instance.join(CARRY_FILE))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        noted.entries,
+        ["saves", "options.txt", "screenshots", "mods"]
+    );
 
     installer.modpack().install(&pack(&site)).await.unwrap();
 

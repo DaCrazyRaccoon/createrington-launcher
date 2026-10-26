@@ -163,6 +163,8 @@ pub enum InstallError {
     WorldOpen(String),
     #[error("The instance to import from is no longer on this computer, so nothing was imported.")]
     ImportSourceGone,
+    #[error("An earlier import into this instance waits for its install. Install it, then import again.")]
+    ImportWaiting,
 }
 
 /// What an `InstallError` is to the window, which branches on it: several errors share a kind when the player acts on them alike. Travels in kebab-case, `InProgress` as `in-progress`.
@@ -226,6 +228,7 @@ pub enum InstallFailureKind {
     History,
     WorldOpen,
     ImportSourceGone,
+    ImportWaiting,
 }
 
 /// A file of a pack that the player downloads by hand: its author does not let a launcher do it.
@@ -352,6 +355,7 @@ impl InstallError {
             Self::History(_) => Kind::History,
             Self::WorldOpen(_) => Kind::WorldOpen,
             Self::ImportSourceGone => Kind::ImportSourceGone,
+            Self::ImportWaiting => Kind::ImportWaiting,
         }
     }
 }

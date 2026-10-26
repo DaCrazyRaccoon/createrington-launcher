@@ -75,12 +75,16 @@ impl<'a> Carrying<'a> {
         Self { installer }
     }
 
-    /// Notes `carry` in the instance for its next run. An entry that is not one plain name, or that names one of the launcher's own files, is left out. Refused while a run is on.
+    /// Notes `carry` in the instance for its next run. An entry that is not one plain name, or that names one of the launcher's own files, is left out. Refused while a run is on, and with `ImportWaiting` while the note of an earlier import waits for the instance's install, which a new one would drop unseen.
     pub async fn prepare(self, mut carry: Carry) -> Result<(), InstallError> {
         let _claimed = self.installer.claim()?;
         let instance = self.installer.instance.folder();
+        let noted = instance.join(CARRY_FILE);
+        if marker::read::<Carry>(&noted).await?.is_some() {
+            return Err(InstallError::ImportWaiting);
+        }
         carry.entries.retain(|entry| is_entry(entry));
-        marker::write(&instance.join(CARRY_FILE), &carry)
+        marker::write(&noted, &carry)
             .await
             .map_err(InstallError::Disk)?;
         log::info!(
