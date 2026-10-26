@@ -2,8 +2,8 @@ import { Button } from "@createrington/ui";
 import {
   ExternalLink,
   FolderOpen,
-  RotateCcw,
   Share2,
+  ToggleLeft,
   Wrench,
 } from "lucide-react";
 import type { Jvm } from "@/pages/modpack/options/hooks/use-jvm";
@@ -103,11 +103,11 @@ export function MainNotice({
           <Button
             variant="outline"
             size="sm"
-            disabled={action.busy}
-            onClick={jvm.reset}
+            disabled={action.busy || jvm.settings?.extraFlagsOn === false}
+            onClick={() => jvm.flags.turn(false)}
           >
-            <RotateCcw />
-            Reset flags
+            <ToggleLeft />
+            Turn off arguments
           </Button>
         )}
         <Button

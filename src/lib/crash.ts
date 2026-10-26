@@ -12,8 +12,8 @@ export function crashText({ code, cause }: Crash): string {
   }
   if (cause?.kind === "bad-flag") {
     return cause.flag
-      ? `Java refused the flag ${cause.flag}${exit}. Reset the flags to start without it.`
-      : `Java refused the flags it was started with${exit}. Reset them to start without.`;
+      ? `Java refused the argument ${cause.flag}${exit}. Turn the arguments off to start without them, or fix it in Options.`
+      : `Java refused the arguments it was started with${exit}. Turn them off to start without them, or fix them in Options.`;
   }
   if (code === null) return "Minecraft was ended from outside.";
   return `Minecraft ended with exit code ${code}.`;
