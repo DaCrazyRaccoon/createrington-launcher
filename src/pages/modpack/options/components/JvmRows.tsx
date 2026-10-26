@@ -24,7 +24,7 @@ import { SettingRow, SettingText } from "@/components/ui/setting-rows";
 
 const LAUNCHER = "launcher";
 const PICK = "pick";
-const LAUNCHER_HINT = "Installed by the launcher for this version of Minecraft";
+const LAUNCHER_HINT = "installed by the launcher for this version of Minecraft";
 const NOT_INSTALLED_HINT = "Installed with the modpack";
 const FLAGS_HINT = "Added after the launcher's own flags";
 const FLAGS_EXAMPLE =
@@ -42,7 +42,7 @@ function javaLine(java: JavaSetting, problem: string | null): string {
   if (problem) return problem;
   if (java.kind === "launcher") {
     return java.java
-      ? `${javaName(java.java)}, ${LAUNCHER_HINT.toLowerCase()}`
+      ? `${javaName(java.java)}, ${LAUNCHER_HINT}`
       : NOT_INSTALLED_HINT;
   }
   if (java.problem) return java.problem;
