@@ -3,11 +3,6 @@ targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 
 [advisories]
 unmaintained = "workspace"
-ignore = [
-  { id = "RUSTSEC-2026-0367", reason = "only zip's own extract functions, which the launcher does not call; zip 9 in #255" },
-  { id = "RUSTSEC-2026-0368", reason = "only zip's own extract functions, which the launcher does not call; zip 9 in #255" },
-  { id = "RUSTSEC-2026-0369", reason = "only zip's own extract functions, which the launcher does not call; zip 9 in #255" },
-]
 
 [licenses]
 allow = [

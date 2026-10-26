@@ -121,7 +121,11 @@ pub(crate) struct Layout {
 /// Reads where the world is in the zip and its `level.dat`. `None` when the zip holds no world.
 pub(crate) fn backup_layout(zip: &Path) -> io::Result<Option<Layout>> {
     let mut archive = ZipArchive::new(BufReader::new(File::open(zip)?)).map_err(bad)?;
-    let names: Vec<String> = archive.file_names().map(str::to_owned).collect();
+    let names = archive
+        .file_names()
+        .map(|name| name.map(|name| name.into_owned()))
+        .collect::<Result<Vec<String>, _>>()
+        .map_err(bad)?;
     let folder = if names.iter().any(|name| name == LEVEL_DAT) {
         None
     } else {
