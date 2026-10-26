@@ -50,6 +50,16 @@ pub(crate) struct Held<'a> {
     holding: &'a AtomicUsize,
 }
 
+impl<'a> Held<'a> {
+    pub(crate) fn new(lock: SharedLock, holding: &'a AtomicUsize) -> Self {
+        holding.fetch_add(1, Ordering::AcqRel);
+        Self {
+            _lock: lock,
+            holding,
+        }
+    }
+}
+
 impl Drop for Held<'_> {
     fn drop(&mut self) {
         self.holding.fetch_sub(1, Ordering::AcqRel);
@@ -128,12 +138,9 @@ impl<'a> Runtime<'a> {
         })
         .await
         .map_err(InstallError::Disk)?;
-        holding.fetch_add(1, Ordering::AcqRel);
+        let held = Held::new(lock, holding);
         self.installer.update_waiting(None);
-        Ok(Held {
-            _lock: lock,
-            holding,
-        })
+        Ok(held)
     }
 
     /// Installs the plans, one part after the other, telling the step.

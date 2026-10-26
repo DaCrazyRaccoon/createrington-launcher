@@ -16,7 +16,7 @@ use crate::{
     hash::Sha1,
     layout::safe_relative,
     loader::{LoaderFamily, LoaderInstall, LoaderMetadata, LoaderPlan, LoaderVersion},
-    marker::{self, InstalledFile, Recorded, Versioned},
+    marker::{self, InstalledFile, Newer, Recorded, Shared, Versioned},
     metadata::{fetch_bytes, fetch_bytes_within},
     minecraft::{self, CLIENT_FILE, LIBRARIES_DIR},
     mojang::{Argument, VersionMetadata},
@@ -141,6 +141,20 @@ impl LoaderFamily for Family {
         minecraft_version: &str,
     ) -> Result<Option<Recorded>, InstallError> {
         recorded(shared, &self.build(version, minecraft_version)).await
+    }
+
+    fn marker(
+        &self,
+        shared: &Path,
+        version: &str,
+        minecraft_version: &str,
+    ) -> Result<PathBuf, InstallError> {
+        Ok(place(shared, &self.build(version, minecraft_version))?.marker)
+    }
+
+    async fn listed(&self, marker: &Path) -> Result<Option<Shared<Vec<InstalledFile>>>, Newer> {
+        let found = marker::read_shared::<ForgeRecord>(marker).await?;
+        Ok(found.map(|found| found.map(|record| record.files)))
     }
 
     async fn versions(

@@ -7,12 +7,12 @@ use crate::{
     download::{Batch, Download, Downloader, Hosts},
     error::InstallError,
     layout::safe_relative,
-    marker::{self, InstalledFile, Recorded, Versioned},
+    marker::{self, InstalledFile, Newer, Recorded, Shared, Versioned},
     mojang::{Mojang, RuntimeEntry},
     progress::Progress,
 };
 
-const JAVA_DIR: &str = "java";
+pub(crate) const JAVA_DIR: &str = "java";
 
 /// A Java runtime the launcher installed for itself and that still has all its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +140,17 @@ pub(crate) async fn recorded(
         files: found.record.files,
         newer: found.newer,
     }))
+}
+
+/// Where the marker of the runtime `component` is.
+pub(crate) fn marker_of(shared: &Path, component: &str) -> Result<PathBuf, InstallError> {
+    Ok(place(shared, component)?.marker)
+}
+
+/// The files the marker at `marker` lists, relative to the runtime's own folder.
+pub(crate) async fn listed(marker: &Path) -> Result<Option<Shared<Vec<InstalledFile>>>, Newer> {
+    let found = marker::read_shared::<JavaRecord>(marker).await?;
+    Ok(found.map(|found| found.map(|record| record.files)))
 }
 
 /// Everything a Java runtime still needs, worked out before the first file is downloaded.

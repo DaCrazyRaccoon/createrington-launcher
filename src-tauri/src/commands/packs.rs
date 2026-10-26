@@ -8,7 +8,7 @@ use launcher_install::{
 };
 use tauri::{AppHandle, State};
 
-use super::{instance_at_rest, page_of, site_of};
+use super::{instance_at_rest, page_of, site_of, tidy_shared};
 
 #[tauri::command]
 pub async fn packs_list(auth: State<'_, Auth>) -> Result<Vec<PackOffer>, InstallFailure> {
@@ -124,6 +124,7 @@ pub async fn instance_pack_versions(
 #[tauri::command]
 pub async fn pack_remove(
     instance: InstanceId,
+    app: AppHandle,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     game: State<'_, Game>,
@@ -131,6 +132,7 @@ pub async fn pack_remove(
     let instance = instance_at_rest(&instance, &instances, &game).await?;
     installers.remove(&instance).await?;
     game.remove_logs(&instance).await;
+    tidy_shared(&app);
     Ok(())
 }
 

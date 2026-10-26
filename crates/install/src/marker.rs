@@ -38,6 +38,16 @@ pub struct Shared<T> {
     pub newer: bool,
 }
 
+impl<T> Shared<T> {
+    /// The same record seen through `part`, still marked as the newer launcher's when it was.
+    pub fn map<U>(self, part: impl FnOnce(T) -> U) -> Shared<U> {
+        Shared {
+            record: part(self.record),
+            newer: self.newer,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct Stamped<'a, T> {
     format: u32,
