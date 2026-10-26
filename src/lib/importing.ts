@@ -1,5 +1,4 @@
 import type { FoundInstance } from "./generated/FoundInstance";
-import type { ImportFailure } from "./generated/ImportFailure";
 import type { ImportHolding } from "./generated/ImportHolding";
 import type { ImportKind } from "./generated/ImportKind";
 import type { ImportSize } from "./generated/ImportSize";
@@ -13,7 +12,6 @@ import { sizeLabel } from "./saves";
 
 export type {
   FoundInstance,
-  ImportFailure,
   ImportHolding,
   ImportKind,
   ImportSize,
