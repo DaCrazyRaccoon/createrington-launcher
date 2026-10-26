@@ -1,4 +1,5 @@
 import { Button } from "@createrington/ui";
+import { InstanceIcon } from "@/components/instance-icon";
 import type { LibraryEntry } from "@/pages/library/hooks/use-library";
 import { PackStatus } from "@/pages/library/components/PackStatus";
 import { RunButton } from "@/pages/library/components/PackActions";
@@ -35,12 +36,24 @@ export function ContinueBanner({
         <span className="text-muted-foreground text-xs">
           Continue playing · {played}
         </span>
-        <img
-          src={entry.modpack.wordmark}
-          alt={entry.name}
-          draggable={false}
-          className="h-12 w-auto"
-        />
+        {entry.modpack.branded ? (
+          <img
+            src={entry.modpack.wordmark}
+            alt={entry.name}
+            draggable={false}
+            className="h-12 w-auto"
+          />
+        ) : (
+          <div className="flex h-12 max-w-96 min-w-0 items-center gap-3">
+            <InstanceIcon
+              modpack={entry.modpack}
+              className="size-12 rounded-lg"
+            />
+            <span className="truncate text-2xl font-semibold">
+              {entry.name}
+            </span>
+          </div>
+        )}
         <PackStatus
           tone={entry.tone}
           text={line}
