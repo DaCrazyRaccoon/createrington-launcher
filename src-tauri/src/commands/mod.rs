@@ -3,6 +3,7 @@ pub mod content;
 pub mod curseforge;
 pub mod downloads;
 pub mod game;
+pub mod import;
 pub mod install;
 pub mod instances;
 pub mod jvm;

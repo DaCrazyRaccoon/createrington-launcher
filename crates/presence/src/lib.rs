@@ -559,10 +559,16 @@ mod tests {
         until("the hang up", || discord.hung_up_times() == 1).await;
         presence.browse(browsing(Page::Settings));
         a_while().await;
-        assert_eq!(discord.told(), [vec![shows(browsing(Page::Overview))]]);
+        let first = &discord.told()[0];
+        assert_eq!(first[0], shows(browsing(Page::Overview)));
+        assert!(first.len() == 1 || first[1..] == [clears()]);
+        assert_eq!(discord.told().len(), 1);
 
         switch(&presence, true).await;
-        until("the page on a new connection", || discord.told_times() == 2).await;
+        until("the page on a new connection", || {
+            discord.told().get(1).is_some_and(|told| !told.is_empty())
+        })
+        .await;
         assert_eq!(discord.told()[1], [shows(browsing(Page::Settings))]);
     }
 

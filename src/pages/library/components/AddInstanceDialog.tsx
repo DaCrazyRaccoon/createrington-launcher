@@ -16,7 +16,6 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
-  FileUp,
   LoaderCircle,
   Search,
   X,
@@ -30,24 +29,23 @@ import {
   LOADER_LABELS,
   projectKey,
   SITE_LABELS,
-  siteLabel as sourceLabel,
   type ContentFile,
 } from "@/lib/contents";
 import { LOADER_KINDS } from "@/lib/custom";
 import { isFailure } from "@/lib/failure";
+import type { ImportStarted } from "@/lib/importing";
 import type { LoaderKind } from "@/lib/install";
 import type { Instance } from "@/lib/instances";
 import { gameLine } from "@/lib/library";
 import {
   detailsOfPacks,
   packFits,
-  packGameLine,
   packVersionLine,
   type PackHit,
 } from "@/lib/modpacks";
 import type { FeaturedPack } from "@/lib/packs";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { ContentIcon, PackageTile, SiteDot } from "@/components/content-tiles";
+import { ContentIcon, SiteDot } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { DialogContent } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
@@ -71,6 +69,8 @@ import {
   FiltersButton,
   SortMenu,
 } from "@/pages/modpack/contents/components/SearchFilters";
+import { ImportPickStep } from "@/pages/library/components/ImportPickStep";
+import { ImportTab } from "@/pages/library/components/ImportTab";
 import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
 import {
   useAddInstance,
@@ -81,10 +81,8 @@ import {
   useCustomInstance,
   type CustomInstance,
 } from "@/pages/library/hooks/use-custom-instance";
-import {
-  usePackFile,
-  type PackFile,
-} from "@/pages/library/hooks/use-pack-file";
+import { useImport } from "@/pages/library/hooks/use-import";
+import { usePackFile } from "@/pages/library/hooks/use-pack-file";
 
 interface AddInstanceDialogProps {
   open: boolean;
@@ -94,6 +92,7 @@ interface AddInstanceDialogProps {
   curseforge: CurseforgeAccess | null;
   onInstallPack: (pack: FeaturedPack) => Promise<void>;
   onCreated: (instance: Instance) => Promise<void>;
+  onImported: (started: ImportStarted) => Promise<void>;
   onClose: () => void;
   onOpenSettings: () => void;
 }
@@ -607,112 +606,6 @@ function ModpacksTab({
   );
 }
 
-function ImportTab({
-  file,
-  noCurseforge,
-  onClose,
-  onOpenSettings,
-}: {
-  file: PackFile;
-  noCurseforge: boolean;
-  onClose: () => void;
-  onOpenSettings: () => void;
-}) {
-  const preview = file.preview;
-  const unavailable = noCurseforge && preview?.site === "curseforge";
-  return (
-    <>
-      {file.path && preview ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-          <div className="border-border bg-muted/40 flex items-center gap-3 rounded-lg border p-3 text-sm">
-            <PackageTile className="size-9" />
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate leading-[18px] font-medium">
-                {preview.name}
-              </span>
-              <span className="text-muted-foreground truncate text-xs leading-4">
-                {sourceLabel(preview.site)} · {preview.version} ·{" "}
-                {packGameLine(preview.game)} · {preview.files}{" "}
-                {preview.files === 1 ? "file" : "files"}
-              </span>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Choose another file"
-              className="text-muted-foreground"
-              disabled={file.adding}
-              onClick={file.clear}
-            >
-              <X />
-            </Button>
-          </div>
-          <p className="text-muted-foreground truncate text-[13px]">
-            {file.path}
-          </p>
-        </div>
-      ) : (
-        <div
-          className={cn(
-            "text-muted-foreground mx-5 my-4 flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 rounded-lg border border-dashed text-center",
-            file.dragging ? "border-primary bg-primary/5" : "border-border",
-          )}
-        >
-          {file.reading ? (
-            <LoaderCircle className="size-9 animate-spin" />
-          ) : (
-            <FileUp className="size-9" />
-          )}
-          <span className="text-foreground font-medium">
-            Drop a modpack file here
-          </span>
-          <span className="text-[13px]">
-            A CurseForge .zip export or a Modrinth .mrpack file
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-2"
-            disabled={file.reading}
-            onClick={file.choose}
-          >
-            Choose file
-          </Button>
-        </div>
-      )}
-      {file.failure ? (
-        <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
-          <Notice title={file.failure}>
-            <Button variant="outline" size="sm" onClick={file.dismissFailure}>
-              Dismiss
-            </Button>
-          </Notice>
-        </div>
-      ) : (
-        unavailable && (
-          <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
-            <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
-          </div>
-        )
-      )}
-      <Footer>
-        <span className="flex-1" />
-        <Button variant="outline" size="sm" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          size="sm"
-          className="w-17"
-          disabled={!preview || file.adding || unavailable}
-          onClick={file.add}
-        >
-          {file.adding ? <LoaderCircle className="animate-spin" /> : "Add"}
-        </Button>
-      </Footer>
-    </>
-  );
-}
-
 function loaderVersionPlaceholder(custom: CustomInstance): string {
   if (custom.loader === null) return "None";
   if (custom.loaderVersions === null && !custom.loaderVersionsFailed) {
@@ -828,6 +721,7 @@ function AddInstanceBody({
   curseforge,
   onInstallPack,
   onCreated,
+  onImported,
   onClose,
   onOpenSettings,
 }: Omit<AddInstanceDialogProps, "open">) {
@@ -842,6 +736,7 @@ function AddInstanceBody({
     noCurseforge ? "curseforge" : null,
   );
   const file = usePackFile(tab === "import", onCreated);
+  const importing = useImport(tab === "import", onImported);
   const custom = useCustomInstance(tab === "custom", onCreated);
 
   function installPack(pack: FeaturedPack) {
@@ -863,6 +758,16 @@ function AddInstanceBody({
     );
   }
 
+  if (tab === "import" && importing.picked) {
+    return (
+      <ImportPickStep
+        found={importing.picked}
+        importing={importing}
+        onClose={onClose}
+      />
+    );
+  }
+
   return (
     <>
       <Header>
@@ -870,8 +775,8 @@ function AddInstanceBody({
           Add instance
         </DialogTitle>
         <DialogDescription className="sr-only">
-          Browse modpacks, import a modpack file, or set up an instance of your
-          own
+          Browse modpacks, import an instance of another launcher or a modpack
+          file, or set up an instance of your own
         </DialogDescription>
         <Tabs
           value={tab}
@@ -902,6 +807,7 @@ function AddInstanceBody({
         />
       ) : tab === "import" ? (
         <ImportTab
+          importing={importing}
           file={file}
           noCurseforge={noCurseforge}
           onClose={onClose}
@@ -922,6 +828,7 @@ export function AddInstanceDialog({
   curseforge,
   onInstallPack,
   onCreated,
+  onImported,
   onClose,
   onOpenSettings,
 }: AddInstanceDialogProps) {
@@ -947,6 +854,7 @@ export function AddInstanceDialog({
             onOpenSettings={onOpenSettings}
             onInstallPack={onInstallPack}
             onCreated={onCreated}
+            onImported={onImported}
             onClose={onClose}
           />
         )}

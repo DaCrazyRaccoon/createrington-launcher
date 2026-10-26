@@ -20,6 +20,7 @@ bindings = [
   "launcher-content/bindings",
   "launcher-core/bindings",
   "launcher-game/bindings",
+  "launcher-import/bindings",
   "launcher-install/bindings",
   "launcher-presence/bindings",
   "launcher-saves/bindings",
@@ -38,6 +39,7 @@ launcher-auth = { path = "../crates/auth" }
 launcher-content = { path = "../crates/content" }
 launcher-core = { path = "../crates/core" }
 launcher-game = { path = "../crates/game" }
+launcher-import = { path = "../crates/import" }
 launcher-install = { path = "../crates/install" }
 launcher-presence = { path = "../crates/presence" }
 launcher-saves = { path = "../crates/saves" }

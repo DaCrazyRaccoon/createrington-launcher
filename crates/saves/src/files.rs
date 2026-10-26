@@ -6,10 +6,10 @@ use std::{
 
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
+pub(crate) use launcher_install::SESSION_LOCK;
+
 use crate::level;
 
-/// The file the game holds while it has the world open. Never copied: a copy would claim to be open.
-pub(crate) const SESSION_LOCK: &str = "session.lock";
 pub(crate) const LEVEL_DAT: &str = "level.dat";
 const LEVEL_DAT_OLD: &str = "level.dat_old";
 const MAX_LEVEL_IN_ZIP: u64 = 64 * 1024 * 1024;

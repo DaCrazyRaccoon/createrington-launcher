@@ -24,12 +24,13 @@ import type { Session } from "@/hooks/use-session";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
 import type { Profile } from "@/lib/auth";
 import { stopGame } from "@/lib/game";
+import { carryImport, type ImportStarted } from "@/lib/importing";
 import { onInstanceGone, type Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
 import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
 import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
-import { showFinished } from "@/lib/toasts";
+import { showFailure, showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
 import { LibraryPage } from "@/pages/library/LibraryPage";
@@ -235,6 +236,12 @@ export function MainScreen({
       });
   }
 
+  function imported({ instance: started, installs }: ImportStarted) {
+    if (installs) return openInstance(started.id, "install");
+    carryImport(started.id).catch(showFailure);
+    return openInstance(started.id, "open");
+  }
+
   function stopInstance(id: string) {
     setStopping(null);
     stopGame(id).catch(() => undefined);
@@ -311,6 +318,7 @@ export function MainScreen({
               onStop={(id, name) => setStopping({ id, name })}
               onInstallPack={installPack}
               onCreated={(created) => openInstance(created.id, "install")}
+              onImported={imported}
               onOpenSettings={() => openSettings("launcher")}
             />
           ) : navigation.page === "settings" ? (

@@ -696,6 +696,7 @@ dependencies = [
  "launcher-content",
  "launcher-core",
  "launcher-game",
+ "launcher-import",
  "launcher-install",
  "launcher-presence",
  "launcher-saves",
@@ -2526,6 +2527,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher-import"
+version = "0.3.9"
+dependencies = [
+ "chrono",
+ "launcher-api",
+ "launcher-content",
+ "launcher-install",
+ "log",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "ts-rs",
+]
+
+[[package]]
 name = "launcher-install"
 version = "0.3.9"
 dependencies = [
@@ -2569,7 +2587,6 @@ dependencies = [
  "flate2",
  "launcher-core",
  "launcher-install",
- "libc",
  "log",
  "serde",
  "serde_json",
