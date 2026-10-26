@@ -11,6 +11,9 @@ use crate::{
     settings::{self, InstanceSettings},
 };
 
+/// Minecraft versions built for Java 8 do not start on a newer Java.
+const JAVA_8_ONLY: u32 = 8;
+
 /// What the window needs besides the instance to show and change how Java runs its game.
 #[derive(Clone, Copy)]
 pub struct JvmContext<'a> {
@@ -116,7 +119,7 @@ impl Game {
         context: JvmContext<'_>,
         flags: String,
     ) -> Result<JvmSettings, GameError> {
-        jvm::check_flags(&jvm::split_flags(&flags))?;
+        jvm::check_flags(&jvm::split_flags(&flags)?)?;
         self.change(instance, context, |own| {
             own.extra_jvm_flags = flags.trim().to_owned();
         })
@@ -207,7 +210,12 @@ impl Game {
             None => (profile.java.clone(), None),
         };
         let flags = match own.extra_jvm_flags_on {
-            true => jvm::split_flags(&own.extra_jvm_flags),
+            true => jvm::split_flags(&own.extra_jvm_flags).unwrap_or_else(|refused| {
+                log::warn!(
+                    "the stored flags are not usable, the game runs without them: {refused}"
+                );
+                Vec::new()
+            }),
             false => Vec::new(),
         };
         let environment = match own.environment_on {
@@ -224,8 +232,9 @@ impl Game {
             None => java.display().to_string(),
         };
         if !flags.is_empty() {
+            let shown: Vec<String> = flags.iter().map(|flag| jvm::shown(flag)).collect();
             note.push_str(", flags: ");
-            note.push_str(&flags.join(" "));
+            note.push_str(&shown.join(" "));
         }
         if !environment.is_empty() {
             let names: Vec<&str> = environment.iter().map(|(name, _)| name.as_str()).collect();
@@ -313,11 +322,18 @@ impl Game {
     }
 }
 
+/// Why `java` cannot run the game of `profile`: it is older than the Java the Minecraft version asks for, or the version asks for Java 8, which nothing newer runs. A newer Java than asked for is fine from Java 16 on.
 fn mismatch(java: &JavaInfo, profile: Option<&LaunchProfile>) -> Option<String> {
     let needed = profile?.java_major;
-    (java.major != needed).then(|| {
+    if java.major < needed {
+        return Some(format!(
+            "Java {} is too old for this version of Minecraft, which asks for Java {needed}.",
+            java.version
+        ));
+    }
+    (needed == JAVA_8_ONLY && java.major != needed).then(|| {
         format!(
-            "Java {} cannot run this version of Minecraft, which asks for Java {needed}.",
+            "Java {} cannot run this version of Minecraft, which runs on Java {needed} only.",
             java.version
         )
     })
@@ -368,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn java_of_another_major_does_not_fit() {
+    fn an_older_java_does_not_fit_and_a_newer_one_does_except_for_java_8_versions() {
         let java = JavaInfo::for_tests("17.0.15", 17);
         assert_eq!(mismatch(&java, None), None);
         let mut profile = LaunchProfile {
@@ -386,9 +402,23 @@ mod tests {
         assert_eq!(
             mismatch(&java, Some(&profile)),
             Some(
-                "Java 17.0.15 cannot run this version of Minecraft, which asks for Java 21."
+                "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21."
                     .to_owned()
             )
         );
+
+        let newer = JavaInfo::for_tests("21.0.8", 21);
+        profile.java_major = 17;
+        assert_eq!(mismatch(&newer, Some(&profile)), None);
+        profile.java_major = 8;
+        assert_eq!(
+            mismatch(&newer, Some(&profile)),
+            Some(
+                "Java 21.0.8 cannot run this version of Minecraft, which runs on Java 8 only."
+                    .to_owned()
+            )
+        );
+        let eight = JavaInfo::for_tests("1.8.0_461", 8);
+        assert_eq!(mismatch(&eight, Some(&profile)), None);
     }
 }
