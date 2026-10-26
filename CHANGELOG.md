@@ -1,3 +1,14 @@
+## v0.4.2 (2026-10-26)
+
+- [add] Import mods, resource packs, and shaders from local .jar and .zip files via a new Import tab in the Add Content dialog, with drag-and-drop onto the window and a file picker
+- [add] Identify imported files by hash against Modrinth and CurseForge, showing the matched project name, version, and whether the file replaces an existing entry or is already installed
+- [add] Clean up shared game files (Java runtimes, Minecraft versions, loader libraries) that no installed instance uses anymore, running automatically after every install, update, or removal
+- [fix] Re-plan imported files after a partial add failure so the file list stays accurate for the next attempt
+- [fix] Replace an existing content entry by file name during import before a second copy of the same mod is added
+- [fix] Skip loose files among the instance folders and exclude newly created instances when tidying the shared folder
+- [refactor] Match file hashes independently of the content listing entries when identifying content
+- [chore] Raise the JavaScript bundle size budget to 1000 kB
+
 ## v0.4.1 (2026-10-26)
 
 - [fix] Cross-fade between pages and instances instead of briefly going blank, and fade images in as they load
