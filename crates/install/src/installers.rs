@@ -260,8 +260,22 @@ impl Installers {
         Ok(())
     }
 
-    /// Removes from the shared folder what no instance runs on anymore, as after an install, an update or a removal. Not while another install holds the shared folder, a run of any instance is on, or `game_running` says a game is: then `None`. An install that starts meanwhile waits for it as for another modpack's.
+    /// Removes from the shared folder what no instance runs on anymore, as after an install, an update or a removal. Not while another install holds the shared folder, a run of any instance is on, or `game_running` says a game is: then `None`. An install that starts meanwhile waits for it as for another modpack's. A failure is in the log too.
     pub async fn tidy_shared(
+        &self,
+        game_running: impl FnOnce() -> bool,
+    ) -> Result<Option<Tidied>, InstallError> {
+        self.tidy_shared_now(game_running)
+            .await
+            .inspect_err(|error| {
+                log::warn!(
+                    "the shared folder could not be tidied: {}",
+                    with_causes(error)
+                )
+            })
+    }
+
+    async fn tidy_shared_now(
         &self,
         game_running: impl FnOnce() -> bool,
     ) -> Result<Option<Tidied>, InstallError> {
@@ -281,15 +295,7 @@ impl Installers {
         if running || game_running() {
             return Ok(None);
         }
-        tidy::tidy(&self.shared)
-            .await
-            .inspect_err(|error| {
-                log::warn!(
-                    "the shared folder could not be tidied: {}",
-                    with_causes(error)
-                )
-            })
-            .map(Some)
+        tidy::tidy(&self.shared).await.map(Some)
     }
 
     /// Chooses how many files every installer downloads at once, from its next batch on.

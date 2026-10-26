@@ -530,6 +530,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn lock_that_cannot_be_claimed_is_an_error() {
+        let (installers, _site, root, _) = installers("tidy-no-lock").await;
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("shared"), b"not a folder").unwrap();
+
+        let tidied = installers.tidy_shared(|| false).await;
+
+        assert!(matches!(tidied, Err(InstallError::Disk(_))));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn no_instance_is_made_while_creations_are_held() {
         let setup = two_versions("tidy-creations").await;
         let instances = setup.installers.shared.instances.clone();
