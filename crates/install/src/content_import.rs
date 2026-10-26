@@ -483,7 +483,7 @@ impl Taken {
     }
 }
 
-/// What adding a file does against what the instance holds: the same bytes first, then the same mod or project, then the same name.
+/// What adding a file does against what the instance holds: the same bytes first, then the modpack's file of the same name, mod or project. Otherwise the file takes the place of the entry at its name, which is in the way, else of the player's file of the same mod or project.
 fn verdict_of(
     clash: &Clash,
     entries: &[ContentEntry],
@@ -502,21 +502,23 @@ fn verdict_of(
         .mod_id
         .and_then(|id| by_mod_id.get(id))
         .and_then(|path| entry_at(entries, path));
-    let same_project = || {
-        clash.project.and_then(|project| {
-            entries
-                .iter()
-                .find(|entry| entry.project_key().as_ref() == Some(project))
-        })
-    };
+    let same_project = clash.project.and_then(|project| {
+        entries
+            .iter()
+            .find(|entry| entry.project_key().as_ref() == Some(project))
+    });
     let same_name =
-        || entry_at(entries, clash.name).or_else(|| entry_at(entries, &toggled(clash.name)));
-    match same_mod.or_else(same_project).or_else(same_name) {
-        Some(entry) if matches!(entry.origin, ContentOrigin::Pack { .. }) => {
-            ImportVerdict::InModpack {
-                at: entry.path.clone(),
-            }
-        }
+        entry_at(entries, clash.name).or_else(|| entry_at(entries, &toggled(clash.name)));
+    let of_pack = [same_name, same_mod, same_project]
+        .into_iter()
+        .flatten()
+        .find(|entry| matches!(entry.origin, ContentOrigin::Pack { .. }));
+    if let Some(entry) = of_pack {
+        return ImportVerdict::InModpack {
+            at: entry.path.clone(),
+        };
+    }
+    match same_name.or(same_mod).or(same_project) {
         Some(entry) => ImportVerdict::Add {
             folder: clash.folder,
             replaces: Some(entry.path.clone()),

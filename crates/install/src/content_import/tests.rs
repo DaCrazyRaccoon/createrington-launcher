@@ -2,8 +2,9 @@ use launcher_api::ContentKind;
 
 use super::*;
 use crate::{
-    installer::tests::{installer, pack},
+    installer::tests::{installer, pack, pack_of},
     manage::tests::FakeContent,
+    pack::tests::Listed,
     testing::archive_of,
 };
 
@@ -236,6 +237,81 @@ async fn added_files_are_copied_in_matched_ones_recorded_and_replaced_ones_taken
     );
     assert_eq!(added.files[0].sha1, Sha1::of(&alpha));
     assert_eq!(added.files[0].dependencies.len(), 1);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_file_takes_the_place_of_the_entry_at_its_name_before_another_of_its_mod() {
+    let (installer, site, root, _) = installer("import-name-first").await;
+    installer.modpack().install(&pack(&site)).await.unwrap();
+    let instance = root.join("instances/dev");
+    std::fs::write(
+        instance.join("mods/jei-1.0.jar.disabled"),
+        jar("jei", "1.0"),
+    )
+    .unwrap();
+    std::fs::write(instance.join("mods/jei-2.0.jar"), jar("jei", "2.0")).unwrap();
+    let site_of = || FakeContent::new(ProjectSource::Modrinth);
+    let picked_jar = jar("jei", "2.0-fixed");
+    let paths = picked(&root.join("downloads"), &[("jei-2.0.jar", &picked_jar)]);
+
+    let files = installer
+        .content_import()
+        .plan(&paths, &site_of(), &site_of())
+        .await
+        .unwrap();
+    assert_eq!(
+        verdicts(&files),
+        [(
+            "jei-2.0.jar",
+            add(PackFolder::Mods, Some("mods/jei-2.0.jar"))
+        )],
+        "the entry at the name is the one in the way, whichever copy of the mod comes first"
+    );
+
+    let done = installer
+        .content_import()
+        .add(&paths, &site_of(), &site_of())
+        .await
+        .unwrap();
+    assert_eq!(done.installed, ["mods/jei-2.0.jar"]);
+    assert_eq!(
+        std::fs::read(instance.join("mods/jei-2.0.jar")).unwrap(),
+        picked_jar
+    );
+    assert!(instance.join("mods/jei-1.0.jar.disabled").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_file_named_like_a_player_file_of_a_pack_mod_is_left_out() {
+    let (installer, site, root, _) = installer("import-pack-mod").await;
+    let create: &'static [u8] = Box::leak(jar("create", "6.0").into_boxed_slice());
+    let release = pack_of(&site, &[Listed::new(11, "create.jar", create)], "1.3.4");
+    installer.modpack().install(&release).await.unwrap();
+    let instance = root.join("instances/dev");
+    std::fs::write(instance.join("mods/own.jar"), jar("own", "1.0")).unwrap();
+    let site_of = || FakeContent::new(ProjectSource::Modrinth);
+    let paths = picked(
+        &root.join("downloads"),
+        &[("own.jar", &jar("create", "6.1"))],
+    );
+
+    let files = installer
+        .content_import()
+        .plan(&paths, &site_of(), &site_of())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        verdicts(&files),
+        [(
+            "own.jar",
+            ImportVerdict::InModpack {
+                at: "mods/create.jar".into()
+            }
+        )]
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
