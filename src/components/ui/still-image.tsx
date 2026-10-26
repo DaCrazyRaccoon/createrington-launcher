@@ -1,4 +1,9 @@
-import { useRef, type ImgHTMLAttributes, type SyntheticEvent } from "react";
+import {
+  useRef,
+  useState,
+  type ImgHTMLAttributes,
+  type SyntheticEvent,
+} from "react";
 import { cn } from "@createrington/ui";
 import { mayMove } from "@/lib/images";
 
@@ -13,9 +18,24 @@ export function StillImage({
   ...props
 }: StillImageProps) {
   const still = useRef<HTMLCanvasElement>(null);
+  const [loaded, setLoaded] = useState(false);
+  const appearing = cn(
+    "transition-opacity duration-150 motion-reduce:transition-none",
+    !loaded && "opacity-0",
+  );
 
   if (!mayMove(src, window.location.href)) {
-    return <img src={src} className={className} onLoad={onLoad} {...props} />;
+    return (
+      <img
+        src={src}
+        className={cn(className, appearing)}
+        onLoad={(event) => {
+          setLoaded(true);
+          onLoad?.(event);
+        }}
+        {...props}
+      />
+    );
   }
 
   function drawFirstFrame(event: SyntheticEvent<HTMLImageElement>) {
@@ -26,6 +46,7 @@ export function StillImage({
       canvas.height = image.naturalHeight;
       canvas.getContext("2d")?.drawImage(image, 0, 0);
     }
+    setLoaded(true);
     onLoad?.(event);
   }
 
@@ -40,7 +61,7 @@ export function StillImage({
       <canvas
         ref={still}
         aria-hidden
-        className={cn(className, "group-hover/art:hidden")}
+        className={cn(className, "group-hover/art:hidden", appearing)}
       />
     </span>
   );

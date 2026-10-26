@@ -30,7 +30,7 @@ pub(crate) struct Measured {
     pub sha1: Sha1,
 }
 
-/// The name of every file of a zip or jar file. Folders are left out.
+/// The name of every file of a zip or jar file. Folders are left out, and a name that cannot be decoded fails the listing, since no entry could be taken out by it.
 pub(crate) async fn entries(archive: &Path) -> Result<Vec<String>, InstallError> {
     let archive = archive.to_owned();
     blocking(move || {
@@ -39,7 +39,7 @@ pub(crate) async fn entries(archive: &Path) -> Result<Vec<String>, InstallError>
         for index in 0..archive.len() {
             let file = archive.by_index(index).map_err(InstallError::Archive)?;
             if !file.is_dir() {
-                entries.push(file.name().to_owned());
+                entries.push(file.name().map_err(InstallError::Archive)?.into_owned());
             }
         }
         Ok(entries)

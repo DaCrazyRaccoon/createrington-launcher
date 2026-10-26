@@ -1,5 +1,42 @@
 [
   {
+    "version": "0.4.1",
+    "date": "2026-10-26",
+    "summary": "Smoother page transitions, text rendering fixes, and several small visual corrections.",
+    "changes": [
+      {
+        "type": "improved",
+        "title": "Pages change without flickering",
+        "description": "Switching between pages or instances now cross-fades smoothly instead of briefly going blank. Images fade in as they load rather than popping in."
+      },
+      {
+        "type": "fixed",
+        "title": "Letters like g, p, and y no longer get cut off",
+        "description": "Truncated names in the sidebar, downloads bar, toasts, and pack lists no longer clip the bottom of letters with descenders."
+      },
+      {
+        "type": "fixed",
+        "title": "Continue banner shows the right branding for third-party packs",
+        "description": "The continue banner on the library page now shows an icon and name for third-party packs instead of the Createrington wordmark."
+      },
+      {
+        "type": "fixed",
+        "title": "Minecraft keeps its capital M in the Java line",
+        "description": "The Java runtime description on the options page no longer lowercases the M in Minecraft."
+      },
+      {
+        "type": "fixed",
+        "title": "Placeholder shown when a world or server icon fails to load",
+        "description": "If a world icon on the Saves page or a server icon on the Servers page cannot be loaded, a placeholder appears instead of a broken image."
+      },
+      {
+        "type": "fixed",
+        "title": "Library list no longer reorders after opening",
+        "description": "The library now waits for play times to load before showing the list, so the sort order and continue banner are correct from the start."
+      }
+    ]
+  },
+  {
     "version": "0.4.0",
     "date": "2026-10-26",
     "summary": "Import instances from the CurseForge app, Modrinth App, or Prism Launcher, manage worlds and backups on a new Saves page, and configure Java settings per modpack.",

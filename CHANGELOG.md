@@ -1,3 +1,14 @@
+## v0.4.1 (2026-10-26)
+
+- [fix] Cross-fade between pages and instances instead of briefly going blank, and fade images in as they load
+- [fix] Prevent truncated text from clipping the bottom of letters like g, p, and y across the sidebar, downloads bar, toasts, and modpack lists
+- [fix] Show the Createrington wordmark on the continue banner only for Createrington's own pack, falling back to an icon and name for third-party packs
+- [fix] Keep the capital M in "Minecraft" in the Java runtime description on the options page
+- [fix] Fall back to a placeholder icon when a world or server icon fails to load instead of showing a broken image
+- [fix] Reserve the correct aspect ratio for the pack wordmark on the overview page to prevent layout shift while loading
+- [fix] Wait for play times before rendering the library list so the sort order and continue banner are correct from the start
+- [chore] Upgrade the zip crate from 8 to 9 and remove the security advisory exceptions that the upgrade resolves
+
 ## v0.4.0 (2026-10-26)
 
 ### ui

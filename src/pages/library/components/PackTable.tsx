@@ -15,7 +15,9 @@ const COLUMNS: DataTableColumn<PackItem>[] = [
       <div className="flex min-w-0 items-center gap-3">
         <InstanceIcon modpack={item.modpack} className="size-9 rounded-lg" />
         <div className="flex min-w-0 flex-col leading-tight">
-          <span className="truncate font-semibold">{item.name}</span>
+          <span className="keep-descenders truncate font-semibold">
+            {item.name}
+          </span>
           <span className="text-muted-foreground h-4 truncate text-xs">
             {item.about}
           </span>

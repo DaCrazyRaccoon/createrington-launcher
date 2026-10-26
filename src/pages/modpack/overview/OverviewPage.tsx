@@ -85,7 +85,7 @@ export function OverviewPage({
                 src={modpack.wordmark}
                 alt=""
                 draggable={false}
-                className="w-[27vw] max-w-75 min-w-0"
+                className="aspect-[1024/284] w-[27vw] max-w-75 min-w-0"
               />
               <Heading name={modpack.name} details={details} large={false} />
             </>
