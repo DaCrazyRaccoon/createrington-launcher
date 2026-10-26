@@ -93,7 +93,7 @@ export function InstanceMenu({
                   className="size-8 rounded-md"
                 />
                 <span className="min-w-0 flex-1 leading-tight">
-                  <span className="block truncate text-[13.5px] font-medium">
+                  <span className="keep-descenders block truncate text-[13.5px] font-medium">
                     {entry.name}
                   </span>
                   <span className="text-muted-foreground flex items-center gap-1.5 text-xs">

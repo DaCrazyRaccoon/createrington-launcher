@@ -128,13 +128,15 @@ function ModRow({ change, kind }: { change: PackChange; kind: ChangeKind }) {
         {url ? (
           <button
             type="button"
-            className="block max-w-full cursor-pointer truncate text-left text-[13px] font-medium underline-offset-4 hover:underline"
+            className="keep-descenders block max-w-full cursor-pointer truncate text-left text-[13px] font-medium underline-offset-4 hover:underline"
             onClick={() => openLink(url).catch(() => undefined)}
           >
             {change.name}
           </button>
         ) : (
-          <p className="truncate text-[13px] font-medium">{change.name}</p>
+          <p className="keep-descenders truncate text-[13px] font-medium">
+            {change.name}
+          </p>
         )}
         <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs tabular-nums">
           <ModLabel change={change} kind={kind} />

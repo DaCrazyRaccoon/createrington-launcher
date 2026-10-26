@@ -10,7 +10,7 @@ export function FailureToast({ message, onClose }: FailureToastProps) {
   return (
     <div className="bg-card border-border flex w-89 items-center gap-3 rounded-lg border py-2.5 pr-2 pl-3.5 text-sm shadow-lg">
       <CircleX className="text-destructive size-[18px] shrink-0" />
-      <p className="min-w-0 flex-1 truncate leading-tight font-semibold">
+      <p className="keep-descenders min-w-0 flex-1 truncate leading-tight font-semibold">
         {message}
       </p>
       <CloseButton label="Close" className="mr-1.5" onClick={onClose} />
