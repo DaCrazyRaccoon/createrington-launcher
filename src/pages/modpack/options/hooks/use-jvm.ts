@@ -94,7 +94,9 @@ export function useJvm(instance: string, removals: number): Jvm {
           showFailure(error);
         }
         getJvm(instance)
-          .then(show)
+          .then((answer) => {
+            if (current === request.current) setSettings(answer);
+          })
           .catch(() => undefined);
       });
   }
