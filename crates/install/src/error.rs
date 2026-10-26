@@ -159,9 +159,9 @@ pub enum InstallError {
     #[error("The download history is not available right now.")]
     History(#[from] HistoryError),
     /// The game of the launcher named, as the player calls it, has a world open that the import brings.
-    #[error("The game of the {0} has a world open. Close it, then try again.")]
+    #[error("The game of the {0} has a world open. Close it, then import again.")]
     WorldOpen(String),
-    #[error("The instance to import from is no longer on this computer.")]
+    #[error("The instance to import from is no longer on this computer, so nothing was imported.")]
     ImportSourceGone,
 }
 

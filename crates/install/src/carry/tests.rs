@@ -39,7 +39,6 @@ fn carry_of(other: &Path, entries: &[&str]) -> Carry {
         from: other.to_owned(),
         source: "CurseForge app".into(),
         entries: entries.iter().map(|entry| (*entry).to_owned()).collect(),
-        renamed: BTreeMap::new(),
     }
 }
 
@@ -138,42 +137,34 @@ async fn an_installed_modpack_keeps_its_content_and_takes_the_players_settings()
 }
 
 #[tokio::test]
-async fn a_run_started_again_brings_each_world_to_the_same_place() {
-    let (installer, site, _root, _) = installer("carry-again").await;
+async fn what_a_copy_that_was_cut_off_left_of_a_world_is_taken_away() {
+    let (installer, site, _root, _) = installer("carry-staged").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let instance = installer.instance.folder().to_owned();
     write(
-        &instance.join("saves/world/level.dat"),
-        b"the launcher's world",
+        &instance.join("saves/.world.importing/level.dat"),
+        b"half copied",
     );
-    let other = other_instance("carry-again-other");
+    let other = other_instance("carry-staged-other");
     let carrying = installer.carrying();
     carrying
         .prepare(carry_of(&other, &["saves"]))
         .await
         .unwrap();
-    let noted: Carry = marker::read(&instance.join(CARRY_FILE))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        noted.renamed,
-        BTreeMap::from([("world".to_owned(), "world (1)".to_owned())])
-    );
-    write(&instance.join("saves/world (1)/level.dat"), b"half copied");
 
     carrying.run().await.unwrap();
 
     assert_eq!(
-        std::fs::read(instance.join("saves/world (1)/level.dat")).unwrap(),
+        std::fs::read(instance.join("saves/world/level.dat")).unwrap(),
         b"level"
     );
-    assert!(!instance.join("saves/world (2)").exists());
+    assert!(!instance.join("saves/.world.importing").exists());
+    assert!(!instance.join("saves/world (1)").exists());
     let _ = std::fs::remove_dir_all(&other);
 }
 
 #[tokio::test]
-async fn a_source_that_went_is_told_and_the_note_stays() {
+async fn an_import_that_fails_is_tried_once_and_no_later_install_tries_it_again() {
     let (installer, site, _root, _) = installer("carry-gone").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let other = other_instance("carry-gone-other");
@@ -187,7 +178,9 @@ async fn a_source_that_went_is_told_and_the_note_stays() {
     let refused = carrying.run().await.unwrap_err();
 
     assert!(matches!(refused, InstallError::ImportSourceGone));
-    assert!(installer.instance.folder().join(CARRY_FILE).is_file());
+    let instance = installer.instance.folder();
+    assert!(!instance.join(CARRY_FILE).exists());
+    installer.modpack().install(&pack(&site)).await.unwrap();
 }
 
 #[tokio::test]
@@ -223,25 +216,28 @@ async fn a_world_the_other_game_has_open_is_refused_before_anything_is_copied() 
         std::fs::read(instance.join("options.txt")).unwrap(),
         b"pack options"
     );
+    assert!(!instance.join(CARRY_FILE).exists());
     game.unlock().unwrap();
     drop(game);
     let _ = std::fs::remove_dir_all(&other);
 }
 
 #[test]
-fn a_renamed_world_moves_its_files_and_nothing_else() {
-    let renamed = BTreeMap::from([("world".to_owned(), "world (1)".to_owned())]);
+fn a_worlds_files_go_under_its_staging_name_and_nothing_else_does() {
     assert_eq!(
-        placed(Path::new("saves/world/region/r.0.0.mca"), &renamed),
-        Path::new("saves/world (1)/region/r.0.0.mca")
+        placed(Path::new("saves/world/region/r.0.0.mca")),
+        (
+            PathBuf::from("saves/.world.importing/region/r.0.0.mca"),
+            Some("world".to_owned())
+        )
     );
     assert_eq!(
-        placed(Path::new("saves/other/level.dat"), &renamed),
-        Path::new("saves/other/level.dat")
+        placed(Path::new("saves/notes.txt")),
+        (PathBuf::from("saves/notes.txt"), None)
     );
     assert_eq!(
-        placed(Path::new("config/world/a.toml"), &renamed),
-        Path::new("config/world/a.toml")
+        placed(Path::new("config/world/a.toml")),
+        (PathBuf::from("config/world/a.toml"), None)
     );
     assert!(is_mod_jar(Path::new("mods/a.jar")));
     assert!(is_mod_jar(Path::new("mods/a.JAR.disabled")));

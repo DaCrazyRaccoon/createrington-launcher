@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::HashSet,
     io,
     path::{Component, Path, PathBuf},
 };
@@ -13,6 +13,7 @@ use crate::{
     history::{DownloadAction, DownloadItem, DownloadKind},
     installer::{Installer, Step, Stop},
     layout::safe_relative,
+    manage::is_gone,
     marker::{self, Versioned},
     pack::{self, DISABLED_SUFFIX},
     progress::Progress,
@@ -27,6 +28,9 @@ const MODS: &str = "mods";
 /// The folders where what the instance holds already stays: the modpack's own content is not replaced by the other launcher's copy.
 const CONTENT_FOLDERS: [&str; 3] = [MODS, "resourcepacks", "shaderpacks"];
 const JAR: &str = ".jar";
+/// What a world being copied in is called next to the worlds until all of it is in: `.<world>.importing`.
+const STAGING_PREFIX: &str = ".";
+const STAGING_SUFFIX: &str = ".importing";
 
 /// The files of another launcher's instance that an instance takes over: noted by `Carrying::prepare`, copied by the next run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,9 +42,6 @@ pub struct Carry {
     pub source: String,
     /// The entries of that game folder to copy, by name, like `saves` or `options.txt`.
     pub entries: Vec<String>,
-    /// The worlds that come in under another folder name, because the instance had a world by their name when the import was prepared.
-    #[serde(default)]
-    pub renamed: BTreeMap<String, String>,
 }
 
 impl Versioned for Carry {
@@ -56,6 +57,13 @@ struct Copy {
     jar: bool,
 }
 
+/// What a carry copies: the files, and the worlds that come in under a staging name and take their own once all of them are in.
+#[derive(Default)]
+struct Planned {
+    copies: Vec<Copy>,
+    worlds: Vec<String>,
+}
+
 /// The files of another launcher's instance that one instance takes over: noted first, then copied by the end of the next install, or by a run of their own when the modpack is installed already.
 #[derive(Clone, Copy)]
 pub struct Carrying<'a> {
@@ -67,17 +75,11 @@ impl<'a> Carrying<'a> {
         Self { installer }
     }
 
-    /// Notes `carry` in the instance for its next run. An entry that is not one plain name, or that names one of the launcher's own files, is left out. A world whose folder name the instance has already comes in under the next free name, `world (1)`, decided now, so a run that is cancelled and started again brings each world to the same place. Refused while a run is on.
+    /// Notes `carry` in the instance for its next run. An entry that is not one plain name, or that names one of the launcher's own files, is left out. Refused while a run is on.
     pub async fn prepare(self, mut carry: Carry) -> Result<(), InstallError> {
         let _claimed = self.installer.claim()?;
         let instance = self.installer.instance.folder();
         carry.entries.retain(|entry| is_entry(entry));
-        carry.renamed = match carry.entries.iter().any(|entry| entry == SAVES) {
-            true => renamed_worlds(&carry.from.join(SAVES), &instance.join(SAVES))
-                .await
-                .map_err(InstallError::Disk)?,
-            false => BTreeMap::new(),
-        };
         marker::write(&instance.join(CARRY_FILE), &carry)
             .await
             .map_err(InstallError::Disk)?;
@@ -108,7 +110,7 @@ impl<'a> Carrying<'a> {
         self.installer.finish(result).await
     }
 
-    /// Copies what `prepare` noted into the instance, as part of a run that has the instance claimed, and takes the note away once every file is in. Files of the instance's own are replaced, except in `mods`, `resourcepacks` and `shaderpacks`, where what the modpack installed stays, and a jar whose mod a switched on jar of the instance carries is left out. A world the other launcher's game has open is refused before anything is copied. A run that stops halfway keeps the note, and the next one copies everything again.
+    /// Copies what `prepare` noted into the instance, as part of a run that has the instance claimed. The note is taken away as the copy starts: an import is tried once, and one that fails, is cancelled or is cut off is not tried again by a later run, which would copy stale files over what the player changed since; the player imports again instead. Files of the instance's own are replaced, except in `mods`, `resourcepacks` and `shaderpacks`, where what the modpack installed stays, and a jar whose mod a switched on jar of the instance carries is left out. Each file is copied next to its place and moved in when complete, and each world is copied under a staging name and takes its own name, or the next free one like `world (1)`, once all of it is in, so a copy that stops leaves no half file and no half world. A world the other launcher's game has open is refused before anything is copied.
     pub(crate) async fn carry_pending(self, progress: &Progress) -> Result<(), InstallError> {
         let installer = self.installer;
         let instance = installer.instance.folder();
@@ -116,6 +118,13 @@ impl<'a> Carrying<'a> {
         let Some(carry) = marker::read::<Carry>(&noted).await? else {
             return Ok(());
         };
+        match fs::remove_file(&noted).await {
+            Ok(()) => {}
+            Err(error) if is_gone(&error) => {}
+            Err(error) => return Err(InstallError::Disk(error)),
+        }
+        let saves = instance.join(SAVES);
+        remove_staged_worlds(&saves).await;
         if !fs::try_exists(&carry.from).await.unwrap_or(false) {
             return Err(InstallError::ImportSourceGone);
         }
@@ -138,12 +147,12 @@ impl<'a> Carrying<'a> {
         let planned = {
             let carry = carry.clone();
             let instance = instance.to_owned();
-            tokio::task::spawn_blocking(move || copies_of(&carry, &instance))
+            tokio::task::spawn_blocking(move || planned_of(&carry, &instance))
                 .await
                 .map_err(|error| InstallError::Disk(io::Error::other(error)))?
                 .map_err(InstallError::Disk)?
         };
-        let copies = self.without_carried_mods(planned).await?;
+        let copies = self.without_carried_mods(planned.copies).await?;
         let total: u64 = copies.iter().map(|copy| copy.size).sum();
         installer.fits(total).await?;
         progress.expect(total);
@@ -159,7 +168,20 @@ impl<'a> Carrying<'a> {
                 progress.advance(copy.size);
                 progress.advance_file();
             }
-            fs::remove_file(&noted).await
+            for world in &planned.worlds {
+                let staged = saves.join(staging_name(world));
+                if !fs::try_exists(&staged).await.unwrap_or(false) {
+                    continue;
+                }
+                let name = free_world_name(&saves, world).await?;
+                move_into_place(&staged, &saves.join(&name)).await?;
+                if name != *world {
+                    log::info!(
+                        "the world {world} came in as {name}, the instance has one by its name"
+                    );
+                }
+            }
+            Ok(())
         };
         let copied = copied.await.map_err(InstallError::Disk);
         installer.told_when_full(copied, progress).await?;
@@ -209,31 +231,39 @@ fn is_entry(entry: &str) -> bool {
         && !pack::is_launcher_file(entry)
 }
 
-/// The worlds of `from` whose folder name `to` has already, each with the next name `to` has free.
-async fn renamed_worlds(from: &Path, to: &Path) -> io::Result<BTreeMap<String, String>> {
-    let from = from.to_owned();
-    let to = to.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let mut renamed = BTreeMap::new();
-        let mut taken: HashSet<String> = HashSet::new();
-        for name in folder_names(&to)? {
-            taken.insert(name.to_lowercase());
+fn staging_name(world: &str) -> String {
+    format!("{STAGING_PREFIX}{world}{STAGING_SUFFIX}")
+}
+
+fn is_staging_name(name: &str) -> bool {
+    name.starts_with(STAGING_PREFIX) && name.ends_with(STAGING_SUFFIX)
+}
+
+/// Takes away what a copy that was cut off left of its worlds under their staging names.
+async fn remove_staged_worlds(saves: &Path) {
+    let Ok(names) = folder_names(saves) else {
+        return;
+    };
+    for name in names.iter().filter(|name| is_staging_name(name)) {
+        if let Err(error) = fs::remove_dir_all(saves.join(name)).await {
+            log::warn!("{name} of an earlier import stays in the saves folder: {error}");
         }
-        for name in folder_names(&from)? {
-            if !taken.contains(&name.to_lowercase()) {
-                continue;
-            }
-            let free = (1..)
-                .map(|number| format!("{name} ({number})"))
-                .find(|candidate| !taken.contains(&candidate.to_lowercase()))
-                .unwrap_or_else(|| name.clone());
-            taken.insert(free.to_lowercase());
-            renamed.insert(name, free);
-        }
-        Ok(renamed)
-    })
-    .await
-    .map_err(io::Error::other)?
+    }
+}
+
+/// `world` when `saves` has no folder of that name, else the first of `world (1)`, `world (2)` and so on it has free.
+async fn free_world_name(saves: &Path, world: &str) -> io::Result<String> {
+    let taken: HashSet<String> = folder_names(saves)?
+        .into_iter()
+        .map(|name| name.to_lowercase())
+        .collect();
+    if !taken.contains(&world.to_lowercase()) {
+        return Ok(world.to_owned());
+    }
+    Ok((1..)
+        .map(|number| format!("{world} ({number})"))
+        .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+        .unwrap_or_else(|| world.to_owned()))
 }
 
 /// The names of the folders in `folder`, none when it is missing.
@@ -265,9 +295,10 @@ async fn any_world_open(from: &Path) -> bool {
     .unwrap_or(false)
 }
 
-/// Every file `carry` brings into `instance`, with where it goes. Links are not followed and a world's session lock is left behind. A file in a content folder that the instance holds already, switched on or off, stays the instance's.
-fn copies_of(carry: &Carry, instance: &Path) -> io::Result<Vec<Copy>> {
-    let mut copies = Vec::new();
+/// Every file `carry` brings into `instance`, with where it goes, and the worlds among them. Links are not followed and a world's session lock is left behind. A file in a content folder that the instance holds already, switched on or off, stays the instance's.
+fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
+    let mut planned = Planned::default();
+    let mut worlds: HashSet<String> = HashSet::new();
     for entry in &carry.entries {
         let from = carry.from.join(entry);
         let metadata = match std::fs::symlink_metadata(&from) {
@@ -276,7 +307,7 @@ fn copies_of(carry: &Carry, instance: &Path) -> io::Result<Vec<Copy>> {
             Err(error) => return Err(error),
         };
         if metadata.is_file() {
-            copies.push(Copy {
+            planned.copies.push(Copy {
                 to: instance.join(entry),
                 from,
                 size: metadata.len(),
@@ -293,12 +324,16 @@ fn copies_of(carry: &Carry, instance: &Path) -> io::Result<Vec<Copy>> {
                     if kind.is_dir() {
                         folders.push((child.path(), relative));
                     } else if kind.is_file() && name != SESSION_LOCK {
-                        let to = instance.join(placed(&relative, &carry.renamed));
+                        let (placed, world) = placed(&relative);
+                        let to = instance.join(placed);
                         let content = in_content_folder(&relative);
                         if content && held_already(&to) {
                             continue;
                         }
-                        copies.push(Copy {
+                        if let Some(world) = world.filter(|world| worlds.insert(world.clone())) {
+                            planned.worlds.push(world);
+                        }
+                        planned.copies.push(Copy {
                             jar: content && is_mod_jar(&relative),
                             from: child.path(),
                             to,
@@ -309,24 +344,24 @@ fn copies_of(carry: &Carry, instance: &Path) -> io::Result<Vec<Copy>> {
             }
         }
     }
-    Ok(copies)
+    Ok(planned)
 }
 
-/// Where a file of the other instance goes, relative to the game folder: the same path, under a world's new name when it was renamed.
-fn placed(relative: &Path, renamed: &BTreeMap<String, String>) -> PathBuf {
+/// Where a file of the other instance goes, relative to the game folder, and the world it belongs to: the same path, a world's files under the world's staging name.
+fn placed(relative: &Path) -> (PathBuf, Option<String>) {
     let mut parts = relative.components();
     let (Some(Component::Normal(first)), Some(Component::Normal(world))) =
         (parts.next(), parts.next())
     else {
-        return relative.to_owned();
+        return (relative.to_owned(), None);
     };
-    if first != SAVES {
-        return relative.to_owned();
+    let rest = parts.as_path();
+    if first != SAVES || rest.as_os_str().is_empty() {
+        return (relative.to_owned(), None);
     }
-    match renamed.get(&*world.to_string_lossy()) {
-        Some(name) => Path::new(SAVES).join(name).join(parts.as_path()),
-        None => relative.to_owned(),
-    }
+    let world = world.to_string_lossy().into_owned();
+    let placed = Path::new(SAVES).join(staging_name(&world)).join(rest);
+    (placed, Some(world))
 }
 
 fn in_content_folder(relative: &Path) -> bool {

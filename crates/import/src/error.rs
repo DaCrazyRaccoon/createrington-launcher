@@ -89,7 +89,7 @@ mod tests {
         assert_eq!(value["kind"], "world-open");
         assert_eq!(
             value["message"],
-            "The game of the CurseForge app has a world open. Close it, then try again."
+            "The game of the CurseForge app has a world open. Close it, then import again."
         );
     }
 }

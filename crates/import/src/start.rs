@@ -72,7 +72,6 @@ pub async fn start<S: ContentSource>(
         from: folder,
         source: label.to_owned(),
         entries,
-        renamed: Default::default(),
     };
     installer.carrying().prepare(carry).await?;
     let installs = installer.carrying().waits_for_install().await?;
