@@ -37,7 +37,7 @@ impl<'a> Modpack<'a> {
         Self { installer }
     }
 
-    /// Installs the newest release of the modpack and whatever it runs on: Java, Minecraft and the loader. A release that is already installed is updated to the newest one, unless the player picked it with `install_release`: then it stays. Once all of it is installed, the only question left is which release is the newest. When the app cannot be asked, a release that is completely installed counts as ready.
+    /// Installs the newest release of the modpack and whatever it runs on: Java, Minecraft and the loader. A release that is already installed is updated to the newest one, unless the player picked it with `install_release`: then it stays. Once all of it is installed, the only question left is which release is the newest. When the app cannot be asked, a release that is completely installed counts as ready. Files of another launcher's instance that wait, as `Carrying::prepare` noted them, are copied in last.
     pub async fn install(
         self,
         source: &(impl PackSource + AppContent),
@@ -45,12 +45,12 @@ impl<'a> Modpack<'a> {
         let (_running, progress) = self.installer.begin(Stop::Possible)?;
         let result = self
             .installer
-            .unless_cancelled(self.run(source, &progress, false, Wanted::Followed))
+            .unless_cancelled(self.run_then_carry(source, &progress, Wanted::Followed))
             .await;
         self.installer.finish(result).await
     }
 
-    /// Installs the release with this version in place of the installed one. A release older than the newest is kept from then on: `install` and `repair` stay on it until `install_newest`.
+    /// Installs the release with this version in place of the installed one. A release older than the newest is kept from then on: `install` and `repair` stay on it until `install_newest`. Waiting files are copied in last, as in `install`.
     pub async fn install_release(
         self,
         source: &(impl PackSource + AppContent),
@@ -60,12 +60,12 @@ impl<'a> Modpack<'a> {
         let wanted = Wanted::Release(version);
         let result = self
             .installer
-            .unless_cancelled(self.run(source, &progress, false, wanted))
+            .unless_cancelled(self.run_then_carry(source, &progress, wanted))
             .await;
         self.installer.finish(result).await
     }
 
-    /// Installs the newest release in place of the installed one, also when that one is kept.
+    /// Installs the newest release in place of the installed one, also when that one is kept. Waiting files are copied in last, as in `install`.
     pub async fn install_newest(
         self,
         source: &(impl PackSource + AppContent),
@@ -73,9 +73,21 @@ impl<'a> Modpack<'a> {
         let (_running, progress) = self.installer.begin(Stop::Possible)?;
         let result = self
             .installer
-            .unless_cancelled(self.run(source, &progress, false, Wanted::Newest))
+            .unless_cancelled(self.run_then_carry(source, &progress, Wanted::Newest))
             .await;
         self.installer.finish(result).await
+    }
+
+    /// An install, then the files of another launcher's instance that wait: after the release, so the player's own configs take the place of the pack's.
+    async fn run_then_carry(
+        self,
+        source: &(impl PackSource + AppContent),
+        progress: &Progress,
+        wanted: Wanted<'_>,
+    ) -> Result<InstallOutcome, InstallError> {
+        let outcome = self.run(source, progress, false, wanted).await?;
+        self.installer.carrying().carry_pending(progress).await?;
+        Ok(outcome)
     }
 
     /// Checks every installed file against its hash and installs again whatever is damaged. The files the pack ships next to its mods go back to the pack's version, except the ones that belong to the player.

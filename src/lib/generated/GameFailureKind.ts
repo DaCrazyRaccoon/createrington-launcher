@@ -7,6 +7,9 @@ import type { InstallFailureKind } from "./InstallFailureKind";
  */
 export type GameFailureKind =
   | "already-running"
+  | "java"
+  | "flag"
+  | "environment"
   | "signed-out"
   | "folder"
   | "start"
@@ -18,5 +21,7 @@ export type GameFailureKind =
   | "share-network"
   | "share-refused"
   | "address"
+  | "world"
+  | "world-in-use"
   | InstallFailureKind
   | AuthFailureKind;

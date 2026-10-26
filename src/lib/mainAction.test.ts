@@ -5,7 +5,9 @@ import {
   asksSite,
   buttonLabel,
   doorOf,
+  labelOnly,
   locksContent,
+  progressFigures,
   runsOn,
   statusProgress,
   summary,
@@ -177,7 +179,7 @@ describe("statusProgress", () => {
       step: "java",
       waiting,
       cancellable: true,
-      progress: { done: 5, total: 10 },
+      progress: { done: 5, total: 10, filesDone: 1, filesTotal: 3 },
     };
   }
 
@@ -186,6 +188,8 @@ describe("statusProgress", () => {
       label: "Waiting for another modpack to finish",
       done: 0,
       total: 0,
+      filesDone: 0,
+      filesTotal: 0,
     });
     expect(statusProgress(status("launcher")).label).toBe(
       "Waiting for another launcher to finish",
@@ -197,6 +201,37 @@ describe("statusProgress", () => {
       label: "Downloading...",
       done: 5,
       total: 10,
+      filesDone: 1,
+      filesTotal: 3,
     });
+  });
+});
+
+describe("progressFigures", () => {
+  const BYTES_PER_MB = 1_000_000;
+
+  test("shows the files of the step next to the size of the run", () => {
+    expect(
+      progressFigures({
+        label: "Downloading...",
+        done: 120 * BYTES_PER_MB,
+        total: 512 * BYTES_PER_MB,
+        filesDone: 4,
+        filesTotal: 270,
+      }),
+    ).toBe("4 of 270 files · 120 of 512 MB");
+  });
+
+  test("leaves out what is not counted", () => {
+    expect(
+      progressFigures({
+        label: "Downloading...",
+        done: 0,
+        total: 512 * BYTES_PER_MB,
+        filesDone: 0,
+        filesTotal: 0,
+      }),
+    ).toBe("0 of 512 MB");
+    expect(progressFigures(labelOnly("Preparing..."))).toBeNull();
   });
 });

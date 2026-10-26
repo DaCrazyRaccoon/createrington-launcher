@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import { useContentManagement } from "@/pages/modpack/hooks/use-content-management";
+import { useJvm } from "@/pages/modpack/options/hooks/use-jvm";
 import { useContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
 import { useContents } from "@/pages/modpack/contents/hooks/use-contents";
 import { useCurseforgeAccess } from "@/hooks/use-curseforge-access";
@@ -16,18 +17,20 @@ import { usePresencePage } from "@/screens/hooks/use-presence-page";
 import { useReleaseNotes } from "@/hooks/use-release-notes";
 import { usePackVersions } from "@/pages/modpack/versions/hooks/use-pack-versions";
 import { useReleases } from "@/pages/modpack/versions/hooks/use-releases";
+import { useSaves } from "@/pages/modpack/saves/hooks/use-saves";
 import { useScreenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useServers } from "@/pages/servers/hooks/use-servers";
 import type { Session } from "@/hooks/use-session";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
 import type { Profile } from "@/lib/auth";
 import { stopGame } from "@/lib/game";
+import { carryImport, type ImportStarted } from "@/lib/importing";
 import { onInstanceGone, type Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
 import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
 import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
-import { showFinished } from "@/lib/toasts";
+import { showFailure, showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
 import { LibraryPage } from "@/pages/library/LibraryPage";
@@ -111,6 +114,7 @@ export function MainScreen({
     onInstanceDescribed,
   );
   const memory = useMemory(instance.id, action.removals);
+  const jvm = useJvm(instance.id, action.removals);
   const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
   usePresencePage(instance, navigation.page, navigation.inLibrary);
@@ -152,6 +156,11 @@ export function MainScreen({
   const screenshots = useScreenshots(
     instance.id,
     navigation.page === "screenshots",
+    action.playing,
+  );
+  const saves = useSaves(
+    instance.id,
+    navigation.page === "saves",
     action.playing,
   );
   const logShare = useLogShare(instance.id, action.playing);
@@ -227,6 +236,12 @@ export function MainScreen({
       });
   }
 
+  function imported({ instance: started, installs }: ImportStarted) {
+    if (installs) return openInstance(started.id, "install");
+    carryImport(started.id).catch(showFailure);
+    return openInstance(started.id, "open");
+  }
+
   function stopInstance(id: string) {
     setStopping(null);
     stopGame(id).catch(() => undefined);
@@ -255,6 +270,7 @@ export function MainScreen({
       instance={instance.id}
       action={action}
       share={logShare}
+      jvm={jvm}
       session={session}
       appReachable={profile.appReachable}
     />
@@ -302,6 +318,7 @@ export function MainScreen({
               onStop={(id, name) => setStopping({ id, name })}
               onInstallPack={installPack}
               onCreated={(created) => openInstance(created.id, "install")}
+              onImported={imported}
               onOpenSettings={() => openSettings("launcher")}
             />
           ) : navigation.page === "settings" ? (
@@ -339,8 +356,10 @@ export function MainScreen({
               contentActions={contentActions}
               management={management}
               memory={memory}
+              jvm={jvm}
               share={logShare}
               screenshots={screenshots}
+              saves={saves}
               gameElsewhere={
                 library.playing !== null && library.playing !== instance.id
               }

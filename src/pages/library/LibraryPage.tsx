@@ -6,6 +6,7 @@ import type { Library, LibraryEntry } from "@/pages/library/hooks/use-library";
 import { useLibraryView } from "@/pages/library/hooks/use-library-view";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
+import type { ImportStarted } from "@/lib/importing";
 import type { Instance } from "@/lib/instances";
 import { openApplyPage } from "@/lib/launcher";
 import type { FeaturedPack } from "@/lib/packs";
@@ -40,6 +41,7 @@ interface LibraryPageProps {
   onStop: (id: string, name: string) => void;
   onInstallPack: (pack: FeaturedPack) => Promise<void>;
   onCreated: (instance: Instance) => Promise<void>;
+  onImported: (started: ImportStarted) => Promise<void>;
   onOpenSettings: () => void;
 }
 
@@ -74,6 +76,7 @@ export function LibraryPage({
   onStop,
   onInstallPack,
   onCreated,
+  onImported,
   onOpenSettings,
 }: LibraryPageProps) {
   const [search, setSearch] = useState("");
@@ -151,6 +154,11 @@ export function LibraryPage({
     return onCreated(instance);
   }
 
+  function imported(started: ImportStarted) {
+    setAdding(false);
+    return onImported(started);
+  }
+
   return (
     <TitledPage
       header={
@@ -223,6 +231,7 @@ export function LibraryPage({
         curseforge={curseforge}
         onInstallPack={onInstallPack}
         onCreated={created}
+        onImported={imported}
         onClose={() => setAdding(false)}
         onOpenSettings={() => {
           setAdding(false);

@@ -11,6 +11,7 @@ use tokio::fs;
 use crate::{
     archive,
     cache::ProjectCache,
+    carry::CARRY_FILE,
     content::{EntryKind, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS},
     download::write_in_place,
     error::{with_causes, InstallError},
@@ -42,7 +43,8 @@ pub(crate) const MAX_OVERRIDES_BYTES: u64 = 4_000_000_000;
 pub(crate) const ADDING_FILE: &str = "pack.adding";
 /// What a downloaded pack file is called next to the kept one until it takes the kept one's place.
 const INCOMING_SUFFIX: &str = ".new";
-const LAUNCHER_FILES: [&str; 13] = [
+const LAUNCHER_FILES: [&str; 14] = [
+    CARRY_FILE,
     RECORD_FILE,
     SWAP_FILE,
     ZIP_FILE,

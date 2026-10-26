@@ -134,10 +134,35 @@ pub(crate) struct InstanceSettings {
     pub last_played_at: Option<u64>,
     #[serde(skip_serializing_if = "is_zero")]
     pub played_seconds: u64,
+    /// A Java the player picked for this instance instead of the launcher's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_path: Option<PathBuf>,
+    /// The player's own JVM flags as typed, checked when they were saved.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub extra_jvm_flags: String,
+    /// Whether the player's flags are passed to the game. Off keeps them for later.
+    #[serde(skip_serializing_if = "is_on")]
+    pub extra_jvm_flags_on: bool,
+    /// Environment variables for the game as typed, `NAME=value` pairs, checked when they were saved.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub environment: String,
+    #[serde(skip_serializing_if = "is_on")]
+    pub environment_on: bool,
     #[serde(rename = "memoryMb", skip_serializing)]
     pub memory_before_launcher_settings: Option<u64>,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
+}
+
+impl InstanceSettings {
+    /// Puts the Java, the flags and the environment back to the defaults, leaving the rest as it is.
+    pub(crate) fn reset_jvm(&mut self) {
+        self.java_path = None;
+        self.extra_jvm_flags.clear();
+        self.extra_jvm_flags_on = true;
+        self.environment.clear();
+        self.environment_on = true;
+    }
 }
 
 impl Default for InstanceSettings {
@@ -148,6 +173,11 @@ impl Default for InstanceSettings {
             content_management: false,
             last_played_at: None,
             played_seconds: 0,
+            java_path: None,
+            extra_jvm_flags: String::new(),
+            extra_jvm_flags_on: true,
+            environment: String::new(),
+            environment_on: true,
             memory_before_launcher_settings: None,
             unknown: Map::new(),
         }
@@ -435,6 +465,55 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             "{\n  \"format\": 1\n}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn jvm_settings_are_stored_unless_the_default_and_unknown_ones_read_as_the_default() {
+        let dir = scratch_dir("settings-jvm");
+        let path = dir.join("launcher.json");
+        let chosen = InstanceSettings {
+            java_path: Some(PathBuf::from("C:\\Java\\bin\\javaw.exe")),
+            extra_jvm_flags: "-XX:+UseStringDeduplication".into(),
+            extra_jvm_flags_on: false,
+            environment: "MESA_GL_VERSION_OVERRIDE=4.5".into(),
+            environment_on: false,
+            ..InstanceSettings::default()
+        };
+        save(&path, &chosen).await.unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "format": 1,
+                "javaPath": "C:\\Java\\bin\\javaw.exe",
+                "extraJvmFlags": "-XX:+UseStringDeduplication",
+                "extraJvmFlagsOn": false,
+                "environment": "MESA_GL_VERSION_OVERRIDE=4.5",
+                "environmentOn": false
+            })
+        );
+        assert_eq!(load::<InstanceSettings>(&path).await, chosen);
+
+        let mut reset = chosen.clone();
+        reset.reset_jvm();
+        assert_eq!(reset, InstanceSettings::default());
+        save(&path, &reset).await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{\n  \"format\": 1\n}"
+        );
+
+        std::fs::write(
+            &path,
+            br#"{"garbageCollector":"zgc","customMemoryMb":6144}"#,
+        )
+        .unwrap();
+        let read: InstanceSettings = load(&path).await;
+        assert_eq!(read.unknown["garbageCollector"], "zgc");
+        assert!(read.extra_jvm_flags_on);
+        assert!(read.environment_on);
+        assert_eq!(read.custom_memory_mb, Some(6144));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

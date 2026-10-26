@@ -4,13 +4,23 @@ use launcher_auth::{AuthFailureKind, PlayerError};
 use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
-use crate::share::ShareError;
+use crate::{
+    jvm::{EnvironmentRefused, FlagRefused},
+    share::ShareError,
+};
 
 /// Why the game did not start or could not be followed. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum GameError {
     #[error("The game is already running.")]
     AlreadyRunning,
+    /// The Java picked for the instance cannot start its game. The text says why.
+    #[error("{0}")]
+    Java(String),
+    #[error(transparent)]
+    Flag(#[from] FlagRefused),
+    #[error(transparent)]
+    Environment(#[from] EnvironmentRefused),
     #[error("Your sign-in has expired. Sign in again to play.")]
     SignedOut,
     #[error(transparent)]
@@ -27,6 +37,8 @@ pub enum GameError {
     Settings(#[source] io::Error),
     #[error("Could not read the stored settings, so the setting was not changed.")]
     UnreadableSettings(#[source] io::Error),
+    #[error("A world of this modpack is still being changed. Play once it is done.")]
+    WorldInUse,
 }
 
 /// What a failure of a game command is to the window, which branches on it: the game's own reasons, or the kind of the install or sign-in trouble underneath. Travels in kebab-case, `AlreadyRunning` as `already-running`.
@@ -35,6 +47,12 @@ pub enum GameError {
 #[serde(rename_all = "kebab-case")]
 pub enum GameFailureKind {
     AlreadyRunning,
+    /// The Java picked for the instance cannot start its game.
+    Java,
+    /// A JVM flag the player typed is the launcher's to set, or no flag.
+    Flag,
+    /// An environment variable the player typed is not `NAME=value`.
+    Environment,
     SignedOut,
     Folder,
     Start,
@@ -47,6 +65,9 @@ pub enum GameFailureKind {
     ShareRefused,
     /// The server address the game was asked to join is not one.
     Address,
+    /// The world the game was asked to open is not one of the instance, or came with a server to join as well.
+    World,
+    WorldInUse,
     #[serde(untagged)]
     Install(InstallFailureKind),
     /// Renewing the sign-in failed for a reason of its own while the player stays signed in.
@@ -58,6 +79,9 @@ impl GameError {
     pub fn kind(&self) -> GameFailureKind {
         match self {
             Self::AlreadyRunning => GameFailureKind::AlreadyRunning,
+            Self::Java(_) => GameFailureKind::Java,
+            Self::Flag(_) => GameFailureKind::Flag,
+            Self::Environment(_) => GameFailureKind::Environment,
             Self::SignedOut => GameFailureKind::SignedOut,
             Self::Install(error) => GameFailureKind::Install(error.kind()),
             Self::Share(error) => error.kind(),
@@ -66,6 +90,7 @@ impl GameError {
             Self::Wait(_) => GameFailureKind::Wait,
             Self::Settings(_) => GameFailureKind::Settings,
             Self::UnreadableSettings(_) => GameFailureKind::SettingsUnreadable,
+            Self::WorldInUse => GameFailureKind::WorldInUse,
         }
     }
 }

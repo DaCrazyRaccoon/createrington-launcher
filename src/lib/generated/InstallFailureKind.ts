@@ -57,4 +57,7 @@ export type InstallFailureKind =
   | "content-manual"
   | "content-not-found"
   | "content-site"
-  | "history";
+  | "history"
+  | "world-open"
+  | "import-source-gone"
+  | "import-waiting";

@@ -17,6 +17,7 @@ use tokio::sync::watch;
 
 use crate::{
     adding::ContentAdding,
+    carry::Carrying,
     disk,
     error::{with_causes, InstallError},
     history::{DownloadItem, Ending},
@@ -48,6 +49,8 @@ pub enum Step {
     Remove,
     /// Content the player picked is being downloaded.
     Content,
+    /// The player's files are being copied over from another launcher's instance.
+    Import,
 }
 
 /// What an install is doing right now, for the UI to show.
@@ -62,7 +65,7 @@ pub struct InstallStatus {
     pub waiting: Option<Waiting>,
     /// `cancel` would stop the run. No longer the case once the run replaces the installed release.
     pub cancellable: bool,
-    /// Counts every step of the run. The total is known before the first step starts.
+    /// Counts the bytes of every step of the run, whose total is known before the first step starts, and the files of the step that is on.
     pub progress: ProgressSnapshot,
 }
 
@@ -84,7 +87,7 @@ impl InstallStatus {
             step: None,
             waiting: None,
             cancellable: false,
-            progress: ProgressSnapshot { done: 0, total: 0 },
+            progress: ProgressSnapshot::default(),
         }
     }
 }
@@ -237,6 +240,11 @@ impl Installer {
     /// Every mod, resource pack and shader the instance holds, listed.
     pub fn listing(&self) -> ContentsListing<'_> {
         ContentsListing::new(self)
+    }
+
+    /// The files of another launcher's instance the instance takes over: noted, then copied.
+    pub fn carrying(&self) -> Carrying<'_> {
+        Carrying::new(self)
     }
 
     /// Java, Minecraft and the loader the instance runs on, in the shared folder.
@@ -466,7 +474,10 @@ impl Installer {
     }
 
     pub(crate) fn update_step(&self, step: Option<Step>) {
-        self.update(|state| state.step = step);
+        self.update(|state| {
+            state.step = step;
+            state.progress.restart_files();
+        });
     }
 
     pub(crate) fn update_waiting(&self, waiting: Option<Waiting>) {
@@ -519,6 +530,12 @@ impl Installer {
                 .started(&declared.run, &declared.items)
                 .await;
         }
+    }
+
+    /// Whether the run that is on said what it downloads.
+    pub(crate) fn has_declared(&self) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.declared.is_some()
     }
 
     /// Says what became of the declared file with this name, so the history does not give it the ending of the whole run: a file that is in place stays completed when a later one fails, and one the run left out leaves no entry.

@@ -689,15 +689,17 @@ dependencies = [
 
 [[package]]
 name = "createrington-launcher"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "launcher-api",
  "launcher-auth",
  "launcher-content",
  "launcher-core",
  "launcher-game",
+ "launcher-import",
  "launcher-install",
  "launcher-presence",
+ "launcher-saves",
  "launcher-screenshots",
  "launcher-servers",
  "log",
@@ -2451,7 +2453,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-api"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "httpdate",
  "log",
@@ -2465,7 +2467,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-auth"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -2485,7 +2487,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-content"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "launcher-api",
  "log",
@@ -2499,7 +2501,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-core"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "log",
  "serde",
@@ -2509,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-game"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "launcher-auth",
  "launcher-core",
@@ -2525,8 +2527,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher-import"
+version = "0.4.0"
+dependencies = [
+ "chrono",
+ "launcher-api",
+ "launcher-content",
+ "launcher-install",
+ "log",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "ts-rs",
+]
+
+[[package]]
 name = "launcher-install"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "launcher-api",
@@ -2550,7 +2569,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-presence"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "log",
  "serde",
@@ -2561,8 +2580,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher-saves"
+version = "0.4.0"
+dependencies = [
+ "chrono",
+ "flate2",
+ "launcher-core",
+ "launcher-install",
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "trash",
+ "ts-rs",
+ "zip",
+]
+
+[[package]]
 name = "launcher-screenshots"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "arboard",
  "image",
@@ -2579,7 +2616,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-servers"
-version = "0.3.9"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "hickory-resolver",

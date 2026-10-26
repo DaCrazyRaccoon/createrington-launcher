@@ -15,6 +15,7 @@ import {
 } from "./downloads";
 import { cancelInstall, type InstallFailureKind } from "./install";
 import { invoke } from "./invoke";
+import { labelOnly } from "./mainAction";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
@@ -51,7 +52,7 @@ function run(instance: string, more: number): RunningDownload {
     step: "content",
     waiting: null,
     cancellable: true,
-    progress: { done: 40, total: 100 },
+    progress: { done: 40, total: 100, filesDone: 1, filesTotal: 3 },
   };
 }
 
@@ -144,7 +145,7 @@ describe("activeDownloads", () => {
     instance: "a",
     name: "Createrington",
     label: "Installing",
-    progress: { label: "Preparing...", done: 0, total: 0 },
+    progress: labelOnly("Preparing..."),
     cancellable: true,
   };
 

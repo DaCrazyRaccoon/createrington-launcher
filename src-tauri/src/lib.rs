@@ -13,6 +13,7 @@ use launcher_core::config;
 use launcher_game::{Game, LogShare};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
 use launcher_presence::Presence;
+use launcher_saves::Saves;
 use launcher_screenshots::Screenshots;
 use launcher_servers::Servers;
 use tauri::{Manager, WebviewWindowBuilder};
@@ -88,6 +89,7 @@ pub fn run() {
             app.manage(installers);
             app.manage(Servers::new(&layout)?);
             app.manage(Screenshots::new(&layout));
+            app.manage(Saves::new());
             app.manage(modrinth);
             app.manage(Changelogs::new());
             app.manage(Categories::new());
@@ -144,6 +146,11 @@ pub fn run() {
             commands::instances::instance_create_custom,
             commands::instances::instance_import_pack_file,
             commands::instances::pack_file_peek,
+            commands::import::import_scan,
+            commands::import::import_holdings,
+            commands::import::import_sizes,
+            commands::import::import_start,
+            commands::import::import_carry,
             commands::packs::packs_list,
             commands::packs::pack_search,
             commands::packs::pack_count,
@@ -191,6 +198,13 @@ pub fn run() {
             commands::settings::memory_get,
             commands::settings::memory_set_launcher,
             commands::settings::memory_set_custom,
+            commands::jvm::jvm_get,
+            commands::jvm::jvm_set_java,
+            commands::jvm::jvm_set_flags,
+            commands::jvm::jvm_set_flags_on,
+            commands::jvm::jvm_set_environment,
+            commands::jvm::jvm_set_environment_on,
+            commands::jvm::jvm_reset,
             commands::settings::content_management_get,
             commands::settings::content_management_set,
             commands::settings::parallel_downloads_get,
@@ -208,7 +222,19 @@ pub fn run() {
             commands::screenshots::screenshot_delete,
             commands::screenshots::screenshot_copy,
             commands::screenshots::screenshot_reveal,
-            commands::screenshots::screenshots_folder_open
+            commands::screenshots::screenshots_folder_open,
+            commands::saves::saves_list,
+            commands::saves::saves_sizes,
+            commands::saves::saves_backups,
+            commands::saves::save_back_up,
+            commands::saves::save_restore,
+            commands::saves::save_duplicate,
+            commands::saves::save_rename,
+            commands::saves::save_delete,
+            commands::saves::save_backup_delete,
+            commands::saves::save_folder_open,
+            commands::saves::save_backup_reveal,
+            commands::saves::saves_folder_open
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

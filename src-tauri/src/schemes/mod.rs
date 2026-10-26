@@ -1,5 +1,6 @@
 pub mod logo;
 pub mod shot;
+pub mod world;
 
 use tauri::{http::Request, UriSchemeResponder, Wry};
 
@@ -10,6 +11,9 @@ pub fn register(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
         })
         .register_asynchronous_uri_scheme_protocol(shot::SCHEME, |context, request, responder| {
             shot::serve(context.app_handle().clone(), request, responder)
+        })
+        .register_asynchronous_uri_scheme_protocol(world::SCHEME, |context, request, responder| {
+            world::serve(context.app_handle().clone(), request, responder)
         })
 }
 

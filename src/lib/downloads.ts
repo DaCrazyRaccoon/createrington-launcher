@@ -9,7 +9,7 @@ import type { RunningDownload } from "./generated/RunningDownload";
 import type { RunningDownloads } from "./generated/RunningDownloads";
 import { isInTurn, wasDropped } from "./instances";
 import { invoke } from "./invoke";
-import { statusProgress, type InstallProgress } from "./mainAction";
+import { labelOnly, statusProgress, type InstallProgress } from "./mainAction";
 import { whenLabel } from "./when";
 
 export { dayOf } from "./when";
@@ -107,8 +107,8 @@ const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {
 };
 
 const INTERRUPTED_REASON = "Launcher was closed";
-const PREPARING: InstallProgress = { label: "Preparing...", done: 0, total: 0 };
-const QUEUED: InstallProgress = { label: "Queued", done: 0, total: 0 };
+const PREPARING: InstallProgress = labelOnly("Preparing...");
+const QUEUED: InstallProgress = labelOnly("Queued");
 
 export function getRunningDownloads(): Promise<RunningDownloads> {
   return invoke<RunningDownloads>("downloads_running");

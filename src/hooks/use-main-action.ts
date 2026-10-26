@@ -58,6 +58,7 @@ export interface MainAction {
   removals: number;
   outcome: Outcome | null;
   run: () => void;
+  playWorld: (folder: string) => void;
   join: (server: string) => void;
   install: (version: string) => void;
   update: () => void;
@@ -114,6 +115,7 @@ export function useMainAction(
   const gone = useRef(onGone);
   const finished = useRef(onFinished);
   const described = useRef(onDescribed);
+  const startedWorld = useRef<string | null>(null);
 
   if (instance !== shown) {
     setShown(instance);
@@ -300,9 +302,9 @@ export function useMainAction(
     return () => clearInterval(timer);
   }, [instance, joinedGame]);
 
-  function play(server: string | null) {
+  function play(server: string | null, world: string | null = null) {
     setActivity({ status: "playing", joined: false });
-    return startGame(instance, server).then((exit) => {
+    return startGame(instance, server, world).then((exit) => {
       setActivity(IDLE);
       if (exit.crashed) {
         setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
@@ -312,7 +314,8 @@ export function useMainAction(
 
   const door = doorOf(ours, membership, actionOf(pack));
 
-  function run() {
+  function start(world: string | null) {
+    startedWorld.current = world;
     if (door === "apply") {
       openApplyPage().catch(() => undefined);
       return;
@@ -355,12 +358,13 @@ export function useMainAction(
         if (replaced.length > 0) {
           report({ purpose: "check", version: null, replaced });
         }
-        return play(null);
+        return play(null, world);
       })
       .catch((error: unknown) => fail(error, "action"));
   }
 
   function join(server: string) {
+    startedWorld.current = null;
     setOutcome(null);
     play(server).catch((error: unknown) => fail(error, "action"));
   }
@@ -459,7 +463,7 @@ export function useMainAction(
 
   function retry() {
     if (outcome?.kind !== "failed") return;
-    if (outcome.retry === "action") run();
+    if (outcome.retry === "action") start(startedWorld.current);
     else if (outcome.retry === "release") pick(picked);
     else if (outcome.retry === "repair") repair();
     else if (outcome.retry === "remove") remove();
@@ -489,7 +493,8 @@ export function useMainAction(
     contentLocked: locksContent(activity),
     removals,
     outcome,
-    run,
+    run: () => start(null),
+    playWorld: (folder) => start(folder),
     join,
     install: pick,
     update: () => pick(null),

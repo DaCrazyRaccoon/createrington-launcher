@@ -109,6 +109,7 @@ impl<'a> Runtime<'a> {
             parts.extend(loader::recorded(shared, loader, &game.minecraft).await?);
         }
         progress.expect(parts.iter().map(Recorded::size).sum());
+        progress.expect_files(parts.iter().map(|part| part.files.len()).sum());
         for part in parts {
             part.check(progress).await?;
         }

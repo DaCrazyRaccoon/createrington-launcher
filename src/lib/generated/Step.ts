@@ -4,4 +4,11 @@
  * The part of the install that is running.
  */
 export type Step =
-  "verify" | "java" | "minecraft" | "loader" | "pack" | "remove" | "content";
+  | "verify"
+  | "java"
+  | "minecraft"
+  | "loader"
+  | "pack"
+  | "remove"
+  | "content"
+  | "import";

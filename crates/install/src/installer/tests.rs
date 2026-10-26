@@ -29,14 +29,20 @@ use crate::{
         tests::{another_instance, first_instance},
         InstanceProject, Instances,
     },
-    java::tests::{publish_runtime, COMPONENT},
+    java::{
+        self,
+        tests::{publish_runtime, COMPONENT},
+    },
     latest::Latest,
     layout::Layout,
     loader::{Loader, LoaderKind, LoaderSources, LoaderVersion},
     lock::SharedLock,
     manage::tests::FakeContent,
     marker,
-    minecraft::tests::{publish_versions, version, ASSETS},
+    minecraft::{
+        self,
+        tests::{publish_versions, version, ASSETS},
+    },
     mojang::Mojang,
     mrpack,
     pack::{
@@ -179,8 +185,18 @@ fn idle(done: u64, total: u64) -> InstallStatus {
         step: None,
         waiting: None,
         cancellable: false,
-        progress: ProgressSnapshot { done, total },
+        progress: ProgressSnapshot {
+            done,
+            total,
+            ..ProgressSnapshot::default()
+        },
     }
+}
+
+fn without_files(mut status: InstallStatus) -> InstallStatus {
+    status.progress.files_done = 0;
+    status.progress.files_total = 0;
+    status
 }
 
 #[tokio::test]
@@ -199,7 +215,7 @@ async fn install_brings_java_and_the_client_and_then_asks_the_servers_nothing() 
     assert_eq!(std::fs::read(javaw).unwrap(), b"javaw");
     assert!(shared.join("minecraft/1.21.1/client.jar").is_file());
     let all = JAVA_BYTES + CLIENT_BYTES;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
 
     let requests = site.requests().len();
     installer
@@ -209,6 +225,39 @@ async fn install_brings_java_and_the_client_and_then_asks_the_servers_nothing() 
         .unwrap();
     assert_eq!(site.requests().len(), requests);
     assert_eq!(installer.status(), idle(0, 0));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn check_counts_every_file_of_the_parts_it_hashes() {
+    let (installer, _site, root, _) = installer("installer-check-files").await;
+    installer
+        .modpack()
+        .install_game("1.21.1", None, Some(21))
+        .await
+        .unwrap();
+    let shared = root.join("shared");
+    let java = java::recorded(&shared, COMPONENT).await.unwrap().unwrap();
+    let client = minecraft::recorded(&shared, "1.21.1")
+        .await
+        .unwrap()
+        .unwrap();
+    let every_file = (java.files.len() + client.files.len()) as u64;
+    let progress = Progress::new();
+
+    installer
+        .runtime()
+        .check(&shared, &game("1.21.1", None), &progress)
+        .await
+        .unwrap();
+
+    let checked = progress.snapshot();
+    let all = java.size() + client.size();
+    assert_eq!((checked.done, checked.total), (all, all));
+    assert_eq!(
+        (checked.files_done, checked.files_total),
+        (every_file, every_file)
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -230,7 +279,10 @@ async fn only_the_missing_part_is_installed() {
         .await
         .unwrap();
 
-    assert_eq!(installer.status(), idle(JAVA_BYTES, JAVA_BYTES));
+    assert_eq!(
+        without_files(installer.status()),
+        idle(JAVA_BYTES, JAVA_BYTES)
+    );
     let asked: Vec<_> = site.requests().split_off(requests);
     assert_eq!(asked, ["/all.json", "/runtime/manifest.json"]);
     let _ = std::fs::remove_dir_all(&root);
@@ -341,7 +393,7 @@ async fn install_waits_for_another_launcher_and_says_so() {
             step: None,
             waiting: Some(Waiting::Launcher),
             cancellable: true,
-            progress: ProgressSnapshot { done: 0, total: 0 },
+            progress: ProgressSnapshot::default(),
         }
     );
     assert!(site.requests().is_empty());
@@ -349,7 +401,7 @@ async fn install_waits_for_another_launcher_and_says_so() {
 
     install.await.unwrap().unwrap();
     let all = JAVA_BYTES + CLIENT_BYTES;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -483,7 +535,7 @@ async fn cancel_ends_an_install_that_waits_for_another_launcher() {
         .await
         .unwrap();
     let all = JAVA_BYTES + CLIENT_BYTES;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -753,7 +805,7 @@ async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked()
     installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
     let instance = root.join("instances").join("dev");
     assert!(instance.join("mods/create.jar").is_file());
     assert!(instance.join("pack.json").is_file());
@@ -944,7 +996,7 @@ async fn install_goes_on_when_the_free_space_cannot_be_asked() {
     installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1569,8 +1621,14 @@ async fn newer_release_is_installed_over_the_one_that_is_there() {
     installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(
-        installer.status(),
+        without_files(installer.status()),
         idle(5 + OVERRIDES_BYTES, 5 + OVERRIDES_BYTES)
+    );
+    let progress = installer.status().progress;
+    assert_eq!(
+        (progress.files_done, progress.files_total),
+        (1, 1),
+        "the update counts the one file it downloads"
     );
     assert!(mods.join("added.jar").is_file());
     assert!(mods.join("create.jar").is_file());
@@ -2655,7 +2713,7 @@ async fn loader_is_installed_after_the_game_and_changes_how_it_starts() {
         .unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
     assert!(root
         .join("shared/neoforge")
         .join(format!("{VERSION}.json"))
@@ -2714,7 +2772,10 @@ async fn loader_is_added_to_a_game_that_is_already_installed() {
         .await
         .unwrap();
 
-    assert_eq!(installer.status(), idle(loader_bytes, loader_bytes));
+    assert_eq!(
+        without_files(installer.status()),
+        idle(loader_bytes, loader_bytes)
+    );
     let asked: Vec<_> = site.requests().split_off(requests);
     assert!(asked.iter().all(|page| page.starts_with("/maven/")));
     assert!(installer
@@ -2792,7 +2853,7 @@ async fn custom_instance_installs_plain_minecraft_without_asking_the_app() {
     assert_eq!(asked(&source), 0);
     assert!(source.slugs.lock().unwrap().is_empty());
     let all = JAVA_BYTES + CLIENT_BYTES;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
     assert!(root.join("shared/minecraft/1.21.1/client.jar").is_file());
     assert_eq!(
         installer.versions().pack_state(&source).await.unwrap(),
@@ -2842,7 +2903,7 @@ async fn custom_instance_with_a_loader_installs_it_and_a_repair_checks_everythin
     installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
     assert_eq!(
         installer.versions().pack_state(&source).await.unwrap(),
         custom_state(PackAction::Play, Some(&loader))
@@ -2878,7 +2939,7 @@ async fn custom_instance_with_forge_installs_it_beside_neoforge_and_starts_throu
     installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + size;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
     assert_eq!(
         installer.versions().pack_state(&source).await.unwrap(),
         custom_state(PackAction::Play, Some(&loader))
@@ -2906,7 +2967,7 @@ async fn custom_instance_with_fabric_installs_it_without_a_program_and_starts_th
     installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + meta.size;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
     assert_eq!(
         installer.versions().pack_state(&source).await.unwrap(),
         custom_state(PackAction::Play, Some("fabric-0.16.5"))
@@ -2949,7 +3010,10 @@ async fn custom_instance_with_fabric_installs_it_without_a_program_and_starts_th
     );
     let requests = site.requests().len();
     installer.modpack().install(&source).await.unwrap();
-    assert_eq!(installer.status(), idle(meta.size, meta.size));
+    assert_eq!(
+        without_files(installer.status()),
+        idle(meta.size, meta.size)
+    );
     let asked_again: Vec<_> = site.requests().split_off(requests);
     assert!(
         asked_again.iter().all(
@@ -2973,7 +3037,7 @@ async fn custom_instance_with_quilt_installs_it_beside_fabric_and_starts_through
     installer.modpack().install(&source).await.unwrap();
 
     let all = JAVA_BYTES + CLIENT_BYTES + meta.size;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
     assert_eq!(
         installer.versions().pack_state(&source).await.unwrap(),
         custom_state(PackAction::Play, Some(&loader))
@@ -3299,7 +3363,7 @@ async fn pack_file_instance_installs_its_release_and_starts_without_asking_anyon
     assert!(!instance.join("manifest.json").exists());
     assert!(instance.join("pack.mrpack").is_file());
     let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + mrpack::tests::FILES_BYTES + 15 + 12;
-    assert_eq!(installer.status(), idle(all, all));
+    assert_eq!(without_files(installer.status()), idle(all, all));
     let record = pack::record(&instance).await.unwrap().unwrap();
     assert_eq!(record.version, "1.0.0");
     assert_eq!(record.zip_file_id, None);
@@ -3435,6 +3499,26 @@ async fn newer_pack_file_updates_the_instance_and_keeps_what_the_player_switched
     assert_eq!(read("mods/sodium.jar"), b"sodium mod two");
     assert!(!instance.join("mods/sodium.jar.disabled").exists());
     assert_eq!(asked(&source), 0);
+
+    let index = mrpack::read_kept_index(&instance).await.unwrap();
+    let listing = mrpack::listing(
+        &instance.join(mrpack::PACK_FILE),
+        index,
+        &installer.shared.downloader,
+    )
+    .await
+    .unwrap();
+    let every_file = listing.files.len() as u64;
+    let progress = Progress::new();
+    crate::plan::plan_listed(&instance, listing, Some(&progress))
+        .await
+        .unwrap();
+    let checked = progress.snapshot();
+    assert_eq!(
+        (checked.files_done, checked.files_total),
+        (every_file, every_file)
+    );
+    assert_eq!(every_file, 2);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -5347,11 +5431,16 @@ fn status_serialises_for_the_ui() {
         step: Some(Step::Minecraft),
         waiting: Some(Waiting::Modpack),
         cancellable: true,
-        progress: ProgressSnapshot { done: 1, total: 2 },
+        progress: ProgressSnapshot {
+            done: 1,
+            total: 2,
+            files_done: 3,
+            files_total: 4,
+        },
     };
     assert_eq!(
         serde_json::to_string(&status).unwrap(),
-        r#"{"running":true,"step":"minecraft","waiting":"modpack","cancellable":true,"progress":{"done":1,"total":2}}"#
+        r#"{"running":true,"step":"minecraft","waiting":"modpack","cancellable":true,"progress":{"done":1,"total":2,"filesDone":3,"filesTotal":4}}"#
     );
     assert_eq!(
         serde_json::to_string(&Waiting::Launcher).unwrap(),

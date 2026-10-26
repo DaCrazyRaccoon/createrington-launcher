@@ -17,7 +17,7 @@ use crate::{
     download::{Downloader, Hosts},
     error::manual_names,
     plan::{measure_overrides, plan_release, zip_hosts, Shipped},
-    progress::Progress,
+    progress::{Progress, ProgressSnapshot},
     testing::{archive_of, deflated_archive_of, scratch_dir, Site},
 };
 
@@ -471,7 +471,7 @@ async fn install(
         .map(drop)
 }
 
-async fn repair(instance: &Path, source: &FakeSource) -> Result<(), InstallError> {
+async fn repair(instance: &Path, source: &FakeSource) -> Result<ProgressSnapshot, InstallError> {
     let downloader = Downloader::for_tests();
     let progress = Progress::new();
     let plan = plan_release(
@@ -484,10 +484,10 @@ async fn repair(instance: &Path, source: &FakeSource) -> Result<(), InstallError
         &cache(),
     )
     .await?;
+    let checked = progress.snapshot();
     progress.expect(plan.size());
-    plan.install(&downloader, &progress, || Ok(()))
-        .await
-        .map(drop)
+    plan.install(&downloader, &progress, || Ok(())).await?;
+    Ok(checked)
 }
 
 fn next(site: &Site, files: &[Listed], overrides: Overrides) -> FakeSource {
@@ -1040,6 +1040,11 @@ async fn override_of_a_hundred_megabytes_installs_from_the_pack_file() {
     let snapshot = progress.snapshot();
     assert_eq!(snapshot.done, snapshot.total);
     assert_eq!(snapshot.total, MODS_BYTES + 13 + BIG as u64);
+    assert_eq!(
+        (snapshot.files_done, snapshot.files_total),
+        (MODS.len() as u64, MODS.len() as u64),
+        "the overrides come out of the pack file and are not counted as files"
+    );
     let record = record(&instance).await.unwrap().unwrap();
     assert_eq!(
         record.shipped("shaderpacks/complementary.zip"),
@@ -1625,8 +1630,15 @@ async fn repair_checks_every_hash_and_puts_the_overrides_back() {
     assert_eq!(asked_for(&site, "/files/11"), 1);
     std::fs::remove_file(instance.join("resourcepacks/faithful.zip")).unwrap();
 
-    repair(&instance, &source).await.unwrap();
+    let checked = repair(&instance, &source).await.unwrap();
 
+    let every_file = MODS.len() as u64;
+    assert_eq!(
+        (checked.files_done, checked.files_total),
+        (every_file, every_file),
+        "each file of the release is counted once, the damaged and the missing one too"
+    );
+    assert_eq!(checked.done, checked.total);
     let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
     assert_eq!(read("mods/create.jar"), b"create mod");
     assert_eq!(read("resourcepacks/faithful.zip"), b"textures");

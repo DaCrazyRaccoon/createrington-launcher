@@ -265,6 +265,7 @@ impl Downloader {
     ) -> Result<(), DownloadError> {
         let parallel = self.parallel.load(Ordering::Relaxed) as usize;
         let workers = parallel.min(batch.downloads.len());
+        progress.expect_files(batch.downloads.len());
         let queue = Arc::new(Mutex::new(batch.downloads.into_iter()));
         let failed = Arc::new(Mutex::new(Vec::new()));
         let mut running = JoinSet::new();
@@ -279,7 +280,10 @@ impl Downloader {
                         return Ok(());
                     };
                     let error = match fetch_one(&clients, &download, &progress, waits, pace).await {
-                        Ok(()) => continue,
+                        Ok(()) => {
+                            progress.advance_file();
+                            continue;
+                        }
                         Err(error) if error.file().is_none() => return Err(error),
                         Err(error) => error,
                     };

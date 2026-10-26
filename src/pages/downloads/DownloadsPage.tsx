@@ -13,7 +13,7 @@ import {
   type DownloadEntry,
   type DownloadKind,
 } from "@/lib/downloads";
-import { megabytes, percent } from "@/lib/mainAction";
+import { percent, progressFigures } from "@/lib/mainAction";
 import {
   DataTable,
   DataTableScroller,
@@ -84,13 +84,14 @@ function ProgressCell({ item }: { item: ActiveDownload }) {
   if (item.queued) {
     return <span className="text-muted-foreground">{progress.label}</span>;
   }
+  const figures = progressFigures(progress);
   return (
     <div className="min-w-0">
       <div className="mb-1.5 flex justify-between gap-3 text-xs">
         <span className="truncate">{progress.label}</span>
-        {progress.total > 0 && (
+        {figures && (
           <span className="text-muted-foreground whitespace-nowrap tabular-nums">
-            {megabytes(progress.done)} of {megabytes(progress.total)} MB
+            {figures}
           </span>
         )}
       </div>

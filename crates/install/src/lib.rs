@@ -2,6 +2,7 @@ mod abandon;
 mod adding;
 mod archive;
 mod cache;
+mod carry;
 mod catalog;
 mod cfpack;
 mod content;
@@ -44,6 +45,7 @@ mod rules;
 mod runtime;
 pub mod sqlite;
 mod versions;
+mod world_lock;
 
 pub use adding::{
     ContentAdding, ContentInstalled, ContentPlan, DependencyState, PlannedDependency,
@@ -51,6 +53,7 @@ pub use adding::{
 pub use cache::{
     CacheError, CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache,
 };
+pub use carry::{Carry, Carrying};
 pub use catalog::{PackCatalog, PackFilePreview, PackHit, PackHits};
 pub use content::{
     logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
@@ -85,6 +88,7 @@ pub use pack::{InstallOutcome, Replaced};
 pub use profile::LaunchProfile;
 pub use progress::{Progress, ProgressSnapshot};
 pub use versions::{PackAction, PackState, PackVersion, PackVersions, ReleaseGame, Versions};
+pub use world_lock::{world_open, SESSION_LOCK};
 
 #[cfg(test)]
 pub(crate) mod testing {
