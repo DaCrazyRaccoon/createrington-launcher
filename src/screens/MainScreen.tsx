@@ -12,7 +12,7 @@ import { useLogShare } from "@/hooks/use-log-share";
 import { useMainAction, type MainAction } from "@/hooks/use-main-action";
 import { useMemory } from "@/hooks/use-memory";
 import { useModpack } from "@/screens/hooks/use-modpack";
-import { useNavigation } from "@/hooks/use-navigation";
+import { isSection, useNavigation } from "@/hooks/use-navigation";
 import { usePresencePage } from "@/screens/hooks/use-presence-page";
 import { useReleaseNotes } from "@/hooks/use-release-notes";
 import { usePackVersions } from "@/pages/modpack/versions/hooks/use-pack-versions";
@@ -306,7 +306,11 @@ export function MainScreen({
         <PageFrame
           picture={modpack.picture}
           dimmed={navigation.page !== "overview"}
-          view={`${instance.id}:${navigation.page}`}
+          view={
+            isSection(navigation.page)
+              ? `${instance.id}:${navigation.page}`
+              : navigation.page
+          }
         >
           {navigation.page === "library" ? (
             <LibraryPage
