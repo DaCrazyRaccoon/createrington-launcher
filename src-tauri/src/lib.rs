@@ -14,6 +14,7 @@ use launcher_game::{Game, LogShare};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
 use launcher_presence::Presence;
 use launcher_saves::Saves;
+use launcher_schematics::Schematics;
 use launcher_screenshots::Screenshots;
 use launcher_servers::Servers;
 use tauri::{Manager, WebviewWindowBuilder};
@@ -90,6 +91,7 @@ pub fn run() {
             app.manage(Servers::new(&layout)?);
             app.manage(Screenshots::new(&layout));
             app.manage(Saves::new());
+            app.manage(Schematics::new(layout.shared()));
             app.manage(modrinth);
             app.manage(Changelogs::new());
             app.manage(Categories::new());
@@ -234,7 +236,14 @@ pub fn run() {
             commands::saves::save_backup_delete,
             commands::saves::save_folder_open,
             commands::saves::save_backup_reveal,
-            commands::saves::saves_folder_open
+            commands::saves::saves_folder_open,
+            commands::schematics::schematics_list,
+            commands::schematics::schematics_shown,
+            commands::schematics::schematic_view,
+            commands::schematics::schematics_import,
+            commands::schematics::schematic_delete,
+            commands::schematics::schematic_reveal,
+            commands::schematics::schematics_folder_open
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

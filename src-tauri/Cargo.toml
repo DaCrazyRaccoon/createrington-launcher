@@ -24,6 +24,7 @@ bindings = [
   "launcher-install/bindings",
   "launcher-presence/bindings",
   "launcher-saves/bindings",
+  "launcher-schematics/bindings",
   "launcher-screenshots/bindings",
   "launcher-servers/bindings",
 ]
@@ -43,6 +44,7 @@ launcher-import = { path = "../crates/import" }
 launcher-install = { path = "../crates/install" }
 launcher-presence = { path = "../crates/presence" }
 launcher-saves = { path = "../crates/saves" }
+launcher-schematics = { path = "../crates/schematics" }
 launcher-screenshots = { path = "../crates/screenshots" }
 launcher-servers = { path = "../crates/servers" }
 tauri = { version = "2", features = [] }
