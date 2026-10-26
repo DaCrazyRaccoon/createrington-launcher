@@ -146,7 +146,7 @@ function SidebarItem({
               <span
                 ref={labelText}
                 className={cn(
-                  "block truncate text-[13.5px]",
+                  "-mb-0.5 block truncate pb-0.5 text-[13.5px]",
                   section && !current
                     ? "text-foreground/85"
                     : "text-foreground font-medium",
