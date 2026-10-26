@@ -21,6 +21,8 @@ const NATIVES_DIR: &str = "natives";
 pub struct LaunchProfile {
     /// The Java program that runs the game.
     pub java: PathBuf,
+    /// The major Java version the Minecraft version asks for, 21 for 1.20.5 and newer.
+    pub java_major: u32,
     pub main_class: String,
     /// Arguments for Java, in order. `${name}` stands for an entry of `values` or for a value the launch fills in.
     pub jvm_arguments: Vec<String>,
@@ -100,6 +102,7 @@ pub(crate) fn build(
     let name = loader.map_or(id, |loader| &loader.id);
     Ok(LaunchProfile {
         java: java.executable(),
+        java_major: version.java_version.major_version,
         main_class: started.clone(),
         jvm_arguments,
         game_arguments,
@@ -229,6 +232,7 @@ mod tests {
         let profile = build(shared, "1.21.1", &version, &java(), None).unwrap();
 
         assert_eq!(profile.java, java().executable());
+        assert_eq!(profile.java_major, 21);
         assert_eq!(profile.main_class, "net.minecraft.client.main.Main");
         assert_eq!(
             profile.jvm_arguments,

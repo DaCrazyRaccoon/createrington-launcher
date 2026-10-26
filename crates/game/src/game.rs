@@ -21,6 +21,7 @@ use tokio::{
 use crate::{
     crash::{self, CrashCause},
     error::GameError,
+    java::JavaProbe,
     memory::{self, MemorySettings},
     settings::{self, InstanceSettings, LastView, LauncherSettings},
     share::LogShare,
@@ -106,7 +107,7 @@ impl From<SignedInPlayer> for Player {
 }
 
 /// How a run of the game ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct GameExit {
@@ -132,10 +133,11 @@ pub struct Playtime {
 
 /// Starts the game of an instance and follows it until it ends. One game runs at a time, whichever instance it belongs to.
 pub struct Game {
-    settings: PathBuf,
+    pub(crate) settings: PathBuf,
     logs: PathBuf,
     playing: Mutex<Option<Running>>,
-    saving: tokio::sync::Mutex<()>,
+    pub(crate) saving: tokio::sync::Mutex<()>,
+    pub(crate) java: JavaProbe,
     has_window: fn(u32) -> bool,
     playtime_save: Duration,
 }
@@ -183,6 +185,7 @@ impl Game {
             logs: logs.into(),
             playing: Mutex::new(None),
             saving: tokio::sync::Mutex::new(()),
+            java: JavaProbe::default(),
             has_window: window::has_window,
             playtime_save: PLAYTIME_SAVE,
         }
@@ -446,7 +449,17 @@ impl Game {
     ) -> Result<GameExit, GameError> {
         let (_playing, stop) = self.claim(&instance.id).ok_or(GameError::AlreadyRunning)?;
         allowed()?;
-        let memory_mb = self.memory(instance).await.in_effect_mb();
+        let (launcher, own) = {
+            let _saving = self.saving.lock().await;
+            self.settings(instance).await
+        };
+        let memory_mb = memory::settings(
+            launcher.memory_mb,
+            own.custom_memory_mb,
+            memory::total_memory_mb(),
+        )
+        .in_effect_mb();
+        let jvm = self.jvm_for_launch(&own, profile).await?;
         let folder = instance.folder();
         let log = self.log_of(instance);
         for needed in [folder, &profile.natives_dir] {
@@ -460,18 +473,21 @@ impl Game {
             .map_or("", String::as_str);
         let headline = match quick_play {
             Some(quick_play) => format!(
-                "Starting Minecraft {version} for {} with {memory_mb} MB {quick_play}",
-                player.name
+                "Starting Minecraft {version} for {} with {memory_mb} MB {quick_play} using {}",
+                player.name, jvm.note
             ),
             None => format!(
-                "Starting Minecraft {version} for {} with {memory_mb} MB",
-                player.name
+                "Starting Minecraft {version} for {} with {memory_mb} MB using {}",
+                player.name, jvm.note
             ),
         };
         let (output, errors) = open_log(&log, &headline).await;
 
-        let mut game = Command::new(&profile.java)
-            .args(arguments(profile, &player, folder, memory_mb, quick_play))
+        let mut game = Command::new(&jvm.java)
+            .args(arguments(
+                profile, &player, folder, memory_mb, &jvm.flags, quick_play,
+            ))
+            .envs(jvm.environment.iter().map(|(name, value)| (name, value)))
             .current_dir(folder)
             .stdin(Stdio::null())
             .stdout(output)
@@ -524,7 +540,7 @@ impl Game {
 
         let crashed = !stopped && !status.success();
         let cause = match crashed {
-            true => crash::cause(&log).await,
+            true => crash::cause(&log, &jvm.flags).await,
             false => None,
         };
         let exit = GameExit {
@@ -588,7 +604,10 @@ impl Game {
         self.playing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    async fn settings(&self, instance: &Instance) -> (LauncherSettings, InstanceSettings) {
+    pub(crate) async fn settings(
+        &self,
+        instance: &Instance,
+    ) -> (LauncherSettings, InstanceSettings) {
         let mut own = settings::load(&settings_of(instance)).await;
         let launcher = match self.launcher_settings_with(instance, &mut own).await {
             Ok(launcher) => launcher,
@@ -600,7 +619,7 @@ impl Game {
         (launcher, own)
     }
 
-    async fn settings_to_change(
+    pub(crate) async fn settings_to_change(
         &self,
         instance: &Instance,
     ) -> Result<(LauncherSettings, InstanceSettings), GameError> {
@@ -661,11 +680,11 @@ fn seconds_now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-fn settings_of(instance: &Instance) -> PathBuf {
+pub(crate) fn settings_of(instance: &Instance) -> PathBuf {
     instance.folder().join(SETTINGS_FILE)
 }
 
-async fn save_own(instance: &Instance, own: &InstanceSettings) -> io::Result<()> {
+pub(crate) async fn save_own(instance: &Instance, own: &InstanceSettings) -> io::Result<()> {
     let path = settings_of(instance);
     if *own == InstanceSettings::default() {
         return settings::remove(&path).await;
@@ -705,6 +724,7 @@ fn arguments(
     player: &Player,
     game_directory: &Path,
     memory_mb: u64,
+    jvm_flags: &[String],
     quick_play: Option<QuickPlay<'_>>,
 ) -> Vec<String> {
     let mut values: HashMap<&str, &str> = profile
@@ -738,6 +758,7 @@ fn arguments(
     let fill = |argument: &String| substitute(argument, &values);
     let mut arguments: Vec<String> = profile.jvm_arguments.iter().map(fill).collect();
     arguments.push(format!("-Xmx{memory_mb}M"));
+    arguments.extend(jvm_flags.iter().cloned());
     arguments.push(profile.main_class.clone());
     arguments.extend(profile.game_arguments.iter().map(fill));
     arguments.extend(joining.into_iter().flatten().map(fill));
@@ -778,6 +799,7 @@ mod tests {
     fn profile(java: PathBuf, natives_dir: PathBuf) -> LaunchProfile {
         LaunchProfile {
             java,
+            java_major: 21,
             main_class: "net.minecraft.client.main.Main".into(),
             jvm_arguments: vec![
                 "-Djava.library.path=${natives_directory}".into(),
@@ -885,7 +907,8 @@ mod tests {
         let profile = profile(PathBuf::from("java"), PathBuf::from("natives"));
         let instance = Path::new("instances").join("staging");
 
-        let arguments = arguments(&profile, &player("matej"), &instance, 6144, None);
+        let flags = ["-XX:+UseZGC".to_owned(), "-Dfoo=bar".to_owned()];
+        let arguments = arguments(&profile, &player("matej"), &instance, 6144, &flags, None);
 
         assert_eq!(
             arguments,
@@ -895,6 +918,8 @@ mod tests {
                 "-cp",
                 "lwjgl.jar;client.jar",
                 "-Xmx6144M",
+                "-XX:+UseZGC",
+                "-Dfoo=bar",
                 "net.minecraft.client.main.Main",
                 "--username",
                 "matej",
@@ -926,9 +951,10 @@ mod tests {
             &player("matej"),
             &instance,
             6144,
+            &[],
             Some(QuickPlay::Server("mc.createrington.com")),
         );
-        let title_screen = arguments(&profile, &player("matej"), &instance, 6144, None);
+        let title_screen = arguments(&profile, &player("matej"), &instance, 6144, &[], None);
         assert_eq!(
             joining[title_screen.len()..],
             ["--quickPlayMultiplayer", "mc.createrington.com"]
@@ -941,6 +967,7 @@ mod tests {
             &player("matej"),
             &instance,
             6144,
+            &[],
             Some(QuickPlay::Server("mc.createrington.com")),
         );
         assert_eq!(too_old, title_screen);
@@ -963,9 +990,10 @@ mod tests {
             &player("matej"),
             &instance,
             6144,
+            &[],
             Some(QuickPlay::World("New World (1)")),
         );
-        let title_screen = arguments(&profile, &player("matej"), &instance, 6144, None);
+        let title_screen = arguments(&profile, &player("matej"), &instance, 6144, &[], None);
         assert_eq!(
             opening[title_screen.len()..],
             ["--quickPlaySingleplayer", "New World (1)"]

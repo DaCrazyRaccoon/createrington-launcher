@@ -16,6 +16,8 @@ import {
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { ArrowRight, FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
 import type { ContentManagement } from "@/pages/modpack/hooks/use-content-management";
+import type { Jvm } from "@/pages/modpack/options/hooks/use-jvm";
+import { JvmRows } from "@/pages/modpack/options/components/JvmRows";
 import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Memory } from "@/hooks/use-memory";
@@ -38,6 +40,7 @@ interface OptionsPageProps {
   action: MainAction;
   management: ContentManagement;
   memory: Memory;
+  jvm: Jvm;
   share: LogShare;
   gameElsewhere: boolean;
   onOpenSettings: () => void;
@@ -51,6 +54,7 @@ export function OptionsPage({
   action,
   management,
   memory,
+  jvm,
   share,
   gameElsewhere,
   onOpenSettings,
@@ -120,6 +124,13 @@ export function OptionsPage({
                 />
               </div>
             </RadioGroup>
+            {jvm.settings && (
+              <JvmRows
+                jvm={jvm}
+                settings={jvm.settings}
+                disabled={action.playing}
+              />
+            )}
           </SettingsSection>
         )}
 

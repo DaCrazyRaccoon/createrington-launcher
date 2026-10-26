@@ -7,6 +7,9 @@ import type { InstallFailureKind } from "./InstallFailureKind";
  */
 export type GameFailureKind =
   | "already-running"
+  | "java"
+  | "flag"
+  | "environment"
   | "signed-out"
   | "folder"
   | "start"

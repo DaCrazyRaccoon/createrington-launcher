@@ -3,4 +3,5 @@
 /**
  * What made the game crash, as far as its output tells.
  */
-export type CrashCause = "out-of-memory";
+export type CrashCause =
+  { kind: "out-of-memory" } | { kind: "bad-flag"; flag: string | null };

@@ -5,6 +5,7 @@ pub mod downloads;
 pub mod game;
 pub mod install;
 pub mod instances;
+pub mod jvm;
 pub mod launcher;
 pub mod packs;
 pub mod presence;
