@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
+    download::{move_into_place, part_path},
     error::InstallError,
     history::{DownloadAction, DownloadItem, DownloadKind},
     installer::{Installer, Step, Stop},
@@ -152,7 +153,9 @@ impl<'a> Carrying<'a> {
                 if let Some(parent) = copy.to.parent() {
                     fs::create_dir_all(parent).await?;
                 }
-                fs::copy(&copy.from, &copy.to).await?;
+                let part = part_path(&copy.to);
+                fs::copy(&copy.from, &part).await?;
+                move_into_place(&part, &copy.to).await?;
                 progress.advance(copy.size);
                 progress.advance_file();
             }

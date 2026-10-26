@@ -75,6 +75,7 @@ async fn an_instance_without_a_pack_gets_the_files_at_the_end_of_its_install() {
     assert!(instance.join("screenshots/a.png").is_file());
     assert!(instance.join("mods/sodium.jar").is_file());
     assert!(instance.join("mods/iris.jar.disabled").is_file());
+    assert!(!instance.join("mods/sodium.jar.part").exists());
     assert!(!instance.join("config").exists());
     assert!(!instance.join("logs").exists());
     assert!(!instance.join(CARRY_FILE).exists());
