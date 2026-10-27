@@ -55,7 +55,6 @@ const STATE_CLASSES: Record<ServerState, string> = {
   unknown: "border-input text-muted-foreground bg-white/6",
 };
 
-const OFFLINE_HINT = "The server is offline";
 const BUSY_HINT = "The launcher is busy";
 const PLAYING_HINT = "The game is running";
 const LOADING_ROWS = 4;
@@ -287,14 +286,7 @@ export function ServersPage({
     row.instances
       .map((id) => known.get(id))
       .filter((listed): listed is Instance => listed !== undefined);
-  const reasonFor = (row: ServerRow) =>
-    action.playing
-      ? PLAYING_HINT
-      : action.busy
-        ? BUSY_HINT
-        : row.status.state === "offline"
-          ? OFFLINE_HINT
-          : null;
+  const reason = action.playing ? PLAYING_HINT : action.busy ? BUSY_HINT : null;
 
   function changeTab(next: string) {
     setTab(next as ServerFilter);
@@ -426,7 +418,7 @@ export function ServersPage({
                       <Details row={row} instances={instancesOf(row)} />
                       <StatusCell row={row} />
                       <JoinButton
-                        reason={reasonFor(row)}
+                        reason={reason}
                         onJoin={() =>
                           row.instances.length > 1
                             ? setChoosing(row)
