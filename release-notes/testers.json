@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.4.3",
+    "date": "2026-10-27",
+    "summary": "You can now join a server even when the launcher cannot reach it to check its status.",
+    "changes": [
+      {
+        "type": "fixed",
+        "title": "Join button works for unreachable servers",
+        "description": "The Join button on the Servers page is no longer disabled when the launcher cannot ping a server. You can join regardless of whether the status check succeeded."
+      }
+    ]
+  },
+  {
     "version": "0.4.2",
     "date": "2026-10-26",
     "summary": "You can now add mods, resource packs, and shaders from files on your computer, and the launcher automatically frees disk space by removing shared game files that no instance needs anymore.",

@@ -1,3 +1,7 @@
+## v0.4.3 (2026-10-27)
+
+- [fix] Let players join a server the launcher cannot ping instead of disabling the Join button when the server appears offline
+
 ## v0.4.2 (2026-10-26)
 
 - [add] Import mods, resource packs, and shaders from local .jar and .zip files via a new Import tab in the Add Content dialog, with drag-and-drop onto the window and a file picker
