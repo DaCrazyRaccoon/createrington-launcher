@@ -99,20 +99,24 @@ struct Counter<'a> {
 
 impl Counter<'_> {
     fn announce(&mut self, length: Option<u64>) {
-        let (Some(progress), Some(length)) = (self.progress, length) else {
-            self.progress = None;
+        let Some(progress) = self.progress else {
             return;
         };
-        if length > self.expected {
-            progress.expect(length - self.expected);
-            self.expected = length;
+        match length {
+            Some(length) if length > self.expected => {
+                progress.expect(length - self.expected);
+                self.expected = length;
+            }
+            None if self.expected == 0 => self.progress = None,
+            _ => {}
         }
     }
 
     fn count(&mut self, bytes: usize) {
         if let Some(progress) = self.progress {
-            progress.advance(bytes as u64);
-            self.counted += bytes as u64;
+            let counted = (bytes as u64).min(self.expected - self.counted);
+            progress.advance(counted);
+            self.counted += counted;
         }
     }
 
@@ -247,6 +251,38 @@ mod tests {
             (progress.snapshot().done, progress.snapshot().total),
             (length, length)
         );
+    }
+
+    #[test]
+    fn a_retry_without_a_size_counts_against_the_size_announced_before() {
+        let progress = Progress::new();
+        let mut counter = Counter {
+            progress: Some(&progress),
+            expected: 0,
+            counted: 0,
+        };
+        counter.announce(Some(10));
+        counter.count(6);
+        counter.take_back();
+        counter.announce(None);
+        counter.count(8);
+        counter.count(8);
+        assert_eq!(
+            (progress.snapshot().done, progress.snapshot().total),
+            (10, 10)
+        );
+
+        let without_size = Progress::new();
+        let mut counter = Counter {
+            progress: Some(&without_size),
+            expected: 0,
+            counted: 0,
+        };
+        counter.announce(None);
+        counter.count(8);
+        counter.announce(Some(10));
+        counter.count(8);
+        assert_eq!(without_size.snapshot(), Progress::new().snapshot());
     }
 
     #[tokio::test]
