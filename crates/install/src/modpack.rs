@@ -307,9 +307,11 @@ impl<'a> Modpack<'a> {
         if repair {
             installer.update_step(Some(Step::Verify));
             runtime.check(&shared, &game, progress).await?;
+        } else {
+            installer.update_step(Some(Step::Prepare));
         }
         let plans = runtime
-            .plan(&shared, &game, Some(pack.java_major_version))
+            .plan(&shared, &game, Some(pack.java_major_version), progress)
             .await?;
         if !repair {
             installer.update_step(Some(Step::Pack));
@@ -432,8 +434,10 @@ impl<'a> Modpack<'a> {
         if repair {
             installer.update_step(Some(Step::Verify));
             runtime.check(&shared, &game, progress).await?;
+        } else {
+            installer.update_step(Some(Step::Prepare));
         }
-        let plans = runtime.plan(&shared, &game, None).await?;
+        let plans = runtime.plan(&shared, &game, None, progress).await?;
         if !repair {
             installer.update_step(Some(Step::Pack));
         }

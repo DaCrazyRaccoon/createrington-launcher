@@ -61,6 +61,7 @@ export function labelOnly(label: string): InstallProgress {
 
 const STEP_LABELS: Record<Step, string> = {
   verify: "Checking...",
+  prepare: "Preparing...",
   java: "Downloading...",
   minecraft: "Downloading...",
   loader: "Installing...",

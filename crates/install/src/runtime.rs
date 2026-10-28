@@ -1,6 +1,7 @@
 use std::{
     path::Path,
     sync::atomic::{AtomicUsize, Ordering},
+    time::Instant,
 };
 
 use crate::{
@@ -93,8 +94,10 @@ impl<'a> Runtime<'a> {
         if repair {
             self.installer.update_step(Some(Step::Verify));
             self.check(&shared, game, progress).await?;
+        } else {
+            self.installer.update_step(Some(Step::Prepare));
         }
-        let plans = self.plan(&shared, game, expected_java).await?;
+        let plans = self.plan(&shared, game, expected_java, progress).await?;
         self.installer.fits(plans.space()).await?;
         progress.expect(plans.size());
         let installed = self.execute(plans, &shared, progress).await;
@@ -171,12 +174,32 @@ impl<'a> Runtime<'a> {
         Ok(())
     }
 
-    /// Plans what `game` runs on and is not in place yet. `expected_java` is the Java the pack recommends, a cross-check only.
+    /// Plans what `game` runs on and is not in place yet. A loader installer this downloads counts into `progress`. `expected_java` is the Java the pack recommends, a cross-check only.
     pub(crate) async fn plan(
         self,
         shared: &Path,
         game: &GameVersion,
         expected_java: Option<u32>,
+        progress: &Progress,
+    ) -> Result<Plans, InstallError> {
+        let started = Instant::now();
+        let plans = self
+            .plan_parts(shared, game, expected_java, progress)
+            .await?;
+        log::info!(
+            "planned {game} in {} s: {} MB to download",
+            started.elapsed().as_secs(),
+            plans.size() / (1024 * 1024)
+        );
+        Ok(plans)
+    }
+
+    async fn plan_parts(
+        self,
+        shared: &Path,
+        game: &GameVersion,
+        expected_java: Option<u32>,
+        progress: &Progress,
     ) -> Result<Plans, InstallError> {
         let sources = &self.installer.shared;
         let downloader = &sources.downloader;
@@ -227,6 +250,7 @@ impl<'a> Runtime<'a> {
                     loader,
                     minecraft_version,
                     &version,
+                    progress,
                 )
                 .await?;
                 Some(plan)
