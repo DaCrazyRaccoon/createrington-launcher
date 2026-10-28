@@ -5,6 +5,7 @@ use crate::{
     download::Downloader,
     error::{with_causes, InstallError},
     hash::Sha1,
+    progress::Progress,
     retry::{self, Failed, RETRIES},
 };
 
@@ -34,12 +35,40 @@ pub(crate) async fn fetch_bytes_within(
     sha1: Option<Sha1>,
     limit: usize,
 ) -> Result<Vec<u8>, InstallError> {
+    fetch(downloader, url, sha1, limit, None).await
+}
+
+/// Like `fetch_bytes_within`, counting the bytes into `progress` as they arrive when the server says how many there are. The size is expected once, and an attempt that fails takes back what it counted.
+pub(crate) async fn fetch_counted(
+    downloader: &Downloader,
+    url: &str,
+    sha1: Option<Sha1>,
+    limit: usize,
+    progress: &Progress,
+) -> Result<Vec<u8>, InstallError> {
+    fetch(downloader, url, sha1, limit, Some(progress)).await
+}
+
+async fn fetch(
+    downloader: &Downloader,
+    url: &str,
+    sha1: Option<Sha1>,
+    limit: usize,
+    progress: Option<&Progress>,
+) -> Result<Vec<u8>, InstallError> {
+    let mut counter = Counter {
+        progress,
+        expected: 0,
+        counted: 0,
+    };
     let mut retry = 0;
     loop {
-        let Failed { error, asked } = match attempt(downloader.http(), url, sha1, limit).await {
+        let attempted = attempt(downloader.http(), url, sha1, limit, &mut counter).await;
+        let Failed { error, asked } = match attempted {
             Ok(bytes) => return Ok(bytes),
             Err(failed) => failed,
         };
+        counter.take_back();
         if retry == RETRIES || !is_worth_retrying(&error) {
             return Err(error);
         }
@@ -62,11 +91,49 @@ fn is_worth_retrying(error: &InstallError) -> bool {
     }
 }
 
+struct Counter<'a> {
+    progress: Option<&'a Progress>,
+    expected: u64,
+    counted: u64,
+}
+
+impl Counter<'_> {
+    fn announce(&mut self, length: Option<u64>) {
+        let Some(progress) = self.progress else {
+            return;
+        };
+        match length {
+            Some(length) if length > self.expected => {
+                progress.expect(length - self.expected);
+                self.expected = length;
+            }
+            None if self.expected == 0 => self.progress = None,
+            _ => {}
+        }
+    }
+
+    fn count(&mut self, bytes: usize) {
+        if let Some(progress) = self.progress {
+            let counted = (bytes as u64).min(self.expected - self.counted);
+            progress.advance(counted);
+            self.counted += counted;
+        }
+    }
+
+    fn take_back(&mut self) {
+        if let Some(progress) = self.progress {
+            progress.retreat(self.counted);
+        }
+        self.counted = 0;
+    }
+}
+
 async fn attempt(
     http: &Client,
     url: &str,
     sha1: Option<Sha1>,
     limit: usize,
+    counter: &mut Counter<'_>,
 ) -> Result<Vec<u8>, Failed<InstallError>> {
     let network = |source: reqwest::Error| InstallError::Network(source.without_url());
 
@@ -80,12 +147,14 @@ async fn attempt(
             asked: retry::asked_wait(&response),
         });
     }
+    counter.announce(response.content_length());
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(network)? {
         if bytes.len() + chunk.len() > limit {
             return Err(InstallError::Oversized.into());
         }
         bytes.extend_from_slice(&chunk);
+        counter.count(chunk.len());
     }
     if sha1.is_some_and(|sha1| Sha1::of(&bytes) != sha1) {
         return Err(InstallError::Mismatch.into());
@@ -139,6 +208,81 @@ mod tests {
 
         assert!(matches!(result, Err(InstallError::Mismatch)));
         assert_eq!(site.requests().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn counted_file_is_expected_once_and_failed_attempts_are_taken_back() {
+        let site = Site::open().await;
+        let body = b"installer bytes";
+        site.page("/installer.jar", body);
+        let downloader = Downloader::for_tests();
+        let progress = Progress::new();
+
+        let wrong = Some(Sha1::of(b"something else"));
+        let refused = fetch_counted(
+            &downloader,
+            &site.url("/installer.jar"),
+            wrong,
+            1024,
+            &progress,
+        )
+        .await;
+        assert!(matches!(refused, Err(InstallError::Mismatch)));
+        assert_eq!(site.requests().len(), 4);
+        let length = body.len() as u64;
+        assert_eq!(
+            (progress.snapshot().done, progress.snapshot().total),
+            (0, length)
+        );
+
+        let progress = Progress::new();
+        let right = Some(Sha1::of(body));
+        let bytes = fetch_counted(
+            &downloader,
+            &site.url("/installer.jar"),
+            right,
+            1024,
+            &progress,
+        )
+        .await
+        .unwrap();
+        assert_eq!(bytes, body);
+        assert_eq!(
+            (progress.snapshot().done, progress.snapshot().total),
+            (length, length)
+        );
+    }
+
+    #[test]
+    fn a_retry_without_a_size_counts_against_the_size_announced_before() {
+        let progress = Progress::new();
+        let mut counter = Counter {
+            progress: Some(&progress),
+            expected: 0,
+            counted: 0,
+        };
+        counter.announce(Some(10));
+        counter.count(6);
+        counter.take_back();
+        counter.announce(None);
+        counter.count(8);
+        counter.count(8);
+        assert_eq!(
+            (progress.snapshot().done, progress.snapshot().total),
+            (10, 10)
+        );
+
+        let without_size = Progress::new();
+        let mut counter = Counter {
+            progress: Some(&without_size),
+            expected: 0,
+            counted: 0,
+        };
+        counter.announce(None);
+        counter.count(8);
+        counter.announce(Some(10));
+        counter.count(8);
+        assert_eq!(without_size.snapshot(), Progress::new().snapshot());
     }
 
     #[tokio::test]

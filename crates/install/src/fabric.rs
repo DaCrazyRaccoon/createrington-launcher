@@ -115,6 +115,7 @@ impl LoaderFamily for Family {
         version: &str,
         minecraft_version: &str,
         _minecraft: &VersionMetadata,
+        _progress: &Progress,
     ) -> Result<Option<LoaderPlan>, InstallError> {
         let plan = plan(
             shared,

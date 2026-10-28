@@ -106,7 +106,7 @@ async fn installers_remembering(
         latest: Latest::new(fresh_for),
         sites,
     });
-    (installers, site, root, maven.size)
+    (installers, site, root, maven.size + maven.installer)
 }
 
 /// What the installers of a later run of the launcher share: the same root and `instances`, `cache` as given, nothing remembered in memory, and Mojang and the loaders at their real addresses.
@@ -970,7 +970,9 @@ async fn install_that_does_not_fit_on_the_drive_is_refused_before_its_downloads(
     installer.ask_free_space = |_| Ok(250_000_000);
     let refused = installer.modpack().install(&source).await;
 
-    let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
+    let installer_jar = root.join(format!("shared/neoforge/{VERSION}/install/installer.jar"));
+    let installer_bytes = std::fs::metadata(installer_jar).unwrap().len();
+    let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes - installer_bytes + PACK_BYTES;
     let expected = all + LOADER_WORK_BYTES + SPARE_BYTES;
     assert!(
         matches!(
@@ -979,7 +981,7 @@ async fn install_that_does_not_fit_on_the_drive_is_refused_before_its_downloads(
         ),
         "{refused:?}"
     );
-    assert_eq!(installer.status(), idle(0, 0));
+    assert_eq!(installer.status(), idle(installer_bytes, installer_bytes));
     assert!(!downloaded("/files/11"));
     assert!(!root.join("shared/minecraft/1.21.1/client.jar").exists());
     assert!(!instance.join("pack.new").exists());
@@ -2933,12 +2935,12 @@ async fn custom_instance_with_forge_installs_it_beside_neoforge_and_starts_throu
     let (mut profile, mut version, size) = forge_parts(&site, "1.21.1");
     profile["processors"] = json!([]);
     version["libraries"].as_array_mut().unwrap().truncate(1);
-    publish_forge_installer(&site, "1.21.1", &profile, &version);
+    let installer_bytes = publish_forge_installer(&site, "1.21.1", &profile, &version);
     let source = pack(&site);
 
     installer.modpack().install(&source).await.unwrap();
 
-    let all = JAVA_BYTES + CLIENT_BYTES + size;
+    let all = JAVA_BYTES + CLIENT_BYTES + size + installer_bytes;
     assert_eq!(without_files(installer.status()), idle(all, all));
     assert_eq!(
         installer.versions().pack_state(&source).await.unwrap(),
