@@ -638,8 +638,11 @@ impl ForgePlan {
                 _ => {}
             }
         }
+        progress.restart_files();
+        progress.expect_files(runs.len());
         for run in &runs {
             processors::run(java, &work, run).await?;
+            progress.advance_file();
         }
 
         let mut record = self.record;
@@ -1124,6 +1127,11 @@ pub(crate) mod tests {
         let snapshot = progress.snapshot();
         assert_eq!(snapshot.done, snapshot.total);
         assert_eq!(snapshot.total, setup.maven.size + b"mappings".len() as u64);
+        assert_eq!(
+            (snapshot.files_done, snapshot.files_total),
+            (1, 1),
+            "after the downloads the files of the step are the processors"
+        );
 
         let record: ForgeRecord = serde_json::from_slice(&read("neoforge/21.1.249.json")).unwrap();
         let recorded: Vec<_> = record.files.iter().map(|file| file.path.as_str()).collect();
@@ -1181,6 +1189,38 @@ pub(crate) mod tests {
         let installer =
             format!("/maven/net/neoforged/neoforge/{VERSION}/neoforge-{VERSION}-installer.jar");
         assert_eq!(setup.asked_for(&installer), 1);
+        setup.clean();
+    }
+
+    #[tokio::test]
+    async fn processors_count_as_files_while_they_run() {
+        let two = json!([
+            {"jar": TOOL, "classpath": [TOOL], "args": ["--output", "{ROOT}/first.txt"]},
+            {"jar": TOOL, "classpath": [TOOL], "args": [
+                "--wait-for", "{ROOT}/go", "--output", "{PATCHED}",
+            ]},
+        ]);
+        let setup = Setup::new("neoforge-counted-runs", two).await;
+        let progress = Progress::new();
+        let files = || {
+            let snapshot = progress.snapshot();
+            (snapshot.files_done, snapshot.files_total)
+        };
+
+        let (installed, ()) = tokio::join!(setup.install(&progress), async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while setup.calls().len() < 2 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("the second processor must start");
+            assert_eq!(files(), (1, 2), "the first processor has run");
+            std::fs::write(setup.shared.join("go"), b"").unwrap();
+        });
+
+        installed.unwrap();
+        assert_eq!(files(), (2, 2));
         setup.clean();
     }
 
