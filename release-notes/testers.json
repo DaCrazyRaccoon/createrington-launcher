@@ -1,5 +1,47 @@
 [
   {
+    "version": "0.4.4",
+    "date": "2026-10-28",
+    "summary": "The install progress bar now tracks every download and processing step, and CurseForge imports recognise Createrington packs added from a zip file.",
+    "changes": [
+      {
+        "type": "fixed",
+        "title": "Progress bar tracks the modpack zip download",
+        "description": "The modpack zip file now counts into the install progress bar instead of downloading with no visible movement."
+      },
+      {
+        "type": "fixed",
+        "title": "Loader installer download shows progress",
+        "description": "Downloading the loader installer (for example NeoForge) now appears as its own step with a progress bar, instead of the bar stalling while it fetches."
+      },
+      {
+        "type": "fixed",
+        "title": "Loader processors counted in the progress bar",
+        "description": "After the loader downloads finish, each post-install processor is counted as a file in the progress bar so you can follow their progress."
+      },
+      {
+        "type": "fixed",
+        "title": "Preparing step shown while planning",
+        "description": "While the launcher works out what the game needs, a Preparing step appears with download figures. The bar no longer jumps straight to a percentage."
+      },
+      {
+        "type": "fixed",
+        "title": "Installed version shown immediately after a run",
+        "description": "After an install or update finishes, the launcher shows the installed version right away instead of waiting for a round-trip to the server."
+      },
+      {
+        "type": "fixed",
+        "title": "Zip-imported Createrington packs recognised during import",
+        "description": "When importing from the CurseForge app, instances created by importing a Createrington modpack zip (with no linked project) are now correctly identified as Createrington packs."
+      },
+      {
+        "type": "improved",
+        "title": "Contents section moved to the top of the Options page",
+        "description": "The Contents section with the content management toggle is now the first thing you see on the Options page, above the Game section."
+      }
+    ]
+  },
+  {
     "version": "0.4.3",
     "date": "2026-10-27",
     "summary": "You can now join a server even when the launcher cannot reach it to check its status.",
