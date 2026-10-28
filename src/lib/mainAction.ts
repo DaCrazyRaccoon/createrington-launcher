@@ -107,7 +107,8 @@ export function actionOf(pack: PackState | null): PackAction {
 
 export function settled(state: PackState, before: PackState | null): PackState {
   if (state.latest !== null || !before) return state;
-  return { ...state, latest: before.latest };
+  const known = before.latest === state.installed || state.kept;
+  return known ? { ...state, latest: before.latest } : state;
 }
 
 export function asksSite(
