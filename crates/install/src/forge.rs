@@ -638,8 +638,11 @@ impl ForgePlan {
                 _ => {}
             }
         }
+        progress.restart_files();
+        progress.expect_files(runs.len());
         for run in &runs {
             processors::run(java, &work, run).await?;
+            progress.advance_file();
         }
 
         let mut record = self.record;
@@ -1124,6 +1127,11 @@ pub(crate) mod tests {
         let snapshot = progress.snapshot();
         assert_eq!(snapshot.done, snapshot.total);
         assert_eq!(snapshot.total, setup.maven.size + b"mappings".len() as u64);
+        assert_eq!(
+            (snapshot.files_done, snapshot.files_total),
+            (1, 1),
+            "after the downloads the files of the step are the processors"
+        );
 
         let record: ForgeRecord = serde_json::from_slice(&read("neoforge/21.1.249.json")).unwrap();
         let recorded: Vec<_> = record.files.iter().map(|file| file.path.as_str()).collect();
