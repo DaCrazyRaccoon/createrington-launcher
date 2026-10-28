@@ -53,6 +53,7 @@ export type Outcome =
 
 export interface InstallProgress extends ProgressSnapshot {
   label: string;
+  measuring?: boolean;
 }
 
 export function labelOnly(label: string): InstallProgress {
@@ -176,7 +177,10 @@ export function installProgress(activity: Activity): InstallProgress | null {
 export function statusProgress(current: InstallStatus | null): InstallProgress {
   if (current?.waiting) return labelOnly(WAITING_LABELS[current.waiting]);
   if (!current?.step) return labelOnly("Preparing...");
-  return { label: STEP_LABELS[current.step], ...current.progress };
+  const progress = { label: STEP_LABELS[current.step], ...current.progress };
+  return current.step === "prepare"
+    ? { ...progress, measuring: true }
+    : progress;
 }
 
 function isQuickCheckBeforePlay(
@@ -224,6 +228,7 @@ export function progressFigures(progress: InstallProgress): string | null {
 }
 
 export function percent(progress: InstallProgress): number {
+  if (progress.measuring) return 0;
   return progress.total > 0
     ? Math.min(100, Math.floor((progress.done / progress.total) * 100))
     : 0;

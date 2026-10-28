@@ -7,6 +7,7 @@ import {
   doorOf,
   labelOnly,
   locksContent,
+  percent,
   progressFigures,
   runsOn,
   settled,
@@ -236,6 +237,14 @@ describe("statusProgress", () => {
       filesDone: 1,
       filesTotal: 3,
     });
+  });
+
+  test("a run that prepares shows its figures without filling the bar", () => {
+    const preparing = statusProgress({ ...status(null), step: "prepare" });
+    expect(preparing.label).toBe("Preparing...");
+    expect(progressFigures(preparing)).toBe("1 of 3 files · 0 of 0 MB");
+    expect(percent(preparing)).toBe(0);
+    expect(percent(statusProgress(status(null)))).toBe(50);
   });
 });
 

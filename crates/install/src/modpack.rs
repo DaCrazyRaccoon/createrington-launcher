@@ -313,9 +313,6 @@ impl<'a> Modpack<'a> {
         let plans = runtime
             .plan(&shared, &game, Some(pack.java_major_version), progress)
             .await?;
-        if !repair {
-            installer.update_step(Some(Step::Pack));
-        }
         let kept = kept.is_some();
         let pack = plan::plan_release(
             instance,
@@ -438,9 +435,6 @@ impl<'a> Modpack<'a> {
             installer.update_step(Some(Step::Prepare));
         }
         let plans = runtime.plan(&shared, &game, None, progress).await?;
-        if !repair {
-            installer.update_step(Some(Step::Pack));
-        }
         let pack = match kept {
             KeptPack::Modrinth(index) => {
                 let mut listing = mrpack::listing(

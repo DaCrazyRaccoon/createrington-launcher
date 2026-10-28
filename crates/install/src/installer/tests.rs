@@ -928,6 +928,36 @@ async fn file_that_is_in_place_stays_completed_when_its_run_fails_and_one_left_o
 }
 
 #[tokio::test]
+async fn the_pack_zip_downloads_while_preparing_and_the_files_as_the_pack() {
+    let (installer, site, root, _) = installer("installer-zip-preparing").await;
+    let source = pack(&site);
+    let zip = source.pack().zip.size;
+    site.hold("/pack/pack.zip");
+    site.hold("/files/13");
+
+    let (result, ()) = tokio::join!(installer.modpack().install(&source), async {
+        until(|| {
+            site.requests()
+                .iter()
+                .any(|request| request == "/pack/pack.zip")
+        })
+        .await;
+        let preparing = installer.status();
+        assert_eq!(preparing.step, Some(Step::Prepare));
+        assert_eq!(preparing.progress.total - preparing.progress.done, zip);
+        site.release("/pack/pack.zip");
+        until(|| site.requests().iter().any(|request| request == "/files/13")).await;
+        let downloading = installer.status();
+        assert_eq!(downloading.step, Some(Step::Pack));
+        assert!(downloading.progress.total > preparing.progress.total);
+        site.release("/files/13");
+    });
+
+    result.unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
 async fn run_is_listed_as_running_from_when_it_says_what_it_downloads_until_it_ends() {
     let (installers, site, root, _) = installers("installer-running").await;
     let source = pack(&site);
