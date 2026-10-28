@@ -466,10 +466,10 @@ async fn fetch_installer(
     let installer =
         fetch_counted(downloader, &url, Some(sha1), INSTALLER_MAX_BYTES, progress).await?;
     log::info!(
-        "the installer of {} arrived, {} KB in {} s",
+        "the installer of {} arrived, {} KB in {:.1} s",
         build.name(),
         installer.len() / 1_000,
-        started.elapsed().as_secs()
+        started.elapsed().as_secs_f64()
     );
     write_in_place(path, &installer)
         .await

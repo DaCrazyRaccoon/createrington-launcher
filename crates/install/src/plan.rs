@@ -481,12 +481,12 @@ pub(crate) async fn plan_release(
     )
     .await?;
     log::info!(
-        "planned release {} in {} s: the zip took {} s, the app resolved {} files in {} s",
+        "planned release {} in {:.1} s: the zip took {:.1} s, the app resolved {} files in {:.1} s",
         pack.version,
-        started.elapsed().as_secs(),
-        fetched.as_secs(),
+        started.elapsed().as_secs_f64(),
+        fetched.as_secs_f64(),
         ids.len(),
-        resolving.as_secs()
+        resolving.as_secs_f64()
     );
     Ok(planned)
 }
@@ -695,10 +695,10 @@ impl PackPlan {
             _ => {}
         }
         log::info!(
-            "installed modpack release {} with {} files: {brought} brought in, {removed} removed, {} s after the last download",
+            "installed modpack release {} with {} files: {brought} brought in, {removed} removed, {:.1} s after the last download",
             record.version,
             record.files.len(),
-            downloaded.elapsed().as_secs()
+            downloaded.elapsed().as_secs_f64()
         );
         Ok(InstallOutcome { replaced })
     }
