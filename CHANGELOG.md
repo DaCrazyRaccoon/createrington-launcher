@@ -1,3 +1,21 @@
+## v0.4.4 (2026-10-28)
+
+### install
+
+- [fix] Count the modpack zip download into the install progress instead of downloading it with no visible progress
+- [fix] Show the loader installer download as its own step with a progress bar instead of stalling visibly while it fetches
+- [fix] Count the loader's post-download processors as files in the progress bar so testers can see each one complete
+- [fix] Show a "Preparing" step with download figures while the launcher plans what the game needs, instead of jumping straight to a percentage
+- [fix] Show the installed version immediately after a run finishes instead of waiting for a round-trip to the app, then check in the background
+
+### import
+
+- [fix] Recognise a Createrington modpack imported into the CurseForge app from its zip file, even when the instance has no linked project
+
+### ui
+
+- [add] Put the Contents section first on the Options page, above the Game section
+
 ## v0.4.3 (2026-10-27)
 
 - [fix] Let players join a server the launcher cannot ping instead of disabling the Join button when the server appears offline

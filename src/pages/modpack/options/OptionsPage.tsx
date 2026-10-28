@@ -71,6 +71,20 @@ export function OptionsPage({
       className="bg-card border-border relative min-h-0 flex-1 overflow-y-auto border-t"
     >
       <div className="flex max-w-175 flex-col gap-5 px-6 py-5">
+        <SettingsSection title="Contents">
+          <SettingRow
+            name="Content management"
+            hint="Add, update, switch off and delete content"
+          >
+            <Switch
+              checked={management.on === true}
+              disabled={management.on === null}
+              aria-label="Content management"
+              onCheckedChange={management.turn}
+            />
+          </SettingRow>
+        </SettingsSection>
+
         {settings && (
           <SettingsSection title="Game">
             <SettingText
@@ -133,20 +147,6 @@ export function OptionsPage({
             )}
           </SettingsSection>
         )}
-
-        <SettingsSection title="Contents">
-          <SettingRow
-            name="Content management"
-            hint="Add, update, switch off and delete content"
-          >
-            <Switch
-              checked={management.on === true}
-              disabled={management.on === null}
-              aria-label="Content management"
-              onCheckedChange={management.turn}
-            />
-          </SettingRow>
-        </SettingsSection>
 
         <SettingsSection title="Files">
           <SettingRow

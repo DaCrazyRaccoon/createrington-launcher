@@ -68,7 +68,8 @@ pub(crate) trait LoaderFamily: Sync {
         minecraft_version: &str,
     ) -> Result<Vec<LoaderVersion>, InstallError>;
 
-    /// Everything the loader version still needs for `minecraft_version`, worked out before the first file is downloaded. `None` when the version is made for another Minecraft version.
+    /// Everything the loader version still needs for `minecraft_version`, worked out before the first file is downloaded. An installer this needs is downloaded here, counted into `progress`. `None` when the version is made for another Minecraft version.
+    #[allow(clippy::too_many_arguments)]
     async fn plan(
         &self,
         shared: &Path,
@@ -77,6 +78,7 @@ pub(crate) trait LoaderFamily: Sync {
         version: &str,
         minecraft_version: &str,
         minecraft: &VersionMetadata,
+        progress: &Progress,
     ) -> Result<Option<LoaderPlan>, InstallError>;
 }
 
@@ -293,6 +295,7 @@ pub(crate) async fn plan(
     loader: &Loader,
     minecraft_version: &str,
     minecraft: &VersionMetadata,
+    progress: &Progress,
 ) -> Result<LoaderPlan, InstallError> {
     loader
         .kind
@@ -304,6 +307,7 @@ pub(crate) async fn plan(
             &loader.version,
             minecraft_version,
             minecraft,
+            progress,
         )
         .await?
         .ok_or_else(|| mismatch(loader, minecraft_version))

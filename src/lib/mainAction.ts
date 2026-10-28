@@ -53,6 +53,7 @@ export type Outcome =
 
 export interface InstallProgress extends ProgressSnapshot {
   label: string;
+  measuring?: boolean;
 }
 
 export function labelOnly(label: string): InstallProgress {
@@ -61,6 +62,7 @@ export function labelOnly(label: string): InstallProgress {
 
 const STEP_LABELS: Record<Step, string> = {
   verify: "Checking...",
+  prepare: "Preparing...",
   java: "Downloading...",
   minecraft: "Downloading...",
   loader: "Installing...",
@@ -102,6 +104,12 @@ const PLAY_CHECK_GRACE_MS = 1000;
 
 export function actionOf(pack: PackState | null): PackAction {
   return pack?.action ?? "play";
+}
+
+export function settled(state: PackState, before: PackState | null): PackState {
+  if (state.latest !== null || !before) return state;
+  const known = before.latest === state.installed || state.kept;
+  return known ? { ...state, latest: before.latest } : state;
 }
 
 export function asksSite(
@@ -169,7 +177,10 @@ export function installProgress(activity: Activity): InstallProgress | null {
 export function statusProgress(current: InstallStatus | null): InstallProgress {
   if (current?.waiting) return labelOnly(WAITING_LABELS[current.waiting]);
   if (!current?.step) return labelOnly("Preparing...");
-  return { label: STEP_LABELS[current.step], ...current.progress };
+  const progress = { label: STEP_LABELS[current.step], ...current.progress };
+  return current.step === "prepare"
+    ? { ...progress, measuring: true }
+    : progress;
 }
 
 function isQuickCheckBeforePlay(
@@ -217,6 +228,7 @@ export function progressFigures(progress: InstallProgress): string | null {
 }
 
 export function percent(progress: InstallProgress): number {
+  if (progress.measuring) return 0;
   return progress.total > 0
     ? Math.min(100, Math.floor((progress.done / progress.total) * 100))
     : 0;

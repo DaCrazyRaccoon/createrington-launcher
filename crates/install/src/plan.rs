@@ -2,6 +2,7 @@ use std::{
     collections::HashSet,
     io,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 use launcher_api::{Pack, PackFile, PackFiles, PackSource, ProjectSource};
@@ -403,16 +404,19 @@ pub(crate) fn zip_hosts(pack: &Pack) -> Hosts {
     }
 }
 
-/// Downloads the zip of the release the app announces and plans it as `plan_zip` does, once its manifest agrees with the announcement. `kept` goes into the record of the release. The app resolves the files, and what it says about their projects goes into `cache`.
+/// Downloads the zip of the release the app announces, counted into `progress` unless this is a `repair`, which counts only the installed files it checks, and plans it as `plan_zip` does, once its manifest agrees with the announcement. `kept` goes into the record of the release. The app resolves the files, and what it says about their projects goes into `cache`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn plan_release(
     instance: &Path,
     downloader: &Downloader,
     source: &impl PackSource,
     pack: &Pack,
     kept: bool,
-    repair: Option<&Progress>,
+    progress: &Progress,
+    repair: bool,
     cache: &ProjectCache,
 ) -> Result<PackPlan, InstallError> {
+    let started = Instant::now();
     let zip = instance.join(ZIP_FILE);
     let published = Download {
         url: pack.zip.url.clone(),
@@ -421,7 +425,12 @@ pub(crate) async fn plan_release(
         size: pack.zip.size,
         sha1: sha1(&pack.zip.sha1)?,
     };
-    downloader.fetch(vec![published], &Progress::new()).await?;
+    let counted = match repair {
+        true => Progress::new(),
+        false => progress.clone(),
+    };
+    downloader.fetch(vec![published], &counted).await?;
+    let fetched = started.elapsed();
 
     let (shipped_manifest, manifest) = Manifest::read(&zip).await?;
     if manifest.minecraft.version != pack.minecraft_version
@@ -444,11 +453,13 @@ pub(crate) async fn plan_release(
     }
 
     let ids = manifest.file_ids();
+    let asked = Instant::now();
     let resolved = if ids.is_empty() {
         PackFiles::default()
     } else {
         source.resolve_pack_files(&ids).await?
     };
+    let resolving = asked.elapsed();
     let release = PackRecord {
         version: pack.version.clone(),
         zip_file_id: Some(pack.zip.file_id),
@@ -458,17 +469,26 @@ pub(crate) async fn plan_release(
         files: Vec::new(),
         overrides: Vec::new(),
     };
-    plan_zip(
+    let planned = plan_zip(
         instance,
         &zip,
         shipped_manifest,
         manifest,
         release,
         resolved,
-        repair,
+        repair.then_some(progress),
         cache,
     )
-    .await
+    .await?;
+    log::info!(
+        "planned release {} in {:.1} s: the zip took {:.1} s, the app resolved {} files in {:.1} s",
+        pack.version,
+        started.elapsed().as_secs_f64(),
+        fetched.as_secs_f64(),
+        ids.len(),
+        resolving.as_secs_f64()
+    );
+    Ok(planned)
 }
 
 /// Measures the overrides of the pack `name` in the pack file at `archive`, each given as `(path, entry)`, without keeping any of them: they are hashed as they stream out of the file. Together they may hold `budget` bytes as they decompress, whatever the file claims, and the one that takes them past it fails the plan as `OversizedPack`.
@@ -536,6 +556,7 @@ impl PackPlan {
 
         let brought = incoming.len() + renames.len();
         downloader.run(self.batch, progress).await?;
+        let downloaded = Instant::now();
         if !self.manual.is_empty() {
             return Err(InstallError::ManualFiles(self.manual));
         }
@@ -674,9 +695,10 @@ impl PackPlan {
             _ => {}
         }
         log::info!(
-            "installed modpack release {} with {} files: {brought} brought in, {removed} removed",
+            "installed modpack release {} with {} files: {brought} brought in, {removed} removed, {:.1} s after the last download",
             record.version,
-            record.files.len()
+            record.files.len(),
+            downloaded.elapsed().as_secs_f64()
         );
         Ok(InstallOutcome { replaced })
     }

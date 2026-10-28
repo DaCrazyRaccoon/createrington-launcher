@@ -23,9 +23,9 @@ struct Counters {
 pub struct ProgressSnapshot {
     pub done: u64,
     pub total: u64,
-    /// Files of the step that is on that are in place or checked.
+    /// Files of the step that is on that are in place or checked, or the loader's processors that have run.
     pub files_done: u64,
-    /// Files the step that is on brings or checks, counted as each batch of it starts.
+    /// Files the step that is on brings or checks, counted as each batch of it starts, or the loader's processors once its downloads are done.
     pub files_total: u64,
 }
 
@@ -65,7 +65,7 @@ impl Progress {
         self.0.files_done.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Starts the file count again for the next step. The bytes go on counting the whole run.
+    /// Starts the file count again for the next step, or for the next phase of a step, like the loader's processors after its downloads. The bytes go on counting the whole run.
     pub(crate) fn restart_files(&self) {
         self.0.files_done.store(0, Ordering::Relaxed);
         self.0.files_total.store(0, Ordering::Relaxed);

@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_api::{PackOffer, ProjectSource};
+use launcher_api::{PackOffer, Project, ProjectSource};
 use serde::{Deserialize, Serialize};
 
 pub use error::{ImportError, ImportFailure, ImportFailureKind};
@@ -117,6 +117,16 @@ pub struct Found {
     pub memory_mb: Option<u64>,
     /// The modpack's picture on its site.
     pub icon_url: Option<String>,
+    /// The name in the manifest of the modpack zip the instance was made from. The CurseForge app keeps it also for a zip the player imported, which has no link to its project.
+    #[serde(skip)]
+    pub manifest_name: Option<String>,
+}
+
+impl Found {
+    /// Whether the import installs a modpack for the instance: the pack the app offers, or a pack its site knows.
+    pub fn has_pack(&self) -> bool {
+        self.createrington.is_some() || self.pack.is_some()
+    }
 }
 
 /// What one launcher has on this computer.
@@ -153,7 +163,7 @@ pub async fn scan(
     .map_err(|source| ImportError::Unreadable { launcher, source })?;
     let (installed, mut found) = scanned;
     for instance in &mut found {
-        instance.createrington = ours(instance.pack.as_ref(), offers);
+        instance.createrington = ours(instance, offers);
     }
     found.sort_by(|a, b| {
         b.last_played
@@ -182,9 +192,19 @@ pub async fn find(
         .ok_or(ImportError::Gone)
 }
 
-/// The slug of the pack among `offers` whose project on CurseForge is `pack`.
-fn ours(pack: Option<&LinkedPack>, offers: &[PackOffer]) -> Option<String> {
-    let pack = pack?;
+/// The slug of the pack among `offers` that `found` is: the one whose project its linked pack is, or for an instance without a link, the one on CurseForge whose project slug or name its manifest names, as a pack zip exported for CurseForge names itself.
+fn ours(found: &Found, offers: &[PackOffer]) -> Option<String> {
+    let is_ours = |project: &Project| match (&found.pack, &found.manifest_name) {
+        (Some(pack), _) => project.source == pack.site && project.id == pack.project_id,
+        (None, Some(name)) => {
+            let name = name.trim();
+            project.source == ProjectSource::Curseforge
+                && !name.is_empty()
+                && (project.slug.eq_ignore_ascii_case(name)
+                    || project.name.trim().eq_ignore_ascii_case(name))
+        }
+        (None, None) => false,
+    };
     offers
         .iter()
         .find(|offer| {
@@ -192,7 +212,7 @@ fn ours(pack: Option<&LinkedPack>, offers: &[PackOffer]) -> Option<String> {
                 .latest
                 .as_ref()
                 .and_then(|latest| latest.project.as_ref())
-                .is_some_and(|project| project.source == pack.site && project.id == pack.project_id)
+                .is_some_and(is_ours)
         })
         .map(|offer| offer.slug.clone())
 }
@@ -275,6 +295,76 @@ mod tests {
         assert_eq!(seconds_of("0001-01-01T00:00:00Z"), None);
         assert_eq!(seconds_of("0001-01-01T00:00:00"), None);
         assert_eq!(seconds_of(""), None);
+    }
+
+    fn offer() -> PackOffer {
+        let offer: PackOffer = serde_json::from_str(
+            r#"{"slug":"createrington","source":"curseforge","name":"Createrington","latest":{
+                "version":"1.6.0","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249"},
+                "project":{"source":"curseforge","id":"1660984","slug":"createrington-rails-n-sails","kind":"modpack","name":"Createrington Rails 'n Sails","url":"https://www.curseforge.com/minecraft/modpacks/createrington-rails-n-sails"},
+                "javaMajorVersion":21,
+                "zip":{"fileId":9343667,"fileName":"cr-rails-n-sails-1.6.0.zip","url":"https://edge.forgecdn.net/files/9343/667/cr-rails-n-sails-1.6.0.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","servedBy":"curseforge"}
+            }}"#,
+        )
+        .unwrap();
+        assert!(offer
+            .latest
+            .as_ref()
+            .is_some_and(|latest| latest.project.is_some()));
+        offer
+    }
+
+    fn instance(manifest_name: &str, link: &str) -> String {
+        format!(
+            r#"{{"name": "{manifest_name}", "gameVersion": "1.21.1",
+                "manifest": {{ "name": "{manifest_name}", "version": "1.6.0", "files": [] }}{link}}}"#
+        )
+    }
+
+    #[tokio::test]
+    async fn our_pack_is_known_by_its_project_or_else_by_the_name_its_zip_gives_it() {
+        let home = testing::scratch_dir("ours");
+        let instances = home.join("curseforge").join("minecraft").join("Instances");
+        let file = curseforge::INSTANCE_FILE;
+        let linked = r#", "projectID": 1660984, "fileID": 9343667"#;
+        let other = r#", "projectID": 7, "fileID": 70"#;
+        for (folder, contents) in [
+            ("Linked", instance("Createrington Rails 'n Sails", linked)),
+            ("Imported", instance("createrington-rails-n-sails", "")),
+            ("Renamed", instance(" Createrington Rails 'n Sails ", "")),
+            ("Other", instance("createrington-rails-n-sails", other)),
+            ("Custom", instance("my-pack", "")),
+        ] {
+            testing::write(&instances.join(folder).join(file), &contents);
+        }
+        let roots = Roots {
+            home: home.clone(),
+            data: home.clone(),
+        };
+
+        let scanned = scan(&roots, Launcher::Curseforge, &[offer()])
+            .await
+            .unwrap();
+        let ours = |folder: &str| {
+            let found = scanned
+                .found
+                .iter()
+                .find(|found| found.folder.ends_with(folder))
+                .unwrap();
+            found.createrington.as_deref()
+        };
+
+        assert_eq!(ours("Linked"), Some("createrington"));
+        assert_eq!(ours("Imported"), Some("createrington"));
+        assert_eq!(ours("Renamed"), Some("createrington"));
+        assert_eq!(ours("Other"), None);
+        assert_eq!(ours("Custom"), None);
+        let unoffered = scan(&roots, Launcher::Curseforge, &[]).await.unwrap();
+        assert!(unoffered
+            .found
+            .iter()
+            .all(|found| found.createrington.is_none()));
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

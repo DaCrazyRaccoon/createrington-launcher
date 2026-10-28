@@ -42,6 +42,8 @@ use crate::{
 pub enum Step {
     /// A repair is hashing what is installed.
     Verify,
+    /// What the game runs on is being worked out, which downloads the loader's installer.
+    Prepare,
     Java,
     Minecraft,
     Loader,

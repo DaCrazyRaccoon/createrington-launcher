@@ -150,6 +150,7 @@ fn found_of(profile: Profile, folder: &Path) -> Option<Found> {
         worlds: worlds_in(folder).len() as u32,
         memory_mb: number_of(profile.memory_mb).filter(|mb| *mb > 0),
         icon_url: None,
+        manifest_name: None,
     })
 }
 

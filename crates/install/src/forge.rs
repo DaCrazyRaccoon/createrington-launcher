@@ -2,6 +2,7 @@ use std::{
     cmp::Reverse,
     io,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 use async_trait::async_trait;
@@ -17,7 +18,7 @@ use crate::{
     layout::safe_relative,
     loader::{LoaderFamily, LoaderInstall, LoaderMetadata, LoaderPlan, LoaderVersion},
     marker::{self, InstalledFile, Newer, Recorded, Shared, Versioned},
-    metadata::{fetch_bytes, fetch_bytes_within},
+    metadata::{fetch_bytes, fetch_counted},
     minecraft::{self, CLIENT_FILE, LIBRARIES_DIR},
     mojang::{Argument, VersionMetadata},
     processors::{self, InstallProfile, Places, Run},
@@ -174,9 +175,10 @@ impl LoaderFamily for Family {
         version: &str,
         minecraft_version: &str,
         minecraft: &VersionMetadata,
+        progress: &Progress,
     ) -> Result<Option<LoaderPlan>, InstallError> {
         let build = self.build(version, minecraft_version);
-        let plan = plan(shared, downloader, source_url, &build, minecraft).await?;
+        let plan = plan(shared, downloader, source_url, &build, minecraft, progress).await?;
         Ok(plan.map(|plan| Box::new(plan) as LoaderPlan))
     }
 }
@@ -432,6 +434,7 @@ async fn fetch_installer(
     maven_url: &str,
     build: &Build<'_>,
     path: &Path,
+    progress: &Progress,
 ) -> Result<(), InstallError> {
     let Line {
         group, artifact, ..
@@ -458,7 +461,16 @@ async fn fetch_installer(
     if matches!(Sha1::of_file(path).await, Ok(found) if found == sha1) {
         return Ok(());
     }
-    let installer = fetch_bytes_within(downloader, &url, Some(sha1), INSTALLER_MAX_BYTES).await?;
+    log::info!("downloading the installer of {}", build.name());
+    let started = Instant::now();
+    let installer =
+        fetch_counted(downloader, &url, Some(sha1), INSTALLER_MAX_BYTES, progress).await?;
+    log::info!(
+        "the installer of {} arrived, {} KB in {:.1} s",
+        build.name(),
+        installer.len() / 1_000,
+        started.elapsed().as_secs_f64()
+    );
     write_in_place(path, &installer)
         .await
         .map_err(InstallError::Disk)
@@ -471,13 +483,14 @@ async fn plan(
     maven_url: &str,
     build: &Build<'_>,
     minecraft: &VersionMetadata,
+    progress: &Progress,
 ) -> Result<Option<ForgePlan>, InstallError> {
     if !build.family.made_for(build.minecraft_version) {
         return Err(build.never_made());
     }
     let place = place(shared, build)?;
     let installer = place.work.join(INSTALLER_FILE);
-    fetch_installer(downloader, maven_url, build, &installer).await?;
+    fetch_installer(downloader, maven_url, build, &installer, progress).await?;
 
     let work = place.work.clone();
     let planned = plan_from(shared, build, minecraft, place, installer).await;
@@ -625,8 +638,11 @@ impl ForgePlan {
                 _ => {}
             }
         }
+        progress.restart_files();
+        progress.expect_files(runs.len());
         for run in &runs {
             processors::run(java, &work, run).await?;
+            progress.advance_file();
         }
 
         let mut record = self.record;
@@ -774,6 +790,8 @@ pub(crate) mod tests {
         pub url: String,
         /// The bytes of every library the published installer lists.
         pub size: u64,
+        /// The bytes of the installer itself.
+        pub installer: u64,
     }
 
     fn library(site: &Site, name: &str, contents: &[u8]) -> Value {
@@ -819,7 +837,12 @@ pub(crate) mod tests {
         (profile, version, size)
     }
 
-    fn publish_installer(site: &Site, version: &str, profile: &Value, metadata: &Value) -> String {
+    fn publish_installer(
+        site: &Site,
+        version: &str,
+        profile: &Value,
+        metadata: &Value,
+    ) -> (String, u64) {
         let installer = archive_of(&[
             (PROFILE_ENTRY, &serde_json::to_vec(profile).unwrap()),
             (VERSION_ENTRY, &serde_json::to_vec(metadata).unwrap()),
@@ -830,7 +853,7 @@ pub(crate) mod tests {
         site.page(&page, &installer);
         let sha1 = Sha1::of(&installer).to_string();
         site.page(&format!("{page}.sha1"), sha1.as_bytes());
-        page
+        (page, installer.len() as u64)
     }
 
     fn publish_installer_at(site: &Site, page: &str, profile: &Value, metadata: &Value) {
@@ -851,10 +874,11 @@ pub(crate) mod tests {
         processors: Value,
     ) -> Maven {
         let (profile, metadata, size) = parts(site, minecraft_version, processors);
-        publish_installer(site, version, &profile, &metadata);
+        let (_, installer) = publish_installer(site, version, &profile, &metadata);
         Maven {
             url: site.url("/maven"),
             size,
+            installer,
         }
     }
 
@@ -882,10 +906,11 @@ pub(crate) mod tests {
     /// A Forge installer shaped like the ones from Minecraft 1.21.1 on: its version lists the patched client as a library without a download, which a processor writes, and its mappings are sanitised by a processor.
     pub(crate) fn publish_forge(site: &Site, minecraft_version: &str) -> Maven {
         let (profile, version, size) = forge_parts(site, minecraft_version);
-        publish_forge_installer(site, minecraft_version, &profile, &version);
+        let installer = publish_forge_installer(site, minecraft_version, &profile, &version);
         Maven {
             url: site.url("/maven"),
             size,
+            installer,
         }
     }
 
@@ -940,7 +965,7 @@ pub(crate) mod tests {
         minecraft_version: &str,
         profile: &Value,
         metadata: &Value,
-    ) {
+    ) -> u64 {
         let installer = archive_of(&[
             (PROFILE_ENTRY, &serde_json::to_vec(profile).unwrap()),
             (VERSION_ENTRY, &serde_json::to_vec(metadata).unwrap()),
@@ -953,6 +978,7 @@ pub(crate) mod tests {
             &format!("{page}.sha1"),
             Sha1::of(&installer).to_string().as_bytes(),
         );
+        installer.len() as u64
     }
 
     fn processors() -> Value {
@@ -1016,12 +1042,21 @@ pub(crate) mod tests {
         }
 
         async fn plan_of(&self, build: &Build<'_>) -> Result<Option<ForgePlan>, InstallError> {
+            self.plan_counted(build, &Progress::new()).await
+        }
+
+        async fn plan_counted(
+            &self,
+            build: &Build<'_>,
+            progress: &Progress,
+        ) -> Result<Option<ForgePlan>, InstallError> {
             plan(
                 &self.shared,
                 &self.downloader,
                 &self.maven.url,
                 build,
                 &self.minecraft,
+                progress,
             )
             .await
         }
@@ -1092,6 +1127,11 @@ pub(crate) mod tests {
         let snapshot = progress.snapshot();
         assert_eq!(snapshot.done, snapshot.total);
         assert_eq!(snapshot.total, setup.maven.size + b"mappings".len() as u64);
+        assert_eq!(
+            (snapshot.files_done, snapshot.files_total),
+            (1, 1),
+            "after the downloads the files of the step are the processors"
+        );
 
         let record: ForgeRecord = serde_json::from_slice(&read("neoforge/21.1.249.json")).unwrap();
         let recorded: Vec<_> = record.files.iter().map(|file| file.path.as_str()).collect();
@@ -1149,6 +1189,38 @@ pub(crate) mod tests {
         let installer =
             format!("/maven/net/neoforged/neoforge/{VERSION}/neoforge-{VERSION}-installer.jar");
         assert_eq!(setup.asked_for(&installer), 1);
+        setup.clean();
+    }
+
+    #[tokio::test]
+    async fn processors_count_as_files_while_they_run() {
+        let two = json!([
+            {"jar": TOOL, "classpath": [TOOL], "args": ["--output", "{ROOT}/first.txt"]},
+            {"jar": TOOL, "classpath": [TOOL], "args": [
+                "--wait-for", "{ROOT}/go", "--output", "{PATCHED}",
+            ]},
+        ]);
+        let setup = Setup::new("neoforge-counted-runs", two).await;
+        let progress = Progress::new();
+        let files = || {
+            let snapshot = progress.snapshot();
+            (snapshot.files_done, snapshot.files_total)
+        };
+
+        let (installed, ()) = tokio::join!(setup.install(&progress), async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while setup.calls().len() < 2 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("the second processor must start");
+            assert_eq!(files(), (1, 2), "the first processor has run");
+            std::fs::write(setup.shared.join("go"), b"").unwrap();
+        });
+
+        installed.unwrap();
+        assert_eq!(files(), (2, 2));
         setup.clean();
     }
 
@@ -1278,6 +1350,36 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn the_installer_counts_into_the_progress_once() {
+        let setup = Setup::new("neoforge-counted", processors()).await;
+        let progress = Progress::new();
+
+        setup
+            .plan_counted(&neoforge(VERSION), &progress)
+            .await
+            .unwrap()
+            .unwrap();
+        let installer = std::fs::metadata(
+            setup
+                .shared
+                .join("neoforge/21.1.249/install")
+                .join(INSTALLER_FILE),
+        )
+        .unwrap()
+        .len();
+        let counted = progress.snapshot();
+        assert_eq!((counted.done, counted.total), (installer, installer));
+
+        setup
+            .plan_counted(&neoforge(VERSION), &progress)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(progress.snapshot(), counted);
+        setup.clean();
+    }
+
+    #[tokio::test]
     async fn version_that_was_never_published_is_reported() {
         let setup = Setup::new("neoforge-unknown", processors()).await;
 
@@ -1293,7 +1395,7 @@ pub(crate) mod tests {
     async fn installer_that_does_not_match_its_published_hash_is_refused() {
         let setup = Setup::new("neoforge-tampered", processors()).await;
         let (profile, version, _) = parts(&setup.site, "1.21.1", json!([]));
-        let page = publish_installer(&setup.site, VERSION, &profile, &version);
+        let (page, _) = publish_installer(&setup.site, VERSION, &profile, &version);
         setup
             .site
             .page(&page, &archive_of(&[(PROFILE_ENTRY, b"{}")]));
