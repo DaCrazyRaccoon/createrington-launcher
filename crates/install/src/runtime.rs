@@ -189,7 +189,7 @@ impl<'a> Runtime<'a> {
         log::info!(
             "planned {game} in {} s: {} MB to download",
             started.elapsed().as_secs(),
-            plans.size() / (1024 * 1024)
+            plans.size() / 1_000_000
         );
         Ok(plans)
     }

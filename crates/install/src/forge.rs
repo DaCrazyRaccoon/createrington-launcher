@@ -468,7 +468,7 @@ async fn fetch_installer(
     log::info!(
         "the installer of {} arrived, {} KB in {} s",
         build.name(),
-        installer.len() / 1024,
+        installer.len() / 1_000,
         started.elapsed().as_secs()
     );
     write_in_place(path, &installer)
