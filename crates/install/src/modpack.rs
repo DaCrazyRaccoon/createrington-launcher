@@ -316,7 +316,6 @@ impl<'a> Modpack<'a> {
         if !repair {
             installer.update_step(Some(Step::Pack));
         }
-        let checked = repair.then_some(progress);
         let kept = kept.is_some();
         let pack = plan::plan_release(
             instance,
@@ -324,7 +323,8 @@ impl<'a> Modpack<'a> {
             source,
             &pack,
             kept,
-            checked,
+            progress,
+            repair,
             &installer.shared.cache,
         )
         .await?;

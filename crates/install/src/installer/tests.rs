@@ -804,7 +804,7 @@ async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked()
 
     installer.modpack().install(&source).await.unwrap();
 
-    let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
+    let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES + source.pack().zip.size;
     assert_eq!(without_files(installer.status()), idle(all, all));
     let instance = root.join("instances").join("dev");
     assert!(instance.join("mods/create.jar").is_file());
@@ -981,7 +981,8 @@ async fn install_that_does_not_fit_on_the_drive_is_refused_before_its_downloads(
         ),
         "{refused:?}"
     );
-    assert_eq!(installer.status(), idle(installer_bytes, installer_bytes));
+    let fetched = installer_bytes + source.pack().zip.size;
+    assert_eq!(without_files(installer.status()), idle(fetched, fetched));
     assert!(!downloaded("/files/11"));
     assert!(!root.join("shared/minecraft/1.21.1/client.jar").exists());
     assert!(!instance.join("pack.new").exists());
@@ -997,7 +998,7 @@ async fn install_goes_on_when_the_free_space_cannot_be_asked() {
     installer.ask_free_space = |_| Err(io::ErrorKind::Unsupported.into());
     installer.modpack().install(&source).await.unwrap();
 
-    let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
+    let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES + source.pack().zip.size;
     assert_eq!(without_files(installer.status()), idle(all, all));
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1622,10 +1623,8 @@ async fn newer_release_is_installed_over_the_one_that_is_there() {
     site.page("/files/41", b"added");
     installer.modpack().install(&source).await.unwrap();
 
-    assert_eq!(
-        without_files(installer.status()),
-        idle(5 + OVERRIDES_BYTES, 5 + OVERRIDES_BYTES)
-    );
+    let update = 5 + OVERRIDES_BYTES + source.pack().zip.size;
+    assert_eq!(without_files(installer.status()), idle(update, update));
     let progress = installer.status().progress;
     assert_eq!(
         (progress.files_done, progress.files_total),

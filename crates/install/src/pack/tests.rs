@@ -461,7 +461,8 @@ async fn install(
         source,
         &source.pack(),
         false,
-        None,
+        &Progress::new(),
+        false,
         &cache(),
     )
     .await?;
@@ -480,7 +481,8 @@ async fn repair(instance: &Path, source: &FakeSource) -> Result<ProgressSnapshot
         source,
         &source.pack(),
         false,
-        Some(&progress),
+        &progress,
+        true,
         &cache(),
     )
     .await?;
@@ -1151,7 +1153,8 @@ async fn update_stages_only_the_overrides_it_writes_and_brings_back_one_that_wen
         &source,
         &source.pack(),
         false,
-        None,
+        &Progress::new(),
+        false,
         &cache(),
     )
     .await
@@ -1273,7 +1276,8 @@ async fn update_stopped_before_the_swap_leaves_the_installed_release_as_it_was()
         &source,
         &source.pack(),
         false,
-        None,
+        &Progress::new(),
+        false,
         &cache(),
     )
     .await
