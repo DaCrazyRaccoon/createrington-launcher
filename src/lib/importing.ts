@@ -198,7 +198,9 @@ export function fullGameLine(found: FoundInstance): string {
 
 export function packLine(found: FoundInstance): string {
   const pack = found.pack;
-  if (!pack) return "No linked modpack";
+  if (!pack) {
+    return found.createrington ? "Createrington modpack" : "No linked modpack";
+  }
   const name = pack.name ?? `${SITE_NAMES[pack.site] ?? pack.site} modpack`;
   return pack.version ? `${name} ${pack.version}` : name;
 }
