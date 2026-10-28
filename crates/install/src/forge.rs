@@ -1193,6 +1193,38 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn processors_count_as_files_while_they_run() {
+        let two = json!([
+            {"jar": TOOL, "classpath": [TOOL], "args": ["--output", "{ROOT}/first.txt"]},
+            {"jar": TOOL, "classpath": [TOOL], "args": [
+                "--wait-for", "{ROOT}/go", "--output", "{PATCHED}",
+            ]},
+        ]);
+        let setup = Setup::new("neoforge-counted-runs", two).await;
+        let progress = Progress::new();
+        let files = || {
+            let snapshot = progress.snapshot();
+            (snapshot.files_done, snapshot.files_total)
+        };
+
+        let (installed, ()) = tokio::join!(setup.install(&progress), async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while setup.calls().len() < 2 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("the second processor must start");
+            assert_eq!(files(), (1, 2), "the first processor has run");
+            std::fs::write(setup.shared.join("go"), b"").unwrap();
+        });
+
+        installed.unwrap();
+        assert_eq!(files(), (2, 2));
+        setup.clean();
+    }
+
+    #[tokio::test]
     async fn processor_is_ended_when_the_install_is_dropped() {
         let waits = json!([{"jar": TOOL, "classpath": [TOOL], "args": [
             "--wait-for", "{ROOT}/go", "--output", "{PATCHED}",
