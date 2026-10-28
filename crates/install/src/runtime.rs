@@ -187,8 +187,8 @@ impl<'a> Runtime<'a> {
             .plan_parts(shared, game, expected_java, progress)
             .await?;
         log::info!(
-            "planned {game} in {} s: {} MB to download",
-            started.elapsed().as_secs(),
+            "planned {game} in {:.1} s: {} MB to download",
+            started.elapsed().as_secs_f64(),
             plans.size() / 1_000_000
         );
         Ok(plans)

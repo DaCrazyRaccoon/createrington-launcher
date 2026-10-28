@@ -7,8 +7,10 @@ import {
   doorOf,
   labelOnly,
   locksContent,
+  percent,
   progressFigures,
   runsOn,
+  settled,
   statusProgress,
   summary,
   type Activity,
@@ -51,6 +53,37 @@ describe("summary", () => {
   test("a pack on the newest version is up to date", () => {
     expect(summary(IDLE, pack({}))).toBe("Up to date");
     expect(summary(IDLE, pack({ latest: null }))).toBe("Installed");
+  });
+});
+
+describe("settled", () => {
+  test("an install read without the app keeps the newest release the window knew", () => {
+    const local = pack({ installed: "1.1.0", latest: null });
+    const before = pack({ action: "update", latest: "1.1.0", behind: true });
+    expect(settled(local, before)).toEqual(
+      pack({ installed: "1.1.0", latest: "1.1.0" }),
+    );
+    expect(summary(IDLE, settled(local, before))).toBe("Up to date");
+  });
+
+  test("an older release picked to keep stays kept", () => {
+    const local = pack({ latest: null, kept: true });
+    const before = pack({ latest: "1.1.0", behind: true });
+    expect(summary(IDLE, settled(local, before))).toBe("Kept on 1.0.0");
+  });
+
+  test("a release the window did not know as the newest is only installed until the app is asked", () => {
+    const local = pack({ installed: "1.2.0", latest: null });
+    const before = pack({ latest: "1.1.0", behind: true });
+    expect(settled(local, before)).toBe(local);
+    expect(summary(IDLE, settled(local, before))).toBe("Installed");
+  });
+
+  test("a state that names its newest release, or nothing known before, is taken as it is", () => {
+    const file = pack({ latest: "2.0.0" });
+    expect(settled(file, pack({ latest: "1.1.0" }))).toBe(file);
+    const local = pack({ latest: null });
+    expect(settled(local, null)).toBe(local);
   });
 });
 
@@ -204,6 +237,14 @@ describe("statusProgress", () => {
       filesDone: 1,
       filesTotal: 3,
     });
+  });
+
+  test("a run that prepares shows its figures without filling the bar", () => {
+    const preparing = statusProgress({ ...status(null), step: "prepare" });
+    expect(preparing.label).toBe("Preparing...");
+    expect(progressFigures(preparing)).toBe("1 of 3 files · 0 of 0 MB");
+    expect(percent(preparing)).toBe(0);
+    expect(percent(statusProgress(status(null)))).toBe(50);
   });
 });
 

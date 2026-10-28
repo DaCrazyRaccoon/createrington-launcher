@@ -68,7 +68,8 @@ async fn install_pack(instance: &Path, site: &Site) -> PackRecord {
         &source,
         &source.pack(),
         false,
-        None,
+        &Progress::new(),
+        false,
         &pack::tests::cache(),
     )
     .await

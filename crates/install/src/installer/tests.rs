@@ -804,7 +804,7 @@ async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked()
 
     installer.modpack().install(&source).await.unwrap();
 
-    let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
+    let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES + source.pack().zip.size;
     assert_eq!(without_files(installer.status()), idle(all, all));
     let instance = root.join("instances").join("dev");
     assert!(instance.join("mods/create.jar").is_file());
@@ -928,6 +928,36 @@ async fn file_that_is_in_place_stays_completed_when_its_run_fails_and_one_left_o
 }
 
 #[tokio::test]
+async fn the_pack_zip_downloads_while_preparing_and_the_files_as_the_pack() {
+    let (installer, site, root, _) = installer("installer-zip-preparing").await;
+    let source = pack(&site);
+    let zip = source.pack().zip.size;
+    site.hold("/pack/pack.zip");
+    site.hold("/files/13");
+
+    let (result, ()) = tokio::join!(installer.modpack().install(&source), async {
+        until(|| {
+            site.requests()
+                .iter()
+                .any(|request| request == "/pack/pack.zip")
+        })
+        .await;
+        let preparing = installer.status();
+        assert_eq!(preparing.step, Some(Step::Prepare));
+        assert_eq!(preparing.progress.total - preparing.progress.done, zip);
+        site.release("/pack/pack.zip");
+        until(|| site.requests().iter().any(|request| request == "/files/13")).await;
+        let downloading = installer.status();
+        assert_eq!(downloading.step, Some(Step::Pack));
+        assert!(downloading.progress.total > preparing.progress.total);
+        site.release("/files/13");
+    });
+
+    result.unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
 async fn run_is_listed_as_running_from_when_it_says_what_it_downloads_until_it_ends() {
     let (installers, site, root, _) = installers("installer-running").await;
     let source = pack(&site);
@@ -981,7 +1011,8 @@ async fn install_that_does_not_fit_on_the_drive_is_refused_before_its_downloads(
         ),
         "{refused:?}"
     );
-    assert_eq!(installer.status(), idle(installer_bytes, installer_bytes));
+    let fetched = installer_bytes + source.pack().zip.size;
+    assert_eq!(without_files(installer.status()), idle(fetched, fetched));
     assert!(!downloaded("/files/11"));
     assert!(!root.join("shared/minecraft/1.21.1/client.jar").exists());
     assert!(!instance.join("pack.new").exists());
@@ -997,7 +1028,7 @@ async fn install_goes_on_when_the_free_space_cannot_be_asked() {
     installer.ask_free_space = |_| Err(io::ErrorKind::Unsupported.into());
     installer.modpack().install(&source).await.unwrap();
 
-    let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES;
+    let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES + source.pack().zip.size;
     assert_eq!(without_files(installer.status()), idle(all, all));
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1622,10 +1653,8 @@ async fn newer_release_is_installed_over_the_one_that_is_there() {
     site.page("/files/41", b"added");
     installer.modpack().install(&source).await.unwrap();
 
-    assert_eq!(
-        without_files(installer.status()),
-        idle(5 + OVERRIDES_BYTES, 5 + OVERRIDES_BYTES)
-    );
+    let update = 5 + OVERRIDES_BYTES + source.pack().zip.size;
+    assert_eq!(without_files(installer.status()), idle(update, update));
     let progress = installer.status().progress;
     assert_eq!(
         (progress.files_done, progress.files_total),

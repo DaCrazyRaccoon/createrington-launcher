@@ -28,6 +28,7 @@ import {
   installProgress,
   isWorking,
   locksContent,
+  settled,
   summary,
   type Activity,
   type Door,
@@ -200,6 +201,16 @@ export function useMainAction(
     [askApp, fail],
   );
   const check = useCallback(() => checkOf(instance), [checkOf, instance]);
+  const settle = useCallback(
+    () =>
+      getPackState(instance, false)
+        .then((state) => {
+          setPack((before) => settled(state, before));
+          return state;
+        })
+        .catch(() => null),
+    [instance],
+  );
 
   useEffect(() => {
     let stale = false;
@@ -271,7 +282,10 @@ export function useMainAction(
           if (joinedInstall && !current.running) {
             finished = true;
             clearInterval(timer);
-            void check().then(() => setActivity(IDLE));
+            void settle().then(() => {
+              setActivity(IDLE);
+              void check();
+            });
             return;
           }
           setActivity((now) =>
@@ -287,7 +301,7 @@ export function useMainAction(
         .catch(() => undefined);
     }, INSTALL_STATUS_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [instance, installing, joinedInstall, check]);
+  }, [instance, installing, joinedInstall, check, settle]);
 
   const joinedGame = activity.status === "playing" && activity.joined;
   useEffect(() => {
@@ -347,11 +361,12 @@ export function useMainAction(
         }
         const replaced = replacedNames(outcome);
         if (action !== "play") {
-          return check().then((state) => {
+          return settle().then((state) => {
             setActivity(IDLE);
             if (state) {
               report({ purpose: action, version: state.installed, replaced });
             }
+            void check();
           });
         }
         void check();
@@ -386,7 +401,7 @@ export function useMainAction(
       : installRelease(instance, version)
     )
       .then((outcome) =>
-        check().then((state) => {
+        settle().then((state) => {
           setActivity(IDLE);
           if (state) {
             report({
@@ -395,6 +410,7 @@ export function useMainAction(
               replaced: replacedNames(outcome),
             });
           }
+          void check();
         }),
       )
       .catch((error: unknown) => check().then(() => fail(error, "release")));
@@ -412,7 +428,7 @@ export function useMainAction(
     });
     repairInstall(instance)
       .then((outcome) =>
-        check().then((state) => {
+        settle().then((state) => {
           setActivity(IDLE);
           if (state) {
             report({
@@ -421,6 +437,7 @@ export function useMainAction(
               replaced: replacedNames(outcome),
             });
           }
+          void check();
         }),
       )
       .catch((error: unknown) => fail(error, "repair"));
