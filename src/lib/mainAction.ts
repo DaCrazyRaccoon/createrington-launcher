@@ -105,6 +105,11 @@ export function actionOf(pack: PackState | null): PackAction {
   return pack?.action ?? "play";
 }
 
+export function settled(state: PackState, before: PackState | null): PackState {
+  if (state.latest !== null || !before) return state;
+  return { ...state, latest: before.latest };
+}
+
 export function asksSite(
   origin: Origin,
   profile: Pick<Profile, "membership" | "appReachable">,
