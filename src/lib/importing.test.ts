@@ -66,6 +66,7 @@ describe("found instances", () => {
   it("are told by their modpack and game", () => {
     expect(packLine(RAILS)).toBe("Createrington Rails 'n Sails 1.5.2");
     expect(packLine(UNLINKED)).toBe("No linked modpack");
+    expect(packLine({ ...RAILS, pack: null })).toBe("Createrington modpack");
     expect(
       packLine({
         ...RAILS,
@@ -80,6 +81,9 @@ describe("found instances", () => {
   it("say what they become", () => {
     expect(becomesLine(RAILS, false)).toBe(
       "This is the Createrington modpack. What you tick is copied into your Createrington instance. Nothing in the CurseForge app changes.",
+    );
+    expect(becomesLine({ ...RAILS, pack: null }, true)).toBe(
+      "This is the Createrington modpack. The launcher installs it and copies what you tick into your Createrington instance. Nothing in the CurseForge app changes.",
     );
     expect(becomesLine({ ...RAILS, createrington: null }, true)).toBe(
       "The launcher installs Createrington Rails 'n Sails 1.5.2 from CurseForge as a new instance and copies what you tick into it. Nothing in the CurseForge app changes.",

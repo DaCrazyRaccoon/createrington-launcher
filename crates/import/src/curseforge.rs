@@ -204,6 +204,7 @@ fn found_of(instance: Instance, folder: &Path) -> Found {
         icon_url: modpack
             .and_then(|addon| addon.thumbnail_url.clone())
             .filter(|url| !url.is_empty()),
+        manifest_name: manifest.and_then(|manifest| manifest.name.clone()),
     }
 }
 
