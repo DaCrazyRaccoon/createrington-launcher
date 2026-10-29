@@ -23,7 +23,7 @@ use launcher_api::{ContentPage, ProjectSource, CONTENT_PAGE_SIZE};
 use launcher_auth::Auth;
 use launcher_content::{Curseforge, CurseforgeKey, Modrinth, Remembering, Searches, Site};
 use launcher_game::{Game, GameError};
-use launcher_install::{InstallError, Instance, InstanceId, Instances};
+use launcher_install::{InstallError, Installers, Instance, InstanceId, Instances};
 use tauri::{AppHandle, Manager};
 
 async fn instance_at_rest(
@@ -46,6 +46,15 @@ async fn all_at_rest(
         return Err(InstallError::GameRunning);
     }
     instances.find(id).await
+}
+
+fn tidy_shared(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let installers = app.state::<Installers>();
+        let game = app.state::<Game>();
+        let _ = installers.tidy_shared(|| game.is_any_running()).await;
+    });
 }
 
 async fn usable_instance(id: &InstanceId, instances: &Instances) -> Result<Instance, GameError> {

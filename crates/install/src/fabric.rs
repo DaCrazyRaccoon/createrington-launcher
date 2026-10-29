@@ -12,7 +12,7 @@ use crate::{
     hash::Sha1,
     layout::safe_relative,
     loader::{LoaderFamily, LoaderInstall, LoaderMetadata, LoaderPlan, LoaderVersion},
-    marker::{self, InstalledFile, Recorded, Versioned},
+    marker::{self, InstalledFile, Newer, Recorded, Shared, Versioned},
     maven,
     metadata::{fetch_bytes, fetch_bytes_within, fetch_json},
     minecraft::LIBRARIES_DIR,
@@ -84,6 +84,20 @@ impl LoaderFamily for Family {
         recorded(shared, *self, version, minecraft_version).await
     }
 
+    fn marker(
+        &self,
+        shared: &Path,
+        version: &str,
+        minecraft_version: &str,
+    ) -> Result<PathBuf, InstallError> {
+        Ok(place(shared, *self, version, minecraft_version)?.marker)
+    }
+
+    async fn listed(&self, marker: &Path) -> Result<Option<Shared<Vec<InstalledFile>>>, Newer> {
+        let found = marker::read_shared::<FabricRecord>(marker).await?;
+        Ok(found.map(|found| found.map(|record| record.files)))
+    }
+
     async fn versions(
         &self,
         downloader: &Downloader,
@@ -101,6 +115,7 @@ impl LoaderFamily for Family {
         version: &str,
         minecraft_version: &str,
         _minecraft: &VersionMetadata,
+        _progress: &Progress,
     ) -> Result<Option<LoaderPlan>, InstallError> {
         let plan = plan(
             shared,

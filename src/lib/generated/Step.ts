@@ -5,6 +5,7 @@
  */
 export type Step =
   | "verify"
+  | "prepare"
   | "java"
   | "minecraft"
   | "loader"

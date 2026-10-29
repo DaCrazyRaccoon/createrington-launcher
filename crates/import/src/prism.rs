@@ -137,6 +137,7 @@ fn found_of(settings: &HashMap<String, String>, instance: &Path) -> Option<Found
         worlds: worlds_in(&game).len() as u32,
         memory_mb: memory_mb.filter(|mb| *mb > 0),
         icon_url: None,
+        manifest_name: None,
     })
 }
 

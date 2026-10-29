@@ -307,14 +307,12 @@ impl<'a> Modpack<'a> {
         if repair {
             installer.update_step(Some(Step::Verify));
             runtime.check(&shared, &game, progress).await?;
+        } else {
+            installer.update_step(Some(Step::Prepare));
         }
         let plans = runtime
-            .plan(&shared, &game, Some(pack.java_major_version))
+            .plan(&shared, &game, Some(pack.java_major_version), progress)
             .await?;
-        if !repair {
-            installer.update_step(Some(Step::Pack));
-        }
-        let checked = repair.then_some(progress);
         let kept = kept.is_some();
         let pack = plan::plan_release(
             instance,
@@ -322,7 +320,8 @@ impl<'a> Modpack<'a> {
             source,
             &pack,
             kept,
-            checked,
+            progress,
+            repair,
             &installer.shared.cache,
         )
         .await?;
@@ -432,11 +431,10 @@ impl<'a> Modpack<'a> {
         if repair {
             installer.update_step(Some(Step::Verify));
             runtime.check(&shared, &game, progress).await?;
+        } else {
+            installer.update_step(Some(Step::Prepare));
         }
-        let plans = runtime.plan(&shared, &game, None).await?;
-        if !repair {
-            installer.update_step(Some(Step::Pack));
-        }
+        let plans = runtime.plan(&shared, &game, None, progress).await?;
         let pack = match kept {
             KeptPack::Modrinth(index) => {
                 let mut listing = mrpack::listing(

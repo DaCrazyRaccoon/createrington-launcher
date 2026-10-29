@@ -17,6 +17,7 @@ import {
   ArrowUp,
   Download,
   Ellipsis,
+  FileUp,
   LoaderCircle,
   Plus,
   Search,
@@ -44,7 +45,11 @@ import {
   type PackFolder,
 } from "@/lib/contents";
 import type { CurseforgeAccess } from "@/lib/curseforge";
-import { AddContentDialog } from "@/pages/modpack/contents/components/AddContentDialog";
+import {
+  AddContentDialog,
+  type DroppedFiles,
+} from "@/pages/modpack/contents/components/AddContentDialog";
+import { useFileDrop } from "@/pages/modpack/contents/hooks/use-file-drop";
 import { ContentIcon, PackageTile, SitePill } from "@/components/content-tiles";
 import { ContentDetailDialog } from "@/pages/modpack/contents/components/ContentDetailDialog";
 import {
@@ -262,6 +267,7 @@ export function ContentsPage({
   const [tab, setTab] = useState<Kind>("all");
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
+  const [dropped, setDropped] = useState<DroppedFiles | null>(null);
   const [detail, setDetail] = useState<ContentRow | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -288,6 +294,17 @@ export function ContentsPage({
     before: start * ROW_HEIGHT,
     after: (shown.length - end) * ROW_HEIGHT,
   };
+  const takesDrops =
+    managed &&
+    !contents.loading &&
+    !contents.failed &&
+    detail === null &&
+    actions.deletion === null &&
+    actions.manual === null;
+  const dragging = useFileDrop(takesDrops, (paths) => {
+    setDropped((now) => ({ paths, turn: (now?.turn ?? 0) + 1 }));
+    setAdding(true);
+  });
   const byPath = useMemo(
     () => new Map(contents.items.map((item) => [item.path, item])),
     [contents.items],
@@ -532,6 +549,14 @@ export function ContentsPage({
               )}
             </DataTableScroller>
           </div>
+          {dragging && !adding && (
+            <div className="border-primary bg-background/80 text-foreground pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-2.5 rounded-lg border border-dashed">
+              <FileUp className="text-primary size-9" />
+              <span className="font-medium">
+                Drop to add mods, resource packs or shaders
+              </span>
+            </div>
+          )}
         </section>
       </TitledPage>
       <DeleteContentDialog
@@ -545,6 +570,8 @@ export function ContentsPage({
         instance={instance}
         kind={tab === "all" ? "mod" : KIND_OF_FOLDER[tab]}
         open={adding && managed}
+        dropped={dropped}
+        dragging={dragging}
         blocked={blocked}
         curseforge={curseforge}
         contents={contents.items}
@@ -552,9 +579,13 @@ export function ContentsPage({
         onInstallStart={action.joinContent}
         onLostFailure={actions.reportFailure}
         onReload={contents.reload}
-        onClose={() => setAdding(false)}
+        onClose={() => {
+          setAdding(false);
+          setDropped(null);
+        }}
         onOpenSettings={() => {
           setAdding(false);
+          setDropped(null);
           onOpenSettings();
         }}
       />

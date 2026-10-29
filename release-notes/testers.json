@@ -1,5 +1,86 @@
 [
   {
+    "version": "0.4.4",
+    "date": "2026-10-28",
+    "summary": "The install progress bar now tracks every download and processing step, and CurseForge imports recognise Createrington packs added from a zip file.",
+    "changes": [
+      {
+        "type": "fixed",
+        "title": "Progress bar tracks the modpack zip download",
+        "description": "The modpack zip file now counts into the install progress bar instead of downloading with no visible movement."
+      },
+      {
+        "type": "fixed",
+        "title": "Loader installer download shows progress",
+        "description": "Downloading the loader installer (for example NeoForge) now appears as its own step with a progress bar, instead of the bar stalling while it fetches."
+      },
+      {
+        "type": "fixed",
+        "title": "Loader processors counted in the progress bar",
+        "description": "After the loader downloads finish, each post-install processor is counted as a file in the progress bar so you can follow their progress."
+      },
+      {
+        "type": "fixed",
+        "title": "Preparing step shown while planning",
+        "description": "While the launcher works out what the game needs, a Preparing step appears with download figures. The bar no longer jumps straight to a percentage."
+      },
+      {
+        "type": "fixed",
+        "title": "Installed version shown immediately after a run",
+        "description": "After an install or update finishes, the launcher shows the installed version right away instead of waiting for a round-trip to the server."
+      },
+      {
+        "type": "fixed",
+        "title": "Zip-imported Createrington packs recognised during import",
+        "description": "When importing from the CurseForge app, instances created by importing a Createrington modpack zip (with no linked project) are now correctly identified as Createrington packs."
+      },
+      {
+        "type": "improved",
+        "title": "Contents section moved to the top of the Options page",
+        "description": "The Contents section with the content management toggle is now the first thing you see on the Options page, above the Game section."
+      }
+    ]
+  },
+  {
+    "version": "0.4.3",
+    "date": "2026-10-27",
+    "summary": "You can now join a server even when the launcher cannot reach it to check its status.",
+    "changes": [
+      {
+        "type": "fixed",
+        "title": "Join button works for unreachable servers",
+        "description": "The Join button on the Servers page is no longer disabled when the launcher cannot ping a server. You can join regardless of whether the status check succeeded."
+      }
+    ]
+  },
+  {
+    "version": "0.4.2",
+    "date": "2026-10-26",
+    "summary": "You can now add mods, resource packs, and shaders from files on your computer, and the launcher automatically frees disk space by removing shared game files that no instance needs anymore.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Import content from files",
+        "description": "A new Import tab in the Add Content dialog lets you drag and drop .jar or .zip files onto the window, or pick them with a file chooser. The launcher identifies each file against Modrinth and CurseForge, shows its name and version, and tells you whether it replaces something already installed."
+      },
+      {
+        "type": "improved",
+        "title": "Automatic shared file cleanup",
+        "description": "After every install, update, or removal the launcher removes Java runtimes, Minecraft versions, and loader libraries that no instance uses anymore, freeing disk space without any action on your part."
+      },
+      {
+        "type": "fixed",
+        "title": "Import list stays accurate after a partial failure",
+        "description": "If adding imported files fails part way through, the file list is re-planned so you can see what still needs to be added and try again."
+      },
+      {
+        "type": "fixed",
+        "title": "Duplicate mods no longer appear during import",
+        "description": "When an imported file has the same name as one already in the instance, the existing entry is replaced instead of creating a duplicate."
+      }
+    ]
+  },
+  {
     "version": "0.4.1",
     "date": "2026-10-26",
     "summary": "Smoother page transitions, text rendering fixes, and several small visual corrections.",

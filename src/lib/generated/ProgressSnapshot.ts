@@ -4,11 +4,11 @@ export type ProgressSnapshot = {
   done: number;
   total: number;
   /**
-   * Files of the step that is on that are in place or checked.
+   * Files of the step that is on that are in place or checked, or the loader's processors that have run.
    */
   filesDone: number;
   /**
-   * Files the step that is on brings or checks, counted as each batch of it starts.
+   * Files the step that is on brings or checks, counted as each batch of it starts, or the loader's processors once its downloads are done.
    */
   filesTotal: number;
 };

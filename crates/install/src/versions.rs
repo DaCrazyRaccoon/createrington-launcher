@@ -347,22 +347,24 @@ impl<'a> Versions<'a> {
             )
             .await;
         let fetched = async {
-            self.fetch_pack_file_within(file, &progress).await?;
+            self.fetch_pack_file_within(file, &progress, Step::Pack)
+                .await?;
             installer.pass_the_last_stop()
         };
         let fetched = fetched.await;
         installer.finish(fetched).await
     }
 
-    /// Downloads the pack file of `file` next to the one the instance keeps, as part of the run `progress` belongs to, reads it as a pack, notes that the instance holds that version now, and only then puts it in the kept one's place. A download that fails, is cancelled, brings no pack or whose version the instance file does not take is removed and leaves the kept file as it was; a run that ends between the note and the move leaves the file next to the kept one, and `finish_pack_swap` moves it at the next run.
+    /// Downloads the pack file of `file` next to the one the instance keeps, as `step` of the run `progress` belongs to, reads it as a pack, notes that the instance holds that version now, and only then puts it in the kept one's place. A download that fails, is cancelled, brings no pack or whose version the instance file does not take is removed and leaves the kept file as it was; a run that ends between the note and the move leaves the file next to the kept one, and `finish_pack_swap` moves it at the next run.
     async fn fetch_pack_file_within(
         self,
         file: &ContentFile,
         progress: &Progress,
+        step: Step,
     ) -> Result<(), InstallError> {
         let installer = self.installer;
         let kept = kept_pack_file(&installer.instance.origin).ok_or(InstallError::Pack)?;
-        installer.update_step(Some(Step::Pack));
+        installer.update_step(Some(step));
         let instance = installer.instance.folder();
         let kept = instance.join(kept);
         let incoming = pack::incoming_pack_file(&kept);
@@ -442,13 +444,14 @@ impl<'a> Versions<'a> {
         }
     }
 
-    /// Puts the pack file of the version `file` is in place of the one the instance keeps, and notes that the instance holds that version now.
+    /// Puts the pack file of the version `file` is in place of the one the instance keeps, as the run's `Step::Prepare`, and notes that the instance holds that version now.
     pub(crate) async fn swap_pack_file(
         self,
         file: &ContentFile,
         progress: &Progress,
     ) -> Result<(), InstallError> {
-        self.fetch_pack_file_within(file, progress).await?;
+        self.fetch_pack_file_within(file, progress, Step::Prepare)
+            .await?;
         log::info!("the pack file holds version {} of the modpack now", file.id);
         Ok(())
     }

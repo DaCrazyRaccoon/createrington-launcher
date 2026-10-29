@@ -1,6 +1,7 @@
 use std::{
     path::Path,
     sync::atomic::{AtomicUsize, Ordering},
+    time::Instant,
 };
 
 use crate::{
@@ -50,6 +51,16 @@ pub(crate) struct Held<'a> {
     holding: &'a AtomicUsize,
 }
 
+impl<'a> Held<'a> {
+    pub(crate) fn new(lock: SharedLock, holding: &'a AtomicUsize) -> Self {
+        holding.fetch_add(1, Ordering::AcqRel);
+        Self {
+            _lock: lock,
+            holding,
+        }
+    }
+}
+
 impl Drop for Held<'_> {
     fn drop(&mut self) {
         self.holding.fetch_sub(1, Ordering::AcqRel);
@@ -83,8 +94,10 @@ impl<'a> Runtime<'a> {
         if repair {
             self.installer.update_step(Some(Step::Verify));
             self.check(&shared, game, progress).await?;
+        } else {
+            self.installer.update_step(Some(Step::Prepare));
         }
-        let plans = self.plan(&shared, game, expected_java).await?;
+        let plans = self.plan(&shared, game, expected_java, progress).await?;
         self.installer.fits(plans.space()).await?;
         progress.expect(plans.size());
         let installed = self.execute(plans, &shared, progress).await;
@@ -128,12 +141,9 @@ impl<'a> Runtime<'a> {
         })
         .await
         .map_err(InstallError::Disk)?;
-        holding.fetch_add(1, Ordering::AcqRel);
+        let held = Held::new(lock, holding);
         self.installer.update_waiting(None);
-        Ok(Held {
-            _lock: lock,
-            holding,
-        })
+        Ok(held)
     }
 
     /// Installs the plans, one part after the other, telling the step.
@@ -164,12 +174,32 @@ impl<'a> Runtime<'a> {
         Ok(())
     }
 
-    /// Plans what `game` runs on and is not in place yet. `expected_java` is the Java the pack recommends, a cross-check only.
+    /// Plans what `game` runs on and is not in place yet. A loader installer this downloads counts into `progress`. `expected_java` is the Java the pack recommends, a cross-check only.
     pub(crate) async fn plan(
         self,
         shared: &Path,
         game: &GameVersion,
         expected_java: Option<u32>,
+        progress: &Progress,
+    ) -> Result<Plans, InstallError> {
+        let started = Instant::now();
+        let plans = self
+            .plan_parts(shared, game, expected_java, progress)
+            .await?;
+        log::info!(
+            "planned {game} in {:.1} s: {} MB to download",
+            started.elapsed().as_secs_f64(),
+            plans.size() / 1_000_000
+        );
+        Ok(plans)
+    }
+
+    async fn plan_parts(
+        self,
+        shared: &Path,
+        game: &GameVersion,
+        expected_java: Option<u32>,
+        progress: &Progress,
     ) -> Result<Plans, InstallError> {
         let sources = &self.installer.shared;
         let downloader = &sources.downloader;
@@ -220,6 +250,7 @@ impl<'a> Runtime<'a> {
                     loader,
                     minecraft_version,
                     &version,
+                    progress,
                 )
                 .await?;
                 Some(plan)
