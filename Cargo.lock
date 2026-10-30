@@ -2602,7 +2602,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-schematics"
-version = "0.4.1"
+version = "0.4.4"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -6949,4 +6949,3 @@ dependencies = [
  "syn 3.0.6",
  "winnow 1.0.4",
 ]
-

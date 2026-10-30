@@ -1,12 +1,16 @@
 import { mat4, type vec3 } from "gl-matrix";
 import { BlockState, Identifier, type BlockPos } from "deepslate/core";
+import type { NbtCompound } from "deepslate/nbt";
 import {
   BlockDefinition,
   BlockModel,
   StructureRenderer,
   type Resources,
 } from "deepslate/render";
+import { copycatTag, installCopycats } from "./copycats";
 import type { SchematicView } from "./schematics";
+
+installCopycats();
 
 export interface Camera {
   yaw: number;
@@ -29,6 +33,7 @@ export interface Scene {
 interface Placed {
   pos: BlockPos;
   state: BlockState;
+  nbt?: NbtCompound;
 }
 
 const FIELD_OF_VIEW = (70 * Math.PI) / 180;
@@ -36,6 +41,7 @@ const NEAR = 0.1;
 const MIN_FAR = 500;
 const CHUNK = 16;
 const FRAME_BUDGET_MS = 12;
+const TRANSLUCENT_COPYCAT = "/translucent";
 const START_YAW = 0.75;
 const START_PITCH = 0.5;
 const FIT = 0.72;
@@ -136,7 +142,8 @@ function resourcesOf(view: SchematicView, atlas: ImageData): Resources {
     getPixelSize: () => 1 / atlas.width,
     getBlockFlags: (id) => ({
       opaque: opaque.has(id.toString()),
-      semi_transparent: translucent.has(id.toString()),
+      semi_transparent:
+        translucent.has(id.toString()) || id.path.endsWith(TRANSLUCENT_COPYCAT),
     }),
     getBlockProperties: () => null,
     getDefaultBlockProperties: () => null,
@@ -153,9 +160,17 @@ export async function createScene(
   onBuilt?: () => void,
 ): Promise<Scene> {
   const atlas = await atlasOf(view.atlas);
-  const states = view.palette.map(
-    (block) => new BlockState(Identifier.parse(block.name), block.properties),
-  );
+  const translucent = new Set(view.translucent);
+  const states = view.palette.map((block) => {
+    const seeThrough = Object.values(block.materials).some((material) =>
+      translucent.has(material.name),
+    );
+    const name = seeThrough
+      ? `${block.name}${TRANSLUCENT_COPYCAT}`
+      : block.name;
+    return new BlockState(Identifier.parse(name), block.properties);
+  });
+  const tags = view.palette.map(copycatTag);
   const [width, height, length] = view.size;
   const keyOf = (x: number, y: number, z: number) =>
     (x * height + y) * length + z;
@@ -163,7 +178,11 @@ export async function createScene(
   const byKey = new Map<number, Placed>();
   for (let at = 0; at + 3 < view.blocks.length; at += 4) {
     const [x, y, z, state] = view.blocks.slice(at, at + 4);
-    const placed: Placed = { pos: [x, y, z], state: states[state] };
+    const placed: Placed = {
+      pos: [x, y, z],
+      state: states[state],
+      nbt: tags[state],
+    };
     all.push(placed);
     byKey.set(keyOf(x, y, z), placed);
   }

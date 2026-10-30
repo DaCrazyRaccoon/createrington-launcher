@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     io::{self, Read},
 };
 
@@ -48,9 +48,22 @@ pub enum NbtError {
     TooLarge,
 }
 
-/// One block state of the palette: a block ID and its properties.
+/// The key a copycat with one material stores it under; a copycat of several parts keys each part by its property.
+pub(crate) const MATERIAL: &str = "material";
+/// The block a copycat part holds when nothing was copied into it.
+const NO_MATERIAL: &str = "create:copycat_base";
+
+/// One block state of the palette: a block ID and its properties. A copycat also names the blocks it copies, by part.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct State {
+    pub(crate) name: String,
+    pub(crate) properties: BTreeMap<String, String>,
+    pub(crate) materials: BTreeMap<String, Material>,
+}
+
+/// A block a copycat copies: the block ID and its properties.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub(crate) struct Material {
     pub(crate) name: String,
     pub(crate) properties: BTreeMap<String, String>,
 }
@@ -106,7 +119,7 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
     reader.skip_string()?;
     let mut size = None;
     let mut palette = None;
-    let mut raw_blocks: Vec<[i32; 4]> = Vec::new();
+    let mut raw_blocks: Vec<Block> = Vec::new();
     let mut has_blocks = false;
     while let Some((kind, name)) = reader.entry()? {
         match (kind, name.as_str()) {
@@ -126,12 +139,12 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
             }
             (LIST, "blocks") => {
                 has_blocks = true;
-                raw_blocks = reader.blocks()?;
+                raw_blocks = reader.blocks(keep_blocks)?;
             }
             _ => reader.skip(kind, 1)?,
         }
     }
-    let (Some(size), Some(palette), true) = (size, palette, has_blocks) else {
+    let (Some(size), Some(mut palette), true) = (size, palette, has_blocks) else {
         return Err(NbtError::NotAStructure);
     };
     if size.iter().any(|side| !(0..=MAX_SIDE).contains(side)) {
@@ -143,10 +156,12 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
         .collect();
     let mut blocks = Vec::new();
     let mut counted = 0usize;
-    for [x, y, z, state] in raw_blocks {
+    let mut copycats: HashMap<(usize, BTreeMap<String, Material>), usize> = HashMap::new();
+    for block in raw_blocks {
+        let [x, y, z, state] = block.at;
         let inside =
             (0..size[0]).contains(&x) && (0..size[1]).contains(&y) && (0..size[2]).contains(&z);
-        let index = usize::try_from(state).map_err(|_| NbtError::BadBlock)?;
+        let mut index = usize::try_from(state).map_err(|_| NbtError::BadBlock)?;
         if !inside || index >= palette.len() {
             return Err(NbtError::BadBlock);
         }
@@ -155,6 +170,17 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
         }
         counted += 1;
         if keep_blocks && counted <= MAX_BLOCKS {
+            if !block.materials.is_empty() {
+                index = *copycats.entry((index, block.materials)).or_insert_with_key(
+                    |(index, materials)| {
+                        palette.push(State {
+                            materials: materials.clone(),
+                            ..palette[*index].clone()
+                        });
+                        palette.len() - 1
+                    },
+                );
+            }
             blocks.extend([x as u32, y as u32, z as u32, index as u32]);
         }
     }
@@ -164,6 +190,12 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
         blocks,
     };
     Ok((structure, counted))
+}
+
+/// A block as the file lists it: x, y, z, its palette index, and the materials its block data names when they were read.
+struct Block {
+    at: [i32; 4],
+    materials: BTreeMap<String, Material>,
 }
 
 struct Reader<'a> {
@@ -243,30 +275,71 @@ impl Reader<'_> {
         }
         let mut palette = Vec::with_capacity(count.min(4096));
         for _ in 0..count {
-            let mut state = State::default();
-            while let Some((kind, name)) = self.entry()? {
-                match (kind, name.as_str()) {
-                    (STRING, "Name") => state.name = self.string()?,
-                    (COMPOUND, "Properties") => {
-                        while let Some((kind, key)) = self.entry()? {
-                            match kind {
-                                STRING => {
-                                    let value = self.string()?;
-                                    state.properties.insert(key, value);
-                                }
-                                _ => self.skip(kind, 4)?,
-                            }
-                        }
-                    }
-                    _ => self.skip(kind, 3)?,
-                }
-            }
-            palette.push(state);
+            let material = self.material(3)?;
+            palette.push(State {
+                name: material.name,
+                properties: material.properties,
+                materials: BTreeMap::new(),
+            });
         }
         Ok(palette)
     }
 
-    fn blocks(&mut self) -> Result<Vec<[i32; 4]>, NbtError> {
+    /// A compound with a block's `Name` and `Properties`, as the palette and a copycat's block data write one.
+    fn material(&mut self, depth: usize) -> Result<Material, NbtError> {
+        let mut material = Material::default();
+        while let Some((kind, name)) = self.entry()? {
+            match (kind, name.as_str()) {
+                (STRING, "Name") => material.name = self.string()?,
+                (COMPOUND, "Properties") => {
+                    while let Some((kind, key)) = self.entry()? {
+                        match kind {
+                            STRING => {
+                                let value = self.string()?;
+                                material.properties.insert(key, value);
+                            }
+                            _ => self.skip(kind, depth + 1)?,
+                        }
+                    }
+                }
+                _ => self.skip(kind, depth)?,
+            }
+        }
+        Ok(material)
+    }
+
+    /// The materials a copycat's block data names: `Material` for a copycat of one part, `material_data` with a `material` a part for the rest. A part that holds nothing is left out.
+    fn materials(&mut self) -> Result<BTreeMap<String, Material>, NbtError> {
+        let mut materials = BTreeMap::new();
+        while let Some((kind, name)) = self.entry()? {
+            match (kind, name.as_str()) {
+                (COMPOUND, "Material") => {
+                    materials.insert(MATERIAL.to_owned(), self.material(4)?);
+                }
+                (COMPOUND, "material_data") => {
+                    while let Some((kind, part)) = self.entry()? {
+                        if kind != COMPOUND {
+                            self.skip(kind, 5)?;
+                            continue;
+                        }
+                        while let Some((kind, key)) = self.entry()? {
+                            match (kind, key.as_str()) {
+                                (COMPOUND, "material") => {
+                                    materials.insert(part.clone(), self.material(6)?);
+                                }
+                                _ => self.skip(kind, 6)?,
+                            }
+                        }
+                    }
+                }
+                _ => self.skip(kind, 4)?,
+            }
+        }
+        materials.retain(|_, material| material.name != NO_MATERIAL);
+        Ok(materials)
+    }
+
+    fn blocks(&mut self, with_materials: bool) -> Result<Vec<Block>, NbtError> {
         let (item, count) = self.list_header()?;
         if count == 0 {
             return Ok(Vec::new());
@@ -278,17 +351,22 @@ impl Reader<'_> {
         for _ in 0..count {
             let mut pos = None;
             let mut state = None;
+            let mut materials = BTreeMap::new();
             while let Some((kind, name)) = self.entry()? {
                 match (kind, name.as_str()) {
                     (LIST, "pos") => pos = Some(self.position()?),
                     (INT, "state") => state = Some(self.i32()?),
+                    (COMPOUND, "nbt") if with_materials => materials = self.materials()?,
                     _ => self.skip(kind, 3)?,
                 }
             }
             let (Some([x, y, z]), Some(state)) = (pos, state) else {
                 return Err(NbtError::BadBlock);
             };
-            blocks.push([x, y, z, state]);
+            blocks.push(Block {
+                at: [x, y, z, state],
+                materials,
+            });
         }
         Ok(blocks)
     }
@@ -447,6 +525,109 @@ pub(crate) mod tests {
         assert_eq!(structure.palette[1].properties["axis"], "y");
         assert_eq!(structure.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2]);
         assert_eq!(measure(&bytes).unwrap(), ([2, 2, 1], 2));
+    }
+
+    fn compound(entries: &[Vec<u8>]) -> Vec<u8> {
+        let mut bytes: Vec<u8> = entries.concat();
+        bytes.push(END);
+        bytes
+    }
+
+    fn copycat(pos: [i32; 3], index: i32, nbt: &[u8]) -> Vec<u8> {
+        let mut bytes = entry(LIST, "pos", &ints(&pos));
+        bytes.extend(entry(INT, "state", &index.to_be_bytes()));
+        bytes.extend(entry(COMPOUND, "nbt", nbt));
+        bytes.push(END);
+        bytes
+    }
+
+    #[test]
+    fn a_copycat_gets_a_palette_entry_of_its_own_per_material() {
+        let stone = compound(&[entry(STRING, "Name", &string("minecraft:stone"))]);
+        let pillar = compound(&[
+            entry(STRING, "Name", &string("minecraft:quartz_pillar")),
+            entry(
+                COMPOUND,
+                "Properties",
+                &compound(&[entry(STRING, "axis", &string("z"))]),
+            ),
+        ]);
+        let base = compound(&[entry(STRING, "Name", &string("create:copycat_base"))]);
+        let part = |material: &[u8]| {
+            compound(&[
+                entry(1, "enableCT", &[1]),
+                entry(COMPOUND, "material", material),
+                entry(COMPOUND, "consumedItem", &compound(&[])),
+            ])
+        };
+        let palette = list_of_compounds(&[
+            state("copycats:copycat_slope", &[("facing", "east")]),
+            state("copycats:copycat_slab", &[("type", "bottom")]),
+        ]);
+        let blocks = list_of_compounds(&[
+            copycat(
+                [0, 0, 0],
+                0,
+                &compound(&[
+                    entry(STRING, "id", &string("copycats:copycat")),
+                    entry(COMPOUND, "Material", &stone),
+                ]),
+            ),
+            copycat(
+                [1, 0, 0],
+                0,
+                &compound(&[entry(COMPOUND, "Material", &pillar)]),
+            ),
+            copycat(
+                [2, 0, 0],
+                0,
+                &compound(&[entry(COMPOUND, "Material", &stone)]),
+            ),
+            copycat(
+                [3, 0, 0],
+                0,
+                &compound(&[entry(COMPOUND, "Material", &base)]),
+            ),
+            copycat(
+                [4, 0, 0],
+                1,
+                &compound(&[entry(
+                    COMPOUND,
+                    "material_data",
+                    &compound(&[
+                        entry(COMPOUND, "bottom", &part(&stone)),
+                        entry(COMPOUND, "top", &part(&base)),
+                    ]),
+                )]),
+            ),
+            block([5, 0, 0], 1, true),
+        ]);
+        let mut root = vec![COMPOUND, 0, 0];
+        root.extend(entry(LIST, "size", &ints(&[6, 1, 1])));
+        root.extend(entry(LIST, "palette", &palette));
+        root.extend(entry(LIST, "blocks", &blocks));
+        root.push(END);
+        let structure = read(&root).unwrap();
+        assert_eq!(
+            structure.blocks,
+            vec![0, 0, 0, 2, 1, 0, 0, 3, 2, 0, 0, 2, 3, 0, 0, 0, 4, 0, 0, 4, 5, 0, 0, 1]
+        );
+        assert_eq!(structure.palette.len(), 5);
+        let slope = &structure.palette[2];
+        assert_eq!(slope.name, "copycats:copycat_slope");
+        assert_eq!(slope.properties["facing"], "east");
+        assert_eq!(slope.materials.len(), 1);
+        assert_eq!(slope.materials[MATERIAL].name, "minecraft:stone");
+        assert!(slope.materials[MATERIAL].properties.is_empty());
+        let of_pillar = &structure.palette[3].materials[MATERIAL];
+        assert_eq!(of_pillar.name, "minecraft:quartz_pillar");
+        assert_eq!(of_pillar.properties["axis"], "z");
+        let slab = &structure.palette[4];
+        assert_eq!(slab.name, "copycats:copycat_slab");
+        assert_eq!(slab.materials.keys().collect::<Vec<_>>(), ["bottom"]);
+        assert_eq!(slab.materials["bottom"].name, "minecraft:stone");
+        assert!(structure.palette[0].materials.is_empty());
+        assert_eq!(measure(&root).unwrap(), ([6, 1, 1], 6));
     }
 
     #[test]

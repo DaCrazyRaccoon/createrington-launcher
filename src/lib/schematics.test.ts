@@ -22,10 +22,10 @@ const SCHEMATIC: Schematic = {
 const VIEW: SchematicView = {
   size: [3, 1, 1],
   palette: [
-    { name: "create:shaft", properties: { axis: "y" } },
-    { name: "minecraft:stone", properties: {} },
-    { name: "create:shaft", properties: { axis: "x" } },
-    { name: "copycats:copycat_layer", properties: {} },
+    { name: "create:shaft", properties: { axis: "y" }, materials: {} },
+    { name: "minecraft:stone", properties: {}, materials: {} },
+    { name: "create:shaft", properties: { axis: "x" }, materials: {} },
+    { name: "copycats:copycat_layer", properties: {}, materials: {} },
   ],
   blocks: [0, 0, 0, 0, 1, 0, 0, 2, 2, 0, 0, 1, 2, 0, 0, 3],
   blockstates: {},

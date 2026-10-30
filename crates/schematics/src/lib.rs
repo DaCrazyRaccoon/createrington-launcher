@@ -57,6 +57,17 @@ pub struct Schematic {
 pub struct PaletteBlock {
     pub name: String,
     pub properties: BTreeMap<String, String>,
+    /// For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property.
+    pub materials: BTreeMap<String, Material>,
+}
+
+/// A block a copycat copies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Material {
+    pub name: String,
+    pub properties: BTreeMap<String, String>,
 }
 
 /// Everything the viewer draws a schematic from: its blocks and, from the instance's jars, how each looks.
@@ -325,7 +336,15 @@ fn view(path: &Path, index: &Index) -> Result<SchematicView, SchematicsError> {
         .collect();
     let names: BTreeSet<String> = used
         .iter()
-        .map(|index| structure.palette[*index].name.clone())
+        .flat_map(|index| {
+            let state = &structure.palette[*index];
+            std::iter::once(state.name.clone()).chain(
+                state
+                    .materials
+                    .values()
+                    .map(|material| material.name.clone()),
+            )
+        })
         .collect();
     let resolved = assets::resolve(index, &names);
     let atlas = atlas::build(&resolved.textures);
@@ -372,6 +391,19 @@ fn view(path: &Path, index: &Index) -> Result<SchematicView, SchematicsError> {
             .map(|state| PaletteBlock {
                 name: state.name,
                 properties: state.properties,
+                materials: state
+                    .materials
+                    .into_iter()
+                    .map(|(part, material)| {
+                        (
+                            part,
+                            Material {
+                                name: material.name,
+                                properties: material.properties,
+                            },
+                        )
+                    })
+                    .collect(),
             })
             .collect(),
         blocks: structure.blocks,
