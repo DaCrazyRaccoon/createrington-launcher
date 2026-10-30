@@ -166,7 +166,6 @@ export function useSchematicCamera({
   const walker = useRef<Walker | null>(null);
   const center = useRef<Vec3>([0, 0, 0]);
   const ceiling = useRef(0);
-  const footprint = useRef<[number, number]>([0, 0]);
   const mode = useRef<CameraMode>("orbit");
   const motion = useRef<Motion>({
     targetDistance: 0,
@@ -353,7 +352,6 @@ export function useSchematicCamera({
       orbit.current = { ...start };
       center.current = at;
       ceiling.current = size[1] + HEADROOM;
-      footprint.current = [size[0], size[2]];
       flight.current = null;
       walker.current = null;
       mode.current = "orbit";
@@ -388,12 +386,7 @@ export function useSchematicCamera({
   }, []);
 
   const land = useCallback((eye: Vec3, yaw: number, pitch: number) => {
-    const [width, length] = footprint.current;
-    const inside =
-      eye[0] >= 0 && eye[0] <= width && eye[2] >= 0 && eye[2] <= length;
-    const feet: Vec3 = inside
-      ? [eye[0], eye[1] - EYE_HEIGHT, eye[2]]
-      : [center.current[0], ceiling.current, center.current[2]];
+    const feet: Vec3 = [eye[0], eye[1] - EYE_HEIGHT, eye[2]];
     walker.current = {
       yaw,
       pitch,

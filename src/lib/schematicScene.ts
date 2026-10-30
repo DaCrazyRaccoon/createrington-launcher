@@ -79,6 +79,7 @@ const FLOOR: Box = {
 };
 const WHOLE_BLOCK: Box = { min: [0, 0, 0], max: [1, 1, 1] };
 const FLOOR_LINE: [number, number, number] = [0.28, 0.28, 0.32];
+const FLOOR_MARGIN = 32;
 const START_YAW = 0.75;
 const START_PITCH = 0.5;
 const FIT = 0.72;
@@ -255,11 +256,12 @@ function floorMesh(
   length: number,
 ): Mesh {
   const mesh = new Mesh();
-  for (let x = 0; x <= width; x++) {
-    mesh.addLine(x, 0, 0, x, 0, length, FLOOR_LINE);
+  const margin = Math.max(FLOOR_MARGIN, Math.max(width, length));
+  for (let x = -margin; x <= width + margin; x++) {
+    mesh.addLine(x, 0, -margin, x, 0, length + margin, FLOOR_LINE);
   }
-  for (let z = 0; z <= length; z++) {
-    mesh.addLine(0, 0, z, width, 0, z, FLOOR_LINE);
+  for (let z = -margin; z <= length + margin; z++) {
+    mesh.addLine(-margin, 0, z, width + margin, 0, z, FLOOR_LINE);
   }
   return mesh.rebuild(gl, { pos: true, color: true });
 }
