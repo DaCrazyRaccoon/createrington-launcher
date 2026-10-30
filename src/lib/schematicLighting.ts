@@ -197,8 +197,31 @@ const SHADOW_UNIT = 1;
 const NO_HIGHLIGHT = -1;
 const DIMMED = 0.22;
 
+const GHOST_ALPHA = 0.16;
+const PLAIN_PASS = 0;
+const HIGHLIGHTED_PASS = 1;
+const GHOST_PASS = 2;
+
+const HIGHLIGHT_DECL = `
+  uniform highp float highlighted;
+  varying highp float vMine;
+`;
+
 const HIGHLIGHT_VERTEX = `
-    float dim = (highlighted < 0.0 || abs(blockPos.x - highlighted) < 0.5) ? 1.0 : ${DIMMED.toFixed(3)};
+    float mine = (highlighted < 0.0 || abs(blockPos.x - highlighted) < 0.5) ? 1.0 : 0.0;
+    float dim = mine > 0.5 ? 1.0 : ${DIMMED.toFixed(3)};
+    vMine = mine;
+`;
+
+const GHOST_DECL = `
+  uniform highp float ghost;
+  varying highp float vMine;
+`;
+
+const GHOST_FRAGMENT = `
+    if (ghost > 0.5 && ghost < 1.5 && vMine < 0.5) discard;
+    if (ghost > 1.5 && vMine > 0.5) discard;
+    float alpha = ghost > 1.5 ? texColor.a * ${GHOST_ALPHA.toFixed(3)} : texColor.a;
 `;
 
 const SUN_VERTEX = `
@@ -214,7 +237,7 @@ const SUN_VERTEX = `
   uniform mat4 mLight;
   uniform highp vec3 sunDir;
   uniform highp float normalOffset;
-  uniform highp float highlighted;
+${HIGHLIGHT_DECL}
 
   varying highp vec2 vTexCoord;
   varying highp vec4 vTexLimit;
@@ -250,6 +273,7 @@ const SUN_FRAGMENT = `
 
   uniform sampler2D sampler;
   uniform sampler2D shadowMap;
+${GHOST_DECL}
   uniform highp float pixelSize;
   uniform highp float shadowTexel;
   uniform highp float shadowBias;
@@ -289,7 +313,8 @@ const SUN_FRAGMENT = `
     float sky = normal.y * 0.5 + 0.5;
     float ambient = ${GROUND.toFixed(3)} + ${(SKY - GROUND).toFixed(3)} * sky;
     float light = (ambient + ${SUNLIGHT.toFixed(3)} * sun) * vOcclusion;
-    gl_FragColor = vec4(texColor.rgb * vTintColor * light, texColor.a);
+${GHOST_FRAGMENT}
+    gl_FragColor = vec4(texColor.rgb * vTintColor * light, alpha);
   }
 `;
 
@@ -303,7 +328,7 @@ const FLAT_VERTEX = `
 
   uniform mat4 mView;
   uniform mat4 mProj;
-  uniform highp float highlighted;
+${HIGHLIGHT_DECL}
 
   varying highp vec2 vTexCoord;
   varying highp vec4 vTexLimit;
@@ -330,6 +355,7 @@ const FLAT_FRAGMENT = `
 
   uniform sampler2D sampler;
   uniform highp float pixelSize;
+${GHOST_DECL}
 
   void main(void) {
     vec4 texColor = texture2D(sampler, clamp(vTexCoord,
@@ -337,7 +363,8 @@ const FLAT_FRAGMENT = `
       vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
     ));
     if (texColor.a < 0.01) discard;
-    gl_FragColor = vec4(texColor.xyz * vTintColor * vLighting, texColor.a);
+${GHOST_FRAGMENT}
+    gl_FragColor = vec4(texColor.xyz * vTintColor * vLighting, alpha);
   }
 `;
 
@@ -542,6 +569,8 @@ export class SunlitRenderer extends StructureRenderer {
   lit = true;
   /** The material index every other block is dimmed against, or -1 for none. */
   highlight = NO_HIGHLIGHT;
+  /** With a highlight, whether the other blocks are faint ghosts that hide nothing behind them. */
+  xray = true;
   private readonly builder: ChunkBuilder;
   private readonly textures: Resources;
   private readonly sunProgram: WebGLProgram;
@@ -671,15 +700,7 @@ export class SunlitRenderer extends StructureRenderer {
         gl.getUniformLocation(this.flatProgram, "highlighted"),
         this.highlight,
       );
-      for (const mesh of this.meshes()) {
-        this.drawMesh(mesh, {
-          pos: true,
-          color: true,
-          texture: true,
-          normal: true,
-          blockPos: true,
-        });
-      }
+      this.drawPasses(this.flatProgram);
       return;
     }
     if (this.shadowStale) this.drawShadowMap();
@@ -702,14 +723,29 @@ export class SunlitRenderer extends StructureRenderer {
     gl.activeTexture(gl.TEXTURE0 + SHADOW_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
     gl.activeTexture(gl.TEXTURE0);
-    for (const mesh of this.meshes()) {
-      this.drawMesh(mesh, {
-        pos: true,
-        color: true,
-        texture: true,
-        normal: true,
-        blockPos: true,
-      });
+    this.drawPasses(this.sunProgram);
+  }
+
+  private drawPasses(program: WebGLProgram): void {
+    const gl = this.gl;
+    const ghost = gl.getUniformLocation(program, "ghost");
+    const passes =
+      this.highlight >= 0 && this.xray
+        ? [HIGHLIGHTED_PASS, GHOST_PASS]
+        : [PLAIN_PASS];
+    for (const pass of passes) {
+      gl.uniform1f(ghost, pass);
+      if (pass === GHOST_PASS) gl.depthMask(false);
+      for (const mesh of this.meshes()) {
+        this.drawMesh(mesh, {
+          pos: true,
+          color: true,
+          texture: true,
+          normal: true,
+          blockPos: true,
+        });
+      }
+      if (pass === GHOST_PASS) gl.depthMask(true);
     }
   }
 

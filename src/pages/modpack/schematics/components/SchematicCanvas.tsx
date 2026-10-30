@@ -9,7 +9,10 @@ import { Button, Slider, Tabs, TabsList } from "@createrington/ui";
 import {
   Camera as CameraIcon,
   Check,
+  Eye,
   Footprints,
+  Hand,
+  MousePointer2,
   Orbit,
   Plane,
   RotateCcw,
@@ -24,6 +27,7 @@ import {
 import { blockName, layerLabel, type SchematicView } from "@/lib/schematics";
 import { captureName, saveScreenshot } from "@/lib/screenshots";
 import { showFailure, showSaved } from "@/lib/toasts";
+import { typingIn, viewerAction, type ViewerAction } from "@/lib/viewerKeys";
 import type { Solids } from "@/lib/walking";
 import { Hint } from "@/components/ui/hint";
 import { SegmentTab } from "@/components/ui/tabs";
@@ -62,13 +66,21 @@ function samePick(a: Pick | null, b: Pick | null): boolean {
   );
 }
 
+type Tool = "drag" | "pick";
+
 const MODES: { id: CameraMode; label: string; icon: typeof Orbit }[] = [
   { id: "orbit", label: "Orbit", icon: Orbit },
   { id: "flight", label: "Fly", icon: Plane },
   { id: "walk", label: "Walk", icon: Footprints },
 ];
 
+const TOOLS: { id: Tool; label: string; icon: typeof Hand }[] = [
+  { id: "drag", label: "Drag", icon: Hand },
+  { id: "pick", label: "Pick", icon: MousePointer2 },
+];
+
 const CANNOT_DRAW = "This schematic could not be drawn.";
+const PICK_HINT = "Click a block to pick its material";
 
 const HINTS: Record<CameraMode, string> = {
   orbit: "Drag to turn, scroll to zoom",
@@ -102,9 +114,13 @@ export function SchematicCanvas({
   const [ready, setReady] = useState(false);
   const [layers, setLayers] = useState<number | null>(null);
   const [lit, setLit] = useState(true);
+  const [xray, setXray] = useState(true);
+  const [tool, setTool] = useState<Tool>("drag");
   const [broken, setBroken] = useState(false);
   const litRef = useRef(lit);
+  const xrayRef = useRef(xray);
   const highlightRef = useRef(highlighted);
+  const actions = useRef<(action: ViewerAction) => void>(() => undefined);
   const height = view?.size[1] ?? 1;
   const shownLayers = layers ?? height;
 
@@ -178,6 +194,7 @@ export function SchematicCanvas({
           return;
         }
         made.setLit(litRef.current);
+        made.setXray(xrayRef.current);
         made.setHighlight(highlightRef.current);
         scene.current = made;
         center.current = centerOf(bounds);
@@ -210,6 +227,52 @@ export function SchematicCanvas({
     redraw();
   }
 
+  function toggleXray() {
+    const next = !xray;
+    xrayRef.current = next;
+    setXray(next);
+    scene.current?.setXray(next);
+    redraw();
+  }
+
+  function stepLayers(by: number) {
+    const next = Math.max(1, Math.min(height, shownLayers + by));
+    if (next !== shownLayers) showLayers(next);
+  }
+
+  actions.current = (action) => {
+    if (!ready) return;
+    if (action === "orbit" || action === "flight" || action === "walk") {
+      rig.setMode(action);
+    } else if (action === "pick" || action === "drag") {
+      setTool(action);
+    } else if (action === "capture") {
+      capture();
+    } else if (action === "lighting") {
+      toggleSun();
+    } else if (action === "xray") {
+      toggleXray();
+    } else if (action === "reset") {
+      rig.reset();
+    } else if (action === "layer-down") {
+      stepLayers(-1);
+    } else {
+      stepLayers(1);
+    }
+  };
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (document.pointerLockElement || typingIn(event.target)) return;
+      const action = viewerAction(event);
+      if (!action) return;
+      event.preventDefault();
+      actions.current(action);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   function capture() {
     const element = canvas.current;
     const made = scene.current;
@@ -237,15 +300,17 @@ export function SchematicCanvas({
     redraw();
   }, [highlighted, redraw]);
 
+  const picking = rig.mode === "orbit" && tool === "pick";
+
   function onPointerDown(event: PointerEvent<HTMLCanvasElement>) {
     pressedAt.current = [event.clientX, event.clientY];
-    rig.onPointerDown(event);
+    if (!picking) rig.onPointerDown(event);
   }
 
   function onPointerMove(event: PointerEvent<HTMLCanvasElement>) {
-    rig.onPointerMove(event);
+    if (!picking) rig.onPointerMove(event);
     if (rig.mode !== "orbit" || !lastDraw.current) return;
-    if (event.buttons !== 0) {
+    if (event.buttons !== 0 && !picking) {
       lookAway();
       return;
     }
@@ -258,10 +323,10 @@ export function SchematicCanvas({
   }
 
   function onPointerUp(event: PointerEvent<HTMLCanvasElement>) {
-    rig.onPointerUp();
+    if (!picking) rig.onPointerUp();
     const pressed = pressedAt.current;
     pressedAt.current = null;
-    if (!pressed || rig.mode !== "orbit" || !lastDraw.current) return;
+    if (!pressed || !picking || !lastDraw.current) return;
     const moved = Math.hypot(
       event.clientX - pressed[0],
       event.clientY - pressed[1],
@@ -273,11 +338,14 @@ export function SchematicCanvas({
       event.clientX - box.left,
       event.clientY - box.top,
     );
-    const under = lookedRef.current;
-    if (under) onHighlight(under.name === highlighted ? null : under.name);
+    onHighlight(lookedRef.current?.name ?? null);
   }
 
-  const hint = rig.locked ? HELD_HINTS[rig.mode] : HINTS[rig.mode];
+  const hint = rig.locked
+    ? HELD_HINTS[rig.mode]
+    : picking
+      ? PICK_HINT
+      : HINTS[rig.mode];
 
   return (
     <div className="bg-background relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-md ring-1 ring-white/8">
@@ -285,9 +353,11 @@ export function SchematicCanvas({
         ref={canvas}
         aria-label={label}
         className={
-          rig.mode === "orbit"
-            ? "size-full cursor-grab touch-none active:cursor-grabbing"
-            : "size-full cursor-crosshair touch-none"
+          picking
+            ? "size-full cursor-default touch-none"
+            : rig.mode === "orbit"
+              ? "size-full cursor-grab touch-none active:cursor-grabbing"
+              : "size-full cursor-crosshair touch-none"
         }
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -339,6 +409,29 @@ export function SchematicCanvas({
             ))}
           </TabsList>
         </Tabs>
+        <Tabs
+          value={tool}
+          className="contents"
+          onValueChange={(next) => setTool(next as Tool)}
+        >
+          <TabsList
+            aria-label="What a click does"
+            className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
+          >
+            {TOOLS.map(({ id, label: use, icon: Icon }) => (
+              <Hint key={id} text={use} side="bottom">
+                <SegmentTab
+                  value={id}
+                  aria-label={use}
+                  className="w-7 px-0"
+                  disabled={!ready || rig.mode !== "orbit"}
+                >
+                  <Icon />
+                </SegmentTab>
+              </Hint>
+            ))}
+          </TabsList>
+        </Tabs>
         <span className="text-muted-foreground pointer-events-none text-xs">
           {hint}
         </span>
@@ -364,11 +457,11 @@ export function SchematicCanvas({
           {layerLabel(shownLayers, height)}
         </span>
         <span className="mx-0.5 h-4 w-px bg-white/10" />
-        <Hint text="Sun" side="top">
+        <Hint text="Lighting" side="top">
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Sun"
+            aria-label="Lighting"
             aria-pressed={lit}
             className={lit ? "text-foreground" : ICON_BUTTON}
             disabled={!ready}
@@ -377,11 +470,24 @@ export function SchematicCanvas({
             <Sun />
           </Button>
         </Hint>
-        <Hint text="Capture the view" side="top">
+        <Hint text="X-ray" side="top">
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Capture the view"
+            aria-label="X-ray"
+            aria-pressed={xray}
+            className={xray ? "text-foreground" : ICON_BUTTON}
+            disabled={!ready}
+            onClick={toggleXray}
+          >
+            <Eye />
+          </Button>
+        </Hint>
+        <Hint text="Capture" side="top">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Capture"
             className={ICON_BUTTON}
             disabled={!ready}
             onClick={capture}
@@ -389,11 +495,11 @@ export function SchematicCanvas({
             {shot ? <Check className="text-success" /> : <CameraIcon />}
           </Button>
         </Hint>
-        <Hint text="Reset the view" side="top">
+        <Hint text="Reset" side="top">
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Reset the view"
+            aria-label="Reset"
             className={ICON_BUTTON}
             disabled={!ready}
             onClick={rig.reset}

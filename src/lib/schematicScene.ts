@@ -58,6 +58,7 @@ export interface Scene {
   built: Promise<void>;
   pick: (ray: Ray) => Pick | null;
   setHighlight: (name: string | null) => void;
+  setXray: (on: boolean) => void;
   draw: (
     camera: Camera,
     width: number,
@@ -685,6 +686,9 @@ export async function createScene(
     },
     setHighlight(name) {
       renderer.highlight = name === null ? -1 : materials.indexOf(name);
+    },
+    setXray(on) {
+      renderer.xray = on;
     },
     solids,
     dispose() {
