@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Slider, Tabs, TabsList } from "@createrington/ui";
-import { Footprints, Orbit, Plane, RotateCcw } from "lucide-react";
+import { Footprints, Orbit, Plane, RotateCcw, Sun } from "lucide-react";
 import type { Camera, Scene } from "@/lib/schematicScene";
 import { layerLabel, type SchematicView } from "@/lib/schematics";
 import type { Solids } from "@/lib/walking";
@@ -42,6 +42,8 @@ export function SchematicCanvas({
   const scene = useRef<Scene | null>(null);
   const [ready, setReady] = useState(false);
   const [layers, setLayers] = useState<number | null>(null);
+  const [lit, setLit] = useState(true);
+  const litRef = useRef(lit);
   const height = view?.size[1] ?? 1;
   const shownLayers = layers ?? height;
 
@@ -85,6 +87,7 @@ export function SchematicCanvas({
           made.dispose();
           return;
         }
+        made.setLit(litRef.current);
         scene.current = made;
         setReady(true);
         fit(fitCamera(bounds), centerOf(bounds), view.size);
@@ -103,6 +106,14 @@ export function SchematicCanvas({
   function showLayers(top: number) {
     setLayers(top);
     void scene.current?.showLayers(top).then(redraw);
+  }
+
+  function toggleSun() {
+    const next = !lit;
+    litRef.current = next;
+    setLit(next);
+    scene.current?.setLit(next);
+    redraw();
   }
 
   const hint = rig.locked ? HELD_HINTS[rig.mode] : HINTS[rig.mode];
@@ -154,16 +165,29 @@ export function SchematicCanvas({
           {hint}
         </span>
       </div>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Reset the view"
-        className="text-muted-foreground absolute top-2 right-2"
-        disabled={!ready}
-        onClick={rig.reset}
-      >
-        <RotateCcw />
-      </Button>
+      <div className="absolute top-2 right-2 flex items-center gap-1">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Sun"
+          aria-pressed={lit}
+          className={lit ? "text-foreground" : "text-muted-foreground"}
+          disabled={!ready}
+          onClick={toggleSun}
+        >
+          <Sun />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Reset the view"
+          className="text-muted-foreground"
+          disabled={!ready}
+          onClick={rig.reset}
+        >
+          <RotateCcw />
+        </Button>
+      </div>
       <div className="bg-background/85 absolute inset-x-3 bottom-3 flex h-10 items-center gap-3 rounded-lg px-3.5 ring-1 ring-white/8">
         <span className="text-muted-foreground text-xs">Layers</span>
         <Slider

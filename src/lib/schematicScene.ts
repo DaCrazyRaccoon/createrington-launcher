@@ -5,10 +5,10 @@ import {
   BlockDefinition,
   BlockModel,
   Mesh,
-  StructureRenderer,
   type Resources,
 } from "deepslate/render";
 import { copycatBoxes, copycatTag, installCopycats } from "./copycats";
+import { SunlitRenderer, type OpaqueAt } from "./schematicLighting";
 import type { SchematicView } from "./schematics";
 import type { Box, Solids } from "./walking";
 
@@ -49,6 +49,7 @@ export interface Scene {
     floor?: boolean,
   ) => void;
   showLayers: (top: number) => Promise<void>;
+  setLit: (lit: boolean) => void;
   solids: Solids;
   dispose: () => void;
 }
@@ -84,7 +85,7 @@ const START_YAW = 0.75;
 const START_PITCH = 0.5;
 const FIT = 0.72;
 
-class SceneRenderer extends StructureRenderer {
+class SceneRenderer extends SunlitRenderer {
   aspect?: number;
   far?: number;
 
@@ -364,11 +365,14 @@ export async function createScene(
     return new BlockState(Identifier.parse(name), block.properties);
   });
   const tags = view.palette.map(copycatTag);
+  const opaque = new Set(view.opaque);
+  const hides = view.palette.map((block) => opaque.has(block.name));
   const [width, height, length] = view.size;
   const keyOf = (x: number, y: number, z: number) =>
     (x * height + y) * length + z;
   const all: Placed[] = [];
   const byKey = new Map<number, Placed>();
+  const opaqueGrid = new Uint8Array(width * height * length);
   for (let at = 0; at + 3 < view.blocks.length; at += 4) {
     const [x, y, z, state] = view.blocks.slice(at, at + 4);
     const placed: Placed = {
@@ -379,9 +383,19 @@ export async function createScene(
     };
     all.push(placed);
     byKey.set(keyOf(x, y, z), placed);
+    if (hides[state]) opaqueGrid[keyOf(x, y, z)] = 1;
   }
-  const center = centerOf(boundsOf(view));
+  const extent = boundsOf(view);
+  const center = centerOf(extent);
   const resources = resourcesOf(view, atlas);
+  const opaqueAt: OpaqueAt = (x, y, z) =>
+    x >= 0 &&
+    y >= 0 &&
+    z >= 0 &&
+    x < width &&
+    y < top &&
+    z < length &&
+    opaqueGrid[keyOf(x, y, z)] === 1;
   const shapes = new Map<number, Box[]>();
 
   function shapesOf(index: number): Box[] {
@@ -431,10 +445,13 @@ export async function createScene(
       return byKey.get(keyOf(x, y, z)) ?? null;
     },
   };
-  const renderer = new SceneRenderer(gl, structure, resources, {
-    chunkSize: CHUNK,
-    useInvisibleBlockBuffer: false,
-  });
+  const renderer = new SceneRenderer(
+    gl,
+    structure,
+    resources,
+    { chunkSize: CHUNK, useInvisibleBlockBuffer: false },
+    { extent, opaqueAt },
+  );
   (renderer as unknown as { gridMesh: Mesh }).gridMesh = floorMesh(
     gl,
     width,
@@ -487,9 +504,13 @@ export async function createScene(
       shown = top >= height ? all : all.filter((placed) => placed.pos[1] < top);
       return build();
     },
+    setLit(lit) {
+      renderer.lit = lit;
+    },
     solids,
     dispose() {
       disposed = true;
+      renderer.dispose();
     },
   };
 }
