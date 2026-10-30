@@ -84,7 +84,9 @@ export function SchematicViewer({
     dialog.current?.focus();
     function onKeyDown(event: KeyboardEvent) {
       const now = keys.current;
-      if (event.key === "Escape") {
+      if (document.pointerLockElement) {
+        return;
+      } else if (event.key === "Escape") {
         event.preventDefault();
         now.close();
       } else if (onSlider(event)) {

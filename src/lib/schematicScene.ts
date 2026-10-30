@@ -12,10 +12,25 @@ import type { SchematicView } from "./schematics";
 
 installCopycats();
 
-export interface Camera {
+export interface Orbit {
+  kind: "orbit";
   yaw: number;
   pitch: number;
   distance: number;
+}
+
+export interface Flight {
+  kind: "flight";
+  yaw: number;
+  pitch: number;
+  position: [number, number, number];
+}
+
+export type Camera = Orbit | Flight;
+
+export interface Headings {
+  forward: [number, number, number];
+  right: [number, number, number];
 }
 
 export interface Bounds {
@@ -83,10 +98,11 @@ export function centerOf(bounds: Bounds): [number, number, number] {
   ) as [number, number, number];
 }
 
-export function fitCamera(bounds: Bounds): Camera {
+export function fitCamera(bounds: Bounds): Orbit {
   const sides = [0, 1, 2].map((axis) => bounds.high[axis] - bounds.low[axis]);
   const radius = Math.max(1, Math.hypot(...sides) / 2);
   return {
+    kind: "orbit",
     yaw: START_YAW,
     pitch: START_PITCH,
     distance: (radius / Math.sin(FIELD_OF_VIEW / 2)) * FIT,
@@ -98,11 +114,68 @@ export function viewMatrix(
   center: [number, number, number],
 ): mat4 {
   const view = mat4.create();
-  mat4.translate(view, view, [0, 0, -camera.distance]);
-  mat4.rotateX(view, view, camera.pitch);
-  mat4.rotateY(view, view, camera.yaw);
-  mat4.translate(view, view, [-center[0], -center[1], -center[2]]);
+  if (camera.kind === "orbit") {
+    mat4.translate(view, view, [0, 0, -camera.distance]);
+    mat4.rotateX(view, view, camera.pitch);
+    mat4.rotateY(view, view, camera.yaw);
+    mat4.translate(view, view, [-center[0], -center[1], -center[2]]);
+  } else {
+    const [x, y, z] = camera.position;
+    mat4.rotateX(view, view, camera.pitch);
+    mat4.rotateY(view, view, camera.yaw);
+    mat4.translate(view, view, [-x, -y, -z]);
+  }
   return view;
+}
+
+export function lookDirection(camera: {
+  yaw: number;
+  pitch: number;
+}): [number, number, number] {
+  return [
+    Math.sin(camera.yaw) * Math.cos(camera.pitch),
+    -Math.sin(camera.pitch),
+    -Math.cos(camera.yaw) * Math.cos(camera.pitch),
+  ];
+}
+
+export function headingsOf(camera: { yaw: number }): Headings {
+  return {
+    forward: [Math.sin(camera.yaw), 0, -Math.cos(camera.yaw)],
+    right: [Math.cos(camera.yaw), 0, Math.sin(camera.yaw)],
+  };
+}
+
+export function takeOff(
+  orbit: Orbit,
+  center: [number, number, number],
+): Flight {
+  const look = lookDirection(orbit);
+  return {
+    kind: "flight",
+    yaw: orbit.yaw,
+    pitch: orbit.pitch,
+    position: [
+      center[0] - look[0] * orbit.distance,
+      center[1] - look[1] * orbit.distance,
+      center[2] - look[2] * orbit.distance,
+    ],
+  };
+}
+
+export function approach(
+  current: number,
+  target: number,
+  seconds: number,
+  timeConstant: number,
+): number {
+  return current + (target - current) * (1 - Math.exp(-seconds / timeConstant));
+}
+
+export function farOf(camera: Camera): number {
+  return camera.kind === "orbit"
+    ? Math.max(MIN_FAR, camera.distance * 4)
+    : MIN_FAR;
 }
 
 async function atlasOf(url: string): Promise<ImageData> {
@@ -239,7 +312,7 @@ export async function createScene(
     draw(camera, drawWidth, drawHeight) {
       if (disposed) return;
       renderer.aspect = drawWidth / Math.max(1, drawHeight);
-      renderer.far = Math.max(MIN_FAR, camera.distance * 4);
+      renderer.far = farOf(camera);
       renderer.setViewport(0, 0, drawWidth, drawHeight);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);

@@ -1,15 +1,13 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type PointerEvent,
-  type WheelEvent,
-} from "react";
-import { Button, Slider } from "@createrington/ui";
-import { RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Slider, Tabs, TabsList } from "@createrington/ui";
+import { Orbit, Plane, RotateCcw } from "lucide-react";
 import type { Camera, Scene } from "@/lib/schematicScene";
 import { layerLabel, type SchematicView } from "@/lib/schematics";
+import { SegmentTab } from "@/components/ui/tabs";
+import {
+  useSchematicCamera,
+  type CameraMode,
+} from "@/pages/modpack/schematics/hooks/use-schematic-camera";
 
 interface SchematicCanvasProps {
   view: SchematicView | null;
@@ -17,11 +15,17 @@ interface SchematicCanvasProps {
   label: string;
 }
 
-const TURN_PER_PIXEL = 0.01;
-const ZOOM_PER_WHEEL = 0.0015;
-const MIN_DISTANCE = 2;
-const MAX_ZOOM_OUT = 4;
-const MAX_PITCH = 1.5;
+const MODES: { id: CameraMode; label: string; icon: typeof Orbit }[] = [
+  { id: "orbit", label: "Orbit", icon: Orbit },
+  { id: "flight", label: "Fly", icon: Plane },
+];
+
+const HINTS: Record<CameraMode, string> = {
+  orbit: "Drag to turn, scroll to zoom",
+  flight: "Click to take the controls",
+};
+const FLYING_HINT =
+  "W A S D to move, Space and Shift for up and down, Ctrl to sprint, scroll for speed, Esc to let go";
 
 export function SchematicCanvas({
   view,
@@ -30,34 +34,29 @@ export function SchematicCanvas({
 }: SchematicCanvasProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
-  const camera = useRef<Camera | null>(null);
-  const start = useRef<Camera | null>(null);
-  const frame = useRef(0);
-  const drag = useRef<{ x: number; y: number } | null>(null);
   const [ready, setReady] = useState(false);
   const [layers, setLayers] = useState<number | null>(null);
   const height = view?.size[1] ?? 1;
   const shownLayers = layers ?? height;
 
-  const redraw = useCallback(() => {
-    cancelAnimationFrame(frame.current);
-    frame.current = requestAnimationFrame(() => {
-      const element = canvas.current;
-      const now = camera.current;
-      if (!element || !now || !scene.current) return;
-      const width = Math.max(
-        1,
-        Math.round(element.clientWidth * devicePixelRatio),
-      );
-      const tall = Math.max(
-        1,
-        Math.round(element.clientHeight * devicePixelRatio),
-      );
-      if (element.width !== width) element.width = width;
-      if (element.height !== tall) element.height = tall;
-      scene.current.draw(now, width, tall);
-    });
+  const draw = useCallback((camera: Camera) => {
+    const element = canvas.current;
+    if (!element || !scene.current) return;
+    const width = Math.max(
+      1,
+      Math.round(element.clientWidth * devicePixelRatio),
+    );
+    const tall = Math.max(
+      1,
+      Math.round(element.clientHeight * devicePixelRatio),
+    );
+    if (element.width !== width) element.width = width;
+    if (element.height !== tall) element.height = tall;
+    scene.current.draw(camera, width, tall);
   }, []);
+
+  const rig = useSchematicCamera({ canvas, draw });
+  const { fit, redraw } = rig;
 
   useEffect(() => {
     const element = canvas.current;
@@ -66,10 +65,8 @@ export function SchematicCanvas({
     if (!gl) return;
     let stopped = false;
     void import("@/lib/schematicScene").then(
-      async ({ boundsOf, createScene, fitCamera }) => {
-        const fitted = fitCamera(boundsOf(view));
-        start.current = fitted;
-        camera.current = { ...fitted };
+      async ({ boundsOf, centerOf, createScene, fitCamera }) => {
+        const bounds = boundsOf(view);
         const made = await createScene(gl, view, () => {
           if (!stopped) redraw();
         });
@@ -79,7 +76,7 @@ export function SchematicCanvas({
         }
         scene.current = made;
         setReady(true);
-        redraw();
+        fit(fitCamera(bounds), centerOf(bounds));
       },
     );
     const resized = new ResizeObserver(() => redraw());
@@ -87,68 +84,33 @@ export function SchematicCanvas({
     return () => {
       stopped = true;
       resized.disconnect();
-      cancelAnimationFrame(frame.current);
       scene.current?.dispose();
       scene.current = null;
     };
-  }, [view, redraw]);
-
-  function turn(event: PointerEvent<HTMLCanvasElement>) {
-    const from = drag.current;
-    const now = camera.current;
-    if (!from || !now) return;
-    now.yaw += (event.clientX - from.x) * TURN_PER_PIXEL;
-    now.pitch = Math.max(
-      -MAX_PITCH,
-      Math.min(
-        MAX_PITCH,
-        now.pitch + (event.clientY - from.y) * TURN_PER_PIXEL,
-      ),
-    );
-    drag.current = { x: event.clientX, y: event.clientY };
-    redraw();
-  }
-
-  function zoom(event: WheelEvent<HTMLCanvasElement>) {
-    const now = camera.current;
-    const fitted = start.current;
-    if (!now || !fitted) return;
-    now.distance = Math.max(
-      MIN_DISTANCE,
-      Math.min(
-        fitted.distance * MAX_ZOOM_OUT,
-        now.distance * Math.exp(event.deltaY * ZOOM_PER_WHEEL),
-      ),
-    );
-    redraw();
-  }
-
-  function reset() {
-    if (!start.current) return;
-    camera.current = { ...start.current };
-    redraw();
-  }
+  }, [view, fit, redraw]);
 
   function showLayers(top: number) {
     setLayers(top);
     void scene.current?.showLayers(top).then(redraw);
   }
 
+  const hint = rig.locked ? FLYING_HINT : HINTS[rig.mode];
+
   return (
     <div className="bg-background relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-md ring-1 ring-white/8">
       <canvas
         ref={canvas}
         aria-label={label}
-        className="size-full cursor-grab touch-none active:cursor-grabbing"
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { x: event.clientX, y: event.clientY };
-        }}
-        onPointerMove={turn}
-        onPointerUp={() => {
-          drag.current = null;
-        }}
-        onWheel={zoom}
+        className={
+          rig.mode === "orbit"
+            ? "size-full cursor-grab touch-none active:cursor-grabbing"
+            : "size-full cursor-crosshair touch-none"
+        }
+        onPointerDown={rig.onPointerDown}
+        onPointerMove={rig.onPointerMove}
+        onPointerUp={rig.onPointerUp}
+        onPointerCancel={rig.onPointerUp}
+        onWheel={rig.onWheel}
       />
       {failure !== null ? (
         <p className="text-muted-foreground absolute inset-0 grid place-items-center px-6 text-center">
@@ -159,16 +121,35 @@ export function SchematicCanvas({
           Loading the blocks
         </p>
       ) : null}
-      <span className="text-muted-foreground pointer-events-none absolute top-3 left-3.5 text-xs">
-        Drag to turn, scroll to zoom
-      </span>
+      <div className="absolute top-2 left-2 flex items-center gap-3">
+        <Tabs
+          value={rig.mode}
+          className="contents"
+          onValueChange={(next) => rig.setMode(next as CameraMode)}
+        >
+          <TabsList
+            aria-label="How to move"
+            className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
+          >
+            {MODES.map(({ id, label: name, icon: Icon }) => (
+              <SegmentTab key={id} value={id} disabled={!ready}>
+                <Icon />
+                {name}
+              </SegmentTab>
+            ))}
+          </TabsList>
+        </Tabs>
+        <span className="text-muted-foreground pointer-events-none text-xs">
+          {hint}
+        </span>
+      </div>
       <Button
         variant="ghost"
         size="icon-sm"
         aria-label="Reset the view"
         className="text-muted-foreground absolute top-2 right-2"
         disabled={!ready}
-        onClick={reset}
+        onClick={rig.reset}
       >
         <RotateCcw />
       </Button>
