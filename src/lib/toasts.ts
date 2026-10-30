@@ -76,6 +76,17 @@ export function showFinished(
   show(id, card);
 }
 
+export function showSaved(title: string, description: string): void {
+  const id = `saved-${++count}`;
+  show(id, () =>
+    createElement(FinishedToast, {
+      title,
+      description,
+      onClose: () => forget(id),
+    }),
+  );
+}
+
 export function holdToasts(): void {
   live.forEach((card, id) => toast.custom(card, { id, duration: Infinity }));
 }

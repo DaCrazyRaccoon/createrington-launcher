@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Slider, Tabs, TabsList } from "@createrington/ui";
-import { Footprints, Orbit, Plane, RotateCcw, Sun } from "lucide-react";
+import {
+  Camera as CameraIcon,
+  Check,
+  Footprints,
+  Orbit,
+  Plane,
+  RotateCcw,
+  Sun,
+} from "lucide-react";
 import type { Camera, Scene } from "@/lib/schematicScene";
 import { layerLabel, type SchematicView } from "@/lib/schematics";
+import { captureName, saveScreenshot } from "@/lib/screenshots";
+import { showFailure, showSaved } from "@/lib/toasts";
 import type { Solids } from "@/lib/walking";
+import { Hint } from "@/components/ui/hint";
 import { SegmentTab } from "@/components/ui/tabs";
 import {
   useSchematicCamera,
@@ -11,10 +22,21 @@ import {
 } from "@/pages/modpack/schematics/hooks/use-schematic-camera";
 
 interface SchematicCanvasProps {
+  instance: string;
+  name: string;
   view: SchematicView | null;
   failure: string | null;
   label: string;
 }
+
+interface LastDraw {
+  camera: Camera;
+  floor: boolean;
+}
+
+const SAVED_TITLE = "Saved to Screenshots";
+const SHOT_MS = 1500;
+const ICON_BUTTON = "text-muted-foreground";
 
 const MODES: { id: CameraMode; label: string; icon: typeof Orbit }[] = [
   { id: "orbit", label: "Orbit", icon: Orbit },
@@ -36,12 +58,17 @@ const HELD_HINTS: Record<CameraMode, string> = {
   walk: "W A S D to walk, Space to jump, Ctrl to sprint, Shift to sneak, Esc to let go",
 };
 export function SchematicCanvas({
+  instance,
+  name,
   view,
   failure,
   label,
 }: SchematicCanvasProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
+  const lastDraw = useRef<LastDraw | null>(null);
+  const shotTimer = useRef(0);
+  const [shot, setShot] = useState(false);
   const [ready, setReady] = useState(false);
   const [layers, setLayers] = useState<number | null>(null);
   const [lit, setLit] = useState(true);
@@ -63,6 +90,7 @@ export function SchematicCanvas({
     );
     if (element.width !== width) element.width = width;
     if (element.height !== tall) element.height = tall;
+    lastDraw.current = { camera, floor };
     scene.current.draw(camera, width, tall, floor);
   }, []);
 
@@ -122,6 +150,27 @@ export function SchematicCanvas({
     redraw();
   }
 
+  function capture() {
+    const element = canvas.current;
+    const made = scene.current;
+    const last = lastDraw.current;
+    if (!element || !made || !last) return;
+    made.draw(last.camera, element.width, element.height, last.floor, true);
+    const image = element.toDataURL("image/png");
+    redraw();
+    saveScreenshot(instance, captureName(name, new Date()), image).then(
+      (file) => {
+        setShot(true);
+        window.clearTimeout(shotTimer.current);
+        shotTimer.current = window.setTimeout(() => setShot(false), SHOT_MS);
+        showSaved(SAVED_TITLE, file);
+      },
+      showFailure,
+    );
+  }
+
+  useEffect(() => () => window.clearTimeout(shotTimer.current), []);
+
   const hint = rig.locked ? HELD_HINTS[rig.mode] : HINTS[rig.mode];
 
   return (
@@ -159,11 +208,17 @@ export function SchematicCanvas({
             aria-label="How to move"
             className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
           >
-            {MODES.map(({ id, label: name, icon: Icon }) => (
-              <SegmentTab key={id} value={id} disabled={!ready}>
-                <Icon />
-                {name}
-              </SegmentTab>
+            {MODES.map(({ id, label: mode, icon: Icon }) => (
+              <Hint key={id} text={mode} side="bottom">
+                <SegmentTab
+                  value={id}
+                  aria-label={mode}
+                  className="w-7 px-0"
+                  disabled={!ready}
+                >
+                  <Icon />
+                </SegmentTab>
+              </Hint>
             ))}
           </TabsList>
         </Tabs>
@@ -171,30 +226,7 @@ export function SchematicCanvas({
           {hint}
         </span>
       </div>
-      <div className="absolute top-2 right-2 flex items-center gap-1">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Sun"
-          aria-pressed={lit}
-          className={lit ? "text-foreground" : "text-muted-foreground"}
-          disabled={!ready}
-          onClick={toggleSun}
-        >
-          <Sun />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Reset the view"
-          className="text-muted-foreground"
-          disabled={!ready}
-          onClick={rig.reset}
-        >
-          <RotateCcw />
-        </Button>
-      </div>
-      <div className="bg-background/85 absolute inset-x-3 bottom-3 flex h-10 items-center gap-3 rounded-lg px-3.5 ring-1 ring-white/8">
+      <div className="bg-background/85 absolute inset-x-3 bottom-3 flex h-10 items-center gap-3 rounded-lg pr-1.5 pl-3.5 ring-1 ring-white/8">
         <span className="text-muted-foreground text-xs">Layers</span>
         <Slider
           aria-label="Show the layers up to"
@@ -214,6 +246,44 @@ export function SchematicCanvas({
         <span className="w-18 text-right text-xs tabular-nums">
           {layerLabel(shownLayers, height)}
         </span>
+        <span className="mx-0.5 h-4 w-px bg-white/10" />
+        <Hint text="Sun" side="top">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Sun"
+            aria-pressed={lit}
+            className={lit ? "text-foreground" : ICON_BUTTON}
+            disabled={!ready}
+            onClick={toggleSun}
+          >
+            <Sun />
+          </Button>
+        </Hint>
+        <Hint text="Capture the view" side="top">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Capture the view"
+            className={ICON_BUTTON}
+            disabled={!ready}
+            onClick={capture}
+          >
+            {shot ? <Check className="text-success" /> : <CameraIcon />}
+          </Button>
+        </Hint>
+        <Hint text="Reset the view" side="top">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Reset the view"
+            className={ICON_BUTTON}
+            disabled={!ready}
+            onClick={rig.reset}
+          >
+            <RotateCcw />
+          </Button>
+        </Hint>
       </div>
     </div>
   );

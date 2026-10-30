@@ -530,6 +530,12 @@ export class SunlitRenderer extends StructureRenderer {
     lighting: Lighting,
   ) {
     super(gl, structure, resources, options);
+    gl.blendFuncSeparate(
+      gl.SRC_ALPHA,
+      gl.ONE_MINUS_SRC_ALPHA,
+      gl.ONE,
+      gl.ONE_MINUS_SRC_ALPHA,
+    );
     this.textures = resources;
     this.builder = new ChunkBuilder(
       gl,

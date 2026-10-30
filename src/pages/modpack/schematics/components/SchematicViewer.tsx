@@ -171,6 +171,8 @@ export function SchematicViewer({
         </button>
         <SchematicCanvas
           key={`${instance}/${schematic.file}`}
+          instance={instance}
+          name={schematic.name}
           view={view}
           failure={failure}
           label={label}

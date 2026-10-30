@@ -3,6 +3,7 @@ import { Toaster } from "@createrington/ui";
 import { holdToasts, releaseToasts } from "@/lib/toasts";
 
 const TITLE_BAR_PX = 36;
+const ABOVE_VIEWERS = 55;
 
 export function Toasts() {
   useEffect(() => {
@@ -19,7 +20,7 @@ export function Toasts() {
       position="top-right"
       offset={{ top: TITLE_BAR_PX + 8, right: 12 }}
       visibleToasts={3}
-      style={{ zIndex: 40, fontFamily: "inherit" }}
+      style={{ zIndex: ABOVE_VIEWERS, fontFamily: "inherit" }}
     />
   );
 }

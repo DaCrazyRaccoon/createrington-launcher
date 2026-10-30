@@ -47,6 +47,7 @@ export interface Scene {
     width: number,
     height: number,
     floor?: boolean,
+    opaque?: boolean,
   ) => void;
   showLayers: (top: number) => Promise<void>;
   setLit: (lit: boolean) => void;
@@ -86,6 +87,7 @@ const FLOOR: Box = {
 };
 const WHOLE_BLOCK: Box = { min: [0, 0, 0], max: [1, 1, 1] };
 const FLOOR_LINE: [number, number, number] = [0.28, 0.28, 0.32];
+const BACKDROP: [number, number, number] = [15 / 255, 15 / 255, 19 / 255];
 const FLOOR_MARGIN = 32;
 const START_YAW = 0.75;
 const START_PITCH = 0.5;
@@ -514,12 +516,13 @@ export async function createScene(
   await nextFrame();
   return {
     built: build(chunks),
-    draw(camera, drawWidth, drawHeight, floor = false) {
+    draw(camera, drawWidth, drawHeight, floor = false, opaque = false) {
       if (disposed) return;
       renderer.aspect = drawWidth / Math.max(1, drawHeight);
       renderer.far = farOf(camera);
       renderer.setViewport(0, 0, drawWidth, drawHeight);
-      gl.clearColor(0, 0, 0, 0);
+      if (opaque) gl.clearColor(...BACKDROP, 1);
+      else gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const view = viewMatrix(camera, center);
       if (floor) renderer.drawGrid(view);
