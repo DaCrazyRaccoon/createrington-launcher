@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Slider, Tabs, TabsList } from "@createrington/ui";
-import { Orbit, Plane, RotateCcw } from "lucide-react";
+import { Footprints, Orbit, Plane, RotateCcw } from "lucide-react";
 import type { Camera, Scene } from "@/lib/schematicScene";
 import { layerLabel, type SchematicView } from "@/lib/schematics";
+import type { Solids } from "@/lib/walking";
 import { SegmentTab } from "@/components/ui/tabs";
 import {
   useSchematicCamera,
@@ -18,15 +19,20 @@ interface SchematicCanvasProps {
 const MODES: { id: CameraMode; label: string; icon: typeof Orbit }[] = [
   { id: "orbit", label: "Orbit", icon: Orbit },
   { id: "flight", label: "Fly", icon: Plane },
+  { id: "walk", label: "Walk", icon: Footprints },
 ];
 
 const HINTS: Record<CameraMode, string> = {
   orbit: "Drag to turn, scroll to zoom",
   flight: "Click to take the controls",
+  walk: "Click to take the controls",
 };
-const FLYING_HINT =
-  "W A S D to move, Space and Shift for up and down, Ctrl to sprint, scroll for speed, Esc to let go";
-
+const HELD_HINTS: Record<CameraMode, string> = {
+  orbit: "",
+  flight:
+    "W A S D to move, Space and Shift for up and down, Ctrl to sprint, scroll for speed, Esc to let go",
+  walk: "W A S D to walk, Space to jump, Ctrl to sprint, Shift to sneak, Esc to let go",
+};
 export function SchematicCanvas({
   view,
   failure,
@@ -39,7 +45,7 @@ export function SchematicCanvas({
   const height = view?.size[1] ?? 1;
   const shownLayers = layers ?? height;
 
-  const draw = useCallback((camera: Camera) => {
+  const draw = useCallback((camera: Camera, floor = false) => {
     const element = canvas.current;
     if (!element || !scene.current) return;
     const width = Math.max(
@@ -52,10 +58,15 @@ export function SchematicCanvas({
     );
     if (element.width !== width) element.width = width;
     if (element.height !== tall) element.height = tall;
-    scene.current.draw(camera, width, tall);
+    scene.current.draw(camera, width, tall, floor);
   }, []);
 
-  const rig = useSchematicCamera({ canvas, draw });
+  const solids = useCallback<Solids>(
+    (low, high) => scene.current?.solids(low, high) ?? [],
+    [],
+  );
+
+  const rig = useSchematicCamera({ canvas, draw, solids });
   const { fit, redraw } = rig;
 
   useEffect(() => {
@@ -76,7 +87,7 @@ export function SchematicCanvas({
         }
         scene.current = made;
         setReady(true);
-        fit(fitCamera(bounds), centerOf(bounds));
+        fit(fitCamera(bounds), centerOf(bounds), view.size);
       },
     );
     const resized = new ResizeObserver(() => redraw());
@@ -94,7 +105,7 @@ export function SchematicCanvas({
     void scene.current?.showLayers(top).then(redraw);
   }
 
-  const hint = rig.locked ? FLYING_HINT : HINTS[rig.mode];
+  const hint = rig.locked ? HELD_HINTS[rig.mode] : HINTS[rig.mode];
 
   return (
     <div className="bg-background relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-md ring-1 ring-white/8">

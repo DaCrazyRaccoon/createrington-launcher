@@ -419,6 +419,7 @@ class Context {
     private readonly source: Source[],
     private readonly out: Piece[],
     private readonly hidden: Cull,
+    private readonly boxes: Box[],
   ) {}
 
   piece(
@@ -431,6 +432,7 @@ class Context {
     const crop = transform.box(select);
     const move = sub(transform.point(offset), transform.point(select.min));
     const skip = transform.faces(culled);
+    const from = this.out.length;
     for (const source of this.source) {
       if (skip[source.face]) continue;
       const piece = cropAndMove(source, crop, move);
@@ -441,17 +443,22 @@ class Context {
       }
       this.keep(piece);
     }
+    this.bound(from);
   }
 
   raw(crop: Box, move: Vec3, skip: (face: Face) => boolean) {
+    const from = this.out.length;
     for (const source of this.source) {
       if (skip(source.face)) continue;
       this.keep(cropAndMove(source, crop, move));
     }
+    this.bound(from);
   }
 
   all() {
+    const from = this.out.length;
     for (const source of this.source) this.keep(copyOf(source));
+    this.bound(from);
   }
 
   private keep(piece: Piece) {
@@ -460,6 +467,21 @@ class Context {
       if (this.hidden[face] && onBoundary(piece, face)) return;
     }
     this.out.push(piece);
+  }
+
+  private bound(from: number) {
+    if (this.out.length === from) return;
+    const min: Vec3 = [Infinity, Infinity, Infinity];
+    const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const piece of this.out.slice(from)) {
+      for (const vertex of piece.v) {
+        for (let axis = 0; axis < 3; axis++) {
+          min[axis] = Math.min(min[axis], vertex.pos[axis]);
+          max[axis] = Math.max(max[axis], vertex.pos[axis]);
+        }
+      }
+    }
+    this.boxes.push(new Box(min, max));
   }
 }
 
@@ -1527,13 +1549,14 @@ export function installCopycats() {
       : original(block, nbt, atlas, hidden);
 }
 
-export function assembleCopycat(
+function assemble(
   block: PaletteBlock,
   resources: Resources,
   hidden: Cull,
-): Mesh {
+): { pieces: Piece[]; boxes: Box[] } {
   const kind = KINDS[block.name];
   const pieces: Piece[] = [];
+  const boxes: Box[] = [];
   if (kind) {
     for (const [part, material] of Object.entries(block.materials)) {
       const same = SAME_KIND[block.name]?.(material.name) ?? false;
@@ -1544,11 +1567,31 @@ export function assembleCopycat(
         sourceOf(material, props, resources),
         pieces,
         hidden,
+        boxes,
       );
       if (same) context.all();
       else kind(block.properties, part, context);
     }
   }
+  return { pieces, boxes };
+}
+
+export function copycatBoxes(
+  block: PaletteBlock,
+  resources: Resources,
+): { min: Vec3; max: Vec3 }[] {
+  return assemble(block, resources, Cull.none()).boxes.map((box) => ({
+    min: box.min,
+    max: box.max,
+  }));
+}
+
+export function assembleCopycat(
+  block: PaletteBlock,
+  resources: Resources,
+  hidden: Cull,
+): Mesh {
+  const { pieces } = assemble(block, resources, hidden);
   return new Mesh(
     pieces.map(
       (piece) =>

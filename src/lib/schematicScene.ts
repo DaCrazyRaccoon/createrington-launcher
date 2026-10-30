@@ -4,11 +4,13 @@ import type { NbtCompound } from "deepslate/nbt";
 import {
   BlockDefinition,
   BlockModel,
+  Mesh,
   StructureRenderer,
   type Resources,
 } from "deepslate/render";
-import { copycatTag, installCopycats } from "./copycats";
+import { copycatBoxes, copycatTag, installCopycats } from "./copycats";
 import type { SchematicView } from "./schematics";
+import type { Box, Solids } from "./walking";
 
 installCopycats();
 
@@ -40,15 +42,26 @@ export interface Bounds {
 
 export interface Scene {
   built: Promise<void>;
-  draw: (camera: Camera, width: number, height: number) => void;
+  draw: (
+    camera: Camera,
+    width: number,
+    height: number,
+    floor?: boolean,
+  ) => void;
   showLayers: (top: number) => Promise<void>;
+  solids: Solids;
   dispose: () => void;
 }
 
 interface Placed {
   pos: BlockPos;
   state: BlockState;
+  palette: number;
   nbt?: NbtCompound;
+}
+
+interface ModelElements {
+  elements?: { from: number[]; to: number[] }[];
 }
 
 const FIELD_OF_VIEW = (70 * Math.PI) / 180;
@@ -57,6 +70,15 @@ const MIN_FAR = 500;
 const CHUNK = 16;
 const FRAME_BUDGET_MS = 12;
 const TRANSLUCENT_COPYCAT = "/translucent";
+const NO_COLLISION =
+  /(^|_)(grass|fern|torch|rail|sign|banner|button|lever|pressure_plate|wire|tripwire|hook|vine|vines|kelp|seagrass|water|lava|bush|lily_pad|roots|sprouts|fungus|mushroom|wart|leaf_litter|cobweb|ladder|scaffolding|tulip|orchid|dandelion|poppy|bluet|allium|lilac|peony|cornflower|daisy|lily_of_the_valley|torchflower|pitcher_plant|sunflower|bamboo|sugar_cane|wheat|carrots|potatoes|beetroots|cocoa|stem|flower|pickle|fire|portal|light|structure_void|barrier|air)$/;
+const FLOOR_REACH = 1_000_000;
+const FLOOR: Box = {
+  min: [-FLOOR_REACH, -1, -FLOOR_REACH],
+  max: [FLOOR_REACH, 0, FLOOR_REACH],
+};
+const WHOLE_BLOCK: Box = { min: [0, 0, 0], max: [1, 1, 1] };
+const FLOOR_LINE: [number, number, number] = [0.28, 0.28, 0.32];
 const START_YAW = 0.75;
 const START_PITCH = 0.5;
 const FIT = 0.72;
@@ -227,6 +249,102 @@ function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
+function floorMesh(
+  gl: WebGLRenderingContext,
+  width: number,
+  length: number,
+): Mesh {
+  const mesh = new Mesh();
+  for (let x = 0; x <= width; x++) {
+    mesh.addLine(x, 0, 0, x, 0, length, FLOOR_LINE);
+  }
+  for (let z = 0; z <= length; z++) {
+    mesh.addLine(0, 0, z, width, 0, z, FLOOR_LINE);
+  }
+  return mesh.rebuild(gl, { pos: true, color: true });
+}
+
+function elementBox(
+  from: number[],
+  to: number[],
+  turnX: number,
+  turnY: number,
+): Box | null {
+  const transform = mat4.create();
+  mat4.translate(transform, transform, [0.5, 0.5, 0.5]);
+  mat4.rotateY(transform, transform, -(turnY * Math.PI) / 180);
+  mat4.rotateX(transform, transform, -(turnX * Math.PI) / 180);
+  mat4.translate(transform, transform, [-0.5, -0.5, -0.5]);
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const corner of [from, to]) {
+    for (const other of [from, to]) {
+      for (const third of [from, to]) {
+        const point = [corner[0] / 16, other[1] / 16, third[2] / 16] as [
+          number,
+          number,
+          number,
+        ];
+        const turned = vec3Transform(point, transform);
+        for (let axis = 0; axis < 3; axis++) {
+          min[axis] = Math.min(min[axis], turned[axis]);
+          max[axis] = Math.max(max[axis], turned[axis]);
+        }
+      }
+    }
+  }
+  const thin = [0, 1, 2].some((axis) => max[axis] - min[axis] < 1 / 32);
+  return thin ? null : { min, max };
+}
+
+function vec3Transform(
+  point: [number, number, number],
+  transform: mat4,
+): [number, number, number] {
+  const [x, y, z] = point;
+  return [
+    transform[0] * x + transform[4] * y + transform[8] * z + transform[12],
+    transform[1] * x + transform[5] * y + transform[9] * z + transform[13],
+    transform[2] * x + transform[6] * y + transform[10] * z + transform[14],
+  ];
+}
+
+function blockShapes(
+  block: SchematicView["palette"][number],
+  tag: NbtCompound | undefined,
+  resources: Resources,
+): Box[] {
+  if (tag) return copycatBoxes(block, resources);
+  const id = Identifier.parse(block.name);
+  if (NO_COLLISION.test(id.path)) return [];
+  const definition = resources.getBlockDefinition(id);
+  if (!definition) return [WHOLE_BLOCK];
+  let variants;
+  try {
+    variants = definition.getModelVariants(block.properties);
+  } catch {
+    return [WHOLE_BLOCK];
+  }
+  const boxes: Box[] = [];
+  let described = false;
+  for (const variant of variants) {
+    const model = resources.getBlockModel(Identifier.parse(variant.model));
+    const elements = (model as ModelElements | null)?.elements;
+    if (!elements) continue;
+    described = true;
+    for (const element of elements) {
+      const box = elementBox(
+        element.from,
+        element.to,
+        variant.x ?? 0,
+        variant.y ?? 0,
+      );
+      if (box) boxes.push(box);
+    }
+  }
+  return described ? boxes : [WHOLE_BLOCK];
+}
+
 export async function createScene(
   gl: WebGLRenderingContext,
   view: SchematicView,
@@ -254,12 +372,49 @@ export async function createScene(
     const placed: Placed = {
       pos: [x, y, z],
       state: states[state],
+      palette: state,
       nbt: tags[state],
     };
     all.push(placed);
     byKey.set(keyOf(x, y, z), placed);
   }
   const center = centerOf(boundsOf(view));
+  const resources = resourcesOf(view, atlas);
+  const shapes = new Map<number, Box[]>();
+
+  function shapesOf(index: number): Box[] {
+    const known = shapes.get(index);
+    if (known) return known;
+    const found = blockShapes(view.palette[index], tags[index], resources);
+    shapes.set(index, found);
+    return found;
+  }
+
+  const solids: Solids = (low, high) => {
+    const found: Box[] = [];
+    if (low[1] < 0) found.push(FLOOR);
+    const x0 = Math.max(0, Math.floor(low[0]) - 1);
+    const y0 = Math.max(0, Math.floor(low[1]) - 1);
+    const z0 = Math.max(0, Math.floor(low[2]) - 1);
+    const x1 = Math.min(width - 1, Math.floor(high[0]) + 1);
+    const y1 = Math.min(top - 1, Math.floor(high[1]) + 1);
+    const z1 = Math.min(length - 1, Math.floor(high[2]) + 1);
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        for (let z = z0; z <= z1; z++) {
+          const placed = byKey.get(keyOf(x, y, z));
+          if (!placed) continue;
+          for (const box of shapesOf(placed.palette)) {
+            found.push({
+              min: [box.min[0] + x, box.min[1] + y, box.min[2] + z],
+              max: [box.max[0] + x, box.max[1] + y, box.max[2] + z],
+            });
+          }
+        }
+      }
+    }
+    return found;
+  };
   let top = height;
   let live = false;
   let shown: Placed[] = all;
@@ -274,10 +429,15 @@ export async function createScene(
       return byKey.get(keyOf(x, y, z)) ?? null;
     },
   };
-  const renderer = new SceneRenderer(gl, structure, resourcesOf(view, atlas), {
+  const renderer = new SceneRenderer(gl, structure, resources, {
     chunkSize: CHUNK,
     useInvisibleBlockBuffer: false,
   });
+  (renderer as unknown as { gridMesh: Mesh }).gridMesh = floorMesh(
+    gl,
+    width,
+    length,
+  );
   const chunks: vec3[] = [];
   for (let x = 0; x < Math.ceil(width / CHUNK); x++) {
     for (let y = 0; y < Math.ceil(height / CHUNK); y++) {
@@ -309,20 +469,23 @@ export async function createScene(
 
   return {
     built: build(),
-    draw(camera, drawWidth, drawHeight) {
+    draw(camera, drawWidth, drawHeight, floor = false) {
       if (disposed) return;
       renderer.aspect = drawWidth / Math.max(1, drawHeight);
       renderer.far = farOf(camera);
       renderer.setViewport(0, 0, drawWidth, drawHeight);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      renderer.drawStructure(viewMatrix(camera, center));
+      const view = viewMatrix(camera, center);
+      if (floor) renderer.drawGrid(view);
+      renderer.drawStructure(view);
     },
     showLayers(layers) {
       top = Math.max(1, Math.min(height, layers));
       shown = top >= height ? all : all.filter((placed) => placed.pos[1] < top);
       return build();
     },
+    solids,
     dispose() {
       disposed = true;
     },

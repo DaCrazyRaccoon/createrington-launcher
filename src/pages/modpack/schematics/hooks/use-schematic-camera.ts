@@ -15,12 +15,32 @@ import {
   type Flight,
   type Orbit,
 } from "@/lib/schematicScene";
+import {
+  EYE_HEIGHT,
+  GRAVITY,
+  JUMP_SPEED,
+  MAX_FALL_SPEED,
+  moveBody,
+  SNEAK_SPEED,
+  SPRINT_SPEED,
+  standingSpot,
+  WALK_SPEED,
+  type Body,
+  type Solids,
+} from "@/lib/walking";
 
-export type CameraMode = "orbit" | "flight";
+export type CameraMode = "orbit" | "flight" | "walk";
 
 interface SchematicCameraOptions {
   canvas: RefObject<HTMLCanvasElement | null>;
-  draw: (camera: Camera) => void;
+  draw: (camera: Camera, floor?: boolean) => void;
+  solids: Solids;
+}
+
+interface Walker {
+  yaw: number;
+  pitch: number;
+  body: Body;
 }
 
 interface Motion {
@@ -36,6 +56,8 @@ interface Motion {
   frame: number;
   lastFrame: number;
 }
+
+type Vec3 = [number, number, number];
 
 const TURN_PER_PIXEL = 0.01;
 const LOOK_PER_PIXEL = 0.0022;
@@ -53,8 +75,11 @@ const FLY_SPEED = 10.9;
 const SPRINT = 2;
 const MIN_SPEED = 0.1;
 const MAX_SPEED = 8;
+const GROUND_TIME = 0.08;
+const AIR_TIME = 0.35;
 const MAX_FRAME = 0.05;
 const STILL = 0.002;
+const HEADROOM = 2;
 const HELD_STILL_MS = 80;
 const RELEASE_GRACE_MS = 300;
 const MOVEMENT_KEYS = new Set([
@@ -74,42 +99,74 @@ function clamp(value: number, limit: number): number {
 }
 
 function lockPointer(canvas: HTMLCanvasElement) {
+  const plainly = () => {
+    if (!canvas.isConnected) return;
+    try {
+      const result = canvas.requestPointerLock();
+      if (result instanceof Promise) result.catch(() => {});
+    } catch {
+      return;
+    }
+  };
   try {
     const result = canvas.requestPointerLock({ unadjustedMovement: true });
-    if (result instanceof Promise) {
-      result.catch(() => canvas.requestPointerLock());
-    }
+    if (result instanceof Promise) result.catch(plainly);
   } catch {
-    canvas.requestPointerLock();
+    plainly();
   }
+}
+
+function planarInput(
+  yaw: number,
+  keys: Set<string>,
+  pace: number,
+): [number, number] {
+  const { forward, right } = headingsOf({ yaw });
+  const ahead = (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
+  const side = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+  const planar = Math.hypot(ahead, side) || 1;
+  return [
+    ((forward[0] * ahead + right[0] * side) / planar) * pace,
+    ((forward[2] * ahead + right[2] * side) / planar) * pace,
+  ];
+}
+
+function sprinting(keys: Set<string>): boolean {
+  return keys.has("ControlLeft") || keys.has("ControlRight");
+}
+
+function shifting(keys: Set<string>): boolean {
+  return keys.has("ShiftLeft") || keys.has("ShiftRight");
 }
 
 function wantedVelocity(
   flight: Flight,
   keys: Set<string>,
   speed: number,
-): [number, number, number] {
-  const { forward, right } = headingsOf(flight);
-  const ahead = (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
-  const side = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
-  const rise =
-    (keys.has("Space") ? 1 : 0) -
-    (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 1 : 0);
-  const sprint = keys.has("ControlLeft") || keys.has("ControlRight");
-  const pace = FLY_SPEED * speed * (sprint ? SPRINT : 1);
-  const planar = Math.hypot(ahead, side) || 1;
-  return [
-    ((forward[0] * ahead + right[0] * side) / planar) * pace,
-    rise * pace,
-    ((forward[2] * ahead + right[2] * side) / planar) * pace,
-  ];
+): Vec3 {
+  const pace = FLY_SPEED * speed * (sprinting(keys) ? SPRINT : 1);
+  const [x, z] = planarInput(flight.yaw, keys, pace);
+  const rise = (keys.has("Space") ? 1 : 0) - (shifting(keys) ? 1 : 0);
+  return [x, rise * pace, z];
 }
 
-export function useSchematicCamera({ canvas, draw }: SchematicCameraOptions) {
+function eyeOf(walker: Walker): Vec3 {
+  const [x, y, z] = walker.body.feet;
+  return [x, y + EYE_HEIGHT, z];
+}
+
+export function useSchematicCamera({
+  canvas,
+  draw,
+  solids,
+}: SchematicCameraOptions) {
   const orbit = useRef<Orbit | null>(null);
   const fitted = useRef<Orbit | null>(null);
   const flight = useRef<Flight | null>(null);
-  const center = useRef<[number, number, number]>([0, 0, 0]);
+  const walker = useRef<Walker | null>(null);
+  const center = useRef<Vec3>([0, 0, 0]);
+  const ceiling = useRef(0);
+  const footprint = useRef<[number, number]>([0, 0]);
   const mode = useRef<CameraMode>("orbit");
   const motion = useRef<Motion>({
     targetDistance: 0,
@@ -125,13 +182,14 @@ export function useSchematicCamera({ canvas, draw }: SchematicCameraOptions) {
     lastFrame: 0,
   });
   const drawRef = useRef(draw);
+  const solidsRef = useRef(solids);
+  const loop = useRef<(now: number) => void>(() => {});
   const [modeShown, setModeShown] = useState<CameraMode>("orbit");
   const [locked, setLocked] = useState(false);
 
-  const loop = useRef<(now: number) => void>(() => {});
-
   useEffect(() => {
     drawRef.current = draw;
+    solidsRef.current = solids;
   });
 
   const tick = useCallback((now: number) => {
@@ -163,7 +221,7 @@ export function useSchematicCamera({ canvas, draw }: SchematicCameraOptions) {
         }
       }
       drawRef.current(o);
-    } else {
+    } else if (mode.current === "flight") {
       const f = flight.current;
       if (!f) return;
       const wanted = wantedVelocity(f, m.keys, m.speed);
@@ -179,6 +237,38 @@ export function useSchematicCamera({ canvas, draw }: SchematicCameraOptions) {
       if (m.keys.size > 0 || Math.hypot(...m.velocity) > STILL) moving = true;
       else m.velocity = [0, 0, 0];
       drawRef.current(f);
+    } else {
+      const w = walker.current;
+      if (!w) return;
+      const body = w.body;
+      const pace = sprinting(m.keys)
+        ? SPRINT_SPEED
+        : shifting(m.keys)
+          ? SNEAK_SPEED
+          : WALK_SPEED;
+      const [wantedX, wantedZ] = planarInput(w.yaw, m.keys, pace);
+      const ease = body.onGround ? GROUND_TIME : AIR_TIME;
+      const velocity = body.velocity;
+      velocity[0] = approach(velocity[0], wantedX, seconds, ease);
+      velocity[2] = approach(velocity[2], wantedZ, seconds, ease);
+      if (body.onGround && m.keys.has("Space")) velocity[1] = JUMP_SPEED;
+      velocity[1] = Math.max(-MAX_FALL_SPEED, velocity[1] - GRAVITY * seconds);
+      w.body = moveBody(
+        body,
+        [velocity[0] * seconds, velocity[1] * seconds, velocity[2] * seconds],
+        solidsRef.current,
+      );
+      if (
+        m.keys.size > 0 ||
+        !w.body.onGround ||
+        Math.hypot(w.body.velocity[0], w.body.velocity[2]) > STILL
+      ) {
+        moving = true;
+      }
+      drawRef.current(
+        { kind: "flight", yaw: w.yaw, pitch: w.pitch, position: eyeOf(w) },
+        true,
+      );
     }
     if (moving) m.frame = requestAnimationFrame((next) => loop.current(next));
   }, []);
@@ -206,10 +296,15 @@ export function useSchematicCamera({ canvas, draw }: SchematicCameraOptions) {
       }
     }
     function onMouseMove(event: MouseEvent) {
-      const f = flight.current;
-      if (!f || document.pointerLockElement !== element) return;
-      f.yaw += event.movementX * LOOK_PER_PIXEL;
-      f.pitch = clamp(f.pitch + event.movementY * LOOK_PER_PIXEL, MAX_LOOK);
+      const looking = flight.current ?? walker.current;
+      if (document.pointerLockElement !== element) return;
+      const target = mode.current === "walk" ? walker.current : flight.current;
+      if (!target || !looking) return;
+      target.yaw += event.movementX * LOOK_PER_PIXEL;
+      target.pitch = clamp(
+        target.pitch + event.movementY * LOOK_PER_PIXEL,
+        MAX_LOOK,
+      );
       wake();
     }
     function onKey(event: KeyboardEvent) {
@@ -252,12 +347,15 @@ export function useSchematicCamera({ canvas, draw }: SchematicCameraOptions) {
   }, [canvas, wake]);
 
   const fit = useCallback(
-    (start: Orbit, at: [number, number, number]) => {
+    (start: Orbit, at: Vec3, size: Vec3) => {
       const m = motion.current;
       fitted.current = start;
       orbit.current = { ...start };
       center.current = at;
+      ceiling.current = size[1] + HEADROOM;
+      footprint.current = [size[0], size[2]];
       flight.current = null;
+      walker.current = null;
       mode.current = "orbit";
       m.targetDistance = start.distance;
       m.yawVelocity = 0;
@@ -269,16 +367,60 @@ export function useSchematicCamera({ canvas, draw }: SchematicCameraOptions) {
     [wake],
   );
 
+  const currentEye = useCallback((): {
+    eye: Vec3;
+    yaw: number;
+    pitch: number;
+  } | null => {
+    const o = orbit.current;
+    if (!o) return null;
+    if (mode.current === "flight" && flight.current) {
+      const f = flight.current;
+      return { eye: [...f.position], yaw: f.yaw, pitch: f.pitch };
+    }
+    if (mode.current === "walk" && walker.current) {
+      const w = walker.current;
+      return { eye: eyeOf(w), yaw: w.yaw, pitch: w.pitch };
+    }
+    o.distance = motion.current.targetDistance;
+    const f = takeOff(o, center.current);
+    return { eye: f.position, yaw: f.yaw, pitch: f.pitch };
+  }, []);
+
+  const land = useCallback((eye: Vec3, yaw: number, pitch: number) => {
+    const [width, length] = footprint.current;
+    const inside =
+      eye[0] >= 0 && eye[0] <= width && eye[2] >= 0 && eye[2] <= length;
+    const feet: Vec3 = inside
+      ? [eye[0], eye[1] - EYE_HEIGHT, eye[2]]
+      : [center.current[0], ceiling.current, center.current[2]];
+    walker.current = {
+      yaw,
+      pitch,
+      body: {
+        feet: standingSpot(feet, solidsRef.current, ceiling.current),
+        velocity: [0, 0, 0],
+        onGround: false,
+      },
+    };
+  }, []);
+
   const setMode = useCallback(
     (next: CameraMode) => {
-      const o = orbit.current;
-      if (next === mode.current || !o) return;
+      const from = currentEye();
+      if (next === mode.current || !from) return;
       const m = motion.current;
+      m.velocity = [0, 0, 0];
+      m.keys.clear();
       if (next === "flight") {
-        o.distance = m.targetDistance;
-        flight.current = takeOff(o, center.current);
-        m.velocity = [0, 0, 0];
-        m.keys.clear();
+        flight.current = {
+          kind: "flight",
+          yaw: from.yaw,
+          pitch: from.pitch,
+          position: from.eye,
+        };
+      } else if (next === "walk") {
+        land(from.eye, from.yaw, from.pitch);
       } else if (document.pointerLockElement) {
         document.exitPointerLock();
       }
@@ -288,7 +430,7 @@ export function useSchematicCamera({ canvas, draw }: SchematicCameraOptions) {
       setModeShown(next);
       wake();
     },
-    [wake],
+    [currentEye, land, wake],
   );
 
   const reset = useCallback(() => {
@@ -302,13 +444,16 @@ export function useSchematicCamera({ canvas, draw }: SchematicCameraOptions) {
     m.velocity = [0, 0, 0];
     if (mode.current === "flight") {
       flight.current = takeOff(start, center.current);
+    } else if (mode.current === "walk") {
+      const f = takeOff(start, center.current);
+      land(f.position, f.yaw, f.pitch);
     }
     wake();
-  }, [wake]);
+  }, [land, wake]);
 
   function onPointerDown(event: PointerEvent<HTMLCanvasElement>) {
     const m = motion.current;
-    if (mode.current === "flight") {
+    if (mode.current !== "orbit") {
       if (document.pointerLockElement !== event.currentTarget) {
         lockPointer(event.currentTarget);
       }
@@ -356,6 +501,7 @@ export function useSchematicCamera({ canvas, draw }: SchematicCameraOptions) {
     const m = motion.current;
     const start = fitted.current;
     if (!start) return;
+    if (mode.current === "walk") return;
     if (mode.current === "flight") {
       m.speed = Math.max(
         MIN_SPEED,
