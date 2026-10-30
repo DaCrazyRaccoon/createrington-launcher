@@ -1,5 +1,6 @@
 import { mat4, vec3 } from "gl-matrix";
 import type { BlockPos, StructureProvider } from "deepslate/core";
+import { Vector } from "deepslate/math";
 import {
   ChunkBuilder,
   Mesh,
@@ -11,6 +12,9 @@ import {
 
 export type OpaqueAt = (x: number, y: number, z: number) => boolean;
 
+/** The material index of the block at a position, -1 where there is none. */
+export type MaterialAt = (x: number, y: number, z: number) => number;
+
 export interface Extent {
   low: [number, number, number];
   high: [number, number, number];
@@ -19,6 +23,7 @@ export interface Extent {
 export interface Lighting {
   extent: Extent;
   opaqueAt: OpaqueAt;
+  materialAt: MaterialAt;
 }
 
 export interface SunFrame {
@@ -131,6 +136,13 @@ export class FastMesh extends Mesh {
         out[at + 2] = vertex.normal?.z ?? 0;
       });
     }
+    if (options.blockPos) {
+      this.blockPosBuffer = fill(this.blockPosBuffer, 3, (vertex, out, at) => {
+        out[at] = vertex.blockPos?.x ?? NO_HIGHLIGHT;
+        out[at + 1] = vertex.blockPos?.y ?? 0;
+        out[at + 2] = vertex.blockPos?.z ?? 0;
+      });
+    }
     if (count === 0) {
       if (this.indexBuffer) gl.deleteBuffer(this.indexBuffer);
       this.indexBuffer = undefined;
@@ -182,6 +194,12 @@ const SHADOW_PAD = 1;
 const NORMAL_OFFSET_TEXELS = 1.5;
 const DEPTH_BIAS_TEXELS = 1;
 const SHADOW_UNIT = 1;
+const NO_HIGHLIGHT = -1;
+const DIMMED = 0.22;
+
+const HIGHLIGHT_VERTEX = `
+    float dim = (highlighted < 0.0 || abs(blockPos.x - highlighted) < 0.5) ? 1.0 : ${DIMMED.toFixed(3)};
+`;
 
 const SUN_VERTEX = `
   attribute vec4 vertPos;
@@ -189,12 +207,14 @@ const SUN_VERTEX = `
   attribute vec4 texLimit;
   attribute vec3 vertColor;
   attribute vec3 normal;
+  attribute vec3 blockPos;
 
   uniform mat4 mView;
   uniform mat4 mProj;
   uniform mat4 mLight;
   uniform highp vec3 sunDir;
   uniform highp float normalOffset;
+  uniform highp float highlighted;
 
   varying highp vec2 vTexCoord;
   varying highp vec4 vTexLimit;
@@ -207,7 +227,8 @@ const SUN_VERTEX = `
     gl_Position = mProj * mView * vertPos;
     vTexCoord = texCoord;
     vTexLimit = texLimit;
-    vTintColor = vertColor;
+${HIGHLIGHT_VERTEX}
+    vTintColor = vertColor * dim;
     float occlusion = length(normal);
     vec3 n = normal / max(occlusion, 0.0001);
     vNormal = n;
@@ -278,9 +299,11 @@ const FLAT_VERTEX = `
   attribute vec4 texLimit;
   attribute vec3 vertColor;
   attribute vec3 normal;
+  attribute vec3 blockPos;
 
   uniform mat4 mView;
   uniform mat4 mProj;
+  uniform highp float highlighted;
 
   varying highp vec2 vTexCoord;
   varying highp vec4 vTexLimit;
@@ -291,7 +314,8 @@ const FLAT_VERTEX = `
     gl_Position = mProj * mView * vertPos;
     vTexCoord = texCoord;
     vTexLimit = texLimit;
-    vTintColor = vertColor;
+${HIGHLIGHT_VERTEX}
+    vTintColor = vertColor * dim;
     vec3 n = normalize(normal);
     vLighting = n.y * 0.2 + abs(n.z) * 0.1 + 0.8;
   }
@@ -427,12 +451,20 @@ export function occludeMesh(
   }
 }
 
-function occludeWith(builder: ChunkBuilder, opaqueAt: OpaqueAt): void {
+function finishWith(
+  builder: ChunkBuilder,
+  opaqueAt: OpaqueAt,
+  materialAt: MaterialAt,
+): void {
   const hooked = builder as unknown as Finishing;
   const finish = hooked.finishChunkMesh;
   hooked.finishChunkMesh = (mesh, pos) => {
     finish.call(builder, mesh, pos);
     occludeMesh(mesh, pos, opaqueAt);
+    const material = new Vector(materialAt(pos[0], pos[1], pos[2]), 0, 0);
+    for (const quad of mesh.quads) {
+      quad.forEach((vertex) => (vertex.blockPos = material));
+    }
   };
 }
 
@@ -508,6 +540,8 @@ function chunkMeshes(builder: ChunkBuilder): {
 /** A structure renderer that shades with a fixed sun: smooth lighting at the vertices, a sky and ground ambient, and cast shadows from a shadow map. */
 export class SunlitRenderer extends StructureRenderer {
   lit = true;
+  /** The material index every other block is dimmed against, or -1 for none. */
+  highlight = NO_HIGHLIGHT;
   private readonly builder: ChunkBuilder;
   private readonly textures: Resources;
   private readonly sunProgram: WebGLProgram;
@@ -543,7 +577,7 @@ export class SunlitRenderer extends StructureRenderer {
       resources,
       options.chunkSize ?? 16,
     );
-    occludeWith(this.builder, lighting.opaqueAt);
+    finishWith(this.builder, lighting.opaqueAt, lighting.materialAt);
     (this as unknown as { chunkBuilder: ChunkBuilder }).chunkBuilder =
       this.builder;
     this.sunProgram = new ShaderProgram(
@@ -633,12 +667,17 @@ export class SunlitRenderer extends StructureRenderer {
       this.setShader(this.flatProgram);
       this.setTexture(this.atlas(), this.pixels());
       this.prepareDraw(viewMatrix);
+      gl.uniform1f(
+        gl.getUniformLocation(this.flatProgram, "highlighted"),
+        this.highlight,
+      );
       for (const mesh of this.meshes()) {
         this.drawMesh(mesh, {
           pos: true,
           color: true,
           texture: true,
           normal: true,
+          blockPos: true,
         });
       }
       return;
@@ -647,6 +686,7 @@ export class SunlitRenderer extends StructureRenderer {
     this.setShader(this.sunProgram);
     this.setTexture(this.atlas(), this.pixels());
     this.prepareDraw(viewMatrix);
+    gl.uniform1f(this.where("highlighted"), this.highlight);
     this.setUniform("mLight", this.sun.matrix);
     gl.uniform3fv(this.where("sunDir"), SUN);
     gl.uniform1f(this.where("shadowTexel"), 1 / this.shadowSize);
@@ -668,6 +708,7 @@ export class SunlitRenderer extends StructureRenderer {
         color: true,
         texture: true,
         normal: true,
+        blockPos: true,
       });
     }
   }

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, type CSSProperties } from "react";
-import { Skeleton } from "@createrington/ui";
+import { useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { cn, Skeleton } from "@createrington/ui";
 import { Box } from "lucide-react";
 import { objectUrlOf } from "@/lib/images";
 import {
@@ -11,7 +11,13 @@ import {
 
 interface MaterialsListProps {
   view: SchematicView | null;
+  highlighted: string | null;
+  onHighlight: (id: string | null) => void;
 }
+
+const ROW =
+  "flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left transition-colors hover:bg-white/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const ROW_PRESSED = "bg-white/10 hover:bg-white/12";
 
 const ICON_PX = 20;
 const LOADING_ROWS = 8;
@@ -31,7 +37,12 @@ function iconStyle(uv: [number, number, number, number]): CSSProperties {
   };
 }
 
-export function MaterialsList({ view }: MaterialsListProps) {
+export function MaterialsList({
+  view,
+  highlighted,
+  onHighlight,
+}: MaterialsListProps) {
+  const list = useRef<HTMLUListElement>(null);
   const materials = useMemo(() => (view ? materialsOf(view) : null), [view]);
   const atlas = useMemo(() => (view ? objectUrlOf(view.atlas) : null), [view]);
   const missing = view ? missingLine(view.missing, view.names) : null;
@@ -42,6 +53,13 @@ export function MaterialsList({ view }: MaterialsListProps) {
     },
     [atlas],
   );
+
+  useEffect(() => {
+    if (highlighted === null) return;
+    list.current
+      ?.querySelector("[aria-pressed='true']")
+      ?.scrollIntoView({ block: "nearest" });
+  }, [highlighted]);
 
   return (
     <aside
@@ -57,6 +75,7 @@ export function MaterialsList({ view }: MaterialsListProps) {
         )}
       </div>
       <ul
+        ref={list}
         className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-1.5 pb-2"
         style={atlas ? atlasStyle(atlas) : undefined}
       >
@@ -69,27 +88,32 @@ export function MaterialsList({ view }: MaterialsListProps) {
             ))
           : materials.map((material) => {
               const uv = material.icon ? view?.textures[material.icon] : null;
+              const pressed = material.id === highlighted;
               return (
-                <li
-                  key={material.id}
-                  className="flex h-8 items-center gap-2.5 rounded-md px-2 hover:bg-white/8"
-                >
-                  {uv && view ? (
-                    <span
-                      className="size-5 shrink-0 rounded-xs"
-                      style={iconStyle(uv)}
-                    />
-                  ) : (
-                    <span className="bg-secondary text-muted-foreground grid size-5 shrink-0 place-items-center rounded-xs">
-                      <Box className="size-3" />
+                <li key={material.id}>
+                  <button
+                    type="button"
+                    aria-pressed={pressed}
+                    className={cn(ROW, pressed && ROW_PRESSED)}
+                    onClick={() => onHighlight(pressed ? null : material.id)}
+                  >
+                    {uv && view ? (
+                      <span
+                        className="size-5 shrink-0 rounded-xs"
+                        style={iconStyle(uv)}
+                      />
+                    ) : (
+                      <span className="bg-secondary text-muted-foreground grid size-5 shrink-0 place-items-center rounded-xs">
+                        <Box className="size-3" />
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-[13px]">
+                      {material.name}
                     </span>
-                  )}
-                  <span className="min-w-0 flex-1 truncate text-[13px]">
-                    {material.name}
-                  </span>
-                  <span className="text-muted-foreground text-xs tabular-nums">
-                    {countLabel(material.count)}
-                  </span>
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {countLabel(material.count)}
+                    </span>
+                  </button>
                 </li>
               );
             })}

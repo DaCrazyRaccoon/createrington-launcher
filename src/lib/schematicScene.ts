@@ -8,7 +8,11 @@ import {
   type Resources,
 } from "deepslate/render";
 import { copycatBoxes, copycatTag, installCopycats } from "./copycats";
-import { SunlitRenderer, type OpaqueAt } from "./schematicLighting";
+import {
+  SunlitRenderer,
+  type MaterialAt,
+  type OpaqueAt,
+} from "./schematicLighting";
 import type { SchematicView } from "./schematics";
 import type { Box, Solids } from "./walking";
 
@@ -40,8 +44,20 @@ export interface Bounds {
   high: [number, number, number];
 }
 
+export interface Ray {
+  origin: [number, number, number];
+  direction: [number, number, number];
+}
+
+export interface Pick {
+  pos: [number, number, number];
+  name: string;
+}
+
 export interface Scene {
   built: Promise<void>;
+  pick: (ray: Ray) => Pick | null;
+  setHighlight: (name: string | null) => void;
   draw: (
     camera: Camera,
     width: number,
@@ -88,6 +104,7 @@ const FLOOR: Box = {
 const WHOLE_BLOCK: Box = { min: [0, 0, 0], max: [1, 1, 1] };
 const FLOOR_LINE: [number, number, number] = [0.28, 0.28, 0.32];
 const BACKDROP: [number, number, number] = [15 / 255, 15 / 255, 19 / 255];
+const PICK_REACH = 1000;
 const FLOOR_MARGIN = 32;
 const START_YAW = 0.75;
 const START_PITCH = 0.5;
@@ -202,6 +219,109 @@ export function approach(
   timeConstant: number,
 ): number {
   return current + (target - current) * (1 - Math.exp(-seconds / timeConstant));
+}
+
+export function rayOf(
+  camera: Camera,
+  center: [number, number, number],
+  width: number,
+  height: number,
+  px: number,
+  py: number,
+): Ray {
+  const inverse = mat4.invert(mat4.create(), viewMatrix(camera, center));
+  if (!inverse) {
+    return { origin: center, direction: lookDirection(camera) };
+  }
+  const half = Math.tan(FIELD_OF_VIEW / 2);
+  const aspect = width / Math.max(1, height);
+  const ndcX = (px / Math.max(1, width)) * 2 - 1;
+  const ndcY = 1 - (py / Math.max(1, height)) * 2;
+  const origin = vec3Transform([0, 0, 0], inverse);
+  const ahead = vec3Transform([ndcX * half * aspect, ndcY * half, -1], inverse);
+  const direction: [number, number, number] = [
+    ahead[0] - origin[0],
+    ahead[1] - origin[1],
+    ahead[2] - origin[2],
+  ];
+  const length = Math.hypot(...direction) || 1;
+  return {
+    origin,
+    direction: [
+      direction[0] / length,
+      direction[1] / length,
+      direction[2] / length,
+    ],
+  };
+}
+
+function hitBox(ray: Ray, box: Box): number | null {
+  let near = 0;
+  let far = Infinity;
+  for (let axis = 0; axis < 3; axis++) {
+    const d = ray.direction[axis];
+    const o = ray.origin[axis];
+    if (Math.abs(d) < 1e-9) {
+      if (o < box.min[axis] || o > box.max[axis]) return null;
+      continue;
+    }
+    let enter = (box.min[axis] - o) / d;
+    let leave = (box.max[axis] - o) / d;
+    if (enter > leave) [enter, leave] = [leave, enter];
+    near = Math.max(near, enter);
+    far = Math.min(far, leave);
+    if (near > far) return null;
+  }
+  return near;
+}
+
+/** Walks the ray cell by cell through a grid of `size` and answers the first cell whose boxes it hits, within `reach`. */
+export function castRay(
+  ray: Ray,
+  size: [number, number, number],
+  reach: number,
+  boxesAt: (x: number, y: number, z: number) => Box[],
+): [number, number, number] | null {
+  const whole: Box = { min: [0, 0, 0], max: size };
+  const entry = hitBox(ray, whole);
+  if (entry === null || entry > reach) return null;
+  const at = entry + 1e-6;
+  const point = [0, 1, 2].map(
+    (axis) => ray.origin[axis] + ray.direction[axis] * at,
+  );
+  const cell = point.map((value, axis) =>
+    Math.min(size[axis] - 1, Math.max(0, Math.floor(value))),
+  );
+  const step = ray.direction.map((d) => (d > 0 ? 1 : d < 0 ? -1 : 0));
+  const tDelta = ray.direction.map((d) =>
+    d === 0 ? Infinity : Math.abs(1 / d),
+  );
+  const tMax = ray.direction.map((d, axis) => {
+    if (d === 0) return Infinity;
+    const edge = cell[axis] + (d > 0 ? 1 : 0);
+    return (edge - ray.origin[axis]) / d;
+  });
+  let travelled = entry;
+  while (travelled <= reach) {
+    let nearest = Infinity;
+    for (const box of boxesAt(cell[0], cell[1], cell[2])) {
+      const placed: Box = {
+        min: [box.min[0] + cell[0], box.min[1] + cell[1], box.min[2] + cell[2]],
+        max: [box.max[0] + cell[0], box.max[1] + cell[1], box.max[2] + cell[2]],
+      };
+      const hit = hitBox(ray, placed);
+      if (hit !== null && hit < nearest) nearest = hit;
+    }
+    if (nearest <= reach) return [cell[0], cell[1], cell[2]];
+    let axis = 0;
+    if (tMax[1] < tMax[axis]) axis = 1;
+    if (tMax[2] < tMax[axis]) axis = 2;
+    travelled = tMax[axis];
+    cell[axis] += step[axis];
+    tMax[axis] += tDelta[axis];
+    if (cell[axis] < 0 || cell[axis] >= size[axis]) return null;
+  }
+  return null;
 }
 
 export function farOf(camera: Camera): number {
@@ -409,6 +529,12 @@ export async function createScene(
     chunk.blocks.push(placed);
   }
   const chunks = [...chunkMap.values()];
+  const materials = [...new Set(view.palette.map((block) => block.name))];
+  const materialOf = view.palette.map((block) => materials.indexOf(block.name));
+  const materialAt: MaterialAt = (x, y, z) => {
+    const placed = byKey.get(keyOf(x, y, z));
+    return placed ? materialOf[placed.palette] : -1;
+  };
   const extent = boundsOf(view);
   const center = centerOf(extent);
   await nextFrame();
@@ -476,7 +602,7 @@ export async function createScene(
     structure,
     resources,
     { chunkSize: CHUNK, useInvisibleBlockBuffer: false },
-    { extent, opaqueAt },
+    { extent, opaqueAt, materialAt },
   );
   (renderer as unknown as { gridMesh: Mesh }).gridMesh = floorMesh(
     gl,
@@ -544,6 +670,21 @@ export async function createScene(
     },
     setLit(lit) {
       renderer.lit = lit;
+    },
+    pick(ray) {
+      const hit = castRay(ray, [width, top, length], PICK_REACH, (x, y, z) => {
+        const placed = byKey.get(keyOf(x, y, z));
+        if (!placed) return [];
+        const shapes = shapesOf(placed.palette);
+        return shapes.length > 0 ? shapes : [WHOLE_BLOCK];
+      });
+      if (!hit) return null;
+      const placed = byKey.get(keyOf(hit[0], hit[1], hit[2]));
+      if (!placed) return null;
+      return { pos: hit, name: view.palette[placed.palette].name };
+    },
+    setHighlight(name) {
+      renderer.highlight = name === null ? -1 : materials.indexOf(name);
     },
     solids,
     dispose() {

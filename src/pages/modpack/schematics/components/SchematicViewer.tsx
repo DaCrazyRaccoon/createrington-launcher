@@ -18,6 +18,11 @@ interface SchematicViewerProps {
   onReveal: () => void;
 }
 
+interface Highlight {
+  file: string;
+  name: string | null;
+}
+
 interface Keys {
   previous: (() => void) | null;
   next: (() => void) | null;
@@ -66,7 +71,14 @@ export function SchematicViewer({
   const dialog = useRef<HTMLDivElement>(null);
   const keys = useRef<Keys>({ previous: null, next: null, close: onClose });
   const [busy, setBusy] = useState(false);
+  const [highlight, setHighlight] = useState<Highlight>({
+    file: schematic.file,
+    name: null,
+  });
   const { view, failure } = useSchematicView(instance, schematic.file);
+  const highlighted = highlight.file === schematic.file ? highlight.name : null;
+  const setHighlighted = (name: string | null) =>
+    setHighlight({ file: schematic.file, name });
   const hasPrevious = position > 1;
   const hasNext = position < count;
   const label = `Schematic ${schematic.name}`;
@@ -176,6 +188,8 @@ export function SchematicViewer({
           view={view}
           failure={failure}
           label={label}
+          highlighted={highlighted}
+          onHighlight={setHighlighted}
         />
         <button
           type="button"
@@ -186,7 +200,11 @@ export function SchematicViewer({
         >
           <ChevronRight />
         </button>
-        <MaterialsList view={view} />
+        <MaterialsList
+          view={view}
+          highlighted={highlighted}
+          onHighlight={setHighlighted}
+        />
       </div>
     </div>
   );

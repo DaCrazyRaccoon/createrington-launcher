@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
 import { Button, Slider, Tabs, TabsList } from "@createrington/ui";
 import {
   Camera as CameraIcon,
@@ -9,8 +15,13 @@ import {
   RotateCcw,
   Sun,
 } from "lucide-react";
-import type { Camera, Scene } from "@/lib/schematicScene";
-import { layerLabel, type SchematicView } from "@/lib/schematics";
+import {
+  rayOf,
+  type Camera,
+  type Pick,
+  type Scene,
+} from "@/lib/schematicScene";
+import { blockName, layerLabel, type SchematicView } from "@/lib/schematics";
 import { captureName, saveScreenshot } from "@/lib/screenshots";
 import { showFailure, showSaved } from "@/lib/toasts";
 import type { Solids } from "@/lib/walking";
@@ -27,6 +38,8 @@ interface SchematicCanvasProps {
   view: SchematicView | null;
   failure: string | null;
   label: string;
+  highlighted: string | null;
+  onHighlight: (name: string | null) => void;
 }
 
 interface LastDraw {
@@ -36,7 +49,18 @@ interface LastDraw {
 
 const SAVED_TITLE = "Saved to Screenshots";
 const SHOT_MS = 1500;
+const CLICK_SLACK_PX = 4;
 const ICON_BUTTON = "text-muted-foreground";
+
+function samePick(a: Pick | null, b: Pick | null): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    a.name === b.name &&
+    a.pos[0] === b.pos[0] &&
+    a.pos[1] === b.pos[1] &&
+    a.pos[2] === b.pos[2]
+  );
+}
 
 const MODES: { id: CameraMode; label: string; icon: typeof Orbit }[] = [
   { id: "orbit", label: "Orbit", icon: Orbit },
@@ -63,17 +87,24 @@ export function SchematicCanvas({
   view,
   failure,
   label,
+  highlighted,
+  onHighlight,
 }: SchematicCanvasProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
   const lastDraw = useRef<LastDraw | null>(null);
+  const center = useRef<[number, number, number]>([0, 0, 0]);
+  const pressedAt = useRef<[number, number] | null>(null);
   const shotTimer = useRef(0);
   const [shot, setShot] = useState(false);
+  const [looked, setLooked] = useState<Pick | null>(null);
+  const lookedRef = useRef<Pick | null>(null);
   const [ready, setReady] = useState(false);
   const [layers, setLayers] = useState<number | null>(null);
   const [lit, setLit] = useState(true);
   const [broken, setBroken] = useState(false);
   const litRef = useRef(lit);
+  const highlightRef = useRef(highlighted);
   const height = view?.size[1] ?? 1;
   const shownLayers = layers ?? height;
 
@@ -92,7 +123,34 @@ export function SchematicCanvas({
     if (element.height !== tall) element.height = tall;
     lastDraw.current = { camera, floor };
     scene.current.draw(camera, width, tall, floor);
+    if (document.pointerLockElement === element) {
+      look(camera, element.clientWidth / 2, element.clientHeight / 2);
+    }
   }, []);
+
+  function look(camera: Camera, px: number, py: number) {
+    const element = canvas.current;
+    const made = scene.current;
+    if (!element || !made) return;
+    const ray = rayOf(
+      camera,
+      center.current,
+      element.clientWidth,
+      element.clientHeight,
+      px,
+      py,
+    );
+    const found = made.pick(ray);
+    if (samePick(found, lookedRef.current)) return;
+    lookedRef.current = found;
+    setLooked(found);
+  }
+
+  function lookAway() {
+    if (lookedRef.current === null) return;
+    lookedRef.current = null;
+    setLooked(null);
+  }
 
   const solids = useCallback<Solids>(
     (low, high) => scene.current?.solids(low, high) ?? [],
@@ -120,7 +178,9 @@ export function SchematicCanvas({
           return;
         }
         made.setLit(litRef.current);
+        made.setHighlight(highlightRef.current);
         scene.current = made;
+        center.current = centerOf(bounds);
         setReady(true);
         fit(fitCamera(bounds), centerOf(bounds), view.size);
       })
@@ -171,6 +231,52 @@ export function SchematicCanvas({
 
   useEffect(() => () => window.clearTimeout(shotTimer.current), []);
 
+  useEffect(() => {
+    highlightRef.current = highlighted;
+    scene.current?.setHighlight(highlighted);
+    redraw();
+  }, [highlighted, redraw]);
+
+  function onPointerDown(event: PointerEvent<HTMLCanvasElement>) {
+    pressedAt.current = [event.clientX, event.clientY];
+    rig.onPointerDown(event);
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLCanvasElement>) {
+    rig.onPointerMove(event);
+    if (rig.mode !== "orbit" || !lastDraw.current) return;
+    if (event.buttons !== 0) {
+      lookAway();
+      return;
+    }
+    const box = event.currentTarget.getBoundingClientRect();
+    look(
+      lastDraw.current.camera,
+      event.clientX - box.left,
+      event.clientY - box.top,
+    );
+  }
+
+  function onPointerUp(event: PointerEvent<HTMLCanvasElement>) {
+    rig.onPointerUp();
+    const pressed = pressedAt.current;
+    pressedAt.current = null;
+    if (!pressed || rig.mode !== "orbit" || !lastDraw.current) return;
+    const moved = Math.hypot(
+      event.clientX - pressed[0],
+      event.clientY - pressed[1],
+    );
+    if (moved > CLICK_SLACK_PX) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    look(
+      lastDraw.current.camera,
+      event.clientX - box.left,
+      event.clientY - box.top,
+    );
+    const under = lookedRef.current;
+    if (under) onHighlight(under.name === highlighted ? null : under.name);
+  }
+
   const hint = rig.locked ? HELD_HINTS[rig.mode] : HINTS[rig.mode];
 
   return (
@@ -183,12 +289,23 @@ export function SchematicCanvas({
             ? "size-full cursor-grab touch-none active:cursor-grabbing"
             : "size-full cursor-crosshair touch-none"
         }
-        onPointerDown={rig.onPointerDown}
-        onPointerMove={rig.onPointerMove}
-        onPointerUp={rig.onPointerUp}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
         onPointerCancel={rig.onPointerUp}
+        onPointerLeave={lookAway}
         onWheel={rig.onWheel}
       />
+      {looked && view && (
+        <div className="bg-background/85 pointer-events-none absolute top-2 right-2 flex h-8 items-center gap-2 rounded-lg px-3 text-xs ring-1 ring-white/8">
+          <span className="font-medium">
+            {blockName(looked.name, view.names)}
+          </span>
+          <span className="text-muted-foreground tabular-nums">
+            {looked.pos.join(", ")}
+          </span>
+        </div>
+      )}
       {failure !== null || broken ? (
         <p className="text-muted-foreground absolute inset-0 grid place-items-center px-6 text-center">
           {failure ?? CANNOT_DRAW}
