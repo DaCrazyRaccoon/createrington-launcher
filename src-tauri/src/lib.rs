@@ -225,6 +225,7 @@ pub fn run() {
             commands::screenshots::screenshots_list,
             commands::screenshots::screenshot_delete,
             commands::screenshots::screenshot_copy,
+            commands::screenshots::screenshot_save,
             commands::screenshots::screenshot_reveal,
             commands::screenshots::screenshots_folder_open,
             commands::saves::saves_list,

@@ -29,6 +29,22 @@ export function openScreenshotsFolder(instance: string): Promise<void> {
   return invoke<void>("screenshots_folder_open", { instance });
 }
 
+export function saveScreenshot(
+  instance: string,
+  name: string,
+  dataUrl: string,
+): Promise<string> {
+  const image = dataUrl.slice(dataUrl.indexOf(",") + 1);
+  return invoke<string>("screenshot_save", { instance, name, image });
+}
+
+export function captureName(subject: string, at: Date): string {
+  const two = (part: number) => String(part).padStart(2, "0");
+  const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+  const time = `${two(at.getHours())}.${two(at.getMinutes())}.${two(at.getSeconds())}`;
+  return `${subject} ${day}_${time}`;
+}
+
 export function takenAt(screenshot: ScreenshotRow): Date {
   const { taken } = screenshot;
   if (taken === null) return new Date(screenshot.modifiedAt * 1000);
