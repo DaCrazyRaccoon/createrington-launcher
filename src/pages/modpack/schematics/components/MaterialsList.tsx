@@ -1,6 +1,7 @@
-import { useMemo, type CSSProperties } from "react";
+import { useEffect, useMemo, type CSSProperties } from "react";
 import { Skeleton } from "@createrington/ui";
 import { Box } from "lucide-react";
+import { objectUrlOf } from "@/lib/images";
 import {
   countLabel,
   materialsOf,
@@ -15,14 +16,15 @@ interface MaterialsListProps {
 const ICON_PX = 20;
 const LOADING_ROWS = 8;
 
-function iconStyle(
-  atlas: string,
-  uv: [number, number, number, number],
-): CSSProperties {
+function atlasStyle(atlas: string): CSSProperties {
+  return { "--atlas": `url("${atlas}")` } as CSSProperties;
+}
+
+function iconStyle(uv: [number, number, number, number]): CSSProperties {
   const [left, top, right] = uv;
   const scale = ICON_PX / (right - left);
   return {
-    backgroundImage: `url("${atlas}")`,
+    backgroundImage: "var(--atlas)",
     backgroundSize: `${scale}px ${scale}px`,
     backgroundPosition: `${-left * scale}px ${-top * scale}px`,
     imageRendering: "pixelated",
@@ -31,7 +33,15 @@ function iconStyle(
 
 export function MaterialsList({ view }: MaterialsListProps) {
   const materials = useMemo(() => (view ? materialsOf(view) : null), [view]);
+  const atlas = useMemo(() => (view ? objectUrlOf(view.atlas) : null), [view]);
   const missing = view ? missingLine(view.missing, view.names) : null;
+
+  useEffect(
+    () => () => {
+      if (atlas) URL.revokeObjectURL(atlas);
+    },
+    [atlas],
+  );
 
   return (
     <aside
@@ -46,7 +56,10 @@ export function MaterialsList({ view }: MaterialsListProps) {
           </span>
         )}
       </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-1.5 pb-2">
+      <ul
+        className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-1.5 pb-2"
+        style={atlas ? atlasStyle(atlas) : undefined}
+      >
         {materials === null
           ? Array.from({ length: LOADING_ROWS }, (_, index) => (
               <li key={index} className="flex h-8 items-center gap-2.5 px-2">
@@ -64,7 +77,7 @@ export function MaterialsList({ view }: MaterialsListProps) {
                   {uv && view ? (
                     <span
                       className="size-5 shrink-0 rounded-xs"
-                      style={iconStyle(view.atlas, uv)}
+                      style={iconStyle(uv)}
                     />
                   ) : (
                     <span className="bg-secondary text-muted-foreground grid size-5 shrink-0 place-items-center rounded-xs">

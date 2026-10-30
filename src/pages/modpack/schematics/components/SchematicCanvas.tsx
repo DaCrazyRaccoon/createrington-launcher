@@ -22,6 +22,8 @@ const MODES: { id: CameraMode; label: string; icon: typeof Orbit }[] = [
   { id: "walk", label: "Walk", icon: Footprints },
 ];
 
+const CANNOT_DRAW = "This schematic could not be drawn.";
+
 const HINTS: Record<CameraMode, string> = {
   orbit: "Drag to turn, scroll to zoom",
   flight: "Click to take the controls",
@@ -43,6 +45,7 @@ export function SchematicCanvas({
   const [ready, setReady] = useState(false);
   const [layers, setLayers] = useState<number | null>(null);
   const [lit, setLit] = useState(true);
+  const [broken, setBroken] = useState(false);
   const litRef = useRef(lit);
   const height = view?.size[1] ?? 1;
   const shownLayers = layers ?? height;
@@ -77,8 +80,9 @@ export function SchematicCanvas({
     const gl = element.getContext("webgl");
     if (!gl) return;
     let stopped = false;
-    void import("@/lib/schematicScene").then(
-      async ({ boundsOf, centerOf, createScene, fitCamera }) => {
+    setBroken(false);
+    void import("@/lib/schematicScene")
+      .then(async ({ boundsOf, centerOf, createScene, fitCamera }) => {
         const bounds = boundsOf(view);
         const made = await createScene(gl, view, () => {
           if (!stopped) redraw();
@@ -91,8 +95,10 @@ export function SchematicCanvas({
         scene.current = made;
         setReady(true);
         fit(fitCamera(bounds), centerOf(bounds), view.size);
-      },
-    );
+      })
+      .catch(() => {
+        if (!stopped) setBroken(true);
+      });
     const resized = new ResizeObserver(() => redraw());
     resized.observe(element);
     return () => {
@@ -134,9 +140,9 @@ export function SchematicCanvas({
         onPointerCancel={rig.onPointerUp}
         onWheel={rig.onWheel}
       />
-      {failure !== null ? (
+      {failure !== null || broken ? (
         <p className="text-muted-foreground absolute inset-0 grid place-items-center px-6 text-center">
-          {failure}
+          {failure ?? CANNOT_DRAW}
         </p>
       ) : !ready ? (
         <p className="text-muted-foreground absolute inset-0 grid place-items-center">

@@ -61,6 +61,11 @@ interface Placed {
   nbt?: NbtCompound;
 }
 
+interface Chunk {
+  pos: vec3;
+  blocks: Placed[];
+}
+
 interface ModelElements {
   elements?: { from: number[]; to: number[] }[];
 }
@@ -68,8 +73,9 @@ interface ModelElements {
 const FIELD_OF_VIEW = (70 * Math.PI) / 180;
 const NEAR = 0.1;
 const MIN_FAR = 500;
-const CHUNK = 16;
-const FRAME_BUDGET_MS = 12;
+const CHUNK = 8;
+const FRAME_BUDGET_MS = 8;
+const LAYER_REACH = 2;
 const TRANSLUCENT_COPYCAT = "/translucent";
 const NO_COLLISION =
   /(^|_)(grass|fern|torch|rail|sign|banner|button|lever|pressure_plate|wire|tripwire|hook|vine|vines|kelp|seagrass|water|lava|bush|lily_pad|roots|sprouts|fungus|mushroom|wart|leaf_litter|cobweb|ladder|scaffolding|tulip|orchid|dandelion|poppy|bluet|allium|lilac|peony|cornflower|daisy|lily_of_the_valley|torchflower|pitcher_plant|sunflower|bamboo|sugar_cane|wheat|carrots|potatoes|beetroots|cocoa|stem|flower|pickle|fire|portal|light|structure_void|barrier|air)$/;
@@ -370,8 +376,12 @@ export async function createScene(
   const [width, height, length] = view.size;
   const keyOf = (x: number, y: number, z: number) =>
     (x * height + y) * length + z;
-  const all: Placed[] = [];
+  const rows = Math.ceil(height / CHUNK);
+  const lanes = Math.ceil(length / CHUNK);
+  const chunkKeyOf = (x: number, y: number, z: number) =>
+    (x * rows + y) * lanes + z;
   const byKey = new Map<number, Placed>();
+  const chunkMap = new Map<number, Chunk>();
   const opaqueGrid = new Uint8Array(width * height * length);
   for (let at = 0; at + 3 < view.blocks.length; at += 4) {
     const [x, y, z, state] = view.blocks.slice(at, at + 4);
@@ -381,13 +391,27 @@ export async function createScene(
       palette: state,
       nbt: tags[state],
     };
-    all.push(placed);
     byKey.set(keyOf(x, y, z), placed);
     if (hides[state]) opaqueGrid[keyOf(x, y, z)] = 1;
+    const pos: vec3 = [
+      Math.floor(x / CHUNK),
+      Math.floor(y / CHUNK),
+      Math.floor(z / CHUNK),
+    ];
+    const key = chunkKeyOf(pos[0], pos[1], pos[2]);
+    let chunk = chunkMap.get(key);
+    if (!chunk) {
+      chunk = { pos, blocks: [] };
+      chunkMap.set(key, chunk);
+    }
+    chunk.blocks.push(placed);
   }
+  const chunks = [...chunkMap.values()];
   const extent = boundsOf(view);
   const center = centerOf(extent);
+  await nextFrame();
   const resources = resourcesOf(view, atlas);
+  await nextFrame();
   const opaqueAt: OpaqueAt = (x, y, z) =>
     x >= 0 &&
     y >= 0 &&
@@ -432,11 +456,11 @@ export async function createScene(
     return found;
   };
   let top = height;
-  let live = false;
-  let shown: Placed[] = all;
+  let current: Chunk | null = null;
   const structure = {
     getSize: (): BlockPos => [width, height, length],
-    getBlocks: () => (live ? shown : []),
+    getBlocks: () =>
+      current ? current.blocks.filter((placed) => placed.pos[1] < top) : [],
     getBlock: (pos: BlockPos) => {
       const [x, y, z] = pos;
       if (x < 0 || y < 0 || z < 0 || x >= width || y >= top || z >= length) {
@@ -457,37 +481,39 @@ export async function createScene(
     width,
     length,
   );
-  const chunks: vec3[] = [];
-  for (let x = 0; x < Math.ceil(width / CHUNK); x++) {
-    for (let y = 0; y < Math.ceil(height / CHUNK); y++) {
-      for (let z = 0; z < Math.ceil(length / CHUNK); z++)
-        chunks.push([x, y, z]);
-    }
-  }
+  renderer.useFastMeshes(chunks.map((chunk) => chunk.pos));
   let disposed = false;
-  let building = 0;
+  const queue = new Set<Chunk>();
+  let worker: Promise<void> | null = null;
 
-  async function build() {
-    const run = ++building;
-    live = true;
-    let at = 0;
-    while (at < chunks.length) {
+  async function work() {
+    while (queue.size > 0 && !disposed) {
       const started = performance.now();
-      while (
-        at < chunks.length &&
-        performance.now() - started < FRAME_BUDGET_MS
-      ) {
-        renderer.updateStructureBuffers([chunks[at]]);
-        at++;
+      for (const chunk of queue) {
+        queue.delete(chunk);
+        current = chunk;
+        renderer.updateStructureBuffers([chunk.pos]);
+        if (performance.now() - started >= FRAME_BUDGET_MS) break;
       }
+      current = null;
       onBuilt?.();
-      if (at < chunks.length) await nextFrame();
-      if (disposed || run !== building) return;
+      if (queue.size > 0) await nextFrame();
     }
   }
 
+  function build(list: Chunk[]): Promise<void> {
+    for (const chunk of list) queue.add(chunk);
+    if (!worker) {
+      worker = work().finally(() => {
+        worker = null;
+      });
+    }
+    return worker;
+  }
+
+  await nextFrame();
   return {
-    built: build(),
+    built: build(chunks),
     draw(camera, drawWidth, drawHeight, floor = false) {
       if (disposed) return;
       renderer.aspect = drawWidth / Math.max(1, drawHeight);
@@ -500,9 +526,18 @@ export async function createScene(
       renderer.drawStructure(view);
     },
     showLayers(layers) {
-      top = Math.max(1, Math.min(height, layers));
-      shown = top >= height ? all : all.filter((placed) => placed.pos[1] < top);
-      return build();
+      const next = Math.max(1, Math.min(height, layers));
+      if (next === top) return worker ?? Promise.resolve();
+      const lowest = Math.max(0, Math.min(top, next) - LAYER_REACH);
+      const highest = Math.min(height - 1, Math.max(top, next) - 1);
+      top = next;
+      const lowRow = Math.floor(lowest / CHUNK);
+      const highRow = Math.floor(highest / CHUNK);
+      return build(
+        chunks.filter(
+          (chunk) => chunk.pos[1] >= lowRow && chunk.pos[1] <= highRow,
+        ),
+      );
     },
     setLit(lit) {
       renderer.lit = lit;

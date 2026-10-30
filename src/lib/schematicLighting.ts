@@ -2,10 +2,11 @@ import { mat4, vec3 } from "gl-matrix";
 import type { BlockPos, StructureProvider } from "deepslate/core";
 import {
   ChunkBuilder,
+  Mesh,
   ShaderProgram,
   StructureRenderer,
-  type Mesh,
   type Resources,
+  type Vertex,
 } from "deepslate/render";
 
 export type OpaqueAt = (x: number, y: number, z: number) => boolean;
@@ -30,8 +31,130 @@ interface Finishing {
   finishChunkMesh(mesh: Mesh, pos: BlockPos): void;
 }
 
+interface Chunk {
+  mesh: Mesh;
+  transparentMesh: Mesh;
+}
+
 interface Chunked {
-  chunks: { mesh: Mesh; transparentMesh: Mesh }[][][];
+  chunks: Chunk[][][];
+  getChunk(pos: vec3): Chunk;
+}
+
+interface BufferOptions {
+  pos?: boolean;
+  color?: boolean;
+  texture?: boolean;
+  normal?: boolean;
+  blockPos?: boolean;
+}
+
+type Writer = (vertex: Vertex, out: Float32Array, at: number) => void;
+
+const VERTICES_PER_QUAD = 4;
+const INDICES_PER_QUAD = 6;
+
+function upload(
+  gl: WebGLRenderingContext,
+  buffer: WebGLBuffer | undefined,
+  target: number,
+  data: BufferSource,
+): WebGLBuffer {
+  const made = buffer ?? gl.createBuffer();
+  if (!made) throw new Error("no buffer for a chunk mesh");
+  gl.bindBuffer(target, made);
+  gl.bufferData(target, data, gl.DYNAMIC_DRAW);
+  return made;
+}
+
+/** A mesh whose buffers are filled straight into typed arrays: deepslate's own rebuild flattens arrays per vertex and took most of a build. */
+export class FastMesh extends Mesh {
+  rebuild(gl: WebGLRenderingContext, options: BufferOptions): this {
+    if (this.lines.length > 0) return super.rebuild(gl, options);
+    const quads = this.quads;
+    const count = quads.length;
+    const fill = (
+      buffer: WebGLBuffer | undefined,
+      size: number,
+      write: Writer,
+    ): WebGLBuffer | undefined => {
+      if (count === 0) {
+        if (buffer) gl.deleteBuffer(buffer);
+        return undefined;
+      }
+      const data = new Float32Array(count * VERTICES_PER_QUAD * size);
+      let at = 0;
+      for (const quad of quads) {
+        write(quad.v1, data, at);
+        write(quad.v2, data, at + size);
+        write(quad.v3, data, at + 2 * size);
+        write(quad.v4, data, at + 3 * size);
+        at += VERTICES_PER_QUAD * size;
+      }
+      return upload(gl, buffer, gl.ARRAY_BUFFER, data);
+    };
+    if (options.pos) {
+      this.posBuffer = fill(this.posBuffer, 3, (vertex, out, at) => {
+        out[at] = vertex.pos.x;
+        out[at + 1] = vertex.pos.y;
+        out[at + 2] = vertex.pos.z;
+      });
+    }
+    if (options.color) {
+      this.colorBuffer = fill(this.colorBuffer, 3, (vertex, out, at) => {
+        out[at] = vertex.color[0];
+        out[at + 1] = vertex.color[1];
+        out[at + 2] = vertex.color[2];
+      });
+    }
+    if (options.texture) {
+      this.textureBuffer = fill(this.textureBuffer, 2, (vertex, out, at) => {
+        out[at] = vertex.texture?.[0] ?? 0;
+        out[at + 1] = vertex.texture?.[1] ?? 0;
+      });
+      this.textureLimitBuffer = fill(
+        this.textureLimitBuffer,
+        4,
+        (vertex, out, at) => {
+          const limit = vertex.textureLimit;
+          out[at] = limit?.[0] ?? 0;
+          out[at + 1] = limit?.[1] ?? 0;
+          out[at + 2] = limit?.[2] ?? 0;
+          out[at + 3] = limit?.[3] ?? 0;
+        },
+      );
+    }
+    if (options.normal) {
+      this.normalBuffer = fill(this.normalBuffer, 3, (vertex, out, at) => {
+        out[at] = vertex.normal?.x ?? 0;
+        out[at + 1] = vertex.normal?.y ?? 0;
+        out[at + 2] = vertex.normal?.z ?? 0;
+      });
+    }
+    if (count === 0) {
+      if (this.indexBuffer) gl.deleteBuffer(this.indexBuffer);
+      this.indexBuffer = undefined;
+      return this;
+    }
+    const indices = new Uint16Array(count * INDICES_PER_QUAD);
+    for (let quad = 0; quad < count; quad++) {
+      const first = quad * VERTICES_PER_QUAD;
+      const at = quad * INDICES_PER_QUAD;
+      indices[at] = first;
+      indices[at + 1] = first + 1;
+      indices[at + 2] = first + 2;
+      indices[at + 3] = first;
+      indices[at + 4] = first + 2;
+      indices[at + 5] = first + 3;
+    }
+    this.indexBuffer = upload(
+      gl,
+      this.indexBuffer,
+      gl.ELEMENT_ARRAY_BUFFER,
+      indices,
+    );
+    return this;
+  }
 }
 
 interface RendererOptions {
@@ -397,6 +520,7 @@ export class SunlitRenderer extends StructureRenderer {
   private readonly sun: SunFrame;
   private shadowStale = true;
   private viewport: [number, number, number, number] = [0, 0, 1, 1];
+  private readonly locations = new Map<WebGLProgram, Map<string, number>>();
 
   constructor(
     gl: WebGLRenderingContext,
@@ -542,6 +666,39 @@ export class SunlitRenderer extends StructureRenderer {
     }
   }
 
+  protected setVertexAttr(
+    name: string,
+    size: number,
+    buffer: WebGLBuffer | null | undefined,
+  ): void {
+    if (!buffer) throw new Error(`Expected buffer for ${name}`);
+    const gl = this.gl;
+    const program = this.program();
+    let known = this.locations.get(program);
+    if (!known) {
+      known = new Map();
+      this.locations.set(program, known);
+    }
+    let location = known.get(name);
+    if (location === undefined) {
+      location = gl.getAttribLocation(program, name);
+      known.set(name, location);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(location);
+  }
+
+  /** Gives every listed chunk a fast mesh before it is first built. */
+  useFastMeshes(positions: vec3[]): void {
+    const chunked = this.builder as unknown as Chunked;
+    for (const pos of positions) {
+      const chunk = chunked.getChunk(pos);
+      chunk.mesh = new FastMesh();
+      chunk.transparentMesh = new FastMesh();
+    }
+  }
+
   dispose(): void {
     const gl = this.gl;
     gl.deleteFramebuffer(this.shadowFramebuffer);
@@ -577,6 +734,10 @@ export class SunlitRenderer extends StructureRenderer {
   private meshes(): Mesh[] {
     const { opaque, transparent } = chunkMeshes(this.builder);
     return opaque.concat(transparent);
+  }
+
+  private program(): WebGLProgram {
+    return (this as unknown as { activeShader: WebGLProgram }).activeShader;
   }
 
   private where(name: string): WebGLUniformLocation | null {
