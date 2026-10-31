@@ -68,16 +68,27 @@ function samePick(a: Pick | null, b: Pick | null): boolean {
 
 type Tool = "drag" | "pick";
 
-const MODES: { id: CameraMode; label: string; icon: typeof Orbit }[] = [
-  { id: "orbit", label: "Orbit", icon: Orbit },
-  { id: "flight", label: "Fly", icon: Plane },
-  { id: "walk", label: "Walk", icon: Footprints },
+interface IconTab<Id> {
+  id: Id;
+  label: string;
+  key: string;
+  icon: typeof Orbit;
+}
+
+const MODES: IconTab<CameraMode>[] = [
+  { id: "orbit", label: "Orbit", key: "1", icon: Orbit },
+  { id: "flight", label: "Fly", key: "2", icon: Plane },
+  { id: "walk", label: "Walk", key: "3", icon: Footprints },
 ];
 
-const TOOLS: { id: Tool; label: string; icon: typeof Hand }[] = [
-  { id: "drag", label: "Drag", icon: Hand },
-  { id: "pick", label: "Pick", icon: MousePointer2 },
+const TOOLS: IconTab<Tool>[] = [
+  { id: "drag", label: "Drag", key: "H", icon: Hand },
+  { id: "pick", label: "Pick", key: "V", icon: MousePointer2 },
 ];
+
+const ICON_TAB =
+  "w-7 px-0 aria-selected:bg-white/10 aria-selected:text-primary aria-selected:shadow-sm";
+const MIDDLE_BUTTON = 1;
 
 const CANNOT_DRAW = "This schematic could not be drawn.";
 const PICK_HINT = "Click a block to pick its material";
@@ -107,6 +118,7 @@ export function SchematicCanvas({
   const lastDraw = useRef<LastDraw | null>(null);
   const center = useRef<[number, number, number]>([0, 0, 0]);
   const pressedAt = useRef<[number, number] | null>(null);
+  const dragging = useRef(false);
   const shotTimer = useRef(0);
   const [shot, setShot] = useState(false);
   const [looked, setLooked] = useState<Pick | null>(null);
@@ -304,13 +316,16 @@ export function SchematicCanvas({
 
   function onPointerDown(event: PointerEvent<HTMLCanvasElement>) {
     pressedAt.current = [event.clientX, event.clientY];
-    if (!picking) rig.onPointerDown(event);
+    const drags = !picking || event.button === MIDDLE_BUTTON;
+    dragging.current = drags;
+    if (event.button === MIDDLE_BUTTON) event.preventDefault();
+    if (drags) rig.onPointerDown(event);
   }
 
   function onPointerMove(event: PointerEvent<HTMLCanvasElement>) {
-    if (!picking) rig.onPointerMove(event);
+    if (dragging.current) rig.onPointerMove(event);
     if (rig.mode !== "orbit" || !lastDraw.current) return;
-    if (event.buttons !== 0 && !picking) {
+    if (event.buttons !== 0 && dragging.current) {
       lookAway();
       return;
     }
@@ -323,10 +338,12 @@ export function SchematicCanvas({
   }
 
   function onPointerUp(event: PointerEvent<HTMLCanvasElement>) {
-    if (!picking) rig.onPointerUp();
+    const dragged = dragging.current;
+    dragging.current = false;
+    if (dragged) rig.onPointerUp();
     const pressed = pressedAt.current;
     pressedAt.current = null;
-    if (!pressed || !picking || !lastDraw.current) return;
+    if (!pressed || dragged || !picking || !lastDraw.current) return;
     const moved = Math.hypot(
       event.clientX - pressed[0],
       event.clientY - pressed[1],
@@ -395,12 +412,12 @@ export function SchematicCanvas({
             aria-label="How to move"
             className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
           >
-            {MODES.map(({ id, label: mode, icon: Icon }) => (
-              <Hint key={id} text={mode} side="bottom">
+            {MODES.map(({ id, label: mode, key, icon: Icon }) => (
+              <Hint key={id} text={`${mode} (${key})`} side="bottom">
                 <SegmentTab
                   value={id}
                   aria-label={mode}
-                  className="w-7 px-0"
+                  className={ICON_TAB}
                   disabled={!ready}
                 >
                   <Icon />
@@ -418,12 +435,12 @@ export function SchematicCanvas({
             aria-label="What a click does"
             className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
           >
-            {TOOLS.map(({ id, label: use, icon: Icon }) => (
-              <Hint key={id} text={use} side="bottom">
+            {TOOLS.map(({ id, label: use, key, icon: Icon }) => (
+              <Hint key={id} text={`${use} (${key})`} side="bottom">
                 <SegmentTab
                   value={id}
                   aria-label={use}
-                  className="w-7 px-0"
+                  className={ICON_TAB}
                   disabled={!ready || rig.mode !== "orbit"}
                 >
                   <Icon />
@@ -457,7 +474,7 @@ export function SchematicCanvas({
           {layerLabel(shownLayers, height)}
         </span>
         <span className="mx-0.5 h-4 w-px bg-white/10" />
-        <Hint text="Lighting" side="top">
+        <Hint text="Lighting (L)" side="top">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -470,7 +487,7 @@ export function SchematicCanvas({
             <Sun />
           </Button>
         </Hint>
-        <Hint text="X-ray" side="top">
+        <Hint text="X-ray (X)" side="top">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -483,7 +500,7 @@ export function SchematicCanvas({
             <Eye />
           </Button>
         </Hint>
-        <Hint text="Capture" side="top">
+        <Hint text="Capture (C)" side="top">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -495,7 +512,7 @@ export function SchematicCanvas({
             {shot ? <Check className="text-success" /> : <CameraIcon />}
           </Button>
         </Hint>
-        <Hint text="Reset" side="top">
+        <Hint text="Reset (R)" side="top">
           <Button
             variant="ghost"
             size="icon-sm"
