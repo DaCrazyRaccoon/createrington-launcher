@@ -385,6 +385,7 @@ export function MainScreen({
               notice={notice}
               onOpenSettings={() => openSettings("game")}
               onOpenKeySettings={() => openSettings("launcher")}
+              onOpenScreenshots={() => navigation.go("screenshots")}
             />
           )}
         </PageFrame>

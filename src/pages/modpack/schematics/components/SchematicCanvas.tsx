@@ -44,6 +44,7 @@ interface SchematicCanvasProps {
   label: string;
   highlighted: string | null;
   onHighlight: (name: string | null) => void;
+  onOpenScreenshots: () => void;
 }
 
 interface LastDraw {
@@ -52,6 +53,8 @@ interface LastDraw {
 }
 
 const SAVED_TITLE = "Saved to Screenshots";
+const SHOW_LABEL = "Show";
+const PRESSED_BUTTON = "bg-white/10 text-primary hover:text-primary";
 const SHOT_MS = 1500;
 const CLICK_SLACK_PX = 4;
 const ICON_BUTTON = "text-muted-foreground";
@@ -112,6 +115,7 @@ export function SchematicCanvas({
   label,
   highlighted,
   onHighlight,
+  onOpenScreenshots,
 }: SchematicCanvasProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
@@ -298,7 +302,10 @@ export function SchematicCanvas({
         setShot(true);
         window.clearTimeout(shotTimer.current);
         shotTimer.current = window.setTimeout(() => setShot(false), SHOT_MS);
-        showSaved(SAVED_TITLE, file);
+        showSaved(SAVED_TITLE, file, {
+          label: SHOW_LABEL,
+          onClick: onOpenScreenshots,
+        });
       },
       showFailure,
     );
@@ -480,7 +487,7 @@ export function SchematicCanvas({
             size="icon-sm"
             aria-label="Lighting"
             aria-pressed={lit}
-            className={lit ? "text-foreground" : ICON_BUTTON}
+            className={lit ? PRESSED_BUTTON : ICON_BUTTON}
             disabled={!ready}
             onClick={toggleSun}
           >
@@ -493,7 +500,7 @@ export function SchematicCanvas({
             size="icon-sm"
             aria-label="X-ray"
             aria-pressed={xray}
-            className={xray ? "text-foreground" : ICON_BUTTON}
+            className={xray ? PRESSED_BUTTON : ICON_BUTTON}
             disabled={!ready}
             onClick={toggleXray}
           >

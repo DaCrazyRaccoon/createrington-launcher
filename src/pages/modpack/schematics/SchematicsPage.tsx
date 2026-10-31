@@ -19,6 +19,7 @@ interface SchematicsPageProps {
   instance: string;
   schematics: Schematics;
   notice: ReactNode;
+  onOpenScreenshots: () => void;
 }
 
 interface Viewing {
@@ -98,6 +99,7 @@ export function SchematicsPage({
   instance,
   schematics,
   notice,
+  onOpenScreenshots,
 }: SchematicsPageProps) {
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const [search, setSearch] = useState("");
@@ -223,6 +225,7 @@ export function SchematicsPage({
           onClose={() => setViewing(null)}
           onDelete={() => schematics.remove(openable[shown].file)}
           onReveal={() => schematics.reveal(openable[shown].file)}
+          onOpenScreenshots={onOpenScreenshots}
         />
       )}
     </>

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { toast } from "@createrington/ui";
 import { FailureToast } from "../components/failure-toast";
-import { FinishedToast } from "../components/finished-toast";
+import { FinishedToast, type ToastAction } from "../components/finished-toast";
 import { isFailure } from "./failure";
 import type { Finished } from "./mainAction";
 
@@ -65,10 +65,13 @@ export function showFinished(
       title,
       description,
       detail,
-      onPlay: playable
-        ? () => {
-            forget(id);
-            onPlay();
+      action: playable
+        ? {
+            label: "Play",
+            onClick: () => {
+              forget(id);
+              onPlay();
+            },
           }
         : undefined,
       onClose: () => forget(id),
@@ -76,12 +79,25 @@ export function showFinished(
   show(id, card);
 }
 
-export function showSaved(title: string, description: string): void {
+export function showSaved(
+  title: string,
+  description: string,
+  action?: ToastAction,
+): void {
   const id = `saved-${++count}`;
   show(id, () =>
     createElement(FinishedToast, {
       title,
       description,
+      action: action
+        ? {
+            label: action.label,
+            onClick: () => {
+              forget(id);
+              action.onClick();
+            },
+          }
+        : undefined,
       onClose: () => forget(id),
     }),
   );

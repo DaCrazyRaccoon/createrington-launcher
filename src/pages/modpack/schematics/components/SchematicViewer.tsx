@@ -16,6 +16,7 @@ interface SchematicViewerProps {
   onClose: () => void;
   onDelete: () => Promise<boolean>;
   onReveal: () => void;
+  onOpenScreenshots: () => void;
 }
 
 interface Highlight {
@@ -67,6 +68,7 @@ export function SchematicViewer({
   onClose,
   onDelete,
   onReveal,
+  onOpenScreenshots,
 }: SchematicViewerProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const keys = useRef<Keys>({ previous: null, next: null, close: onClose });
@@ -190,6 +192,7 @@ export function SchematicViewer({
           label={label}
           highlighted={highlighted}
           onHighlight={setHighlighted}
+          onOpenScreenshots={onOpenScreenshots}
         />
         <button
           type="button"

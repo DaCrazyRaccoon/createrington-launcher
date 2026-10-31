@@ -48,6 +48,7 @@ interface ModpackPageProps {
   notice: ReactNode;
   onOpenSettings: () => void;
   onOpenKeySettings: () => void;
+  onOpenScreenshots: () => void;
 }
 
 const TITLES: Record<
@@ -84,6 +85,7 @@ export function ModpackPage({
   notice,
   onOpenSettings,
   onOpenKeySettings,
+  onOpenScreenshots,
 }: ModpackPageProps) {
   if (page === "saves") {
     return (
@@ -111,6 +113,7 @@ export function ModpackPage({
         instance={instance}
         schematics={schematics}
         notice={notice}
+        onOpenScreenshots={onOpenScreenshots}
       />
     );
   }
