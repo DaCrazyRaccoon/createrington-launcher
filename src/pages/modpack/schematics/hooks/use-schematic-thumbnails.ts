@@ -5,6 +5,7 @@ const WIDTH = 640;
 const HEIGHT = 360;
 
 const drawn = new Map<string, string | null>();
+const drawing = new Map<string, Promise<string | null>>();
 
 export function thumbnailKey(instance: string, schematic: Schematic): string {
   return `${instance}/${schematic.file}/${schematic.modifiedAt}/${schematic.bytes}`;
@@ -25,6 +26,18 @@ async function draw(
   }
 }
 
+function drawOnce(
+  key: string,
+  instance: string,
+  schematic: Schematic,
+): Promise<string | null> {
+  const pending = drawing.get(key);
+  if (pending) return pending;
+  const started = draw(instance, schematic).finally(() => drawing.delete(key));
+  drawing.set(key, started);
+  return started;
+}
+
 export function useSchematicThumbnails(
   instance: string,
   rows: Schematic[] | null,
@@ -41,7 +54,7 @@ export function useSchematicThumbnails(
       for (const row of waiting) {
         const key = thumbnailKey(instance, row);
         if (drawn.has(key)) continue;
-        const url = await draw(instance, row);
+        const url = await drawOnce(key, instance, row);
         drawn.set(key, url);
         if (stopped) return;
         setDrawnCount(drawn.size);
