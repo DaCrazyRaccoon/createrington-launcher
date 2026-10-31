@@ -17,6 +17,7 @@ const SCHEMATIC: Schematic = {
   size: [29, 16, 33],
   blocks: 438,
   damaged: false,
+  thumbnail: false,
 };
 
 const VIEW: SchematicView = {

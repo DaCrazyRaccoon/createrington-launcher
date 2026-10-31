@@ -103,6 +103,7 @@ class SceneRenderer extends SunlitRenderer {
 
 async function atlasOf(url: string): Promise<ImageData> {
   const image = new Image();
+  image.crossOrigin = "anonymous";
   image.src = url;
   await image.decode();
   const canvas = document.createElement("canvas");

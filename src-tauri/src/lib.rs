@@ -91,7 +91,7 @@ pub fn run() {
             app.manage(Servers::new(&layout)?);
             app.manage(Screenshots::new(&layout));
             app.manage(Saves::new());
-            app.manage(Schematics::new(layout.shared()));
+            app.manage(Schematics::new(layout.shared(), layout.cache()));
             app.manage(modrinth);
             app.manage(Changelogs::new());
             app.manage(Categories::new());
@@ -243,6 +243,7 @@ pub fn run() {
             commands::schematics::schematics_list,
             commands::schematics::schematics_shown,
             commands::schematics::schematic_view,
+            commands::schematics::schematic_thumbnail_keep,
             commands::schematics::schematics_import,
             commands::schematics::schematic_delete,
             commands::schematics::schematic_reveal,

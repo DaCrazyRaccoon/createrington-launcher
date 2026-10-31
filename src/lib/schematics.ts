@@ -1,9 +1,10 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Schematic } from "./generated/Schematic";
+import type { SchematicRow } from "./generated/SchematicRow";
 import type { SchematicView } from "./generated/SchematicView";
 import { invokeFor } from "./instances";
 
-export type { Schematic, SchematicView };
+export type { Schematic, SchematicRow, SchematicView };
 
 export interface Material {
   id: string;
@@ -15,8 +16,8 @@ export interface Material {
 const SCHEMATIC_EXTENSION = "nbt";
 const NUMBER = new Intl.NumberFormat("en-US");
 
-export function listSchematics(instance: string): Promise<Schematic[]> {
-  return invokeFor<Schematic[]>("schematics_list", instance);
+export function listSchematics(instance: string): Promise<SchematicRow[]> {
+  return invokeFor<SchematicRow[]>("schematics_list", instance);
 }
 
 export function schematicsShown(instance: string): Promise<boolean> {
@@ -28,6 +29,18 @@ export function viewSchematic(
   file: string,
 ): Promise<SchematicView> {
   return invokeFor<SchematicView>("schematic_view", instance, { file });
+}
+
+export function keepSchematicThumbnail(
+  instance: string,
+  file: string,
+  dataUrl: string,
+): Promise<void> {
+  const image = dataUrl.slice(dataUrl.indexOf(",") + 1);
+  return invokeFor<void>("schematic_thumbnail_keep", instance, {
+    file,
+    image,
+  });
 }
 
 export function importSchematics(

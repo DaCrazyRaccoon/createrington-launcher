@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Skeleton } from "@createrington/ui";
 import { DraftingCompass, FolderOpen, Plus } from "lucide-react";
 import type { Schematics } from "@/pages/modpack/schematics/hooks/use-schematics";
 import { nameMatches } from "@/lib/library";
-import { sizeLine, type Schematic } from "@/lib/schematics";
+import { sizeLine, type SchematicRow } from "@/lib/schematics";
 import { tileColumns } from "@/lib/trackWidths";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { SearchField } from "@/components/ui/search-field";
@@ -12,6 +12,7 @@ import { TitledPage } from "@/components/page-frame";
 import { SchematicViewer } from "@/pages/modpack/schematics/components/SchematicViewer";
 import {
   thumbnailKey,
+  thumbnailSeen,
   useSchematicThumbnails,
 } from "@/pages/modpack/schematics/hooks/use-schematic-thumbnails";
 
@@ -35,14 +36,33 @@ const DAMAGED = "Not a schematic the launcher can read";
 function Tile({
   schematic,
   thumbnail,
+  thumbnailKey: key,
   onOpen,
 }: {
-  schematic: Schematic;
+  schematic: SchematicRow;
   thumbnail: string | null | undefined;
+  thumbnailKey: string;
   onOpen: () => void;
 }) {
+  const tile = useRef<HTMLButtonElement>(null);
+  const waiting = thumbnail === undefined && !schematic.damaged;
+
+  useEffect(() => {
+    const element = tile.current;
+    if (!waiting || !element) return;
+    const watcher = new IntersectionObserver(([entry]) =>
+      thumbnailSeen(key, entry.isIntersecting),
+    );
+    watcher.observe(element);
+    return () => {
+      watcher.disconnect();
+      thumbnailSeen(key, false);
+    };
+  }, [waiting, key]);
+
   return (
     <button
+      ref={tile}
       type="button"
       aria-label={`Open the schematic ${schematic.name}`}
       className="group flex w-full min-w-0 flex-col gap-1.5 text-left"
@@ -89,7 +109,10 @@ function LoadingTile() {
   );
 }
 
-function shownIndex(viewing: Viewing | null, rows: Schematic[]): number | null {
+function shownIndex(
+  viewing: Viewing | null,
+  rows: SchematicRow[],
+): number | null {
   if (viewing === null || rows.length === 0) return null;
   const found = rows.findIndex((row) => row.file === viewing.file);
   return found >= 0 ? found : Math.min(viewing.index, rows.length - 1);
@@ -195,9 +218,11 @@ export function SchematicsPage({
                     <li key={schematic.file} className="min-w-0">
                       <Tile
                         schematic={schematic}
-                        thumbnail={thumbnails.get(
-                          thumbnailKey(instance, schematic),
-                        )}
+                        thumbnail={
+                          schematic.thumbnailUrl ??
+                          thumbnails.get(thumbnailKey(instance, schematic))
+                        }
+                        thumbnailKey={thumbnailKey(instance, schematic)}
                         onOpen={() =>
                           view(
                             openable.findIndex(

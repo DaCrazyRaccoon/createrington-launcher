@@ -24,6 +24,10 @@ pub enum SchematicsError {
     Import(#[source] io::Error),
     #[error("It could not be moved to the recycle bin.")]
     Delete(#[source] trash::Error),
+    #[error("The picture could not be read.")]
+    Picture,
+    #[error("The picture could not be kept. Check that the disk is not full.")]
+    Keep(#[source] io::Error),
     #[error(transparent)]
     Install(#[from] InstallError),
 }
@@ -50,6 +54,8 @@ pub enum SchematicsFailureKind {
     NotInstalled,
     Import,
     Delete,
+    Picture,
+    Keep,
     #[serde(untagged)]
     Install(InstallFailureKind),
 }
@@ -65,6 +71,8 @@ impl SchematicsError {
             Self::NotInstalled => SchematicsFailureKind::NotInstalled,
             Self::Import(_) => SchematicsFailureKind::Import,
             Self::Delete(_) => SchematicsFailureKind::Delete,
+            Self::Picture => SchematicsFailureKind::Picture,
+            Self::Keep(_) => SchematicsFailureKind::Keep,
             Self::Install(error) => SchematicsFailureKind::Install(error.kind()),
         }
     }

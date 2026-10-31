@@ -29,4 +29,8 @@ export type Schematic = {
    * Whether the file is not a schematic the launcher can read.
    */
   damaged: boolean;
+  /**
+   * Whether the launcher kept a thumbnail the window drew of this file as it is now.
+   */
+  thumbnail: boolean;
 };
