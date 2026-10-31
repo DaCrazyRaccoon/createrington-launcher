@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { cn, Skeleton } from "@createrington/ui";
 import { Box } from "lucide-react";
-import { objectUrlOf } from "@/lib/images";
 import {
   countLabel,
   materialsOf,
@@ -11,6 +10,7 @@ import {
 
 interface MaterialsListProps {
   view: SchematicView | null;
+  atlas: string | null;
   highlighted: string | null;
   onHighlight: (id: string | null) => void;
 }
@@ -39,20 +39,13 @@ function iconStyle(uv: [number, number, number, number]): CSSProperties {
 
 export function MaterialsList({
   view,
+  atlas,
   highlighted,
   onHighlight,
 }: MaterialsListProps) {
   const list = useRef<HTMLUListElement>(null);
   const materials = useMemo(() => (view ? materialsOf(view) : null), [view]);
-  const atlas = useMemo(() => (view ? objectUrlOf(view.atlas) : null), [view]);
   const missing = view ? missingLine(view.missing, view.names) : null;
-
-  useEffect(
-    () => () => {
-      if (atlas) URL.revokeObjectURL(atlas);
-    },
-    [atlas],
-  );
 
   useEffect(() => {
     if (highlighted === null) return;

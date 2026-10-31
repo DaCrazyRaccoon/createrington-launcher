@@ -77,7 +77,7 @@ export function SchematicViewer({
     file: schematic.file,
     name: null,
   });
-  const { view, failure } = useSchematicView(instance, schematic.file);
+  const { view, atlas, failure } = useSchematicView(instance, schematic.file);
   const highlighted = highlight.file === schematic.file ? highlight.name : null;
   const setHighlighted = (name: string | null) =>
     setHighlight({ file: schematic.file, name });
@@ -205,6 +205,7 @@ export function SchematicViewer({
         </button>
         <MaterialsList
           view={view}
+          atlas={atlas}
           highlighted={highlighted}
           onHighlight={setHighlighted}
         />
