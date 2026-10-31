@@ -14,7 +14,7 @@ import {
   type Camera,
   type Flight,
   type Orbit,
-} from "@/lib/schematicScene";
+} from "@/lib/schematicCamera";
 import {
   EYE_HEIGHT,
   GRAVITY,

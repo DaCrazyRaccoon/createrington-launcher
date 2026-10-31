@@ -11,7 +11,7 @@ import {
   takeOff,
   viewMatrix,
   type Orbit,
-} from "./schematicScene";
+} from "./schematicCamera";
 
 const ORBIT: Orbit = { kind: "orbit", yaw: 0.75, pitch: 0.5, distance: 20 };
 const CENTER: [number, number, number] = [8, 4, 16];

@@ -19,11 +19,14 @@ import {
   Sun,
 } from "lucide-react";
 import {
+  boundsOf,
+  centerOf,
+  fitCamera,
   rayOf,
   type Camera,
   type Pick,
-  type Scene,
-} from "@/lib/schematicScene";
+} from "@/lib/schematicCamera";
+import type { Scene } from "@/lib/schematicScene";
 import { blockName, layerLabel, type SchematicView } from "@/lib/schematics";
 import { captureName, saveScreenshot } from "@/lib/screenshots";
 import { showFailure, showSaved } from "@/lib/toasts";
@@ -200,7 +203,7 @@ export function SchematicCanvas({
     let stopped = false;
     setBroken(false);
     void import("@/lib/schematicScene")
-      .then(async ({ boundsOf, centerOf, createScene, fitCamera }) => {
+      .then(async ({ createScene }) => {
         const bounds = boundsOf(view);
         const made = await createScene(gl, view, () => {
           if (!stopped) redraw();
