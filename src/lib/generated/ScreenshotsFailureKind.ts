@@ -11,4 +11,6 @@ export type ScreenshotsFailureKind =
   | "decode"
   | "delete"
   | "clipboard"
+  | "picture"
+  | "save"
   | InstallFailureKind;

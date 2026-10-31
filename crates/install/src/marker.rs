@@ -523,12 +523,22 @@ mod tests {
             result = part.check(&progress) => panic!("the check must still run: {result:?}"),
             () = started => {}
         }
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let stopped_at = progress.snapshot().done;
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        let held_still = async {
+            let mut seen = progress.snapshot().done;
+            loop {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                let done = progress.snapshot().done;
+                if done == seen {
+                    return done;
+                }
+                seen = done;
+            }
+        };
+        let stopped_at = tokio::time::timeout(Duration::from_secs(30), held_still)
+            .await
+            .expect("the hashing must stop");
 
         assert!(stopped_at < total);
-        assert_eq!(progress.snapshot().done, stopped_at);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

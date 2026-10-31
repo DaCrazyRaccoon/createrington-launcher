@@ -1,0 +1,26 @@
+[package]
+name = "launcher-schematics"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+bindings = ["dep:ts-rs", "launcher-install/bindings"]
+
+[dependencies]
+base64 = "0.22"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+launcher-install = { path = "../install" }
+log = "0.4"
+serde.workspace = true
+serde_json.workspace = true
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "rt"] }
+trash = "5"
+ts-rs = { workspace = true, optional = true }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+launcher-core = { path = "../core" }
+tokio = { version = "1", features = ["fs", "macros", "rt", "rt-multi-thread"] }

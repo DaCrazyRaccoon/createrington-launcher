@@ -689,7 +689,7 @@ dependencies = [
 
 [[package]]
 name = "createrington-launcher"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "launcher-api",
  "launcher-auth",
@@ -700,6 +700,7 @@ dependencies = [
  "launcher-install",
  "launcher-presence",
  "launcher-saves",
+ "launcher-schematics",
  "launcher-screenshots",
  "launcher-servers",
  "log",
@@ -2455,7 +2456,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-api"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "httpdate",
  "log",
@@ -2469,7 +2470,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-auth"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -2489,7 +2490,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-content"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "launcher-api",
  "log",
@@ -2503,7 +2504,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-core"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "log",
  "serde",
@@ -2513,7 +2514,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-game"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "launcher-auth",
  "launcher-core",
@@ -2530,7 +2531,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-import"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "chrono",
  "launcher-api",
@@ -2547,7 +2548,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-install"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "async-trait",
  "launcher-api",
@@ -2571,7 +2572,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-presence"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "log",
  "serde",
@@ -2583,7 +2584,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-saves"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "chrono",
  "flate2",
@@ -2600,10 +2601,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher-schematics"
+version = "0.4.5"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "image",
+ "launcher-core",
+ "launcher-install",
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "trash",
+ "ts-rs",
+ "zip",
+]
+
+[[package]]
 name = "launcher-screenshots"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "arboard",
+ "base64 0.22.1",
  "image",
  "launcher-core",
  "launcher-install",
@@ -2618,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-servers"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "base64 0.22.1",
  "hickory-resolver",
@@ -6929,4 +6950,3 @@ dependencies = [
  "syn 3.0.6",
  "winnow 1.0.4",
 ]
-

@@ -86,6 +86,7 @@ pub use manage::{
     InstalledProject, RemovePlan,
 };
 pub use marker::InstalledFile;
+pub use minecraft::client_jar_path;
 pub use modpack::Modpack;
 pub use pack::{InstallOutcome, Replaced};
 pub use profile::LaunchProfile;

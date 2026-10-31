@@ -12,5 +12,6 @@ export type Page =
   | "downloads"
   | "servers"
   | "screenshots"
+  | "schematics"
   | "saves"
   | "library";

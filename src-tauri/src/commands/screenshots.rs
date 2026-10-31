@@ -64,6 +64,18 @@ pub async fn screenshot_copy(
 }
 
 #[tauri::command]
+pub async fn screenshot_save(
+    instance: InstanceId,
+    name: String,
+    image: String,
+    instances: State<'_, Instances>,
+    screenshots: State<'_, Screenshots>,
+) -> Result<String, ScreenshotsFailure> {
+    let found = instances.find(&instance).await?;
+    Ok(screenshots.save(&found, &name, image).await?)
+}
+
+#[tauri::command]
 pub async fn screenshot_reveal(
     instance: InstanceId,
     name: String,

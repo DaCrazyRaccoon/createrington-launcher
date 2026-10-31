@@ -56,6 +56,12 @@ pub(crate) fn client_jar(shared: &Path, id: &str) -> PathBuf {
     shared.join(MINECRAFT_DIR).join(id).join(CLIENT_FILE)
 }
 
+/// Where the client jar of a Minecraft version lies under `shared`, installed or not. `None` for an ID that is not one plain name.
+pub fn client_jar_path(shared: &Path, id: &str) -> Option<PathBuf> {
+    safe_relative(id).filter(|name| name.components().count() == 1)?;
+    Some(client_jar(shared, id))
+}
+
 /// The metadata of a version whose client is completely installed and still has all its files, read from disk.
 pub(crate) async fn installed(
     shared: &Path,

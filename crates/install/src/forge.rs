@@ -690,6 +690,7 @@ pub(crate) mod tests {
 
     pub(crate) const VERSION: &str = "21.1.249";
     pub(crate) const FORGE_VERSION: &str = "52.1.0";
+    const PROCESSOR_STARTS_WITHIN: Duration = Duration::from_secs(30);
     const NEOFORGE_METADATA: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<metadata>\n  <groupId>net.neoforged</groupId>\n  <artifactId>neoforge</artifactId>\n  <versioning>\n    <latest>26.3.0.94</latest>\n    <versions>\n      <version>21.0.167</version>\n      <version>21.1.0-beta</version>\n      <version>21.1.9</version>\n      <version>21.1.100</version>\n      <version>21.10.64</version>\n      <version>26.1.0.0-alpha.1+snapshot-1</version>\n      <version>26.1.2.122</version>\n      <version>26.3.0.0-beta</version>\n      <version>26.3.0.94</version>\n      <version>21.1.99</version>\n    </versions>\n  </versioning>\n</metadata>\n";
     const FORGE_METADATA: &str = "<metadata><versioning><versions><version>1.21-51.0.33</version><version>1.21.1-52.1.2</version><version>1.21.10-60.1.18</version><version>1.21.1-52.1.20</version><version>26.3-66.0.13</version></versions></versioning></metadata>";
     const NEOFORGE_FORGE_METADATA: &str = "<metadata><groupId>net.neoforged</groupId><artifactId>forge</artifactId><versioning><versions><version>1.20.1-47.1.5</version><version>1.20.1-47.1.106</version><version>1.20.1-47.1.99</version></versions></versioning></metadata>";
@@ -1207,19 +1208,21 @@ pub(crate) mod tests {
             (snapshot.files_done, snapshot.files_total)
         };
 
-        let (installed, ()) = tokio::join!(setup.install(&progress), async {
-            tokio::time::timeout(Duration::from_secs(10), async {
-                while setup.calls().len() < 2 {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-            })
-            .await
-            .expect("the second processor must start");
-            assert_eq!(files(), (1, 2), "the first processor has run");
-            std::fs::write(setup.shared.join("go"), b"").unwrap();
+        let mut install = Box::pin(setup.install(&progress));
+        let started = tokio::time::timeout(PROCESSOR_STARTS_WITHIN, async {
+            while setup.calls().len() < 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
         });
 
-        installed.unwrap();
+        tokio::select! {
+            result = &mut install => panic!("the second processor must wait: {result:?}"),
+            started = started => started.expect("the second processor must start"),
+        }
+        assert_eq!(files(), (1, 2), "the first processor has run");
+        std::fs::write(setup.shared.join("go"), b"").unwrap();
+
+        install.await.unwrap();
         assert_eq!(files(), (2, 2));
         setup.clean();
     }
@@ -1231,7 +1234,7 @@ pub(crate) mod tests {
         ]}]);
         let setup = Setup::new("neoforge-dropped", waits).await;
         let progress = Progress::new();
-        let started = tokio::time::timeout(Duration::from_secs(10), async {
+        let started = tokio::time::timeout(PROCESSOR_STARTS_WITHIN, async {
             while setup.calls().is_empty() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }

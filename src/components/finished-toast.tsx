@@ -2,11 +2,16 @@ import { Button } from "@createrington/ui";
 import { CircleCheck } from "lucide-react";
 import { CloseButton } from "@/components/ui/close-button";
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface FinishedToastProps {
   title: string;
   description: string;
   detail?: string;
-  onPlay?: () => void;
+  action?: ToastAction;
   onClose: () => void;
 }
 
@@ -14,7 +19,7 @@ export function FinishedToast({
   title,
   description,
   detail,
-  onPlay,
+  action,
   onClose,
 }: FinishedToastProps) {
   return (
@@ -25,9 +30,14 @@ export function FinishedToast({
         <p className="text-muted-foreground truncate text-xs">{description}</p>
         {detail && <p className="text-primary truncate text-xs">{detail}</p>}
       </div>
-      {onPlay && (
-        <Button variant="outline" size="sm" className="mb-1" onClick={onPlay}>
-          Play
+      {action && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mb-1"
+          onClick={action.onClick}
+        >
+          {action.label}
         </Button>
       )}
       <CloseButton label="Close" className="mr-1.5" onClick={onClose} />

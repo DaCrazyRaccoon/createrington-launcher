@@ -1,6 +1,9 @@
 use std::{
     collections::HashMap,
+    fmt::Debug,
+    future::Future,
     path::PathBuf,
+    pin::Pin,
     sync::{atomic::AtomicUsize, Arc},
     time::Duration,
 };
@@ -167,9 +170,17 @@ async fn until(condition: impl Fn() -> bool) {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
-    tokio::time::timeout(Duration::from_secs(10), waiting)
+    tokio::time::timeout(Duration::from_secs(30), waiting)
         .await
         .expect("the condition must come true");
+}
+
+async fn until_during<F: Future<Output: Debug>>(run: Pin<&mut F>, condition: impl Fn() -> bool) {
+    tokio::select! {
+        biased;
+        () = until(condition) => {}
+        result = run => panic!("the run must still go on: {result:?}"),
+    }
 }
 
 fn game(minecraft: &str, loader: Option<&Loader>) -> GameVersion {
@@ -513,17 +524,12 @@ async fn cancel_ends_an_install_that_waits_for_another_launcher() {
         .unwrap();
     assert!(!installer.cancel());
 
-    let (result, cancelled) = tokio::join!(
-        installer.modpack().install_game("1.21.1", None, None),
-        async {
-            until(|| installer.status().waiting.is_some()).await;
-            assert!(installer.status().cancellable);
-            installer.cancel()
-        }
-    );
+    let mut install = Box::pin(installer.modpack().install_game("1.21.1", None, None));
+    until_during(install.as_mut(), || installer.status().waiting.is_some()).await;
+    assert!(installer.status().cancellable);
+    assert!(installer.cancel());
 
-    assert!(cancelled);
-    assert!(matches!(result, Err(InstallError::Cancelled)));
+    assert!(matches!(install.await, Err(InstallError::Cancelled)));
     assert_eq!(installer.status(), idle(0, 0));
     assert!(site.requests().is_empty());
     assert!(!installer.cancel());
@@ -935,25 +941,27 @@ async fn the_pack_zip_downloads_while_preparing_and_the_files_as_the_pack() {
     site.hold("/pack/pack.zip");
     site.hold("/files/13");
 
-    let (result, ()) = tokio::join!(installer.modpack().install(&source), async {
-        until(|| {
-            site.requests()
-                .iter()
-                .any(|request| request == "/pack/pack.zip")
-        })
-        .await;
-        let preparing = installer.status();
-        assert_eq!(preparing.step, Some(Step::Prepare));
-        assert_eq!(preparing.progress.total - preparing.progress.done, zip);
-        site.release("/pack/pack.zip");
-        until(|| site.requests().iter().any(|request| request == "/files/13")).await;
-        let downloading = installer.status();
-        assert_eq!(downloading.step, Some(Step::Pack));
-        assert!(downloading.progress.total > preparing.progress.total);
-        site.release("/files/13");
-    });
+    let mut install = Box::pin(installer.modpack().install(&source));
+    until_during(install.as_mut(), || {
+        site.requests()
+            .iter()
+            .any(|request| request == "/pack/pack.zip")
+    })
+    .await;
+    let preparing = installer.status();
+    assert_eq!(preparing.step, Some(Step::Prepare));
+    assert_eq!(preparing.progress.total - preparing.progress.done, zip);
+    site.release("/pack/pack.zip");
+    until_during(install.as_mut(), || {
+        site.requests().iter().any(|request| request == "/files/13")
+    })
+    .await;
+    let downloading = installer.status();
+    assert_eq!(downloading.step, Some(Step::Pack));
+    assert!(downloading.progress.total > preparing.progress.total);
+    site.release("/files/13");
 
-    result.unwrap();
+    install.await.unwrap();
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -966,23 +974,25 @@ async fn run_is_listed_as_running_from_when_it_says_what_it_downloads_until_it_e
     assert!(installers.running().is_empty());
     site.hold("/files/13");
 
-    let (result, ()) = tokio::join!(installer.modpack().install(&source), async {
-        until(|| site.requests().iter().any(|request| request == "/files/13")).await;
-        let running = installers.running();
-        assert_eq!(running.len(), 1);
-        assert_eq!(running[0].instance, instance.id);
-        assert_eq!(running[0].item.kind, DownloadKind::Modpack);
-        assert_eq!(running[0].item.action, DownloadAction::Install);
-        assert_eq!(instance.name, "Createrington");
-        assert_eq!(running[0].item.name, "Createrington Pack");
-        assert_eq!(running[0].more, 0);
-        assert!(running[0].status.running);
-        assert_eq!(running[0].status.step, Some(Step::Pack));
-        assert!(installers.history().entries().await.unwrap().is_empty());
-        assert!(installers.cancel(&instance.id));
-    });
+    let mut install = Box::pin(installer.modpack().install(&source));
+    until_during(install.as_mut(), || {
+        site.requests().iter().any(|request| request == "/files/13")
+    })
+    .await;
+    let running = installers.running();
+    assert_eq!(running.len(), 1);
+    assert_eq!(running[0].instance, instance.id);
+    assert_eq!(running[0].item.kind, DownloadKind::Modpack);
+    assert_eq!(running[0].item.action, DownloadAction::Install);
+    assert_eq!(instance.name, "Createrington");
+    assert_eq!(running[0].item.name, "Createrington Pack");
+    assert_eq!(running[0].more, 0);
+    assert!(running[0].status.running);
+    assert_eq!(running[0].status.step, Some(Step::Pack));
+    assert!(installers.history().entries().await.unwrap().is_empty());
+    assert!(installers.cancel(&instance.id));
 
-    assert!(matches!(result, Err(InstallError::Cancelled)));
+    assert!(matches!(install.await, Err(InstallError::Cancelled)));
     assert!(installers.running().is_empty());
     let entries = installers.history().entries().await.unwrap();
     assert_eq!(entries.len(), 1);
@@ -1143,22 +1153,20 @@ async fn cancelled_install_keeps_its_downloads_and_the_next_one_brings_only_the_
     };
     site.hold("/files/13");
 
-    let (result, cancelled) = tokio::join!(installer.modpack().install(&source), async {
-        until(|| {
-            asked_for("/files/13") == 1
-                && staged.join("mods/create.jar").is_file()
-                && staged.join("mods/optional.jar.disabled").is_file()
-                && staged.join("shaderpacks/shader.zip").is_file()
-        })
-        .await;
-        let status = installer.status();
-        assert_eq!(status.step, Some(Step::Pack));
-        assert!(status.cancellable);
-        installer.cancel()
-    });
+    let mut install = Box::pin(installer.modpack().install(&source));
+    until_during(install.as_mut(), || {
+        asked_for("/files/13") == 1
+            && staged.join("mods/create.jar").is_file()
+            && staged.join("mods/optional.jar.disabled").is_file()
+            && staged.join("shaderpacks/shader.zip").is_file()
+    })
+    .await;
+    let status = installer.status();
+    assert_eq!(status.step, Some(Step::Pack));
+    assert!(status.cancellable);
+    assert!(installer.cancel());
 
-    assert!(cancelled);
-    assert!(matches!(result, Err(InstallError::Cancelled)));
+    assert!(matches!(install.await, Err(InstallError::Cancelled)));
     assert!(!installer.status().running);
     assert!(matches!(
         installer.profile().await,
@@ -4478,22 +4486,18 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
 
     let before = folders();
     site.hold("/files/fo.mrpack");
-    let (result, seen) = tokio::join!(
-        installers.catalog().add_pack_version(&modrinth, "packVers"),
-        async {
-            until(|| {
-                installers
-                    .running()
-                    .first()
-                    .is_some_and(|run| run.status.progress.total > 0)
-            })
-            .await;
-            let run = installers.running().remove(0);
-            assert!(installers.cancel(&run.instance));
-            site.release("/files/fo.mrpack");
-            run
-        }
-    );
+    let mut added = Box::pin(installers.catalog().add_pack_version(&modrinth, "packVers"));
+    until_during(added.as_mut(), || {
+        installers
+            .running()
+            .first()
+            .is_some_and(|run| run.status.progress.total > 0)
+    })
+    .await;
+    let seen = installers.running().remove(0);
+    assert!(installers.cancel(&seen.instance));
+    site.release("/files/fo.mrpack");
+    let result = added.await;
 
     assert!(matches!(result, Err(InstallError::Cancelled)), "{result:?}");
     assert_eq!(seen.item.kind, DownloadKind::Modpack);

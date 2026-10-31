@@ -1,7 +1,7 @@
 {
   "name": "@createrington/launcher",
   "private": true,
-  "version": "0.4.4",
+  "version": "0.4.5",
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "scripts": {
@@ -26,6 +26,8 @@
     "@createrington/ui": "^0.11.2",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2.8.3",
+    "deepslate": "0.27.2",
+    "gl-matrix": "3.4.3",
     "lucide-react": "^0.563.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

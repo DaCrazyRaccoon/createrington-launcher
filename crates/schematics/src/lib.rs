@@ -1,0 +1,946 @@
+mod assets;
+mod atlas;
+mod error;
+mod kept;
+mod structure;
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    fs,
+    io::{self, Read},
+    path::{Component, Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use launcher_install::{Instance, InstanceId};
+use serde::Serialize;
+use serde_json::Value;
+
+pub use error::{SchematicsError, SchematicsFailure, SchematicsFailureKind};
+pub use structure::NbtError;
+
+use assets::Index;
+use kept::{Kept, Key};
+
+/// The folder of an instance Create saves its schematics to and reads them from.
+pub const SCHEMATICS_DIR: &str = "schematics";
+const EXTENSION: &str = "nbt";
+const THUMBNAILS_DIR: &str = "schematic-thumbnails";
+const ATLASES_DIR: &str = "schematic-atlases";
+const MOST_SAME_NAMES: u32 = 1000;
+const MODS_DIR: &str = "mods";
+const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// The namespace of Create's blocks: an instance whose mods hold them shows its schematics.
+const CREATE: &str = "create";
+
+/// One schematic of an instance, as the page lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Schematic {
+    /// The file name in the schematics folder, which tells the schematics of one instance apart.
+    pub file: String,
+    /// The file name without its ending, as Create lists it.
+    pub name: String,
+    pub bytes: u64,
+    /// When the file was last written, in seconds since 1970.
+    pub modified_at: u64,
+    /// Width, height and length in blocks. `None` when the file could not be read.
+    pub size: Option<[i32; 3]>,
+    /// The blocks that are not air. `None` when the file could not be read.
+    pub blocks: Option<u64>,
+    /// Whether the file is not a schematic the launcher can read.
+    pub damaged: bool,
+    /// Whether the launcher kept a thumbnail the window drew of this file as it is now. The shell turns it into the thumbnail's URL; the window never sees the flag.
+    #[serde(skip)]
+    pub thumbnail: bool,
+}
+
+/// A block state of a schematic's palette: a block ID and its properties.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteBlock {
+    pub name: String,
+    pub properties: BTreeMap<String, String>,
+    /// For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property.
+    pub materials: BTreeMap<String, Material>,
+}
+
+/// A block a copycat copies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Material {
+    pub name: String,
+    pub properties: BTreeMap<String, String>,
+}
+
+/// Everything the viewer draws a schematic from: its blocks and, from the instance's jars, how each looks.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SchematicView {
+    /// Width, height and length in blocks.
+    pub size: [i32; 3],
+    pub palette: Vec<PaletteBlock>,
+    /// Four numbers a block that is not air: x, y, z and its index in the palette.
+    pub blocks: Vec<u32>,
+    /// The blockstate file of each block ID, as its jar holds it.
+    #[cfg_attr(feature = "bindings", ts(type = "Record<string, unknown>"))]
+    pub blockstates: BTreeMap<String, Value>,
+    /// Every model the blockstates name, with their parents, by full ID.
+    #[cfg_attr(feature = "bindings", ts(type = "Record<string, unknown>"))]
+    pub models: BTreeMap<String, Value>,
+    /// The key of the PNG every texture is packed into, kept in the cache; the shell turns it into the URL the window loads.
+    pub atlas: String,
+    /// Where each texture is in the atlas, as fractions of it: left, top, right, bottom.
+    pub textures: BTreeMap<String, [f32; 4]>,
+    /// The block IDs that fill their whole space without a see-through pixel, so they hide the faces next to them.
+    pub opaque: Vec<String>,
+    /// The block IDs with partly see-through textures, drawn after the rest.
+    pub translucent: Vec<String>,
+    /// The block IDs no jar of the instance describes.
+    pub missing: Vec<String>,
+    /// The English name of each block ID whose mod names it.
+    pub names: BTreeMap<String, String>,
+    /// The texture that stands for each block ID in a list, one of `textures`.
+    pub icons: BTreeMap<String, String>,
+}
+
+/// A schematic as it was read, kept while its file keeps the same time and length.
+#[derive(Debug, Clone)]
+struct Known {
+    modified: Option<SystemTime>,
+    bytes: u64,
+    schematic: Schematic,
+}
+
+/// The schematics of every instance, an index of each instance's jars for how blocks look, and the pictures kept for them.
+#[derive(Debug)]
+pub struct Schematics {
+    shared: PathBuf,
+    indexes: Mutex<HashMap<InstanceId, Arc<Index>>>,
+    known: Arc<Mutex<HashMap<PathBuf, Known>>>,
+    thumbnails: Kept,
+    atlases: Kept,
+}
+
+impl Schematics {
+    /// `shared` is the folder the game's own files are installed in, client jars among them; `cache` is the launcher's cache folder, where the thumbnails the window drew and the atlases the viewer reads are kept.
+    pub fn new(shared: impl Into<PathBuf>, cache: impl Into<PathBuf>) -> Self {
+        let cache = cache.into();
+        Self {
+            shared: shared.into(),
+            indexes: Mutex::new(HashMap::new()),
+            known: Arc::new(Mutex::new(HashMap::new())),
+            thumbnails: Kept::new(cache.join(THUMBNAILS_DIR)),
+            atlases: Kept::new(cache.join(ATLASES_DIR)),
+        }
+    }
+
+    /// Keeps the thumbnail the window drew of a schematic. `bytes` and `modified_at` are the file's as the window listed it when it drew, so a picture of an older version is kept under that version's key and a file written since is drawn again. `png` is the picture's bytes in base64.
+    pub async fn keep_thumbnail(
+        &self,
+        instance: &Instance,
+        file: &str,
+        bytes: u64,
+        modified_at: u64,
+        png: String,
+    ) -> Result<(), SchematicsError> {
+        let path = self.file(instance, file).await?;
+        let thumbnails = self.thumbnails.clone();
+        blocking(move || {
+            let picture = STANDARD.decode(png).map_err(|_| SchematicsError::Picture)?;
+            thumbnails.keep(Key::of_file(&path, bytes, modified_at), &picture)
+        })
+        .await
+    }
+
+    /// The kept thumbnail of a schematic as it is now, or `None` when the window has not drawn one yet.
+    pub async fn thumbnail(
+        &self,
+        instance: &Instance,
+        file: &str,
+    ) -> Result<Option<Vec<u8>>, SchematicsError> {
+        let path = self.file(instance, file).await?;
+        let thumbnails = self.thumbnails.clone();
+        blocking(move || Ok(thumbnails.read(thumbnail_key(&path)?))).await
+    }
+
+    /// The atlas a view named by key, or `None` when it is gone from the cache.
+    pub async fn atlas(&self, key: &str) -> Result<Option<Vec<u8>>, SchematicsError> {
+        let Some(key) = Key::parse(key) else {
+            return Ok(None);
+        };
+        let atlases = self.atlases.clone();
+        blocking(move || Ok(atlases.read(key))).await
+    }
+
+    /// The schematics folder of an instance, whether it exists or not.
+    pub fn folder(instance: &Instance) -> PathBuf {
+        instance.folder().join(SCHEMATICS_DIR)
+    }
+
+    /// The schematics folder, made when it is missing, so it can be opened.
+    pub async fn folder_made(instance: &Instance) -> Result<PathBuf, SchematicsError> {
+        let folder = Self::folder(instance);
+        tokio::fs::create_dir_all(&folder)
+            .await
+            .map_err(SchematicsError::Folder)?;
+        Ok(folder)
+    }
+
+    /// The schematics of the instance by name. A file is read again only once its time or length changed.
+    pub async fn list(&self, instance: &Instance) -> Result<Vec<Schematic>, SchematicsError> {
+        let folder = Self::folder(instance);
+        let known = Arc::clone(&self.known);
+        let thumbnails = self.thumbnails.clone();
+        blocking(move || list(&folder, &known, &thumbnails)).await
+    }
+
+    /// Whether the instance has schematics to show: Create's blocks are among its mods, or its folder holds a schematic. `minecraft_version` is the version installed, `None` when nothing is.
+    pub async fn shown(&self, instance: &Instance, minecraft_version: Option<&str>) -> bool {
+        if has_schematics(&Self::folder(instance)) {
+            return true;
+        }
+        let Some(version) = minecraft_version else {
+            return false;
+        };
+        match self.index(instance, version).await {
+            Ok(index) => index.has_namespace(CREATE),
+            Err(error) => {
+                log::warn!("the mods of {} could not be read: {error}", instance.id);
+                false
+            }
+        }
+    }
+
+    /// A schematic of the instance, once the name is a plain `.nbt` file name and the file is there.
+    pub async fn file(&self, instance: &Instance, file: &str) -> Result<PathBuf, SchematicsError> {
+        if !is_schematic_name(file) {
+            return Err(SchematicsError::UnknownSchematic);
+        }
+        let path = Self::folder(instance).join(file);
+        match tokio::fs::metadata(&path).await {
+            Ok(metadata) if metadata.is_file() => Ok(path),
+            _ => Err(SchematicsError::UnknownSchematic),
+        }
+    }
+
+    /// Reads the schematic and looks up how its blocks look in the instance's jars: the client jar of `minecraft_version` and the mods.
+    pub async fn view(
+        &self,
+        instance: &Instance,
+        file: &str,
+        minecraft_version: &str,
+    ) -> Result<SchematicView, SchematicsError> {
+        let path = self.file(instance, file).await?;
+        let index = self.index(instance, minecraft_version).await?;
+        let atlases = self.atlases.clone();
+        blocking(move || view(&path, &index, &atlases)).await
+    }
+
+    /// Copies `.nbt` files into the schematics folder, each under a name nothing has yet, and answers those names. A file that is not a schematic is refused before anything is copied.
+    pub async fn import(
+        &self,
+        instance: &Instance,
+        paths: Vec<PathBuf>,
+    ) -> Result<Vec<String>, SchematicsError> {
+        let folder = Self::folder(instance);
+        blocking(move || import(&folder, &paths)).await
+    }
+
+    /// Moves the schematic to the recycle bin.
+    pub async fn delete(&self, instance: &Instance, file: &str) -> Result<(), SchematicsError> {
+        let path = self.file(instance, file).await?;
+        blocking(move || discard(&path)).await
+    }
+
+    /// The index of the instance's jars, made again once a jar was added, removed or changed.
+    async fn index(
+        &self,
+        instance: &Instance,
+        minecraft_version: &str,
+    ) -> Result<Arc<Index>, SchematicsError> {
+        let client = launcher_install::client_jar_path(&self.shared, minecraft_version)
+            .ok_or(SchematicsError::NotInstalled)?;
+        if !tokio::fs::metadata(&client)
+            .await
+            .is_ok_and(|metadata| metadata.is_file())
+        {
+            return Err(SchematicsError::NotInstalled);
+        }
+        let mods = instance.folder().join(MODS_DIR);
+        let cached = self.held().get(&instance.id).cloned();
+        let index = blocking(move || {
+            let stamps = assets::stamps(&client, &mods);
+            Ok(match cached {
+                Some(index) if index.is_of(&stamps) => index,
+                _ => Arc::new(Index::of(stamps)),
+            })
+        })
+        .await?;
+        self.held().insert(instance.id.clone(), Arc::clone(&index));
+        Ok(index)
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, HashMap<InstanceId, Arc<Index>>> {
+        self.indexes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn list(
+    folder: &Path,
+    known: &Mutex<HashMap<PathBuf, Known>>,
+    thumbnails: &Kept,
+) -> Result<Vec<Schematic>, SchematicsError> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(SchematicsError::Folder(error)),
+    };
+    let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut seen = HashMap::new();
+    let mut found: Vec<Schematic> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let file = entry.file_name().into_string().ok()?;
+            if !is_schematic_name(&file) || !entry.file_type().ok()?.is_file() {
+                return None;
+            }
+            let path = entry.path();
+            let metadata = entry.metadata().ok()?;
+            let modified = metadata.modified().ok();
+            let mut schematic = match known.get(&path) {
+                Some(read) if read.modified == modified && read.bytes == metadata.len() => {
+                    read.schematic.clone()
+                }
+                _ => schematic_of(&path, file, &metadata),
+            };
+            schematic.thumbnail =
+                thumbnails.has(Key::of_file(&path, metadata.len(), modified_at(&metadata)));
+            seen.insert(
+                path,
+                Known {
+                    modified,
+                    bytes: metadata.len(),
+                    schematic: schematic.clone(),
+                },
+            );
+            Some(schematic)
+        })
+        .collect();
+    known.retain(|path, _| path.parent() != Some(folder));
+    known.extend(seen);
+    found.sort_by(|one, other| {
+        one.name
+            .to_lowercase()
+            .cmp(&other.name.to_lowercase())
+            .then_with(|| one.file.cmp(&other.file))
+    });
+    Ok(found)
+}
+
+fn schematic_of(path: &Path, file: String, metadata: &fs::Metadata) -> Schematic {
+    let measured = read_structure_bytes(path).and_then(|bytes| Ok(structure::measure(&bytes)?));
+    if let Err(error) = &measured {
+        log::debug!("the schematic {file} is listed by its name: {error}");
+    }
+    let measured = measured.ok();
+    Schematic {
+        name: file[..file.len() - EXTENSION.len() - 1].to_owned(),
+        bytes: metadata.len(),
+        modified_at: modified_at(metadata),
+        size: measured.map(|(size, _)| size),
+        blocks: measured.map(|(_, blocks)| blocks),
+        damaged: measured.is_none(),
+        thumbnail: false,
+        file,
+    }
+}
+
+fn has_schematics(folder: &Path) -> bool {
+    fs::read_dir(folder).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry.file_name().to_str().is_some_and(is_schematic_name)
+                && entry.file_type().is_ok_and(|kind| kind.is_file())
+        })
+    })
+}
+
+fn read_structure_bytes(path: &Path) -> Result<Vec<u8>, SchematicsError> {
+    let mut packed = Vec::new();
+    fs::File::open(path)
+        .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut packed))
+        .map_err(SchematicsError::Read)?;
+    if packed.len() as u64 > MAX_FILE_BYTES {
+        return Err(SchematicsError::TooLarge);
+    }
+    structure::unpack(&packed).map_err(SchematicsError::Read)
+}
+
+fn view(path: &Path, index: &Index, atlases: &Kept) -> Result<SchematicView, SchematicsError> {
+    let structure = structure::read(&read_structure_bytes(path)?)?;
+    let used: BTreeSet<usize> = structure
+        .blocks
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|[.., state]| *state as usize)
+        .collect();
+    let names: BTreeSet<String> = used
+        .iter()
+        .flat_map(|index| {
+            let state = &structure.palette[*index];
+            std::iter::once(state.name.clone()).chain(
+                state
+                    .materials
+                    .values()
+                    .map(|material| material.name.clone()),
+            )
+        })
+        .collect();
+    let resolved = assets::resolve(index, &names);
+    let atlas = atlas::build(&resolved.textures);
+    let mut opaque = Vec::new();
+    let mut translucent = Vec::new();
+    for (block, state) in &resolved.blockstates {
+        let models = assets::block_models(state);
+        let hides = !models.is_empty()
+            && models.iter().all(|model| {
+                assets::cube_textures(model, &resolved.models).is_some_and(|textures| {
+                    textures
+                        .iter()
+                        .all(|texture| atlas.opaque.contains(texture))
+                })
+            });
+        if hides {
+            opaque.push(block.clone());
+        }
+        let see_through = models.iter().any(|model| {
+            assets::model_textures(model, &resolved.models)
+                .iter()
+                .any(|texture| atlas.translucent.contains(texture))
+        });
+        if see_through {
+            translucent.push(block.clone());
+        }
+    }
+    let icons = resolved
+        .blockstates
+        .iter()
+        .filter_map(|(block, state)| {
+            let texture = assets::icon_texture(state, &resolved.models)?;
+            atlas
+                .uv
+                .contains_key(&texture)
+                .then(|| (block.clone(), texture))
+        })
+        .collect();
+    Ok(SchematicView {
+        size: structure.size,
+        palette: structure
+            .palette
+            .into_iter()
+            .map(|state| PaletteBlock {
+                name: state.name,
+                properties: state.properties,
+                materials: state
+                    .materials
+                    .into_iter()
+                    .map(|(part, material)| {
+                        (
+                            part,
+                            Material {
+                                name: material.name,
+                                properties: material.properties,
+                            },
+                        )
+                    })
+                    .collect(),
+            })
+            .collect(),
+        blocks: structure.blocks,
+        blockstates: resolved.blockstates,
+        models: resolved.models,
+        atlas: {
+            let key = Key::of_bytes(&atlas.png);
+            atlases.keep_once(key, &atlas.png)?;
+            key.hex()
+        },
+        textures: atlas.uv,
+        opaque,
+        translucent,
+        missing: resolved.missing,
+        names: resolved.names,
+        icons,
+    })
+}
+
+fn import(folder: &Path, paths: &[PathBuf]) -> Result<Vec<String>, SchematicsError> {
+    let mut sources = Vec::with_capacity(paths.len());
+    for path in paths {
+        let stem = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| has_extension(name))
+            .map(|name| name[..name.len() - EXTENSION.len() - 1].to_owned())
+            .ok_or(SchematicsError::Damaged(NbtError::NotAStructure))?;
+        structure::measure(&read_structure_bytes(path)?)?;
+        sources.push((path, stem));
+    }
+    fs::create_dir_all(folder).map_err(SchematicsError::Import)?;
+    let mut names = Vec::with_capacity(sources.len());
+    for (path, stem) in sources {
+        let name = copy_new(folder, &plain(&stem), path)?;
+        log::info!("added the schematic {name}");
+        names.push(name);
+    }
+    Ok(names)
+}
+
+/// Copies `source` into `folder` under a name no schematic has yet: `stem`, else `stem (1)`, `stem (2)` and on. The file is created, never replaced, so a schematic that lands between the look and the copy keeps its name.
+fn copy_new(folder: &Path, stem: &str, source: &Path) -> Result<String, SchematicsError> {
+    for attempt in 0..MOST_SAME_NAMES {
+        let name = match attempt {
+            0 => format!("{stem}.{EXTENSION}"),
+            count => format!("{stem} ({count}).{EXTENSION}"),
+        };
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(folder.join(&name))
+        {
+            Ok(mut file) => {
+                let mut from = fs::File::open(source).map_err(SchematicsError::Import)?;
+                std::io::copy(&mut from, &mut file).map_err(SchematicsError::Import)?;
+                return Ok(name);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(SchematicsError::Import(error)),
+        }
+    }
+    Err(SchematicsError::Import(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "every name for the schematic is taken",
+    )))
+}
+
+/// A name that is safe as a file name, made from what another computer called the file.
+fn plain(stem: &str) -> String {
+    let cleaned: String = stem
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_start_matches('.').trim_end_matches('.');
+    match trimmed.is_empty() {
+        true => "schematic".to_owned(),
+        false => trimmed.to_owned(),
+    }
+}
+
+fn has_extension(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(EXTENSION))
+        && name.len() > EXTENSION.len() + 1
+}
+
+/// Whether a name from the window is one plain `.nbt` file name, never a path that leaves its folder.
+fn is_schematic_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && !name.starts_with('.')
+        && has_extension(name)
+        && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '\0'))
+        && matches!(
+            Path::new(name).components().collect::<Vec<_>>().as_slice(),
+            [Component::Normal(_)]
+        )
+}
+
+#[cfg(not(test))]
+fn discard(path: &Path) -> Result<(), SchematicsError> {
+    trash::delete(path).map_err(SchematicsError::Delete)
+}
+
+#[cfg(test)]
+fn discard(path: &Path) -> Result<(), SchematicsError> {
+    fs::remove_file(path).map_err(SchematicsError::Read)
+}
+
+fn modified_at(metadata: &fs::Metadata) -> u64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|since| since.as_secs())
+        .unwrap_or(0)
+}
+
+fn thumbnail_key(path: &Path) -> Result<Key, SchematicsError> {
+    let metadata = fs::metadata(path).map_err(|_| SchematicsError::UnknownSchematic)?;
+    Ok(Key::of_file(path, metadata.len(), modified_at(&metadata)))
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, SchematicsError> + Send + 'static,
+) -> Result<T, SchematicsError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| SchematicsError::Read(io::Error::other(error)))?
+}
+
+#[cfg(test)]
+mod tests {
+    use launcher_core::config::Channel;
+    use launcher_install::Instances;
+
+    use super::*;
+    use crate::{assets::tests::jar, atlas::tests::png, structure::tests::structure_nbt};
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("launcher-schematics-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    async fn instance_in(dir: &Path) -> Instance {
+        Instances::new(dir, Channel::Dev)
+            .list()
+            .await
+            .unwrap()
+            .remove(0)
+    }
+
+    fn shared(dir: &Path) -> PathBuf {
+        let shared = dir.join("shared");
+        let client = launcher_install::client_jar_path(&shared, "1.21.1").unwrap();
+        fs::create_dir_all(client.parent().unwrap()).unwrap();
+        let stone = png(16, 16, [120, 120, 120, 255]);
+        jar(
+            &client,
+            &[
+                (
+                    "assets/minecraft/blockstates/stone.json",
+                    br#"{"variants":{"":{"model":"block/stone"}}}"#,
+                ),
+                (
+                    "assets/minecraft/models/block/stone.json",
+                    br##"{"textures":{"all":"block/stone"},"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"down":{"texture":"#all"},"up":{"texture":"#all"},"north":{"texture":"#all"},"south":{"texture":"#all"},"west":{"texture":"#all"},"east":{"texture":"#all"}}}]}"##,
+                ),
+                ("assets/minecraft/textures/block/stone.png", &stone),
+                (
+                    "assets/minecraft/lang/en_us.json",
+                    br#"{"block.minecraft.stone":"Stone","item.minecraft.stone":"x"}"#,
+                ),
+            ],
+        );
+        shared
+    }
+
+    fn add_create(instance: &Instance) {
+        let mods = instance.folder().join(MODS_DIR);
+        fs::create_dir_all(&mods).unwrap();
+        let shaft = png(16, 16, [90, 90, 90, 0]);
+        jar(
+            &mods.join("create-1.21.1-6.0.10.jar"),
+            &[
+                (
+                    "assets/create/blockstates/shaft.json",
+                    br#"{"variants":{"axis=y":{"model":"create:block/shaft"},"axis=x":{"model":"create:block/shaft","x":90}}}"#,
+                ),
+                (
+                    "assets/create/models/block/shaft.json",
+                    br#"{"textures":{"0":"create:block/axis"},"elements":[{"from":[6,0,6],"to":[10,16,10],"faces":{}}]}"#,
+                ),
+                ("assets/create/textures/block/axis.png", &shaft),
+            ],
+        );
+    }
+
+    #[tokio::test]
+    async fn lists_the_schematics_with_their_size_and_reads_a_file_again_once_it_changed() {
+        let dir = scratch("list");
+        let instance = instance_in(&dir).await;
+        let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+        assert_eq!(schematics.list(&instance).await.unwrap(), Vec::new());
+        let folder = Schematics::folder(&instance);
+        fs::create_dir_all(folder.join("uploaded")).unwrap();
+        fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
+        fs::write(folder.join("Broken.NBT"), b"not a schematic").unwrap();
+        fs::write(folder.join("notes.txt"), b"x").unwrap();
+        fs::write(folder.join(".hidden.nbt"), structure_nbt()).unwrap();
+
+        let listed = schematics.list(&instance).await.unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].file, "Broken.NBT");
+        assert_eq!(listed[0].name, "Broken");
+        assert!(listed[0].damaged);
+        assert_eq!(listed[0].size, None);
+        let ship = &listed[1];
+        assert_eq!(ship.name, "ship");
+        assert_eq!(ship.size, Some([2, 2, 1]));
+        assert_eq!(ship.blocks, Some(2));
+        assert!(!ship.damaged);
+        assert!(ship.modified_at > 0);
+
+        fs::write(folder.join("Broken.NBT"), structure_nbt()).unwrap();
+        let again = schematics.list(&instance).await.unwrap();
+        assert!(!again[0].damaged);
+        assert_eq!(
+            serde_json::to_value(&again[1]).unwrap(),
+            serde_json::json!({
+                "file": "ship.nbt",
+                "name": "ship",
+                "bytes": ship.bytes,
+                "modifiedAt": ship.modified_at,
+                "size": [2, 2, 1],
+                "blocks": 2,
+                "damaged": false
+            })
+        );
+        assert!(!again[1].thumbnail);
+
+        let drawn = png(4, 2, [1, 2, 3, 255]);
+        schematics
+            .keep_thumbnail(
+                &instance,
+                "ship.nbt",
+                ship.bytes,
+                ship.modified_at,
+                STANDARD.encode(&drawn),
+            )
+            .await
+            .unwrap();
+        assert!(schematics.list(&instance).await.unwrap()[1].thumbnail);
+        assert_eq!(
+            schematics.thumbnail(&instance, "ship.nbt").await.unwrap(),
+            Some(drawn.clone())
+        );
+        assert_eq!(
+            schematics.thumbnail(&instance, "Broken.NBT").await.unwrap(),
+            None
+        );
+        let refused = schematics
+            .keep_thumbnail(
+                &instance,
+                "ship.nbt",
+                ship.bytes,
+                ship.modified_at,
+                STANDARD.encode(b"not a png"),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(refused.kind(), SchematicsFailureKind::Picture);
+        let unknown = schematics
+            .keep_thumbnail(&instance, "../ship.nbt", 1, 1, STANDARD.encode(b"x"))
+            .await
+            .unwrap_err();
+        assert_eq!(unknown.kind(), SchematicsFailureKind::UnknownSchematic);
+
+        let mut longer = structure_nbt();
+        longer.extend_from_slice(&[0; 16]);
+        fs::write(folder.join("ship.nbt"), &longer).unwrap();
+        let rewritten = &schematics.list(&instance).await.unwrap()[1];
+        assert!(!rewritten.thumbnail);
+        assert_eq!(
+            schematics.thumbnail(&instance, "ship.nbt").await.unwrap(),
+            None
+        );
+        schematics
+            .keep_thumbnail(
+                &instance,
+                "ship.nbt",
+                ship.bytes,
+                ship.modified_at,
+                STANDARD.encode(&drawn),
+            )
+            .await
+            .unwrap();
+        assert!(!schematics.list(&instance).await.unwrap()[1].thumbnail);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_view_carries_the_blocks_and_how_they_look_from_the_jars() {
+        let dir = scratch("view");
+        let instance = instance_in(&dir).await;
+        add_create(&instance);
+        let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+        let folder = Schematics::folder(&instance);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
+
+        let view = schematics
+            .view(&instance, "ship.nbt", "1.21.1")
+            .await
+            .unwrap();
+        assert_eq!(view.size, [2, 2, 1]);
+        assert_eq!(view.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2]);
+        assert_eq!(view.palette[1].name, "create:shaft");
+        assert_eq!(view.palette[1].properties["axis"], "y");
+        assert_eq!(
+            view.blockstates.keys().collect::<Vec<_>>(),
+            ["create:shaft", "minecraft:stone"]
+        );
+        assert!(view.models.contains_key("create:block/shaft"));
+        assert!(view.models.contains_key("minecraft:block/stone"));
+        assert_eq!(view.atlas.len(), 16);
+        let atlas = schematics.atlas(&view.atlas).await.unwrap().unwrap();
+        assert!(atlas.starts_with(b"\x89PNG"));
+        assert_eq!(schematics.atlas("nope").await.unwrap(), None);
+        assert!(view.textures.contains_key("minecraft:block/stone"));
+        assert!(view.textures.contains_key("create:block/axis"));
+        assert_eq!(view.opaque, ["minecraft:stone"]);
+        assert!(view.translucent.is_empty());
+        assert!(view.missing.is_empty());
+        assert_eq!(
+            view.names.into_iter().collect::<Vec<_>>(),
+            [("minecraft:stone".to_owned(), "Stone".to_owned())]
+        );
+        assert_eq!(view.icons["minecraft:stone"], "minecraft:block/stone");
+        assert_eq!(view.icons["create:shaft"], "create:block/axis");
+        assert!(schematics.shown(&instance, Some("1.21.1")).await);
+
+        let refused = schematics
+            .view(&instance, "ship.nbt", "1.20.1")
+            .await
+            .unwrap_err();
+        assert_eq!(refused.kind(), SchematicsFailureKind::NotInstalled);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_section_shows_with_create_or_with_a_schematic_in_the_folder() {
+        let dir = scratch("shown");
+        let instance = instance_in(&dir).await;
+        let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+        assert!(!schematics.shown(&instance, Some("1.21.1")).await);
+        assert!(!schematics.shown(&instance, None).await);
+        let folder = Schematics::folder(&instance);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
+        assert!(schematics.shown(&instance, None).await);
+        fs::remove_file(folder.join("ship.nbt")).unwrap();
+        add_create(&instance);
+        assert!(!schematics.shown(&instance, None).await);
+        assert!(schematics.shown(&instance, Some("1.21.1")).await);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn an_import_copies_schematics_under_free_names_and_refuses_other_files() {
+        let dir = scratch("import");
+        let instance = instance_in(&dir).await;
+        let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+        let downloads = dir.join("downloads");
+        fs::create_dir_all(&downloads).unwrap();
+        fs::write(downloads.join("ship.nbt"), structure_nbt()).unwrap();
+        fs::write(downloads.join("fake.nbt"), b"not a schematic").unwrap();
+        fs::write(downloads.join("ship.txt"), structure_nbt()).unwrap();
+
+        let first = schematics
+            .import(&instance, vec![downloads.join("ship.nbt")])
+            .await
+            .unwrap();
+        assert_eq!(first, ["ship.nbt"]);
+        let second = schematics
+            .import(&instance, vec![downloads.join("ship.nbt")])
+            .await
+            .unwrap();
+        assert_eq!(second, ["ship (1).nbt"]);
+        for bad in ["fake.nbt", "ship.txt", "missing.nbt"] {
+            let refused = schematics
+                .import(
+                    &instance,
+                    vec![downloads.join("ship.nbt"), downloads.join(bad)],
+                )
+                .await;
+            assert!(refused.is_err(), "{bad}");
+        }
+        assert_eq!(schematics.list(&instance).await.unwrap().len(), 2);
+        assert_eq!(plain(" ..a:b?c. "), "a_b_c");
+        assert_eq!(plain("..."), "schematic");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn names_from_the_window_never_leave_the_folder_and_a_delete_removes_the_file() {
+        let dir = scratch("names");
+        let instance = instance_in(&dir).await;
+        let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+        let folder = Schematics::folder(&instance);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
+        fs::write(instance.folder().join("outside.nbt"), structure_nbt()).unwrap();
+        for bad in [
+            "../outside.nbt",
+            "..\\outside.nbt",
+            "C:\\x.nbt",
+            ".nbt",
+            "ship",
+            "missing.nbt",
+            "",
+        ] {
+            assert_eq!(
+                schematics.file(&instance, bad).await.unwrap_err().kind(),
+                SchematicsFailureKind::UnknownSchematic,
+                "{bad}"
+            );
+        }
+        schematics.delete(&instance, "ship.nbt").await.unwrap();
+        assert!(!folder.join("ship.nbt").exists());
+        assert!(instance.folder().join("outside.nbt").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    #[ignore = "reads a real instance: set LAUNCHER_LIVE_INSTANCE, LAUNCHER_LIVE_SHARED and LAUNCHER_LIVE_VERSION"]
+    async fn live_view_of_every_schematic_of_a_real_instance() {
+        let instance_folder = PathBuf::from(std::env::var("LAUNCHER_LIVE_INSTANCE").unwrap());
+        let shared = PathBuf::from(std::env::var("LAUNCHER_LIVE_SHARED").unwrap());
+        let version = std::env::var("LAUNCHER_LIVE_VERSION").unwrap();
+        let root = instance_folder.parent().unwrap().parent().unwrap();
+        let instance = Instances::new(root, Channel::Dev)
+            .list()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|instance| instance.folder() == instance_folder)
+            .unwrap();
+        let schematics = Schematics::new(shared, std::env::temp_dir().join("launcher-live-cache"));
+        let started = std::time::Instant::now();
+        assert!(schematics.shown(&instance, Some(&version)).await);
+        println!("index and shown in {:?}", started.elapsed());
+        for schematic in schematics.list(&instance).await.unwrap() {
+            let started = std::time::Instant::now();
+            let view = schematics
+                .view(&instance, &schematic.file, &version)
+                .await
+                .unwrap();
+            println!(
+                "{}: {} blocks, {} blockstates, {} models, {} textures, atlas {} KB, opaque {}, translucent {}, missing {:?} in {:?}",
+                schematic.file,
+                view.blocks.len() / 4,
+                view.blockstates.len(),
+                view.models.len(),
+                view.textures.len(),
+                view.atlas.len() * 3 / 4 / 1024,
+                view.opaque.len(),
+                view.translucent.len(),
+                view.missing,
+                started.elapsed()
+            );
+        }
+    }
+}
