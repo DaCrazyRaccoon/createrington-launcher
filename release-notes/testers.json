@@ -1,5 +1,62 @@
 [
   {
+    "version": "0.4.5",
+    "date": "2026-10-31",
+    "summary": "A new Schematics section lets you view, explore, and capture your instance's schematics in 3D.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Schematics section with a 3D viewer",
+        "description": "Instances that contain schematics now show a Schematics section in the sidebar. Open any schematic to see it rendered in 3D using block textures from the instance's own jars."
+      },
+      {
+        "type": "added",
+        "title": "Orbit, fly, and walk through schematics",
+        "description": "The schematic viewer supports three camera modes: orbit around the build, fly freely, or walk on the ground. Keyboard shortcuts let you switch between them."
+      },
+      {
+        "type": "added",
+        "title": "Lighting and shadows",
+        "description": "Schematics are lit by a sun with smooth block lighting and cast shadows, so builds look closer to how they appear in the game."
+      },
+      {
+        "type": "added",
+        "title": "Block inspector and x-ray",
+        "description": "Click a block to see its name and highlight every block of that material. Toggle x-ray mode to see through walls and find blocks inside a build."
+      },
+      {
+        "type": "added",
+        "title": "Capture the schematic view as a screenshot",
+        "description": "Press the capture button to save the current view to the instance's screenshots folder. A toast appears with a Show button that takes you to the Screenshots page."
+      },
+      {
+        "type": "added",
+        "title": "Drag and pick tools, layer controls",
+        "description": "Switch between drag and pick tools in the control bar. Use layer controls to slice the build and view it one layer at a time."
+      },
+      {
+        "type": "added",
+        "title": "Copycat blocks render correctly",
+        "description": "Blocks that copy the appearance of another block (such as Create's copycats) now render with the correct texture instead of appearing blank."
+      },
+      {
+        "type": "added",
+        "title": "Schematic thumbnails",
+        "description": "The schematic list shows a thumbnail for each file. Thumbnails are generated once and cached on disk so the list loads quickly."
+      },
+      {
+        "type": "fixed",
+        "title": "Capture names with special characters no longer fail",
+        "description": "Characters the file system does not allow in a file name are now replaced instead of the save being refused."
+      },
+      {
+        "type": "fixed",
+        "title": "Small downloads no longer cut off early",
+        "description": "A download whose remaining body was smaller than the pace check window could be dropped as too slow. It now completes normally."
+      }
+    ]
+  },
+  {
     "version": "0.4.4",
     "date": "2026-10-28",
     "summary": "The install progress bar now tracks every download and processing step, and CurseForge imports recognise Createrington packs added from a zip file.",

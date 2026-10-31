@@ -1,3 +1,38 @@
+## v0.4.5 (2026-10-31)
+
+### schematics
+
+- [add] Show an instance's schematics in a new Schematics section with a 3D viewer that renders blocks from the instance's jars
+- [add] Orbit, fly, and walk through a schematic with smooth camera controls and keyboard shortcuts
+- [add] Light schematics with a sun, smooth block lighting, and cast shadows
+- [add] Inspect blocks by clicking, highlight all blocks of a material, and toggle an x-ray mode to see through walls
+- [add] Capture the current view as a screenshot and save it to the instance's screenshots folder
+- [add] Drag and pick tools, layer controls, and a control bar with icon modes for the schematic viewer
+- [add] Draw copycat blocks from the block they copy so decorated schematics render correctly
+- [add] Keep schematic thumbnails on disk and serve them by URL through the atlas
+
+### ui
+
+- [add] Show a "Show" action on the capture toast that navigates to the Screenshots page
+- [fix] Show the grabbing cursor while the middle button drags in Pick mode
+- [fix] Draw a thumbnail only once when the list changes while a draw is in progress
+- [fix] Keep the atlas object URL alive for as long as its view needs it
+- [fix] Raise the toast z-index above schematic viewers so toasts are not hidden behind the canvas
+
+### screenshots
+
+- [add] Save a picture the window drew (such as a schematic capture) into the screenshots folder with a timestamped name
+- [fix] Clean a capture's file name instead of refusing characters the file system does not allow
+
+### install
+
+- [fix] Stop cutting a download whose body is smaller than the pace window when it arrives after a wait
+- [fix] Let installer and forge processor tests fail with the run's own error instead of a race-dependent timeout
+
+### chore
+
+- [chore] Budget the entry chunk and each lazy chunk separately instead of one combined JavaScript limit
+
 ## v0.4.4 (2026-10-28)
 
 ### install
