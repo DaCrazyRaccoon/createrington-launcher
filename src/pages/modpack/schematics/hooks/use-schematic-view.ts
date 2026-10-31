@@ -1,16 +1,14 @@
 import { useEffect, useState } from "react";
 import { isFailure } from "@/lib/failure";
-import { objectUrlOf } from "@/lib/images";
-import { viewSchematic, type SchematicView } from "@/lib/schematics";
+import { viewSchematic, type SchematicViewRow } from "@/lib/schematics";
 
 export interface SchematicViewState {
-  view: SchematicView | null;
-  atlas: string | null;
+  view: SchematicViewRow | null;
   failure: string | null;
 }
 
 const UNKNOWN_FAILURE = "The schematic could not be shown.";
-const NOTHING: SchematicViewState = { view: null, atlas: null, failure: null };
+const NOTHING: SchematicViewState = { view: null, failure: null };
 
 interface Loaded extends SchematicViewState {
   of: string;
@@ -25,24 +23,20 @@ export function useSchematicView(
 
   useEffect(() => {
     let stale = false;
-    let atlas: string | null = null;
     viewSchematic(instance, file)
       .then((view) => {
-        if (stale) return;
-        atlas = objectUrlOf(view.atlas);
-        setLoaded({ of: key, view, atlas, failure: null });
+        if (!stale) setLoaded({ of: key, view, failure: null });
       })
       .catch((error: unknown) => {
         if (stale) return;
         const failure = isFailure(error) ? error.message : UNKNOWN_FAILURE;
-        setLoaded({ of: key, view: null, atlas: null, failure });
+        setLoaded({ of: key, view: null, failure });
       });
     return () => {
       stale = true;
-      if (atlas) URL.revokeObjectURL(atlas);
     };
   }, [instance, file, key]);
 
   if (loaded === null || loaded.of !== key) return NOTHING;
-  return { view: loaded.view, atlas: loaded.atlas, failure: loaded.failure };
+  return { view: loaded.view, failure: loaded.failure };
 }

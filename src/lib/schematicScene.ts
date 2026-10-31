@@ -27,7 +27,7 @@ import {
   type MaterialAt,
   type OpaqueAt,
 } from "./schematicLighting";
-import type { SchematicView } from "./schematics";
+import { atlasBytes, type SchematicView } from "./schematics";
 import type { Box, Solids } from "./walking";
 
 installCopycats();
@@ -101,17 +101,21 @@ class SceneRenderer extends SunlitRenderer {
   }
 }
 
-async function atlasOf(url: string): Promise<ImageData> {
-  const image = new Image();
-  image.src = url;
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("no 2d context for the texture atlas");
-  context.drawImage(image, 0, 0);
-  return context.getImageData(0, 0, canvas.width, canvas.height);
+async function atlasOf(key: string): Promise<ImageData> {
+  const image = await createImageBitmap(
+    new Blob([await atlasBytes(key)], { type: "image/png" }),
+  );
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("no 2d context for the texture atlas");
+    context.drawImage(image, 0, 0);
+    return context.getImageData(0, 0, canvas.width, canvas.height);
+  } finally {
+    image.close();
+  }
 }
 
 function resourcesOf(view: SchematicView, atlas: ImageData): Resources {

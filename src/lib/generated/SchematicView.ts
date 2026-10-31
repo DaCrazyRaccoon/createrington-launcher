@@ -23,7 +23,7 @@ export type SchematicView = {
    */
   models: Record<string, unknown>;
   /**
-   * The PNG every texture is packed into, as a data URL.
+   * The key of the PNG every texture is packed into, kept in the cache; the shell turns it into the URL the window loads.
    */
   atlas: string;
   /**

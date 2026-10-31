@@ -4,10 +4,41 @@ use launcher_install::{Installers, Instance, InstanceId, Instances};
 use launcher_schematics::{
     Schematic, SchematicView, Schematics, SchematicsError, SchematicsFailure,
 };
+use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::error::{OpenFailure, ShellError};
+use crate::{
+    error::{OpenFailure, ShellError},
+    schemes::schematic,
+};
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SchematicRow {
+    #[serde(flatten)]
+    schematic: Schematic,
+    thumbnail_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SchematicViewRow {
+    #[serde(flatten)]
+    view: SchematicView,
+    atlas_url: String,
+}
+
+fn schematic_row(instance: &InstanceId, schematic: Schematic) -> SchematicRow {
+    SchematicRow {
+        thumbnail_url: schematic
+            .thumbnail
+            .then(|| schematic::thumbnail_url(instance, &schematic)),
+        schematic,
+    }
+}
 
 async fn installed_minecraft(installers: &Installers, instance: &Instance) -> Option<String> {
     let state = installers
@@ -24,9 +55,14 @@ pub async fn schematics_list(
     instance: InstanceId,
     instances: State<'_, Instances>,
     schematics: State<'_, Schematics>,
-) -> Result<Vec<Schematic>, SchematicsFailure> {
+) -> Result<Vec<SchematicRow>, SchematicsFailure> {
     let found = instances.find(&instance).await?;
-    Ok(schematics.list(&found).await?)
+    Ok(schematics
+        .list(&found)
+        .await?
+        .into_iter()
+        .map(|schematic| schematic_row(&instance, schematic))
+        .collect())
 }
 
 #[tauri::command]
@@ -48,12 +84,47 @@ pub async fn schematic_view(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     schematics: State<'_, Schematics>,
-) -> Result<SchematicView, SchematicsFailure> {
+) -> Result<SchematicViewRow, SchematicsFailure> {
     let found = instances.find(&instance).await?;
     let version = installed_minecraft(&installers, &found)
         .await
         .ok_or(SchematicsError::NotInstalled)?;
-    Ok(schematics.view(&found, &file, &version).await?)
+    let view = schematics.view(&found, &file, &version).await?;
+    Ok(SchematicViewRow {
+        atlas_url: schematic::atlas_url(&instance, &view.atlas),
+        view,
+    })
+}
+
+#[tauri::command]
+pub async fn schematic_atlas(
+    key: String,
+    schematics: State<'_, Schematics>,
+) -> Result<tauri::ipc::Response, SchematicsFailure> {
+    match schematics.atlas(&key).await? {
+        Some(bytes) => Ok(tauri::ipc::Response::new(bytes)),
+        None => Err(SchematicsError::Read(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "the atlas is gone from the cache",
+        ))
+        .into()),
+    }
+}
+
+#[tauri::command]
+pub async fn schematic_thumbnail_keep(
+    instance: InstanceId,
+    file: String,
+    bytes: u64,
+    modified_at: u64,
+    image: String,
+    instances: State<'_, Instances>,
+    schematics: State<'_, Schematics>,
+) -> Result<(), SchematicsFailure> {
+    let found = instances.find(&instance).await?;
+    Ok(schematics
+        .keep_thumbnail(&found, &file, bytes, modified_at, image)
+        .await?)
 }
 
 #[tauri::command]

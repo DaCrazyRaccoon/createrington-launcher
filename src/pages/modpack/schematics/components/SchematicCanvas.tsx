@@ -135,6 +135,7 @@ export function SchematicCanvas({
   const [lit, setLit] = useState(true);
   const [xray, setXray] = useState(true);
   const [tool, setTool] = useState<Tool>("drag");
+  const [heldDrag, setHeldDrag] = useState(false);
   const [broken, setBroken] = useState(false);
   const litRef = useRef(lit);
   const xrayRef = useRef(xray);
@@ -329,7 +330,14 @@ export function SchematicCanvas({
     const drags = !picking || event.button === MIDDLE_BUTTON;
     dragging.current = drags;
     if (event.button === MIDDLE_BUTTON) event.preventDefault();
+    if (picking && drags) setHeldDrag(true);
     if (drags) rig.onPointerDown(event);
+  }
+
+  function onPointerCancel() {
+    dragging.current = false;
+    setHeldDrag(false);
+    rig.onPointerUp();
   }
 
   function onPointerMove(event: PointerEvent<HTMLCanvasElement>) {
@@ -350,6 +358,7 @@ export function SchematicCanvas({
   function onPointerUp(event: PointerEvent<HTMLCanvasElement>) {
     const dragged = dragging.current;
     dragging.current = false;
+    setHeldDrag(false);
     if (dragged) rig.onPointerUp();
     const pressed = pressedAt.current;
     pressedAt.current = null;
@@ -381,7 +390,9 @@ export function SchematicCanvas({
         aria-label={label}
         className={
           picking
-            ? "size-full cursor-default touch-none"
+            ? heldDrag
+              ? "size-full cursor-grabbing touch-none"
+              : "size-full cursor-default touch-none"
             : rig.mode === "orbit"
               ? "size-full cursor-grab touch-none active:cursor-grabbing"
               : "size-full cursor-crosshair touch-none"
@@ -389,7 +400,7 @@ export function SchematicCanvas({
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={rig.onPointerUp}
+        onPointerCancel={onPointerCancel}
         onPointerLeave={lookAway}
         onWheel={rig.onWheel}
       />

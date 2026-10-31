@@ -1,6 +1,7 @@
 mod assets;
 mod atlas;
 mod error;
+mod kept;
 mod structure;
 
 use std::{
@@ -21,10 +22,13 @@ pub use error::{SchematicsError, SchematicsFailure, SchematicsFailureKind};
 pub use structure::NbtError;
 
 use assets::Index;
+use kept::{Kept, Key};
 
 /// The folder of an instance Create saves its schematics to and reads them from.
 pub const SCHEMATICS_DIR: &str = "schematics";
 const EXTENSION: &str = "nbt";
+const THUMBNAILS_DIR: &str = "schematic-thumbnails";
+const ATLASES_DIR: &str = "schematic-atlases";
 const MOST_SAME_NAMES: u32 = 1000;
 const MODS_DIR: &str = "mods";
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -49,6 +53,9 @@ pub struct Schematic {
     pub blocks: Option<u64>,
     /// Whether the file is not a schematic the launcher can read.
     pub damaged: bool,
+    /// Whether the launcher kept a thumbnail the window drew of this file as it is now. The shell turns it into the thumbnail's URL; the window never sees the flag.
+    #[serde(skip)]
+    pub thumbnail: bool,
 }
 
 /// A block state of a schematic's palette: a block ID and its properties.
@@ -87,7 +94,7 @@ pub struct SchematicView {
     /// Every model the blockstates name, with their parents, by full ID.
     #[cfg_attr(feature = "bindings", ts(type = "Record<string, unknown>"))]
     pub models: BTreeMap<String, Value>,
-    /// The PNG every texture is packed into, as a data URL.
+    /// The key of the PNG every texture is packed into, kept in the cache; the shell turns it into the URL the window loads.
     pub atlas: String,
     /// Where each texture is in the atlas, as fractions of it: left, top, right, bottom.
     pub textures: BTreeMap<String, [f32; 4]>,
@@ -111,22 +118,65 @@ struct Known {
     schematic: Schematic,
 }
 
-/// The schematics of every instance, and an index of each instance's jars for how blocks look.
+/// The schematics of every instance, an index of each instance's jars for how blocks look, and the pictures kept for them.
 #[derive(Debug)]
 pub struct Schematics {
     shared: PathBuf,
     indexes: Mutex<HashMap<InstanceId, Arc<Index>>>,
     known: Arc<Mutex<HashMap<PathBuf, Known>>>,
+    thumbnails: Kept,
+    atlases: Kept,
 }
 
 impl Schematics {
-    /// `shared` is the folder the game's own files are installed in, client jars among them.
-    pub fn new(shared: impl Into<PathBuf>) -> Self {
+    /// `shared` is the folder the game's own files are installed in, client jars among them; `cache` is the launcher's cache folder, where the thumbnails the window drew and the atlases the viewer reads are kept.
+    pub fn new(shared: impl Into<PathBuf>, cache: impl Into<PathBuf>) -> Self {
+        let cache = cache.into();
         Self {
             shared: shared.into(),
             indexes: Mutex::new(HashMap::new()),
             known: Arc::new(Mutex::new(HashMap::new())),
+            thumbnails: Kept::new(cache.join(THUMBNAILS_DIR)),
+            atlases: Kept::new(cache.join(ATLASES_DIR)),
         }
+    }
+
+    /// Keeps the thumbnail the window drew of a schematic. `bytes` and `modified_at` are the file's as the window listed it when it drew, so a picture of an older version is kept under that version's key and a file written since is drawn again. `png` is the picture's bytes in base64.
+    pub async fn keep_thumbnail(
+        &self,
+        instance: &Instance,
+        file: &str,
+        bytes: u64,
+        modified_at: u64,
+        png: String,
+    ) -> Result<(), SchematicsError> {
+        let path = self.file(instance, file).await?;
+        let thumbnails = self.thumbnails.clone();
+        blocking(move || {
+            let picture = STANDARD.decode(png).map_err(|_| SchematicsError::Picture)?;
+            thumbnails.keep(Key::of_file(&path, bytes, modified_at), &picture)
+        })
+        .await
+    }
+
+    /// The kept thumbnail of a schematic as it is now, or `None` when the window has not drawn one yet.
+    pub async fn thumbnail(
+        &self,
+        instance: &Instance,
+        file: &str,
+    ) -> Result<Option<Vec<u8>>, SchematicsError> {
+        let path = self.file(instance, file).await?;
+        let thumbnails = self.thumbnails.clone();
+        blocking(move || Ok(thumbnails.read(thumbnail_key(&path)?))).await
+    }
+
+    /// The atlas a view named by key, or `None` when it is gone from the cache.
+    pub async fn atlas(&self, key: &str) -> Result<Option<Vec<u8>>, SchematicsError> {
+        let Some(key) = Key::parse(key) else {
+            return Ok(None);
+        };
+        let atlases = self.atlases.clone();
+        blocking(move || Ok(atlases.read(key))).await
     }
 
     /// The schematics folder of an instance, whether it exists or not.
@@ -147,7 +197,8 @@ impl Schematics {
     pub async fn list(&self, instance: &Instance) -> Result<Vec<Schematic>, SchematicsError> {
         let folder = Self::folder(instance);
         let known = Arc::clone(&self.known);
-        blocking(move || list(&folder, &known)).await
+        let thumbnails = self.thumbnails.clone();
+        blocking(move || list(&folder, &known, &thumbnails)).await
     }
 
     /// Whether the instance has schematics to show: Create's blocks are among its mods, or its folder holds a schematic. `minecraft_version` is the version installed, `None` when nothing is.
@@ -188,7 +239,8 @@ impl Schematics {
     ) -> Result<SchematicView, SchematicsError> {
         let path = self.file(instance, file).await?;
         let index = self.index(instance, minecraft_version).await?;
-        blocking(move || view(&path, &index)).await
+        let atlases = self.atlases.clone();
+        blocking(move || view(&path, &index, &atlases)).await
     }
 
     /// Copies `.nbt` files into the schematics folder, each under a name nothing has yet, and answers those names. A file that is not a schematic is refused before anything is copied.
@@ -243,6 +295,7 @@ impl Schematics {
 fn list(
     folder: &Path,
     known: &Mutex<HashMap<PathBuf, Known>>,
+    thumbnails: &Kept,
 ) -> Result<Vec<Schematic>, SchematicsError> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
@@ -261,12 +314,14 @@ fn list(
             let path = entry.path();
             let metadata = entry.metadata().ok()?;
             let modified = metadata.modified().ok();
-            let schematic = match known.get(&path) {
+            let mut schematic = match known.get(&path) {
                 Some(read) if read.modified == modified && read.bytes == metadata.len() => {
                     read.schematic.clone()
                 }
                 _ => schematic_of(&path, file, &metadata),
             };
+            schematic.thumbnail =
+                thumbnails.has(Key::of_file(&path, metadata.len(), modified_at(&metadata)));
             seen.insert(
                 path,
                 Known {
@@ -302,6 +357,7 @@ fn schematic_of(path: &Path, file: String, metadata: &fs::Metadata) -> Schematic
         size: measured.map(|(size, _)| size),
         blocks: measured.map(|(_, blocks)| blocks),
         damaged: measured.is_none(),
+        thumbnail: false,
         file,
     }
 }
@@ -326,7 +382,7 @@ fn read_structure_bytes(path: &Path) -> Result<Vec<u8>, SchematicsError> {
     structure::unpack(&packed).map_err(SchematicsError::Read)
 }
 
-fn view(path: &Path, index: &Index) -> Result<SchematicView, SchematicsError> {
+fn view(path: &Path, index: &Index, atlases: &Kept) -> Result<SchematicView, SchematicsError> {
     let structure = structure::read(&read_structure_bytes(path)?)?;
     let used: BTreeSet<usize> = structure
         .blocks
@@ -410,7 +466,11 @@ fn view(path: &Path, index: &Index) -> Result<SchematicView, SchematicsError> {
         blocks: structure.blocks,
         blockstates: resolved.blockstates,
         models: resolved.models,
-        atlas: format!("data:image/png;base64,{}", STANDARD.encode(&atlas.png)),
+        atlas: {
+            let key = Key::of_bytes(&atlas.png);
+            atlases.keep_once(key, &atlas.png)?;
+            key.hex()
+        },
         textures: atlas.uv,
         opaque,
         translucent,
@@ -525,6 +585,11 @@ fn modified_at(metadata: &fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
+fn thumbnail_key(path: &Path) -> Result<Key, SchematicsError> {
+    let metadata = fs::metadata(path).map_err(|_| SchematicsError::UnknownSchematic)?;
+    Ok(Key::of_file(path, metadata.len(), modified_at(&metadata)))
+}
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, SchematicsError> + Send + 'static,
 ) -> Result<T, SchematicsError> {
@@ -607,7 +672,7 @@ mod tests {
     async fn lists_the_schematics_with_their_size_and_reads_a_file_again_once_it_changed() {
         let dir = scratch("list");
         let instance = instance_in(&dir).await;
-        let schematics = Schematics::new(shared(&dir));
+        let schematics = Schematics::new(shared(&dir), dir.join("cache"));
         assert_eq!(schematics.list(&instance).await.unwrap(), Vec::new());
         let folder = Schematics::folder(&instance);
         fs::create_dir_all(folder.join("uploaded")).unwrap();
@@ -644,6 +709,65 @@ mod tests {
                 "damaged": false
             })
         );
+        assert!(!again[1].thumbnail);
+
+        let drawn = png(4, 2, [1, 2, 3, 255]);
+        schematics
+            .keep_thumbnail(
+                &instance,
+                "ship.nbt",
+                ship.bytes,
+                ship.modified_at,
+                STANDARD.encode(&drawn),
+            )
+            .await
+            .unwrap();
+        assert!(schematics.list(&instance).await.unwrap()[1].thumbnail);
+        assert_eq!(
+            schematics.thumbnail(&instance, "ship.nbt").await.unwrap(),
+            Some(drawn.clone())
+        );
+        assert_eq!(
+            schematics.thumbnail(&instance, "Broken.NBT").await.unwrap(),
+            None
+        );
+        let refused = schematics
+            .keep_thumbnail(
+                &instance,
+                "ship.nbt",
+                ship.bytes,
+                ship.modified_at,
+                STANDARD.encode(b"not a png"),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(refused.kind(), SchematicsFailureKind::Picture);
+        let unknown = schematics
+            .keep_thumbnail(&instance, "../ship.nbt", 1, 1, STANDARD.encode(b"x"))
+            .await
+            .unwrap_err();
+        assert_eq!(unknown.kind(), SchematicsFailureKind::UnknownSchematic);
+
+        let mut longer = structure_nbt();
+        longer.extend_from_slice(&[0; 16]);
+        fs::write(folder.join("ship.nbt"), &longer).unwrap();
+        let rewritten = &schematics.list(&instance).await.unwrap()[1];
+        assert!(!rewritten.thumbnail);
+        assert_eq!(
+            schematics.thumbnail(&instance, "ship.nbt").await.unwrap(),
+            None
+        );
+        schematics
+            .keep_thumbnail(
+                &instance,
+                "ship.nbt",
+                ship.bytes,
+                ship.modified_at,
+                STANDARD.encode(&drawn),
+            )
+            .await
+            .unwrap();
+        assert!(!schematics.list(&instance).await.unwrap()[1].thumbnail);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -652,7 +776,7 @@ mod tests {
         let dir = scratch("view");
         let instance = instance_in(&dir).await;
         add_create(&instance);
-        let schematics = Schematics::new(shared(&dir));
+        let schematics = Schematics::new(shared(&dir), dir.join("cache"));
         let folder = Schematics::folder(&instance);
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
@@ -671,7 +795,10 @@ mod tests {
         );
         assert!(view.models.contains_key("create:block/shaft"));
         assert!(view.models.contains_key("minecraft:block/stone"));
-        assert!(view.atlas.starts_with("data:image/png;base64,"));
+        assert_eq!(view.atlas.len(), 16);
+        let atlas = schematics.atlas(&view.atlas).await.unwrap().unwrap();
+        assert!(atlas.starts_with(b"\x89PNG"));
+        assert_eq!(schematics.atlas("nope").await.unwrap(), None);
         assert!(view.textures.contains_key("minecraft:block/stone"));
         assert!(view.textures.contains_key("create:block/axis"));
         assert_eq!(view.opaque, ["minecraft:stone"]);
@@ -697,7 +824,7 @@ mod tests {
     async fn the_section_shows_with_create_or_with_a_schematic_in_the_folder() {
         let dir = scratch("shown");
         let instance = instance_in(&dir).await;
-        let schematics = Schematics::new(shared(&dir));
+        let schematics = Schematics::new(shared(&dir), dir.join("cache"));
         assert!(!schematics.shown(&instance, Some("1.21.1")).await);
         assert!(!schematics.shown(&instance, None).await);
         let folder = Schematics::folder(&instance);
@@ -715,7 +842,7 @@ mod tests {
     async fn an_import_copies_schematics_under_free_names_and_refuses_other_files() {
         let dir = scratch("import");
         let instance = instance_in(&dir).await;
-        let schematics = Schematics::new(shared(&dir));
+        let schematics = Schematics::new(shared(&dir), dir.join("cache"));
         let downloads = dir.join("downloads");
         fs::create_dir_all(&downloads).unwrap();
         fs::write(downloads.join("ship.nbt"), structure_nbt()).unwrap();
@@ -751,7 +878,7 @@ mod tests {
     async fn names_from_the_window_never_leave_the_folder_and_a_delete_removes_the_file() {
         let dir = scratch("names");
         let instance = instance_in(&dir).await;
-        let schematics = Schematics::new(shared(&dir));
+        let schematics = Schematics::new(shared(&dir), dir.join("cache"));
         let folder = Schematics::folder(&instance);
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
@@ -791,7 +918,7 @@ mod tests {
             .into_iter()
             .find(|instance| instance.folder() == instance_folder)
             .unwrap();
-        let schematics = Schematics::new(shared);
+        let schematics = Schematics::new(shared, std::env::temp_dir().join("launcher-live-cache"));
         let started = std::time::Instant::now();
         assert!(schematics.shown(&instance, Some(&version)).await);
         println!("index and shown in {:?}", started.elapsed());

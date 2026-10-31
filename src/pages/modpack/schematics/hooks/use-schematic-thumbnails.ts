@@ -1,26 +1,47 @@
-import { useEffect, useState } from "react";
-import { viewSchematic, type Schematic } from "@/lib/schematics";
+import { useCallback, useEffect, useState } from "react";
+import {
+  keepSchematicThumbnail,
+  viewSchematic,
+  type SchematicRow,
+} from "@/lib/schematics";
 
 const WIDTH = 640;
 const HEIGHT = 360;
 
 const drawn = new Map<string, string | null>();
 const drawing = new Map<string, Promise<string | null>>();
+const onScreen = new Set<string>();
 
-export function thumbnailKey(instance: string, schematic: Schematic): string {
+export interface SchematicThumbnails {
+  drawn: ReadonlyMap<string, string | null>;
+  broken: ReadonlySet<string>;
+  markBroken: (key: string) => void;
+}
+
+export function thumbnailKey(
+  instance: string,
+  schematic: SchematicRow,
+): string {
   return `${instance}/${schematic.file}/${schematic.modifiedAt}/${schematic.bytes}`;
+}
+
+export function thumbnailSeen(key: string, seen: boolean): void {
+  if (seen) onScreen.add(key);
+  else onScreen.delete(key);
 }
 
 async function draw(
   instance: string,
-  schematic: Schematic,
+  schematic: SchematicRow,
 ): Promise<string | null> {
   try {
     const [{ renderThumbnail }, view] = await Promise.all([
       import("@/lib/schematicScene"),
       viewSchematic(instance, schematic.file),
     ]);
-    return await renderThumbnail(view, WIDTH, HEIGHT);
+    const url = await renderThumbnail(view, WIDTH, HEIGHT);
+    void keepSchematicThumbnail(instance, schematic, url).catch(() => {});
+    return url;
   } catch {
     return null;
   }
@@ -29,7 +50,7 @@ async function draw(
 function drawOnce(
   key: string,
   instance: string,
-  schematic: Schematic,
+  schematic: SchematicRow,
 ): Promise<string | null> {
   const pending = drawing.get(key);
   if (pending) return pending;
@@ -38,20 +59,38 @@ function drawOnce(
   return started;
 }
 
+function nextToDraw(waiting: SchematicRow[], instance: string): number {
+  const seen = waiting.findIndex((row) =>
+    onScreen.has(thumbnailKey(instance, row)),
+  );
+  return seen === -1 ? 0 : seen;
+}
+
 export function useSchematicThumbnails(
   instance: string,
-  rows: Schematic[] | null,
-): Map<string, string | null> {
+  rows: SchematicRow[] | null,
+): SchematicThumbnails {
   const [, setDrawnCount] = useState(drawn.size);
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+
+  const markBroken = useCallback((key: string) => {
+    setBroken((known) => (known.has(key) ? known : new Set(known).add(key)));
+  }, []);
 
   useEffect(() => {
     if (rows === null) return;
     let stopped = false;
-    const waiting = rows.filter(
-      (row) => !row.damaged && !drawn.has(thumbnailKey(instance, row)),
-    );
+    const waiting = rows.filter((row) => {
+      const key = thumbnailKey(instance, row);
+      return (
+        !row.damaged &&
+        (row.thumbnailUrl === null || broken.has(key)) &&
+        !drawn.has(key)
+      );
+    });
     void (async () => {
-      for (const row of waiting) {
+      while (waiting.length > 0) {
+        const [row] = waiting.splice(nextToDraw(waiting, instance), 1);
         const key = thumbnailKey(instance, row);
         if (drawn.has(key)) continue;
         const url = await drawOnce(key, instance, row);
@@ -63,7 +102,7 @@ export function useSchematicThumbnails(
     return () => {
       stopped = true;
     };
-  }, [instance, rows]);
+  }, [instance, rows, broken]);
 
-  return drawn;
+  return { drawn, broken, markBroken };
 }

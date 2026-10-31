@@ -6,12 +6,12 @@ import {
   listSchematics,
   openSchematicsFolder,
   revealSchematic,
-  type Schematic,
+  type SchematicRow,
 } from "@/lib/schematics";
 import { showFailure } from "@/lib/toasts";
 
 export interface Schematics {
-  rows: Schematic[] | null;
+  rows: SchematicRow[] | null;
   failed: boolean;
   adding: boolean;
   retry: () => void;
@@ -26,7 +26,7 @@ export function useSchematics(
   active: boolean,
   playing: boolean,
 ): Schematics {
-  const [rows, setRows] = useState<Schematic[] | null>(null);
+  const [rows, setRows] = useState<SchematicRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [adding, setAdding] = useState(false);
   const [round, setRound] = useState(0);

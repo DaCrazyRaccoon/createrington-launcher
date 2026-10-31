@@ -13,4 +13,6 @@ export type SchematicsFailureKind =
   | "not-installed"
   | "import"
   | "delete"
+  | "picture"
+  | "keep"
   | InstallFailureKind;
