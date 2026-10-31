@@ -226,8 +226,16 @@ impl Downloader {
         Self {
             clients: Clients::new(guard, app, Client::builder).unwrap(),
             waits: Waits::for_tests(),
-            pace: Pace::for_tests(),
+            pace: Pace::new(),
             parallel: AtomicU32::new(ParallelDownloads::DEFAULT),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn paced_for_tests() -> Self {
+        Self {
+            pace: Pace::for_tests(),
+            ..Self::for_tests()
         }
     }
 

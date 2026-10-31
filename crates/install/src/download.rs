@@ -565,6 +565,10 @@ mod tests {
         Downloader::for_tests()
     }
 
+    fn paced() -> Downloader {
+        Downloader::paced_for_tests()
+    }
+
     fn bytes(progress: &Progress) -> (u64, u64) {
         let ProgressSnapshot { done, total, .. } = progress.snapshot();
         (done, total)
@@ -919,7 +923,7 @@ mod tests {
         let progress = Progress::new();
 
         let started = std::time::Instant::now();
-        let result = downloader().fetch(vec![download.clone()], &progress).await;
+        let result = paced().fetch(vec![download.clone()], &progress).await;
 
         assert!(matches!(
             failed_files(result).as_slice(),
@@ -961,7 +965,7 @@ mod tests {
             sha1: Sha1::of(&published),
         };
 
-        downloader()
+        paced()
             .fetch(vec![download.clone()], &Progress::new())
             .await
             .unwrap();
@@ -1001,7 +1005,7 @@ mod tests {
         };
         let progress = Progress::new();
 
-        downloader()
+        paced()
             .fetch(vec![download.clone()], &progress)
             .await
             .unwrap();
