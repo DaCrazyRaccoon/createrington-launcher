@@ -100,7 +100,7 @@ impl Clients {
     }
 }
 
-/// The least a file's body has to keep coming at once its head has arrived: fewer bytes than `least` over one `window`, and the attempt is cut as a trickle. A connection that brings nothing at all is cut by the read timeout.
+/// The least a file's body has to keep coming at once its head has arrived: fewer bytes than `least` over one `window` (or than the body still owed, when that is less), and the attempt is cut as a trickle. A connection that brings nothing at all is cut by the read timeout.
 #[derive(Clone, Copy)]
 struct Pace {
     least: u64,
@@ -124,17 +124,19 @@ impl Pace {
     }
 }
 
-/// The bytes of a body that came in since the window was opened.
+/// The bytes of a body that came in since the window was opened, and how many it still owed then.
 struct Window {
     opened: Instant,
     bytes: u64,
+    owed: u64,
 }
 
 impl Window {
-    fn open() -> Self {
+    fn open(owed: u64) -> Self {
         Self {
             opened: Instant::now(),
             bytes: 0,
+            owed,
         }
     }
 
@@ -144,8 +146,8 @@ impl Window {
         if self.opened.elapsed() < pace.window {
             return true;
         }
-        let kept = self.bytes >= pace.least;
-        *self = Self::open();
+        let kept = self.bytes >= pace.least.min(self.owed);
+        *self = Self::open(self.owed.saturating_sub(self.bytes));
         kept
     }
 }
@@ -514,7 +516,7 @@ async fn receive(
     }
     let mut file = File::create(part).await.map_err(io(part))?;
     let mut hasher = sha1::Sha1::new();
-    let mut window = Window::open();
+    let mut window = Window::open(download.size);
     while let Some(chunk) = response.chunk().await.map_err(network)? {
         let length = chunk.len() as u64;
         if attempt.received + length > download.size {

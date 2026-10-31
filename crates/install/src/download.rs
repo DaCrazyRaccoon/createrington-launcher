@@ -934,6 +934,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn body_smaller_than_the_pace_is_not_cut_when_it_comes_after_a_window() {
+        let dir = scratch_dir("download-late-small");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let published = b"a small pack file".to_vec();
+        tokio::spawn({
+            let published = published.clone();
+            async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                read_head(&mut stream).await;
+                let head = format!(
+                    "HTTP/1.1 200 Answer\r\nContent-Length: {}\r\n\r\n",
+                    published.len()
+                );
+                stream.write_all(head.as_bytes()).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(700)).await;
+                stream.write_all(&published).await.unwrap();
+            }
+        });
+        let download = Download {
+            url: format!("http://{address}/late"),
+            hosts: Hosts::Any,
+            path: dir.join("late"),
+            size: published.len() as u64,
+            sha1: Sha1::of(&published),
+        };
+
+        downloader()
+            .fetch(vec![download.clone()], &Progress::new())
+            .await
+            .unwrap();
+
+        assert_eq!(std::fs::read(&download.path).unwrap(), published);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn download_that_keeps_pace_is_not_cut_however_long_it_takes() {
         let dir = scratch_dir("download-steady");
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
