@@ -941,25 +941,27 @@ async fn the_pack_zip_downloads_while_preparing_and_the_files_as_the_pack() {
     site.hold("/pack/pack.zip");
     site.hold("/files/13");
 
-    let (result, ()) = tokio::join!(installer.modpack().install(&source), async {
-        until(|| {
-            site.requests()
-                .iter()
-                .any(|request| request == "/pack/pack.zip")
-        })
-        .await;
-        let preparing = installer.status();
-        assert_eq!(preparing.step, Some(Step::Prepare));
-        assert_eq!(preparing.progress.total - preparing.progress.done, zip);
-        site.release("/pack/pack.zip");
-        until(|| site.requests().iter().any(|request| request == "/files/13")).await;
-        let downloading = installer.status();
-        assert_eq!(downloading.step, Some(Step::Pack));
-        assert!(downloading.progress.total > preparing.progress.total);
-        site.release("/files/13");
-    });
+    let mut install = Box::pin(installer.modpack().install(&source));
+    until_during(install.as_mut(), || {
+        site.requests()
+            .iter()
+            .any(|request| request == "/pack/pack.zip")
+    })
+    .await;
+    let preparing = installer.status();
+    assert_eq!(preparing.step, Some(Step::Prepare));
+    assert_eq!(preparing.progress.total - preparing.progress.done, zip);
+    site.release("/pack/pack.zip");
+    until_during(install.as_mut(), || {
+        site.requests().iter().any(|request| request == "/files/13")
+    })
+    .await;
+    let downloading = installer.status();
+    assert_eq!(downloading.step, Some(Step::Pack));
+    assert!(downloading.progress.total > preparing.progress.total);
+    site.release("/files/13");
 
-    result.unwrap();
+    install.await.unwrap();
     let _ = std::fs::remove_dir_all(&root);
 }
 
