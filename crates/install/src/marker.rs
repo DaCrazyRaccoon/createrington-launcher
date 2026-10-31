@@ -526,7 +526,7 @@ mod tests {
         let held_still = async {
             let mut seen = progress.snapshot().done;
             loop {
-                tokio::time::sleep(Duration::from_millis(200)).await;
+                tokio::time::sleep(Duration::from_millis(500)).await;
                 let done = progress.snapshot().done;
                 if done == seen {
                     return done;
