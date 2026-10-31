@@ -700,6 +700,7 @@ dependencies = [
  "launcher-install",
  "launcher-presence",
  "launcher-saves",
+ "launcher-schematics",
  "launcher-screenshots",
  "launcher-servers",
  "log",
@@ -2600,10 +2601,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher-schematics"
+version = "0.4.4"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "image",
+ "launcher-core",
+ "launcher-install",
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "trash",
+ "ts-rs",
+ "zip",
+]
+
+[[package]]
 name = "launcher-screenshots"
 version = "0.4.4"
 dependencies = [
  "arboard",
+ "base64 0.22.1",
  "image",
  "launcher-core",
  "launcher-install",
@@ -6929,4 +6950,3 @@ dependencies = [
  "syn 3.0.6",
  "winnow 1.0.4",
 ]
-

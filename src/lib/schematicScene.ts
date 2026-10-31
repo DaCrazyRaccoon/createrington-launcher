@@ -1,0 +1,478 @@
+import { mat4, type vec3 } from "gl-matrix";
+import { BlockState, Identifier, type BlockPos } from "deepslate/core";
+import type { NbtCompound } from "deepslate/nbt";
+import {
+  BlockDefinition,
+  BlockModel,
+  Mesh,
+  type Resources,
+} from "deepslate/render";
+import { copycatBoxes, copycatTag, installCopycats } from "./copycats";
+import {
+  boundsOf,
+  castRay,
+  centerOf,
+  farOf,
+  FIELD_OF_VIEW,
+  fitCamera,
+  MIN_FAR,
+  vec3Transform,
+  viewMatrix,
+  type Camera,
+  type Pick,
+  type Ray,
+} from "./schematicCamera";
+import {
+  SunlitRenderer,
+  type MaterialAt,
+  type OpaqueAt,
+} from "./schematicLighting";
+import type { SchematicView } from "./schematics";
+import type { Box, Solids } from "./walking";
+
+installCopycats();
+
+export interface Scene {
+  built: Promise<void>;
+  pick: (ray: Ray) => Pick | null;
+  setHighlight: (name: string | null) => void;
+  setXray: (on: boolean) => void;
+  draw: (
+    camera: Camera,
+    width: number,
+    height: number,
+    floor?: boolean,
+    opaque?: boolean,
+  ) => void;
+  showLayers: (top: number) => Promise<void>;
+  setLit: (lit: boolean) => void;
+  solids: Solids;
+  dispose: () => void;
+}
+
+interface Placed {
+  pos: BlockPos;
+  state: BlockState;
+  palette: number;
+  nbt?: NbtCompound;
+}
+
+interface Chunk {
+  pos: vec3;
+  blocks: Placed[];
+}
+
+interface ModelElements {
+  elements?: { from: number[]; to: number[] }[];
+}
+
+const NEAR = 0.1;
+const CHUNK = 8;
+const FRAME_BUDGET_MS = 8;
+const LAYER_REACH = 2;
+const TRANSLUCENT_COPYCAT = "/translucent";
+const NO_COLLISION =
+  /(^|_)(grass|fern|torch|rail|sign|banner|button|lever|pressure_plate|wire|tripwire|hook|vine|vines|kelp|seagrass|water|lava|bush|lily_pad|roots|sprouts|fungus|mushroom|wart|leaf_litter|cobweb|ladder|scaffolding|tulip|orchid|dandelion|poppy|bluet|allium|lilac|peony|cornflower|daisy|lily_of_the_valley|torchflower|pitcher_plant|sunflower|bamboo|sugar_cane|wheat|carrots|potatoes|beetroots|cocoa|stem|flower|pickle|fire|portal|light|structure_void|barrier|air)$/;
+const FLOOR_REACH = 1_000_000;
+const FLOOR: Box = {
+  min: [-FLOOR_REACH, -1, -FLOOR_REACH],
+  max: [FLOOR_REACH, 0, FLOOR_REACH],
+};
+const WHOLE_BLOCK: Box = { min: [0, 0, 0], max: [1, 1, 1] };
+const FLOOR_LINE: [number, number, number] = [0.28, 0.28, 0.32];
+const BACKDROP: [number, number, number] = [15 / 255, 15 / 255, 19 / 255];
+const PICK_REACH = 1000;
+const FLOOR_MARGIN = 32;
+
+class SceneRenderer extends SunlitRenderer {
+  aspect?: number;
+  far?: number;
+
+  protected getPerspective(): mat4 {
+    const projection = mat4.create();
+    mat4.perspective(
+      projection,
+      FIELD_OF_VIEW,
+      this.aspect ?? 1,
+      NEAR,
+      this.far ?? MIN_FAR,
+    );
+    return projection;
+  }
+}
+
+async function atlasOf(url: string): Promise<ImageData> {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("no 2d context for the texture atlas");
+  context.drawImage(image, 0, 0);
+  return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+function resourcesOf(view: SchematicView, atlas: ImageData): Resources {
+  const definitions = new Map<string, BlockDefinition>();
+  for (const [id, json] of Object.entries(view.blockstates)) {
+    definitions.set(id, BlockDefinition.fromJson(json));
+  }
+  const models = new Map<string, BlockModel>();
+  for (const [id, json] of Object.entries(view.models)) {
+    models.set(id, BlockModel.fromJson(json));
+  }
+  const modelOf = (id: Identifier) => models.get(id.toString()) ?? null;
+  for (const model of models.values())
+    model.flatten({ getBlockModel: modelOf });
+  const opaque = new Set(view.opaque);
+  const translucent = new Set(view.translucent);
+  const missingTile = 16 / atlas.width;
+  return {
+    getBlockDefinition: (id) => definitions.get(id.toString()) ?? null,
+    getBlockModel: modelOf,
+    getTextureAtlas: () => atlas,
+    getTextureUV: (id) =>
+      view.textures[id.toString()] ?? [0, 0, missingTile, missingTile],
+    getPixelSize: () => 1 / atlas.width,
+    getBlockFlags: (id) => ({
+      opaque: opaque.has(id.toString()),
+      semi_transparent:
+        translucent.has(id.toString()) || id.path.endsWith(TRANSLUCENT_COPYCAT),
+    }),
+    getBlockProperties: () => null,
+    getDefaultBlockProperties: () => null,
+  };
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+function floorMesh(
+  gl: WebGLRenderingContext,
+  width: number,
+  length: number,
+): Mesh {
+  const mesh = new Mesh();
+  const margin = Math.max(FLOOR_MARGIN, Math.max(width, length));
+  for (let x = -margin; x <= width + margin; x++) {
+    mesh.addLine(x, 0, -margin, x, 0, length + margin, FLOOR_LINE);
+  }
+  for (let z = -margin; z <= length + margin; z++) {
+    mesh.addLine(-margin, 0, z, width + margin, 0, z, FLOOR_LINE);
+  }
+  return mesh.rebuild(gl, { pos: true, color: true });
+}
+
+function elementBox(
+  from: number[],
+  to: number[],
+  turnX: number,
+  turnY: number,
+): Box | null {
+  const transform = mat4.create();
+  mat4.translate(transform, transform, [0.5, 0.5, 0.5]);
+  mat4.rotateY(transform, transform, -(turnY * Math.PI) / 180);
+  mat4.rotateX(transform, transform, -(turnX * Math.PI) / 180);
+  mat4.translate(transform, transform, [-0.5, -0.5, -0.5]);
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const corner of [from, to]) {
+    for (const other of [from, to]) {
+      for (const third of [from, to]) {
+        const point = [corner[0] / 16, other[1] / 16, third[2] / 16] as [
+          number,
+          number,
+          number,
+        ];
+        const turned = vec3Transform(point, transform);
+        for (let axis = 0; axis < 3; axis++) {
+          min[axis] = Math.min(min[axis], turned[axis]);
+          max[axis] = Math.max(max[axis], turned[axis]);
+        }
+      }
+    }
+  }
+  const thin = [0, 1, 2].some((axis) => max[axis] - min[axis] < 1 / 32);
+  return thin ? null : { min, max };
+}
+
+function blockShapes(
+  block: SchematicView["palette"][number],
+  tag: NbtCompound | undefined,
+  resources: Resources,
+): Box[] {
+  if (tag) return copycatBoxes(block, resources);
+  const id = Identifier.parse(block.name);
+  if (NO_COLLISION.test(id.path)) return [];
+  const definition = resources.getBlockDefinition(id);
+  if (!definition) return [WHOLE_BLOCK];
+  let variants;
+  try {
+    variants = definition.getModelVariants(block.properties);
+  } catch {
+    return [WHOLE_BLOCK];
+  }
+  const boxes: Box[] = [];
+  let described = false;
+  for (const variant of variants) {
+    const model = resources.getBlockModel(Identifier.parse(variant.model));
+    const elements = (model as ModelElements | null)?.elements;
+    if (!elements) continue;
+    described = true;
+    for (const element of elements) {
+      const box = elementBox(
+        element.from,
+        element.to,
+        variant.x ?? 0,
+        variant.y ?? 0,
+      );
+      if (box) boxes.push(box);
+    }
+  }
+  return described ? boxes : [WHOLE_BLOCK];
+}
+
+export async function createScene(
+  gl: WebGLRenderingContext,
+  view: SchematicView,
+  onBuilt?: () => void,
+): Promise<Scene> {
+  const atlas = await atlasOf(view.atlas);
+  const translucent = new Set(view.translucent);
+  const states = view.palette.map((block) => {
+    const seeThrough = Object.values(block.materials).some((material) =>
+      translucent.has(material.name),
+    );
+    const name = seeThrough
+      ? `${block.name}${TRANSLUCENT_COPYCAT}`
+      : block.name;
+    return new BlockState(Identifier.parse(name), block.properties);
+  });
+  const tags = view.palette.map(copycatTag);
+  const opaque = new Set(view.opaque);
+  const hides = view.palette.map((block) => opaque.has(block.name));
+  const [width, height, length] = view.size;
+  const keyOf = (x: number, y: number, z: number) =>
+    (x * height + y) * length + z;
+  const rows = Math.ceil(height / CHUNK);
+  const lanes = Math.ceil(length / CHUNK);
+  const chunkKeyOf = (x: number, y: number, z: number) =>
+    (x * rows + y) * lanes + z;
+  const byKey = new Map<number, Placed>();
+  const chunkMap = new Map<number, Chunk>();
+  const opaqueGrid = new Uint8Array(width * height * length);
+  for (let at = 0; at + 3 < view.blocks.length; at += 4) {
+    const [x, y, z, state] = view.blocks.slice(at, at + 4);
+    const placed: Placed = {
+      pos: [x, y, z],
+      state: states[state],
+      palette: state,
+      nbt: tags[state],
+    };
+    byKey.set(keyOf(x, y, z), placed);
+    if (hides[state]) opaqueGrid[keyOf(x, y, z)] = 1;
+    const pos: vec3 = [
+      Math.floor(x / CHUNK),
+      Math.floor(y / CHUNK),
+      Math.floor(z / CHUNK),
+    ];
+    const key = chunkKeyOf(pos[0], pos[1], pos[2]);
+    let chunk = chunkMap.get(key);
+    if (!chunk) {
+      chunk = { pos, blocks: [] };
+      chunkMap.set(key, chunk);
+    }
+    chunk.blocks.push(placed);
+  }
+  const chunks = [...chunkMap.values()];
+  const materials = [...new Set(view.palette.map((block) => block.name))];
+  const materialOf = view.palette.map((block) => materials.indexOf(block.name));
+  const materialAt: MaterialAt = (x, y, z) => {
+    const placed = byKey.get(keyOf(x, y, z));
+    return placed ? materialOf[placed.palette] : -1;
+  };
+  const extent = boundsOf(view);
+  const center = centerOf(extent);
+  await nextFrame();
+  const resources = resourcesOf(view, atlas);
+  await nextFrame();
+  const opaqueAt: OpaqueAt = (x, y, z) =>
+    x >= 0 &&
+    y >= 0 &&
+    z >= 0 &&
+    x < width &&
+    y < top &&
+    z < length &&
+    opaqueGrid[keyOf(x, y, z)] === 1;
+  const shapes = new Map<number, Box[]>();
+
+  function shapesOf(index: number): Box[] {
+    const known = shapes.get(index);
+    if (known) return known;
+    const found = blockShapes(view.palette[index], tags[index], resources);
+    shapes.set(index, found);
+    return found;
+  }
+
+  const solids: Solids = (low, high) => {
+    const found: Box[] = [];
+    if (low[1] < 0) found.push(FLOOR);
+    const x0 = Math.max(0, Math.floor(low[0]) - 1);
+    const y0 = Math.max(0, Math.floor(low[1]) - 1);
+    const z0 = Math.max(0, Math.floor(low[2]) - 1);
+    const x1 = Math.min(width - 1, Math.floor(high[0]) + 1);
+    const y1 = Math.min(top - 1, Math.floor(high[1]) + 1);
+    const z1 = Math.min(length - 1, Math.floor(high[2]) + 1);
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        for (let z = z0; z <= z1; z++) {
+          const placed = byKey.get(keyOf(x, y, z));
+          if (!placed) continue;
+          for (const box of shapesOf(placed.palette)) {
+            found.push({
+              min: [box.min[0] + x, box.min[1] + y, box.min[2] + z],
+              max: [box.max[0] + x, box.max[1] + y, box.max[2] + z],
+            });
+          }
+        }
+      }
+    }
+    return found;
+  };
+  let top = height;
+  let current: Chunk | null = null;
+  const structure = {
+    getSize: (): BlockPos => [width, height, length],
+    getBlocks: () =>
+      current ? current.blocks.filter((placed) => placed.pos[1] < top) : [],
+    getBlock: (pos: BlockPos) => {
+      const [x, y, z] = pos;
+      if (x < 0 || y < 0 || z < 0 || x >= width || y >= top || z >= length) {
+        return null;
+      }
+      return byKey.get(keyOf(x, y, z)) ?? null;
+    },
+  };
+  const renderer = new SceneRenderer(
+    gl,
+    structure,
+    resources,
+    { chunkSize: CHUNK, useInvisibleBlockBuffer: false },
+    { extent, opaqueAt, materialAt },
+  );
+  (renderer as unknown as { gridMesh: Mesh }).gridMesh = floorMesh(
+    gl,
+    width,
+    length,
+  );
+  renderer.useFastMeshes(chunks.map((chunk) => chunk.pos));
+  let disposed = false;
+  const queue = new Set<Chunk>();
+  let worker: Promise<void> | null = null;
+
+  async function work() {
+    while (queue.size > 0 && !disposed) {
+      const started = performance.now();
+      for (const chunk of queue) {
+        queue.delete(chunk);
+        current = chunk;
+        renderer.updateStructureBuffers([chunk.pos]);
+        if (performance.now() - started >= FRAME_BUDGET_MS) break;
+      }
+      current = null;
+      onBuilt?.();
+      if (queue.size > 0) await nextFrame();
+    }
+  }
+
+  function build(list: Chunk[]): Promise<void> {
+    for (const chunk of list) queue.add(chunk);
+    if (!worker) {
+      worker = work().finally(() => {
+        worker = null;
+      });
+    }
+    return worker;
+  }
+
+  await nextFrame();
+  return {
+    built: build(chunks),
+    draw(camera, drawWidth, drawHeight, floor = false, opaque = false) {
+      if (disposed) return;
+      renderer.aspect = drawWidth / Math.max(1, drawHeight);
+      renderer.far = farOf(camera);
+      renderer.setViewport(0, 0, drawWidth, drawHeight);
+      if (opaque) gl.clearColor(...BACKDROP, 1);
+      else gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const view = viewMatrix(camera, center);
+      if (floor) renderer.drawGrid(view);
+      renderer.drawStructure(view);
+    },
+    showLayers(layers) {
+      const next = Math.max(1, Math.min(height, layers));
+      if (next === top) return worker ?? Promise.resolve();
+      const lowest = Math.max(0, Math.min(top, next) - LAYER_REACH);
+      const highest = Math.min(height - 1, Math.max(top, next) - 1);
+      top = next;
+      const lowRow = Math.floor(lowest / CHUNK);
+      const highRow = Math.floor(highest / CHUNK);
+      return build(
+        chunks.filter(
+          (chunk) => chunk.pos[1] >= lowRow && chunk.pos[1] <= highRow,
+        ),
+      );
+    },
+    setLit(lit) {
+      renderer.lit = lit;
+    },
+    pick(ray) {
+      const hit = castRay(ray, [width, top, length], PICK_REACH, (x, y, z) => {
+        const placed = byKey.get(keyOf(x, y, z));
+        if (!placed) return [];
+        const shapes = shapesOf(placed.palette);
+        return shapes.length > 0 ? shapes : [WHOLE_BLOCK];
+      });
+      if (!hit) return null;
+      const placed = byKey.get(keyOf(hit[0], hit[1], hit[2]));
+      if (!placed) return null;
+      return { pos: hit, name: view.palette[placed.palette].name };
+    },
+    setHighlight(name) {
+      renderer.highlight = name === null ? -1 : materials.indexOf(name);
+    },
+    setXray(on) {
+      renderer.xray = on;
+    },
+    solids,
+    dispose() {
+      disposed = true;
+      renderer.dispose();
+    },
+  };
+}
+
+export async function renderThumbnail(
+  view: SchematicView,
+  width: number,
+  height: number,
+): Promise<string> {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const gl = canvas.getContext("webgl", { preserveDrawingBuffer: true });
+  if (!gl) throw new Error("no WebGL for the thumbnail");
+  try {
+    const scene = await createScene(gl, view);
+    await scene.built;
+    scene.draw(fitCamera(boundsOf(view)), width, height);
+    scene.dispose();
+    return canvas.toDataURL("image/png");
+  } finally {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+}

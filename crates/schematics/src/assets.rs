@@ -1,0 +1,679 @@
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    fs::{self, File},
+    io::{BufReader, Cursor, Read},
+    path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
+    time::SystemTime,
+};
+
+use serde_json::Value;
+use zip::ZipArchive;
+
+const NESTED_JARS: &str = "META-INF/jarjar/";
+const MAX_ASSET_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_NESTED_JAR_BYTES: u64 = 256 * 1024 * 1024;
+/// How many parents a model may climb before it is taken as a loop.
+const MAX_PARENTS: usize = 32;
+/// Textures the viewer draws without a model naming them: fluids, and the chests it builds itself.
+const DRAWN_TEXTURES: [&str; 4] = [
+    "minecraft:block/water_still",
+    "minecraft:block/water_flow",
+    "minecraft:block/lava_still",
+    "minecraft:block/lava_flow",
+];
+const ENGLISH: &str = "en_us";
+/// The texture names a model's look is best told by, in order.
+const ICON_KEYS: [&str; 8] = [
+    "all", "side", "texture", "front", "top", "end", "particle", "0",
+];
+const CHEST_TEXTURES: [(&str, &str); 3] = [
+    ("minecraft:chest", "normal"),
+    ("minecraft:trapped_chest", "trapped"),
+    ("minecraft:ender_chest", "ender"),
+];
+
+/// A jar, or a jar inside one, that holds assets.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Source {
+    jar: PathBuf,
+    inner: Option<String>,
+}
+
+/// One jar of the game as it was when the index was made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    path: PathBuf,
+    bytes: u64,
+    modified: Option<SystemTime>,
+}
+
+/// Which jars hold the assets of which namespace: the game's client jar first, then the mods. Jars inside a mod are opened only once a namespace is found nowhere else.
+#[derive(Debug)]
+pub(crate) struct Index {
+    stamps: Vec<Stamp>,
+    namespaces: HashMap<String, Vec<Source>>,
+    nested: Vec<Source>,
+    nested_namespaces: Mutex<Option<HashMap<String, Vec<Source>>>>,
+}
+
+/// The jars the game would load, client jar first, as they are now.
+pub(crate) fn stamps(client: &Path, mods: &Path) -> Vec<Stamp> {
+    let mut paths = vec![client.to_path_buf()];
+    if let Ok(entries) = fs::read_dir(mods) {
+        let mut jars: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
+                    && path.is_file()
+            })
+            .collect();
+        jars.sort();
+        paths.extend(jars);
+    }
+    paths
+        .into_iter()
+        .map(|path| {
+            let metadata = fs::metadata(&path).ok();
+            Stamp {
+                bytes: metadata.as_ref().map_or(0, fs::Metadata::len),
+                modified: metadata.and_then(|metadata| metadata.modified().ok()),
+                path,
+            }
+        })
+        .collect()
+}
+
+impl Index {
+    /// Reads the table of contents of every jar. A jar that cannot be read is left out.
+    pub(crate) fn of(stamps: Vec<Stamp>) -> Self {
+        let mut namespaces: HashMap<String, Vec<Source>> = HashMap::new();
+        let mut nested = Vec::new();
+        for stamp in &stamps {
+            let archive = match Archive::on_disk(&stamp.path) {
+                Ok(archive) => archive,
+                Err(error) => {
+                    log::debug!(
+                        "{} is left out of the assets: {error}",
+                        stamp.path.display()
+                    );
+                    continue;
+                }
+            };
+            let source = Source {
+                jar: stamp.path.clone(),
+                inner: None,
+            };
+            for namespace in archive.namespaces() {
+                namespaces
+                    .entry(namespace)
+                    .or_default()
+                    .push(source.clone());
+            }
+            nested.extend(
+                archive
+                    .names()
+                    .filter(|name| name.starts_with(NESTED_JARS) && name.ends_with(".jar"))
+                    .map(|name| Source {
+                        jar: stamp.path.clone(),
+                        inner: Some(name.to_owned()),
+                    }),
+            );
+        }
+        Self {
+            stamps,
+            namespaces,
+            nested,
+            nested_namespaces: Mutex::new(None),
+        }
+    }
+
+    /// Whether the jars are still the ones the index was made of.
+    pub(crate) fn is_of(&self, stamps: &[Stamp]) -> bool {
+        self.stamps == stamps
+    }
+
+    /// Whether a jar, not one inside another, holds the namespace's assets.
+    pub(crate) fn has_namespace(&self, namespace: &str) -> bool {
+        self.namespaces.contains_key(namespace)
+    }
+
+    fn sources(&self, namespace: &str, files: &mut Files) -> Vec<Source> {
+        if let Some(found) = self.namespaces.get(namespace) {
+            return found.clone();
+        }
+        let mut nested = self
+            .nested_namespaces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let nested = nested.get_or_insert_with(|| {
+            let mut found: HashMap<String, Vec<Source>> = HashMap::new();
+            for source in &self.nested {
+                let Some(archive) = files.archive(source) else {
+                    continue;
+                };
+                for namespace in archive.namespaces() {
+                    found.entry(namespace).or_default().push(source.clone());
+                }
+            }
+            found
+        });
+        nested.get(namespace).cloned().unwrap_or_default()
+    }
+}
+
+enum Zip {
+    Disk(ZipArchive<BufReader<File>>),
+    Memory(ZipArchive<Cursor<Vec<u8>>>),
+}
+
+/// An open jar with the names of its entries, so a name it lacks is known without a search through it.
+struct Archive {
+    zip: Zip,
+    names: HashSet<String>,
+}
+
+impl Archive {
+    fn on_disk(path: &Path) -> zip::result::ZipResult<Self> {
+        let file = File::open(path)?;
+        Ok(Self::of(Zip::Disk(ZipArchive::new(BufReader::new(file))?)))
+    }
+
+    fn in_memory(bytes: Vec<u8>) -> zip::result::ZipResult<Self> {
+        Ok(Self::of(Zip::Memory(ZipArchive::new(Cursor::new(bytes))?)))
+    }
+
+    fn of(zip: Zip) -> Self {
+        let raw: Vec<&[u8]> = match &zip {
+            Zip::Disk(archive) => archive.file_names_raw().collect(),
+            Zip::Memory(archive) => archive.file_names_raw().collect(),
+        };
+        let names = raw
+            .into_iter()
+            .filter_map(|name| std::str::from_utf8(name).ok().map(str::to_owned))
+            .collect();
+        Self { zip, names }
+    }
+
+    fn names(&self) -> impl Iterator<Item = &str> {
+        self.names.iter().map(String::as_str)
+    }
+
+    fn namespaces(&self) -> BTreeSet<String> {
+        self.names()
+            .filter_map(|name| {
+                let rest = name.strip_prefix("assets/")?;
+                let (namespace, path) = rest.split_once('/')?;
+                let wanted = ["blockstates/", "models/", "textures/"]
+                    .iter()
+                    .any(|folder| path.starts_with(folder));
+                wanted.then(|| namespace.to_owned())
+            })
+            .collect()
+    }
+
+    fn read(&mut self, name: &str, limit: u64) -> Option<Vec<u8>> {
+        fn read_from(file: zip::result::ZipResult<impl Read>, limit: u64) -> Option<Vec<u8>> {
+            let mut bytes = Vec::new();
+            file.ok()?.take(limit + 1).read_to_end(&mut bytes).ok()?;
+            (bytes.len() as u64 <= limit).then_some(bytes)
+        }
+        if !self.names.contains(name) {
+            return None;
+        }
+        match &mut self.zip {
+            Zip::Disk(archive) => read_from(archive.by_name(name), limit),
+            Zip::Memory(archive) => read_from(archive.by_name(name), limit),
+        }
+    }
+}
+
+/// The jars opened while assets are looked up, each opened once.
+struct Files {
+    open: HashMap<Source, Option<Archive>>,
+}
+
+impl Files {
+    fn archive(&mut self, source: &Source) -> Option<&mut Archive> {
+        if !self.open.contains_key(source) {
+            let opened = self.opened(source);
+            self.open.insert(source.clone(), opened);
+        }
+        self.open.get_mut(source)?.as_mut()
+    }
+
+    fn opened(&mut self, source: &Source) -> Option<Archive> {
+        match &source.inner {
+            None => Archive::on_disk(&source.jar).ok(),
+            Some(inner) => {
+                let outer = Source {
+                    jar: source.jar.clone(),
+                    inner: None,
+                };
+                let bytes = self.archive(&outer)?.read(inner, MAX_NESTED_JAR_BYTES)?;
+                Archive::in_memory(bytes).ok()
+            }
+        }
+    }
+
+    fn read(&mut self, index: &Index, id: &str, folder: &str, extension: &str) -> Option<Vec<u8>> {
+        let (namespace, path) = id.split_once(':')?;
+        if path.split('/').any(|part| part.is_empty() || part == "..") {
+            return None;
+        }
+        let name = format!("assets/{namespace}/{folder}/{path}.{extension}");
+        index
+            .sources(namespace, self)
+            .iter()
+            .find_map(|source| self.archive(source)?.read(&name, MAX_ASSET_BYTES))
+    }
+}
+
+/// The assets of a set of blocks, as the jars hold them.
+#[derive(Debug, Default)]
+pub(crate) struct Resolved {
+    pub(crate) blockstates: BTreeMap<String, Value>,
+    pub(crate) models: BTreeMap<String, Value>,
+    /// The PNG of every texture a model or the viewer names, that a jar has.
+    pub(crate) textures: BTreeMap<String, Vec<u8>>,
+    /// The blocks no jar describes.
+    pub(crate) missing: Vec<String>,
+    /// The English name of every block whose mod names it.
+    pub(crate) names: BTreeMap<String, String>,
+}
+
+/// An ID with its namespace, `minecraft` when it names none, as the game reads it.
+pub(crate) fn full_id(id: &str) -> String {
+    match id.split_once(':') {
+        Some(_) => id.to_owned(),
+        None => format!("minecraft:{id}"),
+    }
+}
+
+/// Looks up the blockstate of every block, the models its variants name with their parents, and every texture those name.
+pub(crate) fn resolve(index: &Index, blocks: &BTreeSet<String>) -> Resolved {
+    let mut files = Files {
+        open: HashMap::new(),
+    };
+    let mut resolved = Resolved::default();
+    let mut wanted_models = Vec::new();
+    for block in blocks {
+        let state = files
+            .read(index, block, "blockstates", "json")
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+        let Some(state) = state else {
+            resolved.missing.push(block.clone());
+            continue;
+        };
+        wanted_models.extend(models_of_blockstate(&state));
+        resolved.blockstates.insert(block.clone(), state);
+    }
+    let mut textures = BTreeSet::new();
+    while let Some(model) = wanted_models.pop() {
+        let id = full_id(&model);
+        if resolved.models.contains_key(&id) || id.starts_with("minecraft:builtin/") {
+            continue;
+        }
+        let Some(json) = files
+            .read(index, &id, "models", "json")
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        else {
+            resolved.models.insert(id, Value::Null);
+            continue;
+        };
+        if let Some(parent) = json.get("parent").and_then(Value::as_str) {
+            wanted_models.push(parent.to_owned());
+        }
+        textures.extend(textures_of_model(&json));
+        resolved.models.insert(id, json);
+    }
+    resolved.models.retain(|_, model| !model.is_null());
+    textures.extend(DRAWN_TEXTURES.iter().map(|id| (*id).to_owned()));
+    for (block, kind) in CHEST_TEXTURES {
+        if blocks.contains(block) {
+            textures.extend(
+                ["", "_left", "_right"]
+                    .iter()
+                    .map(|side| format!("minecraft:entity/chest/{kind}{side}")),
+            );
+        }
+    }
+    for texture in textures {
+        if let Some(png) = files.read(index, &texture, "textures", "png") {
+            resolved.textures.insert(texture, png);
+        }
+    }
+    resolved.names = names(index, &mut files, blocks);
+    resolved
+}
+
+/// The names the mods' English language files give the blocks, under `block.<namespace>.<path>`.
+fn names(index: &Index, files: &mut Files, blocks: &BTreeSet<String>) -> BTreeMap<String, String> {
+    let mut languages: HashMap<String, Option<Value>> = HashMap::new();
+    let mut names = BTreeMap::new();
+    for block in blocks {
+        let Some((namespace, path)) = block.split_once(':') else {
+            continue;
+        };
+        let language = languages.entry(namespace.to_owned()).or_insert_with(|| {
+            files
+                .read(index, &format!("{namespace}:{ENGLISH}"), "lang", "json")
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        });
+        let key = format!("block.{namespace}.{}", path.replace('/', "."));
+        if let Some(name) = language
+            .as_ref()
+            .and_then(|language| language.get(&key))
+            .and_then(Value::as_str)
+        {
+            names.insert(block.clone(), name.to_owned());
+        }
+    }
+    names
+}
+
+/// The texture that stands for a block in a list: the one its first model shows on its side, else on any face.
+pub(crate) fn icon_texture(state: &Value, models: &BTreeMap<String, Value>) -> Option<String> {
+    let model = models_of_blockstate(state).into_iter().next()?;
+    let Flattened { textures, .. } = flattened(&model, models)?;
+    let resolve = |key: &str| {
+        let mut reference = textures.get(key)?.clone();
+        for _ in 0..MAX_PARENTS {
+            match reference.strip_prefix('#') {
+                Some(next) => reference = textures.get(next)?.clone(),
+                None => return Some(full_id(&reference)),
+            }
+        }
+        None
+    };
+    ICON_KEYS
+        .iter()
+        .find_map(|key| resolve(key))
+        .or_else(|| textures.keys().find_map(|key| resolve(key)))
+}
+
+fn models_of_blockstate(state: &Value) -> Vec<String> {
+    let variants = state
+        .get("variants")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|variants| variants.values());
+    let parts = state
+        .get("multipart")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part.get("apply"));
+    variants
+        .chain(parts)
+        .flat_map(|entry| match entry {
+            Value::Array(options) => options.iter().collect(),
+            other => vec![other],
+        })
+        .filter_map(|variant| variant.get("model")?.as_str().map(str::to_owned))
+        .collect()
+}
+
+fn textures_of_model(model: &Value) -> Vec<String> {
+    model
+        .get("textures")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|textures| textures.values())
+        .filter_map(|value| match value {
+            Value::String(id) => Some(id.as_str()),
+            Value::Object(sprite) => sprite.get("sprite")?.as_str(),
+            _ => None,
+        })
+        .filter(|id| !id.starts_with('#'))
+        .map(full_id)
+        .collect()
+}
+
+/// A model with what it takes from its parents: the texture names, the child's winning, and the first elements up the chain.
+struct Flattened {
+    textures: BTreeMap<String, String>,
+    elements: Option<Vec<Value>>,
+}
+
+fn flattened(model: &str, models: &BTreeMap<String, Value>) -> Option<Flattened> {
+    let mut textures: BTreeMap<String, String> = BTreeMap::new();
+    let mut elements = None;
+    models.get(&full_id(model))?;
+    let mut at = Some(full_id(model));
+    for _ in 0..MAX_PARENTS {
+        let Some(json) = at.take().and_then(|id| models.get(&id)) else {
+            break;
+        };
+        if let Some(own) = json.get("textures").and_then(Value::as_object) {
+            for (key, value) in own {
+                let text = match value {
+                    Value::String(text) => Some(text.as_str()),
+                    Value::Object(sprite) => sprite.get("sprite").and_then(Value::as_str),
+                    _ => None,
+                };
+                if let Some(text) = text {
+                    textures
+                        .entry(key.clone())
+                        .or_insert_with(|| text.to_owned());
+                }
+            }
+        }
+        if elements.is_none() {
+            elements = json.get("elements").and_then(Value::as_array).cloned();
+        }
+        at = json.get("parent").and_then(Value::as_str).map(full_id);
+    }
+    Some(Flattened { textures, elements })
+}
+
+/// Every texture the model and its parents name, `#` references left out.
+pub(crate) fn model_textures(model: &str, models: &BTreeMap<String, Value>) -> Vec<String> {
+    flattened(model, models)
+        .map(|model| {
+            model
+                .textures
+                .into_values()
+                .filter(|id| !id.starts_with('#'))
+                .map(|id| full_id(&id))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The textures of the faces of a whole cube the model draws, its own or a parent's, once every `#` reference is followed. `None` when it draws no whole cube.
+pub(crate) fn cube_textures(model: &str, models: &BTreeMap<String, Value>) -> Option<Vec<String>> {
+    let Flattened { textures, elements } = flattened(model, models)?;
+    let cube = elements?.into_iter().find(|element| {
+        let corner = |key: &str, value: f64| {
+            element
+                .get(key)
+                .and_then(Value::as_array)
+                .is_some_and(|point| {
+                    point.len() == 3 && point.iter().all(|v| v.as_f64() == Some(value))
+                })
+        };
+        corner("from", 0.0) && corner("to", 16.0) && element.get("rotation").is_none()
+    })?;
+    let faces = cube.get("faces").and_then(Value::as_object)?;
+    if faces.len() < 6 {
+        return None;
+    }
+    faces
+        .values()
+        .map(|face| {
+            let mut reference = face.get("texture")?.as_str()?.to_owned();
+            for _ in 0..MAX_PARENTS {
+                match reference.strip_prefix('#') {
+                    Some(key) => reference = textures.get(key)?.clone(),
+                    None => return Some(full_id(&reference)),
+                }
+            }
+            None
+        })
+        .collect()
+}
+
+/// Every model a block's blockstate names, in all its variants and parts.
+pub(crate) fn block_models(state: &Value) -> Vec<String> {
+    models_of_blockstate(state)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::io::Write;
+
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    use super::*;
+
+    pub(crate) fn jar(path: &Path, files: &[(&str, &[u8])]) {
+        let mut zip = ZipWriter::new(File::create(path).unwrap());
+        for (name, bytes) in files {
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    pub(crate) fn jar_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in files {
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "launcher-schematics-assets-{name}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("mods")).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_block_is_resolved_through_its_models_into_textures_also_from_a_nested_jar() {
+        let dir = scratch("resolve");
+        let client = dir.join("client.jar");
+        jar(
+            &client,
+            &[
+                (
+                    "assets/minecraft/blockstates/stone.json",
+                    br#"{"variants":{"":{"model":"block/stone"}}}"#,
+                ),
+                (
+                    "assets/minecraft/models/block/stone.json",
+                    br#"{"parent":"block/cube_all","textures":{"all":"block/stone"}}"#,
+                ),
+                (
+                    "assets/minecraft/models/block/cube_all.json",
+                    br##"{"parent":"block/cube","textures":{"particle":"#all","down":"#all","up":"#all","north":"#all","east":"#all","south":"#all","west":"#all"}}"##,
+                ),
+                (
+                    "assets/minecraft/models/block/cube.json",
+                    br##"{"parent":"builtin/generated","elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"down":{"texture":"#down"},"up":{"texture":"#up"},"north":{"texture":"#north"},"south":{"texture":"#south"},"west":{"texture":"#west"},"east":{"texture":"#east"}}}]}"##,
+                ),
+                ("assets/minecraft/textures/block/stone.png", b"stone png"),
+                ("assets/minecraft/textures/block/water_still.png", b"water png"),
+            ],
+        );
+        let inner = jar_bytes(&[
+            (
+                "assets/simulated/blockstates/sail.json",
+                br#"{"multipart":[{"apply":[{"model":"simulated:block/sail"}]},{"when":{"up":"true"},"apply":{"model":"simulated:block/sail_up"}}]}"#,
+            ),
+            (
+                "assets/simulated/models/block/sail.json",
+                br#"{"textures":{"0":{"sprite":"simulated:block/canvas"}}}"#,
+            ),
+            ("assets/simulated/textures/block/canvas.png", b"canvas png"),
+        ]);
+        jar(
+            &dir.join("mods").join("aeronautics.jar"),
+            &[
+                ("META-INF/jarjar/simulated.jar", &inner),
+                ("assets/aeronautics/lang/en_us.json", b"{}"),
+            ],
+        );
+        fs::write(dir.join("mods").join("off.jar.disabled"), b"x").unwrap();
+        jar(&dir.join("mods").join("broken.jar"), &[]);
+        fs::write(dir.join("mods").join("not-a-zip.jar"), b"not a zip").unwrap();
+
+        let index = Index::of(stamps(&client, &dir.join("mods")));
+        assert!(index.has_namespace("minecraft"));
+        assert!(!index.has_namespace("aeronautics"));
+        assert!(!index.has_namespace("simulated"));
+        let blocks: BTreeSet<String> = ["minecraft:stone", "simulated:sail", "create:shaft"]
+            .iter()
+            .map(|id| (*id).to_owned())
+            .collect();
+        let resolved = resolve(&index, &blocks);
+        assert_eq!(resolved.missing, ["create:shaft"]);
+        assert_eq!(
+            resolved.blockstates.keys().collect::<Vec<_>>(),
+            ["minecraft:stone", "simulated:sail"]
+        );
+        assert_eq!(
+            resolved.models.keys().collect::<Vec<_>>(),
+            [
+                "minecraft:block/cube",
+                "minecraft:block/cube_all",
+                "minecraft:block/stone",
+                "simulated:block/sail"
+            ]
+        );
+        assert_eq!(resolved.textures["minecraft:block/stone"], b"stone png");
+        assert_eq!(resolved.textures["simulated:block/canvas"], b"canvas png");
+        assert_eq!(
+            resolved.textures["minecraft:block/water_still"],
+            b"water png"
+        );
+        assert!(!resolved.textures.contains_key("minecraft:block/lava_still"));
+        assert_eq!(
+            cube_textures("block/stone", &resolved.models),
+            Some(vec!["minecraft:block/stone".to_owned(); 6])
+        );
+        assert_eq!(
+            cube_textures("simulated:block/sail", &resolved.models),
+            None
+        );
+        assert!(index.is_of(&stamps(&client, &dir.join("mods"))));
+        jar(&dir.join("mods").join("new.jar"), &[]);
+        assert!(!index.is_of(&stamps(&client, &dir.join("mods"))));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_id_that_climbs_out_of_its_folder_is_never_read() {
+        let dir = scratch("climb");
+        let client = dir.join("client.jar");
+        jar(
+            &client,
+            &[
+                ("assets/minecraft/blockstates/x.json", b"{}"),
+                ("assets/minecraft/secret.json", b"{}"),
+            ],
+        );
+        let index = Index::of(stamps(&client, &dir.join("mods")));
+        let mut files = Files {
+            open: HashMap::new(),
+        };
+        assert!(files
+            .read(&index, "minecraft:x", "blockstates", "json")
+            .is_some());
+        assert!(files
+            .read(&index, "minecraft:../secret", "blockstates", "json")
+            .is_none());
+        assert!(files
+            .read(&index, "minecraft:a//x", "blockstates", "json")
+            .is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

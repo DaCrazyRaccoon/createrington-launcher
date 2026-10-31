@@ -1,0 +1,49 @@
+import { useEffect, useState } from "react";
+import { schematicsShown } from "@/lib/schematics";
+
+const STORAGE_PREFIX = "schematics-shown:";
+
+function stored(instance: string): boolean {
+  try {
+    return localStorage.getItem(STORAGE_PREFIX + instance) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function store(instance: string, shown: boolean) {
+  try {
+    localStorage.setItem(STORAGE_PREFIX + instance, String(shown));
+  } catch {
+    return;
+  }
+}
+
+export function useSchematicsShown(
+  instance: string,
+  playing: boolean,
+): boolean {
+  const [shown, setShown] = useState(() => stored(instance));
+  const [seenInstance, setSeenInstance] = useState(instance);
+  if (instance !== seenInstance) {
+    setSeenInstance(instance);
+    setShown(stored(instance));
+  }
+
+  useEffect(() => {
+    if (playing) return;
+    let stale = false;
+    schematicsShown(instance)
+      .then((answer) => {
+        if (stale) return;
+        store(instance, answer);
+        setShown(answer);
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [instance, playing]);
+
+  return shown;
+}

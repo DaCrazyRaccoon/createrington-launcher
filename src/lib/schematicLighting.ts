@@ -1,0 +1,837 @@
+import { mat4, vec3 } from "gl-matrix";
+import type { BlockPos, StructureProvider } from "deepslate/core";
+import { Vector } from "deepslate/math";
+import {
+  ChunkBuilder,
+  Mesh,
+  ShaderProgram,
+  StructureRenderer,
+  type Resources,
+  type Vertex,
+} from "deepslate/render";
+
+export type OpaqueAt = (x: number, y: number, z: number) => boolean;
+
+/** The material index of the block at a position, -1 where there is none. */
+export type MaterialAt = (x: number, y: number, z: number) => number;
+
+export interface Extent {
+  low: [number, number, number];
+  high: [number, number, number];
+}
+
+export interface Lighting {
+  extent: Extent;
+  opaqueAt: OpaqueAt;
+  materialAt: MaterialAt;
+}
+
+export interface SunFrame {
+  matrix: mat4;
+  texel: number;
+  depthRange: number;
+}
+
+interface Finishing {
+  finishChunkMesh(mesh: Mesh, pos: BlockPos): void;
+}
+
+interface Chunk {
+  mesh: Mesh;
+  transparentMesh: Mesh;
+}
+
+interface Chunked {
+  chunks: Chunk[][][];
+  getChunk(pos: vec3): Chunk;
+}
+
+interface BufferOptions {
+  pos?: boolean;
+  color?: boolean;
+  texture?: boolean;
+  normal?: boolean;
+  blockPos?: boolean;
+}
+
+type Writer = (vertex: Vertex, out: Float32Array, at: number) => void;
+
+const VERTICES_PER_QUAD = 4;
+const INDICES_PER_QUAD = 6;
+
+function upload(
+  gl: WebGLRenderingContext,
+  buffer: WebGLBuffer | undefined,
+  target: number,
+  data: BufferSource,
+): WebGLBuffer {
+  const made = buffer ?? gl.createBuffer();
+  if (!made) throw new Error("no buffer for a chunk mesh");
+  gl.bindBuffer(target, made);
+  gl.bufferData(target, data, gl.DYNAMIC_DRAW);
+  return made;
+}
+
+/** A mesh whose buffers are filled straight into typed arrays: deepslate's own rebuild flattens arrays per vertex and took most of a build. */
+export class FastMesh extends Mesh {
+  rebuild(gl: WebGLRenderingContext, options: BufferOptions): this {
+    if (this.lines.length > 0) return super.rebuild(gl, options);
+    const quads = this.quads;
+    const count = quads.length;
+    const fill = (
+      buffer: WebGLBuffer | undefined,
+      size: number,
+      write: Writer,
+    ): WebGLBuffer | undefined => {
+      if (count === 0) {
+        if (buffer) gl.deleteBuffer(buffer);
+        return undefined;
+      }
+      const data = new Float32Array(count * VERTICES_PER_QUAD * size);
+      let at = 0;
+      for (const quad of quads) {
+        write(quad.v1, data, at);
+        write(quad.v2, data, at + size);
+        write(quad.v3, data, at + 2 * size);
+        write(quad.v4, data, at + 3 * size);
+        at += VERTICES_PER_QUAD * size;
+      }
+      return upload(gl, buffer, gl.ARRAY_BUFFER, data);
+    };
+    if (options.pos) {
+      this.posBuffer = fill(this.posBuffer, 3, (vertex, out, at) => {
+        out[at] = vertex.pos.x;
+        out[at + 1] = vertex.pos.y;
+        out[at + 2] = vertex.pos.z;
+      });
+    }
+    if (options.color) {
+      this.colorBuffer = fill(this.colorBuffer, 3, (vertex, out, at) => {
+        out[at] = vertex.color[0];
+        out[at + 1] = vertex.color[1];
+        out[at + 2] = vertex.color[2];
+      });
+    }
+    if (options.texture) {
+      this.textureBuffer = fill(this.textureBuffer, 2, (vertex, out, at) => {
+        out[at] = vertex.texture?.[0] ?? 0;
+        out[at + 1] = vertex.texture?.[1] ?? 0;
+      });
+      this.textureLimitBuffer = fill(
+        this.textureLimitBuffer,
+        4,
+        (vertex, out, at) => {
+          const limit = vertex.textureLimit;
+          out[at] = limit?.[0] ?? 0;
+          out[at + 1] = limit?.[1] ?? 0;
+          out[at + 2] = limit?.[2] ?? 0;
+          out[at + 3] = limit?.[3] ?? 0;
+        },
+      );
+    }
+    if (options.normal) {
+      this.normalBuffer = fill(this.normalBuffer, 3, (vertex, out, at) => {
+        out[at] = vertex.normal?.x ?? 0;
+        out[at + 1] = vertex.normal?.y ?? 0;
+        out[at + 2] = vertex.normal?.z ?? 0;
+      });
+    }
+    if (options.blockPos) {
+      this.blockPosBuffer = fill(this.blockPosBuffer, 3, (vertex, out, at) => {
+        out[at] = vertex.blockPos?.x ?? NO_HIGHLIGHT;
+        out[at + 1] = vertex.blockPos?.y ?? 0;
+        out[at + 2] = vertex.blockPos?.z ?? 0;
+      });
+    }
+    if (count === 0) {
+      if (this.indexBuffer) gl.deleteBuffer(this.indexBuffer);
+      this.indexBuffer = undefined;
+      return this;
+    }
+    const indices = new Uint16Array(count * INDICES_PER_QUAD);
+    for (let quad = 0; quad < count; quad++) {
+      const first = quad * VERTICES_PER_QUAD;
+      const at = quad * INDICES_PER_QUAD;
+      indices[at] = first;
+      indices[at + 1] = first + 1;
+      indices[at + 2] = first + 2;
+      indices[at + 3] = first;
+      indices[at + 4] = first + 2;
+      indices[at + 5] = first + 3;
+    }
+    this.indexBuffer = upload(
+      gl,
+      this.indexBuffer,
+      gl.ELEMENT_ARRAY_BUFFER,
+      indices,
+    );
+    return this;
+  }
+}
+
+interface RendererOptions {
+  chunkSize?: number;
+  useInvisibleBlockBuffer?: boolean;
+}
+
+const SUN_FROM: [number, number, number] = [-0.3, 0.9, 0.6];
+export const SUN = vec3.normalize(vec3.create(), SUN_FROM) as [
+  number,
+  number,
+  number,
+];
+const SKY = 0.68;
+const GROUND = 0.36;
+const SUNLIGHT = 0.42;
+const OPEN = 1;
+const BLOCKED = 0.2;
+const FLUSH = 1e-3;
+const AXIS = 0.99;
+const TEXELS_PER_BLOCK = 12;
+const SMALLEST_SHADOW_MAP = 512;
+const LARGEST_SHADOW_MAP = 4096;
+const SHADOW_PAD = 1;
+const NORMAL_OFFSET_TEXELS = 1.5;
+const DEPTH_BIAS_TEXELS = 1;
+const SHADOW_UNIT = 1;
+const NO_HIGHLIGHT = -1;
+const DIMMED = 0.22;
+
+const GHOST_ALPHA = 0.16;
+const PLAIN_PASS = 0;
+const HIGHLIGHTED_PASS = 1;
+const GHOST_PASS = 2;
+
+const HIGHLIGHT_DECL = `
+  uniform highp float highlighted;
+  varying highp float vMine;
+`;
+
+const HIGHLIGHT_VERTEX = `
+    float mine = (highlighted < 0.0 || abs(blockPos.x - highlighted) < 0.5) ? 1.0 : 0.0;
+    float dim = mine > 0.5 ? 1.0 : ${DIMMED.toFixed(3)};
+    vMine = mine;
+`;
+
+const GHOST_DECL = `
+  uniform highp float ghost;
+  varying highp float vMine;
+`;
+
+const GHOST_FRAGMENT = `
+    if (ghost > 0.5 && ghost < 1.5 && vMine < 0.5) discard;
+    if (ghost > 1.5 && vMine > 0.5) discard;
+    float alpha = ghost > 1.5 ? texColor.a * ${GHOST_ALPHA.toFixed(3)} : texColor.a;
+`;
+
+const SUN_VERTEX = `
+  attribute vec4 vertPos;
+  attribute vec2 texCoord;
+  attribute vec4 texLimit;
+  attribute vec3 vertColor;
+  attribute vec3 normal;
+  attribute vec3 blockPos;
+
+  uniform mat4 mView;
+  uniform mat4 mProj;
+  uniform mat4 mLight;
+  uniform highp vec3 sunDir;
+  uniform highp float normalOffset;
+${HIGHLIGHT_DECL}
+
+  varying highp vec2 vTexCoord;
+  varying highp vec4 vTexLimit;
+  varying highp vec3 vTintColor;
+  varying highp vec3 vNormal;
+  varying highp float vOcclusion;
+  varying highp vec4 vShadowPos;
+
+  void main(void) {
+    gl_Position = mProj * mView * vertPos;
+    vTexCoord = texCoord;
+    vTexLimit = texLimit;
+${HIGHLIGHT_VERTEX}
+    vTintColor = vertColor * dim;
+    float occlusion = length(normal);
+    vec3 n = normal / max(occlusion, 0.0001);
+    vNormal = n;
+    vOcclusion = occlusion;
+    float slope = 1.0 - max(dot(n, sunDir), 0.0);
+    vec3 offset = n * normalOffset * (0.5 + slope);
+    vShadowPos = mLight * vec4(vertPos.xyz + offset, 1.0);
+  }
+`;
+
+const SUN_FRAGMENT = `
+  precision highp float;
+  varying highp vec2 vTexCoord;
+  varying highp vec4 vTexLimit;
+  varying highp vec3 vTintColor;
+  varying highp vec3 vNormal;
+  varying highp float vOcclusion;
+  varying highp vec4 vShadowPos;
+
+  uniform sampler2D sampler;
+  uniform sampler2D shadowMap;
+${GHOST_DECL}
+  uniform highp float pixelSize;
+  uniform highp float shadowTexel;
+  uniform highp float shadowBias;
+  uniform highp vec3 sunDir;
+
+  float unpack(vec4 stored) {
+    return dot(stored, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
+  }
+
+  float sunlight(vec3 shadow) {
+    if (shadow.x < 0.0 || shadow.x > 1.0 || shadow.y < 0.0 || shadow.y > 1.0 || shadow.z > 1.0) {
+      return 1.0;
+    }
+    float lit = 0.0;
+    for (int dx = -1; dx <= 1; dx++) {
+      for (int dy = -1; dy <= 1; dy++) {
+        vec2 at = shadow.xy + vec2(float(dx), float(dy)) * shadowTexel;
+        lit += unpack(texture2D(shadowMap, at)) < shadow.z ? 0.0 : 1.0;
+      }
+    }
+    return lit / 9.0;
+  }
+
+  void main(void) {
+    vec4 texColor = texture2D(sampler, clamp(vTexCoord,
+      vTexLimit.xy + vec2(0.5, 0.5) * pixelSize,
+      vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
+    ));
+    if (texColor.a < 0.01) discard;
+    vec3 normal = normalize(vNormal);
+    float facing = dot(normal, sunDir);
+    float sun = 0.0;
+    if (facing > 0.0) {
+      vec3 shadow = vShadowPos.xyz / vShadowPos.w * 0.5 + 0.5;
+      sun = facing * sunlight(shadow - vec3(0.0, 0.0, shadowBias));
+    }
+    float sky = normal.y * 0.5 + 0.5;
+    float ambient = ${GROUND.toFixed(3)} + ${(SKY - GROUND).toFixed(3)} * sky;
+    float light = (ambient + ${SUNLIGHT.toFixed(3)} * sun) * vOcclusion;
+${GHOST_FRAGMENT}
+    gl_FragColor = vec4(texColor.rgb * vTintColor * light, alpha);
+  }
+`;
+
+const FLAT_VERTEX = `
+  attribute vec4 vertPos;
+  attribute vec2 texCoord;
+  attribute vec4 texLimit;
+  attribute vec3 vertColor;
+  attribute vec3 normal;
+  attribute vec3 blockPos;
+
+  uniform mat4 mView;
+  uniform mat4 mProj;
+${HIGHLIGHT_DECL}
+
+  varying highp vec2 vTexCoord;
+  varying highp vec4 vTexLimit;
+  varying highp vec3 vTintColor;
+  varying highp float vLighting;
+
+  void main(void) {
+    gl_Position = mProj * mView * vertPos;
+    vTexCoord = texCoord;
+    vTexLimit = texLimit;
+${HIGHLIGHT_VERTEX}
+    vTintColor = vertColor * dim;
+    vec3 n = normalize(normal);
+    vLighting = n.y * 0.2 + abs(n.z) * 0.1 + 0.8;
+  }
+`;
+
+const FLAT_FRAGMENT = `
+  precision highp float;
+  varying highp vec2 vTexCoord;
+  varying highp vec4 vTexLimit;
+  varying highp vec3 vTintColor;
+  varying highp float vLighting;
+
+  uniform sampler2D sampler;
+  uniform highp float pixelSize;
+${GHOST_DECL}
+
+  void main(void) {
+    vec4 texColor = texture2D(sampler, clamp(vTexCoord,
+      vTexLimit.xy + vec2(0.5, 0.5) * pixelSize,
+      vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
+    ));
+    if (texColor.a < 0.01) discard;
+${GHOST_FRAGMENT}
+    gl_FragColor = vec4(texColor.xyz * vTintColor * vLighting, alpha);
+  }
+`;
+
+const DEPTH_VERTEX = `
+  attribute vec4 vertPos;
+  attribute vec2 texCoord;
+  attribute vec4 texLimit;
+
+  uniform mat4 mView;
+  uniform mat4 mProj;
+
+  varying highp vec2 vTexCoord;
+  varying highp vec4 vTexLimit;
+
+  void main(void) {
+    gl_Position = mProj * mView * vertPos;
+    vTexCoord = texCoord;
+    vTexLimit = texLimit;
+  }
+`;
+
+const DEPTH_FRAGMENT = `
+  precision highp float;
+  varying highp vec2 vTexCoord;
+  varying highp vec4 vTexLimit;
+
+  uniform sampler2D sampler;
+  uniform highp float pixelSize;
+
+  vec4 pack(float depth) {
+    vec4 split = fract(depth * vec4(1.0, 255.0, 65025.0, 16581375.0));
+    return split - split.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
+  }
+
+  void main(void) {
+    vec4 texColor = texture2D(sampler, clamp(vTexCoord,
+      vTexLimit.xy + vec2(0.5, 0.5) * pixelSize,
+      vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
+    ));
+    if (texColor.a < 0.5) discard;
+    gl_FragColor = pack(gl_FragCoord.z);
+  }
+`;
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+function cornerShades(
+  light: [number, number, number],
+  u: number,
+  v: number,
+  flush: boolean,
+  opaqueAt: OpaqueAt,
+): [number, number, number, number] {
+  const at = (du: number, dv: number) => {
+    const probe: [number, number, number] = [...light];
+    probe[u] += du;
+    probe[v] += dv;
+    return opaqueAt(probe[0], probe[1], probe[2]);
+  };
+  const shade = (blocked: boolean) => (blocked ? BLOCKED : OPEN);
+  const center = flush ? shade(at(0, 0)) : OPEN;
+  const shades: number[] = [];
+  for (const dv of [-1, 1]) {
+    for (const du of [-1, 1]) {
+      const side1 = at(du, 0);
+      const side2 = at(0, dv);
+      const corner = (side1 && side2) || at(du, dv);
+      shades.push((center + shade(side1) + shade(side2) + shade(corner)) / 4);
+    }
+  }
+  return shades as [number, number, number, number];
+}
+
+/** Scales each vertex normal of the block's mesh by the game's smooth lighting value, 1 in the open down to 0.4 in a corner. */
+export function occludeMesh(
+  mesh: Mesh,
+  pos: BlockPos,
+  opaqueAt: OpaqueAt,
+): void {
+  for (const quad of mesh.quads) {
+    const normal = quad.v1.normal;
+    if (!normal) continue;
+    const n = normal.components();
+    const axis = n.findIndex((part) => Math.abs(part) > AXIS);
+    if (axis < 0) continue;
+    const sign = n[axis] > 0 ? 1 : -1;
+    const u = axis === 0 ? 1 : 0;
+    const v = axis === 2 ? 1 : 2;
+    const boundary = pos[axis] + (sign > 0 ? 1 : 0);
+    const flush = quad
+      .vertices()
+      .every(
+        (vertex) => Math.abs(vertex.pos.components()[axis] - boundary) < FLUSH,
+      );
+    const light: [number, number, number] = [pos[0], pos[1], pos[2]];
+    if (flush) light[axis] += sign;
+    const shades = cornerShades(light, u, v, flush, opaqueAt);
+    quad.forEach((vertex) => {
+      const point = vertex.pos.components();
+      const fu = clamp01(point[u] - pos[u]);
+      const fv = clamp01(point[v] - pos[v]);
+      const shade =
+        shades[0] * (1 - fu) * (1 - fv) +
+        shades[1] * fu * (1 - fv) +
+        shades[2] * (1 - fu) * fv +
+        shades[3] * fu * fv;
+      vertex.normal = normal.scale(shade);
+    });
+  }
+}
+
+function finishWith(
+  builder: ChunkBuilder,
+  opaqueAt: OpaqueAt,
+  materialAt: MaterialAt,
+): void {
+  const hooked = builder as unknown as Finishing;
+  const finish = hooked.finishChunkMesh;
+  hooked.finishChunkMesh = (mesh, pos) => {
+    finish.call(builder, mesh, pos);
+    occludeMesh(mesh, pos, opaqueAt);
+    const material = new Vector(materialAt(pos[0], pos[1], pos[2]), 0, 0);
+    for (const quad of mesh.quads) {
+      quad.forEach((vertex) => (vertex.blockPos = material));
+    }
+  };
+}
+
+/** The side of the square shadow map for an extent: about 12 texels per block, a power of two between 512 and the largest the GPU allows. */
+export function shadowMapSize(extent: Extent, largest: number): number {
+  const sides = [0, 1, 2].map((axis) => extent.high[axis] - extent.low[axis]);
+  const wanted = Math.hypot(...sides) * TEXELS_PER_BLOCK;
+  const power = 2 ** Math.ceil(Math.log2(Math.max(1, wanted)));
+  return Math.max(
+    SMALLEST_SHADOW_MAP,
+    Math.min(LARGEST_SHADOW_MAP, largest, power),
+  );
+}
+
+/** The sun's view and orthographic projection, fitted around the extent, and what one shadow texel spans in blocks. */
+export function sunFrame(extent: Extent, size: number): SunFrame {
+  const center = vec3.fromValues(
+    (extent.low[0] + extent.high[0]) / 2,
+    (extent.low[1] + extent.high[1]) / 2,
+    (extent.low[2] + extent.high[2]) / 2,
+  );
+  const sides = [0, 1, 2].map((axis) => extent.high[axis] - extent.low[axis]);
+  const radius = Math.max(1, Math.hypot(...sides) / 2);
+  const eye = vec3.scaleAndAdd(vec3.create(), center, SUN, radius * 2 + 1);
+  const view = mat4.lookAt(mat4.create(), eye, center, [0, 1, 0]);
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  for (const x of [extent.low[0], extent.high[0]]) {
+    for (const y of [extent.low[1], extent.high[1]]) {
+      for (const z of [extent.low[2], extent.high[2]]) {
+        const seen = vec3.transformMat4(vec3.create(), [x, y, z], view);
+        for (let axis = 0; axis < 3; axis++) {
+          low[axis] = Math.min(low[axis], seen[axis]);
+          high[axis] = Math.max(high[axis], seen[axis]);
+        }
+      }
+    }
+  }
+  const near = -high[2] - SHADOW_PAD;
+  const far = -low[2] + SHADOW_PAD;
+  const projection = mat4.ortho(
+    mat4.create(),
+    low[0] - SHADOW_PAD,
+    high[0] + SHADOW_PAD,
+    low[1] - SHADOW_PAD,
+    high[1] + SHADOW_PAD,
+    near,
+    far,
+  );
+  const span = Math.max(high[0] - low[0], high[1] - low[1]) + 2 * SHADOW_PAD;
+  return {
+    matrix: mat4.multiply(mat4.create(), projection, view),
+    texel: span / size,
+    depthRange: far - near,
+  };
+}
+
+function chunkMeshes(builder: ChunkBuilder): {
+  opaque: Mesh[];
+  transparent: Mesh[];
+} {
+  const chunks = (builder as unknown as Chunked).chunks.flatMap((x) =>
+    x.flatMap((y) => y.flatMap((chunk) => chunk ?? [])),
+  );
+  return {
+    opaque: chunks.flatMap((chunk) => (chunk.mesh.isEmpty() ? [] : chunk.mesh)),
+    transparent: chunks.flatMap((chunk) =>
+      chunk.transparentMesh.isEmpty() ? [] : chunk.transparentMesh,
+    ),
+  };
+}
+
+/** A structure renderer that shades with a fixed sun: smooth lighting at the vertices, a sky and ground ambient, and cast shadows from a shadow map. */
+export class SunlitRenderer extends StructureRenderer {
+  lit = true;
+  /** The material index every other block is dimmed against, or -1 for none. */
+  highlight = NO_HIGHLIGHT;
+  /** With a highlight, whether the other blocks are faint ghosts that hide nothing behind them. */
+  xray = true;
+  private readonly builder: ChunkBuilder;
+  private readonly textures: Resources;
+  private readonly sunProgram: WebGLProgram;
+  private readonly flatProgram: WebGLProgram;
+  private readonly depthProgram: WebGLProgram;
+  private readonly shadowMap: WebGLTexture;
+  private readonly shadowFramebuffer: WebGLFramebuffer;
+  private readonly shadowDepth: WebGLRenderbuffer;
+  private readonly shadowSize: number;
+  private readonly sun: SunFrame;
+  private shadowStale = true;
+  private viewport: [number, number, number, number] = [0, 0, 1, 1];
+  private readonly locations = new Map<WebGLProgram, Map<string, number>>();
+
+  constructor(
+    gl: WebGLRenderingContext,
+    structure: StructureProvider,
+    resources: Resources,
+    options: RendererOptions,
+    lighting: Lighting,
+  ) {
+    super(gl, structure, resources, options);
+    gl.blendFuncSeparate(
+      gl.SRC_ALPHA,
+      gl.ONE_MINUS_SRC_ALPHA,
+      gl.ONE,
+      gl.ONE_MINUS_SRC_ALPHA,
+    );
+    this.textures = resources;
+    this.builder = new ChunkBuilder(
+      gl,
+      structure,
+      resources,
+      options.chunkSize ?? 16,
+    );
+    finishWith(this.builder, lighting.opaqueAt, lighting.materialAt);
+    (this as unknown as { chunkBuilder: ChunkBuilder }).chunkBuilder =
+      this.builder;
+    this.sunProgram = new ShaderProgram(
+      gl,
+      SUN_VERTEX,
+      SUN_FRAGMENT,
+    ).getProgram();
+    this.flatProgram = new ShaderProgram(
+      gl,
+      FLAT_VERTEX,
+      FLAT_FRAGMENT,
+    ).getProgram();
+    this.depthProgram = new ShaderProgram(
+      gl,
+      DEPTH_VERTEX,
+      DEPTH_FRAGMENT,
+    ).getProgram();
+    this.shadowSize = shadowMapSize(
+      lighting.extent,
+      gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
+    );
+    this.sun = sunFrame(lighting.extent, this.shadowSize);
+    const texture = gl.createTexture();
+    const framebuffer = gl.createFramebuffer();
+    const depth = gl.createRenderbuffer();
+    if (!texture || !framebuffer || !depth) {
+      throw new Error("no shadow map for the sun");
+    }
+    this.shadowMap = texture;
+    this.shadowFramebuffer = framebuffer;
+    this.shadowDepth = depth;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      this.shadowSize,
+      this.shadowSize,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      null,
+    );
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(
+      gl.RENDERBUFFER,
+      gl.DEPTH_COMPONENT16,
+      this.shadowSize,
+      this.shadowSize,
+    );
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      texture,
+      0,
+    );
+    gl.framebufferRenderbuffer(
+      gl.FRAMEBUFFER,
+      gl.DEPTH_ATTACHMENT,
+      gl.RENDERBUFFER,
+      depth,
+    );
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  setViewport(x: number, y: number, width: number, height: number): void {
+    super.setViewport(x, y, width, height);
+    this.viewport = [x, y, width, height];
+  }
+
+  updateStructureBuffers(chunkPositions?: vec3[]): void {
+    super.updateStructureBuffers(chunkPositions);
+    this.shadowStale = true;
+  }
+
+  drawStructure(viewMatrix: mat4): void {
+    const gl = this.gl;
+    if (!this.lit) {
+      this.setShader(this.flatProgram);
+      this.setTexture(this.atlas(), this.pixels());
+      this.prepareDraw(viewMatrix);
+      gl.uniform1f(
+        gl.getUniformLocation(this.flatProgram, "highlighted"),
+        this.highlight,
+      );
+      this.drawPasses(this.flatProgram);
+      return;
+    }
+    if (this.shadowStale) this.drawShadowMap();
+    this.setShader(this.sunProgram);
+    this.setTexture(this.atlas(), this.pixels());
+    this.prepareDraw(viewMatrix);
+    gl.uniform1f(this.where("highlighted"), this.highlight);
+    this.setUniform("mLight", this.sun.matrix);
+    gl.uniform3fv(this.where("sunDir"), SUN);
+    gl.uniform1f(this.where("shadowTexel"), 1 / this.shadowSize);
+    gl.uniform1f(
+      this.where("shadowBias"),
+      (this.sun.texel * DEPTH_BIAS_TEXELS) / this.sun.depthRange,
+    );
+    gl.uniform1f(
+      this.where("normalOffset"),
+      this.sun.texel * NORMAL_OFFSET_TEXELS,
+    );
+    gl.uniform1i(this.where("shadowMap"), SHADOW_UNIT);
+    gl.activeTexture(gl.TEXTURE0 + SHADOW_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
+    gl.activeTexture(gl.TEXTURE0);
+    this.drawPasses(this.sunProgram);
+  }
+
+  private drawPasses(program: WebGLProgram): void {
+    const gl = this.gl;
+    const ghost = gl.getUniformLocation(program, "ghost");
+    const passes =
+      this.highlight >= 0 && this.xray
+        ? [HIGHLIGHTED_PASS, GHOST_PASS]
+        : [PLAIN_PASS];
+    for (const pass of passes) {
+      gl.uniform1f(ghost, pass);
+      if (pass === GHOST_PASS) gl.depthMask(false);
+      for (const mesh of this.meshes()) {
+        this.drawMesh(mesh, {
+          pos: true,
+          color: true,
+          texture: true,
+          normal: true,
+          blockPos: true,
+        });
+      }
+      if (pass === GHOST_PASS) gl.depthMask(true);
+    }
+  }
+
+  protected setVertexAttr(
+    name: string,
+    size: number,
+    buffer: WebGLBuffer | null | undefined,
+  ): void {
+    if (!buffer) throw new Error(`Expected buffer for ${name}`);
+    const gl = this.gl;
+    const program = this.program();
+    let known = this.locations.get(program);
+    if (!known) {
+      known = new Map();
+      this.locations.set(program, known);
+    }
+    let location = known.get(name);
+    if (location === undefined) {
+      location = gl.getAttribLocation(program, name);
+      known.set(name, location);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(location);
+  }
+
+  /** Gives every listed chunk a fast mesh before it is first built. */
+  useFastMeshes(positions: vec3[]): void {
+    const chunked = this.builder as unknown as Chunked;
+    for (const pos of positions) {
+      const chunk = chunked.getChunk(pos);
+      chunk.mesh = new FastMesh();
+      chunk.transparentMesh = new FastMesh();
+    }
+  }
+
+  dispose(): void {
+    const gl = this.gl;
+    gl.deleteFramebuffer(this.shadowFramebuffer);
+    gl.deleteRenderbuffer(this.shadowDepth);
+    gl.deleteTexture(this.shadowMap);
+    gl.deleteProgram(this.sunProgram);
+    gl.deleteProgram(this.flatProgram);
+    gl.deleteProgram(this.depthProgram);
+  }
+
+  private drawShadowMap(): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFramebuffer);
+    gl.viewport(0, 0, this.shadowSize, this.shadowSize);
+    gl.clearColor(1, 1, 1, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    this.setShader(this.depthProgram);
+    this.setTexture(this.atlas(), this.pixels());
+    this.prepareDraw(mat4.create());
+    this.setUniform("mProj", this.sun.matrix);
+    for (const mesh of chunkMeshes(this.builder).opaque) {
+      this.drawMesh(mesh, { pos: true, texture: true });
+    }
+    gl.enable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(...this.viewport);
+    this.shadowStale = false;
+  }
+
+  private meshes(): Mesh[] {
+    const { opaque, transparent } = chunkMeshes(this.builder);
+    return opaque.concat(transparent);
+  }
+
+  private program(): WebGLProgram {
+    return (this as unknown as { activeShader: WebGLProgram }).activeShader;
+  }
+
+  private where(name: string): WebGLUniformLocation | null {
+    return this.gl.getUniformLocation(this.sunProgram, name);
+  }
+
+  private atlas(): WebGLTexture {
+    return (this as unknown as { atlasTexture: WebGLTexture }).atlasTexture;
+  }
+
+  private pixels(): number | undefined {
+    return this.textures.getPixelSize?.();
+  }
+}

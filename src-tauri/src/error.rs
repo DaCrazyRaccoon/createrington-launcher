@@ -2,6 +2,7 @@ use std::{error::Error, io, path::PathBuf};
 
 use launcher_install::{InstallError, InstallFailure};
 use launcher_saves::{SavesError, SavesFailure};
+use launcher_schematics::{SchematicsError, SchematicsFailure};
 use launcher_screenshots::{ScreenshotsError, ScreenshotsFailure};
 use serde::Serialize;
 
@@ -122,12 +123,19 @@ pub enum OpenFailure {
     Install(InstallFailure),
     Screenshots(ScreenshotsFailure),
     Saves(SavesFailure),
+    Schematics(SchematicsFailure),
     Shell(ShellFailure),
 }
 
 impl From<SavesError> for OpenFailure {
     fn from(error: SavesError) -> Self {
         Self::Saves(error.into())
+    }
+}
+
+impl From<SchematicsError> for OpenFailure {
+    fn from(error: SchematicsError) -> Self {
+        Self::Schematics(error.into())
     }
 }
 

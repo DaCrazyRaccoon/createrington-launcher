@@ -30,6 +30,7 @@ pub enum Page {
     Downloads,
     Servers,
     Screenshots,
+    Schematics,
     Saves,
     Library,
 }
@@ -45,6 +46,7 @@ impl Page {
             Self::Downloads => "Looking at downloads",
             Self::Servers => "Browsing servers",
             Self::Screenshots => "Looking at screenshots",
+            Self::Schematics => "Looking at schematics",
             Self::Saves => "Looking at worlds",
             Self::Library => "Browsing the library",
         }
@@ -232,6 +234,7 @@ mod tests {
             Page::Downloads,
             Page::Servers,
             Page::Screenshots,
+            Page::Schematics,
             Page::Saves,
             Page::Library,
         ]
@@ -248,6 +251,7 @@ mod tests {
                 "Looking at downloads",
                 "Browsing servers",
                 "Looking at screenshots",
+                "Looking at schematics",
                 "Looking at worlds",
                 "Browsing the library"
             ]

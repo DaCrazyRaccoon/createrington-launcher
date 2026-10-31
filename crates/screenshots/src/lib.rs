@@ -4,12 +4,13 @@ mod thumbs;
 
 use std::{
     borrow::Cow,
-    io,
-    path::PathBuf,
+    io::{self, Write},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::UNIX_EPOCH,
 };
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use image::ImageReader;
 use launcher_install::{Instance, Layout};
 use serde::Serialize;
@@ -22,6 +23,8 @@ pub use name::Taken;
 /// The folder of an instance the game writes screenshots to.
 pub const SCREENSHOTS_DIR: &str = "screenshots";
 const THUMBNAILS_DIR: &str = "thumbnails";
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const MOST_SAME_NAMES: u32 = 1000;
 
 /// One screenshot of an instance, as the page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -161,6 +164,25 @@ impl Screenshots {
         blocking(move || trash::delete(&path).map_err(ScreenshotsError::Delete)).await
     }
 
+    /// Writes a PNG the window drew into the screenshots folder as `<stem>.png`, or `<stem>_1.png` and on when that name is taken, and answers the name. A character the file system refuses in `stem` becomes `_`. `png` is the picture's bytes in base64.
+    pub async fn save(
+        &self,
+        instance: &Instance,
+        stem: &str,
+        png: String,
+    ) -> Result<String, ScreenshotsError> {
+        let folder = Self::folder_made(instance).await?;
+        let stem = plain_stem(stem);
+        blocking(move || {
+            let bytes = BASE64.decode(png).map_err(|_| ScreenshotsError::Picture)?;
+            if !bytes.starts_with(PNG_SIGNATURE) {
+                return Err(ScreenshotsError::Picture);
+            }
+            write_new(&folder, &stem, &bytes)
+        })
+        .await
+    }
+
     /// Puts the picture on the clipboard, so it can be pasted into a chat.
     pub async fn copy(&self, instance: &Instance, name: &str) -> Result<(), ScreenshotsError> {
         let (path, _) = file(instance, name).await?;
@@ -218,6 +240,49 @@ fn modified_at(metadata: &std::fs::Metadata) -> u64 {
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map(|since| since.as_secs())
         .unwrap_or(0)
+}
+
+/// A stem that is safe as a file name on every platform, made from what the window called the picture.
+fn plain_stem(stem: &str) -> String {
+    let cleaned: String = stem
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_start_matches('.').trim_end_matches('.');
+    match trimmed.is_empty() {
+        true => "screenshot".to_owned(),
+        false => trimmed.to_owned(),
+    }
+}
+
+fn write_new(folder: &Path, stem: &str, bytes: &[u8]) -> Result<String, ScreenshotsError> {
+    for attempt in 0..MOST_SAME_NAMES {
+        let name = if attempt == 0 {
+            format!("{stem}.png")
+        } else {
+            format!("{stem}_{attempt}.png")
+        };
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(folder.join(&name))
+        {
+            Ok(mut file) => {
+                file.write_all(bytes).map_err(ScreenshotsError::Save)?;
+                return Ok(name);
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(ScreenshotsError::Save(error)),
+        }
+    }
+    Err(ScreenshotsError::Save(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "every name for the picture is taken",
+    )))
 }
 
 async fn blocking<T: Send + 'static>(
@@ -439,5 +504,85 @@ mod tests {
                 "bytes": 9
             })
         );
+    }
+
+    fn png_base64() -> String {
+        let mut bytes = Vec::new();
+        ImageBuffer::from_fn(4, 4, |x, y| Rgba([x as u8, y as u8, 7, 255]))
+            .write_to(&mut io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        BASE64.encode(bytes)
+    }
+
+    #[tokio::test]
+    async fn saves_a_png_under_the_stem_and_steps_the_name_when_it_is_taken() {
+        let dir = scratch("save");
+        let instance = instance_in(&dir).await;
+        let layout = Layout::new(&dir);
+        let screenshots = Screenshots::new(&layout);
+        let first = screenshots
+            .save(&instance, "heli 2026-10-31_00.07.09", png_base64())
+            .await
+            .unwrap();
+        assert_eq!(first, "heli 2026-10-31_00.07.09.png");
+        let second = screenshots
+            .save(&instance, "heli 2026-10-31_00.07.09", png_base64())
+            .await
+            .unwrap();
+        assert_eq!(second, "heli 2026-10-31_00.07.09_1.png");
+        let saved = Screenshots::folder(&instance).join(&first);
+        assert!(ImageReader::open(&saved).unwrap().decode().is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_picture_that_is_not_a_png() {
+        let dir = scratch("save-refused");
+        let instance = instance_in(&dir).await;
+        let layout = Layout::new(&dir);
+        let screenshots = Screenshots::new(&layout);
+        let not_png = screenshots
+            .save(&instance, "x", BASE64.encode(b"hello"))
+            .await
+            .unwrap_err();
+        assert_eq!(not_png.kind(), ScreenshotsFailureKind::Picture);
+        let garbage = screenshots
+            .save(&instance, "x", "not base64!".to_owned())
+            .await
+            .unwrap_err();
+        assert_eq!(garbage.kind(), ScreenshotsFailureKind::Picture);
+        assert_eq!(
+            std::fs::read_dir(Screenshots::folder(&instance))
+                .unwrap()
+                .count(),
+            0
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cleans_a_name_the_file_system_refuses_and_keeps_it_in_the_folder() {
+        let dir = scratch("save-cleaned");
+        let instance = instance_in(&dir).await;
+        let layout = Layout::new(&dir);
+        let screenshots = Screenshots::new(&layout);
+        for (stem, saved) in [
+            ("../x", "_x.png"),
+            ("a/b", "a_b.png"),
+            ("", "screenshot.png"),
+            (".hidden", "hidden.png"),
+            ("what? 2026-10-31_00.07.09", "what_ 2026-10-31_00.07.09.png"),
+            (" ship", "ship.png"),
+            ("tab\there", "tab_here.png"),
+        ] {
+            let name = screenshots
+                .save(&instance, stem, png_base64())
+                .await
+                .unwrap();
+            assert_eq!(name, saved, "{stem:?}");
+            assert!(Screenshots::folder(&instance).join(&name).is_file());
+        }
+        assert!(!instance.folder().join("x.png").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

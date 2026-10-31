@@ -1,5 +1,16 @@
 import { expect, test } from "vitest";
-import { mayMove } from "./images";
+import { bytesOfDataUrl, mayMove } from "./images";
+
+test("bytesOfDataUrl decodes the type and the bytes of a base64 data URL", () => {
+  const { type, bytes } = bytesOfDataUrl("data:image/png;base64,iVBORw0KGgo=");
+  expect(type).toBe("image/png");
+  expect([...bytes]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+});
+
+test("bytesOfDataUrl refuses anything but a base64 data URL", () => {
+  expect(() => bytesOfDataUrl("http://example.com/a.png")).toThrow();
+  expect(() => bytesOfDataUrl("data:text/plain,hello")).toThrow();
+});
 
 const BASE = "http://localhost:1420/";
 

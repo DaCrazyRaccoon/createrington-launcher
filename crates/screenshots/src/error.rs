@@ -18,6 +18,10 @@ pub enum ScreenshotsError {
     Delete(#[source] trash::Error),
     #[error("The screenshot could not be copied.")]
     Clipboard(#[source] arboard::Error),
+    #[error("The picture is not one the launcher can save.")]
+    Picture,
+    #[error("The picture could not be saved.")]
+    Save(#[source] io::Error),
     #[error(transparent)]
     Install(#[from] InstallError),
 }
@@ -33,6 +37,8 @@ pub enum ScreenshotsFailureKind {
     Decode,
     Delete,
     Clipboard,
+    Picture,
+    Save,
     #[serde(untagged)]
     Install(InstallFailureKind),
 }
@@ -46,6 +52,8 @@ impl ScreenshotsError {
             Self::Decode(_) => ScreenshotsFailureKind::Decode,
             Self::Delete(_) => ScreenshotsFailureKind::Delete,
             Self::Clipboard(_) => ScreenshotsFailureKind::Clipboard,
+            Self::Picture => ScreenshotsFailureKind::Picture,
+            Self::Save(_) => ScreenshotsFailureKind::Save,
             Self::Install(error) => ScreenshotsFailureKind::Install(error.kind()),
         }
     }
