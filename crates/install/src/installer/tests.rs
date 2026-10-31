@@ -177,8 +177,9 @@ async fn until(condition: impl Fn() -> bool) {
 
 async fn until_during<F: Future<Output: Debug>>(run: Pin<&mut F>, condition: impl Fn() -> bool) {
     tokio::select! {
-        result = run => panic!("the run must still go on: {result:?}"),
+        biased;
         () = until(condition) => {}
+        result = run => panic!("the run must still go on: {result:?}"),
     }
 }
 
