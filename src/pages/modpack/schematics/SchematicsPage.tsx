@@ -37,11 +37,13 @@ function Tile({
   schematic,
   thumbnail,
   thumbnailKey: key,
+  onBroken,
   onOpen,
 }: {
   schematic: SchematicRow;
   thumbnail: string | null | undefined;
   thumbnailKey: string;
+  onBroken: (key: string) => void;
   onOpen: () => void;
 }) {
   const tile = useRef<HTMLButtonElement>(null);
@@ -76,6 +78,7 @@ function Tile({
             alt=""
             draggable={false}
             className="absolute inset-0 size-full object-cover"
+            onError={() => onBroken(key)}
           />
         ) : thumbnail === undefined && !schematic.damaged ? (
           <Skeleton className="absolute inset-0 rounded-none" />
@@ -127,6 +130,11 @@ export function SchematicsPage({
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const [search, setSearch] = useState("");
   const thumbnails = useSchematicThumbnails(instance, schematics.rows);
+  const thumbnailOf = (schematic: SchematicRow) => {
+    const key = thumbnailKey(instance, schematic);
+    const kept = thumbnails.broken.has(key) ? null : schematic.thumbnailUrl;
+    return kept ?? thumbnails.drawn.get(key);
+  };
   const rows = schematics.rows;
   const loading = rows === null && !schematics.failed;
   const openable = (rows ?? []).filter((row) => !row.damaged);
@@ -218,11 +226,9 @@ export function SchematicsPage({
                     <li key={schematic.file} className="min-w-0">
                       <Tile
                         schematic={schematic}
-                        thumbnail={
-                          schematic.thumbnailUrl ??
-                          thumbnails.get(thumbnailKey(instance, schematic))
-                        }
+                        thumbnail={thumbnailOf(schematic)}
                         thumbnailKey={thumbnailKey(instance, schematic)}
+                        onBroken={thumbnails.markBroken}
                         onOpen={() =>
                           view(
                             openable.findIndex(

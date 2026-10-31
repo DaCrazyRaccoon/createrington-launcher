@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { isFailure } from "@/lib/failure";
-import { viewSchematic, type SchematicView } from "@/lib/schematics";
+import { viewSchematic, type SchematicViewRow } from "@/lib/schematics";
 
 export interface SchematicViewState {
-  view: SchematicView | null;
+  view: SchematicViewRow | null;
   failure: string | null;
 }
 

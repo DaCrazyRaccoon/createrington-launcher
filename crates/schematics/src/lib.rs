@@ -53,7 +53,8 @@ pub struct Schematic {
     pub blocks: Option<u64>,
     /// Whether the file is not a schematic the launcher can read.
     pub damaged: bool,
-    /// Whether the launcher kept a thumbnail the window drew of this file as it is now.
+    /// Whether the launcher kept a thumbnail the window drew of this file as it is now. The shell turns it into the thumbnail's URL; the window never sees the flag.
+    #[serde(skip)]
     pub thumbnail: bool,
 }
 
@@ -140,19 +141,20 @@ impl Schematics {
         }
     }
 
-    /// Keeps the thumbnail the window drew of a schematic as it is now. `png` is the picture's bytes in base64.
+    /// Keeps the thumbnail the window drew of a schematic. `bytes` and `modified_at` are the file's as the window listed it when it drew, so a picture of an older version is kept under that version's key and a file written since is drawn again. `png` is the picture's bytes in base64.
     pub async fn keep_thumbnail(
         &self,
         instance: &Instance,
         file: &str,
+        bytes: u64,
+        modified_at: u64,
         png: String,
     ) -> Result<(), SchematicsError> {
         let path = self.file(instance, file).await?;
         let thumbnails = self.thumbnails.clone();
         blocking(move || {
-            let bytes = STANDARD.decode(png).map_err(|_| SchematicsError::Picture)?;
-            let key = thumbnail_key(&path)?;
-            thumbnails.keep(key, &bytes)
+            let picture = STANDARD.decode(png).map_err(|_| SchematicsError::Picture)?;
+            thumbnails.keep(Key::of_file(&path, bytes, modified_at), &picture)
         })
         .await
     }
@@ -704,35 +706,68 @@ mod tests {
                 "modifiedAt": ship.modified_at,
                 "size": [2, 2, 1],
                 "blocks": 2,
-                "damaged": false,
-                "thumbnail": false
+                "damaged": false
             })
         );
+        assert!(!again[1].thumbnail);
 
         let drawn = png(4, 2, [1, 2, 3, 255]);
         schematics
-            .keep_thumbnail(&instance, "ship.nbt", STANDARD.encode(&drawn))
+            .keep_thumbnail(
+                &instance,
+                "ship.nbt",
+                ship.bytes,
+                ship.modified_at,
+                STANDARD.encode(&drawn),
+            )
             .await
             .unwrap();
         assert!(schematics.list(&instance).await.unwrap()[1].thumbnail);
         assert_eq!(
             schematics.thumbnail(&instance, "ship.nbt").await.unwrap(),
-            Some(drawn)
+            Some(drawn.clone())
         );
         assert_eq!(
             schematics.thumbnail(&instance, "Broken.NBT").await.unwrap(),
             None
         );
         let refused = schematics
-            .keep_thumbnail(&instance, "ship.nbt", STANDARD.encode(b"not a png"))
+            .keep_thumbnail(
+                &instance,
+                "ship.nbt",
+                ship.bytes,
+                ship.modified_at,
+                STANDARD.encode(b"not a png"),
+            )
             .await
             .unwrap_err();
         assert_eq!(refused.kind(), SchematicsFailureKind::Picture);
         let unknown = schematics
-            .keep_thumbnail(&instance, "../ship.nbt", STANDARD.encode(b"x"))
+            .keep_thumbnail(&instance, "../ship.nbt", 1, 1, STANDARD.encode(b"x"))
             .await
             .unwrap_err();
         assert_eq!(unknown.kind(), SchematicsFailureKind::UnknownSchematic);
+
+        let mut longer = structure_nbt();
+        longer.extend_from_slice(&[0; 16]);
+        fs::write(folder.join("ship.nbt"), &longer).unwrap();
+        let rewritten = &schematics.list(&instance).await.unwrap()[1];
+        assert!(!rewritten.thumbnail);
+        assert_eq!(
+            schematics.thumbnail(&instance, "ship.nbt").await.unwrap(),
+            None
+        );
+        schematics
+            .keep_thumbnail(
+                &instance,
+                "ship.nbt",
+                ship.bytes,
+                ship.modified_at,
+                STANDARD.encode(&drawn),
+            )
+            .await
+            .unwrap();
+        assert!(!schematics.list(&instance).await.unwrap()[1].thumbnail);
         let _ = fs::remove_dir_all(&dir);
     }
 

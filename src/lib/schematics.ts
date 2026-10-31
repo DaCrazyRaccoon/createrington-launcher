@@ -1,10 +1,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Schematic } from "./generated/Schematic";
+import { invoke } from "@tauri-apps/api/core";
 import type { SchematicRow } from "./generated/SchematicRow";
 import type { SchematicView } from "./generated/SchematicView";
+import type { SchematicViewRow } from "./generated/SchematicViewRow";
 import { invokeFor } from "./instances";
 
-export type { Schematic, SchematicRow, SchematicView };
+export type { Schematic, SchematicRow, SchematicView, SchematicViewRow };
 
 export interface Material {
   id: string;
@@ -27,18 +29,24 @@ export function schematicsShown(instance: string): Promise<boolean> {
 export function viewSchematic(
   instance: string,
   file: string,
-): Promise<SchematicView> {
-  return invokeFor<SchematicView>("schematic_view", instance, { file });
+): Promise<SchematicViewRow> {
+  return invokeFor<SchematicViewRow>("schematic_view", instance, { file });
+}
+
+export function atlasBytes(key: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("schematic_atlas", { key });
 }
 
 export function keepSchematicThumbnail(
   instance: string,
-  file: string,
+  schematic: SchematicRow,
   dataUrl: string,
 ): Promise<void> {
   const image = dataUrl.slice(dataUrl.indexOf(",") + 1);
   return invokeFor<void>("schematic_thumbnail_keep", instance, {
-    file,
+    file: schematic.file,
+    bytes: schematic.bytes,
+    modifiedAt: schematic.modifiedAt,
     image,
   });
 }

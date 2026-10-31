@@ -244,6 +244,7 @@ pub fn run() {
             commands::schematics::schematics_shown,
             commands::schematics::schematic_view,
             commands::schematics::schematic_thumbnail_keep,
+            commands::schematics::schematic_atlas,
             commands::schematics::schematics_import,
             commands::schematics::schematic_delete,
             commands::schematics::schematic_reveal,

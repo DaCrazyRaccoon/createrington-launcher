@@ -22,6 +22,15 @@ pub struct SchematicRow {
     thumbnail_url: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SchematicViewRow {
+    #[serde(flatten)]
+    view: SchematicView,
+    atlas_url: String,
+}
+
 fn schematic_row(instance: &InstanceId, schematic: Schematic) -> SchematicRow {
     SchematicRow {
         thumbnail_url: schematic
@@ -75,26 +84,47 @@ pub async fn schematic_view(
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     schematics: State<'_, Schematics>,
-) -> Result<SchematicView, SchematicsFailure> {
+) -> Result<SchematicViewRow, SchematicsFailure> {
     let found = instances.find(&instance).await?;
     let version = installed_minecraft(&installers, &found)
         .await
         .ok_or(SchematicsError::NotInstalled)?;
-    let mut view = schematics.view(&found, &file, &version).await?;
-    view.atlas = schematic::atlas_url(&instance, &view.atlas);
-    Ok(view)
+    let view = schematics.view(&found, &file, &version).await?;
+    Ok(SchematicViewRow {
+        atlas_url: schematic::atlas_url(&instance, &view.atlas),
+        view,
+    })
+}
+
+#[tauri::command]
+pub async fn schematic_atlas(
+    key: String,
+    schematics: State<'_, Schematics>,
+) -> Result<tauri::ipc::Response, SchematicsFailure> {
+    match schematics.atlas(&key).await? {
+        Some(bytes) => Ok(tauri::ipc::Response::new(bytes)),
+        None => Err(SchematicsError::Read(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "the atlas is gone from the cache",
+        ))
+        .into()),
+    }
 }
 
 #[tauri::command]
 pub async fn schematic_thumbnail_keep(
     instance: InstanceId,
     file: String,
+    bytes: u64,
+    modified_at: u64,
     image: String,
     instances: State<'_, Instances>,
     schematics: State<'_, Schematics>,
 ) -> Result<(), SchematicsFailure> {
     let found = instances.find(&instance).await?;
-    Ok(schematics.keep_thumbnail(&found, &file, image).await?)
+    Ok(schematics
+        .keep_thumbnail(&found, &file, bytes, modified_at, image)
+        .await?)
 }
 
 #[tauri::command]

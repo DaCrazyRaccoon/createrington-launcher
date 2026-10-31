@@ -5,11 +5,11 @@ import {
   countLabel,
   materialsOf,
   missingLine,
-  type SchematicView,
+  type SchematicViewRow,
 } from "@/lib/schematics";
 
 interface MaterialsListProps {
-  view: SchematicView | null;
+  view: SchematicViewRow | null;
   highlighted: string | null;
   onHighlight: (id: string | null) => void;
 }
@@ -43,7 +43,7 @@ export function MaterialsList({
 }: MaterialsListProps) {
   const list = useRef<HTMLUListElement>(null);
   const materials = useMemo(() => (view ? materialsOf(view) : null), [view]);
-  const atlas = view?.atlas ?? null;
+  const atlas = view?.atlasUrl ?? null;
   const missing = view ? missingLine(view.missing, view.names) : null;
 
   useEffect(() => {

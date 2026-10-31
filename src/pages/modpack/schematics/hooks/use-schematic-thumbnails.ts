@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   keepSchematicThumbnail,
   viewSchematic,
@@ -11,6 +11,12 @@ const HEIGHT = 360;
 const drawn = new Map<string, string | null>();
 const drawing = new Map<string, Promise<string | null>>();
 const onScreen = new Set<string>();
+
+export interface SchematicThumbnails {
+  drawn: ReadonlyMap<string, string | null>;
+  broken: ReadonlySet<string>;
+  markBroken: (key: string) => void;
+}
 
 export function thumbnailKey(
   instance: string,
@@ -34,7 +40,7 @@ async function draw(
       viewSchematic(instance, schematic.file),
     ]);
     const url = await renderThumbnail(view, WIDTH, HEIGHT);
-    void keepSchematicThumbnail(instance, schematic.file, url).catch(() => {});
+    void keepSchematicThumbnail(instance, schematic, url).catch(() => {});
     return url;
   } catch {
     return null;
@@ -63,18 +69,25 @@ function nextToDraw(waiting: SchematicRow[], instance: string): number {
 export function useSchematicThumbnails(
   instance: string,
   rows: SchematicRow[] | null,
-): Map<string, string | null> {
+): SchematicThumbnails {
   const [, setDrawnCount] = useState(drawn.size);
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+
+  const markBroken = useCallback((key: string) => {
+    setBroken((known) => (known.has(key) ? known : new Set(known).add(key)));
+  }, []);
 
   useEffect(() => {
     if (rows === null) return;
     let stopped = false;
-    const waiting = rows.filter(
-      (row) =>
+    const waiting = rows.filter((row) => {
+      const key = thumbnailKey(instance, row);
+      return (
         !row.damaged &&
-        row.thumbnailUrl === null &&
-        !drawn.has(thumbnailKey(instance, row)),
-    );
+        (row.thumbnailUrl === null || broken.has(key)) &&
+        !drawn.has(key)
+      );
+    });
     void (async () => {
       while (waiting.length > 0) {
         const [row] = waiting.splice(nextToDraw(waiting, instance), 1);
@@ -89,7 +102,7 @@ export function useSchematicThumbnails(
     return () => {
       stopped = true;
     };
-  }, [instance, rows]);
+  }, [instance, rows, broken]);
 
-  return drawn;
+  return { drawn, broken, markBroken };
 }
