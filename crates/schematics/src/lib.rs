@@ -25,6 +25,7 @@ use assets::Index;
 /// The folder of an instance Create saves its schematics to and reads them from.
 pub const SCHEMATICS_DIR: &str = "schematics";
 const EXTENSION: &str = "nbt";
+const MOST_SAME_NAMES: u32 = 1000;
 const MODS_DIR: &str = "mods";
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// The namespace of Create's blocks: an instance whose mods hold them shows its schematics.
@@ -434,12 +435,38 @@ fn import(folder: &Path, paths: &[PathBuf]) -> Result<Vec<String>, SchematicsErr
     fs::create_dir_all(folder).map_err(SchematicsError::Import)?;
     let mut names = Vec::with_capacity(sources.len());
     for (path, stem) in sources {
-        let name = format!("{}.{EXTENSION}", free_name(folder, &plain(&stem)));
-        fs::copy(path, folder.join(&name)).map_err(SchematicsError::Import)?;
+        let name = copy_new(folder, &plain(&stem), path)?;
         log::info!("added the schematic {name}");
         names.push(name);
     }
     Ok(names)
+}
+
+/// Copies `source` into `folder` under a name no schematic has yet: `stem`, else `stem (1)`, `stem (2)` and on. The file is created, never replaced, so a schematic that lands between the look and the copy keeps its name.
+fn copy_new(folder: &Path, stem: &str, source: &Path) -> Result<String, SchematicsError> {
+    for attempt in 0..MOST_SAME_NAMES {
+        let name = match attempt {
+            0 => format!("{stem}.{EXTENSION}"),
+            count => format!("{stem} ({count}).{EXTENSION}"),
+        };
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(folder.join(&name))
+        {
+            Ok(mut file) => {
+                let mut from = fs::File::open(source).map_err(SchematicsError::Import)?;
+                std::io::copy(&mut from, &mut file).map_err(SchematicsError::Import)?;
+                return Ok(name);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(SchematicsError::Import(error)),
+        }
+    }
+    Err(SchematicsError::Import(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "every name for the schematic is taken",
+    )))
 }
 
 /// A name that is safe as a file name, made from what another computer called the file.
@@ -457,18 +484,6 @@ fn plain(stem: &str) -> String {
         true => "schematic".to_owned(),
         false => trimmed.to_owned(),
     }
-}
-
-/// A name in `folder` no schematic has yet: `name`, else `name (1)`, `name (2)` and on.
-fn free_name(folder: &Path, name: &str) -> String {
-    let taken = |candidate: &str| folder.join(format!("{candidate}.{EXTENSION}")).exists();
-    if !taken(name) {
-        return name.to_owned();
-    }
-    (1..)
-        .map(|count| format!("{name} ({count})"))
-        .find(|candidate| !taken(candidate))
-        .unwrap_or_else(|| name.to_owned())
 }
 
 fn has_extension(name: &str) -> bool {
