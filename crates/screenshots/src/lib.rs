@@ -164,21 +164,15 @@ impl Screenshots {
         blocking(move || trash::delete(&path).map_err(ScreenshotsError::Delete)).await
     }
 
-    /// Writes a PNG the window drew into the screenshots folder as `<stem>.png`, or `<stem>_1.png` and on when that name is taken, and answers the name. `png` is the picture's bytes in base64.
+    /// Writes a PNG the window drew into the screenshots folder as `<stem>.png`, or `<stem>_1.png` and on when that name is taken, and answers the name. A character the file system refuses in `stem` becomes `_`. `png` is the picture's bytes in base64.
     pub async fn save(
         &self,
         instance: &Instance,
         stem: &str,
         png: String,
     ) -> Result<String, ScreenshotsError> {
-        if !is_plain_stem(stem) {
-            return Err(ScreenshotsError::Save(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "the name is not a plain file name",
-            )));
-        }
         let folder = Self::folder_made(instance).await?;
-        let stem = stem.to_owned();
+        let stem = plain_stem(stem);
         blocking(move || {
             let bytes = BASE64.decode(png).map_err(|_| ScreenshotsError::Picture)?;
             if !bytes.starts_with(PNG_SIGNATURE) {
@@ -248,13 +242,21 @@ fn modified_at(metadata: &std::fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
-fn is_plain_stem(stem: &str) -> bool {
-    !stem.is_empty()
-        && !stem.starts_with('.')
-        && stem.trim() == stem
-        && !stem.chars().any(|c| {
-            c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+/// A stem that is safe as a file name on every platform, made from what the window called the picture.
+fn plain_stem(stem: &str) -> String {
+    let cleaned: String = stem
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
         })
+        .collect();
+    let trimmed = cleaned.trim().trim_start_matches('.').trim_end_matches('.');
+    match trimmed.is_empty() {
+        true => "screenshot".to_owned(),
+        false => trimmed.to_owned(),
+    }
 }
 
 fn write_new(folder: &Path, stem: &str, bytes: &[u8]) -> Result<String, ScreenshotsError> {
@@ -534,7 +536,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_a_picture_that_is_not_a_png_and_a_name_that_is_a_path() {
+    async fn refuses_a_picture_that_is_not_a_png() {
         let dir = scratch("save-refused");
         let instance = instance_in(&dir).await;
         let layout = Layout::new(&dir);
@@ -549,19 +551,38 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(garbage.kind(), ScreenshotsFailureKind::Picture);
-        for stem in ["../x", "a/b", "", ".hidden", "x:y", " padded"] {
-            let error = screenshots
-                .save(&instance, stem, png_base64())
-                .await
-                .unwrap_err();
-            assert_eq!(error.kind(), ScreenshotsFailureKind::Save, "{stem:?}");
-        }
         assert_eq!(
             std::fs::read_dir(Screenshots::folder(&instance))
                 .unwrap()
                 .count(),
             0
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cleans_a_name_the_file_system_refuses_and_keeps_it_in_the_folder() {
+        let dir = scratch("save-cleaned");
+        let instance = instance_in(&dir).await;
+        let layout = Layout::new(&dir);
+        let screenshots = Screenshots::new(&layout);
+        for (stem, saved) in [
+            ("../x", "_x.png"),
+            ("a/b", "a_b.png"),
+            ("", "screenshot.png"),
+            (".hidden", "hidden.png"),
+            ("what? 2026-10-31_00.07.09", "what_ 2026-10-31_00.07.09.png"),
+            (" ship", "ship.png"),
+            ("tab\there", "tab_here.png"),
+        ] {
+            let name = screenshots
+                .save(&instance, stem, png_base64())
+                .await
+                .unwrap();
+            assert_eq!(name, saved, "{stem:?}");
+            assert!(Screenshots::folder(&instance).join(&name).is_file());
+        }
+        assert!(!instance.folder().join("x.png").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
