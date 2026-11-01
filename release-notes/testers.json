@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.4.6",
+    "date": "2026-11-01",
+    "summary": "Fixes the right-click menu appearing over the schematic viewer.",
+    "changes": [
+      {
+        "type": "fixed",
+        "title": "Right-click menu no longer covers the schematic viewer",
+        "description": "Right-clicking in the schematic viewer no longer opens the browser image menu over the canvas. Only the viewer controls respond to right-click."
+      }
+    ]
+  },
+  {
     "version": "0.4.5",
     "date": "2026-10-31",
     "summary": "A new Schematics section lets you view, explore, and capture your instance's schematics in 3D.",

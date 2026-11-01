@@ -1,3 +1,7 @@
+## v0.4.6 (2026-11-01)
+
+- [fix] Suppress the webview's default context menu on the schematic viewer so right-click does not open the browser image menu over the canvas
+
 ## v0.4.5 (2026-10-31)
 
 ### schematics
