@@ -417,7 +417,7 @@ impl Reader<'_> {
         while let Some((kind, name)) = self.entry()? {
             match (kind, name.as_str()) {
                 (STRING, "id") => id = Some(self.string()?),
-                (LIST, "Flaps") => flaps = self.directions(5)?,
+                (LIST, "Flaps") => flaps = self.directions(4)?,
                 (STRING, "Casing") => {
                     belt.casing = match self.string()?.as_str() {
                         "ANDESITE" => Casing::Andesite,
