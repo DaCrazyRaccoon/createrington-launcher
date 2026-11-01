@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AIR,
   blockName,
   familyMembers,
   familyOf,
@@ -76,9 +77,17 @@ describe("block swaps", () => {
     expect(
       familyOf("minecraft:stone", "minecraft:cobblestone", used, KNOWN),
     ).toEqual({});
-    expect(familyWord("minecraft:dark_oak_log", "minecraft:spruce_log")).toBe(
-      "dark oak",
-    );
+    expect(
+      familyOf(
+        "minecraft:stripped_oak_log",
+        "minecraft:stripped_spruce_log",
+        used,
+        KNOWN,
+      ),
+    ).toEqual({});
+    expect(familyOf("minecraft:oak_planks", AIR, used, KNOWN)).toEqual({});
+    expect(familyWord("minecraft:dark_oak_log")).toBe("dark oak");
+    expect(familyWord("minecraft:stripped_oak_log")).toBe("stripped oak");
     expect(familyMembers("minecraft:oak_planks", used)).toEqual([
       "minecraft:oak_log",
       "minecraft:oak_slab",
@@ -101,6 +110,17 @@ describe("block swaps", () => {
         "minecraft:stone": "minecraft:cobblestone",
       }),
     ).toBe("ship (modified)");
+    expect(
+      suggestedName("ship", {
+        "minecraft:stripped_oak_log": "minecraft:stripped_spruce_log",
+      }),
+    ).toBe("ship (spruce)");
+    expect(
+      suggestedName("ship", { "minecraft:stone": "minecraft:cobblestone" }),
+    ).toBe("ship (modified)");
+    expect(suggestedName("ship", { "minecraft:kelp": AIR })).toBe(
+      "ship (modified)",
+    );
     expect(modifiedLabel({ a: "b" })).toBe("1 block modified");
     expect(modifiedLabel({ a: "b", c: "d" })).toBe("2 blocks modified");
   });

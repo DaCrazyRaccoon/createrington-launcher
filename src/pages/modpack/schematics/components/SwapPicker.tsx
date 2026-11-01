@@ -5,6 +5,7 @@ import {
   countLabel,
   familyMembers,
   familyOf,
+  familyWord,
   listNames,
   sameKind,
   type Material,
@@ -125,11 +126,7 @@ export function SwapPicker({
     : groups.length === 0
       ? "No block matches"
       : null;
-  const word = from.id
-    .slice(from.id.indexOf(":") + 1)
-    .split("_")
-    .slice(0, -1)
-    .join(" ");
+  const word = familyWord(from.id);
 
   return (
     <div className="flex h-110 flex-col">

@@ -142,9 +142,37 @@ function cores(from: string, to: string): [string[], string[]] {
   ];
 }
 
-export function familyWord(from: string, to: string): string | null {
-  const [core] = cores(from, to);
-  return core.length > 0 ? core.join(" ") : null;
+function isSameKind(from: string, to: string): boolean {
+  return (
+    wordsOf(from).length > 1 &&
+    wordsOf(to).length > 1 &&
+    blockKind(from) === blockKind(to)
+  );
+}
+
+function familyCore(id: string): string[] {
+  return wordsOf(id).slice(0, -1);
+}
+
+function coreAt(words: string[], core: string[]): number {
+  return words.findIndex((_, start) =>
+    core.every((word, offset) => words[start + offset] === word),
+  );
+}
+
+export function familyWord(from: string): string {
+  return familyCore(from).join(" ");
+}
+
+export function familyMembers(from: string, used: string[]): string[] {
+  const core = familyCore(from);
+  if (core.length === 0) return [];
+  return used.filter(
+    (id) =>
+      id !== from &&
+      namespaceOf(id) === namespaceOf(from) &&
+      coreAt(wordsOf(id), core) >= 0,
+  );
 }
 
 export function familyOf(
@@ -153,16 +181,13 @@ export function familyOf(
   used: string[],
   known: Set<string>,
 ): Swaps {
-  const [core, into] = cores(from, to);
   const found: Swaps = {};
-  if (core.length === 0 || into.length === 0) return found;
-  for (const id of used) {
-    if (id === from || namespaceOf(id) !== namespaceOf(from)) continue;
+  if (!isSameKind(from, to)) return found;
+  const core = familyCore(from);
+  const into = familyCore(to);
+  for (const id of familyMembers(from, used)) {
     const words = wordsOf(id);
-    const at = words.findIndex((_, start) =>
-      core.every((word, offset) => words[start + offset] === word),
-    );
-    if (at < 0) continue;
+    const at = coreAt(words, core);
     const swapped = [
       ...words.slice(0, at),
       ...into,
@@ -174,21 +199,11 @@ export function familyOf(
   return found;
 }
 
-export function familyMembers(from: string, used: string[]): string[] {
-  const core = wordsOf(from).slice(0, -1);
-  if (core.length === 0) return [];
-  return used.filter((id) => {
-    if (id === from || namespaceOf(id) !== namespaceOf(from)) return false;
-    const words = wordsOf(id);
-    return words.some((_, start) =>
-      core.every((word, offset) => words[start + offset] === word),
-    );
-  });
-}
-
 export function suggestedName(name: string, swaps: Swaps): string {
   const words = new Set(
-    Object.entries(swaps).map(([from, to]) => cores(from, to)[1].join(" ")),
+    Object.entries(swaps).map(([from, to]) =>
+      isSameKind(from, to) ? cores(from, to)[1].join(" ") : "",
+    ),
   );
   const [only] = words;
   return words.size === 1 && only ? `${name} (${only})` : `${name} (modified)`;
