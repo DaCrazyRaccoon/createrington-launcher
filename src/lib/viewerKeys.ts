@@ -6,7 +6,6 @@ export type ViewerAction =
   | "drag"
   | "capture"
   | "lighting"
-  | "xray"
   | "reset"
   | "layer-down"
   | "layer-up";
@@ -26,7 +25,6 @@ const ACTIONS: Record<string, ViewerAction> = {
   h: "drag",
   c: "capture",
   l: "lighting",
-  x: "xray",
   r: "reset",
   "[": "layer-down",
   "]": "layer-up",

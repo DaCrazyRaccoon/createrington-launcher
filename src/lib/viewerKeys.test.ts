@@ -15,11 +15,11 @@ test("viewerAction maps the keys of the viewer, upper case too", () => {
   expect(viewerAction(plain("3"))).toBe("walk");
   expect(viewerAction(plain("c"))).toBe("capture");
   expect(viewerAction(plain("l"))).toBe("lighting");
-  expect(viewerAction(plain("x"))).toBe("xray");
   expect(viewerAction(plain("r"))).toBe("reset");
   expect(viewerAction(plain("["))).toBe("layer-down");
   expect(viewerAction(plain("]"))).toBe("layer-up");
   expect(viewerAction(plain("q"))).toBeNull();
+  expect(viewerAction(plain("x"))).toBeNull();
 });
 
 test("viewerAction leaves shortcuts with a modifier to the system", () => {

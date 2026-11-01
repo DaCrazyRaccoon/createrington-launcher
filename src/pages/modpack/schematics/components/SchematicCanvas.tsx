@@ -9,7 +9,6 @@ import { Button, Slider, Tabs, TabsList } from "@createrington/ui";
 import {
   Camera as CameraIcon,
   Check,
-  Eye,
   Footprints,
   Hand,
   MousePointer2,
@@ -133,12 +132,10 @@ export function SchematicCanvas({
   const [ready, setReady] = useState(false);
   const [layers, setLayers] = useState<number | null>(null);
   const [lit, setLit] = useState(true);
-  const [xray, setXray] = useState(true);
   const [tool, setTool] = useState<Tool>("drag");
   const [heldDrag, setHeldDrag] = useState(false);
   const [broken, setBroken] = useState(false);
   const litRef = useRef(lit);
-  const xrayRef = useRef(xray);
   const highlightRef = useRef(highlighted);
   const actions = useRef<(action: ViewerAction) => void>(() => undefined);
   const height = view?.size[1] ?? 1;
@@ -214,7 +211,6 @@ export function SchematicCanvas({
           return;
         }
         made.setLit(litRef.current);
-        made.setXray(xrayRef.current);
         made.setHighlight(highlightRef.current);
         scene.current = made;
         center.current = centerOf(bounds);
@@ -247,14 +243,6 @@ export function SchematicCanvas({
     redraw();
   }
 
-  function toggleXray() {
-    const next = !xray;
-    xrayRef.current = next;
-    setXray(next);
-    scene.current?.setXray(next);
-    redraw();
-  }
-
   function stepLayers(by: number) {
     const next = Math.max(1, Math.min(height, shownLayers + by));
     if (next !== shownLayers) showLayers(next);
@@ -270,8 +258,6 @@ export function SchematicCanvas({
       capture();
     } else if (action === "lighting") {
       toggleSun();
-    } else if (action === "xray") {
-      toggleXray();
     } else if (action === "reset") {
       rig.reset();
     } else if (action === "layer-down") {
@@ -507,19 +493,6 @@ export function SchematicCanvas({
             onClick={toggleSun}
           >
             <Sun />
-          </Button>
-        </Hint>
-        <Hint text="X-ray (X)" side="top">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="X-ray"
-            aria-pressed={xray}
-            className={xray ? PRESSED_BUTTON : ICON_BUTTON}
-            disabled={!ready}
-            onClick={toggleXray}
-          >
-            <Eye />
           </Button>
         </Hint>
         <Hint text="Capture (C)" side="top">
