@@ -92,8 +92,8 @@ const ROW_PADDING = 24;
 const ROW_GAP = 14;
 const COLUMNS = [
   { width: 56, grow: 0 },
-  { width: 240 },
-  { width: 200 },
+  { width: 230 },
+  { width: 188 },
   { width: 100, grow: 0 },
 ];
 const TRACKS = trackWidths(
