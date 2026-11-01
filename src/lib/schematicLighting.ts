@@ -570,10 +570,8 @@ function chunkMeshes(builder: ChunkBuilder): {
 /** A structure renderer that shades with a fixed sun: smooth lighting at the vertices, a sky and ground ambient, and cast shadows from a shadow map. */
 export class SunlitRenderer extends StructureRenderer {
   lit = true;
-  /** The material index every other block is dimmed against, or -1 for none. */
+  /** The material index drawn whole while every other block is a faint ghost that hides nothing behind it, or -1 for none. */
   highlight = NO_HIGHLIGHT;
-  /** With a highlight, whether the other blocks are faint ghosts that hide nothing behind them. */
-  xray = true;
   private readonly builder: ChunkBuilder;
   private readonly textures: Resources;
   private readonly sunProgram: WebGLProgram;
@@ -733,9 +731,7 @@ export class SunlitRenderer extends StructureRenderer {
     const gl = this.gl;
     const ghost = gl.getUniformLocation(program, "ghost");
     const passes =
-      this.highlight >= 0 && this.xray
-        ? [HIGHLIGHTED_PASS, GHOST_PASS]
-        : [PLAIN_PASS];
+      this.highlight >= 0 ? [HIGHLIGHTED_PASS, GHOST_PASS] : [PLAIN_PASS];
     for (const pass of passes) {
       gl.uniform1f(ghost, pass);
       if (pass === GHOST_PASS) gl.depthMask(false);
