@@ -57,7 +57,7 @@ function KeyRows({ rows }: { rows: [string, string][] }) {
       {rows.map(([what, keys]) => (
         <div key={what} className="contents">
           <dt className="text-muted-foreground">{what}</dt>
-          <dd className="rounded bg-white/8 px-1.5 py-px text-right whitespace-nowrap tabular-nums">
+          <dd className="rounded bg-white/8 px-1.5 py-px text-center whitespace-nowrap tabular-nums">
             {keys}
           </dd>
         </div>

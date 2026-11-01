@@ -66,7 +66,8 @@ interface LastDraw {
 
 const SAVED_TITLE = "Saved to Screenshots";
 const SHOW_LABEL = "Show";
-const PRESSED_BUTTON = "bg-white/10 text-primary hover:text-primary";
+const PRESSED_BUTTON =
+  "bg-white/10 text-primary shadow-sm hover:bg-white/10 hover:text-primary";
 const SHOT_MS = 1500;
 const CLICK_SLACK_PX = 4;
 const ICON_BUTTON = "text-muted-foreground";
@@ -119,8 +120,10 @@ const HELD_HINTS: Record<CameraMode, string> = {
   walk: "W A S D to walk, Esc to let go",
 };
 const VIEW_GROUP =
-  "bg-background/85 absolute top-2 right-2 flex h-8 items-center gap-0.5 rounded-lg p-0.5 ring-1 ring-white/8";
-const VIEW_BUTTON = "size-7";
+  "bg-background/85 absolute top-2 right-2 flex h-8 items-center rounded-lg p-0.5 ring-1 ring-white/8";
+const VIEW_BUTTON = "size-7 rounded-md";
+const RECORDING_BUTTON =
+  "bg-destructive/15 text-destructive shadow-sm hover:bg-destructive/15 hover:text-destructive";
 export function SchematicCanvas({
   instance,
   name,
@@ -515,9 +518,7 @@ export function SchematicCanvas({
             aria-pressed={recorder.recording}
             className={cn(
               VIEW_BUTTON,
-              recorder.recording
-                ? "text-destructive hover:text-destructive bg-destructive/15"
-                : ICON_BUTTON,
+              recorder.recording ? RECORDING_BUTTON : ICON_BUTTON,
             )}
             disabled={!ready}
             onClick={recorder.toggle}
