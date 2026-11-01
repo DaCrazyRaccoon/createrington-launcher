@@ -1,7 +1,9 @@
+use std::{io, path::PathBuf};
+
 use launcher_install::{InstanceId, Instances};
-use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsFailure};
+use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsError, ScreenshotsFailure};
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
@@ -73,6 +75,32 @@ pub async fn screenshot_save(
 ) -> Result<String, ScreenshotsFailure> {
     let found = instances.find(&instance).await?;
     Ok(screenshots.save(&found, &name, image).await?)
+}
+
+fn videos_folder(app: &AppHandle) -> Result<PathBuf, ScreenshotsError> {
+    app.path()
+        .video_dir()
+        .map_err(|error| ScreenshotsError::VideoSave(io::Error::other(error)))
+}
+
+#[tauri::command]
+pub async fn video_save(
+    name: String,
+    video: String,
+    app: AppHandle,
+) -> Result<String, ScreenshotsFailure> {
+    let folder = videos_folder(&app)?;
+    Ok(launcher_screenshots::save_video(folder, &name, video).await?)
+}
+
+#[tauri::command]
+pub async fn video_reveal(name: String, app: AppHandle) -> Result<(), OpenFailure> {
+    let folder = videos_folder(&app)?;
+    let path = launcher_screenshots::video_file(&folder, &name).await?;
+    app.opener()
+        .reveal_item_in_dir(&path)
+        .map_err(|error| ShellError::folder(path, error))?;
+    Ok(())
 }
 
 #[tauri::command]

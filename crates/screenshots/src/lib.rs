@@ -24,6 +24,10 @@ pub use name::Taken;
 pub const SCREENSHOTS_DIR: &str = "screenshots";
 const THUMBNAILS_DIR: &str = "thumbnails";
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const PICTURE_EXTENSION: &str = "png";
+/// The EBML header every WebM file starts with.
+const WEBM_SIGNATURE: &[u8] = b"\x1a\x45\xdf\xa3";
+const VIDEO_EXTENSION: &str = "webm";
 const MOST_SAME_NAMES: u32 = 1000;
 
 /// One screenshot of an instance, as the page lists it.
@@ -178,7 +182,7 @@ impl Screenshots {
             if !bytes.starts_with(PNG_SIGNATURE) {
                 return Err(ScreenshotsError::Picture);
             }
-            write_new(&folder, &stem, &bytes)
+            write_new(&folder, &stem, PICTURE_EXTENSION, &bytes).map_err(ScreenshotsError::Save)
         })
         .await
     }
@@ -259,12 +263,12 @@ fn plain_stem(stem: &str) -> String {
     }
 }
 
-fn write_new(folder: &Path, stem: &str, bytes: &[u8]) -> Result<String, ScreenshotsError> {
+fn write_new(folder: &Path, stem: &str, extension: &str, bytes: &[u8]) -> io::Result<String> {
     for attempt in 0..MOST_SAME_NAMES {
         let name = if attempt == 0 {
-            format!("{stem}.png")
+            format!("{stem}.{extension}")
         } else {
-            format!("{stem}_{attempt}.png")
+            format!("{stem}_{attempt}.{extension}")
         };
         match std::fs::OpenOptions::new()
             .write(true)
@@ -272,17 +276,56 @@ fn write_new(folder: &Path, stem: &str, bytes: &[u8]) -> Result<String, Screensh
             .open(folder.join(&name))
         {
             Ok(mut file) => {
-                file.write_all(bytes).map_err(ScreenshotsError::Save)?;
+                file.write_all(bytes)?;
                 return Ok(name);
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(ScreenshotsError::Save(error)),
+            Err(error) => return Err(error),
         }
     }
-    Err(ScreenshotsError::Save(io::Error::new(
+    Err(io::Error::new(
         io::ErrorKind::AlreadyExists,
-        "every name for the picture is taken",
-    )))
+        "every name for the file is taken",
+    ))
+}
+
+/// Writes a WebM video the window recorded into `folder` as `<stem>.webm`, or `<stem>_1.webm` and on when that name is taken, and answers the name. `webm` is the video's bytes in base64.
+pub async fn save_video(
+    folder: PathBuf,
+    stem: &str,
+    webm: String,
+) -> Result<String, ScreenshotsError> {
+    let stem = plain_stem(stem);
+    blocking(move || {
+        let bytes = BASE64.decode(webm).map_err(|_| ScreenshotsError::Video)?;
+        if !bytes.starts_with(WEBM_SIGNATURE) {
+            return Err(ScreenshotsError::Video);
+        }
+        std::fs::create_dir_all(&folder).map_err(ScreenshotsError::VideoSave)?;
+        write_new(&folder, &stem, VIDEO_EXTENSION, &bytes).map_err(ScreenshotsError::VideoSave)
+    })
+    .await
+}
+
+/// A video `save_video` wrote into `folder`, for a file manager to show.
+pub async fn video_file(folder: &Path, name: &str) -> Result<PathBuf, ScreenshotsError> {
+    let plain = matches!(
+        Path::new(name).components().collect::<Vec<_>>().as_slice(),
+        [std::path::Component::Normal(_)]
+    );
+    let video = Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(VIDEO_EXTENSION));
+    if !plain || !video {
+        return Err(ScreenshotsError::Unknown);
+    }
+    let path = folder.join(name);
+    match tokio::fs::metadata(&path).await {
+        Ok(metadata) if metadata.is_file() => Ok(path),
+        Ok(_) => Err(ScreenshotsError::Unknown),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(ScreenshotsError::Unknown),
+        Err(error) => Err(ScreenshotsError::Read(error)),
+    }
 }
 
 async fn blocking<T: Send + 'static>(
@@ -391,6 +434,37 @@ mod tests {
                 second: 0
             }
         );
+    }
+
+    #[tokio::test]
+    async fn a_recorded_video_is_saved_under_a_free_name_and_found_again() {
+        let dir = scratch("video");
+        let folder = dir.join("Videos");
+        let webm = BASE64.encode(b"\x1a\x45\xdf\xa3 rest of the video");
+        let first = save_video(folder.clone(), "ship: build", webm.clone())
+            .await
+            .unwrap();
+        let second = save_video(folder.clone(), "ship: build", webm)
+            .await
+            .unwrap();
+        assert_eq!(first, "ship_ build.webm");
+        assert_eq!(second, "ship_ build_1.webm");
+        assert_eq!(
+            video_file(&folder, &first).await.unwrap(),
+            folder.join(&first)
+        );
+
+        let not_webm = save_video(folder.clone(), "x", BASE64.encode(b"\x89PNG"))
+            .await
+            .unwrap_err();
+        assert_eq!(not_webm.kind(), ScreenshotsFailureKind::Video);
+        for name in ["../ship_ build.webm", "ship_ build.png", "missing.webm"] {
+            assert_eq!(
+                video_file(&folder, name).await.unwrap_err().kind(),
+                ScreenshotsFailureKind::UnknownScreenshot,
+                "{name}"
+            );
+        }
     }
 
     #[tokio::test]
