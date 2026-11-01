@@ -67,6 +67,7 @@ pub(crate) struct State {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub(crate) struct Bogey {
     pub(crate) style: Option<String>,
+    /// Only Rails' monorail bogey can hang upside down; Create's renderer and Rails' other styles never read the flag.
     pub(crate) upside_down: bool,
 }
 
