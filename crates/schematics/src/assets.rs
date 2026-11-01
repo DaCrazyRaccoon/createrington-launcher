@@ -493,7 +493,11 @@ fn draw_item(
         }
         return;
     }
-    resolved.models.retain(|_, model| !model.is_null());
+    for id in &added {
+        if resolved.models.get(id).is_some_and(Value::is_null) {
+            resolved.models.remove(id);
+        }
+    }
     textures.extend(item_textures);
     if let Some(state) = resolved.blockstates.get_mut(block) {
         if let Some(variants) = state.get_mut("variants").and_then(Value::as_object_mut) {
