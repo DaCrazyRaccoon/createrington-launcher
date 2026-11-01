@@ -9,9 +9,11 @@ import {
 } from "deepslate/render";
 import {
   copycatBoxes,
+  copycatStateName,
   copycatTag,
   installCopycats,
   isCopycat,
+  TRANSLUCENT_COPYCAT,
 } from "./copycats";
 import {
   installParts,
@@ -85,7 +87,6 @@ const NEAR = 0.1;
 const CHUNK = 8;
 const FRAME_BUDGET_MS = 8;
 const LAYER_REACH = 2;
-const TRANSLUCENT_COPYCAT = "/translucent";
 const NO_COLLISION =
   /(^|_)(grass|fern|torch|rail|sign|banner|button|lever|pressure_plate|wire|tripwire|hook|vine|vines|kelp|seagrass|water|lava|bush|lily_pad|roots|sprouts|fungus|mushroom|wart|leaf_litter|cobweb|ladder|scaffolding|tulip|orchid|dandelion|poppy|bluet|allium|lilac|peony|cornflower|daisy|lily_of_the_valley|torchflower|pitcher_plant|sunflower|bamboo|sugar_cane|wheat|carrots|potatoes|beetroots|cocoa|stem|flower|pickle|fire|portal|light|structure_void|barrier|air)$/;
 const FLOOR_REACH = 1_000_000;
@@ -274,15 +275,13 @@ export async function createScene(
     view.meshData ? meshBytes(view.meshData).catch(() => null) : null,
   ]);
   const translucent = new Set(view.translucent);
-  const states = view.palette.map((block) => {
-    const seeThrough = Object.values(block.materials).some((material) =>
-      translucent.has(material.name),
-    );
-    const name = seeThrough
-      ? `${block.name}${TRANSLUCENT_COPYCAT}`
-      : block.name;
-    return new BlockState(Identifier.parse(name), block.properties);
-  });
+  const states = view.palette.map(
+    (block) =>
+      new BlockState(
+        Identifier.parse(copycatStateName(block, translucent)),
+        block.properties,
+      ),
+  );
   const tags = view.palette.map(
     (block) => copycatTag(block) ?? partsTag(block),
   );

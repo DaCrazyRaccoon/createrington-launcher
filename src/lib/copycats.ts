@@ -38,6 +38,11 @@ type QuadTransform = (piece: Piece) => boolean;
 type Kind = (props: Properties, part: string, context: Context) => void;
 
 const EPSILON = 0.02 / 16;
+const UV_EPSILON = 1e-6;
+const COPYCAT_BASE = "create:block/copycat_base";
+const KEEPS_OWN_MODEL = new Set(["railways:copycat_headstock"]);
+export const TRANSLUCENT_COPYCAT = "/translucent";
+const COPYCAT_STATE = "/copycat";
 const AXIS_EPSILON = 0.05;
 const CENTER: Vec3 = [0.5, 0.5, 0.5];
 const UNIT = () => new Box([0, 0, 0], [1, 1, 1]);
@@ -669,6 +674,135 @@ const stackedHalfLayer: Kind = (props, part, c) => {
     aabb(16, 4, l).move(0, 12, 16 - l),
     cull("down", "north"),
   );
+};
+
+const verticalHalfLayer: Kind = (props, part, c) => {
+  if (part !== "positive_layers" && part !== "negative_layers") return;
+  const l = int(props[part], 0);
+  if (l === 0) return;
+  const positive = part === "positive_layers";
+  const t = assembly()
+    .flipX(!positive)
+    .rotateY(yRot(props.facing) + 180);
+  c.piece(t, vec3(0, 0, 0), aabb(4, 16, l), cull("east", "south"));
+  c.piece(
+    t,
+    vec3(0, 0, l),
+    aabb(4, 16, l).move(0, 0, 16 - l),
+    cull("east", "north"),
+  );
+  c.piece(
+    t,
+    vec3(4, 0, 0),
+    aabb(4, 16, l).move(12, 0, 0),
+    cull("west", "south"),
+  );
+  c.piece(
+    t,
+    vec3(4, 0, l),
+    aabb(4, 16, l).move(12, 0, 16 - l),
+    cull("west", "north"),
+  );
+};
+
+const BYTES = [
+  "bottom_northwest",
+  "bottom_northeast",
+  "bottom_southwest",
+  "bottom_southeast",
+  "top_northwest",
+  "top_northeast",
+  "top_southwest",
+  "top_southeast",
+];
+
+const byteKind: Kind = (props, part, c) => {
+  for (const bite of part === "material" ? BYTES : [part]) {
+    if (props[bite] !== "true") continue;
+    const x = bite.endsWith("east") ? 8 : 0;
+    const y = bite.startsWith("top") ? 8 : 0;
+    const z = bite.includes("south") ? 8 : 0;
+    for (const dy of [0, 1]) {
+      for (const dz of [0, 1]) {
+        for (const dx of [0, 1]) {
+          c.piece(
+            assembly(),
+            vec3(x + dx * 4, y + dy * 4, z + dz * 4),
+            aabb(4, 4, 4).move(dx * 12, dy * 12, dz * 12),
+            cull(
+              dy ? "down" : "up",
+              dx ? "west" : "east",
+              dz ? "north" : "south",
+            ),
+          );
+        }
+      }
+    }
+  }
+};
+
+const cornerSlice: Kind = (props, _, c) => {
+  const l = int(props.layers, 1);
+  const t = assembly()
+    .rotateY(yRot(props.facing))
+    .flipY(props.half === "top");
+  for (const top of [false, true]) {
+    for (const [farX, farZ] of [
+      [true, true],
+      [false, true],
+      [true, false],
+      [false, false],
+    ]) {
+      c.piece(
+        t,
+        vec3(
+          farX ? 16 - l : 16 - 2 * l,
+          top ? l : 0,
+          farZ ? 16 - l : 16 - 2 * l,
+        ),
+        aabb(l, l, l).move(
+          farX ? 16 - l : 0,
+          top ? 16 - l : 0,
+          farZ ? 16 - l : 0,
+        ),
+        cull(
+          top ? "down" : "up",
+          farX ? "west" : "east",
+          farZ ? "north" : "south",
+        ),
+      );
+    }
+  }
+};
+
+const headstock: Kind = (props, _, c) => {
+  const facing = (props.facing ?? "north") as Face;
+  const normal = NORMALS[facing];
+  const upsideDown = props.upside_down === "true";
+  for (const top of [true, false]) {
+    for (const front of [true, false]) {
+      let move: Vec3 = front ? [0, 0, 0] : scaled(normal, -13 / 16);
+      const contract = 16 - (front ? 1 : 2);
+      let crop = UNIT().contract(
+        (normal[0] * contract) / 16,
+        10 / 16,
+        (normal[2] * contract) / 16,
+      );
+      if (!front) crop = crop.shift(...scaled(normal, 14 / 16));
+      if (top) crop = crop.shift(0, 10 / 16, 0);
+      else move = add(move, [0, 4 / 16, 0]);
+      if (upsideDown) move = add(move, [0, -4 / 16, 0]);
+      c.raw(
+        crop,
+        move,
+        (face) =>
+          (front && face === facing) ||
+          (!front && face === OPPOSITE[facing]) ||
+          (top && face === "down") ||
+          (!top && face === "up"),
+      );
+    }
+  }
 };
 
 const verticalStep: Kind = (props, _, c) => {
@@ -1451,6 +1585,10 @@ const KINDS: Record<string, Kind> = {
   "copycats:copycat_slab": slab,
   "copycats:copycat_half_layer": halfLayer,
   "copycats:copycat_stacked_half_layer": stackedHalfLayer,
+  "copycats:copycat_vertical_half_layer": verticalHalfLayer,
+  "copycats:copycat_byte": byteKind,
+  "copycats:copycat_corner_slice": cornerSlice,
+  "railways:copycat_headstock": headstock,
   "copycats:copycat_vertical_step": verticalStep,
   "copycats:copycat_beam": beam,
   "copycats:copycat_shaft": shaft,
@@ -1495,6 +1633,17 @@ export function isCopycat(block: PaletteBlock): boolean {
   return block.name in KINDS && Object.keys(block.materials).length > 0;
 }
 
+export function copycatStateName(
+  block: PaletteBlock,
+  translucent: Set<string>,
+): string {
+  if (!isCopycat(block)) return block.name;
+  const seeThrough = Object.values(block.materials).some((material) =>
+    translucent.has(material.name),
+  );
+  return `${block.name}${seeThrough ? TRANSLUCENT_COPYCAT : COPYCAT_STATE}`;
+}
+
 function sourceOf(
   material: Material,
   props: Properties,
@@ -1530,6 +1679,23 @@ function sourceOf(
   });
 }
 
+function withoutCopycatBase(
+  block: PaletteBlock,
+  resources: Resources,
+): Source[] {
+  const [u0, v0, u1, v1] = resources.getTextureUV(
+    Identifier.parse(COPYCAT_BASE),
+  );
+  const inside = (u: number, v: number) =>
+    u >= u0 - UV_EPSILON &&
+    u <= u1 + UV_EPSILON &&
+    v >= v0 - UV_EPSILON &&
+    v <= v1 + UV_EPSILON;
+  return sourceOf(block, block.properties, resources).filter(
+    ({ limit: [a, b, c, d] }) => !(inside(a, b) && inside(c, d)),
+  );
+}
+
 class Tag {
   constructor(readonly block: PaletteBlock) {}
 }
@@ -1557,6 +1723,14 @@ function assemble(
   const kind = KINDS[block.name];
   const pieces: Piece[] = [];
   const boxes: Box[] = [];
+  if (KEEPS_OWN_MODEL.has(block.name)) {
+    new Context(
+      withoutCopycatBase(block, resources),
+      pieces,
+      hidden,
+      boxes,
+    ).all();
+  }
   if (kind) {
     for (const [part, material] of Object.entries(block.materials)) {
       const same = SAME_KIND[block.name]?.(material.name) ?? false;
