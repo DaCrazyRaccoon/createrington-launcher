@@ -7,6 +7,7 @@ import {
   Mesh,
   type Resources,
 } from "deepslate/render";
+import { installBogeys, type MeshResources } from "./bogeys";
 import { copycatBoxes, copycatTag, installCopycats } from "./copycats";
 import {
   boundsOf,
@@ -31,6 +32,7 @@ import { atlasBytes, type SchematicView } from "./schematics";
 import type { Box, Solids } from "./walking";
 
 installCopycats();
+installBogeys();
 
 export interface Scene {
   built: Promise<void>;
@@ -118,7 +120,7 @@ async function atlasOf(key: string): Promise<ImageData> {
   }
 }
 
-function resourcesOf(view: SchematicView, atlas: ImageData): Resources {
+function resourcesOf(view: SchematicView, atlas: ImageData): MeshResources {
   const definitions = new Map<string, BlockDefinition>();
   for (const [id, json] of Object.entries(view.blockstates)) {
     definitions.set(id, BlockDefinition.fromJson(json));
@@ -147,6 +149,7 @@ function resourcesOf(view: SchematicView, atlas: ImageData): Resources {
     }),
     getBlockProperties: () => null,
     getDefaultBlockProperties: () => null,
+    getMeshModel: (id) => view.meshes[id],
   };
 }
 

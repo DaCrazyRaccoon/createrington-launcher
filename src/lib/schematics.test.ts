@@ -37,6 +37,7 @@ const VIEW: SchematicView = {
   missing: [],
   names: { "create:shaft": "Shaft" },
   icons: { "create:shaft": "create:block/axis" },
+  meshes: {},
 };
 
 describe("blockName", () => {

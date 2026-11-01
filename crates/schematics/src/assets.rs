@@ -10,6 +10,8 @@ use std::{
 use serde_json::Value;
 use zip::ZipArchive;
 
+use crate::{obj, MeshGroup};
+
 const NESTED_JARS: &str = "META-INF/jarjar/";
 const MAX_ASSET_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_NESTED_JAR_BYTES: u64 = 256 * 1024 * 1024;
@@ -32,6 +34,30 @@ const CHEST_TEXTURES: [(&str, &str); 3] = [
     ("minecraft:trapped_chest", "trapped"),
     ("minecraft:ender_chest", "ender"),
 ];
+/// Models the viewer draws for a block besides those of its blockstate, as its mod draws them in code.
+const DRAWN_PARTS: [(&str, &[&str]); 2] = [
+    (
+        "create:small_bogey",
+        &[
+            "create:block/track/bogey/bogey_frame",
+            "create:block/track/bogey/bogey_wheel",
+            "create:block/shaft",
+        ],
+    ),
+    (
+        "create:large_bogey",
+        &[
+            "create:block/track/bogey/bogey_drive",
+            "create:block/track/bogey/bogey_drive_belt",
+            "create:block/track/bogey/bogey_drive_piston",
+            "create:block/track/bogey/bogey_drive_wheel",
+            "create:block/track/bogey/bogey_drive_wheel_pin",
+            "create:block/shaft",
+        ],
+    ),
+];
+/// The model loaders that read an OBJ file: NeoForge's, and Forge's before it.
+const OBJ_LOADERS: [&str; 2] = ["neoforge:obj", "forge:obj"];
 
 /// A jar, or a jar inside one, that holds assets.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -282,6 +308,8 @@ pub(crate) struct Resolved {
     pub(crate) missing: Vec<String>,
     /// The English name of every block whose mod names it.
     pub(crate) names: BTreeMap<String, String>,
+    /// The triangles of every model read from an OBJ file, their textures followed to IDs.
+    pub(crate) meshes: BTreeMap<String, Vec<MeshGroup>>,
 }
 
 /// An ID with its namespace, `minecraft` when it names none, as the game reads it.
@@ -310,6 +338,11 @@ pub(crate) fn resolve(index: &Index, blocks: &BTreeSet<String>) -> Resolved {
         wanted_models.extend(models_of_blockstate(&state));
         resolved.blockstates.insert(block.clone(), state);
     }
+    for (block, parts) in DRAWN_PARTS {
+        if blocks.contains(block) {
+            wanted_models.extend(parts.iter().map(|part| (*part).to_owned()));
+        }
+    }
     let mut textures = BTreeSet::new();
     while let Some(model) = wanted_models.pop() {
         let id = full_id(&model);
@@ -330,6 +363,12 @@ pub(crate) fn resolve(index: &Index, blocks: &BTreeSet<String>) -> Resolved {
         resolved.models.insert(id, json);
     }
     resolved.models.retain(|_, model| !model.is_null());
+    for (id, model) in &resolved.models {
+        if let Some(groups) = obj_mesh(index, &mut files, id, model, &resolved.models) {
+            textures.extend(groups.iter().map(|group| group.texture.clone()));
+            resolved.meshes.insert(id.clone(), groups);
+        }
+    }
     textures.extend(DRAWN_TEXTURES.iter().map(|id| (*id).to_owned()));
     for (block, kind) in CHEST_TEXTURES {
         if blocks.contains(block) {
@@ -347,6 +386,62 @@ pub(crate) fn resolve(index: &Index, blocks: &BTreeSet<String>) -> Resolved {
     }
     resolved.names = names(index, &mut files, blocks);
     resolved
+}
+
+/// The triangles of a model the game reads from an OBJ file, with the material library beside it, each texture followed through the model's names to an ID. `None` for a model of boxes.
+fn obj_mesh(
+    index: &Index,
+    files: &mut Files,
+    id: &str,
+    model: &Value,
+    models: &BTreeMap<String, Value>,
+) -> Option<Vec<MeshGroup>> {
+    let loader = model.get("loader")?.as_str()?;
+    if !OBJ_LOADERS.contains(&loader) {
+        return None;
+    }
+    let file = full_id(model.get("model")?.as_str()?);
+    let (namespace, path) = file.split_once(':')?;
+    let path = path.strip_prefix("models/")?.strip_suffix(".obj")?;
+    let bytes = files.read(index, &format!("{namespace}:{path}"), "models", "obj")?;
+    let obj = String::from_utf8_lossy(&bytes);
+    let materials = obj::library(&obj)
+        .and_then(|library| {
+            let name = library.strip_suffix(".mtl")?;
+            let near = match path.rsplit_once('/') {
+                Some((folder, _)) => format!("{namespace}:{folder}/{name}"),
+                None => format!("{namespace}:{name}"),
+            };
+            files.read(index, &near, "models", "mtl")
+        })
+        .map(|bytes| obj::materials(&String::from_utf8_lossy(&bytes)))
+        .unwrap_or_default();
+    let flip_v = model
+        .get("flip_v")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let Flattened { textures, .. } = flattened(id, models)?;
+    let mut groups = obj::groups(&obj, &materials, flip_v);
+    groups.retain_mut(|group| match follow(&group.texture, &textures) {
+        Some(texture) => {
+            group.texture = texture;
+            true
+        }
+        None => false,
+    });
+    Some(groups)
+}
+
+/// The texture ID a model's texture reference ends at, following `#` names through `textures`.
+fn follow(reference: &str, textures: &BTreeMap<String, String>) -> Option<String> {
+    let mut reference = reference.to_owned();
+    for _ in 0..MAX_PARENTS {
+        match reference.strip_prefix('#') {
+            Some(key) => reference = textures.get(key)?.clone(),
+            None => return Some(full_id(&reference)),
+        }
+    }
+    None
 }
 
 /// The names the mods' English language files give the blocks, under `block.<namespace>.<path>`.
@@ -378,16 +473,7 @@ fn names(index: &Index, files: &mut Files, blocks: &BTreeSet<String>) -> BTreeMa
 pub(crate) fn icon_texture(state: &Value, models: &BTreeMap<String, Value>) -> Option<String> {
     let model = models_of_blockstate(state).into_iter().next()?;
     let Flattened { textures, .. } = flattened(&model, models)?;
-    let resolve = |key: &str| {
-        let mut reference = textures.get(key)?.clone();
-        for _ in 0..MAX_PARENTS {
-            match reference.strip_prefix('#') {
-                Some(next) => reference = textures.get(next)?.clone(),
-                None => return Some(full_id(&reference)),
-            }
-        }
-        None
-    };
+    let resolve = |key: &str| follow(textures.get(key)?, &textures);
     ICON_KEYS
         .iter()
         .find_map(|key| resolve(key))
@@ -503,16 +589,7 @@ pub(crate) fn cube_textures(model: &str, models: &BTreeMap<String, Value>) -> Op
     }
     faces
         .values()
-        .map(|face| {
-            let mut reference = face.get("texture")?.as_str()?.to_owned();
-            for _ in 0..MAX_PARENTS {
-                match reference.strip_prefix('#') {
-                    Some(key) => reference = textures.get(key)?.clone(),
-                    None => return Some(full_id(&reference)),
-                }
-            }
-            None
-        })
+        .map(|face| follow(face.get("texture")?.as_str()?, &textures))
         .collect()
 }
 
@@ -647,6 +724,78 @@ pub(crate) mod tests {
         assert!(index.is_of(&stamps(&client, &dir.join("mods"))));
         jar(&dir.join("mods").join("new.jar"), &[]);
         assert!(!index.is_of(&stamps(&client, &dir.join("mods"))));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bogey_brings_the_parts_its_mod_draws_with_obj_models_as_meshes() {
+        let dir = scratch("bogey");
+        let client = dir.join("client.jar");
+        jar(
+            &client,
+            &[("assets/minecraft/models/block/block.json", b"{}")],
+        );
+        jar(
+            &dir.join("mods").join("create.jar"),
+            &[
+                (
+                    "assets/create/blockstates/small_bogey.json",
+                    br#"{"variants":{"axis=z":{"model":"create:block/track/bogey/top"}}}"#,
+                ),
+                (
+                    "assets/create/models/block/track/bogey/top.json",
+                    br#"{"parent":"block/block","textures":{"4":"create:block/bogey/top"}}"#,
+                ),
+                (
+                    "assets/create/models/block/track/bogey/textures.json",
+                    br#"{"parent":"block/block","textures":{"bogey":"create:block/bogey/frame","wheel":"create:block/bogey/wheel"}}"#,
+                ),
+                (
+                    "assets/create/models/block/track/bogey/bogey_frame.json",
+                    br#"{"parent":"create:block/track/bogey/textures","loader":"neoforge:obj","flip_v":true,"model":"create:models/block/track/bogey/bogey_frame.obj"}"#,
+                ),
+                (
+                    "assets/create/models/block/track/bogey/bogey_frame.obj",
+                    b"mtllib bogey_frame.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nusemtl Body\nf 1/1 2/2 3/3\nusemtl Gone\nf 1/1 2/2 3/3\n",
+                ),
+                (
+                    "assets/create/models/block/track/bogey/bogey_frame.mtl",
+                    b"newmtl Body\nmap_Kd #bogey\nnewmtl Gone\nmap_Kd #nothing\n",
+                ),
+                (
+                    "assets/create/models/block/track/bogey/bogey_wheel.json",
+                    br#"{"parent":"create:block/track/bogey/textures","loader":"neoforge:obj","model":"create:models/block/track/bogey/missing.obj"}"#,
+                ),
+                (
+                    "assets/create/models/block/shaft.json",
+                    br#"{"textures":{"0":"create:block/axis"},"elements":[]}"#,
+                ),
+                ("assets/create/textures/block/bogey/frame.png", b"frame png"),
+                ("assets/create/textures/block/bogey/wheel.png", b"wheel png"),
+                ("assets/create/textures/block/axis.png", b"axis png"),
+            ],
+        );
+        let index = Index::of(stamps(&client, &dir.join("mods")));
+        let blocks: BTreeSet<String> = ["create:small_bogey".to_owned()].into();
+        let resolved = resolve(&index, &blocks);
+        assert!(resolved.missing.is_empty());
+        assert!(resolved
+            .models
+            .contains_key("create:block/track/bogey/bogey_frame"));
+        assert!(resolved.models.contains_key("create:block/shaft"));
+        assert_eq!(
+            resolved.meshes.keys().collect::<Vec<_>>(),
+            ["create:block/track/bogey/bogey_frame"]
+        );
+        let frame = &resolved.meshes["create:block/track/bogey/bogey_frame"];
+        assert_eq!(frame.len(), 1);
+        assert_eq!(frame[0].texture, "create:block/bogey/frame");
+        assert_eq!(
+            frame[0].corners,
+            [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0]
+        );
+        assert_eq!(resolved.textures["create:block/bogey/frame"], b"frame png");
+        assert_eq!(resolved.textures["create:block/axis"], b"axis png");
         let _ = fs::remove_dir_all(&dir);
     }
 

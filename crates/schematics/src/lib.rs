@@ -2,6 +2,7 @@ mod assets;
 mod atlas;
 mod error;
 mod kept;
+mod obj;
 mod structure;
 
 use std::{
@@ -108,6 +109,19 @@ pub struct SchematicView {
     pub names: BTreeMap<String, String>,
     /// The texture that stands for each block ID in a list, one of `textures`.
     pub icons: BTreeMap<String, String>,
+    /// The triangles of every model among `models` that the game reads from an OBJ file, by full ID.
+    pub meshes: BTreeMap<String, Vec<MeshGroup>>,
+}
+
+/// The triangles of an OBJ model that show one texture.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct MeshGroup {
+    /// A texture ID, one of `textures`.
+    pub texture: String,
+    /// Five numbers a corner and three corners a triangle: x, y and z in blocks, then u and v across the texture from its top left, 0 to 1.
+    pub corners: Vec<f32>,
 }
 
 /// A schematic as it was read, kept while its file keeps the same time and length.
@@ -477,6 +491,7 @@ fn view(path: &Path, index: &Index, atlases: &Kept) -> Result<SchematicView, Sch
         missing: resolved.missing,
         names: resolved.names,
         icons,
+        meshes: resolved.meshes,
     })
 }
 
@@ -929,11 +944,15 @@ mod tests {
                 .await
                 .unwrap();
             println!(
-                "{}: {} blocks, {} blockstates, {} models, {} textures, atlas {} KB, opaque {}, translucent {}, missing {:?} in {:?}",
+                "{}: {} blocks, {} blockstates, {} models, {:?} meshes, {} textures, atlas {} KB, opaque {}, translucent {}, missing {:?} in {:?}",
                 schematic.file,
                 view.blocks.len() / 4,
                 view.blockstates.len(),
                 view.models.len(),
+                view.meshes
+                    .iter()
+                    .map(|(id, groups)| (id, groups.iter().map(|group| group.corners.len() / 15).sum::<usize>()))
+                    .collect::<Vec<_>>(),
                 view.textures.len(),
                 view.atlas.len() * 3 / 4 / 1024,
                 view.opaque.len(),
