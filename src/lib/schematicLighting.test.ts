@@ -1,14 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { vec3 } from "gl-matrix";
+import { mat4, vec3 } from "gl-matrix";
+import { BlockState, Direction, type BlockPos } from "deepslate/core";
 import { Vector } from "deepslate/math";
-import { Mesh, Quad } from "deepslate/render";
+import {
+  BlockModel,
+  ChunkBuilder,
+  Mesh,
+  Quad,
+  type Resources,
+} from "deepslate/render";
 import {
   SUN,
+  finishWith,
   occludeMesh,
   shadowMapSize,
+  soakedWater,
   sunFrame,
   type Extent,
   type OpaqueAt,
+  type Water,
 } from "./schematicLighting";
 
 function face(points: [number, number, number][]): Quad {
@@ -89,6 +99,160 @@ describe("occludeMesh", () => {
       const normal = vertex.normal?.normalize().components() ?? [];
       expect(normal[1]).toBeCloseTo(1);
     }
+  });
+});
+
+const ATLAS = {
+  getTextureUV: () => [0, 0, 1, 1],
+  getPixelSize: () => 1 / 16,
+} as unknown as Resources;
+
+function bounds(mesh: Mesh): { low: number[]; high: number[] } {
+  const points = mesh.quads.flatMap((quad) =>
+    quad.vertices().map((vertex) => vertex.pos.components()),
+  );
+  return {
+    low: [0, 1, 2].map((axis) => Math.min(...points.map((p) => p[axis]))),
+    high: [0, 1, 2].map((axis) => Math.max(...points.map((p) => p[axis]))),
+  };
+}
+
+describe("soakedWater", () => {
+  const dry = () => false;
+
+  it("draws all six faces a little inside the block, the top below it", () => {
+    const water = soakedWater([4, 2, 7], ATLAS, dry, dry);
+    expect(water.quads).toHaveLength(6);
+    const { low, high } = bounds(water);
+    for (const axis of [0, 1, 2]) {
+      expect(low[axis]).toBeGreaterThan(0);
+      expect(low[axis]).toBeLessThan(1 / 32);
+    }
+    expect(high[0]).toBeGreaterThan(1 - 1 / 32);
+    expect(high[0]).toBeLessThan(1);
+    expect(high[1]).toBeCloseTo(14.2 / 16);
+  });
+
+  it("leaves out the faces toward water and full blocks and reaches them", () => {
+    const water = soakedWater(
+      [4, 2, 7],
+      ATLAS,
+      solidAt([4, 3, 7], [5, 2, 7]),
+      solidAt([4, 1, 7]),
+    );
+    expect(water.quads).toHaveLength(3);
+    const { low, high } = bounds(water);
+    expect(high[1]).toBe(1);
+    expect(low[1]).toBe(0);
+    expect(high[0]).toBe(1);
+    expect(low[0]).toBeGreaterThan(0);
+  });
+});
+
+const WATER_TILE: [number, number, number, number] = [0, 0, 0.5, 0.5];
+const STONE_TILE: [number, number, number, number] = [0.5, 0.5, 1, 1];
+const TILED = {
+  getTextureUV: (id: { path: string }) =>
+    id.path.startsWith("block/water") ? WATER_TILE : STONE_TILE,
+  getPixelSize: () => 1 / 32,
+} as unknown as Resources;
+
+function blockMesh(texture: string, height: number): Mesh {
+  return new BlockModel(undefined, { all: texture }, [
+    {
+      from: [0, 0, 0],
+      to: [16, height, 16],
+      faces: {
+        up: { texture: "#all" },
+        north: { texture: "#all", cullface: Direction.NORTH },
+      },
+    },
+  ])
+    .getMesh(TILED, {})
+    .transform(mat4.fromScaling(mat4.create(), [1 / 16, 1 / 16, 1 / 16]));
+}
+
+function isWaterQuad(quad: Quad): boolean {
+  const [u, v] = quad.v1.texture ?? [NaN, NaN];
+  return u < 0.5 && v < 0.5;
+}
+
+interface Hooked {
+  finishChunkMesh(mesh: Mesh, pos: BlockPos): void;
+  needsCull(
+    block: { pos: BlockPos; state: BlockState },
+    dir: Direction,
+  ): boolean;
+}
+
+function hookedBuilder(water: Water, opaqueAt: OpaqueAt) {
+  const translucent = new Mesh();
+  const builder = {
+    chunkSize: [8, 8, 8],
+    getChunk: () => ({ mesh: new Mesh(), transparentMesh: translucent }),
+    finishChunkMesh(mesh: Mesh, pos: BlockPos) {
+      mesh.transform(mat4.fromTranslation(mat4.create(), pos));
+      for (const quad of mesh.quads) {
+        const normal = quad.normal();
+        quad.forEach((vertex) => (vertex.normal = normal));
+      }
+    },
+    needsCull: () => true,
+  };
+  finishWith(builder as unknown as ChunkBuilder, TILED, {
+    extent: { low: [0, 0, 0], high: [16, 16, 16] },
+    opaqueAt,
+    materialAt: () => 0,
+    water,
+  });
+  return { hooked: builder as unknown as Hooked, translucent };
+}
+
+describe("finishWith", () => {
+  const stairs = solidAt([4, 2, 7], [5, 2, 7]);
+  const water: Water = {
+    wetAt: solidAt([4, 2, 7], [5, 2, 7], [9, 2, 7]),
+    soakedAt: stairs,
+    tiles: [WATER_TILE],
+  };
+  const stair = new BlockState("create:stairs", { waterlogged: "true" });
+
+  it("culls a waterlogged block's own faces only toward full blocks", () => {
+    const { hooked } = hookedBuilder(water, solidAt([4, 1, 7]));
+    const at = (pos: BlockPos, dir: Direction) =>
+      hooked.needsCull({ pos, state: stair }, dir);
+    expect(at([4, 2, 7], Direction.EAST)).toBe(false);
+    expect(at([5, 2, 7], Direction.WEST)).toBe(false);
+    expect(at([4, 2, 7], Direction.DOWN)).toBe(true);
+    expect(at([0, 0, 0], Direction.EAST)).toBe(true);
+  });
+
+  it("replaces deepslate's water of a waterlogged block and draws it translucent", () => {
+    const { hooked, translucent } = hookedBuilder(water, solidAt());
+    const mesh = blockMesh("block/stone", 8).merge(
+      blockMesh("block/water_still", 16),
+    );
+    hooked.finishChunkMesh(mesh, [4, 2, 7]);
+    expect(mesh.quads).toHaveLength(2);
+    expect(mesh.quads.some(isWaterQuad)).toBe(false);
+    expect(translucent.quads).toHaveLength(5);
+    expect(translucent.quads.every(isWaterQuad)).toBe(true);
+    const xs = translucent.quads.flatMap((quad) =>
+      quad.vertices().map((vertex) => vertex.pos.x),
+    );
+    expect(Math.min(...xs)).toBeGreaterThan(4);
+    expect(Math.max(...xs)).toBe(5);
+  });
+
+  it("moves the water of a block that always stands in water, such as kelp", () => {
+    const { hooked, translucent } = hookedBuilder(water, solidAt());
+    const mesh = blockMesh("block/kelp", 16).merge(
+      blockMesh("block/water_still", 14),
+    );
+    hooked.finishChunkMesh(mesh, [9, 2, 7]);
+    expect(mesh.quads).toHaveLength(2);
+    expect(mesh.quads.some(isWaterQuad)).toBe(false);
+    expect(translucent.quads).toHaveLength(2);
   });
 });
 

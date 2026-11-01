@@ -43,6 +43,7 @@ import {
   type BlockFinish,
   type MaterialAt,
   type OpaqueAt,
+  type Water,
 } from "./schematicLighting";
 import { atlasBytes, meshBytes, type SchematicView } from "./schematics";
 import type { Box, Solids } from "./walking";
@@ -99,6 +100,13 @@ const FLOOR_LINE: [number, number, number] = [0.28, 0.28, 0.32];
 const BACKDROP: [number, number, number] = [15 / 255, 15 / 255, 19 / 255];
 const PICK_REACH = 1000;
 const FLOOR_MARGIN = 32;
+const DRY = 0;
+const WET = 1;
+const SOAKED = 2;
+const WATER_TEXTURES = [
+  "minecraft:block/water_still",
+  "minecraft:block/water_flow",
+];
 
 class SceneRenderer extends SunlitRenderer {
   aspect?: number;
@@ -282,6 +290,17 @@ export async function createScene(
         block.properties,
       ),
   );
+  const named = view.palette.map(
+    (block) => new BlockState(Identifier.parse(block.name), {}),
+  );
+  const soaked = view.palette.map(
+    (block, index) =>
+      block.properties.waterlogged === "true" && !named[index].isWaterlogged(),
+  );
+  const wet = named.map(
+    (state, index) =>
+      soaked[index] || (state.isWaterlogged() && !state.is("lava")),
+  );
   const tags = view.palette.map(
     (block) => copycatTag(block) ?? partsTag(block),
   );
@@ -297,6 +316,7 @@ export async function createScene(
   const byKey = new Map<number, Placed>();
   const chunkMap = new Map<number, Chunk>();
   const opaqueGrid = new Uint8Array(width * height * length);
+  const wetGrid = new Uint8Array(width * height * length);
   for (let at = 0; at + 3 < view.blocks.length; at += 4) {
     const [x, y, z, state] = view.blocks.slice(at, at + 4);
     const placed: Placed = {
@@ -307,6 +327,7 @@ export async function createScene(
     };
     byKey.set(keyOf(x, y, z), placed);
     if (hides[state]) opaqueGrid[keyOf(x, y, z)] = 1;
+    if (wet[state]) wetGrid[keyOf(x, y, z)] = soaked[state] ? SOAKED : WET;
     const pos: vec3 = [
       Math.floor(x / CHUNK),
       Math.floor(y / CHUNK),
@@ -340,14 +361,19 @@ export async function createScene(
     if (swapped && swapped.length > 0) swapTextures(mesh, swapped);
   };
   await nextFrame();
+  const inside = (x: number, y: number, z: number) =>
+    x >= 0 && y >= 0 && z >= 0 && x < width && y < top && z < length;
   const opaqueAt: OpaqueAt = (x, y, z) =>
-    x >= 0 &&
-    y >= 0 &&
-    z >= 0 &&
-    x < width &&
-    y < top &&
-    z < length &&
-    opaqueGrid[keyOf(x, y, z)] === 1;
+    inside(x, y, z) && opaqueGrid[keyOf(x, y, z)] === 1;
+  const water: Water = {
+    wetAt: (x, y, z) => inside(x, y, z) && wetGrid[keyOf(x, y, z)] !== DRY,
+    soakedAt: (x, y, z) =>
+      inside(x, y, z) && wetGrid[keyOf(x, y, z)] === SOAKED,
+    tiles: WATER_TEXTURES.flatMap((id) => {
+      const tile = view.textures[id];
+      return tile ? [tile] : [];
+    }),
+  };
   const shapes = new Map<number, Box[]>();
 
   function shapesOf(index: number): Box[] {
@@ -402,7 +428,7 @@ export async function createScene(
     structure,
     resources,
     { chunkSize: CHUNK, useInvisibleBlockBuffer: false },
-    { extent, opaqueAt, materialAt, retexture },
+    { extent, opaqueAt, materialAt, retexture, water },
   );
   (renderer as unknown as { gridMesh: Mesh }).gridMesh = floorMesh(
     gl,
