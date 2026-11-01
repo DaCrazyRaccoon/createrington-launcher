@@ -34,30 +34,10 @@ const CHEST_TEXTURES: [(&str, &str); 3] = [
     ("minecraft:trapped_chest", "trapped"),
     ("minecraft:ender_chest", "ender"),
 ];
-/// Models the viewer draws for a block besides those of its blockstate, as its mod draws them in code.
-const DRAWN_PARTS: [(&str, &[&str]); 2] = [
-    (
-        "create:small_bogey",
-        &[
-            "create:block/track/bogey/bogey_frame",
-            "create:block/track/bogey/bogey_wheel",
-            "create:block/shaft",
-        ],
-    ),
-    (
-        "create:large_bogey",
-        &[
-            "create:block/track/bogey/bogey_drive",
-            "create:block/track/bogey/bogey_drive_belt",
-            "create:block/track/bogey/bogey_drive_piston",
-            "create:block/track/bogey/bogey_drive_wheel",
-            "create:block/track/bogey/bogey_drive_wheel_pin",
-            "create:block/shaft",
-        ],
-    ),
-];
-/// The model loaders that read an OBJ file: NeoForge's, and Forge's before it.
-const OBJ_LOADERS: [&str; 2] = ["neoforge:obj", "forge:obj"];
+/// The model loaders that read an OBJ file: NeoForge's, Forge's before it, and Porting Lib's on Fabric.
+const OBJ_LOADERS: [&str; 3] = ["neoforge:obj", "forge:obj", "porting_lib:obj"];
+/// The keys a model names its loader under: the game's, and Porting Lib's beside it.
+const LOADER_KEYS: [&str; 2] = ["loader", "porting_lib:loader"];
 
 /// A jar, or a jar inside one, that holds assets.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -320,8 +300,12 @@ pub(crate) fn full_id(id: &str) -> String {
     }
 }
 
-/// Looks up the blockstate of every block, the models its variants name with their parents, and every texture those name.
-pub(crate) fn resolve(index: &Index, blocks: &BTreeSet<String>) -> Resolved {
+/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, and every texture those name.
+pub(crate) fn resolve(
+    index: &Index,
+    blocks: &BTreeSet<String>,
+    parts: &BTreeSet<String>,
+) -> Resolved {
     let mut files = Files {
         open: HashMap::new(),
     };
@@ -338,11 +322,7 @@ pub(crate) fn resolve(index: &Index, blocks: &BTreeSet<String>) -> Resolved {
         wanted_models.extend(models_of_blockstate(&state));
         resolved.blockstates.insert(block.clone(), state);
     }
-    for (block, parts) in DRAWN_PARTS {
-        if blocks.contains(block) {
-            wanted_models.extend(parts.iter().map(|part| (*part).to_owned()));
-        }
-    }
+    wanted_models.extend(parts.iter().cloned());
     let mut textures = BTreeSet::new();
     while let Some(model) = wanted_models.pop() {
         let id = full_id(&model);
@@ -396,8 +376,13 @@ fn obj_mesh(
     model: &Value,
     models: &BTreeMap<String, Value>,
 ) -> Option<Vec<MeshGroup>> {
-    let loader = model.get("loader")?.as_str()?;
-    if !OBJ_LOADERS.contains(&loader) {
+    let is_obj = LOADER_KEYS.iter().any(|key| {
+        model
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|loader| OBJ_LOADERS.contains(&loader))
+    });
+    if !is_obj {
         return None;
     }
     let file = full_id(model.get("model")?.as_str()?);
@@ -691,7 +676,7 @@ pub(crate) mod tests {
             .iter()
             .map(|id| (*id).to_owned())
             .collect();
-        let resolved = resolve(&index, &blocks);
+        let resolved = resolve(&index, &blocks, &BTreeSet::new());
         assert_eq!(resolved.missing, ["create:shaft"]);
         assert_eq!(
             resolved.blockstates.keys().collect::<Vec<_>>(),
@@ -728,7 +713,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_bogey_brings_the_parts_its_mod_draws_with_obj_models_as_meshes() {
+    fn part_models_are_resolved_and_obj_models_become_meshes() {
         let dir = scratch("bogey");
         let client = dir.join("client.jar");
         jar(
@@ -752,7 +737,7 @@ pub(crate) mod tests {
                 ),
                 (
                     "assets/create/models/block/track/bogey/bogey_frame.json",
-                    br#"{"parent":"create:block/track/bogey/textures","loader":"neoforge:obj","flip_v":true,"model":"create:models/block/track/bogey/bogey_frame.obj"}"#,
+                    br#"{"parent":"create:block/track/bogey/textures","porting_lib:loader":"porting_lib:obj","flip_v":true,"model":"create:models/block/track/bogey/bogey_frame.obj"}"#,
                 ),
                 (
                     "assets/create/models/block/track/bogey/bogey_frame.obj",
@@ -777,7 +762,15 @@ pub(crate) mod tests {
         );
         let index = Index::of(stamps(&client, &dir.join("mods")));
         let blocks: BTreeSet<String> = ["create:small_bogey".to_owned()].into();
-        let resolved = resolve(&index, &blocks);
+        let parts: BTreeSet<String> = [
+            "create:block/track/bogey/bogey_frame",
+            "create:block/track/bogey/bogey_wheel",
+            "create:block/shaft",
+        ]
+        .iter()
+        .map(|id| (*id).to_owned())
+        .collect();
+        let resolved = resolve(&index, &blocks, &parts);
         assert!(resolved.missing.is_empty());
         assert!(resolved
             .models

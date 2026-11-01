@@ -1,8 +1,10 @@
 mod assets;
 mod atlas;
+mod bogeys;
 mod error;
 mod kept;
 mod obj;
+mod pose;
 mod structure;
 
 use std::{
@@ -60,7 +62,7 @@ pub struct Schematic {
 }
 
 /// A block state of a schematic's palette: a block ID and its properties.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteBlock {
@@ -68,6 +70,19 @@ pub struct PaletteBlock {
     pub properties: BTreeMap<String, String>,
     /// For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property.
     pub materials: BTreeMap<String, Material>,
+    /// The models its mod draws for the block in code, such as a train bogey's frame and wheels.
+    pub parts: Vec<Part>,
+}
+
+/// A model a mod draws for a block in code, and where.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Part {
+    /// The model's full ID, one of `models`.
+    pub model: String,
+    /// Sixteen numbers, a 4 x 4 matrix by columns from the model's space into the block's, both in blocks.
+    pub transform: Vec<f32>,
 }
 
 /// A block a copycat copies.
@@ -417,7 +432,24 @@ fn view(path: &Path, index: &Index, atlases: &Kept) -> Result<SchematicView, Sch
             )
         })
         .collect();
-    let resolved = assets::resolve(index, &names);
+    let parts: Vec<Vec<Part>> = structure
+        .palette
+        .iter()
+        .map(|state| {
+            bogeys::parts(&state.name, &state.properties, state.bogey.as_ref())
+                .into_iter()
+                .map(|(model, pose)| Part {
+                    model: model.to_owned(),
+                    transform: pose.columns().to_vec(),
+                })
+                .collect()
+        })
+        .collect();
+    let part_models: BTreeSet<String> = used
+        .iter()
+        .flat_map(|index| parts[*index].iter().map(|part| part.model.clone()))
+        .collect();
+    let resolved = assets::resolve(index, &names, &part_models);
     let atlas = atlas::build(&resolved.textures);
     let mut opaque = Vec::new();
     let mut translucent = Vec::new();
@@ -459,7 +491,9 @@ fn view(path: &Path, index: &Index, atlases: &Kept) -> Result<SchematicView, Sch
         palette: structure
             .palette
             .into_iter()
-            .map(|state| PaletteBlock {
+            .zip(parts)
+            .map(|(state, parts)| PaletteBlock {
+                parts,
                 name: state.name,
                 properties: state.properties,
                 materials: state

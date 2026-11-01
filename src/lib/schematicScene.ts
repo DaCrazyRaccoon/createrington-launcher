@@ -7,8 +7,13 @@ import {
   Mesh,
   type Resources,
 } from "deepslate/render";
-import { installBogeys, type MeshResources } from "./bogeys";
-import { copycatBoxes, copycatTag, installCopycats } from "./copycats";
+import {
+  copycatBoxes,
+  copycatTag,
+  installCopycats,
+  isCopycat,
+} from "./copycats";
+import { installParts, partsTag, type MeshResources } from "./parts";
 import {
   boundsOf,
   castRay,
@@ -32,7 +37,7 @@ import { atlasBytes, type SchematicView } from "./schematics";
 import type { Box, Solids } from "./walking";
 
 installCopycats();
-installBogeys();
+installParts();
 
 export interface Scene {
   built: Promise<void>;
@@ -208,10 +213,9 @@ function elementBox(
 
 function blockShapes(
   block: SchematicView["palette"][number],
-  tag: NbtCompound | undefined,
   resources: Resources,
 ): Box[] {
-  if (tag) return copycatBoxes(block, resources);
+  if (isCopycat(block)) return copycatBoxes(block, resources);
   const id = Identifier.parse(block.name);
   if (NO_COLLISION.test(id.path)) return [];
   const definition = resources.getBlockDefinition(id);
@@ -258,7 +262,9 @@ export async function createScene(
       : block.name;
     return new BlockState(Identifier.parse(name), block.properties);
   });
-  const tags = view.palette.map(copycatTag);
+  const tags = view.palette.map(
+    (block) => copycatTag(block) ?? partsTag(block),
+  );
   const opaque = new Set(view.opaque);
   const hides = view.palette.map((block) => opaque.has(block.name));
   const [width, height, length] = view.size;
@@ -319,7 +325,7 @@ export async function createScene(
   function shapesOf(index: number): Box[] {
     const known = shapes.get(index);
     if (known) return known;
-    const found = blockShapes(view.palette[index], tags[index], resources);
+    const found = blockShapes(view.palette[index], resources);
     shapes.set(index, found);
     return found;
   }
