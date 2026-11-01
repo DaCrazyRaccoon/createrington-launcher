@@ -41,6 +41,8 @@ const EPSILON = 0.02 / 16;
 const UV_EPSILON = 1e-6;
 const COPYCAT_BASE = "create:block/copycat_base";
 const KEEPS_OWN_MODEL = new Set(["railways:copycat_headstock"]);
+export const TRANSLUCENT_COPYCAT = "/translucent";
+const OPAQUE_COPYCAT = "/copycat";
 const AXIS_EPSILON = 0.05;
 const CENTER: Vec3 = [0.5, 0.5, 0.5];
 const UNIT = () => new Box([0, 0, 0], [1, 1, 1]);
@@ -1629,6 +1631,17 @@ const SAME_KIND: Record<string, (material: string) => boolean> = {
 
 export function isCopycat(block: PaletteBlock): boolean {
   return block.name in KINDS && Object.keys(block.materials).length > 0;
+}
+
+export function copycatStateName(
+  block: PaletteBlock,
+  translucent: Set<string>,
+): string {
+  if (!isCopycat(block)) return block.name;
+  const seeThrough = Object.values(block.materials).some((material) =>
+    translucent.has(material.name),
+  );
+  return `${block.name}${seeThrough ? TRANSLUCENT_COPYCAT : OPAQUE_COPYCAT}`;
 }
 
 function sourceOf(

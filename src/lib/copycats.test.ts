@@ -6,7 +6,7 @@ import {
   Cull,
   type Resources,
 } from "deepslate/render";
-import { assembleCopycat, isCopycat } from "./copycats";
+import { assembleCopycat, copycatStateName, isCopycat } from "./copycats";
 import type { PaletteBlock } from "./generated/PaletteBlock";
 
 const STONE = new BlockDefinition(
@@ -82,6 +82,30 @@ describe("isCopycat", () => {
     expect(isCopycat(copycat("copycats:copycat_slab", {}))).toBe(true);
     expect(isCopycat(copycat("copycats:copycat_slab", {}, {}))).toBe(false);
     expect(isCopycat(copycat("minecraft:stone", {}))).toBe(false);
+  });
+});
+
+describe("copycatStateName", () => {
+  it("names a copycat apart from its block so its own model is not drawn under the copy", () => {
+    const translucent = new Set(["minecraft:glass"]);
+    expect(
+      copycatStateName(
+        copycat("railways:copycat_headstock", { facing: "north" }),
+        translucent,
+      ),
+    ).toBe("railways:copycat_headstock/copycat");
+    expect(
+      copycatStateName(
+        copycat("copycats:copycat_slab", {}, { bottom: "minecraft:glass" }),
+        translucent,
+      ),
+    ).toBe("copycats:copycat_slab/translucent");
+    expect(
+      copycatStateName(
+        copycat("railways:copycat_headstock", {}, {}),
+        translucent,
+      ),
+    ).toBe("railways:copycat_headstock");
   });
 });
 
