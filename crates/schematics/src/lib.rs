@@ -7,26 +7,30 @@ mod error;
 mod flaps;
 mod frogports;
 mod kept;
+mod nbt;
 mod obj;
 mod pose;
 mod structure;
+mod swap;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs,
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Component, Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine};
+use flate2::{write::GzEncoder, Compression};
 use launcher_install::{Instance, InstanceId};
 use serde::Serialize;
 use serde_json::Value;
 
 pub use error::{SchematicsError, SchematicsFailure, SchematicsFailureKind};
 pub use structure::NbtError;
+pub use swap::Swaps;
 
 use assets::Index;
 use kept::{Kept, Key};
@@ -151,6 +155,30 @@ pub struct MeshGroup {
     /// How many numbers it has.
     pub count: u32,
 }
+
+/// A block of the instance's jars a schematic's block can be swapped for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SchematicBlock {
+    pub id: String,
+    /// Its English name, when its mod names it.
+    pub name: Option<String>,
+    /// The mod that adds it, by the name the mod gives itself, else by its namespace.
+    pub mod_name: String,
+}
+
+/// Where a schematic with swapped blocks is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveAs {
+    /// Over the schematic's own file.
+    Overwrite,
+    /// As a new schematic of this name, without `.nbt`, next to it.
+    New(String),
+}
+
+/// The most blocks the picker asks pictures for at once.
+const MOST_ICONS: usize = 400;
 
 /// A schematic as it was read, kept while its file keeps the same time and length.
 #[derive(Debug, Clone)]
@@ -283,18 +311,77 @@ impl Schematics {
         }
     }
 
-    /// Reads the schematic and looks up how its blocks look in the instance's jars: the client jar of `minecraft_version` and the mods.
+    /// Reads the schematic, with its blocks swapped as `swaps` says, and looks up how its blocks look in the instance's jars: the client jar of `minecraft_version` and the mods.
     pub async fn view(
         &self,
         instance: &Instance,
         file: &str,
         minecraft_version: &str,
+        swaps: Swaps,
     ) -> Result<SchematicView, SchematicsError> {
         let path = self.file(instance, file).await?;
         let index = self.index(instance, minecraft_version).await?;
         let atlases = self.atlases.clone();
         let meshes = self.meshes.clone();
-        blocking(move || view(&path, &index, &atlases, &meshes)).await
+        blocking(move || view(&path, &index, &atlases, &meshes, &swaps)).await
+    }
+
+    /// Every block the instance's jars describe, by ID, for the swap picker.
+    pub async fn blocks(
+        &self,
+        instance: &Instance,
+        minecraft_version: &str,
+    ) -> Result<Vec<SchematicBlock>, SchematicsError> {
+        let index = self.index(instance, minecraft_version).await?;
+        blocking(move || {
+            Ok(assets::catalog(&index)
+                .into_iter()
+                .map(|block| SchematicBlock {
+                    id: block.id,
+                    name: block.name,
+                    mod_name: block.mod_name,
+                })
+                .collect())
+        })
+        .await
+    }
+
+    /// The picture that stands for each of the blocks, as a `data:` URL of its PNG; a block with none is left out. At most `MOST_ICONS` blocks are looked at.
+    pub async fn block_icons(
+        &self,
+        instance: &Instance,
+        minecraft_version: &str,
+        blocks: Vec<String>,
+    ) -> Result<BTreeMap<String, String>, SchematicsError> {
+        let index = self.index(instance, minecraft_version).await?;
+        let wanted: BTreeSet<String> = blocks.into_iter().take(MOST_ICONS).collect();
+        blocking(move || {
+            Ok(assets::icons(&index, &wanted)
+                .into_iter()
+                .map(|(block, png)| {
+                    (
+                        block,
+                        format!("data:image/png;base64,{}", STANDARD.encode(png)),
+                    )
+                })
+                .collect())
+        })
+        .await
+    }
+
+    /// Writes the schematic with its blocks swapped as `swaps` says, over its file or as a new one, and answers the file name written. Everything else in the file stays as it was.
+    pub async fn save(
+        &self,
+        instance: &Instance,
+        file: &str,
+        minecraft_version: &str,
+        swaps: Swaps,
+        save_as: SaveAs,
+    ) -> Result<String, SchematicsError> {
+        let path = self.file(instance, file).await?;
+        let index = self.index(instance, minecraft_version).await?;
+        let folder = Self::folder(instance);
+        blocking(move || save(&path, &folder, &index, &swaps, save_as)).await
     }
 
     /// Copies `.nbt` files into the schematics folder, each under a name nothing has yet, and answers those names. A file that is not a schematic is refused before anything is copied.
@@ -453,13 +540,84 @@ fn drawn_as_items(structure: &structure::Structure, parts: &[Vec<Part>]) -> BTre
         .collect()
 }
 
+fn targets(index: &Index, swaps: &Swaps) -> swap::Targets {
+    let blocks: BTreeSet<String> = swaps.values().cloned().collect();
+    assets::blockstates(index, &blocks)
+        .iter()
+        .map(|(block, state)| (block.clone(), swap::properties_of(state)))
+        .collect()
+}
+
+fn save(
+    path: &Path,
+    folder: &Path,
+    index: &Index,
+    swaps: &Swaps,
+    save_as: SaveAs,
+) -> Result<String, SchematicsError> {
+    let written = swap::rewrite(&read_structure_bytes(path)?, swaps, &targets(index, swaps))?;
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(&written).map_err(SchematicsError::Save)?;
+    let packed = encoder.finish().map_err(SchematicsError::Save)?;
+    let name = match save_as {
+        SaveAs::Overwrite => {
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or(SchematicsError::UnknownSchematic)?
+                .to_owned();
+            let saving = folder.join(format!(".{name}.saving"));
+            fs::write(&saving, &packed).map_err(SchematicsError::Save)?;
+            if let Err(error) = fs::rename(&saving, path) {
+                let _ = fs::remove_file(&saving);
+                return Err(SchematicsError::Save(error));
+            }
+            name
+        }
+        SaveAs::New(stem) => {
+            let stem = stem.trim();
+            let name = format!("{stem}.{EXTENSION}");
+            if plain(stem) != stem || !is_schematic_name(&name) {
+                return Err(SchematicsError::Name);
+            }
+            let target = folder.join(&name);
+            let mut file = match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target)
+            {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    return Err(SchematicsError::NameTaken)
+                }
+                Err(error) => return Err(SchematicsError::Save(error)),
+            };
+            if let Err(error) = file.write_all(&packed) {
+                drop(file);
+                let _ = fs::remove_file(&target);
+                return Err(SchematicsError::Save(error));
+            }
+            name
+        }
+    };
+    log::info!(
+        "saved the schematic {name} with {} blocks swapped",
+        swaps.len()
+    );
+    Ok(name)
+}
+
 fn view(
     path: &Path,
     index: &Index,
     atlases: &Kept,
     kept_meshes: &Kept,
+    swaps: &Swaps,
 ) -> Result<SchematicView, SchematicsError> {
-    let structure = structure::read(&read_structure_bytes(path)?)?;
+    let mut structure = structure::read(&read_structure_bytes(path)?)?;
+    if !swaps.is_empty() {
+        swap::apply(&mut structure, swaps, &targets(index, swaps));
+    }
     let used: BTreeSet<usize> = structure
         .blocks
         .as_chunks::<4>()
@@ -847,6 +1005,10 @@ mod tests {
                     br#"{"textures":{"0":"create:block/axis"},"elements":[{"from":[6,0,6],"to":[10,16,10],"faces":{}}]}"#,
                 ),
                 ("assets/create/textures/block/axis.png", &shaft),
+                (
+                    "META-INF/neoforge.mods.toml",
+                    b"modLoader=\"javafml\"\n[[mods]]\nmodId=\"create\"\ndisplayName=\"Create\"\n",
+                ),
             ],
         );
     }
@@ -1025,7 +1187,7 @@ mod tests {
         fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
 
         let view = schematics
-            .view(&instance, "ship.nbt", "1.21.1")
+            .view(&instance, "ship.nbt", "1.21.1", Swaps::new())
             .await
             .unwrap();
         assert_eq!(view.size, [2, 2, 1]);
@@ -1058,10 +1220,116 @@ mod tests {
         assert!(schematics.shown(&instance, Some("1.21.1")).await);
 
         let refused = schematics
-            .view(&instance, "ship.nbt", "1.20.1")
+            .view(&instance, "ship.nbt", "1.20.1", Swaps::new())
             .await
             .unwrap_err();
         assert_eq!(refused.kind(), SchematicsFailureKind::NotInstalled);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn swapped_blocks_are_drawn_and_saved_over_the_file_or_as_a_new_one() {
+        let dir = scratch("swap");
+        let instance = instance_in(&dir).await;
+        add_create(&instance);
+        let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+        let folder = Schematics::folder(&instance);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
+
+        let blocks = schematics.blocks(&instance, "1.21.1").await.unwrap();
+        assert_eq!(
+            blocks,
+            [
+                SchematicBlock {
+                    id: "create:shaft".to_owned(),
+                    name: None,
+                    mod_name: "Create".to_owned(),
+                },
+                SchematicBlock {
+                    id: "minecraft:stone".to_owned(),
+                    name: Some("Stone".to_owned()),
+                    mod_name: "Minecraft".to_owned(),
+                },
+            ]
+        );
+        let icons = schematics
+            .block_icons(
+                &instance,
+                "1.21.1",
+                vec!["minecraft:stone".to_owned(), "create:nothing".to_owned()],
+            )
+            .await
+            .unwrap();
+        assert_eq!(icons.keys().collect::<Vec<_>>(), ["minecraft:stone"]);
+        assert!(icons["minecraft:stone"].starts_with("data:image/png;base64,iVBOR"));
+
+        let swaps: Swaps = [("create:shaft".to_owned(), "minecraft:stone".to_owned())].into();
+        let view = schematics
+            .view(&instance, "ship.nbt", "1.21.1", swaps.clone())
+            .await
+            .unwrap();
+        assert_eq!(view.palette[1].name, "minecraft:stone");
+        assert!(view.palette[1].properties.is_empty());
+        assert_eq!(
+            view.blockstates.keys().collect::<Vec<_>>(),
+            ["minecraft:stone"]
+        );
+
+        let saved = schematics
+            .save(
+                &instance,
+                "ship.nbt",
+                "1.21.1",
+                swaps.clone(),
+                SaveAs::New(" ship (stone) ".to_owned()),
+            )
+            .await
+            .unwrap();
+        assert_eq!(saved, "ship (stone).nbt");
+        let read_back = |name: &str| {
+            structure::read(&read_structure_bytes(&folder.join(name)).unwrap()).unwrap()
+        };
+        assert_eq!(
+            read_back("ship (stone).nbt").palette[1].name,
+            "minecraft:stone"
+        );
+        assert_eq!(read_back("ship.nbt").palette[1].name, "create:shaft");
+        for (name, kind) in [
+            ("ship (stone)", SchematicsFailureKind::NameTaken),
+            ("a/b", SchematicsFailureKind::Name),
+            ("..", SchematicsFailureKind::Name),
+            ("", SchematicsFailureKind::Name),
+        ] {
+            let refused = schematics
+                .save(
+                    &instance,
+                    "ship.nbt",
+                    "1.21.1",
+                    swaps.clone(),
+                    SaveAs::New(name.to_owned()),
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(refused.kind(), kind, "{name}");
+        }
+
+        let overwritten = schematics
+            .save(&instance, "ship.nbt", "1.21.1", swaps, SaveAs::Overwrite)
+            .await
+            .unwrap();
+        assert_eq!(overwritten, "ship.nbt");
+        assert_eq!(read_back("ship.nbt").palette[1].name, "minecraft:stone");
+        assert_eq!(
+            schematics
+                .list(&instance)
+                .await
+                .unwrap()
+                .iter()
+                .map(|schematic| schematic.file.as_str())
+                .collect::<Vec<_>>(),
+            ["ship.nbt", "ship (stone).nbt"]
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1207,7 +1475,7 @@ mod tests {
         for schematic in schematics.list(&instance).await.unwrap() {
             let started = std::time::Instant::now();
             let view = schematics
-                .view(&instance, &schematic.file, &version)
+                .view(&instance, &schematic.file, &version, Swaps::new())
                 .await
                 .unwrap();
             println!(

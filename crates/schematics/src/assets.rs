@@ -38,6 +38,10 @@ const CHEST_TEXTURES: [(&str, &str); 3] = [
 const OBJ_LOADERS: [&str; 3] = ["neoforge:obj", "forge:obj", "porting_lib:obj"];
 /// The keys a model names its loader under: the game's, and Porting Lib's beside it.
 const LOADER_KEYS: [&str; 2] = ["loader", "porting_lib:loader"];
+/// Where a mod names itself: NeoForge's file, then Forge's.
+const MODS_TOMLS: [&str; 2] = ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"];
+/// The game's own namespace, which no mods file names.
+const MINECRAFT: (&str, &str) = ("minecraft", "Minecraft");
 
 /// A jar, or a jar inside one, that holds assets.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -61,6 +65,18 @@ pub(crate) struct Index {
     namespaces: HashMap<String, Vec<Source>>,
     nested: Vec<Source>,
     nested_namespaces: Mutex<Option<HashMap<String, Vec<Source>>>>,
+    blocks: BTreeSet<String>,
+    mods: HashMap<String, String>,
+}
+
+/// A block the jars describe, as the swap picker lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CatalogBlock {
+    pub(crate) id: String,
+    /// Its English name, when its mod names it.
+    pub(crate) name: Option<String>,
+    /// The name of the mod that adds it: its `displayName`, else its namespace.
+    pub(crate) mod_name: String,
 }
 
 /// The jars the game would load, client jar first, as they are now.
@@ -97,8 +113,10 @@ impl Index {
     pub(crate) fn of(stamps: Vec<Stamp>) -> Self {
         let mut namespaces: HashMap<String, Vec<Source>> = HashMap::new();
         let mut nested = Vec::new();
+        let mut blocks = BTreeSet::new();
+        let mut mods = HashMap::new();
         for stamp in &stamps {
-            let archive = match Archive::on_disk(&stamp.path) {
+            let mut archive = match Archive::on_disk(&stamp.path) {
                 Ok(archive) => archive,
                 Err(error) => {
                     log::debug!(
@@ -127,12 +145,16 @@ impl Index {
                         inner: Some(name.to_owned()),
                     }),
             );
+            blocks.extend(archive.blocks());
+            mods.extend(archive.mod_names());
         }
         Self {
             stamps,
             namespaces,
             nested,
             nested_namespaces: Mutex::new(None),
+            blocks,
+            mods,
         }
     }
 
@@ -216,6 +238,44 @@ impl Archive {
                     .iter()
                     .any(|folder| path.starts_with(folder));
                 wanted.then(|| namespace.to_owned())
+            })
+            .collect()
+    }
+
+    fn blocks(&self) -> Vec<String> {
+        self.names()
+            .filter_map(|name| {
+                let rest = name.strip_prefix("assets/")?;
+                let (namespace, path) = rest.split_once("/blockstates/")?;
+                let path = path.strip_suffix(".json")?;
+                (!namespace.contains('/') && !path.is_empty())
+                    .then(|| format!("{namespace}:{path}"))
+            })
+            .collect()
+    }
+
+    fn mod_names(&mut self) -> Vec<(String, String)> {
+        let Some(bytes) = MODS_TOMLS
+            .iter()
+            .find_map(|name| self.read(name, MAX_ASSET_BYTES))
+        else {
+            return Vec::new();
+        };
+        let Some(parsed) = std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|text| toml::from_str::<toml::Table>(text).ok())
+        else {
+            return Vec::new();
+        };
+        parsed
+            .get("mods")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                let id = entry.get("modId")?.as_str()?;
+                let name = entry.get("displayName")?.as_str()?.trim();
+                (!name.is_empty() && !name.contains("${")).then(|| (id.to_owned(), name.to_owned()))
             })
             .collect()
     }
@@ -672,6 +732,77 @@ fn names(index: &Index, files: &mut Files, blocks: &BTreeSet<String>) -> BTreeMa
         }
     }
     names
+}
+
+/// Every block the jars describe with a blockstate file, the jars inside mods too, with its English name and the name of its mod.
+pub(crate) fn catalog(index: &Index) -> Vec<CatalogBlock> {
+    let mut files = Files {
+        open: HashMap::new(),
+    };
+    let mut ids = index.blocks.clone();
+    let mut mods = index.mods.clone();
+    for source in &index.nested {
+        if let Some(archive) = files.archive(source) {
+            ids.extend(archive.blocks());
+            for (id, name) in archive.mod_names() {
+                mods.entry(id).or_insert(name);
+            }
+        }
+    }
+    let names = names(index, &mut files, &ids);
+    ids.into_iter()
+        .map(|id| {
+            let namespace = id.split_once(':').map_or("", |(namespace, _)| namespace);
+            let mod_name = match namespace {
+                namespace if namespace == MINECRAFT.0 => MINECRAFT.1.to_owned(),
+                namespace => mods
+                    .get(namespace)
+                    .cloned()
+                    .unwrap_or_else(|| namespace.to_owned()),
+            };
+            CatalogBlock {
+                name: names.get(&id).cloned(),
+                mod_name,
+                id,
+            }
+        })
+        .collect()
+}
+
+/// The blockstate file of each block a jar has one for.
+pub(crate) fn blockstates(index: &Index, blocks: &BTreeSet<String>) -> BTreeMap<String, Value> {
+    let mut files = Files {
+        open: HashMap::new(),
+    };
+    blocks
+        .iter()
+        .filter_map(|block| {
+            let state = files
+                .read(index, block, "blockstates", "json")
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())?;
+            Some((block.clone(), state))
+        })
+        .collect()
+}
+
+/// The picture that stands for each block in a list, as the PNG of the texture `icon_texture` picks.
+pub(crate) fn icons(index: &Index, blocks: &BTreeSet<String>) -> BTreeMap<String, Vec<u8>> {
+    let resolved = resolve(
+        index,
+        blocks,
+        &BTreeSet::new(),
+        &UsedStates::new(),
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+    );
+    resolved
+        .blockstates
+        .iter()
+        .filter_map(|(block, state)| {
+            let texture = icon_texture(state, &resolved.models)?;
+            Some((block.clone(), resolved.textures.get(&texture)?.clone()))
+        })
+        .collect()
 }
 
 /// The texture that stands for a block in a list: the one its first model shows on its side, else on any face.

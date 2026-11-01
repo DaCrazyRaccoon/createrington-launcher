@@ -28,6 +28,14 @@ pub enum SchematicsError {
     Picture,
     #[error("The picture could not be kept. Check that the disk is not full.")]
     Keep(#[source] io::Error),
+    #[error(
+        "That name cannot be a file name. Leave out / \\ : * ? \" < > | and dots at the ends."
+    )]
+    Name,
+    #[error("A schematic with this name already exists.")]
+    NameTaken,
+    #[error("The schematic could not be saved. Check that the disk is not full.")]
+    Save(#[source] io::Error),
     #[error(transparent)]
     Install(#[from] InstallError),
 }
@@ -56,6 +64,9 @@ pub enum SchematicsFailureKind {
     Delete,
     Picture,
     Keep,
+    Name,
+    NameTaken,
+    Save,
     #[serde(untagged)]
     Install(InstallFailureKind),
 }
@@ -73,6 +84,9 @@ impl SchematicsError {
             Self::Delete(_) => SchematicsFailureKind::Delete,
             Self::Picture => SchematicsFailureKind::Picture,
             Self::Keep(_) => SchematicsFailureKind::Keep,
+            Self::Name => SchematicsFailureKind::Name,
+            Self::NameTaken => SchematicsFailureKind::NameTaken,
+            Self::Save(_) => SchematicsFailureKind::Save,
             Self::Install(error) => SchematicsFailureKind::Install(error.kind()),
         }
     }
