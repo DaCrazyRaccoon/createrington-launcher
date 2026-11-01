@@ -1217,6 +1217,12 @@ pub(crate) mod tests {
         );
         let moved = r##"{"from":[0,4,0],"to":[16,8,16],"faces":{"up":{"texture":"#case"}}}"##;
         let moved_item = format!(r#"{{"elements":[{moved},{head}]}}"#);
+        let loaded_item = format!(
+            r#"{{"loader":"neoforge:composite","textures":{{"case":"create:block/case","head":"create:block/head"}},"elements":[{body},{head}]}}"#
+        );
+        let loaded_block = format!(
+            r#"{{"loader":"neoforge:composite","textures":{{"case":"create:block/case"}},"elements":[{body}]}}"#
+        );
         let drum_model = r##"{"textures":{"case":"create:block/case"},"elements":[{"from":[0.0,0,0],"to":[16,4.0,16],"rotation":{"angle":0,"axis":"y","origin":[8,8,8]},"faces":{"up":{"texture":"#case"}}}]}"##;
         jar(
             &dir.join("mods").join("create.jar"),
@@ -1283,6 +1289,24 @@ pub(crate) mod tests {
                     "assets/create/models/item/drum.json",
                     br#"{"parent":"create:block/press/item"}"#,
                 ),
+                (
+                    "assets/create/blockstates/gauge.json",
+                    br#"{"variants":{"":{"model":"create:block/press/block"}}}"#,
+                ),
+                (
+                    "assets/create/models/item/gauge.json",
+                    br#"{"parent":"create:block/gauge/item"}"#,
+                ),
+                ("assets/create/models/block/gauge/item.json", loaded_item.as_bytes()),
+                (
+                    "assets/create/blockstates/valve.json",
+                    br#"{"variants":{"":{"model":"create:block/valve"}}}"#,
+                ),
+                ("assets/create/models/block/valve.json", loaded_block.as_bytes()),
+                (
+                    "assets/create/models/item/valve.json",
+                    br#"{"parent":"create:block/press/item"}"#,
+                ),
                 ("assets/create/textures/block/case.png", b"case png"),
                 ("assets/create/textures/block/head.png", b"head png"),
             ],
@@ -1300,6 +1324,8 @@ pub(crate) mod tests {
                 "create:sides",
                 "create:pair",
                 "create:drum",
+                "create:gauge",
+                "create:valve",
             ]),
             &ids(&[
                 "create:press",
@@ -1308,6 +1334,8 @@ pub(crate) mod tests {
                 "create:sides",
                 "create:pair",
                 "create:drum",
+                "create:gauge",
+                "create:valve",
             ]),
             &UsedStates::new(),
             &BTreeSet::new(),
@@ -1332,6 +1360,15 @@ pub(crate) mod tests {
         assert_eq!(
             resolved.blockstates["create:drum"]["variants"][""]["model"],
             "create:item/drum"
+        );
+        assert_eq!(
+            resolved.blockstates["create:gauge"]["variants"][""]["model"],
+            "create:block/press/block"
+        );
+        assert!(!resolved.models.contains_key("create:block/gauge/item"));
+        assert_eq!(
+            resolved.blockstates["create:valve"]["variants"][""]["model"],
+            "create:block/valve"
         );
         let pole = &resolved.blockstates["create:pole"]["multipart"];
         assert_eq!(pole[0]["apply"]["model"], "create:item/pole");
