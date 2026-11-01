@@ -5,7 +5,7 @@ import {
   useState,
   type PointerEvent,
 } from "react";
-import { Button, cn, Tabs, TabsList } from "@createrington/ui";
+import { Tabs, TabsList } from "@createrington/ui";
 import {
   Camera as CameraIcon,
   Check,
@@ -41,6 +41,7 @@ import { Hint } from "@/components/ui/hint";
 import { SegmentTab } from "@/components/ui/tabs";
 import { KeysPopover } from "@/pages/modpack/schematics/components/KeysPopover";
 import { PlaybackBar } from "@/pages/modpack/schematics/components/PlaybackBar";
+import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
 import { useCanvasRecording } from "@/pages/modpack/schematics/hooks/use-canvas-recording";
 import {
   useSchematicCamera,
@@ -66,11 +67,8 @@ interface LastDraw {
 
 const SAVED_TITLE = "Saved to Screenshots";
 const SHOW_LABEL = "Show";
-const PRESSED_BUTTON =
-  "bg-white/10 text-primary shadow-sm hover:bg-white/10 hover:text-primary";
 const SHOT_MS = 1500;
 const CLICK_SLACK_PX = 4;
-const ICON_BUTTON = "text-muted-foreground";
 
 function samePick(a: Pick | null, b: Pick | null): boolean {
   if (a === null || b === null) return a === b;
@@ -103,7 +101,7 @@ const TOOLS: IconTab<Tool>[] = [
 ];
 
 const ICON_TAB =
-  "w-7 px-0 aria-selected:bg-white/10 aria-selected:text-primary aria-selected:shadow-sm";
+  "w-7 px-0 not-aria-selected:hover:text-foreground aria-selected:bg-white/10 aria-selected:text-primary aria-selected:shadow-sm";
 const MIDDLE_BUTTON = 1;
 
 const CANNOT_DRAW = "This schematic could not be drawn.";
@@ -121,9 +119,8 @@ const HELD_HINTS: Record<CameraMode, string> = {
 };
 const VIEW_GROUP =
   "bg-background/85 absolute top-2 right-2 flex h-8 items-center rounded-lg p-0.5 ring-1 ring-white/8";
-const VIEW_BUTTON = "size-7 rounded-md";
 const RECORDING_BUTTON =
-  "bg-destructive/15 text-destructive shadow-sm hover:bg-destructive/15 hover:text-destructive";
+  "aria-pressed:bg-destructive/15 aria-pressed:text-destructive";
 export function SchematicCanvas({
   instance,
   name,
@@ -482,60 +479,46 @@ export function SchematicCanvas({
       </div>
       <div className={VIEW_GROUP}>
         <Hint text="Lighting (L)" side="bottom">
-          <Button
-            variant="ghost"
-            size="icon-sm"
+          <ViewerButton
             aria-label="Lighting"
             aria-pressed={lit}
-            className={cn(VIEW_BUTTON, lit ? PRESSED_BUTTON : ICON_BUTTON)}
             disabled={!ready}
             onClick={toggleSun}
           >
             <Sun />
-          </Button>
+          </ViewerButton>
         </Hint>
         <Hint text="Capture (C)" side="bottom">
-          <Button
-            variant="ghost"
-            size="icon-sm"
+          <ViewerButton
             aria-label="Capture"
-            className={cn(VIEW_BUTTON, ICON_BUTTON)}
             disabled={!ready}
             onClick={capture}
           >
             {shot ? <Check className="text-success" /> : <CameraIcon />}
-          </Button>
+          </ViewerButton>
         </Hint>
         <Hint
           text={recorder.recording ? "Stop recording" : "Record a video"}
           side="bottom"
         >
-          <Button
-            variant="ghost"
-            size="icon-sm"
+          <ViewerButton
             aria-label={recorder.recording ? "Stop recording" : "Record"}
             aria-pressed={recorder.recording}
-            className={cn(
-              VIEW_BUTTON,
-              recorder.recording ? RECORDING_BUTTON : ICON_BUTTON,
-            )}
+            className={RECORDING_BUTTON}
             disabled={!ready}
             onClick={recorder.toggle}
           >
             <CircleDot />
-          </Button>
+          </ViewerButton>
         </Hint>
         <Hint text="Reset (R)" side="bottom">
-          <Button
-            variant="ghost"
-            size="icon-sm"
+          <ViewerButton
             aria-label="Reset"
-            className={cn(VIEW_BUTTON, ICON_BUTTON)}
             disabled={!ready}
             onClick={rig.reset}
           >
             <RotateCcw />
-          </Button>
+          </ViewerButton>
         </Hint>
       </div>
       {recorder.recording && (

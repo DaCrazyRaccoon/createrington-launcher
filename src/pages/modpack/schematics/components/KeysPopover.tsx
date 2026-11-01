@@ -1,10 +1,6 @@
-import {
-  Button,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@createrington/ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@createrington/ui";
 import { CircleHelp } from "lucide-react";
+import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
 import type { CameraMode } from "@/pages/modpack/schematics/hooks/use-schematic-camera";
 
 interface KeysPopoverProps {
@@ -69,17 +65,13 @@ function KeyRows({ rows }: { rows: [string, string][] }) {
 export function KeysPopover({ mode, disabled }: KeysPopoverProps) {
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Keys"
-          className="bg-background/85 text-muted-foreground size-8 rounded-lg ring-1 ring-white/8 aria-expanded:text-foreground"
-          disabled={disabled}
-        >
-          <CircleHelp />
-        </Button>
-      </PopoverTrigger>
+      <div className="bg-background/85 flex h-8 items-center rounded-lg p-0.5 ring-1 ring-white/8">
+        <PopoverTrigger asChild>
+          <ViewerButton aria-label="Keys" disabled={disabled}>
+            <CircleHelp />
+          </ViewerButton>
+        </PopoverTrigger>
+      </div>
       <PopoverContent
         side="bottom"
         align="start"

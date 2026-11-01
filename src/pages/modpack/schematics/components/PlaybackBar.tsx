@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
 import {
   Button,
-  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -16,6 +15,7 @@ import {
 import { ChevronUp, Pause, Play, Repeat, Video } from "lucide-react";
 import type { AnimationKind } from "@/lib/schematicAnimation";
 import { Hint } from "@/components/ui/hint";
+import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
 import type { Playback } from "@/pages/modpack/schematics/hooks/use-schematic-playback";
 
 interface PlaybackBarProps {
@@ -45,8 +45,6 @@ const SHOWPIECES: Choice[] = [
 
 const CHOICES = [...BUILDS, ...SHOWPIECES];
 const TRACK_STEPS = 1000;
-const ICON_BUTTON = "text-muted-foreground";
-const PRESSED_BUTTON = "text-primary hover:text-primary";
 
 function PlaybackTrack({ playback, disabled }: PlaybackBarProps) {
   const progress = useSyncExternalStore(
@@ -102,15 +100,10 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
       <span className="h-4 w-px shrink-0 bg-white/10" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 shrink-0 gap-1.5 px-2 text-xs font-normal"
-            disabled={disabled}
-          >
+          <ViewerButton className="text-foreground px-2" disabled={disabled}>
             {chosen?.short}
             <ChevronUp className="text-muted-foreground" />
-          </Button>
+          </ViewerButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="end" className="w-60">
           <DropdownMenuRadioGroup
@@ -151,32 +144,24 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
         </DropdownMenuContent>
       </DropdownMenu>
       <Hint text="Speed" side="top">
-        <Button
-          variant="ghost"
-          size="sm"
+        <ViewerButton
           aria-label={`Speed ${playback.speed}x`}
-          className="h-8 w-10 shrink-0 px-0 text-xs font-normal tabular-nums"
+          className="text-foreground w-10 tabular-nums"
           disabled={disabled}
           onClick={playback.nextSpeed}
         >
           {playback.speed}x
-        </Button>
+        </ViewerButton>
       </Hint>
       <Hint text="Loop" side="top">
-        <Button
-          variant="ghost"
-          size="icon-sm"
+        <ViewerButton
           aria-label="Loop"
           aria-pressed={playback.loop}
-          className={cn(
-            "shrink-0",
-            playback.loop ? PRESSED_BUTTON : ICON_BUTTON,
-          )}
           disabled={disabled}
           onClick={playback.toggleLoop}
         >
           <Repeat />
-        </Button>
+        </ViewerButton>
       </Hint>
     </div>
   );
