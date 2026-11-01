@@ -74,6 +74,7 @@ export function PackTable({ items }: { items: PackItem[] }) {
       rowHeight={ROW_HEIGHT}
       edgePadding={EDGE_PADDING}
       onRowClick={(item) => item.onOpen?.()}
+      onRowContextMenu={(item, event) => item.onMenu?.(event)}
     />
   );
 }

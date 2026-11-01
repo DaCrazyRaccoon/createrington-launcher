@@ -78,7 +78,7 @@ export function PackVersionsTab({
     {
       key: "version",
       header: "Version",
-      width: 228,
+      width: 216,
       grow: 2,
       render: (file) => (
         <div className="flex min-w-0 items-center gap-1.5">
@@ -114,7 +114,7 @@ export function PackVersionsTab({
     {
       key: "loader",
       header: "Mod loader",
-      width: 120,
+      width: 112,
       grow: 2,
       cellClassName: "text-muted-foreground",
       render: (file) => (

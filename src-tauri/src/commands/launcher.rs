@@ -57,6 +57,11 @@ pub async fn release_notes_seen(app: AppHandle) -> Result<(), ShellFailure> {
 }
 
 #[tauri::command]
+pub fn window_show(app: AppHandle) {
+    window::show_main(&app);
+}
+
+#[tauri::command]
 pub fn logs_open(app: AppHandle) -> Result<(), ShellFailure> {
     let folder = app.path().app_log_dir().map_err(ShellError::from)?;
     app.opener()

@@ -15,6 +15,7 @@ pub mod schematics;
 pub mod screenshots;
 pub mod servers;
 pub mod settings;
+pub mod shortcuts;
 pub mod update;
 
 use std::sync::Arc;

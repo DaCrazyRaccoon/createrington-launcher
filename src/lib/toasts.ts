@@ -103,6 +103,10 @@ export function showSaved(
   );
 }
 
+export function showShortcutMade(name: string | null): void {
+  if (name !== null) showSaved("Shortcut created", name);
+}
+
 export function holdToasts(): void {
   live.forEach((card, id) => toast.custom(card, { id, duration: Infinity }));
 }
