@@ -17,9 +17,14 @@ const MAX_SIDE: i32 = 4096;
 const END: u8 = 0;
 const INT: u8 = 3;
 const BYTE: u8 = 1;
+const FLOAT: u8 = 5;
 const STRING: u8 = 8;
 const LIST: u8 = 9;
 const COMPOUND: u8 = 10;
+const INT_ARRAY: u8 = 11;
+
+const BELT: &str = "create:belt";
+const FROGPORT: &str = "create:package_frogport";
 
 /// Blocks that stand for nothing: a structure stores them, nobody draws them.
 const EMPTY_BLOCKS: [&str; 4] = [
@@ -54,13 +59,63 @@ pub(crate) const MATERIAL: &str = "material";
 /// The block a copycat part holds when nothing was copied into it.
 const NO_MATERIAL: &str = "create:copycat_base";
 
-/// One block state of the palette: a block ID and its properties. A copycat also names the blocks it copies, by part, and a train bogey what its block data says of its look.
+/// One block state of the palette: a block ID and its properties. A copycat also names the blocks it copies, by part, and a train bogey, a belt and a Frogport what their block data says of their look.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct State {
     pub(crate) name: String,
     pub(crate) properties: BTreeMap<String, String>,
     pub(crate) materials: BTreeMap<String, Material>,
     pub(crate) bogey: Option<Bogey>,
+    pub(crate) belt: Option<Belt>,
+    pub(crate) frogport: Option<Frogport>,
+}
+
+/// What a belt's block data says of its look, kept only when it differs from a bare belt.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub(crate) struct Belt {
+    pub(crate) casing: Casing,
+    /// Whether a cased belt wears a cover over its casing.
+    pub(crate) covered: bool,
+    /// The dye's name in lower case, as Create names the dyed belt textures.
+    pub(crate) dye: Option<String>,
+}
+
+/// The casing a belt's block data names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub(crate) enum Casing {
+    #[default]
+    None,
+    Andesite,
+    Brass,
+}
+
+/// What a Frogport's block data says of its look: the way it faces and whether it wears goggles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Frogport {
+    yaw_bits: u32,
+    pub(crate) goggles: bool,
+}
+
+impl Frogport {
+    pub(crate) fn new(yaw: f32, goggles: bool) -> Self {
+        Self {
+            yaw_bits: yaw.to_bits(),
+            goggles,
+        }
+    }
+
+    /// The way it faces, in the degrees Create turns it by.
+    pub(crate) fn yaw(self) -> f32 {
+        f32::from_bits(self.yaw_bits)
+    }
+}
+
+/// Where a Frogport's block data says it sends packages: a block relative to it, and on a chain conveyor how far along the chain toward which neighbour.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct Target {
+    pub(crate) relative: [i32; 3],
+    pub(crate) chain_pos: Option<f32>,
+    pub(crate) connection: Option<[i32; 3]>,
 }
 
 /// What a train bogey's block data says of its look: the style chosen, and whether it hangs upside down.
@@ -76,11 +131,16 @@ pub(crate) struct Bogey {
 struct Data {
     materials: BTreeMap<String, Material>,
     bogey: Option<Bogey>,
+    belt: Option<Belt>,
+    frogport: Option<Frogport>,
 }
 
 impl Data {
     fn is_empty(&self) -> bool {
-        self.materials.is_empty() && self.bogey.is_none()
+        self.materials.is_empty()
+            && self.bogey.is_none()
+            && self.belt.is_none()
+            && self.frogport.is_none()
     }
 }
 
@@ -201,6 +261,8 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
                             palette.push(State {
                                 materials: data.materials.clone(),
                                 bogey: data.bogey.clone(),
+                                belt: data.belt.clone(),
+                                frogport: data.frogport,
                                 ..palette[*index].clone()
                             });
                             palette.len() - 1
@@ -248,6 +310,10 @@ impl Reader<'_> {
     fn i32(&mut self) -> Result<i32, NbtError> {
         let bytes = self.take(4)?;
         Ok(i32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    }
+
+    fn f32(&mut self) -> Result<f32, NbtError> {
+        Ok(f32::from_bits(self.i32()? as u32))
     }
 
     fn length(&mut self) -> Result<usize, NbtError> {
@@ -333,12 +399,35 @@ impl Reader<'_> {
         Ok(material)
     }
 
-    /// What of a block's data the viewer draws by. The materials a copycat names: `Material` for a copycat of one part, `material_data` with a `material` a part for the rest, a part that holds nothing left out. A bogey's `BogeyData`: its `BogeyStyle` and `UpsideDown`.
+    /// What of a block's data the viewer draws by. The materials a copycat names: `Material` for a copycat of one part, `material_data` with a `material` a part for the rest, a part that holds nothing left out. A bogey's `BogeyData`: its `BogeyStyle` and `UpsideDown`. A belt's `Casing`, `Covered` and `Dye`. A Frogport's `PlacedYaw`, `Goggles` and `Target`.
     fn data(&mut self) -> Result<Data, NbtError> {
         let mut materials = BTreeMap::new();
         let mut bogey = None;
+        let mut id = None;
+        let mut belt = Belt::default();
+        let mut placed_yaw = 0.0;
+        let mut goggles = false;
+        let mut target = None;
         while let Some((kind, name)) = self.entry()? {
             match (kind, name.as_str()) {
+                (STRING, "id") => id = Some(self.string()?),
+                (STRING, "Casing") => {
+                    belt.casing = match self.string()?.as_str() {
+                        "ANDESITE" => Casing::Andesite,
+                        "BRASS" => Casing::Brass,
+                        _ => Casing::None,
+                    }
+                }
+                (BYTE, "Covered") => belt.covered = self.u8()? != 0,
+                (STRING, "Dye") => {
+                    let dye = self.string()?.to_ascii_lowercase();
+                    if !dye.is_empty() && dye.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                        belt.dye = Some(dye);
+                    }
+                }
+                (FLOAT, "PlacedYaw") => placed_yaw = self.f32()?,
+                (BYTE, "Goggles") => goggles = self.u8()? != 0,
+                (COMPOUND, "Target") => target = Some(self.target()?),
                 (COMPOUND, "Material") => {
                     materials.insert(MATERIAL.to_owned(), self.material(4)?);
                 }
@@ -363,7 +452,58 @@ impl Reader<'_> {
             }
         }
         materials.retain(|_, material| material.name != NO_MATERIAL);
-        Ok(Data { materials, bogey })
+        let belt = (id.as_deref() == Some(BELT) && belt != Belt::default()).then_some(belt);
+        let frogport = (id.as_deref() == Some(FROGPORT)).then(|| {
+            Frogport::new(
+                crate::frogports::facing(placed_yaw, target.as_ref()),
+                goggles,
+            )
+        });
+        Ok(Data {
+            materials,
+            bogey,
+            belt,
+            frogport,
+        })
+    }
+
+    /// A package port's `Target`: `relative_pos`, and for a chain conveyor `chain_pos` and `connection`.
+    fn target(&mut self) -> Result<Target, NbtError> {
+        let mut target = Target::default();
+        while let Some((kind, name)) = self.entry()? {
+            match (kind, name.as_str()) {
+                (INT_ARRAY | LIST, "relative_pos") => {
+                    if let Some(relative) = self.three_ints(kind, 5)? {
+                        target.relative = relative;
+                    }
+                }
+                (INT_ARRAY | LIST, "connection") => target.connection = self.three_ints(kind, 5)?,
+                (FLOAT, "chain_pos") => target.chain_pos = Some(self.f32()?),
+                _ => self.skip(kind, 5)?,
+            }
+        }
+        Ok(target)
+    }
+
+    /// A block position written as an int array or a list of ints, or `None` when it is not three ints.
+    fn three_ints(&mut self, kind: u8, depth: usize) -> Result<Option<[i32; 3]>, NbtError> {
+        let count = if kind == INT_ARRAY {
+            self.length()?
+        } else {
+            let (item, count) = self.list_header()?;
+            if item != INT {
+                for _ in 0..count {
+                    self.skip(item, depth + 1)?;
+                }
+                return Ok(None);
+            }
+            count
+        };
+        let mut values = Vec::with_capacity(count.min(3));
+        for _ in 0..count {
+            values.push(self.i32()?);
+        }
+        Ok(<[i32; 3]>::try_from(values).ok())
     }
 
     fn bogey(&mut self) -> Result<Bogey, NbtError> {
@@ -718,6 +858,111 @@ pub(crate) mod tests {
                 upside_down: true,
             })
         );
+    }
+
+    #[test]
+    fn a_belt_gets_a_palette_entry_of_its_own_only_when_its_data_changes_its_look() {
+        let data = |id: &str, casing: &str, covered: u8, dye: Option<&str>| {
+            let mut entries = vec![
+                entry(STRING, "id", &string(id)),
+                entry(STRING, "Casing", &string(casing)),
+                entry(BYTE, "Covered", &[covered]),
+                entry(INT, "Length", &5i32.to_be_bytes()),
+            ];
+            if let Some(dye) = dye {
+                entries.push(entry(STRING, "Dye", &string(dye)));
+            }
+            compound(&entries)
+        };
+        let palette = list_of_compounds(&[state(
+            "create:belt",
+            &[("slope", "horizontal"), ("part", "middle")],
+        )]);
+        let blocks = list_of_compounds(&[
+            copycat([0, 0, 0], 0, &data("create:belt", "NONE", 0, None)),
+            copycat(
+                [1, 0, 0],
+                0,
+                &data("create:belt", "ANDESITE", 1, Some("LIGHT_BLUE")),
+            ),
+            copycat([2, 0, 0], 0, &data("create:belt", "BRASS", 0, Some("../x"))),
+            copycat([3, 0, 0], 0, &data("create:other", "BRASS", 1, None)),
+        ]);
+        let mut root = vec![COMPOUND, 0, 0];
+        root.extend(entry(LIST, "size", &ints(&[4, 1, 1])));
+        root.extend(entry(LIST, "palette", &palette));
+        root.extend(entry(LIST, "blocks", &blocks));
+        root.push(END);
+        let structure = read(&root).unwrap();
+        assert_eq!(
+            structure.blocks,
+            vec![0, 0, 0, 0, 1, 0, 0, 1, 2, 0, 0, 2, 3, 0, 0, 0]
+        );
+        assert_eq!(
+            structure.palette[1].belt,
+            Some(Belt {
+                casing: Casing::Andesite,
+                covered: true,
+                dye: Some("light_blue".to_owned()),
+            })
+        );
+        assert_eq!(
+            structure.palette[2].belt,
+            Some(Belt {
+                casing: Casing::Brass,
+                ..Belt::default()
+            })
+        );
+        assert_eq!(structure.palette[1].properties["part"], "middle");
+    }
+
+    #[test]
+    fn a_frogport_keeps_the_way_it_faces_and_its_goggles() {
+        let float = |value: f32| value.to_bits().to_be_bytes();
+        let int_array = |values: [i32; 3]| {
+            let mut bytes = 3i32.to_be_bytes().to_vec();
+            for value in values {
+                bytes.extend(value.to_be_bytes());
+            }
+            bytes
+        };
+        let placed = compound(&[
+            entry(STRING, "id", &string("create:package_frogport")),
+            entry(FLOAT, "PlacedYaw", &float(157.5)),
+        ]);
+        let aimed = compound(&[
+            entry(STRING, "id", &string("create:package_frogport")),
+            entry(FLOAT, "PlacedYaw", &float(12.0)),
+            entry(BYTE, "Goggles", &[1]),
+            entry(
+                COMPOUND,
+                "Target",
+                &compound(&[
+                    entry(STRING, "type", &string("create:train_station")),
+                    entry(INT_ARRAY, "relative_pos", &int_array([-2, 0, 0])),
+                ]),
+            ),
+        ]);
+        let palette =
+            list_of_compounds(&[state("create_vibrant_vaults:lime_package_frogport", &[])]);
+        let blocks = list_of_compounds(&[
+            copycat([0, 0, 0], 0, &placed),
+            copycat([1, 0, 0], 0, &aimed),
+        ]);
+        let mut root = vec![COMPOUND, 0, 0];
+        root.extend(entry(LIST, "size", &ints(&[2, 1, 1])));
+        root.extend(entry(LIST, "palette", &palette));
+        root.extend(entry(LIST, "blocks", &blocks));
+        root.push(END);
+        let structure = read(&root).unwrap();
+        assert_eq!(structure.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2]);
+        assert_eq!(
+            structure.palette[1].frogport,
+            Some(Frogport::new(157.5, false))
+        );
+        let aimed = structure.palette[2].frogport.unwrap();
+        assert!(aimed.goggles);
+        assert!((aimed.yaw() - 90.0).abs() < 1e-3, "{}", aimed.yaw());
     }
 
     #[test]

@@ -16,4 +16,8 @@ export type PaletteBlock = {
    * The models its mod draws for the block in code, such as a train bogey's frame and wheels.
    */
   parts: Array<Part>;
+  /**
+   * The textures its mod draws in place of others on the block and its parts, by the texture a model names, such as a dyed belt's colour.
+   */
+  swappedTextures: { [key in string]: string };
 };
