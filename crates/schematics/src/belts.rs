@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    pose::Pose,
+    pose::{horizontal_angle, Pose},
     structure::{Belt, Casing},
 };
 
@@ -126,17 +126,6 @@ pub(crate) fn swapped_textures(name: &str, belt: Option<&Belt>) -> BTreeMap<Stri
         swapped.insert(BRASS_CASING.to_owned(), ANDESITE_CASING.to_owned());
     }
     swapped
-}
-
-/// The turn Create gives a block facing a direction, in degrees.
-fn horizontal_angle(facing: &str) -> Option<f32> {
-    match facing {
-        "south" => Some(0.0),
-        "west" => Some(-90.0),
-        "north" => Some(180.0),
-        "east" => Some(-270.0),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
