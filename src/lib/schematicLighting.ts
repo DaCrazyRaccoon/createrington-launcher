@@ -271,6 +271,10 @@ const SHADOW_UNIT = 1;
 const NO_HIGHLIGHT = -1;
 const DIMMED = 0.22;
 
+const FULL_DAY_ELEVATION = Math.PI * 0.36;
+const WHITE_DAY: Daylight = { sun: [1, 1, 1], sky: [1, 1, 1] };
+const DAWN_SUN: [number, number, number] = [1, 0.42, 0.18];
+const DAWN_SKY: [number, number, number] = [0.38, 0.43, 0.68];
 const DROP_BLOCKS = 1.5;
 const EXPLODE_SPREAD = 0.35;
 const STILL: Animated = { build: 2, span: 1, explode: 0 };
@@ -379,6 +383,8 @@ ${GHOST_DECL}
   uniform highp float shadowTexel;
   uniform highp float shadowBias;
   uniform highp vec3 sunDir;
+  uniform highp vec3 sunColor;
+  uniform highp vec3 skyColor;
 
   float unpack(vec4 stored) {
     return dot(stored, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
@@ -413,7 +419,7 @@ ${GHOST_DECL}
     }
     float sky = normal.y * 0.5 + 0.5;
     float ambient = ${GROUND.toFixed(3)} + ${(SKY - GROUND).toFixed(3)} * sky;
-    float light = (ambient + ${SUNLIGHT.toFixed(3)} * sun) * vOcclusion;
+    vec3 light = (ambient * skyColor + ${SUNLIGHT.toFixed(3)} * sun * sunColor) * vOcclusion;
 ${GHOST_FRAGMENT}
     gl_FragColor = vec4(texColor.rgb * vTintColor * light, alpha);
   }
@@ -697,6 +703,20 @@ export function finishWith(
   };
 }
 
+export interface Daylight {
+  sun: [number, number, number];
+  sky: [number, number, number];
+}
+
+/** The colour of the sunlight and of the sky's light for a sun direction: warm and dim when the sun stands low, white at noon. */
+export function daylight(toward: [number, number, number]): Daylight {
+  const t = clamp01(Math.asin(clamp01(toward[1])) / FULL_DAY_ELEVATION);
+  const day = t * t * (3 - 2 * t);
+  const mix = (low: [number, number, number]) =>
+    low.map((part) => part + (1 - part) * day) as [number, number, number];
+  return { sun: mix(DAWN_SUN), sky: mix(DAWN_SKY) };
+}
+
 /** The side of the square shadow map for an extent: about 12 texels per block, a power of two between 512 and the largest the GPU allows. */
 export function shadowMapSize(extent: Extent, largest: number): number {
   const sides = [0, 1, 2].map((axis) => extent.high[axis] - extent.low[axis]);
@@ -788,6 +808,7 @@ export class SunlitRenderer extends StructureRenderer {
   private readonly cells: [number, number, number];
   private sun: SunFrame;
   private sunDir: [number, number, number] = SUN;
+  private daylight: Daylight = WHITE_DAY;
   private animation: Animated = STILL;
   private appear: Float32Array | null = null;
   private shadowStale = true;
@@ -938,6 +959,7 @@ export class SunlitRenderer extends StructureRenderer {
     const next = toward ?? SUN;
     if (next === this.sunDir) return;
     this.sunDir = next;
+    this.daylight = toward ? daylight(toward) : WHITE_DAY;
     this.sun = sunFrame(this.extent, this.shadowSize, next);
     this.shadowStale = true;
   }
@@ -973,6 +995,8 @@ export class SunlitRenderer extends StructureRenderer {
     this.animate(this.sunProgram);
     this.setUniform("mLight", this.sun.matrix);
     gl.uniform3fv(this.where("sunDir"), this.sunDir);
+    gl.uniform3fv(this.where("sunColor"), this.daylight.sun);
+    gl.uniform3fv(this.where("skyColor"), this.daylight.sky);
     gl.uniform1f(this.where("shadowTexel"), 1 / this.shadowSize);
     gl.uniform1f(
       this.where("shadowBias"),
