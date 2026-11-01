@@ -68,6 +68,8 @@ pub(crate) struct State {
     pub(crate) bogey: Option<Bogey>,
     pub(crate) belt: Option<Belt>,
     pub(crate) frogport: Option<Frogport>,
+    /// For a belt tunnel, the sides with flaps: one bit per direction number the game stores.
+    pub(crate) flaps: Option<u8>,
 }
 
 /// What a belt's block data says of its look, kept only when it differs from a bare belt.
@@ -133,6 +135,7 @@ struct Data {
     bogey: Option<Bogey>,
     belt: Option<Belt>,
     frogport: Option<Frogport>,
+    flaps: Option<u8>,
 }
 
 impl Data {
@@ -141,6 +144,7 @@ impl Data {
             && self.bogey.is_none()
             && self.belt.is_none()
             && self.frogport.is_none()
+            && self.flaps.is_none()
     }
 }
 
@@ -263,6 +267,7 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
                                 bogey: data.bogey.clone(),
                                 belt: data.belt.clone(),
                                 frogport: data.frogport,
+                                flaps: data.flaps,
                                 ..palette[*index].clone()
                             });
                             palette.len() - 1
@@ -399,7 +404,7 @@ impl Reader<'_> {
         Ok(material)
     }
 
-    /// What of a block's data the viewer draws by. The materials a copycat names: `Material` for a copycat of one part, `material_data` with a `material` a part for the rest, a part that holds nothing left out. A bogey's `BogeyData`: its `BogeyStyle` and `UpsideDown`. A belt's `Casing`, `Covered` and `Dye`. A Frogport's `PlacedYaw`, `Goggles` and `Target`.
+    /// What of a block's data the viewer draws by. The materials a copycat names: `Material` for a copycat of one part, `material_data` with a `material` a part for the rest, a part that holds nothing left out. A bogey's `BogeyData`: its `BogeyStyle` and `UpsideDown`. A belt's `Casing`, `Covered` and `Dye`. A Frogport's `PlacedYaw`, `Goggles` and `Target`. A belt tunnel's `Flaps`.
     fn data(&mut self) -> Result<Data, NbtError> {
         let mut materials = BTreeMap::new();
         let mut bogey = None;
@@ -408,9 +413,11 @@ impl Reader<'_> {
         let mut placed_yaw = 0.0;
         let mut goggles = false;
         let mut target = None;
+        let mut flaps = 0u8;
         while let Some((kind, name)) = self.entry()? {
             match (kind, name.as_str()) {
                 (STRING, "id") => id = Some(self.string()?),
+                (LIST, "Flaps") => flaps = self.directions(4)?,
                 (STRING, "Casing") => {
                     belt.casing = match self.string()?.as_str() {
                         "ANDESITE" => Casing::Andesite,
@@ -459,12 +466,33 @@ impl Reader<'_> {
                 goggles,
             )
         });
+        let tunnel = id
+            .as_deref()
+            .is_some_and(|id| crate::flaps::TUNNELS.contains(&id));
+        let flaps = (tunnel && flaps != 0).then_some(flaps);
         Ok(Data {
             materials,
             bogey,
             belt,
             frogport,
+            flaps,
         })
+    }
+
+    /// A list of direction numbers as one bit each; a number outside the six directions or an entry that is not an int is left out.
+    fn directions(&mut self, depth: usize) -> Result<u8, NbtError> {
+        let (item, count) = self.list_header()?;
+        let mut bits = 0u8;
+        for _ in 0..count {
+            if item != INT {
+                self.skip(item, depth + 1)?;
+                continue;
+            }
+            if let Ok(number @ 0..=5) = u8::try_from(self.i32()?) {
+                bits |= 1 << number;
+            }
+        }
+        Ok(bits)
     }
 
     /// A package port's `Target`: `relative_pos`, and for a chain conveyor `chain_pos` and `connection`. `None` when its `relative_pos` cannot be read, so the port is drawn as if it had no target.
@@ -978,6 +1006,36 @@ pub(crate) mod tests {
         let aimed = structure.palette[2].frogport.unwrap();
         assert!(aimed.goggles);
         assert!((aimed.yaw() - 90.0).abs() < 1e-3, "{}", aimed.yaw());
+    }
+
+    #[test]
+    fn a_tunnel_keeps_the_sides_its_flaps_hang_on() {
+        let data = |id: &str, flaps: &[i32]| {
+            compound(&[
+                entry(STRING, "id", &string(id)),
+                entry(LIST, "Flaps", &ints(flaps)),
+                entry(LIST, "Sides", &ints(flaps)),
+            ])
+        };
+        let palette = list_of_compounds(&[state("create:brass_tunnel", &[("axis", "x")])]);
+        let blocks = list_of_compounds(&[
+            copycat([0, 0, 0], 0, &data("create:brass_tunnel", &[4, 5])),
+            copycat([1, 0, 0], 0, &data("create:brass_tunnel", &[5, 4, 9])),
+            copycat([2, 0, 0], 0, &data("create:brass_tunnel", &[])),
+            copycat([3, 0, 0], 0, &data("create:other", &[2])),
+        ]);
+        let mut root = vec![COMPOUND, 0, 0];
+        root.extend(entry(LIST, "size", &ints(&[4, 1, 1])));
+        root.extend(entry(LIST, "palette", &palette));
+        root.extend(entry(LIST, "blocks", &blocks));
+        root.push(END);
+        let structure = read(&root).unwrap();
+        assert_eq!(
+            structure.blocks,
+            vec![0, 0, 0, 1, 1, 0, 0, 1, 2, 0, 0, 0, 3, 0, 0, 0]
+        );
+        assert_eq!(structure.palette[1].flaps, Some(1 << 4 | 1 << 5));
+        assert_eq!(structure.palette[0].flaps, None);
     }
 
     #[test]

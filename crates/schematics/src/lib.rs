@@ -3,6 +3,7 @@ mod atlas;
 mod belts;
 mod bogeys;
 mod error;
+mod flaps;
 mod frogports;
 mod kept;
 mod obj;
@@ -466,6 +467,7 @@ fn view(
         .map(|state| {
             bogeys::parts(&state.name, &state.properties, state.bogey.as_ref())
                 .into_iter()
+                .chain(flaps::parts(&state.name, &state.properties, state.flaps))
                 .map(|(model, pose)| (model.to_owned(), pose))
                 .chain(belts::parts(
                     &state.name,
