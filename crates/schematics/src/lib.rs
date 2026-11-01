@@ -564,8 +564,10 @@ fn save(
                 .ok_or(SchematicsError::UnknownSchematic)?
                 .to_owned();
             let saving = folder.join(format!(".{name}.saving"));
-            fs::write(&saving, &packed).map_err(SchematicsError::Save)?;
-            if let Err(error) = fs::rename(&saving, path) {
+            let replaced = fs::File::create(&saving)
+                .and_then(|mut file| file.write_all(&packed).and_then(|()| file.sync_all()))
+                .and_then(|()| fs::rename(&saving, path));
+            if let Err(error) = replaced {
                 let _ = fs::remove_file(&saving);
                 return Err(SchematicsError::Save(error));
             }
