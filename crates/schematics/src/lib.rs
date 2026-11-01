@@ -1,7 +1,10 @@
 mod assets;
 mod atlas;
+mod bogeys;
 mod error;
 mod kept;
+mod obj;
+mod pose;
 mod structure;
 
 use std::{
@@ -29,6 +32,9 @@ pub const SCHEMATICS_DIR: &str = "schematics";
 const EXTENSION: &str = "nbt";
 const THUMBNAILS_DIR: &str = "schematic-thumbnails";
 const ATLASES_DIR: &str = "schematic-atlases";
+const MESHES_DIR: &str = "schematic-meshes";
+/// The most numbers the mesh data of one view holds, 256 MB of floats, well inside the window's 32-bit offsets.
+const MAX_MESH_NUMBERS: usize = 64 * 1024 * 1024;
 const MOST_SAME_NAMES: u32 = 1000;
 const MODS_DIR: &str = "mods";
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -59,7 +65,7 @@ pub struct Schematic {
 }
 
 /// A block state of a schematic's palette: a block ID and its properties.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteBlock {
@@ -67,6 +73,19 @@ pub struct PaletteBlock {
     pub properties: BTreeMap<String, String>,
     /// For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property.
     pub materials: BTreeMap<String, Material>,
+    /// The models its mod draws for the block in code, such as a train bogey's frame and wheels.
+    pub parts: Vec<Part>,
+}
+
+/// A model a mod draws for a block in code, and where.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Part {
+    /// The model's full ID, one of `models`.
+    pub model: String,
+    /// Sixteen numbers, a 4 x 4 matrix by columns from the model's space into the block's, both in blocks.
+    pub transform: Vec<f32>,
 }
 
 /// A block a copycat copies.
@@ -108,6 +127,23 @@ pub struct SchematicView {
     pub names: BTreeMap<String, String>,
     /// The texture that stands for each block ID in a list, one of `textures`.
     pub icons: BTreeMap<String, String>,
+    /// The triangles of every part model the game reads from an OBJ file, by full ID, as stretches of `mesh_data`. An OBJ model only a blockstate names is not drawn, so it is left out.
+    pub meshes: BTreeMap<String, Vec<MeshGroup>>,
+    /// The key of the numbers of every mesh, kept in the cache as 32-bit little-endian floats, or `None` when the view has no mesh. The window reads them as they are.
+    pub mesh_data: Option<String>,
+}
+
+/// The triangles of an OBJ model that show one texture: a stretch of the view's mesh data, five numbers a corner and three corners a triangle, x, y and z in blocks, then u and v across the texture from its top left, 0 to 1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct MeshGroup {
+    /// A texture ID, one of `textures`.
+    pub texture: String,
+    /// Where its numbers start, counted in numbers.
+    pub start: u32,
+    /// How many numbers it has.
+    pub count: u32,
 }
 
 /// A schematic as it was read, kept while its file keeps the same time and length.
@@ -126,18 +162,20 @@ pub struct Schematics {
     known: Arc<Mutex<HashMap<PathBuf, Known>>>,
     thumbnails: Kept,
     atlases: Kept,
+    meshes: Kept,
 }
 
 impl Schematics {
-    /// `shared` is the folder the game's own files are installed in, client jars among them; `cache` is the launcher's cache folder, where the thumbnails the window drew and the atlases the viewer reads are kept.
+    /// `shared` is the folder the game's own files are installed in, client jars among them; `cache` is the launcher's cache folder, where the thumbnails the window drew and the atlases and mesh data the viewer reads are kept.
     pub fn new(shared: impl Into<PathBuf>, cache: impl Into<PathBuf>) -> Self {
         let cache = cache.into();
         Self {
             shared: shared.into(),
             indexes: Mutex::new(HashMap::new()),
             known: Arc::new(Mutex::new(HashMap::new())),
-            thumbnails: Kept::new(cache.join(THUMBNAILS_DIR)),
-            atlases: Kept::new(cache.join(ATLASES_DIR)),
+            thumbnails: Kept::pictures(cache.join(THUMBNAILS_DIR)),
+            atlases: Kept::pictures(cache.join(ATLASES_DIR)),
+            meshes: Kept::data(cache.join(MESHES_DIR)),
         }
     }
 
@@ -177,6 +215,15 @@ impl Schematics {
         };
         let atlases = self.atlases.clone();
         blocking(move || Ok(atlases.read(key))).await
+    }
+
+    /// The mesh data a view named by key, or `None` when it is gone from the cache.
+    pub async fn mesh_data(&self, key: &str) -> Result<Option<Vec<u8>>, SchematicsError> {
+        let Some(key) = Key::parse(key) else {
+            return Ok(None);
+        };
+        let meshes = self.meshes.clone();
+        blocking(move || Ok(meshes.read(key))).await
     }
 
     /// The schematics folder of an instance, whether it exists or not.
@@ -240,7 +287,8 @@ impl Schematics {
         let path = self.file(instance, file).await?;
         let index = self.index(instance, minecraft_version).await?;
         let atlases = self.atlases.clone();
-        blocking(move || view(&path, &index, &atlases)).await
+        let meshes = self.meshes.clone();
+        blocking(move || view(&path, &index, &atlases, &meshes)).await
     }
 
     /// Copies `.nbt` files into the schematics folder, each under a name nothing has yet, and answers those names. A file that is not a schematic is refused before anything is copied.
@@ -382,7 +430,12 @@ fn read_structure_bytes(path: &Path) -> Result<Vec<u8>, SchematicsError> {
     structure::unpack(&packed).map_err(SchematicsError::Read)
 }
 
-fn view(path: &Path, index: &Index, atlases: &Kept) -> Result<SchematicView, SchematicsError> {
+fn view(
+    path: &Path,
+    index: &Index,
+    atlases: &Kept,
+    kept_meshes: &Kept,
+) -> Result<SchematicView, SchematicsError> {
     let structure = structure::read(&read_structure_bytes(path)?)?;
     let used: BTreeSet<usize> = structure
         .blocks
@@ -403,7 +456,24 @@ fn view(path: &Path, index: &Index, atlases: &Kept) -> Result<SchematicView, Sch
             )
         })
         .collect();
-    let resolved = assets::resolve(index, &names);
+    let parts: Vec<Vec<Part>> = structure
+        .palette
+        .iter()
+        .map(|state| {
+            bogeys::parts(&state.name, &state.properties, state.bogey.as_ref())
+                .into_iter()
+                .map(|(model, pose)| Part {
+                    model: model.to_owned(),
+                    transform: pose.columns().to_vec(),
+                })
+                .collect()
+        })
+        .collect();
+    let part_models: BTreeSet<String> = used
+        .iter()
+        .flat_map(|index| parts[*index].iter().map(|part| part.model.clone()))
+        .collect();
+    let resolved = assets::resolve(index, &names, &part_models);
     let atlas = atlas::build(&resolved.textures);
     let mut opaque = Vec::new();
     let mut translucent = Vec::new();
@@ -440,12 +510,15 @@ fn view(path: &Path, index: &Index, atlases: &Kept) -> Result<SchematicView, Sch
                 .then(|| (block.clone(), texture))
         })
         .collect();
+    let (meshes, mesh_data) = pack_meshes(resolved.meshes, kept_meshes)?;
     Ok(SchematicView {
         size: structure.size,
         palette: structure
             .palette
             .into_iter()
-            .map(|state| PaletteBlock {
+            .zip(parts)
+            .map(|(state, parts)| PaletteBlock {
+                parts,
                 name: state.name,
                 properties: state.properties,
                 materials: state
@@ -477,7 +550,61 @@ fn view(path: &Path, index: &Index, atlases: &Kept) -> Result<SchematicView, Sch
         missing: resolved.missing,
         names: resolved.names,
         icons,
+        meshes,
+        mesh_data,
     })
+}
+
+type PackedMeshes = (BTreeMap<String, Vec<MeshGroup>>, Option<String>);
+
+/// Lays every mesh's numbers end to end as little-endian floats, keeps them in the cache once, and answers each group's stretch with the key.
+fn pack_meshes(
+    meshes: BTreeMap<String, Vec<obj::Group>>,
+    kept: &Kept,
+) -> Result<PackedMeshes, SchematicsError> {
+    pack_meshes_within(meshes, kept, MAX_MESH_NUMBERS)
+}
+
+/// As `pack_meshes`, holding at most `limit` numbers: a group that would pass it is left out, with a warning, rather than given a stretch the window cannot read.
+fn pack_meshes_within(
+    meshes: BTreeMap<String, Vec<obj::Group>>,
+    kept: &Kept,
+    limit: usize,
+) -> Result<PackedMeshes, SchematicsError> {
+    let mut data = Vec::new();
+    let mut placed = BTreeMap::new();
+    for (model, groups) in meshes {
+        let groups = groups
+            .into_iter()
+            .filter_map(|group| {
+                let start = data.len() / 4;
+                let fits = start + group.corners.len() <= limit;
+                let (true, Ok(first), Ok(count)) = (
+                    fits,
+                    u32::try_from(start),
+                    u32::try_from(group.corners.len()),
+                ) else {
+                    log::warn!(
+                        "a mesh of {model} is left out: the mesh data would pass {limit} numbers"
+                    );
+                    return None;
+                };
+                data.extend(group.corners.iter().flat_map(|n| n.to_le_bytes()));
+                Some(MeshGroup {
+                    texture: group.texture,
+                    start: first,
+                    count,
+                })
+            })
+            .collect();
+        placed.insert(model, groups);
+    }
+    if data.is_empty() {
+        return Ok((placed, None));
+    }
+    let key = Key::of_bytes(&data);
+    kept.keep_once(key, &data)?;
+    Ok((placed, Some(key.hex())))
 }
 
 fn import(folder: &Path, paths: &[PathBuf]) -> Result<Vec<String>, SchematicsError> {
@@ -771,6 +898,66 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn meshes_are_laid_end_to_end_as_little_endian_floats_and_kept_once() {
+        let dir = scratch("meshes");
+        let kept = Kept::data(dir.join("cache"));
+        let group = |texture: &str, corners: &[f32]| obj::Group {
+            texture: texture.to_owned(),
+            corners: corners.to_vec(),
+        };
+        let meshes: BTreeMap<String, Vec<obj::Group>> = [
+            (
+                "a:frame".to_owned(),
+                vec![group("a:body", &[1.0; 15]), group("a:trim", &[2.0; 15])],
+            ),
+            ("b:wheel".to_owned(), vec![group("b:wheel", &[-0.5; 15])]),
+        ]
+        .into();
+        let (placed, key) = pack_meshes(meshes, &kept).unwrap();
+        let wanted = |texture: &str, start: u32| MeshGroup {
+            texture: texture.to_owned(),
+            start,
+            count: 15,
+        };
+        assert_eq!(
+            placed["a:frame"],
+            [wanted("a:body", 0), wanted("a:trim", 15)]
+        );
+        assert_eq!(placed["b:wheel"], [wanted("b:wheel", 30)]);
+        let bytes = kept.read(Key::parse(&key.unwrap()).unwrap()).unwrap();
+        assert_eq!(bytes.len(), 45 * 4);
+        assert_eq!(bytes[..4], 1.0f32.to_le_bytes());
+        assert_eq!(bytes[30 * 4..31 * 4], (-0.5f32).to_le_bytes());
+        assert_eq!(
+            pack_meshes(BTreeMap::new(), &kept).unwrap(),
+            (BTreeMap::new(), None)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_mesh_past_the_limit_is_left_out_and_the_rest_keep_their_places() {
+        let dir = scratch("meshes-limit");
+        let kept = Kept::data(dir.join("cache"));
+        let group = |texture: &str| obj::Group {
+            texture: texture.to_owned(),
+            corners: vec![1.0; 15],
+        };
+        let meshes: BTreeMap<String, Vec<obj::Group>> = [
+            ("a:frame".to_owned(), vec![group("a:body"), group("a:trim")]),
+            ("b:wheel".to_owned(), vec![group("b:wheel")]),
+        ]
+        .into();
+        let (placed, key) = pack_meshes_within(meshes, &kept, 20).unwrap();
+        assert_eq!(placed["a:frame"].len(), 1);
+        assert_eq!(placed["a:frame"][0].start, 0);
+        assert!(placed["b:wheel"].is_empty());
+        let bytes = kept.read(Key::parse(&key.unwrap()).unwrap()).unwrap();
+        assert_eq!(bytes.len(), 15 * 4);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test]
     async fn the_view_carries_the_blocks_and_how_they_look_from_the_jars() {
         let dir = scratch("view");
@@ -804,6 +991,8 @@ mod tests {
         assert_eq!(view.opaque, ["minecraft:stone"]);
         assert!(view.translucent.is_empty());
         assert!(view.missing.is_empty());
+        assert!(view.meshes.is_empty());
+        assert_eq!(view.mesh_data, None);
         assert_eq!(
             view.names.into_iter().collect::<Vec<_>>(),
             [("minecraft:stone".to_owned(), "Stone".to_owned())]
@@ -929,11 +1118,15 @@ mod tests {
                 .await
                 .unwrap();
             println!(
-                "{}: {} blocks, {} blockstates, {} models, {} textures, atlas {} KB, opaque {}, translucent {}, missing {:?} in {:?}",
+                "{}: {} blocks, {} blockstates, {} models, {:?} meshes, {} textures, atlas {} KB, opaque {}, translucent {}, missing {:?} in {:?}",
                 schematic.file,
                 view.blocks.len() / 4,
                 view.blockstates.len(),
                 view.models.len(),
+                view.meshes
+                    .iter()
+                    .map(|(id, groups)| (id, groups.iter().map(|group| group.count / 15).sum::<u32>()))
+                    .collect::<Vec<_>>(),
                 view.textures.len(),
                 view.atlas.len() * 3 / 4 / 1024,
                 view.opaque.len(),

@@ -16,6 +16,7 @@ const MAX_SIDE: i32 = 4096;
 
 const END: u8 = 0;
 const INT: u8 = 3;
+const BYTE: u8 = 1;
 const STRING: u8 = 8;
 const LIST: u8 = 9;
 const COMPOUND: u8 = 10;
@@ -53,12 +54,34 @@ pub(crate) const MATERIAL: &str = "material";
 /// The block a copycat part holds when nothing was copied into it.
 const NO_MATERIAL: &str = "create:copycat_base";
 
-/// One block state of the palette: a block ID and its properties. A copycat also names the blocks it copies, by part.
+/// One block state of the palette: a block ID and its properties. A copycat also names the blocks it copies, by part, and a train bogey what its block data says of its look.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct State {
     pub(crate) name: String,
     pub(crate) properties: BTreeMap<String, String>,
     pub(crate) materials: BTreeMap<String, Material>,
+    pub(crate) bogey: Option<Bogey>,
+}
+
+/// What a train bogey's block data says of its look: the style chosen, and whether it hangs upside down.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub(crate) struct Bogey {
+    pub(crate) style: Option<String>,
+    /// Only Rails' monorail bogey can hang upside down; Create's renderer and Rails' other styles never read the flag.
+    pub(crate) upside_down: bool,
+}
+
+/// What of a block's data the viewer draws by.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+struct Data {
+    materials: BTreeMap<String, Material>,
+    bogey: Option<Bogey>,
+}
+
+impl Data {
+    fn is_empty(&self) -> bool {
+        self.materials.is_empty() && self.bogey.is_none()
+    }
 }
 
 /// A block a copycat copies: the block ID and its properties.
@@ -156,7 +179,7 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
         .collect();
     let mut blocks = Vec::new();
     let mut counted = 0usize;
-    let mut copycats: HashMap<(usize, BTreeMap<String, Material>), usize> = HashMap::new();
+    let mut with_data: HashMap<(usize, Data), usize> = HashMap::new();
     for block in raw_blocks {
         let [x, y, z, state] = block.at;
         let inside =
@@ -170,16 +193,18 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
         }
         counted += 1;
         if keep_blocks && counted <= MAX_BLOCKS {
-            if !block.materials.is_empty() {
-                index = *copycats.entry((index, block.materials)).or_insert_with_key(
-                    |(index, materials)| {
-                        palette.push(State {
-                            materials: materials.clone(),
-                            ..palette[*index].clone()
+            if !block.data.is_empty() {
+                index =
+                    *with_data
+                        .entry((index, block.data))
+                        .or_insert_with_key(|(index, data)| {
+                            palette.push(State {
+                                materials: data.materials.clone(),
+                                bogey: data.bogey.clone(),
+                                ..palette[*index].clone()
+                            });
+                            palette.len() - 1
                         });
-                        palette.len() - 1
-                    },
-                );
             }
             blocks.extend([x as u32, y as u32, z as u32, index as u32]);
         }
@@ -192,10 +217,10 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
     Ok((structure, counted))
 }
 
-/// A block as the file lists it: x, y, z, its palette index, and the materials its block data names when they were read.
+/// A block as the file lists it: x, y, z, its palette index, and what of its block data the viewer draws by, when it was read.
 struct Block {
     at: [i32; 4],
-    materials: BTreeMap<String, Material>,
+    data: Data,
 }
 
 struct Reader<'a> {
@@ -279,7 +304,7 @@ impl Reader<'_> {
             palette.push(State {
                 name: material.name,
                 properties: material.properties,
-                materials: BTreeMap::new(),
+                ..State::default()
             });
         }
         Ok(palette)
@@ -308,14 +333,16 @@ impl Reader<'_> {
         Ok(material)
     }
 
-    /// The materials a copycat's block data names: `Material` for a copycat of one part, `material_data` with a `material` a part for the rest. A part that holds nothing is left out.
-    fn materials(&mut self) -> Result<BTreeMap<String, Material>, NbtError> {
+    /// What of a block's data the viewer draws by. The materials a copycat names: `Material` for a copycat of one part, `material_data` with a `material` a part for the rest, a part that holds nothing left out. A bogey's `BogeyData`: its `BogeyStyle` and `UpsideDown`.
+    fn data(&mut self) -> Result<Data, NbtError> {
         let mut materials = BTreeMap::new();
+        let mut bogey = None;
         while let Some((kind, name)) = self.entry()? {
             match (kind, name.as_str()) {
                 (COMPOUND, "Material") => {
                     materials.insert(MATERIAL.to_owned(), self.material(4)?);
                 }
+                (COMPOUND, "BogeyData") => bogey = Some(self.bogey()?),
                 (COMPOUND, "material_data") => {
                     while let Some((kind, part)) = self.entry()? {
                         if kind != COMPOUND {
@@ -336,10 +363,22 @@ impl Reader<'_> {
             }
         }
         materials.retain(|_, material| material.name != NO_MATERIAL);
-        Ok(materials)
+        Ok(Data { materials, bogey })
     }
 
-    fn blocks(&mut self, with_materials: bool) -> Result<Vec<Block>, NbtError> {
+    fn bogey(&mut self) -> Result<Bogey, NbtError> {
+        let mut bogey = Bogey::default();
+        while let Some((kind, name)) = self.entry()? {
+            match (kind, name.as_str()) {
+                (STRING, "BogeyStyle") => bogey.style = Some(self.string()?),
+                (BYTE, "UpsideDown") => bogey.upside_down = self.u8()? != 0,
+                _ => self.skip(kind, 5)?,
+            }
+        }
+        Ok(bogey)
+    }
+
+    fn blocks(&mut self, with_data: bool) -> Result<Vec<Block>, NbtError> {
         let (item, count) = self.list_header()?;
         if count == 0 {
             return Ok(Vec::new());
@@ -351,12 +390,12 @@ impl Reader<'_> {
         for _ in 0..count {
             let mut pos = None;
             let mut state = None;
-            let mut materials = BTreeMap::new();
+            let mut data = Data::default();
             while let Some((kind, name)) = self.entry()? {
                 match (kind, name.as_str()) {
                     (LIST, "pos") => pos = Some(self.position()?),
                     (INT, "state") => state = Some(self.i32()?),
-                    (COMPOUND, "nbt") if with_materials => materials = self.materials()?,
+                    (COMPOUND, "nbt") if with_data => data = self.data()?,
                     _ => self.skip(kind, 3)?,
                 }
             }
@@ -365,7 +404,7 @@ impl Reader<'_> {
             };
             blocks.push(Block {
                 at: [x, y, z, state],
-                materials,
+                data,
             });
         }
         Ok(blocks)
@@ -628,6 +667,57 @@ pub(crate) mod tests {
         assert_eq!(slab.materials["bottom"].name, "minecraft:stone");
         assert!(structure.palette[0].materials.is_empty());
         assert_eq!(measure(&root).unwrap(), ([6, 1, 1], 6));
+    }
+
+    #[test]
+    fn a_bogey_gets_a_palette_entry_of_its_own_per_style() {
+        let data = |style: &str, upside_down: u8| {
+            compound(&[
+                entry(STRING, "id", &string("railways:bogey")),
+                entry(
+                    COMPOUND,
+                    "BogeyData",
+                    &compound(&[
+                        entry(STRING, "BogeyStyle", &string(style)),
+                        entry(BYTE, "UpsideDown", &[upside_down]),
+                        entry(INT, "Other", &7i32.to_be_bytes()),
+                    ]),
+                ),
+            ])
+        };
+        let palette = list_of_compounds(&[state("railways:doubleaxle_bogey", &[("axis", "z")])]);
+        let blocks = list_of_compounds(&[
+            copycat([0, 0, 0], 0, &data("railways:blomberg", 0)),
+            copycat([1, 0, 0], 0, &data("railways:blomberg", 0)),
+            copycat([2, 0, 0], 0, &data("railways:modern", 1)),
+            block([3, 0, 0], 0, false),
+        ]);
+        let mut root = vec![COMPOUND, 0, 0];
+        root.extend(entry(LIST, "size", &ints(&[4, 1, 1])));
+        root.extend(entry(LIST, "palette", &palette));
+        root.extend(entry(LIST, "blocks", &blocks));
+        root.push(END);
+        let structure = read(&root).unwrap();
+        assert_eq!(
+            structure.blocks,
+            vec![0, 0, 0, 1, 1, 0, 0, 1, 2, 0, 0, 2, 3, 0, 0, 0]
+        );
+        assert_eq!(structure.palette[0].bogey, None);
+        assert_eq!(
+            structure.palette[1].bogey,
+            Some(Bogey {
+                style: Some("railways:blomberg".to_owned()),
+                upside_down: false,
+            })
+        );
+        assert_eq!(structure.palette[1].properties["axis"], "z");
+        assert_eq!(
+            structure.palette[2].bogey,
+            Some(Bogey {
+                style: Some("railways:modern".to_owned()),
+                upside_down: true,
+            })
+        );
     }
 
     #[test]

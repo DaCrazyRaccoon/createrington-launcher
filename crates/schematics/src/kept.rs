@@ -45,10 +45,6 @@ impl Key {
             .flatten()
             .map(Self)
     }
-
-    fn file_name(self) -> String {
-        format!("{}.png", self.hex())
-    }
 }
 
 struct Hash(u64);
@@ -66,41 +62,63 @@ impl Hash {
     }
 }
 
-/// PNGs the launcher kept in one folder of the cache, one per key: the thumbnails the window drew and the atlases the viewer reads. A picture that cannot be read is simply made again.
+/// Files the launcher kept in one folder of the cache, one per key: the thumbnails the window drew, the atlases and the mesh data the viewer reads. A file that cannot be read is simply made again.
 #[derive(Debug, Clone)]
 pub(crate) struct Kept {
     folder: PathBuf,
+    extension: &'static str,
+    /// What every file kept here starts with, empty when anything may be kept.
+    signature: &'static [u8],
 }
 
 impl Kept {
-    pub fn new(folder: PathBuf) -> Self {
-        Self { folder }
+    /// A folder of PNGs.
+    pub fn pictures(folder: PathBuf) -> Self {
+        Self {
+            folder,
+            extension: "png",
+            signature: PNG_SIGNATURE,
+        }
+    }
+
+    /// A folder of bytes the window reads as they are.
+    pub fn data(folder: PathBuf) -> Self {
+        Self {
+            folder,
+            extension: "bin",
+            signature: b"",
+        }
+    }
+
+    fn path(&self, key: Key) -> PathBuf {
+        self.folder
+            .join(format!("{}.{}", key.hex(), self.extension))
     }
 
     pub fn has(&self, key: Key) -> bool {
-        self.folder.join(key.file_name()).is_file()
+        self.path(key).is_file()
     }
 
-    /// The kept picture, or `None` when there is none to read.
+    /// The kept file, or `None` when there is none to read.
     pub fn read(&self, key: Key) -> Option<Vec<u8>> {
-        let kept = self.folder.join(key.file_name());
+        let kept = self.path(key);
         match fs::read(&kept) {
             Ok(bytes) => Some(bytes),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => {
-                log::debug!("the picture {} is made again: {error}", kept.display());
+                log::debug!("the file {} is made again: {error}", kept.display());
                 None
             }
         }
     }
 
-    /// Keeps `bytes` under `key`, through a temporary file, so a reader never sees half a picture. Refuses what is not a PNG.
+    /// Keeps `bytes` under `key`, through a temporary file, so a reader never sees half a file. Refuses what does not start with the folder's signature.
     pub fn keep(&self, key: Key, bytes: &[u8]) -> Result<(), SchematicsError> {
-        if !bytes.starts_with(PNG_SIGNATURE) {
+        if !bytes.starts_with(self.signature) {
             return Err(SchematicsError::Picture);
         }
         fs::create_dir_all(&self.folder).map_err(SchematicsError::Keep)?;
-        let kept = self.folder.join(key.file_name());
+        let kept = self.path(key);
         let mut part = kept.as_os_str().to_owned();
         part.push(format!(
             ".{}{TEMP_SUFFIX}",
@@ -143,7 +161,7 @@ mod tests {
     fn keeps_a_png_once_and_refuses_what_is_not_one() {
         let dir = std::env::temp_dir().join(format!("launcher-kept-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let kept = Kept::new(dir.clone());
+        let kept = Kept::pictures(dir.clone());
         let key = Key::of_bytes(b"first");
         assert!(!kept.has(key));
         assert_eq!(kept.read(key), None);
@@ -156,6 +174,20 @@ mod tests {
         let refused = kept.keep(Key::of_bytes(b"second"), b"not a png");
         assert!(matches!(refused, Err(SchematicsError::Picture)));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keeps_any_bytes_as_data_beside_pictures_of_the_same_key() {
+        let dir = std::env::temp_dir().join(format!("launcher-kept-data-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let data = Kept::data(dir.clone());
+        let pictures = Kept::pictures(dir.clone());
+        let key = Key::of_bytes(b"numbers");
+        data.keep(key, &[0, 0, 128, 63]).unwrap();
+        assert_eq!(data.read(key), Some(vec![0, 0, 128, 63]));
+        assert!(!pictures.has(key));
+        assert!(dir.join(format!("{}.bin", key.hex())).is_file());
         let _ = fs::remove_dir_all(&dir);
     }
 }

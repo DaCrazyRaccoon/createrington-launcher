@@ -1,0 +1,158 @@
+import { describe, expect, it, vi } from "vitest";
+import { BlockModel } from "deepslate/render";
+import { Identifier } from "deepslate/core";
+import {
+  meshPieces,
+  partsMesh,
+  partsTag,
+  type MeshPiece,
+  type MeshResources,
+} from "./parts";
+
+const TRIANGLE: MeshPiece[] = [
+  {
+    texture: "create:block/bogey/wheel",
+    corners: new Float32Array([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 1, 0, 1, 0]),
+  },
+];
+
+const SHAFT = BlockModel.fromJson({
+  textures: { axis: "create:block/axis" },
+  elements: [
+    {
+      from: [6, 0, 6],
+      to: [10, 16, 10],
+      faces: { up: { texture: "#axis" } },
+    },
+  ],
+});
+
+function resources(models: Record<string, MeshPiece[]>): MeshResources {
+  return {
+    getBlockDefinition: () => null,
+    getBlockModel: (id: Identifier) =>
+      id.toString() === "create:block/shaft" ? SHAFT : null,
+    getTextureUV: () => [0.5, 0, 1, 0.25],
+    getTextureAtlas: () => ({}) as ImageData,
+    getPixelSize: () => 1 / 64,
+    getBlockFlags: () => null,
+    getBlockProperties: () => null,
+    getDefaultBlockProperties: () => null,
+    getMeshModel: (id) => models[id],
+  };
+}
+
+function moved(x: number, y: number, z: number): number[] {
+  return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+}
+
+function corners(mesh: ReturnType<typeof partsMesh>) {
+  return mesh.quads.map((quad) =>
+    quad.vertices().map((vertex) => vertex.pos.components().map((n) => n + 0)),
+  );
+}
+
+describe("partsMesh", () => {
+  it("draws an OBJ model's triangles where the part's matrix puts them", () => {
+    const mesh = partsMesh(
+      [
+        {
+          model: "create:block/track/bogey/bogey_wheel",
+          transform: moved(2, 3, 4),
+        },
+      ],
+      resources({ "create:block/track/bogey/bogey_wheel": TRIANGLE }),
+    );
+    expect(corners(mesh)).toEqual([
+      [
+        [2, 3, 4],
+        [2, 4, 5],
+        [2, 4, 4],
+        [2, 4, 4],
+      ],
+    ]);
+    const [first, second] = mesh.quads[0].vertices();
+    expect(first.texture).toEqual([0.5, 0]);
+    expect(first.textureLimit).toEqual([0.5, 0, 1, 0.25]);
+    expect(second.texture).toEqual([1, 0.25]);
+  });
+
+  it("draws a model of boxes in blocks, not sixteenths", () => {
+    const mesh = partsMesh(
+      [{ model: "create:block/shaft", transform: moved(0, 1, 0) }],
+      resources({}),
+    );
+    const [top] = corners(mesh);
+    for (const [x, y, z] of top) {
+      expect(y).toBeCloseTo(2);
+      expect(x).toBeGreaterThanOrEqual(0.375 - 1e-6);
+      expect(z).toBeLessThanOrEqual(0.625 + 1e-6);
+    }
+  });
+
+  it("builds an OBJ model once and gives each part a copy of its own", () => {
+    const pieces: MeshPiece[] = TRIANGLE.map((piece) => ({ ...piece }));
+    const uv = vi.fn((): [number, number, number, number] => [0.5, 0, 1, 0.25]);
+    const shared = {
+      ...resources({ "create:block/track/bogey/bogey_wheel": pieces }),
+      getTextureUV: uv,
+    };
+    const part = (x: number) => ({
+      model: "create:block/track/bogey/bogey_wheel",
+      transform: moved(x, 0, 0),
+    });
+    const first = partsMesh([part(1)], shared);
+    const second = partsMesh([part(5)], shared);
+    expect(uv).toHaveBeenCalledTimes(1);
+    expect(corners(first)[0][0]).toEqual([1, 0, 0]);
+    expect(corners(second)[0][0]).toEqual([5, 0, 0]);
+    expect(second.quads[0].v1).not.toBe(first.quads[0].v1);
+  });
+
+  it("draws nothing for a model the jars do not have", () => {
+    expect(
+      partsMesh(
+        [{ model: "railways:block/bogey/gone", transform: moved(0, 0, 0) }],
+        resources({}),
+      ).isEmpty(),
+    ).toBe(true);
+  });
+});
+
+describe("meshPieces", () => {
+  it("reads each group's stretch of the mesh data without a copy", () => {
+    const data = new Float32Array([1, 2, 3, 4, 5, 6, 7]).buffer;
+    const pieces = meshPieces(
+      {
+        "a:frame": [
+          { texture: "a:body", start: 0, count: 2 },
+          { texture: "a:trim", start: 2, count: 3 },
+        ],
+        "b:wheel": [{ texture: "b:wheel", start: 5, count: 2 }],
+      },
+      data,
+    );
+    const frame = pieces.get("a:frame") ?? [];
+    expect(frame.map((piece) => piece.texture)).toEqual(["a:body", "a:trim"]);
+    expect([...frame[1].corners]).toEqual([3, 4, 5]);
+    expect([...(pieces.get("b:wheel")?.[0].corners ?? [])]).toEqual([6, 7]);
+    expect(frame[0].corners.buffer).toBe(data);
+  });
+
+  it("has no numbers for a view without mesh data", () => {
+    expect(meshPieces({}, null).size).toBe(0);
+  });
+});
+
+describe("partsTag", () => {
+  it("tags only a block with parts", () => {
+    const block = { name: "create:small_bogey", properties: {}, materials: {} };
+    expect(partsTag({ ...block, parts: [] })).toBeUndefined();
+    expect(
+      partsTag({
+        ...block,
+        parts: [{ model: "create:block/shaft", transform: moved(0, 0, 0) }],
+      }),
+    ).toBeDefined();
+  });
+});

@@ -7,7 +7,18 @@ import {
   Mesh,
   type Resources,
 } from "deepslate/render";
-import { copycatBoxes, copycatTag, installCopycats } from "./copycats";
+import {
+  copycatBoxes,
+  copycatTag,
+  installCopycats,
+  isCopycat,
+} from "./copycats";
+import {
+  installParts,
+  meshPieces,
+  partsTag,
+  type MeshResources,
+} from "./parts";
 import {
   boundsOf,
   castRay,
@@ -27,10 +38,11 @@ import {
   type MaterialAt,
   type OpaqueAt,
 } from "./schematicLighting";
-import { atlasBytes, type SchematicView } from "./schematics";
+import { atlasBytes, meshBytes, type SchematicView } from "./schematics";
 import type { Box, Solids } from "./walking";
 
 installCopycats();
+installParts();
 
 export interface Scene {
   built: Promise<void>;
@@ -118,7 +130,11 @@ async function atlasOf(key: string): Promise<ImageData> {
   }
 }
 
-function resourcesOf(view: SchematicView, atlas: ImageData): Resources {
+function resourcesOf(
+  view: SchematicView,
+  atlas: ImageData,
+  meshData: ArrayBuffer | null,
+): MeshResources {
   const definitions = new Map<string, BlockDefinition>();
   for (const [id, json] of Object.entries(view.blockstates)) {
     definitions.set(id, BlockDefinition.fromJson(json));
@@ -133,6 +149,7 @@ function resourcesOf(view: SchematicView, atlas: ImageData): Resources {
   const opaque = new Set(view.opaque);
   const translucent = new Set(view.translucent);
   const missingTile = 16 / atlas.width;
+  const meshes = meshPieces(view.meshes, meshData);
   return {
     getBlockDefinition: (id) => definitions.get(id.toString()) ?? null,
     getBlockModel: modelOf,
@@ -147,6 +164,7 @@ function resourcesOf(view: SchematicView, atlas: ImageData): Resources {
     }),
     getBlockProperties: () => null,
     getDefaultBlockProperties: () => null,
+    getMeshModel: (id) => meshes.get(id),
   };
 }
 
@@ -205,10 +223,9 @@ function elementBox(
 
 function blockShapes(
   block: SchematicView["palette"][number],
-  tag: NbtCompound | undefined,
   resources: Resources,
 ): Box[] {
-  if (tag) return copycatBoxes(block, resources);
+  if (isCopycat(block)) return copycatBoxes(block, resources);
   const id = Identifier.parse(block.name);
   if (NO_COLLISION.test(id.path)) return [];
   const definition = resources.getBlockDefinition(id);
@@ -244,7 +261,10 @@ export async function createScene(
   view: SchematicView,
   onBuilt?: () => void,
 ): Promise<Scene> {
-  const atlas = await atlasOf(view.atlas);
+  const [atlas, meshData] = await Promise.all([
+    atlasOf(view.atlas),
+    view.meshData ? meshBytes(view.meshData).catch(() => null) : null,
+  ]);
   const translucent = new Set(view.translucent);
   const states = view.palette.map((block) => {
     const seeThrough = Object.values(block.materials).some((material) =>
@@ -255,7 +275,9 @@ export async function createScene(
       : block.name;
     return new BlockState(Identifier.parse(name), block.properties);
   });
-  const tags = view.palette.map(copycatTag);
+  const tags = view.palette.map(
+    (block) => copycatTag(block) ?? partsTag(block),
+  );
   const opaque = new Set(view.opaque);
   const hides = view.palette.map((block) => opaque.has(block.name));
   const [width, height, length] = view.size;
@@ -301,7 +323,7 @@ export async function createScene(
   const extent = boundsOf(view);
   const center = centerOf(extent);
   await nextFrame();
-  const resources = resourcesOf(view, atlas);
+  const resources = resourcesOf(view, atlas, meshData);
   await nextFrame();
   const opaqueAt: OpaqueAt = (x, y, z) =>
     x >= 0 &&
@@ -316,7 +338,7 @@ export async function createScene(
   function shapesOf(index: number): Box[] {
     const known = shapes.get(index);
     if (known) return known;
-    const found = blockShapes(view.palette[index], tags[index], resources);
+    const found = blockShapes(view.palette[index], resources);
     shapes.set(index, found);
     return found;
   }
