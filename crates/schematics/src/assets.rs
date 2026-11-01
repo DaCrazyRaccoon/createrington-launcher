@@ -288,7 +288,7 @@ pub(crate) struct Resolved {
     pub(crate) missing: Vec<String>,
     /// The English name of every block whose mod names it.
     pub(crate) names: BTreeMap<String, String>,
-    /// The triangles of every model read from an OBJ file, their textures followed to IDs.
+    /// The triangles of every part model read from an OBJ file, their textures followed to IDs.
     pub(crate) meshes: BTreeMap<String, Vec<MeshGroup>>,
 }
 
@@ -343,7 +343,10 @@ pub(crate) fn resolve(
         resolved.models.insert(id, json);
     }
     resolved.models.retain(|_, model| !model.is_null());
-    for (id, model) in &resolved.models {
+    for id in parts {
+        let Some(model) = resolved.models.get(id) else {
+            continue;
+        };
         if let Some(groups) = obj_mesh(index, &mut files, id, model, &resolved.models) {
             textures.extend(groups.iter().map(|group| group.texture.clone()));
             resolved.meshes.insert(id.clone(), groups);
@@ -713,7 +716,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn part_models_are_resolved_and_obj_models_become_meshes() {
+    fn part_models_are_resolved_and_only_obj_part_models_become_meshes() {
         let dir = scratch("bogey");
         let client = dir.join("client.jar");
         jar(
@@ -726,6 +729,14 @@ pub(crate) mod tests {
                 (
                     "assets/create/blockstates/small_bogey.json",
                     br#"{"variants":{"axis=z":{"model":"create:block/track/bogey/top"}}}"#,
+                ),
+                (
+                    "assets/create/blockstates/track.json",
+                    br#"{"variants":{"":{"model":"create:block/track/diag"}}}"#,
+                ),
+                (
+                    "assets/create/models/block/track/diag.json",
+                    br#"{"parent":"create:block/track/bogey/textures","loader":"neoforge:obj","model":"create:models/block/track/bogey/bogey_frame.obj"}"#,
                 ),
                 (
                     "assets/create/models/block/track/bogey/top.json",
@@ -761,7 +772,10 @@ pub(crate) mod tests {
             ],
         );
         let index = Index::of(stamps(&client, &dir.join("mods")));
-        let blocks: BTreeSet<String> = ["create:small_bogey".to_owned()].into();
+        let blocks: BTreeSet<String> = ["create:small_bogey", "create:track"]
+            .iter()
+            .map(|id| (*id).to_owned())
+            .collect();
         let parts: BTreeSet<String> = [
             "create:block/track/bogey/bogey_frame",
             "create:block/track/bogey/bogey_wheel",
@@ -776,6 +790,7 @@ pub(crate) mod tests {
             .models
             .contains_key("create:block/track/bogey/bogey_frame"));
         assert!(resolved.models.contains_key("create:block/shaft"));
+        assert!(resolved.models.contains_key("create:block/track/diag"));
         assert_eq!(
             resolved.meshes.keys().collect::<Vec<_>>(),
             ["create:block/track/bogey/bogey_frame"]

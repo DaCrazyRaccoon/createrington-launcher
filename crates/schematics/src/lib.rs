@@ -124,7 +124,7 @@ pub struct SchematicView {
     pub names: BTreeMap<String, String>,
     /// The texture that stands for each block ID in a list, one of `textures`.
     pub icons: BTreeMap<String, String>,
-    /// The triangles of every model among `models` that the game reads from an OBJ file, by full ID.
+    /// The triangles of every part model the game reads from an OBJ file, by full ID. An OBJ model only a blockstate names is not drawn, so it is left out.
     pub meshes: BTreeMap<String, Vec<MeshGroup>>,
 }
 
