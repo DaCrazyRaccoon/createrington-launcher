@@ -1,6 +1,7 @@
 import type { KeyPress } from "./viewerKeys";
 
 export interface BrowserKeyPress extends KeyPress {
+  code: string;
   shiftKey: boolean;
 }
 
@@ -14,15 +15,22 @@ const TEXT_FIELDS = [
 ].join(", ");
 
 const PLAIN_KEYS = new Set(["F3", "F5", "F7", "F12"]);
-const COMMAND_KEYS = new Set(["r", "p", "s", "f", "g"]);
-const COMMAND_SHIFT_KEYS = new Set(["i", "j", "c"]);
+const COMMAND_LETTERS = new Set(["r", "p", "s", "f", "g"]);
+const COMMAND_SHIFT_LETTERS = new Set(["i", "j", "c"]);
+
+function letterOf(press: BrowserKeyPress, letters: Set<string>): boolean {
+  const typed = press.key.toLowerCase();
+  const physical = press.code.startsWith("Key")
+    ? press.code.slice(3).toLowerCase()
+    : "";
+  return letters.has(typed) || letters.has(physical);
+}
 
 export function isBrowserKey(press: BrowserKeyPress): boolean {
   if (PLAIN_KEYS.has(press.key)) return true;
   if (!(press.ctrlKey || press.metaKey) || press.altKey) return false;
-  const key = press.key.toLowerCase();
-  if (COMMAND_KEYS.has(key)) return true;
-  return press.shiftKey && COMMAND_SHIFT_KEYS.has(key);
+  if (letterOf(press, COMMAND_LETTERS)) return true;
+  return press.shiftKey && letterOf(press, COMMAND_SHIFT_LETTERS);
 }
 
 export function keepsNativeMenu(target: EventTarget | null): boolean {

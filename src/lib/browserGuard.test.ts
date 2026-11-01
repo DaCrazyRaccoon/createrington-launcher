@@ -12,6 +12,7 @@ function press(
 ): BrowserKeyPress {
   return {
     key,
+    code: /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : key,
     ctrlKey: false,
     metaKey: false,
     shiftKey: false,
@@ -51,6 +52,18 @@ describe("isBrowserKey", () => {
     expect(isBrowserKey(press("r", { ctrlKey: true, altKey: true }))).toBe(
       false,
     );
+  });
+
+  it("takes the same keys on a keyboard layout without Latin letters", () => {
+    const russian = (key: string, code: string, shiftKey = false) =>
+      press(key, { code, ctrlKey: true, shiftKey });
+
+    expect(isBrowserKey(russian("к", "KeyR"))).toBe(true);
+    expect(isBrowserKey(russian("з", "KeyP"))).toBe(true);
+    expect(isBrowserKey(russian("а", "KeyF"))).toBe(true);
+    expect(isBrowserKey(russian("Ш", "KeyI", true))).toBe(true);
+    expect(isBrowserKey(russian("с", "KeyC"))).toBe(false);
+    expect(isBrowserKey(russian("м", "KeyV"))).toBe(false);
   });
 });
 
