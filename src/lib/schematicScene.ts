@@ -263,7 +263,7 @@ export async function createScene(
 ): Promise<Scene> {
   const [atlas, meshData] = await Promise.all([
     atlasOf(view.atlas),
-    view.meshData ? meshBytes(view.meshData) : null,
+    view.meshData ? meshBytes(view.meshData).catch(() => null) : null,
   ]);
   const translucent = new Set(view.translucent);
   const states = view.palette.map((block) => {
