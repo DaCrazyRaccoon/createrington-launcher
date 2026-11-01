@@ -76,6 +76,14 @@ impl Icons {
         Ok(path)
     }
 
+    /// Removes the icon named `key`, once the instance it was made for is gone. An icon that is not there is no error.
+    pub async fn forget(&self, key: &str) -> std::io::Result<()> {
+        match tokio::fs::remove_file(self.dir.join(format!("{key}.{ICON_EXTENSION}"))).await {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     /// Writes the launcher's own PNG icon into the folder, for a shortcut whose modpack has no picture where the desktop needs an icon file. Answers its path.
     pub async fn bundled(&self, png: &[u8]) -> Result<PathBuf, IconError> {
         tokio::fs::create_dir_all(&self.dir).await?;
@@ -240,6 +248,9 @@ mod tests {
         assert_eq!(path, dir.join(format!("abc.{ICON_EXTENSION}")));
         assert!(std::fs::metadata(&path).unwrap().len() > 0);
         assert!(!dir.join("abc.part").exists());
+        icons.forget("abc").await.unwrap();
+        assert!(!path.exists());
+        icons.forget("abc").await.unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
