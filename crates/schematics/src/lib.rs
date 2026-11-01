@@ -1,7 +1,9 @@
 mod assets;
 mod atlas;
+mod belts;
 mod bogeys;
 mod error;
+mod frogports;
 mod kept;
 mod obj;
 mod pose;
@@ -75,6 +77,8 @@ pub struct PaletteBlock {
     pub materials: BTreeMap<String, Material>,
     /// The models its mod draws for the block in code, such as a train bogey's frame and wheels.
     pub parts: Vec<Part>,
+    /// The textures its mod draws in place of others on the block and its parts, by the texture a model names, such as a dyed belt's colour.
+    pub swapped_textures: BTreeMap<String, String>,
 }
 
 /// A model a mod draws for a block in code, and where.
@@ -462,18 +466,34 @@ fn view(
         .map(|state| {
             bogeys::parts(&state.name, &state.properties, state.bogey.as_ref())
                 .into_iter()
+                .map(|(model, pose)| (model.to_owned(), pose))
+                .chain(belts::parts(
+                    &state.name,
+                    &state.properties,
+                    state.belt.as_ref(),
+                ))
+                .chain(frogports::parts(&state.name, state.frogport.as_ref()))
                 .map(|(model, pose)| Part {
-                    model: model.to_owned(),
+                    model,
                     transform: pose.columns().to_vec(),
                 })
                 .collect()
         })
         .collect();
+    let swapped: Vec<BTreeMap<String, String>> = structure
+        .palette
+        .iter()
+        .map(|state| belts::swapped_textures(&state.name, state.belt.as_ref()))
+        .collect();
     let part_models: BTreeSet<String> = used
         .iter()
         .flat_map(|index| parts[*index].iter().map(|part| part.model.clone()))
         .collect();
-    let resolved = assets::resolve(index, &names, &part_models);
+    let swapped_in: BTreeSet<String> = used
+        .iter()
+        .flat_map(|index| swapped[*index].values().cloned())
+        .collect();
+    let resolved = assets::resolve(index, &names, &part_models, &swapped_in);
     let atlas = atlas::build(&resolved.textures);
     let mut opaque = Vec::new();
     let mut translucent = Vec::new();
@@ -517,8 +537,13 @@ fn view(
             .palette
             .into_iter()
             .zip(parts)
-            .map(|(state, parts)| PaletteBlock {
+            .zip(swapped)
+            .map(|((state, parts), swapped_textures)| PaletteBlock {
                 parts,
+                swapped_textures: swapped_textures
+                    .into_iter()
+                    .filter(|(from, to)| atlas.uv.contains_key(from) && atlas.uv.contains_key(to))
+                    .collect(),
                 name: state.name,
                 properties: state.properties,
                 materials: state

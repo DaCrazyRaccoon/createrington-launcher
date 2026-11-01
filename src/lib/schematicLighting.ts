@@ -20,10 +20,13 @@ export interface Extent {
   high: [number, number, number];
 }
 
+export type BlockFinish = (mesh: Mesh, pos: BlockPos) => void;
+
 export interface Lighting {
   extent: Extent;
   opaqueAt: OpaqueAt;
   materialAt: MaterialAt;
+  retexture?: BlockFinish;
 }
 
 export interface SunFrame {
@@ -480,12 +483,12 @@ export function occludeMesh(
 
 function finishWith(
   builder: ChunkBuilder,
-  opaqueAt: OpaqueAt,
-  materialAt: MaterialAt,
+  { opaqueAt, materialAt, retexture }: Lighting,
 ): void {
   const hooked = builder as unknown as Finishing;
   const finish = hooked.finishChunkMesh;
   hooked.finishChunkMesh = (mesh, pos) => {
+    retexture?.(mesh, pos);
     finish.call(builder, mesh, pos);
     occludeMesh(mesh, pos, opaqueAt);
     const material = new Vector(materialAt(pos[0], pos[1], pos[2]), 0, 0);
@@ -606,7 +609,7 @@ export class SunlitRenderer extends StructureRenderer {
       resources,
       options.chunkSize ?? 16,
     );
-    finishWith(this.builder, lighting.opaqueAt, lighting.materialAt);
+    finishWith(this.builder, lighting);
     (this as unknown as { chunkBuilder: ChunkBuilder }).chunkBuilder =
       this.builder;
     this.sunProgram = new ShaderProgram(

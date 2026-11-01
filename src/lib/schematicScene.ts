@@ -17,6 +17,8 @@ import {
   installParts,
   meshPieces,
   partsTag,
+  swapTextures,
+  textureSwaps,
   type MeshResources,
 } from "./parts";
 import {
@@ -35,6 +37,7 @@ import {
 } from "./schematicCamera";
 import {
   SunlitRenderer,
+  type BlockFinish,
   type MaterialAt,
   type OpaqueAt,
 } from "./schematicLighting";
@@ -188,17 +191,23 @@ function floorMesh(
   return mesh.rebuild(gl, { pos: true, color: true });
 }
 
-function elementBox(
-  from: number[],
-  to: number[],
-  turnX: number,
-  turnY: number,
-): Box | null {
+function variantTransform(turnX: number, turnY: number): mat4 {
   const transform = mat4.create();
   mat4.translate(transform, transform, [0.5, 0.5, 0.5]);
   mat4.rotateY(transform, transform, -(turnY * Math.PI) / 180);
   mat4.rotateX(transform, transform, -(turnX * Math.PI) / 180);
   mat4.translate(transform, transform, [-0.5, -0.5, -0.5]);
+  return transform;
+}
+
+function insideBlock({ min, max }: Box): Box | null {
+  const low = min.map((value) => Math.max(0, value)) as Box["min"];
+  const high = max.map((value) => Math.min(1, value)) as Box["max"];
+  const thin = [0, 1, 2].some((axis) => high[axis] - low[axis] < 1 / 32);
+  return thin ? null : { min: low, max: high };
+}
+
+function elementBox(from: number[], to: number[], transform: mat4): Box | null {
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (const corner of [from, to]) {
@@ -243,14 +252,22 @@ function blockShapes(
     const elements = (model as ModelElements | null)?.elements;
     if (!elements) continue;
     described = true;
+    const transform = variantTransform(variant.x ?? 0, variant.y ?? 0);
     for (const element of elements) {
-      const box = elementBox(
-        element.from,
-        element.to,
-        variant.x ?? 0,
-        variant.y ?? 0,
-      );
+      const box = elementBox(element.from, element.to, transform);
       if (box) boxes.push(box);
+    }
+  }
+  for (const part of block.parts) {
+    const model = resources.getBlockModel(Identifier.parse(part.model));
+    const elements = (model as ModelElements | null)?.elements;
+    if (!elements) continue;
+    described = true;
+    const transform = new Float32Array(part.transform) as mat4;
+    for (const element of elements) {
+      const box = elementBox(element.from, element.to, transform);
+      const inside = box && insideBlock(box);
+      if (inside) boxes.push(inside);
     }
   }
   return described ? boxes : [WHOLE_BLOCK];
@@ -324,6 +341,14 @@ export async function createScene(
   const center = centerOf(extent);
   await nextFrame();
   const resources = resourcesOf(view, atlas, meshData);
+  const swaps = view.palette.map((block) =>
+    textureSwaps(block.swappedTextures, resources),
+  );
+  const retexture: BlockFinish = (mesh, pos) => {
+    const placed = byKey.get(keyOf(pos[0], pos[1], pos[2]));
+    const swapped = placed && swaps[placed.palette];
+    if (swapped && swapped.length > 0) swapTextures(mesh, swapped);
+  };
   await nextFrame();
   const opaqueAt: OpaqueAt = (x, y, z) =>
     x >= 0 &&
@@ -387,7 +412,7 @@ export async function createScene(
     structure,
     resources,
     { chunkSize: CHUNK, useInvisibleBlockBuffer: false },
-    { extent, opaqueAt, materialAt },
+    { extent, opaqueAt, materialAt, retexture },
   );
   (renderer as unknown as { gridMesh: Mesh }).gridMesh = floorMesh(
     gl,

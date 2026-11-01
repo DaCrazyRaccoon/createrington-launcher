@@ -300,11 +300,12 @@ pub(crate) fn full_id(id: &str) -> String {
     }
 }
 
-/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, and every texture those name.
+/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in place of some of them.
 pub(crate) fn resolve(
     index: &Index,
     blocks: &BTreeSet<String>,
     parts: &BTreeSet<String>,
+    swapped_in: &BTreeSet<String>,
 ) -> Resolved {
     let mut files = Files {
         open: HashMap::new(),
@@ -353,6 +354,7 @@ pub(crate) fn resolve(
         }
     }
     textures.extend(DRAWN_TEXTURES.iter().map(|id| (*id).to_owned()));
+    textures.extend(swapped_in.iter().cloned());
     for (block, kind) in CHEST_TEXTURES {
         if blocks.contains(block) {
             textures.extend(
@@ -679,7 +681,7 @@ pub(crate) mod tests {
             .iter()
             .map(|id| (*id).to_owned())
             .collect();
-        let resolved = resolve(&index, &blocks, &BTreeSet::new());
+        let resolved = resolve(&index, &blocks, &BTreeSet::new(), &BTreeSet::new());
         assert_eq!(resolved.missing, ["create:shaft"]);
         assert_eq!(
             resolved.blockstates.keys().collect::<Vec<_>>(),
@@ -769,6 +771,10 @@ pub(crate) mod tests {
                 ("assets/create/textures/block/bogey/frame.png", b"frame png"),
                 ("assets/create/textures/block/bogey/wheel.png", b"wheel png"),
                 ("assets/create/textures/block/axis.png", b"axis png"),
+                (
+                    "assets/create/textures/block/belt/red_scroll.png",
+                    b"red png",
+                ),
             ],
         );
         let index = Index::of(stamps(&client, &dir.join("mods")));
@@ -784,7 +790,8 @@ pub(crate) mod tests {
         .iter()
         .map(|id| (*id).to_owned())
         .collect();
-        let resolved = resolve(&index, &blocks, &parts);
+        let swapped_in: BTreeSet<String> = ["create:block/belt/red_scroll".to_owned()].into();
+        let resolved = resolve(&index, &blocks, &parts, &swapped_in);
         assert!(resolved.missing.is_empty());
         assert!(resolved
             .models
@@ -804,6 +811,10 @@ pub(crate) mod tests {
         );
         assert_eq!(resolved.textures["create:block/bogey/frame"], b"frame png");
         assert_eq!(resolved.textures["create:block/axis"], b"axis png");
+        assert_eq!(
+            resolved.textures["create:block/belt/red_scroll"],
+            b"red png"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
