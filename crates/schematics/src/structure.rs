@@ -427,7 +427,7 @@ impl Reader<'_> {
                 }
                 (FLOAT, "PlacedYaw") => placed_yaw = self.f32()?,
                 (BYTE, "Goggles") => goggles = self.u8()? != 0,
-                (COMPOUND, "Target") => target = Some(self.target()?),
+                (COMPOUND, "Target") => target = self.target()?,
                 (COMPOUND, "Material") => {
                     materials.insert(MATERIAL.to_owned(), self.material(4)?);
                 }
@@ -467,22 +467,19 @@ impl Reader<'_> {
         })
     }
 
-    /// A package port's `Target`: `relative_pos`, and for a chain conveyor `chain_pos` and `connection`.
-    fn target(&mut self) -> Result<Target, NbtError> {
+    /// A package port's `Target`: `relative_pos`, and for a chain conveyor `chain_pos` and `connection`. `None` when its `relative_pos` cannot be read, so the port is drawn as if it had no target.
+    fn target(&mut self) -> Result<Option<Target>, NbtError> {
         let mut target = Target::default();
+        let mut relative = None;
         while let Some((kind, name)) = self.entry()? {
             match (kind, name.as_str()) {
-                (INT_ARRAY | LIST, "relative_pos") => {
-                    if let Some(relative) = self.three_ints(kind, 5)? {
-                        target.relative = relative;
-                    }
-                }
+                (INT_ARRAY | LIST, "relative_pos") => relative = self.three_ints(kind, 5)?,
                 (INT_ARRAY | LIST, "connection") => target.connection = self.three_ints(kind, 5)?,
                 (FLOAT, "chain_pos") => target.chain_pos = Some(self.f32()?),
                 _ => self.skip(kind, 5)?,
             }
         }
-        Ok(target)
+        Ok(relative.map(|relative| Target { relative, ..target }))
     }
 
     /// A block position written as an int array or a list of ints, or `None` when it is not three ints.
@@ -943,19 +940,37 @@ pub(crate) mod tests {
                 ]),
             ),
         ]);
+        let unreadable = compound(&[
+            entry(STRING, "id", &string("create:package_frogport")),
+            entry(FLOAT, "PlacedYaw", &float(45.0)),
+            entry(
+                COMPOUND,
+                "Target",
+                &compound(&[entry(
+                    COMPOUND,
+                    "relative_pos",
+                    &compound(&[entry(INT, "X", &(-2i32).to_be_bytes())]),
+                )]),
+            ),
+        ]);
         let palette =
             list_of_compounds(&[state("create_vibrant_vaults:lime_package_frogport", &[])]);
         let blocks = list_of_compounds(&[
             copycat([0, 0, 0], 0, &placed),
             copycat([1, 0, 0], 0, &aimed),
+            copycat([2, 0, 0], 0, &unreadable),
         ]);
         let mut root = vec![COMPOUND, 0, 0];
-        root.extend(entry(LIST, "size", &ints(&[2, 1, 1])));
+        root.extend(entry(LIST, "size", &ints(&[3, 1, 1])));
         root.extend(entry(LIST, "palette", &palette));
         root.extend(entry(LIST, "blocks", &blocks));
         root.push(END);
         let structure = read(&root).unwrap();
-        assert_eq!(structure.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2]);
+        assert_eq!(structure.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2, 2, 0, 0, 3]);
+        assert_eq!(
+            structure.palette[3].frogport,
+            Some(Frogport::new(45.0, false))
+        );
         assert_eq!(
             structure.palette[1].frogport,
             Some(Frogport::new(157.5, false))
