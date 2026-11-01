@@ -283,23 +283,22 @@ export async function createScene(
     view.meshData ? meshBytes(view.meshData).catch(() => null) : null,
   ]);
   const translucent = new Set(view.translucent);
-  const wet = view.palette.map((block) =>
-    new BlockState(
-      Identifier.parse(block.name),
-      block.properties,
-    ).isWaterlogged(),
-  );
   const states = view.palette.map(
     (block) =>
       new BlockState(
         Identifier.parse(copycatStateName(block, translucent)),
-        block.properties.waterlogged === "true"
-          ? { ...block.properties, waterlogged: "false" }
-          : block.properties,
+        block.properties,
       ),
   );
-  const soaked = states.map(
-    (state, index) => wet[index] && !state.isWaterlogged(),
+  const named = view.palette.map(
+    (block) => new BlockState(Identifier.parse(block.name), {}),
+  );
+  const soaked = view.palette.map(
+    (block, index) =>
+      block.properties.waterlogged === "true" && !named[index].isWaterlogged(),
+  );
+  const wet = named.map(
+    (state, index) => soaked[index] || state.isWaterlogged(),
   );
   const tags = view.palette.map(
     (block) => copycatTag(block) ?? partsTag(block),

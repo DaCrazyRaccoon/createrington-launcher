@@ -36,7 +36,7 @@ export type WetAt = (x: number, y: number, z: number) => boolean;
 export interface Water {
   /** Whether a position holds water: a water block, a block that always stands in water such as kelp, or a waterlogged block. */
   wetAt: WetAt;
-  /** Whether a position holds a waterlogged block handed to deepslate dry, whose water is added here. */
+  /** Whether a position holds a block made waterlogged by its `waterlogged` property, whose water is drawn here instead of by deepslate. */
   soakedAt: WetAt;
   /** The atlas rectangles of the water textures, which tell a block's water apart from the block. */
   tiles: [number, number, number, number][];
@@ -558,36 +558,35 @@ export function soakedWater(
     .transform(WATER_SCALE);
 }
 
-function moveWater(
-  builder: ChunkBuilder,
-  mesh: Mesh,
-  pos: BlockPos,
-  tiles: Water["tiles"],
-): void {
-  const isWater = (quad: Quad) => {
+function takeWater(mesh: Mesh, tiles: Water["tiles"]): Quad[] {
+  const wet: Quad[] = [];
+  const dry: Quad[] = [];
+  for (const quad of mesh.quads) {
     const one = quad.v1.texture;
     const other = quad.v3.texture;
-    if (!one || !other) return false;
-    const u = (one[0] + other[0]) / 2;
-    const v = (one[1] + other[1]) / 2;
-    return tiles.some(
+    const u = one && other ? (one[0] + other[0]) / 2 : NaN;
+    const v = one && other ? (one[1] + other[1]) / 2 : NaN;
+    const water = tiles.some(
       ([u0, v0, u1, v1]) => u > u0 && u < u1 && v > v0 && v < v1,
     );
-  };
-  const wet = mesh.quads.filter(isWater);
-  if (wet.length === 0) return;
-  mesh.quads = mesh.quads.filter((quad) => !isWater(quad));
+    (water ? wet : dry).push(quad);
+  }
+  mesh.quads = dry;
+  return wet;
+}
+
+function translucentMeshAt(builder: ChunkBuilder, pos: BlockPos): Mesh {
   const chunked = builder as unknown as Chunked;
   const size = chunked.chunkSize;
-  const chunk = chunked.getChunk([
+  return chunked.getChunk([
     Math.floor(pos[0] / size[0]),
     Math.floor(pos[1] / size[1]),
     Math.floor(pos[2] / size[2]),
-  ]);
-  chunk.transparentMesh.quads.push(...wet);
+  ]).transparentMesh;
 }
 
-function finishWith(
+/** Hooks the chunk builder: shading and material per block, and water drawn as water. A waterlogged block's own faces are culled only by full blocks, deepslate's water of it is replaced by `soakedWater`, and every water face moves into the translucent mesh. */
+export function finishWith(
   builder: ChunkBuilder,
   resources: Resources,
   { opaqueAt, materialAt, retexture, water }: Lighting,
@@ -597,22 +596,27 @@ function finishWith(
   const needsCull = hooked.needsCull;
   if (water) {
     hooked.needsCull = (block, dir) =>
-      needsCull.call(builder, block, dir) ||
-      (block.state.isWaterlogged() &&
-        water.wetAt(...BlockPos.towards(block.pos, dir)));
+      water.soakedAt(...block.pos)
+        ? opaqueAt(...BlockPos.towards(block.pos, dir))
+        : needsCull.call(builder, block, dir);
   }
   hooked.finishChunkMesh = (mesh, pos) => {
     retexture?.(mesh, pos);
-    if (water?.soakedAt(pos[0], pos[1], pos[2])) {
+    const [x, y, z] = pos;
+    if (water?.soakedAt(x, y, z)) {
+      takeWater(mesh, water.tiles);
       mesh.merge(soakedWater(pos, resources, water.wetAt, opaqueAt));
     }
     finish.call(builder, mesh, pos);
     occludeMesh(mesh, pos, opaqueAt);
-    const material = new Vector(materialAt(pos[0], pos[1], pos[2]), 0, 0);
+    const material = new Vector(materialAt(x, y, z), 0, 0);
     for (const quad of mesh.quads) {
       quad.forEach((vertex) => (vertex.blockPos = material));
     }
-    if (water) moveWater(builder, mesh, pos, water.tiles);
+    if (water?.wetAt(x, y, z)) {
+      const wet = takeWater(mesh, water.tiles);
+      if (wet.length > 0) translucentMeshAt(builder, pos).quads.push(...wet);
+    }
   };
 }
 
