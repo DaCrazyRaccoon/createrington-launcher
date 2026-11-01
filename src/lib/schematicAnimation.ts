@@ -58,19 +58,34 @@ export function isLayered(kind: AnimationKind): boolean {
   return LAYERED.has(kind);
 }
 
-/** How long the animation runs at 1x, in seconds. */
-export function durationOf(kind: AnimationKind, blocks: number): number {
+/** How many blocks a schematic has, and on how many layers. */
+export interface Shape {
+  blocks: number;
+  layers: number;
+}
+
+export function shapeOf(blocks: AnimatedBlock[]): Shape {
+  return {
+    blocks: blocks.length,
+    layers: new Set(blocks.map((block) => block.y)).size,
+  };
+}
+
+/** How long the animation runs at 1x, in seconds. A layered build waits for each layer to land before the next one starts. */
+export function durationOf(kind: AnimationKind, shape: Shape): number {
   if (kind === "exploded") return EXPLODE_SECONDS;
   if (kind === "sun") return SUN_SECONDS;
-  return Math.min(
+  const flow = Math.min(
     LONGEST_BUILD,
-    Math.max(SHORTEST_BUILD, blocks * SECONDS_PER_BLOCK),
+    Math.max(SHORTEST_BUILD, shape.blocks * SECONDS_PER_BLOCK),
   );
+  const pauses = isLayered(kind) ? Math.max(0, shape.layers - 1) : 0;
+  return flow + pauses * BLOCK_SECONDS;
 }
 
 /** The share of the timeline one block takes to drop into place. */
-export function spanOf(kind: AnimationKind, blocks: number): number {
-  return Math.min(0.5, BLOCK_SECONDS / durationOf(kind, blocks));
+export function spanOf(kind: AnimationKind, shape: Shape): number {
+  return Math.min(0.5, BLOCK_SECONDS / durationOf(kind, shape));
 }
 
 function scatter(x: number, y: number, z: number): number {
@@ -117,7 +132,7 @@ function keysOf(
   return blocks.map(({ x, y, z }) => [y, scatter(x, y, z)]);
 }
 
-/** Each block's appear time in the order the animation builds them, from 0 for the first to `1 - span` for the last, so the last one has landed at 1. */
+/** Each block's appear time in the order the animation builds them, from 0 for the first to `1 - span` for the last, so the last one has landed at 1. In a layered build a layer's first block starts one span after the layer below began its last, so every layer lands before the next one starts. */
 export function appearTimes(
   kind: AnimationKind,
   blocks: AnimatedBlock[],
@@ -135,12 +150,81 @@ export function appearTimes(
     }
     return one - other;
   });
-  const last = Math.max(1, blocks.length - 1);
-  const span = spanOf(kind, blocks.length);
+  const shape = shapeOf(blocks);
+  const span = spanOf(kind, shape);
+  const pauses = isLayered(kind) ? shape.layers - 1 : 0;
+  const step = (1 - span - pauses * span) / Math.max(1, blocks.length - 1);
+  let layer = 0;
   order.forEach((block, rank) => {
-    times[block] = (rank / last) * (1 - span);
+    if (
+      pauses > 0 &&
+      rank > 0 &&
+      blocks[block].y !== blocks[order[rank - 1]].y
+    ) {
+      layer++;
+    }
+    times[block] = rank * step + layer * span;
   });
   return times;
+}
+
+/** The blocks in the order they appear: their appear times rising, with the layer of each. */
+export interface Timeline {
+  times: Float32Array;
+  layers: Int32Array;
+}
+
+export function timelineOf(
+  blocks: AnimatedBlock[],
+  times: Float32Array,
+): Timeline {
+  const order = blocks.map((_, index) => index);
+  order.sort((one, other) => times[one] - times[other]);
+  return {
+    times: Float32Array.from(order, (at) => times[at]),
+    layers: Int32Array.from(order, (at) => blocks[at].y),
+  };
+}
+
+function standingCount(timeline: Timeline, build: number): number {
+  let low = 0;
+  let high = timeline.times.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (standing(timeline.times[middle], build)) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** How many blocks stand where the build has reached `build`, and the layer of the highest one, counted from 1. */
+export function standingOn(
+  timeline: Timeline,
+  build: number,
+): { built: number; layer: number } {
+  const built = standingCount(timeline, build);
+  return { built, layer: built > 0 ? timeline.layers[built - 1] + 1 : 0 };
+}
+
+/** The build at which exactly the layers below `layers` stand, whole, and the next one has not begun. Meant for a layered build, where the blocks appear layer by layer. */
+export function layerCut(timeline: Timeline, layers: number): number {
+  const next = timeline.layers.findIndex((y) => y >= layers);
+  return next < 0 ? 1 : timeline.times[next];
+}
+
+/** The number of layers to show after stepping `by` from `layers`, skipping heights that hold no block. */
+export function steppedLayers(
+  timeline: Timeline,
+  layers: number,
+  by: number,
+): number {
+  const heights = [...new Set(timeline.layers)].sort((a, b) => a - b);
+  if (by > 0) {
+    const next = heights.find((y) => y >= layers);
+    return next === undefined ? layers : next + 1;
+  }
+  const below = heights.filter((y) => y < layers - 1);
+  return below.length > 0 ? below[below.length - 1] + 1 : 0;
 }
 
 function easeInOut(t: number): number {

@@ -5,12 +5,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import {
-  durationOf,
-  isLayered,
-  playbackLabel,
-  type AnimationKind,
-} from "@/lib/schematicAnimation";
+import { playbackLabel, type AnimationKind } from "@/lib/schematicAnimation";
 import type { Scene } from "@/lib/schematicScene";
 
 export const SPEEDS = [0.5, 1, 2, 4];
@@ -21,7 +16,6 @@ const NUDGE = 0.05;
 
 interface PlaybackOptions {
   scene: RefObject<Scene | null>;
-  blocks: number;
   ready: boolean;
   orbiting: boolean;
   redraw: () => void;
@@ -37,7 +31,6 @@ interface Live {
 
 export function useSchematicPlayback({
   scene,
-  blocks,
   ready,
   orbiting,
   redraw,
@@ -86,7 +79,8 @@ export function useSchematicPlayback({
       } = live.current;
       const seconds = Math.min(LONGEST_FRAME, (now - last) / 1000);
       last = now;
-      let next = at + (seconds * pace) / durationOf(shown, blocks);
+      const length = scene.current?.duration(shown) ?? 0;
+      let next = length > 0 ? at + (seconds * pace) / length : at;
       let done = false;
       if (next >= 1) {
         if (again) next -= 1;
@@ -105,7 +99,7 @@ export function useSchematicPlayback({
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [playing, blocks, show, scene, redraw]);
+  }, [playing, show, scene, redraw]);
 
   useEffect(() => {
     setDrift(playing && cinematic && orbiting ? DRIFT : 0);
@@ -157,20 +151,9 @@ export function useSchematicPlayback({
 
   const stepLayer = useCallback(
     (by: number) => {
-      const made = scene.current;
       const { kind: shown, progress: at } = live.current;
-      const standing = made?.standingOf(shown, at) ?? null;
-      if (made && isLayered(shown) && standing) {
-        const ahead = shown === "apart" ? -by : by;
-        const layer = Math.max(
-          0,
-          Math.min(standing.layers, standing.layer + ahead),
-        );
-        const at = made.layerProgress(shown, layer);
-        if (at !== null) scrub(at);
-        return;
-      }
-      scrub(at + by * NUDGE);
+      const stepped = scene.current?.layerStep(shown, at, by) ?? null;
+      scrub(stepped ?? at + by * NUDGE);
     },
     [scene, scrub],
   );

@@ -208,7 +208,6 @@ export function SchematicCanvas({
   const { fit, redraw } = rig;
   const playback = useSchematicPlayback({
     scene,
-    blocks: (view?.blocks.length ?? 0) / 4,
     ready,
     orbiting: rig.mode === "orbit",
     redraw,

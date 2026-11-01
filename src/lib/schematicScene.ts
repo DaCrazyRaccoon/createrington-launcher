@@ -41,15 +41,22 @@ import {
 import {
   ALL_SHOWN,
   appearTimes,
+  durationOf,
   frameOf,
   isBuilding,
   isLayered,
+  layerCut,
+  shapeOf,
   spanOf,
   standing,
+  standingOn,
+  steppedLayers,
   sunAt,
+  timelineOf,
   type AnimatedBlock,
   type AnimationKind,
   type Standing,
+  type Timeline,
 } from "./schematicAnimation";
 import {
   SunlitRenderer,
@@ -81,8 +88,14 @@ export interface Scene {
   settle: () => Promise<void>;
   /** How many blocks stand at a point of a building animation, and the highest layer they reach; null for the others. */
   standingOf: (kind: AnimationKind, progress: number) => Standing | null;
-  /** The point of a layered animation where the layers below `layer` stand whole; null for the others. */
-  layerProgress: (kind: AnimationKind, layer: number) => number | null;
+  /** The point of a layered animation one layer up or down from `progress`, with the layers below standing whole and the next not begun; null for the others. */
+  layerStep: (
+    kind: AnimationKind,
+    progress: number,
+    by: number,
+  ) => number | null;
+  /** How long the animation runs at 1x, in seconds. */
+  duration: (kind: AnimationKind) => number;
   setLit: (lit: boolean) => void;
   solids: Solids;
   dispose: () => void;
@@ -387,9 +400,9 @@ export async function createScene(
   let loose = false;
   let order: AnimationKind | null = null;
   let appear: Float32Array | null = null;
-  let sortedTimes = new Float32Array();
-  let sortedLayers: number[] = [];
+  let timeline: Timeline = timelineOf([], new Float32Array());
   let shownUpTo = ALL_SHOWN.build;
+  const shape = shapeOf(animated);
   const topLayer = animated.reduce(
     (top, block) => Math.max(top, block.y + 1),
     0,
@@ -397,32 +410,18 @@ export async function createScene(
   const standingAt = (key: number) =>
     appear === null || standing(appear[key], shownUpTo);
 
-  function arrange(kind: AnimationKind) {
-    if (order === kind) return;
+  function arrange(kind: AnimationKind): Timeline {
+    if (order === kind) return timeline;
     order = kind;
     const times = appearTimes(kind, animated, view.size);
     const byCell = new Float32Array(width * height * length);
     animated.forEach(({ x, y, z }, at) => {
       byCell[keyOf(x, y, z)] = times[at];
     });
-    const ranked = animated
-      .map((block, at) => ({ y: block.y, time: times[at] }))
-      .sort((one, other) => one.time - other.time);
-    sortedTimes = Float32Array.from(ranked, (entry) => entry.time);
-    sortedLayers = ranked.map((entry) => entry.y);
+    timeline = timelineOf(animated, times);
     appear = byCell;
     renderer.setAppear(byCell);
-  }
-
-  function standingCount(upTo: number): number {
-    let low = 0;
-    let high = sortedTimes.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (standing(sortedTimes[middle], upTo)) low = middle + 1;
-      else high = middle;
-    }
-    return low;
+    return timeline;
   }
   const opaqueAt: OpaqueAt = (x, y, z) =>
     inside(x, y, z) && opaqueGrid[keyOf(x, y, z)] === 1;
@@ -545,7 +544,7 @@ export async function createScene(
     },
     animate(kind, progress) {
       const frame = frameOf(kind, progress);
-      const span = spanOf(kind, animated.length);
+      const span = spanOf(kind, shape);
       if (isBuilding(kind)) arrange(kind);
       shownUpTo = frame.build;
       renderer.setAnimation({
@@ -566,24 +565,23 @@ export async function createScene(
       loose = false;
       return build(chunks);
     },
+    duration(kind) {
+      return durationOf(kind, shape);
+    },
     standingOf(kind, progress) {
       if (!isBuilding(kind)) return null;
-      arrange(kind);
-      const built = standingCount(frameOf(kind, progress).build);
-      return {
-        built,
-        total: animated.length,
-        layer: built > 0 ? sortedLayers[built - 1] + 1 : 0,
-        layers: topLayer,
-      };
+      const { built, layer } = standingOn(
+        arrange(kind),
+        frameOf(kind, progress).build,
+      );
+      return { built, total: animated.length, layer, layers: topLayer };
     },
-    layerProgress(kind, layer) {
+    layerStep(kind, progress, by) {
       if (!isLayered(kind)) return null;
-      arrange(kind);
-      const below = sortedLayers.filter((y) => y < layer).length;
-      const span = spanOf(kind, animated.length);
-      const upTo = below === 0 ? 0 : Math.min(1, sortedTimes[below - 1] + span);
-      return kind === "apart" ? 1 - upTo : upTo;
+      const steps = arrange(kind);
+      const { layer } = standingOn(steps, frameOf(kind, progress).build);
+      const cut = layerCut(steps, steppedLayers(steps, layer, by));
+      return kind === "apart" ? 1 - cut : cut;
     },
     setLit(lit) {
       renderer.lit = lit;

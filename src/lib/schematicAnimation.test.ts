@@ -5,10 +5,15 @@ import {
   durationOf,
   frameOf,
   isLayered,
+  layerCut,
   playbackLabel,
+  shapeOf,
   spanOf,
   standing,
+  standingOn,
+  steppedLayers,
   sunAt,
+  timelineOf,
   type AnimatedBlock,
 } from "./schematicAnimation";
 
@@ -40,7 +45,7 @@ describe("appearTimes", () => {
   it("builds layer by layer from the bottom and lands the last block at 1", () => {
     const blocks = cube();
     const times = appearTimes("layers", blocks, SIZE);
-    const span = spanOf("layers", blocks.length);
+    const span = spanOf("layers", shapeOf(blocks));
     expect(Math.min(...times)).toBe(0);
     expect(Math.max(...times)).toBeCloseTo(1 - span);
     const highestOfLayer = (y: number) =>
@@ -51,8 +56,8 @@ describe("appearTimes", () => {
       Math.min(
         ...blocks.flatMap((block, at) => (block.y === y ? [times[at]] : [])),
       );
-    expect(highestOfLayer(0)).toBeLessThan(lowestOfLayer(1));
-    expect(highestOfLayer(1)).toBeLessThan(lowestOfLayer(2));
+    expect(highestOfLayer(0) + span).toBeLessThanOrEqual(lowestOfLayer(1));
+    expect(highestOfLayer(1) + span).toBeLessThanOrEqual(lowestOfLayer(2));
   });
 
   it("prints rows in a snake like the schematicannon", () => {
@@ -117,10 +122,13 @@ describe("frameOf", () => {
 });
 
 describe("timing", () => {
-  it("runs a build between 6 and 45 seconds", () => {
-    expect(durationOf("layers", 10)).toBe(6);
-    expect(durationOf("layers", 1000)).toBe(12);
-    expect(durationOf("ripple", 100000)).toBe(45);
+  it("runs a build between 6 and 45 seconds, plus a pause per layer", () => {
+    expect(durationOf("ripple", { blocks: 10, layers: 1 })).toBe(6);
+    expect(durationOf("ripple", { blocks: 1000, layers: 9 })).toBe(12);
+    expect(durationOf("ripple", { blocks: 100000, layers: 9 })).toBe(45);
+    expect(durationOf("layers", { blocks: 1000, layers: 9 })).toBeCloseTo(
+      12 + 8 * 0.45,
+    );
     expect(isLayered("cannon")).toBe(true);
     expect(isLayered("ripple")).toBe(false);
   });
@@ -128,6 +136,41 @@ describe("timing", () => {
   it("stands a block once the build passes its time", () => {
     expect(standing(0.2, 0.3)).toBe(true);
     expect(standing(0.4, 0.3)).toBe(false);
+  });
+});
+
+describe("layer steps", () => {
+  const blocks = cube().filter((block) => block.y !== 1 || block.x < 2);
+  const gapped = [...blocks, { x: 0, y: 5, z: 0, material: 0 }];
+  const timeline = timelineOf(gapped, appearTimes("layers", gapped, SIZE));
+  const span = spanOf("layers", shapeOf(gapped));
+
+  it("cuts cleanly: the layers below stand landed and the next has not begun", () => {
+    const cut = layerCut(timeline, 2);
+    timeline.times.forEach((time, at) => {
+      if (timeline.layers[at] < 2) expect(time + span).toBeLessThanOrEqual(cut);
+      else expect(standing(time, cut)).toBe(false);
+    });
+    expect(standingOn(timeline, cut).layer).toBe(2);
+    expect(layerCut(timeline, 99)).toBe(1);
+    expect(standingOn(timeline, 1).layer).toBe(6);
+  });
+
+  it("walks down one layer that holds blocks per step from the end, and back up", () => {
+    const seen: number[] = [];
+    let layers = standingOn(timeline, 1).layer;
+    for (let step = 0; step < 4; step++) {
+      layers = steppedLayers(timeline, layers, -1);
+      layers = standingOn(timeline, layerCut(timeline, layers)).layer;
+      seen.push(layers);
+    }
+    expect(seen).toEqual([3, 2, 1, 0]);
+    const up: number[] = [];
+    for (let step = 0; step < 5; step++) {
+      layers = steppedLayers(timeline, layers, 1);
+      up.push(standingOn(timeline, layerCut(timeline, layers)).layer);
+    }
+    expect(up).toEqual([1, 2, 3, 6, 6]);
   });
 });
 
