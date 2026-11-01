@@ -103,9 +103,10 @@ const TOOLS: IconTab<Tool>[] = [
 const ICON_TAB =
   "w-7 px-0 not-aria-selected:hover:text-foreground aria-selected:bg-white/10 aria-selected:text-primary aria-selected:shadow-sm";
 const MIDDLE_BUTTON = 1;
+const RIGHT_BUTTON = 2;
 
 const CANNOT_DRAW = "This schematic could not be drawn.";
-const PICK_HINT = "Click a block to pick its material";
+const PICK_HINT = "Click a block to pick its material, right click to clear";
 
 const HINTS: Record<CameraMode, string> = {
   orbit: "Drag to turn, scroll to zoom",
@@ -372,6 +373,10 @@ export function SchematicCanvas({
       event.clientY - pressed[1],
     );
     if (moved > CLICK_SLACK_PX) return;
+    if (event.button === RIGHT_BUTTON) {
+      onHighlight(null);
+      return;
+    }
     const box = event.currentTarget.getBoundingClientRect();
     look(
       lastDraw.current.camera,
