@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type RefObject,
@@ -45,17 +44,27 @@ export function useSchematicPlayback({
   setDrift,
 }: PlaybackOptions) {
   const [kind, setKind] = useState<AnimationKind>("layers");
-  const [progress, setProgress] = useState(1);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [loop, setLoop] = useState(false);
   const [cinematic, setCinematic] = useState(true);
-  const live = useRef<Live>({ kind, progress, speed, loop });
+  const live = useRef<Live>({ kind, progress: 1, speed, loop });
+  const listeners = useRef(new Set<() => void>());
+
+  const subscribe = useCallback((listener: () => void) => {
+    const all = listeners.current;
+    all.add(listener);
+    return () => {
+      all.delete(listener);
+    };
+  }, []);
+
+  const getProgress = useCallback(() => live.current.progress, []);
 
   const show = useCallback(
     (shown: AnimationKind, at: number) => {
       live.current.progress = at;
-      setProgress(at);
+      for (const listener of listeners.current) listener();
       const made = scene.current;
       if (!made) return;
       void made.animate(shown, at).then(redraw);
@@ -135,15 +144,20 @@ export function useSchematicPlayback({
     [show],
   );
 
-  const standing = useMemo(
-    () => (ready ? (scene.current?.standingOf(kind, progress) ?? null) : null),
-    [scene, ready, kind, progress],
+  const labelAt = useCallback(
+    (at: number) => {
+      const made = scene.current;
+      if (!ready || !made) return "";
+      return playbackLabel(kind, at, made.standingOf(kind, at));
+    },
+    [scene, ready, kind],
   );
 
   const stepLayer = useCallback(
     (by: number) => {
       const made = scene.current;
-      const shown = live.current.kind;
+      const { kind: shown, progress: at } = live.current;
+      const standing = made?.standingOf(shown, at) ?? null;
       if (made && isLayered(shown) && standing) {
         const ahead = shown === "apart" ? -by : by;
         const layer = Math.max(
@@ -154,9 +168,9 @@ export function useSchematicPlayback({
         if (at !== null) scrub(at);
         return;
       }
-      scrub(live.current.progress + by * NUDGE);
+      scrub(at + by * NUDGE);
     },
-    [scene, standing, scrub],
+    [scene, scrub],
   );
 
   const nextSpeed = useCallback(() => {
@@ -173,12 +187,13 @@ export function useSchematicPlayback({
 
   return {
     kind,
-    progress,
     playing,
     speed,
     loop,
     cinematic,
-    label: ready ? playbackLabel(kind, progress, standing) : "",
+    subscribe,
+    getProgress,
+    labelAt,
     resume,
     toggle,
     choose,

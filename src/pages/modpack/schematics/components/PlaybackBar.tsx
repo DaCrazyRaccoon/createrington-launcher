@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import {
   Button,
   cn,
@@ -47,6 +48,33 @@ const TRACK_STEPS = 1000;
 const ICON_BUTTON = "text-muted-foreground";
 const PRESSED_BUTTON = "text-primary hover:text-primary";
 
+function PlaybackTrack({ playback, disabled }: PlaybackBarProps) {
+  const progress = useSyncExternalStore(
+    playback.subscribe,
+    playback.getProgress,
+  );
+
+  return (
+    <>
+      <Slider
+        aria-label="How far the animation is"
+        className="min-w-0 flex-1"
+        min={0}
+        max={TRACK_STEPS}
+        step={1}
+        value={[Math.round(progress * TRACK_STEPS)]}
+        disabled={disabled}
+        onValueChange={([at]) => {
+          if (at !== undefined) playback.scrub(at / TRACK_STEPS);
+        }}
+      />
+      <span className="w-22 shrink-0 text-right text-xs whitespace-nowrap tabular-nums">
+        {playback.labelAt(progress)}
+      </span>
+    </>
+  );
+}
+
 export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
   const chosen = CHOICES.find((choice) => choice.kind === playback.kind);
 
@@ -70,21 +98,7 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
           )}
         </Button>
       </Hint>
-      <Slider
-        aria-label="How far the animation is"
-        className="min-w-0 flex-1"
-        min={0}
-        max={TRACK_STEPS}
-        step={1}
-        value={[Math.round(playback.progress * TRACK_STEPS)]}
-        disabled={disabled}
-        onValueChange={([at]) => {
-          if (at !== undefined) playback.scrub(at / TRACK_STEPS);
-        }}
-      />
-      <span className="w-22 shrink-0 text-right text-xs whitespace-nowrap tabular-nums">
-        {playback.label}
-      </span>
+      <PlaybackTrack playback={playback} disabled={disabled} />
       <span className="h-4 w-px shrink-0 bg-white/10" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
