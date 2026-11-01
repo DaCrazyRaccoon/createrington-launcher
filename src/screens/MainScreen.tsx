@@ -58,6 +58,11 @@ export interface PendingJoin {
 
 type QuietStage = "starting" | "installing" | "playing";
 
+const ANOTHER_GAME = {
+  kind: "game-running",
+  message: "Another modpack is being played.",
+};
+
 export interface PendingRun {
   instance: string;
   intent: Exclude<OpenIntent, "open">;
@@ -329,6 +334,7 @@ export function MainScreen({
       quietLaunch.current = "starting";
       latest.current?.launch(launchServer, launchWorld);
     } else if (launchBlocked) {
+      showFailure(ANOTHER_GAME);
       showWindow().catch(() => undefined);
     }
   }, [
