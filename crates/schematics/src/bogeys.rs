@@ -2,7 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use crate::{pose::Pose, structure::Bogey};
+use crate::{
+    blocks_bogies::{self, Drawn},
+    pose::Pose,
+    structure::Bogey,
+};
 
 /// How far below its block's middle a bogey's renderer starts.
 const DROP: f32 = -1.5 - 1.0 / 128.0;
@@ -198,35 +202,50 @@ impl Parts {
     }
 }
 
-/// The parts drawn for a block, as matrices from each model's space into the block's, or nothing when the block is not a bogey. A bogey of a mod not in the tables, known by its bogey data, is drawn as Create's standard one: large when a word of its path is `large`.
+/// The parts drawn for a block, as matrices from each model's space into the block's, or nothing when the block is not a bogey. Create: Blocks & Bogies' bogeys are drawn from its own tables. A bogey of a mod not in the tables, known by its bogey data, is drawn as Create's standard one: large when a word of its path is `large`.
 pub(crate) fn parts(
     name: &str,
     properties: &BTreeMap<String, String>,
     bogey: Option<&Bogey>,
 ) -> Vec<(&'static str, Pose)> {
-    let known = BLOCKS
-        .iter()
-        .find(|(block, ..)| *block == name)
-        .map(|(_, size, style)| (*size, *style));
-    let other = || {
-        let path = name.split_once(':').map_or(name, |(_, path)| path);
-        let size = if path.split(['_', '/']).any(|word| word == "large") {
-            Size::Large
-        } else {
-            Size::Small
-        };
-        bogey.map(|_| (size, STANDARD))
-    };
-    let Some((size, default_style)) = known.or_else(other) else {
-        return Vec::new();
-    };
-    let upside_down = bogey.is_some_and(|bogey| bogey.upside_down)
-        || properties.get("upside_down").is_some_and(|up| up == "true");
     let style = bogey.and_then(|bogey| bogey.style.as_deref());
+    let forwards = bogey.is_none_or(|bogey| {
+        blocks_bogies::forwards(bogey.is_forwards, bogey.assembly_direction.as_deref())
+    });
     let mut parts = Parts::default();
-    let drawn = style.is_some_and(|style| draw(style, size, upside_down, &mut parts));
-    if !drawn {
-        draw(default_style, size, upside_down, &mut parts);
+    match blocks_bogies::parts(name, style, forwards) {
+        Some(Drawn::Parts(drawn)) => parts.0 = drawn,
+        Some(Drawn::CreateStandard(size)) => {
+            let size = match size {
+                blocks_bogies::Size::Small => Size::Small,
+                blocks_bogies::Size::Large => Size::Large,
+            };
+            draw(STANDARD, size, false, &mut parts);
+        }
+        None => {
+            let known = BLOCKS
+                .iter()
+                .find(|(block, ..)| *block == name)
+                .map(|(_, size, style)| (*size, *style));
+            let other = || {
+                let path = name.split_once(':').map_or(name, |(_, path)| path);
+                let size = if path.split(['_', '/']).any(|word| word == "large") {
+                    Size::Large
+                } else {
+                    Size::Small
+                };
+                bogey.map(|_| (size, STANDARD))
+            };
+            let Some((size, default_style)) = known.or_else(other) else {
+                return Vec::new();
+            };
+            let upside_down = bogey.is_some_and(|bogey| bogey.upside_down)
+                || properties.get("upside_down").is_some_and(|up| up == "true");
+            let drawn = style.is_some_and(|style| draw(style, size, upside_down, &mut parts));
+            if !drawn {
+                draw(default_style, size, upside_down, &mut parts);
+            }
+        }
     }
     let mut base = Pose::IDENTITY.center();
     if properties.get("axis").is_some_and(|axis| axis == "x") {
@@ -765,7 +784,7 @@ mod tests {
     fn the_style_in_the_data_picks_the_parts_and_an_unknown_one_falls_back() {
         let blomberg = Bogey {
             style: Some("railways:blomberg".to_owned()),
-            upside_down: false,
+            ..Bogey::default()
         };
         let drawn = parts(
             "railways:doubleaxle_bogey",
@@ -780,7 +799,7 @@ mod tests {
         assert_eq!(origin_of(&drawn, SHAFT).len(), 2);
         let unknown = Bogey {
             style: Some("othermod:fancy".to_owned()),
-            upside_down: false,
+            ..Bogey::default()
         };
         let drawn = parts(
             "railways:doubleaxle_bogey",
@@ -793,7 +812,7 @@ mod tests {
         );
         let wrong_size = Bogey {
             style: Some("railways:large_create_style_0_4_0".to_owned()),
-            upside_down: false,
+            ..Bogey::default()
         };
         let drawn = parts(
             "railways:doubleaxle_bogey",
@@ -810,7 +829,7 @@ mod tests {
     fn a_bogey_of_another_mod_is_drawn_as_create_standard_one() {
         let theirs = Bogey {
             style: Some("othermod:fancy".to_owned()),
-            upside_down: false,
+            ..Bogey::default()
         };
         let small = parts("othermod:fancy_bogey", &properties("z"), Some(&theirs));
         assert_eq!(origin_of(&small, FRAME).len(), 1);
@@ -830,6 +849,40 @@ mod tests {
     }
 
     #[test]
+    fn a_blocks_and_bogies_bogey_hangs_its_own_parts_below_its_block() {
+        let walschaerts = Bogey {
+            style: Some("create_bb:triple_axle_walschaerts_short".to_owned()),
+            ..Bogey::default()
+        };
+        let drawn = parts("create_bb:l_060_rot", &properties("x"), Some(&walschaerts));
+        let frame = origin_of(&drawn, "create_bb:block/bogie/large/l6sw/frame");
+        near(frame[0], [0.5, 0.5 + DROP, 0.5]);
+        assert_eq!(origin_of(&drawn, FRAME).len(), 0);
+        let turned = Bogey {
+            is_forwards: true,
+            ..walschaerts.clone()
+        };
+        let backwards = parts("create_bb:l_060_rot", &properties("z"), Some(&turned));
+        let corner = backwards
+            .iter()
+            .find(|(model, _)| *model == "create_bb:block/bogie/large/l6sw/frame")
+            .map(|(_, pose)| pose.apply([1.0, 0.0, 0.0]))
+            .unwrap();
+        near(corner, [0.5 - FRAME_SCALE, 0.5 + DROP, 0.5]);
+        let yoke = Bogey {
+            style: Some("create_bb:single_axle_scotch_yoke".to_owned()),
+            ..Bogey::default()
+        };
+        let standard = parts("create_bb:l_020", &properties("z"), Some(&yoke));
+        assert_eq!(origin_of(&standard, LARGE_WHEELS).len(), 1);
+        let default = parts("create_bb:s_060_trailing", &properties("z"), None);
+        assert_eq!(
+            origin_of(&default, "create_bb:block/bogie/small/t6/frame").len(),
+            1
+        );
+    }
+
+    #[test]
     fn every_block_draws_its_default_style_and_other_blocks_nothing() {
         for (block, ..) in BLOCKS {
             let drawn = parts(block, &properties("z"), None);
@@ -842,8 +895,8 @@ mod tests {
     #[test]
     fn an_upside_down_monobogey_turns_its_frame_over() {
         let up = Bogey {
-            style: None,
             upside_down: true,
+            ..Bogey::default()
         };
         let drawn = parts("railways:mono_bogey", &properties("z"), Some(&up));
         let frame = origin_of(&drawn, "railways:block/bogey/monorail/frame");

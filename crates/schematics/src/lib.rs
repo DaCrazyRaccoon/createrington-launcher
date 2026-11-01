@@ -1,6 +1,7 @@
 mod assets;
 mod atlas;
 mod belts;
+mod blocks_bogies;
 mod bogeys;
 mod error;
 mod frogports;
