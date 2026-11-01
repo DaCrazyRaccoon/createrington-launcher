@@ -518,9 +518,8 @@ mod tests {
     #[test]
     #[ignore = "reads what Blocks & Bogies' renderers drew: set BLOCKS_BOGIES_GOLDEN to the file"]
     fn every_renderer_places_its_parts_where_the_mod_does() {
-        let Ok(path) = std::env::var("BLOCKS_BOGIES_GOLDEN") else {
-            return;
-        };
+        let path = std::env::var("BLOCKS_BOGIES_GOLDEN")
+            .expect("set BLOCKS_BOGIES_GOLDEN to the file of what the renderers drew");
         let text = std::fs::read_to_string(path).unwrap();
         let mut checked = 0;
         for line in text.lines() {
