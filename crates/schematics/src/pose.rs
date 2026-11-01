@@ -80,6 +80,17 @@ impl Pose {
     }
 }
 
+/// The turn Create gives a block facing a horizontal direction, in degrees, as its `AngleHelper.horizontalAngle`.
+pub(crate) fn horizontal_angle(facing: &str) -> Option<f32> {
+    match facing {
+        "south" => Some(0.0),
+        "west" => Some(-90.0),
+        "north" => Some(180.0),
+        "east" => Some(-270.0),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
