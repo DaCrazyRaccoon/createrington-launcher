@@ -5,4 +5,11 @@ import type { InstallFailureKind } from "./InstallFailureKind";
  * What a `ShortcutError` is to the window: its own reasons, or the kind of the install trouble underneath.
  */
 export type ShortcutFailureKind =
-  "unsupported" | "place" | "server" | "program" | "write" | InstallFailureKind;
+  | "unsupported"
+  | "place"
+  | "server"
+  | "world"
+  | "server-and-world"
+  | "program"
+  | "write"
+  | InstallFailureKind;

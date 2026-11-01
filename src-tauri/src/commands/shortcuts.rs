@@ -5,6 +5,7 @@ use std::{
 
 use launcher_core::launch::LaunchRequest;
 use launcher_install::{InstanceId, Instances};
+use launcher_saves::Saves;
 use launcher_servers::ServerAddress;
 use launcher_shortcuts::{Icons, Shortcut, ShortcutError, ShortcutFailure, EXTENSION};
 use tauri::{AppHandle, Manager, State};
@@ -62,17 +63,26 @@ async fn pick_place(app: &AppHandle, name: &str) -> Option<PathBuf> {
 pub async fn shortcut_create(
     instance: InstanceId,
     server: Option<String>,
+    world: Option<String>,
     name: String,
     app: AppHandle,
     instances: State<'_, Instances>,
-    icons: State<'_, Icons>,
 ) -> Result<Option<String>, ShortcutFailure> {
     let found = instances.find(&instance).await?;
     found.usable()?;
+    if server.is_some() && world.is_some() {
+        return Err(ShortcutError::ServerAndWorld.into());
+    }
     let server = server
         .map(|server| ServerAddress::parse(&server).map(|address| address.to_string()))
         .transpose()
         .map_err(|_| ShortcutError::Server)?;
+    if let Some(world) = &world {
+        app.state::<Saves>()
+            .world(&found, world)
+            .await
+            .map_err(|_| ShortcutError::World)?;
+    }
     if EXTENSION.is_none() {
         return Err(ShortcutError::Unsupported.into());
     }
@@ -85,7 +95,7 @@ pub async fn shortcut_create(
         .as_ref()
         .and_then(|project| project.icon_url.as_deref());
     let icon = match icon_url {
-        Some(url) => match icons.icon(&instance.to_string(), url).await {
+        Some(url) => match app.state::<Icons>().icon(&instance.to_string(), url).await {
             Ok(icon) => Some(icon),
             Err(error) => {
                 log::warn!("the shortcut shows the launcher's icon: {error}");
@@ -94,13 +104,15 @@ pub async fn shortcut_create(
         },
         None => None,
     };
-    let description = match &server {
-        Some(_) => format!("Join {name} in {}", found.name),
-        None => format!("Play {}", found.name),
+    let description = match (&server, &world) {
+        (Some(_), _) => format!("Join {name} in {}", found.name),
+        (None, Some(_)) => format!("Play {name} in {}", found.name),
+        (None, None) => format!("Play {}", found.name),
     };
     let request = LaunchRequest {
         instance: instance.to_string(),
         server,
+        world,
     };
     let shortcut = Shortcut {
         program,

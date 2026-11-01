@@ -319,7 +319,7 @@ export function ServersPage({
   const reason = action.playing ? PLAYING_HINT : action.busy ? BUSY_HINT : null;
 
   function makeShortcut(instance: string, row: ServerRow) {
-    createShortcut(instance, row.name, row.key)
+    createShortcut(instance, row.name, { server: row.key })
       .then(showShortcutMade)
       .catch(showFailure);
   }

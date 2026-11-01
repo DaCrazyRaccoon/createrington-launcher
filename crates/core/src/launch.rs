@@ -2,14 +2,21 @@ use serde::Serialize;
 
 const PLAY: &str = "--play";
 const SERVER: &str = "--server";
+const WORLD: &str = "--world";
 
-/// What a shortcut asks the launcher to start: an instance, and the server the game joins once it is up.
+/// What a shortcut asks the launcher to start: an instance, and the server the game joins or the world it opens once it is up.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchRequest {
     pub instance: String,
     pub server: Option<String>,
+    /// The folder of the world under the instance's `saves`.
+    pub world: Option<String>,
+}
+
+fn filled(value: Option<String>) -> Option<String> {
+    value.filter(|value| !value.trim().is_empty())
 }
 
 impl LaunchRequest {
@@ -21,18 +28,20 @@ impl LaunchRequest {
     {
         let mut instance = None;
         let mut server = None;
+        let mut world = None;
         let mut args = args.into_iter().map(Into::into);
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 PLAY => instance = args.next(),
                 SERVER => server = args.next(),
+                WORLD => world = args.next(),
                 _ => {}
             }
         }
-        let instance = instance.filter(|instance| !instance.trim().is_empty())?;
         Some(Self {
-            instance,
-            server: server.filter(|server| !server.trim().is_empty()),
+            instance: filled(instance)?,
+            server: filled(server),
+            world: filled(world),
         })
     }
 
@@ -41,6 +50,9 @@ impl LaunchRequest {
         let mut args = vec![PLAY.to_owned(), self.instance.clone()];
         if let Some(server) = &self.server {
             args.extend([SERVER.to_owned(), server.clone()]);
+        }
+        if let Some(world) = &self.world {
+            args.extend([WORLD.to_owned(), world.clone()]);
         }
         args
     }
@@ -58,6 +70,20 @@ mod tests {
             Some(LaunchRequest {
                 instance: "abc".into(),
                 server: Some("mc.example.com".into()),
+                world: None,
+            })
+        );
+    }
+
+    #[test]
+    fn reads_an_instance_and_a_world() {
+        let request = LaunchRequest::from_args(["--play", "abc", "--world", "New World (2)"]);
+        assert_eq!(
+            request,
+            Some(LaunchRequest {
+                instance: "abc".into(),
+                server: None,
+                world: Some("New World (2)".into()),
             })
         );
     }
@@ -70,6 +96,7 @@ mod tests {
             Some(LaunchRequest {
                 instance: "abc".into(),
                 server: None,
+                world: None,
             })
         );
     }
@@ -90,11 +117,20 @@ mod tests {
         let request = LaunchRequest {
             instance: "abc".into(),
             server: Some("mc.example.com:25566".into()),
+            world: None,
         };
         assert_eq!(LaunchRequest::from_args(request.args()), Some(request));
+        let world = LaunchRequest {
+            instance: "abc".into(),
+            server: None,
+            world: Some("New World".into()),
+        };
+        assert_eq!(world.args(), ["--play", "abc", "--world", "New World"]);
+        assert_eq!(LaunchRequest::from_args(world.args()), Some(world));
         let alone = LaunchRequest {
             instance: "abc".into(),
             server: None,
+            world: None,
         };
         assert_eq!(alone.args(), ["--play", "abc"]);
     }

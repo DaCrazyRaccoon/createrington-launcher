@@ -8,14 +8,20 @@ export type { ShortcutFailure } from "./generated/ShortcutFailure";
 
 const LAUNCH_EVENT = "launch-request";
 
+export interface ShortcutTarget {
+  server?: string;
+  world?: string;
+}
+
 export function createShortcut(
   instance: string,
   name: string,
-  server: string | null = null,
+  { server, world }: ShortcutTarget = {},
 ): Promise<string | null> {
   return invokeFor<string | null>("shortcut_create", instance, {
     name,
-    server,
+    server: server ?? null,
+    world: world ?? null,
   });
 }
 

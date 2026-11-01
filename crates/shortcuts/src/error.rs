@@ -12,6 +12,10 @@ pub enum ShortcutError {
     Place(&'static str),
     #[error("This server address cannot be joined.")]
     Server,
+    #[error("This world is no longer in the modpack.")]
+    World,
+    #[error("A shortcut joins a server or opens a world, not both.")]
+    ServerAndWorld,
     #[error("The launcher could not find its own program.")]
     Program(#[source] io::Error),
     #[error("The shortcut could not be saved.")]
@@ -28,6 +32,8 @@ pub enum ShortcutFailureKind {
     Unsupported,
     Place,
     Server,
+    World,
+    ServerAndWorld,
     Program,
     Write,
     #[serde(untagged)]
@@ -40,6 +46,8 @@ impl ShortcutError {
             Self::Unsupported => ShortcutFailureKind::Unsupported,
             Self::Place(_) => ShortcutFailureKind::Place,
             Self::Server => ShortcutFailureKind::Server,
+            Self::World => ShortcutFailureKind::World,
+            Self::ServerAndWorld => ShortcutFailureKind::ServerAndWorld,
             Self::Program(_) => ShortcutFailureKind::Program,
             Self::Write(_) => ShortcutFailureKind::Write,
             Self::Install(error) => ShortcutFailureKind::Install(error.kind()),

@@ -284,12 +284,13 @@ export function MainScreen({
   const launchStarts =
     launchHere && !action.playing && library.playing === null;
   const launchServer = pendingLaunch?.server ?? null;
+  const launchWorld = pendingLaunch?.world ?? null;
   useEffect(() => {
     if (!launchHere) return;
     onLaunched();
     go("overview");
-    if (launchStarts) latest.current?.launch(launchServer);
-  }, [launchHere, launchStarts, launchServer, onLaunched, go]);
+    if (launchStarts) latest.current?.launch(launchServer, launchWorld);
+  }, [launchHere, launchStarts, launchServer, launchWorld, onLaunched, go]);
 
   if (!action.ready) return null;
 

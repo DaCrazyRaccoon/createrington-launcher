@@ -59,7 +59,7 @@ export interface MainAction {
   removals: number;
   outcome: Outcome | null;
   run: () => void;
-  launch: (server: string | null) => void;
+  launch: (server: string | null, world: string | null) => void;
   playWorld: (folder: string) => void;
   join: (server: string) => void;
   install: (version: string) => void;
@@ -527,7 +527,8 @@ export function useMainAction(
     removals,
     outcome,
     run: () => start(NOTHING_STARTED),
-    launch: (server) => start({ world: null, server, playsAfterInstall: true }),
+    launch: (server, world) =>
+      start({ world, server, playsAfterInstall: true }),
     playWorld: (folder) => start({ ...NOTHING_STARTED, world: folder }),
     join,
     install: pick,
