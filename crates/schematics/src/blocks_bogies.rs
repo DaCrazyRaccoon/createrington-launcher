@@ -1,6 +1,6 @@
 //! The parts Create: Blocks & Bogies draws in code for its bogeys, with the wheels at rest: each renderer's frame, belts, wheels and shafts as its renderers place them, and the Walschaerts valve gear solved the way its `RodCalculations` solves it.
 
-use crate::pose::Pose;
+use crate::{bogeys::Size, pose::Pose};
 
 macro_rules! bb {
     ($path:literal) => {
@@ -28,13 +28,6 @@ const CREATE_WHEELS: &str = "create:block/track/bogey/bogey_wheel";
 const FRAME_SCALE: f32 = 1.0 - 1.0 / 512.0;
 const CREATE_STANDARD: [(&str, Size, Size); 1] =
     [("single_axle_scotch_yoke", Size::Small, Size::Large)];
-
-/// A bogey size as Create names it: Blocks & Bogies' `l_` and `s_` blocks are small, its `xl_` blocks large.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Size {
-    Small,
-    Large,
-}
 
 /// What Blocks & Bogies draws for one of its bogey blocks.
 #[derive(Debug, PartialEq)]

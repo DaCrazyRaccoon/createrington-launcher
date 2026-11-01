@@ -33,8 +33,9 @@ const NARROW_WHEELS: &str = "railways:block/bogey/narrow/wheels";
 const NARROW_SCOTCH_WHEELS: &str = "railways:block/bogey/narrow/scotch_wheels";
 const NARROW_SCOTCH_PINS: &str = "railways:block/bogey/narrow/scotch_wheel_pins";
 
+/// A bogey size as Create names it: Blocks & Bogies' `l_` and `s_` blocks are small, its `xl_` blocks large.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Size {
+pub(crate) enum Size {
     Small,
     Large,
 }
@@ -216,10 +217,6 @@ pub(crate) fn parts(
     match blocks_bogies::parts(name, style, forwards) {
         Some(Drawn::Parts(drawn)) => parts.0 = drawn,
         Some(Drawn::CreateStandard(size)) => {
-            let size = match size {
-                blocks_bogies::Size::Small => Size::Small,
-                blocks_bogies::Size::Large => Size::Large,
-            };
             draw(STANDARD, size, false, &mut parts);
         }
         None => {
