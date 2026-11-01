@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { vec3 } from "gl-matrix";
 import { Vector } from "deepslate/math";
-import { Mesh, Quad } from "deepslate/render";
+import { Mesh, Quad, type Resources } from "deepslate/render";
 import {
   SUN,
   occludeMesh,
   shadowMapSize,
+  soakedWater,
   sunFrame,
   type Extent,
   type OpaqueAt,
@@ -89,6 +90,53 @@ describe("occludeMesh", () => {
       const normal = vertex.normal?.normalize().components() ?? [];
       expect(normal[1]).toBeCloseTo(1);
     }
+  });
+});
+
+const ATLAS = {
+  getTextureUV: () => [0, 0, 1, 1],
+  getPixelSize: () => 1 / 16,
+} as unknown as Resources;
+
+function bounds(mesh: Mesh): { low: number[]; high: number[] } {
+  const points = mesh.quads.flatMap((quad) =>
+    quad.vertices().map((vertex) => vertex.pos.components()),
+  );
+  return {
+    low: [0, 1, 2].map((axis) => Math.min(...points.map((p) => p[axis]))),
+    high: [0, 1, 2].map((axis) => Math.max(...points.map((p) => p[axis]))),
+  };
+}
+
+describe("soakedWater", () => {
+  const dry = () => false;
+
+  it("draws all six faces a little inside the block, the top below it", () => {
+    const water = soakedWater([4, 2, 7], ATLAS, dry, dry);
+    expect(water.quads).toHaveLength(6);
+    const { low, high } = bounds(water);
+    for (const axis of [0, 1, 2]) {
+      expect(low[axis]).toBeGreaterThan(0);
+      expect(low[axis]).toBeLessThan(1 / 32);
+    }
+    expect(high[0]).toBeGreaterThan(1 - 1 / 32);
+    expect(high[0]).toBeLessThan(1);
+    expect(high[1]).toBeCloseTo(14.2 / 16);
+  });
+
+  it("leaves out the faces toward water and full blocks and reaches them", () => {
+    const water = soakedWater(
+      [4, 2, 7],
+      ATLAS,
+      solidAt([4, 3, 7], [5, 2, 7]),
+      solidAt([4, 1, 7]),
+    );
+    expect(water.quads).toHaveLength(3);
+    const { low, high } = bounds(water);
+    expect(high[1]).toBe(1);
+    expect(low[1]).toBe(0);
+    expect(high[0]).toBe(1);
+    expect(low[0]).toBeGreaterThan(0);
   });
 });
 

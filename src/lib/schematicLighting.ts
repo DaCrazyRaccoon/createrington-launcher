@@ -1,11 +1,20 @@
 import { mat4, vec3 } from "gl-matrix";
-import type { BlockPos, StructureProvider } from "deepslate/core";
+import {
+  BlockPos,
+  Direction,
+  type BlockState,
+  type StructureProvider,
+} from "deepslate/core";
 import { Vector } from "deepslate/math";
 import {
+  BlockColors,
+  BlockModel,
   ChunkBuilder,
   Mesh,
   ShaderProgram,
   StructureRenderer,
+  type Cull,
+  type Quad,
   type Resources,
   type Vertex,
 } from "deepslate/render";
@@ -22,11 +31,23 @@ export interface Extent {
 
 export type BlockFinish = (mesh: Mesh, pos: BlockPos) => void;
 
+export type WetAt = (x: number, y: number, z: number) => boolean;
+
+export interface Water {
+  /** Whether a position holds water: a water block, a block that always stands in water such as kelp, or a waterlogged block. */
+  wetAt: WetAt;
+  /** Whether a position holds a waterlogged block handed to deepslate dry, whose water is added here. */
+  soakedAt: WetAt;
+  /** The atlas rectangles of the water textures, which tell a block's water apart from the block. */
+  tiles: [number, number, number, number][];
+}
+
 export interface Lighting {
   extent: Extent;
   opaqueAt: OpaqueAt;
   materialAt: MaterialAt;
   retexture?: BlockFinish;
+  water?: Water;
 }
 
 export interface SunFrame {
@@ -37,6 +58,10 @@ export interface SunFrame {
 
 interface Finishing {
   finishChunkMesh(mesh: Mesh, pos: BlockPos): void;
+  needsCull(
+    block: { pos: BlockPos; state: BlockState },
+    dir: Direction,
+  ): boolean;
 }
 
 interface Chunk {
@@ -46,6 +71,7 @@ interface Chunk {
 
 interface Chunked {
   chunks: Chunk[][][];
+  chunkSize: vec3;
   getChunk(pos: vec3): Chunk;
 }
 
@@ -61,6 +87,9 @@ type Writer = (vertex: Vertex, out: Float32Array, at: number) => void;
 
 const VERTICES_PER_QUAD = 4;
 const INDICES_PER_QUAD = 6;
+const WATER_SURFACE = 14.2;
+const WATER_INSET = 0.25;
+const WATER_SCALE = mat4.fromScaling(mat4.create(), [1 / 16, 1 / 16, 1 / 16]);
 
 function upload(
   gl: WebGLRenderingContext,
@@ -481,20 +510,109 @@ export function occludeMesh(
   }
 }
 
+/** The water of a waterlogged block in block units: a face toward water or a full block is left out, and every face left is drawn a little inside the block, so the block's own faces hide it where they cover it. */
+export function soakedWater(
+  [x, y, z]: BlockPos,
+  resources: Resources,
+  wetAt: WetAt,
+  opaqueAt: OpaqueAt,
+): Mesh {
+  const covered = (dx: number, dy: number, dz: number) =>
+    wetAt(x + dx, y + dy, z + dz) || opaqueAt(x + dx, y + dy, z + dz);
+  const cull: Cull = {
+    up: wetAt(x, y + 1, z),
+    down: covered(0, -1, 0),
+    north: covered(0, 0, -1),
+    south: covered(0, 0, 1),
+    west: covered(-1, 0, 0),
+    east: covered(1, 0, 0),
+  };
+  const low = (culled: boolean | undefined) => (culled ? 0 : WATER_INSET);
+  const high = (culled: boolean | undefined) =>
+    culled ? 16 : 16 - WATER_INSET;
+  const side = (cullface: Direction) => ({
+    texture: "#flow",
+    tintindex: 0,
+    cullface,
+  });
+  const model = new BlockModel(
+    undefined,
+    { still: "block/water_still", flow: "block/water_flow" },
+    [
+      {
+        from: [low(cull.west), low(cull.down), low(cull.north)],
+        to: [high(cull.east), cull.up ? 16 : WATER_SURFACE, high(cull.south)],
+        faces: {
+          up: { texture: "#still", tintindex: 0, cullface: Direction.UP },
+          down: { texture: "#still", tintindex: 0, cullface: Direction.DOWN },
+          north: side(Direction.NORTH),
+          east: side(Direction.EAST),
+          south: side(Direction.SOUTH),
+          west: side(Direction.WEST),
+        },
+      },
+    ],
+  );
+  return model
+    .getMesh(resources, cull, BlockColors.water({}))
+    .transform(WATER_SCALE);
+}
+
+function moveWater(
+  builder: ChunkBuilder,
+  mesh: Mesh,
+  pos: BlockPos,
+  tiles: Water["tiles"],
+): void {
+  const isWater = (quad: Quad) => {
+    const one = quad.v1.texture;
+    const other = quad.v3.texture;
+    if (!one || !other) return false;
+    const u = (one[0] + other[0]) / 2;
+    const v = (one[1] + other[1]) / 2;
+    return tiles.some(
+      ([u0, v0, u1, v1]) => u > u0 && u < u1 && v > v0 && v < v1,
+    );
+  };
+  const wet = mesh.quads.filter(isWater);
+  if (wet.length === 0) return;
+  mesh.quads = mesh.quads.filter((quad) => !isWater(quad));
+  const chunked = builder as unknown as Chunked;
+  const size = chunked.chunkSize;
+  const chunk = chunked.getChunk([
+    Math.floor(pos[0] / size[0]),
+    Math.floor(pos[1] / size[1]),
+    Math.floor(pos[2] / size[2]),
+  ]);
+  chunk.transparentMesh.quads.push(...wet);
+}
+
 function finishWith(
   builder: ChunkBuilder,
-  { opaqueAt, materialAt, retexture }: Lighting,
+  resources: Resources,
+  { opaqueAt, materialAt, retexture, water }: Lighting,
 ): void {
   const hooked = builder as unknown as Finishing;
   const finish = hooked.finishChunkMesh;
+  const needsCull = hooked.needsCull;
+  if (water) {
+    hooked.needsCull = (block, dir) =>
+      needsCull.call(builder, block, dir) ||
+      (block.state.isWaterlogged() &&
+        water.wetAt(...BlockPos.towards(block.pos, dir)));
+  }
   hooked.finishChunkMesh = (mesh, pos) => {
     retexture?.(mesh, pos);
+    if (water?.soakedAt(pos[0], pos[1], pos[2])) {
+      mesh.merge(soakedWater(pos, resources, water.wetAt, opaqueAt));
+    }
     finish.call(builder, mesh, pos);
     occludeMesh(mesh, pos, opaqueAt);
     const material = new Vector(materialAt(pos[0], pos[1], pos[2]), 0, 0);
     for (const quad of mesh.quads) {
       quad.forEach((vertex) => (vertex.blockPos = material));
     }
+    if (water) moveWater(builder, mesh, pos, water.tiles);
   };
 }
 
@@ -607,7 +725,7 @@ export class SunlitRenderer extends StructureRenderer {
       resources,
       options.chunkSize ?? 16,
     );
-    finishWith(this.builder, lighting);
+    finishWith(this.builder, resources, lighting);
     (this as unknown as { chunkBuilder: ChunkBuilder }).chunkBuilder =
       this.builder;
     this.sunProgram = new ShaderProgram(
