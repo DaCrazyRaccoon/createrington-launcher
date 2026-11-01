@@ -449,22 +449,21 @@ fn view(
         .map(|[.., state]| *state as usize)
         .collect();
     let mut used_states = assets::UsedStates::new();
+    let mut names = BTreeSet::new();
     for index in &used {
         let state = &structure.palette[*index];
-        let blocks = std::iter::once((&state.name, &state.properties)).chain(
+        used_states
+            .entry(state.name.clone())
+            .or_default()
+            .insert(state.properties.clone());
+        names.insert(state.name.clone());
+        names.extend(
             state
                 .materials
                 .values()
-                .map(|material| (&material.name, &material.properties)),
+                .map(|material| material.name.clone()),
         );
-        for (name, properties) in blocks {
-            used_states
-                .entry(name.clone())
-                .or_default()
-                .insert(properties.clone());
-        }
     }
-    let names: BTreeSet<String> = used_states.keys().cloned().collect();
     let parts: Vec<Vec<Part>> = structure
         .palette
         .iter()
