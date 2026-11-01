@@ -1,3 +1,59 @@
+## v0.4.7 (2026-11-01)
+
+### schematics
+
+- [add] Animate schematics in the viewer with a playback bar that steps through layers and explodes the build apart
+- [add] Colour the sunlight through a day cycle, warm and dim at the horizon and white at noon
+- [add] Record the viewer as a video and save it to the Videos folder
+- [add] Swap a schematic's blocks from the materials list, replacing one material with another while keeping block properties
+- [add] Save a modified schematic over its file or as a new one
+- [add] Draw Create and Steam 'n' Rails train bogeys in the schematic viewer
+- [add] Draw Create: Blocks & Bogies bogeys with their assembly styles
+- [add] Draw blocks whose own model is an OBJ (such as Steam 'n' Rails boilers)
+- [add] Draw the flaps Create hangs over funnels and belt tunnels
+- [add] Draw Create belts and Frogports with their casings and dye colours
+- [add] Draw copycat bytes, corner slices, vertical half layers, and Rails copycat headstocks
+- [add] Draw a block entity's item model when it holds the parts its mod draws in code
+- [add] Always ghost the other blocks around a selection instead of a separate x-ray toggle
+- [fix] Draw the water of waterlogged blocks behind the block in the translucent pass
+- [fix] Keep the water of a waterlogged block that draws nothing of its own
+- [fix] Count lava as dry when culling water around waterlogged blocks
+- [fix] Build OBJ meshes only for palette blocks, not copycat materials
+- [fix] Pick a blockstate's models the way deepslate picks them
+- [fix] Swap a multipart block's model for its item only when one unconditional part names it
+- [fix] Keep a copycat's own block model out of the schematic so only the copy is drawn
+- [fix] Leave blocks that are already a swap's target out of a family swap
+- [fix] Swap the family the picker names, and only for a block of the same kind
+- [fix] Refuse a Windows device name such as nul for a new schematic file name
+- [fix] Sync an overwritten schematic to disk before it replaces the file
+- [fix] Face a frogport the way it was placed when its target cannot be read
+- [fix] Read a tunnel's flaps list at the depth of the other block data lists
+- [fix] Cap the mesh data and leave out a mesh that would exceed it
+- [fix] Size another mod's bogey by the words of its path only
+- [fix] Build meshes only for the models a part draws
+- [fix] Open a schematic without its bogey parts when the mesh data cannot be read
+
+### ui
+
+- [add] Clear the picked material with a right-click in Pick mode
+- [add] Show a keyboard shortcut as a key cap in its tooltip
+- [fix] Centre a tooltip's key cap on its line and keep the tooltip as tall as a plain one
+- [fix] Draw every viewer control like the camera tabs, rounded with the same hover and active state
+- [fix] Let every layer land before the next starts so a layer step cuts cleanly
+- [fix] Build the usual meshes again when the timeline is scrubbed to its end
+- [fix] Draw the exploded view exactly whole at both ends of its timeline
+- [fix] Keep the playback position out of React state so a frame redraws only the track
+- [fix] Give the view buttons the tabs' rounded active state and centre the keys
+
+### screenshots
+
+- [add] Save a recorded video to the Videos folder and show it there
+- [fix] Send a recorded video to the launcher as raw bytes with its name in a header
+
+### chore
+
+- [chore] Move CI jobs to Oracle runners
+
 ## v0.4.6 (2026-11-01)
 
 - [fix] Suppress the webview's default context menu on the schematic viewer so right-click does not open the browser image menu over the canvas

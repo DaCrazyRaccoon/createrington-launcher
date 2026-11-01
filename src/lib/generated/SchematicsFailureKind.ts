@@ -15,4 +15,7 @@ export type SchematicsFailureKind =
   | "delete"
   | "picture"
   | "keep"
+  | "name"
+  | "name-taken"
+  | "save"
   | InstallFailureKind;

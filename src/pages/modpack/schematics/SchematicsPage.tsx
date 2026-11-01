@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Skeleton } from "@createrington/ui";
 import { DraftingCompass, FolderOpen, Plus } from "lucide-react";
 import type { Schematics } from "@/pages/modpack/schematics/hooks/use-schematics";
@@ -140,6 +140,10 @@ export function SchematicsPage({
   const openable = (rows ?? []).filter((row) => !row.damaged);
   const listed = (rows ?? []).filter((row) => nameMatches(row.name, search));
   const shown = shownIndex(viewing, openable);
+  const taken = useMemo(
+    () => new Set((rows ?? []).map((row) => row.name)),
+    [rows],
+  );
   const view = (index: number) => {
     const row = openable[index];
     if (row) setViewing({ file: row.file, index });
@@ -254,8 +258,14 @@ export function SchematicsPage({
           count={openable.length}
           onStep={view}
           onClose={() => setViewing(null)}
+          taken={taken}
           onDelete={() => schematics.remove(openable[shown].file)}
           onReveal={() => schematics.reveal(openable[shown].file)}
+          onSaved={(file) =>
+            void schematics
+              .reload()
+              .then(() => setViewing({ file, index: shown }))
+          }
           onOpenScreenshots={onOpenScreenshots}
         />
       )}

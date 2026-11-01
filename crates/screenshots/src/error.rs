@@ -22,6 +22,10 @@ pub enum ScreenshotsError {
     Picture,
     #[error("The picture could not be saved.")]
     Save(#[source] io::Error),
+    #[error("The video is not one the launcher can save.")]
+    Video,
+    #[error("The video could not be saved.")]
+    VideoSave(#[source] io::Error),
     #[error(transparent)]
     Install(#[from] InstallError),
 }
@@ -39,6 +43,8 @@ pub enum ScreenshotsFailureKind {
     Clipboard,
     Picture,
     Save,
+    Video,
+    VideoSave,
     #[serde(untagged)]
     Install(InstallFailureKind),
 }
@@ -54,6 +60,8 @@ impl ScreenshotsError {
             Self::Clipboard(_) => ScreenshotsFailureKind::Clipboard,
             Self::Picture => ScreenshotsFailureKind::Picture,
             Self::Save(_) => ScreenshotsFailureKind::Save,
+            Self::Video => ScreenshotsFailureKind::Video,
+            Self::VideoSave(_) => ScreenshotsFailureKind::VideoSave,
             Self::Install(error) => ScreenshotsFailureKind::Install(error.kind()),
         }
     }

@@ -1,8 +1,11 @@
 use std::path::PathBuf;
 
 use launcher_install::{Installers, Instance, InstanceId, Instances};
+use std::collections::BTreeMap;
+
 use launcher_schematics::{
-    Schematic, SchematicView, Schematics, SchematicsError, SchematicsFailure,
+    SaveAs, Schematic, SchematicBlock, SchematicView, Schematics, SchematicsError,
+    SchematicsFailure, Swaps,
 };
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -81,6 +84,7 @@ pub async fn schematics_shown(
 pub async fn schematic_view(
     instance: InstanceId,
     file: String,
+    swaps: Option<Swaps>,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
     schematics: State<'_, Schematics>,
@@ -89,11 +93,57 @@ pub async fn schematic_view(
     let version = installed_minecraft(&installers, &found)
         .await
         .ok_or(SchematicsError::NotInstalled)?;
-    let view = schematics.view(&found, &file, &version).await?;
+    let view = schematics
+        .view(&found, &file, &version, swaps.unwrap_or_default())
+        .await?;
     Ok(SchematicViewRow {
         atlas_url: schematic::atlas_url(&instance, &view.atlas),
         view,
     })
+}
+
+#[tauri::command]
+pub async fn schematic_blocks(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    schematics: State<'_, Schematics>,
+) -> Result<Vec<SchematicBlock>, SchematicsFailure> {
+    let found = instances.find(&instance).await?;
+    let version = installed_minecraft(&installers, &found)
+        .await
+        .ok_or(SchematicsError::NotInstalled)?;
+    Ok(schematics.blocks(&found, &version).await?)
+}
+
+#[tauri::command]
+pub async fn schematic_block_icons(
+    instance: InstanceId,
+    blocks: Vec<String>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    schematics: State<'_, Schematics>,
+) -> Result<BTreeMap<String, String>, SchematicsFailure> {
+    let found = instances.find(&instance).await?;
+    let version = installed_minecraft(&installers, &found)
+        .await
+        .ok_or(SchematicsError::NotInstalled)?;
+    Ok(schematics.block_icons(&found, &version, blocks).await?)
+}
+
+#[tauri::command]
+pub async fn schematic_save(
+    instance: InstanceId,
+    file: String,
+    swaps: Swaps,
+    name: Option<String>,
+    instances: State<'_, Instances>,
+    schematics: State<'_, Schematics>,
+) -> Result<String, SchematicsFailure> {
+    let found = instances.find(&instance).await?;
+    found.usable()?;
+    let save_as = name.map_or(SaveAs::Overwrite, SaveAs::New);
+    Ok(schematics.save(&found, &file, swaps, save_as).await?)
 }
 
 #[tauri::command]
@@ -106,6 +156,21 @@ pub async fn schematic_atlas(
         None => Err(SchematicsError::Read(std::io::Error::new(
             std::io::ErrorKind::NotFound,
             "the atlas is gone from the cache",
+        ))
+        .into()),
+    }
+}
+
+#[tauri::command]
+pub async fn schematic_mesh_data(
+    key: String,
+    schematics: State<'_, Schematics>,
+) -> Result<tauri::ipc::Response, SchematicsFailure> {
+    match schematics.mesh_data(&key).await? {
+        Some(bytes) => Ok(tauri::ipc::Response::new(bytes)),
+        None => Err(SchematicsError::Read(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "the mesh data is gone from the cache",
         ))
         .into()),
     }

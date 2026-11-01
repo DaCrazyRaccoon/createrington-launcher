@@ -6,10 +6,10 @@ export type ViewerAction =
   | "drag"
   | "capture"
   | "lighting"
-  | "xray"
   | "reset"
   | "layer-down"
-  | "layer-up";
+  | "layer-up"
+  | "play";
 
 export interface KeyPress {
   key: string;
@@ -26,10 +26,10 @@ const ACTIONS: Record<string, ViewerAction> = {
   h: "drag",
   c: "capture",
   l: "lighting",
-  x: "xray",
   r: "reset",
   "[": "layer-down",
   "]": "layer-up",
+  " ": "play",
 };
 
 export function viewerAction(press: KeyPress): ViewerAction | null {
@@ -42,5 +42,19 @@ export function typingIn(target: EventTarget | null): boolean {
   return (
     target.isContentEditable ||
     target.closest("input, textarea, select, [role=slider]") !== null
+  );
+}
+
+/** Whether Space would press the focused control, which then must not also play or pause. */
+export function pressesControl(
+  action: ViewerAction,
+  target: EventTarget | null,
+): boolean {
+  return (
+    action === "play" &&
+    target instanceof HTMLElement &&
+    target.closest(
+      "button, a, [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=tab]",
+    ) !== null
   );
 }

@@ -1,11 +1,20 @@
 import { mat4, vec3 } from "gl-matrix";
-import type { BlockPos, StructureProvider } from "deepslate/core";
+import {
+  BlockPos,
+  Direction,
+  type BlockState,
+  type StructureProvider,
+} from "deepslate/core";
 import { Vector } from "deepslate/math";
 import {
+  BlockColors,
+  BlockModel,
   ChunkBuilder,
   Mesh,
   ShaderProgram,
   StructureRenderer,
+  type Cull,
+  type Quad,
   type Resources,
   type Vertex,
 } from "deepslate/render";
@@ -20,10 +29,38 @@ export interface Extent {
   high: [number, number, number];
 }
 
+export type BlockFinish = (mesh: Mesh, pos: BlockPos) => void;
+
+export type WetAt = (x: number, y: number, z: number) => boolean;
+
+export interface Water {
+  /** Whether a position holds water: a water block, a block that always stands in water such as kelp, or a waterlogged block. */
+  wetAt: WetAt;
+  /** Whether a position holds a block made waterlogged by its `waterlogged` property, whose water is drawn here instead of by deepslate. */
+  soakedAt: WetAt;
+  /** The atlas rectangles of the water textures, which tell a block's water apart from the block. */
+  tiles: [number, number, number, number][];
+}
+
+/** The index of a cell in the structure's grid, which the animation's appear times are kept by. */
+export type CellOf = (x: number, y: number, z: number) => number;
+
 export interface Lighting {
   extent: Extent;
   opaqueAt: OpaqueAt;
   materialAt: MaterialAt;
+  retexture?: BlockFinish;
+  water?: Water;
+  cellOf?: CellOf;
+  /** Whether a block keeps every face toward its neighbours, so that an animation that hides some of them leaves no holes. Such a build has no smooth lighting either, as the neighbours it would darken toward come and go. */
+  loose?: () => boolean;
+}
+
+/** The animation's state in the renderer: blocks whose appear time is below `build` are drawn, each one growing over `span`; `explode` moves them apart. */
+export interface Animated {
+  build: number;
+  span: number;
+  explode: number;
 }
 
 export interface SunFrame {
@@ -34,6 +71,10 @@ export interface SunFrame {
 
 interface Finishing {
   finishChunkMesh(mesh: Mesh, pos: BlockPos): void;
+  needsCull(
+    block: { pos: BlockPos; state: BlockState },
+    dir: Direction,
+  ): boolean;
 }
 
 interface Chunk {
@@ -43,6 +84,7 @@ interface Chunk {
 
 interface Chunked {
   chunks: Chunk[][][];
+  chunkSize: vec3;
   getChunk(pos: vec3): Chunk;
 }
 
@@ -58,6 +100,9 @@ type Writer = (vertex: Vertex, out: Float32Array, at: number) => void;
 
 const VERTICES_PER_QUAD = 4;
 const INDICES_PER_QUAD = 6;
+const WATER_SURFACE = 14.2;
+const WATER_INSET = 0.25;
+const WATER_SCALE = mat4.fromScaling(mat4.create(), [1 / 16, 1 / 16, 1 / 16]);
 
 function upload(
   gl: WebGLRenderingContext,
@@ -72,8 +117,58 @@ function upload(
   return made;
 }
 
+function fillQuads(
+  gl: WebGLRenderingContext,
+  quads: Quad[],
+  buffer: WebGLBuffer | undefined,
+  size: number,
+  write: Writer,
+): WebGLBuffer | undefined {
+  if (quads.length === 0) {
+    if (buffer) gl.deleteBuffer(buffer);
+    return undefined;
+  }
+  const data = new Float32Array(quads.length * VERTICES_PER_QUAD * size);
+  let at = 0;
+  for (const quad of quads) {
+    write(quad.v1, data, at);
+    write(quad.v2, data, at + size);
+    write(quad.v3, data, at + 2 * size);
+    write(quad.v4, data, at + 3 * size);
+    at += VERTICES_PER_QUAD * size;
+  }
+  return upload(gl, buffer, gl.ARRAY_BUFFER, data);
+}
+
 /** A mesh whose buffers are filled straight into typed arrays: deepslate's own rebuild flattens arrays per vertex and took most of a build. */
 export class FastMesh extends Mesh {
+  /** The appear time of each cell, written into the third component of `blockPos`. */
+  appear: Float32Array | null = null;
+
+  private writeBlockPos(
+    fill: (
+      buffer: WebGLBuffer | undefined,
+      size: number,
+      write: Writer,
+    ) => WebGLBuffer | undefined,
+  ): void {
+    const appear = this.appear;
+    this.blockPosBuffer = fill(this.blockPosBuffer, 3, (vertex, out, at) => {
+      const cell = vertex.blockPos?.y ?? 0;
+      out[at] = vertex.blockPos?.x ?? NO_HIGHLIGHT;
+      out[at + 1] = cell;
+      out[at + 2] = appear?.[cell] ?? 0;
+    });
+  }
+
+  /** Writes the appear times again without touching the geometry. */
+  refreshAppear(gl: WebGLRenderingContext): void {
+    if (this.lines.length > 0 || this.quads.length === 0) return;
+    this.writeBlockPos((buffer, size, write) =>
+      fillQuads(gl, this.quads, buffer, size, write),
+    );
+  }
+
   rebuild(gl: WebGLRenderingContext, options: BufferOptions): this {
     if (this.lines.length > 0) return super.rebuild(gl, options);
     const quads = this.quads;
@@ -82,22 +177,7 @@ export class FastMesh extends Mesh {
       buffer: WebGLBuffer | undefined,
       size: number,
       write: Writer,
-    ): WebGLBuffer | undefined => {
-      if (count === 0) {
-        if (buffer) gl.deleteBuffer(buffer);
-        return undefined;
-      }
-      const data = new Float32Array(count * VERTICES_PER_QUAD * size);
-      let at = 0;
-      for (const quad of quads) {
-        write(quad.v1, data, at);
-        write(quad.v2, data, at + size);
-        write(quad.v3, data, at + 2 * size);
-        write(quad.v4, data, at + 3 * size);
-        at += VERTICES_PER_QUAD * size;
-      }
-      return upload(gl, buffer, gl.ARRAY_BUFFER, data);
-    };
+    ): WebGLBuffer | undefined => fillQuads(gl, quads, buffer, size, write);
     if (options.pos) {
       this.posBuffer = fill(this.posBuffer, 3, (vertex, out, at) => {
         out[at] = vertex.pos.x;
@@ -136,13 +216,7 @@ export class FastMesh extends Mesh {
         out[at + 2] = vertex.normal?.z ?? 0;
       });
     }
-    if (options.blockPos) {
-      this.blockPosBuffer = fill(this.blockPosBuffer, 3, (vertex, out, at) => {
-        out[at] = vertex.blockPos?.x ?? NO_HIGHLIGHT;
-        out[at + 1] = vertex.blockPos?.y ?? 0;
-        out[at + 2] = vertex.blockPos?.z ?? 0;
-      });
-    }
+    if (options.blockPos) this.writeBlockPos(fill);
     if (count === 0) {
       if (this.indexBuffer) gl.deleteBuffer(this.indexBuffer);
       this.indexBuffer = undefined;
@@ -197,6 +271,14 @@ const SHADOW_UNIT = 1;
 const NO_HIGHLIGHT = -1;
 const DIMMED = 0.22;
 
+const FULL_DAY_ELEVATION = Math.PI * 0.36;
+const WHITE_DAY: Daylight = { sun: [1, 1, 1], sky: [1, 1, 1] };
+const DAWN_SUN: [number, number, number] = [1, 0.42, 0.18];
+const DAWN_SKY: [number, number, number] = [0.38, 0.43, 0.68];
+const DROP_BLOCKS = 1.5;
+const EXPLODE_SPREAD = 0.35;
+const STILL: Animated = { build: 2, span: 1, explode: 0 };
+
 const GHOST_ALPHA = 0.16;
 const PLAIN_PASS = 0;
 const HIGHLIGHTED_PASS = 1;
@@ -224,6 +306,27 @@ const GHOST_FRAGMENT = `
     float alpha = ghost > 1.5 ? texColor.a * ${GHOST_ALPHA.toFixed(3)} : texColor.a;
 `;
 
+const ANIMATION_DECL = `
+  uniform highp float build;
+  uniform highp float span;
+  uniform highp float explode;
+  uniform highp vec3 extent;
+
+  vec4 animated(vec4 point) {
+    if (build > 1.5 && explode < 0.001) return point;
+    float row = floor((blockPos.y + 0.5) / extent.z);
+    float column = floor((row + 0.5) / extent.y);
+    vec3 mid = vec3(column, row - column * extent.y, blockPos.y - row * extent.z) + 0.5;
+    float t = clamp((build - blockPos.z) / span, 0.0, 1.0);
+    float grow = t * t * (3.0 - 2.0 * t);
+    vec3 placed = mid + (point.xyz - mid) * grow;
+    placed.y += (1.0 - grow) * ${DROP_BLOCKS.toFixed(3)};
+    vec3 away = vec3(mid.x - extent.x * 0.5, mid.y, mid.z - extent.z * 0.5);
+    placed += away * explode * ${EXPLODE_SPREAD.toFixed(3)};
+    return vec4(placed, 1.0);
+  }
+`;
+
 const SUN_VERTEX = `
   attribute vec4 vertPos;
   attribute vec2 texCoord;
@@ -238,6 +341,7 @@ const SUN_VERTEX = `
   uniform highp vec3 sunDir;
   uniform highp float normalOffset;
 ${HIGHLIGHT_DECL}
+${ANIMATION_DECL}
 
   varying highp vec2 vTexCoord;
   varying highp vec4 vTexLimit;
@@ -247,7 +351,8 @@ ${HIGHLIGHT_DECL}
   varying highp vec4 vShadowPos;
 
   void main(void) {
-    gl_Position = mProj * mView * vertPos;
+    vec4 placed = animated(vertPos);
+    gl_Position = mProj * mView * placed;
     vTexCoord = texCoord;
     vTexLimit = texLimit;
 ${HIGHLIGHT_VERTEX}
@@ -258,7 +363,7 @@ ${HIGHLIGHT_VERTEX}
     vOcclusion = occlusion;
     float slope = 1.0 - max(dot(n, sunDir), 0.0);
     vec3 offset = n * normalOffset * (0.5 + slope);
-    vShadowPos = mLight * vec4(vertPos.xyz + offset, 1.0);
+    vShadowPos = mLight * vec4(placed.xyz + offset, 1.0);
   }
 `;
 
@@ -278,6 +383,8 @@ ${GHOST_DECL}
   uniform highp float shadowTexel;
   uniform highp float shadowBias;
   uniform highp vec3 sunDir;
+  uniform highp vec3 sunColor;
+  uniform highp vec3 skyColor;
 
   float unpack(vec4 stored) {
     return dot(stored, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
@@ -312,7 +419,7 @@ ${GHOST_DECL}
     }
     float sky = normal.y * 0.5 + 0.5;
     float ambient = ${GROUND.toFixed(3)} + ${(SKY - GROUND).toFixed(3)} * sky;
-    float light = (ambient + ${SUNLIGHT.toFixed(3)} * sun) * vOcclusion;
+    vec3 light = (ambient * skyColor + ${SUNLIGHT.toFixed(3)} * sun * sunColor) * vOcclusion;
 ${GHOST_FRAGMENT}
     gl_FragColor = vec4(texColor.rgb * vTintColor * light, alpha);
   }
@@ -329,6 +436,7 @@ const FLAT_VERTEX = `
   uniform mat4 mView;
   uniform mat4 mProj;
 ${HIGHLIGHT_DECL}
+${ANIMATION_DECL}
 
   varying highp vec2 vTexCoord;
   varying highp vec4 vTexLimit;
@@ -336,7 +444,7 @@ ${HIGHLIGHT_DECL}
   varying highp float vLighting;
 
   void main(void) {
-    gl_Position = mProj * mView * vertPos;
+    gl_Position = mProj * mView * animated(vertPos);
     vTexCoord = texCoord;
     vTexLimit = texLimit;
 ${HIGHLIGHT_VERTEX}
@@ -372,15 +480,17 @@ const DEPTH_VERTEX = `
   attribute vec4 vertPos;
   attribute vec2 texCoord;
   attribute vec4 texLimit;
+  attribute vec3 blockPos;
 
   uniform mat4 mView;
   uniform mat4 mProj;
+${ANIMATION_DECL}
 
   varying highp vec2 vTexCoord;
   varying highp vec4 vTexLimit;
 
   void main(void) {
-    gl_Position = mProj * mView * vertPos;
+    gl_Position = mProj * mView * animated(vertPos);
     vTexCoord = texCoord;
     vTexLimit = texLimit;
   }
@@ -478,21 +588,133 @@ export function occludeMesh(
   }
 }
 
-function finishWith(
-  builder: ChunkBuilder,
+/** The water of a waterlogged block in block units: a face toward water or a full block is left out, and every face left is drawn a little inside the block, so the block's own faces hide it where they cover it. */
+export function soakedWater(
+  [x, y, z]: BlockPos,
+  resources: Resources,
+  wetAt: WetAt,
   opaqueAt: OpaqueAt,
-  materialAt: MaterialAt,
+): Mesh {
+  const covered = (dx: number, dy: number, dz: number) =>
+    wetAt(x + dx, y + dy, z + dz) || opaqueAt(x + dx, y + dy, z + dz);
+  const cull: Cull = {
+    up: wetAt(x, y + 1, z),
+    down: covered(0, -1, 0),
+    north: covered(0, 0, -1),
+    south: covered(0, 0, 1),
+    west: covered(-1, 0, 0),
+    east: covered(1, 0, 0),
+  };
+  const low = (culled: boolean | undefined) => (culled ? 0 : WATER_INSET);
+  const high = (culled: boolean | undefined) =>
+    culled ? 16 : 16 - WATER_INSET;
+  const side = (cullface: Direction) => ({
+    texture: "#flow",
+    tintindex: 0,
+    cullface,
+  });
+  const model = new BlockModel(
+    undefined,
+    { still: "block/water_still", flow: "block/water_flow" },
+    [
+      {
+        from: [low(cull.west), low(cull.down), low(cull.north)],
+        to: [high(cull.east), cull.up ? 16 : WATER_SURFACE, high(cull.south)],
+        faces: {
+          up: { texture: "#still", tintindex: 0, cullface: Direction.UP },
+          down: { texture: "#still", tintindex: 0, cullface: Direction.DOWN },
+          north: side(Direction.NORTH),
+          east: side(Direction.EAST),
+          south: side(Direction.SOUTH),
+          west: side(Direction.WEST),
+        },
+      },
+    ],
+  );
+  return model
+    .getMesh(resources, cull, BlockColors.water({}))
+    .transform(WATER_SCALE);
+}
+
+function takeWater(mesh: Mesh, tiles: Water["tiles"]): Quad[] {
+  const wet: Quad[] = [];
+  const dry: Quad[] = [];
+  for (const quad of mesh.quads) {
+    const one = quad.v1.texture;
+    const other = quad.v3.texture;
+    const u = one && other ? (one[0] + other[0]) / 2 : NaN;
+    const v = one && other ? (one[1] + other[1]) / 2 : NaN;
+    const water = tiles.some(
+      ([u0, v0, u1, v1]) => u > u0 && u < u1 && v > v0 && v < v1,
+    );
+    (water ? wet : dry).push(quad);
+  }
+  mesh.quads = dry;
+  return wet;
+}
+
+function translucentMeshAt(builder: ChunkBuilder, pos: BlockPos): Mesh {
+  const chunked = builder as unknown as Chunked;
+  const size = chunked.chunkSize;
+  return chunked.getChunk([
+    Math.floor(pos[0] / size[0]),
+    Math.floor(pos[1] / size[1]),
+    Math.floor(pos[2] / size[2]),
+  ]).transparentMesh;
+}
+
+/** Hooks the chunk builder: shading and material per block, and water drawn as water. A waterlogged block's own faces are culled only by full blocks, deepslate's water of it is replaced by `soakedWater`, and every water face moves into the translucent mesh. */
+export function finishWith(
+  builder: ChunkBuilder,
+  resources: Resources,
+  { opaqueAt, materialAt, retexture, water, cellOf, loose }: Lighting,
 ): void {
   const hooked = builder as unknown as Finishing;
   const finish = hooked.finishChunkMesh;
+  const needsCull = hooked.needsCull;
+  hooked.needsCull = (block, dir) => {
+    const soaked = water?.soakedAt(...block.pos) ?? false;
+    if (loose?.()) {
+      return !soaked && block.state.isWaterlogged()
+        ? needsCull.call(builder, block, dir)
+        : false;
+    }
+    return soaked
+      ? opaqueAt(...BlockPos.towards(block.pos, dir))
+      : needsCull.call(builder, block, dir);
+  };
   hooked.finishChunkMesh = (mesh, pos) => {
+    retexture?.(mesh, pos);
+    const [x, y, z] = pos;
+    if (water?.soakedAt(x, y, z)) {
+      takeWater(mesh, water.tiles);
+      mesh.merge(soakedWater(pos, resources, water.wetAt, opaqueAt));
+    }
     finish.call(builder, mesh, pos);
-    occludeMesh(mesh, pos, opaqueAt);
-    const material = new Vector(materialAt(pos[0], pos[1], pos[2]), 0, 0);
+    if (!loose?.()) occludeMesh(mesh, pos, opaqueAt);
+    const material = new Vector(materialAt(x, y, z), cellOf?.(x, y, z) ?? 0, 0);
     for (const quad of mesh.quads) {
       quad.forEach((vertex) => (vertex.blockPos = material));
     }
+    if (water?.wetAt(x, y, z)) {
+      const wet = takeWater(mesh, water.tiles);
+      if (wet.length > 0) translucentMeshAt(builder, pos).quads.push(...wet);
+    }
   };
+}
+
+export interface Daylight {
+  sun: [number, number, number];
+  sky: [number, number, number];
+}
+
+/** The colour of the sunlight and of the sky's light for a sun direction: warm and dim when the sun stands low, white at noon. */
+export function daylight(toward: [number, number, number]): Daylight {
+  const t = clamp01(Math.asin(clamp01(toward[1])) / FULL_DAY_ELEVATION);
+  const day = t * t * (3 - 2 * t);
+  const mix = (low: [number, number, number]) =>
+    low.map((part) => part + (1 - part) * day) as [number, number, number];
+  return { sun: mix(DAWN_SUN), sky: mix(DAWN_SKY) };
 }
 
 /** The side of the square shadow map for an extent: about 12 texels per block, a power of two between 512 and the largest the GPU allows. */
@@ -507,7 +729,11 @@ export function shadowMapSize(extent: Extent, largest: number): number {
 }
 
 /** The sun's view and orthographic projection, fitted around the extent, and what one shadow texel spans in blocks. */
-export function sunFrame(extent: Extent, size: number): SunFrame {
+export function sunFrame(
+  extent: Extent,
+  size: number,
+  toward: [number, number, number] = SUN,
+): SunFrame {
   const center = vec3.fromValues(
     (extent.low[0] + extent.high[0]) / 2,
     (extent.low[1] + extent.high[1]) / 2,
@@ -515,7 +741,7 @@ export function sunFrame(extent: Extent, size: number): SunFrame {
   );
   const sides = [0, 1, 2].map((axis) => extent.high[axis] - extent.low[axis]);
   const radius = Math.max(1, Math.hypot(...sides) / 2);
-  const eye = vec3.scaleAndAdd(vec3.create(), center, SUN, radius * 2 + 1);
+  const eye = vec3.scaleAndAdd(vec3.create(), center, toward, radius * 2 + 1);
   const view = mat4.lookAt(mat4.create(), eye, center, [0, 1, 0]);
   const low = [Infinity, Infinity, Infinity];
   const high = [-Infinity, -Infinity, -Infinity];
@@ -567,10 +793,8 @@ function chunkMeshes(builder: ChunkBuilder): {
 /** A structure renderer that shades with a fixed sun: smooth lighting at the vertices, a sky and ground ambient, and cast shadows from a shadow map. */
 export class SunlitRenderer extends StructureRenderer {
   lit = true;
-  /** The material index every other block is dimmed against, or -1 for none. */
+  /** The material index drawn whole while every other block is a faint ghost that hides nothing behind it, or -1 for none. */
   highlight = NO_HIGHLIGHT;
-  /** With a highlight, whether the other blocks are faint ghosts that hide nothing behind them. */
-  xray = true;
   private readonly builder: ChunkBuilder;
   private readonly textures: Resources;
   private readonly sunProgram: WebGLProgram;
@@ -580,7 +804,13 @@ export class SunlitRenderer extends StructureRenderer {
   private readonly shadowFramebuffer: WebGLFramebuffer;
   private readonly shadowDepth: WebGLRenderbuffer;
   private readonly shadowSize: number;
-  private readonly sun: SunFrame;
+  private readonly extent: Extent;
+  private readonly cells: [number, number, number];
+  private sun: SunFrame;
+  private sunDir: [number, number, number] = SUN;
+  private daylight: Daylight = WHITE_DAY;
+  private animation: Animated = STILL;
+  private appear: Float32Array | null = null;
   private shadowStale = true;
   private viewport: [number, number, number, number] = [0, 0, 1, 1];
   private readonly locations = new Map<WebGLProgram, Map<string, number>>();
@@ -600,13 +830,16 @@ export class SunlitRenderer extends StructureRenderer {
       gl.ONE_MINUS_SRC_ALPHA,
     );
     this.textures = resources;
+    this.extent = lighting.extent;
+    const [width, height, length] = structure.getSize();
+    this.cells = [width, height, length];
     this.builder = new ChunkBuilder(
       gl,
       structure,
       resources,
       options.chunkSize ?? 16,
     );
-    finishWith(this.builder, lighting.opaqueAt, lighting.materialAt);
+    finishWith(this.builder, resources, lighting);
     (this as unknown as { chunkBuilder: ChunkBuilder }).chunkBuilder =
       this.builder;
     this.sunProgram = new ShaderProgram(
@@ -690,6 +923,56 @@ export class SunlitRenderer extends StructureRenderer {
     this.shadowStale = true;
   }
 
+  /** Draws the blocks at this point of an animation. */
+  setAnimation(next: Animated): void {
+    const now = this.animation;
+    if (
+      now.build === next.build &&
+      now.span === next.span &&
+      now.explode === next.explode
+    ) {
+      return;
+    }
+    this.animation = { ...next };
+    this.shadowStale = true;
+  }
+
+  /** Gives every block its appear time, by cell, without building the meshes again. */
+  setAppear(appear: Float32Array): void {
+    this.appear = appear;
+    const chunks = (this.builder as unknown as Chunked).chunks.flatMap((x) =>
+      x.flatMap((y) => y.flatMap((chunk) => chunk ?? [])),
+    );
+    for (const chunk of chunks) {
+      for (const mesh of [chunk.mesh, chunk.transparentMesh]) {
+        if (mesh instanceof FastMesh) {
+          mesh.appear = appear;
+          mesh.refreshAppear(this.gl);
+        }
+      }
+    }
+    this.shadowStale = true;
+  }
+
+  /** Moves the sun, or puts it back where it stands when the direction is null. */
+  setSun(toward: [number, number, number] | null): void {
+    const next = toward ?? SUN;
+    if (next === this.sunDir) return;
+    this.sunDir = next;
+    this.daylight = toward ? daylight(toward) : WHITE_DAY;
+    this.sun = sunFrame(this.extent, this.shadowSize, next);
+    this.shadowStale = true;
+  }
+
+  private animate(program: WebGLProgram): void {
+    const gl = this.gl;
+    const { build, span, explode } = this.animation;
+    gl.uniform1f(gl.getUniformLocation(program, "build"), build);
+    gl.uniform1f(gl.getUniformLocation(program, "span"), span);
+    gl.uniform1f(gl.getUniformLocation(program, "explode"), explode);
+    gl.uniform3fv(gl.getUniformLocation(program, "extent"), this.cells);
+  }
+
   drawStructure(viewMatrix: mat4): void {
     const gl = this.gl;
     if (!this.lit) {
@@ -700,6 +983,7 @@ export class SunlitRenderer extends StructureRenderer {
         gl.getUniformLocation(this.flatProgram, "highlighted"),
         this.highlight,
       );
+      this.animate(this.flatProgram);
       this.drawPasses(this.flatProgram);
       return;
     }
@@ -708,8 +992,11 @@ export class SunlitRenderer extends StructureRenderer {
     this.setTexture(this.atlas(), this.pixels());
     this.prepareDraw(viewMatrix);
     gl.uniform1f(this.where("highlighted"), this.highlight);
+    this.animate(this.sunProgram);
     this.setUniform("mLight", this.sun.matrix);
-    gl.uniform3fv(this.where("sunDir"), SUN);
+    gl.uniform3fv(this.where("sunDir"), this.sunDir);
+    gl.uniform3fv(this.where("sunColor"), this.daylight.sun);
+    gl.uniform3fv(this.where("skyColor"), this.daylight.sky);
     gl.uniform1f(this.where("shadowTexel"), 1 / this.shadowSize);
     gl.uniform1f(
       this.where("shadowBias"),
@@ -730,9 +1017,7 @@ export class SunlitRenderer extends StructureRenderer {
     const gl = this.gl;
     const ghost = gl.getUniformLocation(program, "ghost");
     const passes =
-      this.highlight >= 0 && this.xray
-        ? [HIGHLIGHTED_PASS, GHOST_PASS]
-        : [PLAIN_PASS];
+      this.highlight >= 0 ? [HIGHLIGHTED_PASS, GHOST_PASS] : [PLAIN_PASS];
     for (const pass of passes) {
       gl.uniform1f(ghost, pass);
       if (pass === GHOST_PASS) gl.depthMask(false);
@@ -777,8 +1062,12 @@ export class SunlitRenderer extends StructureRenderer {
     const chunked = this.builder as unknown as Chunked;
     for (const pos of positions) {
       const chunk = chunked.getChunk(pos);
-      chunk.mesh = new FastMesh();
-      chunk.transparentMesh = new FastMesh();
+      const mesh = new FastMesh();
+      const transparent = new FastMesh();
+      mesh.appear = this.appear;
+      transparent.appear = this.appear;
+      chunk.mesh = mesh;
+      chunk.transparentMesh = transparent;
     }
   }
 
@@ -804,8 +1093,9 @@ export class SunlitRenderer extends StructureRenderer {
     this.setTexture(this.atlas(), this.pixels());
     this.prepareDraw(mat4.create());
     this.setUniform("mProj", this.sun.matrix);
+    this.animate(this.depthProgram);
     for (const mesh of chunkMeshes(this.builder).opaque) {
-      this.drawMesh(mesh, { pos: true, texture: true });
+      this.drawMesh(mesh, { pos: true, texture: true, blockPos: true });
     }
     gl.enable(gl.BLEND);
     gl.enable(gl.CULL_FACE);
