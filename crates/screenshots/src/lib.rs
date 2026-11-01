@@ -289,15 +289,14 @@ fn write_new(folder: &Path, stem: &str, extension: &str, bytes: &[u8]) -> io::Re
     ))
 }
 
-/// Writes a WebM video the window recorded into `folder` as `<stem>.webm`, or `<stem>_1.webm` and on when that name is taken, and answers the name. `webm` is the video's bytes in base64.
+/// Writes a WebM video the window recorded into `folder` as `<stem>.webm`, or `<stem>_1.webm` and on when that name is taken, and answers the name.
 pub async fn save_video(
     folder: PathBuf,
     stem: &str,
-    webm: String,
+    bytes: Vec<u8>,
 ) -> Result<String, ScreenshotsError> {
     let stem = plain_stem(stem);
     blocking(move || {
-        let bytes = BASE64.decode(webm).map_err(|_| ScreenshotsError::Video)?;
         if !bytes.starts_with(WEBM_SIGNATURE) {
             return Err(ScreenshotsError::Video);
         }
@@ -440,7 +439,7 @@ mod tests {
     async fn a_recorded_video_is_saved_under_a_free_name_and_found_again() {
         let dir = scratch("video");
         let folder = dir.join("Videos");
-        let webm = BASE64.encode(b"\x1a\x45\xdf\xa3 rest of the video");
+        let webm = b"\x1a\x45\xdf\xa3 rest of the video".to_vec();
         let first = save_video(folder.clone(), "ship: build", webm.clone())
             .await
             .unwrap();
@@ -454,7 +453,7 @@ mod tests {
             folder.join(&first)
         );
 
-        let not_webm = save_video(folder.clone(), "x", BASE64.encode(b"\x89PNG"))
+        let not_webm = save_video(folder.clone(), "x", b"\x89PNG".to_vec())
             .await
             .unwrap_err();
         assert_eq!(not_webm.kind(), ScreenshotsFailureKind::Video);
