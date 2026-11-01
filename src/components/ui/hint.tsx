@@ -47,11 +47,15 @@ export function Hint({ text, keys, side, when, children }: HintProps) {
         collisionPadding={WINDOW_EDGE_GAP_PX}
         className="pointer-events-none z-70 max-w-64 wrap-anywhere"
       >
-        {text}
-        {keys && (
-          <kbd className="ml-1.5 inline-block rounded border border-current/20 bg-current/10 px-1 font-mono text-[11px] leading-4">
-            {keys}
-          </kbd>
+        {keys ? (
+          <span className="inline-flex items-center gap-1.5 align-top">
+            {text}
+            <kbd className="inline-flex h-4 items-center rounded border border-current/20 bg-current/10 px-1 font-mono text-[11px] leading-none">
+              {keys}
+            </kbd>
+          </span>
+        ) : (
+          text
         )}
       </TooltipContent>
     </Tooltip>
