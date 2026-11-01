@@ -300,10 +300,14 @@ pub(crate) fn full_id(id: &str) -> String {
     }
 }
 
-/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in place of some of them.
+/// The property sets each block of a schematic is used with, by block ID.
+pub(crate) type UsedStates = BTreeMap<String, BTreeSet<BTreeMap<String, String>>>;
+
+/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in place of some of them. Meshes are built for the OBJ models among the parts and among the models the `used` states draw.
 pub(crate) fn resolve(
     index: &Index,
     blocks: &BTreeSet<String>,
+    used: &UsedStates,
     parts: &BTreeSet<String>,
     swapped_in: &BTreeSet<String>,
 ) -> Resolved {
@@ -344,10 +348,22 @@ pub(crate) fn resolve(
         resolved.models.insert(id, json);
     }
     resolved.models.retain(|_, model| !model.is_null());
-    for id in parts {
+    let drawn: BTreeSet<String> = used
+        .iter()
+        .filter_map(|(block, sets)| Some((resolved.blockstates.get(block)?, sets)))
+        .flat_map(|(state, sets)| {
+            sets.iter()
+                .flat_map(|properties| models_for(state, properties))
+        })
+        .map(|model| full_id(&model))
+        .collect();
+    for id in parts.iter().chain(&drawn) {
         let Some(model) = resolved.models.get(id) else {
             continue;
         };
+        if resolved.meshes.contains_key(id) {
+            continue;
+        }
         if let Some(groups) = obj_mesh(index, &mut files, id, model, &resolved.models) {
             textures.extend(groups.iter().map(|group| group.texture.clone()));
             resolved.meshes.insert(id.clone(), groups);
@@ -468,6 +484,90 @@ pub(crate) fn icon_texture(state: &Value, models: &BTreeMap<String, Value>) -> O
         .iter()
         .find_map(|key| resolve(key))
         .or_else(|| textures.keys().find_map(|key| resolve(key)))
+}
+
+/// The models the viewer draws for one set of a blockstate's properties, picked as deepslate's `getModelVariants` picks them, so a mesh is built for exactly the model the window asks for: with `variants`, the first key in the JSON's order whose every `key=value` holds (`""` holds for every state), else each multipart piece whose `when` holds; the first option of a weighted list. Nothing when deepslate would fail on the blockstate.
+fn models_for(state: &Value, properties: &BTreeMap<String, String>) -> Vec<String> {
+    let entries: Vec<&Value> = if let Some(variants) = state.get("variants") {
+        variants
+            .as_object()
+            .into_iter()
+            .flatten()
+            .find(|(key, _)| key_holds(key, properties))
+            .map(|(_, entry)| entry)
+            .into_iter()
+            .collect()
+    } else {
+        let mut applied = Vec::new();
+        for piece in state
+            .get("multipart")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let holds = match piece.get("when") {
+                Some(when) => when_holds(when, properties),
+                None => Some(true),
+            };
+            match holds {
+                Some(true) => applied.extend(piece.get("apply")),
+                Some(false) => {}
+                None => return Vec::new(),
+            }
+        }
+        applied
+    };
+    entries
+        .into_iter()
+        .filter_map(|entry| {
+            let first = match entry {
+                Value::Array(options) => options.first()?,
+                other => other,
+            };
+            first.get("model")?.as_str().map(str::to_owned)
+        })
+        .collect()
+}
+
+/// Whether every `key=value` of a variant key holds, as deepslate reads one: a pair without a value holds when the state lacks that property.
+fn key_holds(key: &str, properties: &BTreeMap<String, String>) -> bool {
+    key.split(',').all(|pair| {
+        let mut sides = pair.split('=');
+        let name = sides.next().unwrap_or_default();
+        properties.get(name).map(String::as_str) == sides.next()
+    })
+}
+
+/// Whether a multipart `when` holds, as deepslate reads one, or `None` where deepslate would fail on it (a value that is not a string, read before any condition fails).
+fn when_holds(when: &Value, properties: &BTreeMap<String, String>) -> Option<bool> {
+    let conditions = when.as_object()?;
+    if let Some(any) = conditions.get("OR").and_then(Value::as_array) {
+        for when in any {
+            if when_holds(when, properties)? {
+                return Some(true);
+            }
+        }
+        return Some(false);
+    }
+    if let Some(all) = conditions.get("AND").and_then(Value::as_array) {
+        for when in all {
+            if !when_holds(when, properties)? {
+                return Some(false);
+            }
+        }
+        return Some(true);
+    }
+    for (name, wanted) in conditions {
+        let found = properties.get(name);
+        if !wanted
+            .as_str()?
+            .split('|')
+            .any(|option| Some(option) == found.map(String::as_str))
+        {
+            return Some(false);
+        }
+    }
+    Some(true)
 }
 
 fn models_of_blockstate(state: &Value) -> Vec<String> {
@@ -681,7 +781,13 @@ pub(crate) mod tests {
             .iter()
             .map(|id| (*id).to_owned())
             .collect();
-        let resolved = resolve(&index, &blocks, &BTreeSet::new(), &BTreeSet::new());
+        let resolved = resolve(
+            &index,
+            &blocks,
+            &UsedStates::new(),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        );
         assert_eq!(resolved.missing, ["create:shaft"]);
         assert_eq!(
             resolved.blockstates.keys().collect::<Vec<_>>(),
@@ -718,7 +824,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn part_models_are_resolved_and_only_obj_part_models_become_meshes() {
+    fn obj_models_of_parts_and_of_used_blockstates_become_meshes() {
         let dir = scratch("bogey");
         let client = dir.join("client.jar");
         jar(
@@ -734,7 +840,11 @@ pub(crate) mod tests {
                 ),
                 (
                     "assets/create/blockstates/track.json",
-                    br#"{"variants":{"":{"model":"create:block/track/diag"}}}"#,
+                    br#"{"variants":{"shape=xo":{"model":"create:block/track/diag"},"shape=zo":{"model":"create:block/track/unused"}}}"#,
+                ),
+                (
+                    "assets/create/models/block/track/unused.json",
+                    br#"{"parent":"create:block/track/bogey/textures","loader":"neoforge:obj","model":"create:models/block/track/bogey/bogey_frame.obj"}"#,
                 ),
                 (
                     "assets/create/models/block/track/diag.json",
@@ -791,7 +901,24 @@ pub(crate) mod tests {
         .map(|id| (*id).to_owned())
         .collect();
         let swapped_in: BTreeSet<String> = ["create:block/belt/red_scroll".to_owned()].into();
-        let resolved = resolve(&index, &blocks, &parts, &swapped_in);
+        let properties = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect()
+        };
+        let used: UsedStates = [
+            (
+                "create:small_bogey".to_owned(),
+                [properties(&[("axis", "z")])].into(),
+            ),
+            (
+                "create:track".to_owned(),
+                [properties(&[("shape", "xo")])].into(),
+            ),
+        ]
+        .into();
+        let resolved = resolve(&index, &blocks, &used, &parts, &swapped_in);
         assert!(resolved.missing.is_empty());
         assert!(resolved
             .models
@@ -800,7 +927,10 @@ pub(crate) mod tests {
         assert!(resolved.models.contains_key("create:block/track/diag"));
         assert_eq!(
             resolved.meshes.keys().collect::<Vec<_>>(),
-            ["create:block/track/bogey/bogey_frame"]
+            [
+                "create:block/track/bogey/bogey_frame",
+                "create:block/track/diag"
+            ]
         );
         let frame = &resolved.meshes["create:block/track/bogey/bogey_frame"];
         assert_eq!(frame.len(), 1);
@@ -816,6 +946,54 @@ pub(crate) mod tests {
             b"red png"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_blockstate_draws_the_models_deepslate_picks_for_a_state() {
+        let properties = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect()
+        };
+        let json = |text: &str| -> Value { serde_json::from_str(text).unwrap() };
+        let variants = json(
+            r#"{"variants":{"axis=x,raised=false":{"model":"a:x"},"axis=z,raised=true":[{"model":"a:z1"},{"model":"a:z2"}]}}"#,
+        );
+        assert_eq!(
+            models_for(&variants, &properties(&[("axis", "z"), ("raised", "true")])),
+            ["a:z1"]
+        );
+        assert!(models_for(
+            &variants,
+            &properties(&[("axis", "y"), ("raised", "false")])
+        )
+        .is_empty());
+        let empty_key_first =
+            json(r#"{"variants":{"axis=x":{"model":"a:x"},"":{"model":"a:any"}}}"#);
+        assert_eq!(
+            models_for(&empty_key_first, &properties(&[("axis", "x")])),
+            ["a:any"]
+        );
+        let both = json(
+            r#"{"variants":{"":{"model":"a:variant"}},"multipart":[{"apply":{"model":"a:piece"}}]}"#,
+        );
+        assert_eq!(models_for(&both, &properties(&[])), ["a:variant"]);
+        let multipart = json(
+            r#"{"multipart":[{"apply":{"model":"a:base"}},{"when":{"north":"true|side"},"apply":{"model":"a:north"}},{"when":{"OR":[{"east":"true"},{"west":"true"}]},"apply":{"model":"a:sides"}},{"when":{"AND":[{"east":"true"},{"up":"true"}]},"apply":{"model":"a:corner"}},{"when":{"a":"x","b":true},"apply":{"model":"a:never"}}]}"#,
+        );
+        assert_eq!(
+            models_for(
+                &multipart,
+                &properties(&[("north", "side"), ("west", "true")])
+            ),
+            ["a:base", "a:north", "a:sides"]
+        );
+        assert_eq!(
+            models_for(&multipart, &properties(&[("east", "true"), ("up", "true")])),
+            ["a:base", "a:sides", "a:corner"]
+        );
+        assert!(models_for(&multipart, &properties(&[("a", "x")])).is_empty());
     }
 
     #[test]

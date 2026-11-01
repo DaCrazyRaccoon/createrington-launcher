@@ -449,18 +449,22 @@ fn view(
         .iter()
         .map(|[.., state]| *state as usize)
         .collect();
-    let names: BTreeSet<String> = used
-        .iter()
-        .flat_map(|index| {
-            let state = &structure.palette[*index];
-            std::iter::once(state.name.clone()).chain(
-                state
-                    .materials
-                    .values()
-                    .map(|material| material.name.clone()),
-            )
-        })
-        .collect();
+    let mut used_states = assets::UsedStates::new();
+    let mut names = BTreeSet::new();
+    for index in &used {
+        let state = &structure.palette[*index];
+        used_states
+            .entry(state.name.clone())
+            .or_default()
+            .insert(state.properties.clone());
+        names.insert(state.name.clone());
+        names.extend(
+            state
+                .materials
+                .values()
+                .map(|material| material.name.clone()),
+        );
+    }
     let parts: Vec<Vec<Part>> = structure
         .palette
         .iter()
@@ -495,7 +499,7 @@ fn view(
         .iter()
         .flat_map(|index| swapped[*index].values().cloned())
         .collect();
-    let resolved = assets::resolve(index, &names, &part_models, &swapped_in);
+    let resolved = assets::resolve(index, &names, &used_states, &part_models, &swapped_in);
     let atlas = atlas::build(&resolved.textures);
     let mut opaque = Vec::new();
     let mut translucent = Vec::new();
