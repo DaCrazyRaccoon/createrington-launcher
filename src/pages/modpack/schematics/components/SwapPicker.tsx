@@ -19,6 +19,7 @@ import type { BlockCatalog } from "@/pages/modpack/schematics/hooks/use-block-ca
 interface SwapPickerProps {
   from: Material;
   materials: Material[];
+  swappedTo: string[];
   catalog: BlockCatalog;
   onPick: (swaps: Swaps) => void;
   onClose: () => void;
@@ -54,6 +55,7 @@ function BlockIcon({ url }: { url: string | null | undefined }) {
 export function SwapPicker({
   from,
   materials,
+  swappedTo,
   catalog,
   onPick,
   onClose,
@@ -62,8 +64,11 @@ export function SwapPicker({
   const [family, setFamily] = useState(true);
   const { blocks, icons, askIcons } = catalog;
   const used = useMemo(
-    () => materials.map((material) => material.id),
-    [materials],
+    () =>
+      materials
+        .map((material) => material.id)
+        .filter((id) => !swappedTo.includes(id)),
+    [materials, swappedTo],
   );
   const members = useMemo(
     () =>

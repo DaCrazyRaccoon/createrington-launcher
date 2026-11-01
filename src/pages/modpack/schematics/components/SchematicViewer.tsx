@@ -365,6 +365,7 @@ export function SchematicViewer({
             <SwapPicker
               from={material}
               materials={materials}
+              swappedTo={Object.values(swaps)}
               catalog={catalog}
               onPick={(picked) => {
                 const counts = { ...counted };
