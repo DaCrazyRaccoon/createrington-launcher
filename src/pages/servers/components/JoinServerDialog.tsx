@@ -13,15 +13,31 @@ import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ContentIcon } from "@/components/content-tiles";
 import { DialogContent } from "@/components/ui/dialog";
 
+export type ServerPick = "join" | "shortcut";
+
 interface JoinServerDialogProps {
   server: ServerRow | null;
+  purpose: ServerPick;
   instances: Instance[];
   onPick: (instance: string, server: string) => void;
   onClose: () => void;
 }
 
+const COPY: Record<ServerPick, { title: string; description: string }> = {
+  join: {
+    title: "Join",
+    description: "This server is in several modpacks. Choose the one to start.",
+  },
+  shortcut: {
+    title: "Shortcut to",
+    description:
+      "This server is in several modpacks. Choose the one the shortcut starts.",
+  },
+};
+
 export function JoinServerDialog({
   server,
+  purpose,
   instances,
   onPick,
   onClose,
@@ -39,10 +55,10 @@ export function JoinServerDialog({
     <Dialog open={server !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="text-sm" onInteractOutside={keepOpenOnTitleBar}>
         <DialogHeader className="pr-6">
-          <DialogTitle>Join {shown.name}</DialogTitle>
-          <DialogDescription>
-            This server is in several modpacks. Choose the one to start.
-          </DialogDescription>
+          <DialogTitle>
+            {COPY[purpose].title} {shown.name}
+          </DialogTitle>
+          <DialogDescription>{COPY[purpose].description}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-1.5">
           {choices.map((instance) => {

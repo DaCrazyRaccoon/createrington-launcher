@@ -14,7 +14,14 @@ import {
   Switch,
 } from "@createrington/ui";
 import { AlertDialogContent } from "@/components/ui/dialog";
-import { ArrowRight, FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
+import {
+  ArrowRight,
+  FolderOpen,
+  Share2,
+  SquareArrowOutUpRight,
+  Trash2,
+  Wrench,
+} from "lucide-react";
 import type { ContentManagement } from "@/pages/modpack/hooks/use-content-management";
 import type { Jvm } from "@/pages/modpack/options/hooks/use-jvm";
 import { JvmRows } from "@/pages/modpack/options/components/JvmRows";
@@ -24,7 +31,8 @@ import type { Memory } from "@/hooks/use-memory";
 import { openInstanceFolder } from "@/lib/instances";
 import { gigabytes } from "@/lib/memory";
 import type { Modpack } from "@/lib/modpack";
-import { showFailure } from "@/lib/toasts";
+import { createShortcut } from "@/lib/shortcuts";
+import { showFailure, showShortcutMade } from "@/lib/toasts";
 import { LogShareResult } from "@/components/log-share-result";
 import { Hint } from "@/components/ui/hint";
 import { MemorySlider } from "@/components/ui/memory-slider";
@@ -161,6 +169,24 @@ export function OptionsPage({
             >
               <FolderOpen />
               Open folder
+            </Button>
+          </SettingRow>
+          <SettingRow
+            name="Shortcut"
+            hint="Starts the modpack from your desktop, updating it first when needed"
+          >
+            <Button
+              variant="outline"
+              size="sm"
+              className="mb-1"
+              onClick={() =>
+                createShortcut(instance, modpack.name)
+                  .then(showShortcutMade)
+                  .catch(showFailure)
+              }
+            >
+              <SquareArrowOutUpRight />
+              Create shortcut
             </Button>
           </SettingRow>
           <SettingRow

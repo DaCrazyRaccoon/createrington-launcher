@@ -1,11 +1,17 @@
 use std::time::Duration;
 
 use launcher_auth::Membership;
-use launcher_core::instance::{self, Claim};
-use tauri::{plugin::TauriPlugin, AppHandle, Emitter, Wry};
+use launcher_core::{
+    instance::{self, Claim},
+    launch::LaunchRequest,
+};
+use tauri::{plugin::TauriPlugin, AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
-use crate::window;
+use crate::{
+    commands::shortcuts::{PendingLaunch, LAUNCH_EVENT},
+    window,
+};
 
 const LOG_FILE_NAME: &str = "launcher";
 const LOG_FILE_MAX_BYTES: u128 = 1_000_000;
@@ -26,18 +32,39 @@ pub fn log() -> TauriPlugin<Wry> {
         .build()
 }
 
+pub fn launch_args() -> Vec<String> {
+    std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+}
+
+fn launch_again(app: &AppHandle, args: Vec<String>) {
+    match LaunchRequest::from_args(args) {
+        Some(request) => {
+            log::info!(
+                "launcher started again by a shortcut to {}",
+                request.instance
+            );
+            app.state::<PendingLaunch>().put(request);
+            if let Err(error) = app.emit(LAUNCH_EVENT, ()) {
+                log::warn!("the window could not be told about the shortcut: {error}");
+            }
+        }
+        None => log::info!("launcher started again, showing the open window"),
+    }
+    window::show_main(app);
+}
+
 pub fn single_instance() -> TauriPlugin<Wry> {
     tauri::plugin::Builder::new("single-instance")
         .setup(|app, _| {
-            match instance::claim(&window::layout(app)?.data()) {
+            match instance::claim(&window::layout(app)?.data(), &launch_args()) {
                 Ok(Claim::First(running)) => {
                     let app = app.clone();
                     std::thread::spawn(move || loop {
                         match running.wait_for_second() {
-                            Ok(()) => {
-                                log::info!("launcher started again, showing the open window");
-                                window::show_main(&app);
-                            }
+                            Ok(args) => launch_again(&app, args),
                             Err(error) => {
                                 log::warn!("could not accept a second launcher: {error}");
                                 std::thread::sleep(ACCEPT_RETRY_DELAY);

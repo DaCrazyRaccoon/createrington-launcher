@@ -32,6 +32,7 @@ import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
 import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
 import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
+import type { LaunchRequest } from "@/lib/shortcuts";
 import { showFailure, showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
@@ -68,6 +69,8 @@ interface MainScreenProps {
   update: LauncherUpdate;
   pendingJoin: PendingJoin | null;
   pendingRun: PendingRun | null;
+  pendingLaunch: LaunchRequest | null;
+  onLaunched: () => void;
   onInstanceRemoved: () => Promise<void>;
   onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
@@ -86,6 +89,8 @@ export function MainScreen({
   update,
   pendingJoin,
   pendingRun,
+  pendingLaunch,
+  onLaunched,
   onInstanceRemoved,
   onInstanceDescribed,
   onReady,
@@ -270,6 +275,21 @@ export function MainScreen({
     onJoined();
     latest.current?.join(joinHere);
   }, [joinHere, onJoined]);
+
+  const launchHere =
+    pendingLaunch?.instance === instance.id &&
+    action.settled &&
+    action.checked &&
+    (action.playing || !action.busy);
+  const launchStarts =
+    launchHere && !action.playing && library.playing === null;
+  const launchServer = pendingLaunch?.server ?? null;
+  useEffect(() => {
+    if (!launchHere) return;
+    onLaunched();
+    go("overview");
+    if (launchStarts) latest.current?.launch(launchServer);
+  }, [launchHere, launchStarts, launchServer, onLaunched, go]);
 
   if (!action.ready) return null;
 

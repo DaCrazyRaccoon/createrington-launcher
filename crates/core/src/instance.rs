@@ -1,7 +1,7 @@
 use std::{
     fs::{self, File, TryLockError},
-    io,
-    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    io::{self, Read, Write},
+    net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
     path::Path,
     thread,
     time::Duration,
@@ -12,11 +12,13 @@ const PORT_FILE: &str = "launcher.port";
 const PORT_READ_ATTEMPTS: u32 = 10;
 const PORT_READ_INTERVAL: Duration = Duration::from_millis(100);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
+const ARGS_TIMEOUT: Duration = Duration::from_secs(2);
+const ARGS_MAX_BYTES: u64 = 64 * 1024;
 
 /// The answer to asking to be the only launcher of a folder.
 pub enum Claim {
     First(Running),
-    /// Another launcher is running on this folder. `notified` tells whether it could be told to show its window.
+    /// Another launcher is running on this folder. `notified` tells whether it could be handed this launcher's arguments, which also shows its window.
     Second {
         notified: bool,
     },
@@ -29,14 +31,15 @@ pub struct Running {
 }
 
 impl Running {
-    /// Blocks until another launcher is started on the same folder.
-    pub fn wait_for_second(&self) -> io::Result<()> {
-        self.listener.accept().map(|_| ())
+    /// Blocks until another launcher is started on the same folder, and answers the arguments it was started with. A launcher that sent none, or none this one can read, answers none.
+    pub fn wait_for_second(&self) -> io::Result<Vec<String>> {
+        let (stream, _) = self.listener.accept()?;
+        Ok(read_args(stream).unwrap_or_default())
     }
 }
 
-/// Claims the lock in `dir`. Each channel has a folder of its own, so channels do not block each other.
-pub fn claim(dir: &Path) -> io::Result<Claim> {
+/// Claims the lock in `dir`. Each channel has a folder of its own, so channels do not block each other. When another launcher holds it, `args` are handed to that one.
+pub fn claim(dir: &Path, args: &[String]) -> io::Result<Claim> {
     fs::create_dir_all(dir)?;
     let port_file = dir.join(PORT_FILE);
     let lock = File::create(dir.join(LOCK_FILE))?;
@@ -51,14 +54,14 @@ pub fn claim(dir: &Path) -> io::Result<Claim> {
             }))
         }
         Err(TryLockError::WouldBlock) => {
-            let notified = notify_first(&port_file);
+            let notified = notify_first(&port_file, args);
             Ok(Claim::Second { notified })
         }
         Err(TryLockError::Error(error)) => Err(error),
     }
 }
 
-fn notify_first(port_file: &Path) -> bool {
+fn notify_first(port_file: &Path, args: &[String]) -> bool {
     for attempt in 0..PORT_READ_ATTEMPTS {
         if attempt > 0 {
             thread::sleep(PORT_READ_INTERVAL);
@@ -67,11 +70,30 @@ fn notify_first(port_file: &Path) -> bool {
             continue;
         };
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        if TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).is_ok() {
+        if let Ok(stream) = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+            if let Err(error) = send_args(stream, args) {
+                log::warn!("the running launcher could not be handed the arguments: {error}");
+            }
             return true;
         }
     }
     false
+}
+
+fn send_args(mut stream: TcpStream, args: &[String]) -> io::Result<()> {
+    stream.set_write_timeout(Some(ARGS_TIMEOUT))?;
+    stream.write_all(&serde_json::to_vec(args)?)?;
+    stream.shutdown(Shutdown::Write)
+}
+
+fn read_args(stream: TcpStream) -> io::Result<Vec<String>> {
+    stream.set_read_timeout(Some(ARGS_TIMEOUT))?;
+    let mut bytes = Vec::new();
+    stream.take(ARGS_MAX_BYTES).read_to_end(&mut bytes)?;
+    if bytes.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 fn read_port(port_file: &Path) -> Option<u16> {
@@ -92,7 +114,7 @@ mod tests {
     }
 
     fn first(dir: &Path) -> Running {
-        match claim(dir).unwrap() {
+        match claim(dir, &[]).unwrap() {
             Claim::First(running) => running,
             Claim::Second { .. } => panic!("the lock must be free"),
         }
@@ -104,10 +126,41 @@ mod tests {
         let running = first(&dir);
 
         assert!(matches!(
-            claim(&dir).unwrap(),
+            claim(&dir, &[]).unwrap(),
             Claim::Second { notified: true }
         ));
-        running.wait_for_second().unwrap();
+        assert!(running.wait_for_second().unwrap().is_empty());
+        drop(running);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn second_launcher_hands_its_arguments_to_the_first() {
+        let dir = scratch_dir("arguments");
+        let running = first(&dir);
+        let args = ["--play".to_owned(), "Créé pack".to_owned()];
+
+        assert!(matches!(
+            claim(&dir, &args).unwrap(),
+            Claim::Second { notified: true }
+        ));
+        assert_eq!(running.wait_for_second().unwrap(), args);
+        drop(running);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn first_launcher_reads_no_arguments_from_a_launcher_that_sends_none() {
+        let dir = scratch_dir("silent");
+        let running = first(&dir);
+        let port = read_port(&dir.join("launcher.port")).unwrap();
+        drop(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap());
+
+        assert!(running.wait_for_second().unwrap().is_empty());
+        let mut garbled = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        garbled.write_all(b"not json").unwrap();
+        drop(garbled);
+        assert!(running.wait_for_second().unwrap().is_empty());
         drop(running);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -119,7 +172,7 @@ mod tests {
         fs::remove_file(dir.join("launcher.port")).unwrap();
 
         assert!(matches!(
-            claim(&dir).unwrap(),
+            claim(&dir, &[]).unwrap(),
             Claim::Second { notified: false }
         ));
         drop(running);

@@ -7,9 +7,17 @@ import {
 import { RequiredUpdateScreen } from "@/screens/RequiredUpdateScreen";
 import { SignInScreen } from "@/screens/SignInScreen";
 import { useInstances } from "@/hooks/use-instances";
+import { useLaunchRequest } from "@/hooks/use-launch-request";
 import { useLauncherInfo } from "@/hooks/use-launcher-info";
 import { useLauncherUpdate } from "@/hooks/use-launcher-update";
 import { useSession } from "@/hooks/use-session";
+import type { LaunchRequest } from "@/lib/shortcuts";
+import { showFailure } from "@/lib/toasts";
+
+const SHORTCUT_GONE = {
+  kind: "unknown-instance",
+  message: "That modpack is no longer installed.",
+};
 
 function App() {
   const session = useSession();
@@ -18,10 +26,23 @@ function App() {
   const [mainReady, setMainReady] = useState(false);
   const [pendingJoin, setPendingJoin] = useState<PendingJoin | null>(null);
   const [pendingRun, setPendingRun] = useState<PendingRun | null>(null);
+  const [pendingLaunch, setPendingLaunch] = useState<LaunchRequest | null>(
+    null,
+  );
   const profile =
     session.view.status === "signed-in" ? session.view.profile : null;
   const instances = useInstances(profile !== null);
   const clearPendingRun = useCallback(() => setPendingRun(null), []);
+  const clearPendingLaunch = useCallback(() => setPendingLaunch(null), []);
+
+  useLaunchRequest(profile !== null && instances.picked !== null, (request) => {
+    setPendingLaunch(request);
+    void instances.pick(request.instance).then((found) => {
+      if (found) return;
+      setPendingLaunch(null);
+      showFailure(SHORTCUT_GONE);
+    });
+  });
 
   if (update.required) {
     return <RequiredUpdateScreen info={info} update={update} />;
@@ -46,6 +67,8 @@ function App() {
           onReady={setMainReady}
           pendingJoin={pendingJoin}
           pendingRun={pendingRun}
+          pendingLaunch={pendingLaunch}
+          onLaunched={clearPendingLaunch}
           onOpenElsewhere={(instance, intent) => {
             setPendingRun(intent === "open" ? null : { instance, intent });
             return instances.pick(instance).then((found) => {

@@ -59,6 +59,7 @@ export interface MainAction {
   removals: number;
   outcome: Outcome | null;
   run: () => void;
+  launch: (server: string | null) => void;
   playWorld: (folder: string) => void;
   join: (server: string) => void;
   install: (version: string) => void;
@@ -70,7 +71,18 @@ export interface MainAction {
   joinContent: () => void;
 }
 
+interface Start {
+  world: string | null;
+  server: string | null;
+  playsAfterInstall: boolean;
+}
+
 const IDLE: Activity = { status: "idle" };
+const NOTHING_STARTED: Start = {
+  world: null,
+  server: null,
+  playsAfterInstall: false,
+};
 const INSTALL_STATUS_INTERVAL_MS = 250;
 const CONTENT_CLAIM_GRACE_MS = 10_000;
 const GAME_STATUS_INTERVAL_MS = 2000;
@@ -116,7 +128,7 @@ export function useMainAction(
   const gone = useRef(onGone);
   const finished = useRef(onFinished);
   const described = useRef(onDescribed);
-  const startedWorld = useRef<string | null>(null);
+  const startedWith = useRef<Start>(NOTHING_STARTED);
 
   if (instance !== shown) {
     setShown(instance);
@@ -328,8 +340,8 @@ export function useMainAction(
 
   const door = doorOf(ours, membership, actionOf(pack));
 
-  function start(world: string | null) {
-    startedWorld.current = world;
+  function start({ world, server, playsAfterInstall }: Start) {
+    startedWith.current = { world, server, playsAfterInstall };
     if (door === "apply") {
       openApplyPage().catch(() => undefined);
       return;
@@ -362,10 +374,14 @@ export function useMainAction(
         const replaced = replacedNames(outcome);
         if (action !== "play") {
           return settle().then((state) => {
-            setActivity(IDLE);
             if (state) {
               report({ purpose: action, version: state.installed, replaced });
             }
+            if (playsAfterInstall && state?.action === "play") {
+              void check();
+              return play(server, world);
+            }
+            setActivity(IDLE);
             void check();
           });
         }
@@ -373,13 +389,13 @@ export function useMainAction(
         if (replaced.length > 0) {
           report({ purpose: "check", version: null, replaced });
         }
-        return play(null, world);
+        return play(server, world);
       })
       .catch((error: unknown) => fail(error, "action"));
   }
 
   function join(server: string) {
-    startedWorld.current = null;
+    startedWith.current = NOTHING_STARTED;
     setOutcome(null);
     play(server).catch((error: unknown) => fail(error, "action"));
   }
@@ -480,7 +496,7 @@ export function useMainAction(
 
   function retry() {
     if (outcome?.kind !== "failed") return;
-    if (outcome.retry === "action") start(startedWorld.current);
+    if (outcome.retry === "action") start(startedWith.current);
     else if (outcome.retry === "release") pick(picked);
     else if (outcome.retry === "repair") repair();
     else if (outcome.retry === "remove") remove();
@@ -510,8 +526,9 @@ export function useMainAction(
     contentLocked: locksContent(activity),
     removals,
     outcome,
-    run: () => start(null),
-    playWorld: (folder) => start(folder),
+    run: () => start(NOTHING_STARTED),
+    launch: (server) => start({ world: null, server, playsAfterInstall: true }),
+    playWorld: (folder) => start({ ...NOTHING_STARTED, world: folder }),
     join,
     install: pick,
     update: () => pick(null),
