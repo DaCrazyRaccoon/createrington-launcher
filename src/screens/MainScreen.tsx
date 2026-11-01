@@ -291,6 +291,19 @@ export function MainScreen({
     launchHere && !action.playing && library.playing !== null;
   const launchServer = pendingLaunch?.server ?? null;
   const launchWorld = pendingLaunch?.world ?? null;
+  const launchCheckFailed =
+    pendingLaunch?.instance === instance.id &&
+    action.settled &&
+    !action.checked &&
+    !action.busy &&
+    action.outcome?.kind === "failed";
+
+  useEffect(() => {
+    if (!launchCheckFailed) return;
+    onLaunched();
+    go("overview");
+    showWindow().catch(() => undefined);
+  }, [launchCheckFailed, onLaunched, go]);
 
   useEffect(() => {
     const stage = quietLaunch.current;
