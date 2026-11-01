@@ -75,6 +75,7 @@ interface Start {
   world: string | null;
   server: string | null;
   playsAfterInstall: boolean;
+  quiet: boolean;
 }
 
 const IDLE: Activity = { status: "idle" };
@@ -82,6 +83,7 @@ const NOTHING_STARTED: Start = {
   world: null,
   server: null,
   playsAfterInstall: false,
+  quiet: false,
 };
 const INSTALL_STATUS_INTERVAL_MS = 250;
 const CONTENT_CLAIM_GRACE_MS = 10_000;
@@ -328,9 +330,13 @@ export function useMainAction(
     return () => clearInterval(timer);
   }, [instance, joinedGame]);
 
-  function play(server: string | null, world: string | null = null) {
+  function play(
+    server: string | null,
+    world: string | null = null,
+    quiet = false,
+  ) {
     setActivity({ status: "playing", joined: false });
-    return startGame(instance, server, world).then((exit) => {
+    return startGame(instance, server, world, quiet).then((exit) => {
       setActivity(IDLE);
       if (exit.crashed) {
         setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
@@ -340,8 +346,8 @@ export function useMainAction(
 
   const door = doorOf(ours, membership, actionOf(pack));
 
-  function start({ world, server, playsAfterInstall }: Start) {
-    startedWith.current = { world, server, playsAfterInstall };
+  function start({ world, server, playsAfterInstall, quiet }: Start) {
+    startedWith.current = { world, server, playsAfterInstall, quiet };
     if (door === "apply") {
       openApplyPage().catch(() => undefined);
       return;
@@ -379,7 +385,7 @@ export function useMainAction(
             }
             if (playsAfterInstall && state?.action === "play") {
               void check();
-              return play(server, world);
+              return play(server, world, quiet);
             }
             setActivity(IDLE);
             void check();
@@ -389,7 +395,7 @@ export function useMainAction(
         if (replaced.length > 0) {
           report({ purpose: "check", version: null, replaced });
         }
-        return play(server, world);
+        return play(server, world, quiet);
       })
       .catch((error: unknown) => fail(error, "action"));
   }
@@ -496,8 +502,9 @@ export function useMainAction(
 
   function retry() {
     if (outcome?.kind !== "failed") return;
-    if (outcome.retry === "action") start(startedWith.current);
-    else if (outcome.retry === "release") pick(picked);
+    if (outcome.retry === "action") {
+      start({ ...startedWith.current, quiet: false });
+    } else if (outcome.retry === "release") pick(picked);
     else if (outcome.retry === "repair") repair();
     else if (outcome.retry === "remove") remove();
     else {
@@ -528,7 +535,7 @@ export function useMainAction(
     outcome,
     run: () => start(NOTHING_STARTED),
     launch: (server, world) =>
-      start({ world, server, playsAfterInstall: true }),
+      start({ world, server, playsAfterInstall: true, quiet: true }),
     playWorld: (folder) => start({ ...NOTHING_STARTED, world: folder }),
     join,
     install: pick,

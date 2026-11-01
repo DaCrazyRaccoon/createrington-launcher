@@ -24,11 +24,12 @@ pub async fn game_start(
     instance: InstanceId,
     server: Option<String>,
     world: Option<String>,
+    quiet: Option<bool>,
     app: AppHandle,
-    auth: State<'_, Auth>,
     instances: State<'_, Instances>,
     game: State<'_, Game>,
 ) -> Result<GameExit, GameFailure> {
+    let auth = app.state::<Auth>();
     let installers = app.state::<Installers>();
     let saves = app.state::<Saves>();
     let server = server
@@ -83,7 +84,8 @@ pub async fn game_start(
         .play_when(&instance, &profile, player, quick_play, at_rest, on_window)
         .await;
     drop(shown);
-    if minimized.load(Ordering::Relaxed) {
+    let ended_well = matches!(&exit, Ok(exit) if !exit.crashed);
+    if minimized.load(Ordering::Relaxed) && !(quiet.unwrap_or(false) && ended_well) {
         window::show_main(&app);
     }
     Ok(exit?)

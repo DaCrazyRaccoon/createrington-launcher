@@ -119,9 +119,15 @@ pub fn run() {
             });
             let windows = &app.config().app.windows;
             for window in windows.iter().filter(|window| !window.create) {
-                WebviewWindowBuilder::from_config(app.handle(), window)?
+                let built = WebviewWindowBuilder::from_config(app.handle(), window)?
                     .data_directory(layout.webview())
+                    .visible(launched.is_none())
+                    .focused(launched.is_none())
                     .build()?;
+                if launched.is_some() {
+                    built.minimize()?;
+                    built.show()?;
+                }
             }
             let info = config::launcher_info();
             log::info!(
@@ -141,6 +147,7 @@ pub fn run() {
             commands::launcher::release_notes,
             commands::launcher::release_notes_seen,
             commands::launcher::logs_open,
+            commands::launcher::window_show,
             commands::update::update_check,
             commands::update::update_install,
             commands::update::update_progress,

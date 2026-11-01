@@ -49,11 +49,14 @@ fn launch_again(app: &AppHandle, args: Vec<String>) {
             app.state::<PendingLaunch>().put(request);
             if let Err(error) = app.emit(LAUNCH_EVENT, ()) {
                 log::warn!("the window could not be told about the shortcut: {error}");
+                window::show_main(app);
             }
         }
-        None => log::info!("launcher started again, showing the open window"),
+        None => {
+            log::info!("launcher started again, showing the open window");
+            window::show_main(app);
+        }
     }
-    window::show_main(app);
 }
 
 pub fn single_instance() -> TauriPlugin<Wry> {

@@ -13,6 +13,7 @@ import { useLauncherUpdate } from "@/hooks/use-launcher-update";
 import { useSession } from "@/hooks/use-session";
 import type { LaunchRequest } from "@/lib/shortcuts";
 import { showFailure } from "@/lib/toasts";
+import { showWindow } from "@/lib/window";
 
 const SHORTCUT_GONE = {
   kind: "unknown-instance",
@@ -35,13 +36,18 @@ function App() {
   const clearPendingRun = useCallback(() => setPendingRun(null), []);
   const clearPendingLaunch = useCallback(() => setPendingLaunch(null), []);
 
-  useLaunchRequest(profile !== null && instances.picked !== null, (request) => {
-    setPendingLaunch(request);
-    void instances.pick(request.instance).then((found) => {
-      if (found) return;
-      setPendingLaunch(null);
-      showFailure(SHORTCUT_GONE);
-    });
+  useLaunchRequest({
+    ready: profile !== null && instances.picked !== null,
+    needsPlayer: session.view.status === "signed-out" || update.required,
+    onLaunch: (request) => {
+      setPendingLaunch(request);
+      void instances.pick(request.instance).then((found) => {
+        if (found) return;
+        setPendingLaunch(null);
+        showFailure(SHORTCUT_GONE);
+        showWindow().catch(() => undefined);
+      });
+    },
   });
 
   if (update.required) {

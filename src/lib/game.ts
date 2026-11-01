@@ -11,8 +11,9 @@ export function startGame(
   instance: string,
   server: string | null = null,
   world: string | null = null,
+  quiet = false,
 ): Promise<GameExit> {
-  return invokeFor<GameExit>("game_start", instance, { server, world });
+  return invokeFor<GameExit>("game_start", instance, { server, world, quiet });
 }
 
 export function isGameRunning(instance: string): Promise<boolean> {
