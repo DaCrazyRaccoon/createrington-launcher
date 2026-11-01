@@ -136,6 +136,8 @@ export function SchematicCanvas({
   const [heldDrag, setHeldDrag] = useState(false);
   const [broken, setBroken] = useState(false);
   const litRef = useRef(lit);
+  const layersRef = useRef(layers);
+  const fitted = useRef(false);
   const highlightRef = useRef(highlighted);
   const actions = useRef<(action: ViewerAction) => void>(() => undefined);
   const height = view?.size[1] ?? 1;
@@ -215,7 +217,15 @@ export function SchematicCanvas({
         scene.current = made;
         center.current = centerOf(bounds);
         setReady(true);
-        fit(fitCamera(bounds), centerOf(bounds), view.size);
+        if (layersRef.current !== null) {
+          void made.showLayers(layersRef.current).then(redraw);
+        }
+        if (fitted.current) {
+          redraw();
+        } else {
+          fitted.current = true;
+          fit(fitCamera(bounds), centerOf(bounds), view.size);
+        }
       })
       .catch(() => {
         if (!stopped) setBroken(true);
@@ -231,6 +241,7 @@ export function SchematicCanvas({
   }, [view, fit, redraw]);
 
   function showLayers(top: number) {
+    layersRef.current = top;
     setLayers(top);
     void scene.current?.showLayers(top).then(redraw);
   }
