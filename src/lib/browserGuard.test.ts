@@ -3,10 +3,13 @@ import {
   guardAgainstBrowser,
   isBrowserKey,
   keepsNativeMenu,
-  type KeyPress,
+  type BrowserKeyPress,
 } from "./browserGuard";
 
-function press(key: string, held: Partial<KeyPress> = {}): KeyPress {
+function press(
+  key: string,
+  held: Partial<BrowserKeyPress> = {},
+): BrowserKeyPress {
   return {
     key,
     ctrlKey: false,

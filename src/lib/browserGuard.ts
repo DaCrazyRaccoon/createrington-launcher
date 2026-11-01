@@ -1,9 +1,7 @@
-export interface KeyPress {
-  key: string;
-  ctrlKey: boolean;
-  metaKey: boolean;
+import type { KeyPress } from "./viewerKeys";
+
+export interface BrowserKeyPress extends KeyPress {
   shiftKey: boolean;
-  altKey: boolean;
 }
 
 const TEXT_FIELDS = [
@@ -19,7 +17,7 @@ const PLAIN_KEYS = new Set(["F3", "F5", "F7", "F12"]);
 const COMMAND_KEYS = new Set(["r", "p", "s", "f", "g"]);
 const COMMAND_SHIFT_KEYS = new Set(["i", "j", "c"]);
 
-export function isBrowserKey(press: KeyPress): boolean {
+export function isBrowserKey(press: BrowserKeyPress): boolean {
   if (PLAIN_KEYS.has(press.key)) return true;
   if (!(press.ctrlKey || press.metaKey) || press.altKey) return false;
   const key = press.key.toLowerCase();
