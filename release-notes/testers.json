@@ -1,5 +1,97 @@
 [
   {
+    "version": "0.4.7",
+    "date": "2026-11-01",
+    "summary": "Schematics can now be animated with a playback bar, blocks can be swapped and saved, and many more block types render in the viewer.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Schematic animations with a playback bar",
+        "description": "The schematic viewer can now animate a build: layers appear one by one and the build explodes apart. A playback bar at the bottom controls the animation."
+      },
+      {
+        "type": "added",
+        "title": "Day-cycle lighting",
+        "description": "The sun colour changes through the day, warm and dim at the horizon and white at noon, so schematics look more natural."
+      },
+      {
+        "type": "added",
+        "title": "Record the viewer as a video",
+        "description": "You can record what the viewer shows and save it as a video file in the Videos folder."
+      },
+      {
+        "type": "added",
+        "title": "Swap blocks and save schematics",
+        "description": "Pick a material from the list and swap it for another. The swap keeps each block's properties. Save the result over the original file or as a new schematic."
+      },
+      {
+        "type": "added",
+        "title": "Train bogeys from Create, Steam 'n' Rails, and Blocks & Bogies",
+        "description": "Bogeys from Create, Steam 'n' Rails, and Create: Blocks & Bogies now appear in the viewer with their correct shapes and assembly styles."
+      },
+      {
+        "type": "added",
+        "title": "OBJ model blocks",
+        "description": "Blocks whose model is an OBJ file (such as Steam 'n' Rails boilers) now render in the viewer."
+      },
+      {
+        "type": "added",
+        "title": "Funnel and belt tunnel flaps",
+        "description": "The flaps that Create draws over funnels and belt tunnels now appear on the schematic."
+      },
+      {
+        "type": "added",
+        "title": "Belts and Frogports",
+        "description": "Create belts with their casings and dye colours, and Frogports with their facing, now render in the viewer."
+      },
+      {
+        "type": "added",
+        "title": "Copycat bytes, corner slices, and headstocks",
+        "description": "More copycat block shapes are now drawn: bytes, corner slices, vertical half layers, and Rails copycat headstocks."
+      },
+      {
+        "type": "added",
+        "title": "Block entity item models",
+        "description": "When a block entity holds parts that its mod draws in code, the viewer now shows the item model for those parts."
+      },
+      {
+        "type": "improved",
+        "title": "Selection ghosting replaces the x-ray toggle",
+        "description": "Selecting blocks now always ghosts the surrounding blocks so you can see inside the build. The separate x-ray toggle has been removed."
+      },
+      {
+        "type": "added",
+        "title": "Clear the picked material with right-click",
+        "description": "In Pick mode, right-clicking clears the currently picked material."
+      },
+      {
+        "type": "added",
+        "title": "Keyboard shortcut key caps in tooltips",
+        "description": "Tooltips now show keyboard shortcuts as styled key caps instead of plain text."
+      },
+      {
+        "type": "fixed",
+        "title": "Waterlogged blocks render correctly",
+        "description": "Water in waterlogged blocks is now drawn behind the block in the translucent pass, so it no longer covers the block or disappears."
+      },
+      {
+        "type": "fixed",
+        "title": "Viewer controls have a consistent look",
+        "description": "All viewer buttons and tabs now share the same rounded style with matching hover and active states."
+      },
+      {
+        "type": "fixed",
+        "title": "Layer animation steps cleanly",
+        "description": "Each layer now finishes before the next one starts, so stepping through layers no longer overlaps."
+      },
+      {
+        "type": "fixed",
+        "title": "Tooltips stay aligned with key caps",
+        "description": "Key cap badges inside tooltips are now centred on their line, and the tooltip stays the same height as a plain one."
+      }
+    ]
+  },
+  {
     "version": "0.4.6",
     "date": "2026-11-01",
     "summary": "Fixes the right-click menu appearing over the schematic viewer.",
