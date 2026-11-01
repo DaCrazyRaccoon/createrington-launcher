@@ -403,6 +403,7 @@ export function SchematicCanvas({
         onPointerCancel={onPointerCancel}
         onPointerLeave={lookAway}
         onWheel={rig.onWheel}
+        onContextMenu={(event) => event.preventDefault()}
       />
       {looked && view && (
         <div className="bg-background/85 pointer-events-none absolute top-2 right-2 flex h-8 items-center gap-2 rounded-lg px-3 text-xs ring-1 ring-white/8">
