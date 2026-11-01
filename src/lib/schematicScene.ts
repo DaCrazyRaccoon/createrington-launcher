@@ -13,7 +13,12 @@ import {
   installCopycats,
   isCopycat,
 } from "./copycats";
-import { installParts, partsTag, type MeshResources } from "./parts";
+import {
+  installParts,
+  meshPieces,
+  partsTag,
+  type MeshResources,
+} from "./parts";
 import {
   boundsOf,
   castRay,
@@ -33,7 +38,7 @@ import {
   type MaterialAt,
   type OpaqueAt,
 } from "./schematicLighting";
-import { atlasBytes, type SchematicView } from "./schematics";
+import { atlasBytes, meshBytes, type SchematicView } from "./schematics";
 import type { Box, Solids } from "./walking";
 
 installCopycats();
@@ -125,7 +130,11 @@ async function atlasOf(key: string): Promise<ImageData> {
   }
 }
 
-function resourcesOf(view: SchematicView, atlas: ImageData): MeshResources {
+function resourcesOf(
+  view: SchematicView,
+  atlas: ImageData,
+  meshData: ArrayBuffer | null,
+): MeshResources {
   const definitions = new Map<string, BlockDefinition>();
   for (const [id, json] of Object.entries(view.blockstates)) {
     definitions.set(id, BlockDefinition.fromJson(json));
@@ -140,6 +149,7 @@ function resourcesOf(view: SchematicView, atlas: ImageData): MeshResources {
   const opaque = new Set(view.opaque);
   const translucent = new Set(view.translucent);
   const missingTile = 16 / atlas.width;
+  const meshes = meshPieces(view.meshes, meshData);
   return {
     getBlockDefinition: (id) => definitions.get(id.toString()) ?? null,
     getBlockModel: modelOf,
@@ -154,7 +164,7 @@ function resourcesOf(view: SchematicView, atlas: ImageData): MeshResources {
     }),
     getBlockProperties: () => null,
     getDefaultBlockProperties: () => null,
-    getMeshModel: (id) => view.meshes[id],
+    getMeshModel: (id) => meshes.get(id),
   };
 }
 
@@ -251,7 +261,10 @@ export async function createScene(
   view: SchematicView,
   onBuilt?: () => void,
 ): Promise<Scene> {
-  const atlas = await atlasOf(view.atlas);
+  const [atlas, meshData] = await Promise.all([
+    atlasOf(view.atlas),
+    view.meshData ? meshBytes(view.meshData) : null,
+  ]);
   const translucent = new Set(view.translucent);
   const states = view.palette.map((block) => {
     const seeThrough = Object.values(block.materials).some((material) =>
@@ -310,7 +323,7 @@ export async function createScene(
   const extent = boundsOf(view);
   const center = centerOf(extent);
   await nextFrame();
-  const resources = resourcesOf(view, atlas);
+  const resources = resourcesOf(view, atlas, meshData);
   await nextFrame();
   const opaqueAt: OpaqueAt = (x, y, z) =>
     x >= 0 &&

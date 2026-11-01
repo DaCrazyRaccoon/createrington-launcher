@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { BlockModel } from "deepslate/render";
 import { Identifier } from "deepslate/core";
-import type { MeshGroup } from "./generated/MeshGroup";
-import { partsMesh, partsTag, type MeshResources } from "./parts";
+import {
+  meshPieces,
+  partsMesh,
+  partsTag,
+  type MeshPiece,
+  type MeshResources,
+} from "./parts";
 
-const TRIANGLE: MeshGroup[] = [
+const TRIANGLE: MeshPiece[] = [
   {
     texture: "create:block/bogey/wheel",
-    corners: [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 1, 0, 1, 0],
+    corners: new Float32Array([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 1, 0, 1, 0]),
   },
 ];
 
@@ -22,7 +27,7 @@ const SHAFT = BlockModel.fromJson({
   ],
 });
 
-function resources(models: Record<string, MeshGroup[]>): MeshResources {
+function resources(models: Record<string, MeshPiece[]>): MeshResources {
   return {
     getBlockDefinition: () => null,
     getBlockModel: (id: Identifier) =>
@@ -92,6 +97,31 @@ describe("partsMesh", () => {
         resources({}),
       ).isEmpty(),
     ).toBe(true);
+  });
+});
+
+describe("meshPieces", () => {
+  it("reads each group's stretch of the mesh data without a copy", () => {
+    const data = new Float32Array([1, 2, 3, 4, 5, 6, 7]).buffer;
+    const pieces = meshPieces(
+      {
+        "a:frame": [
+          { texture: "a:body", start: 0, count: 2 },
+          { texture: "a:trim", start: 2, count: 3 },
+        ],
+        "b:wheel": [{ texture: "b:wheel", start: 5, count: 2 }],
+      },
+      data,
+    );
+    const frame = pieces.get("a:frame") ?? [];
+    expect(frame.map((piece) => piece.texture)).toEqual(["a:body", "a:trim"]);
+    expect([...frame[1].corners]).toEqual([3, 4, 5]);
+    expect([...(pieces.get("b:wheel")?.[0].corners ?? [])]).toEqual([6, 7]);
+    expect(frame[0].corners.buffer).toBe(data);
+  });
+
+  it("has no numbers for a view without mesh data", () => {
+    expect(meshPieces({}, null).size).toBe(0);
   });
 });
 

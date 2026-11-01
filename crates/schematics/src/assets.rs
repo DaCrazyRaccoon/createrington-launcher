@@ -10,7 +10,7 @@ use std::{
 use serde_json::Value;
 use zip::ZipArchive;
 
-use crate::{obj, MeshGroup};
+use crate::obj;
 
 const NESTED_JARS: &str = "META-INF/jarjar/";
 const MAX_ASSET_BYTES: u64 = 4 * 1024 * 1024;
@@ -289,7 +289,7 @@ pub(crate) struct Resolved {
     /// The English name of every block whose mod names it.
     pub(crate) names: BTreeMap<String, String>,
     /// The triangles of every part model read from an OBJ file, their textures followed to IDs.
-    pub(crate) meshes: BTreeMap<String, Vec<MeshGroup>>,
+    pub(crate) meshes: BTreeMap<String, Vec<obj::Group>>,
 }
 
 /// An ID with its namespace, `minecraft` when it names none, as the game reads it.
@@ -378,7 +378,7 @@ fn obj_mesh(
     id: &str,
     model: &Value,
     models: &BTreeMap<String, Value>,
-) -> Option<Vec<MeshGroup>> {
+) -> Option<Vec<obj::Group>> {
     let is_obj = LOADER_KEYS.iter().any(|key| {
         model
             .get(key)

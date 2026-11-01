@@ -37,6 +37,10 @@ export function atlasBytes(key: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("schematic_atlas", { key });
 }
 
+export function meshBytes(key: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("schematic_mesh_data", { key });
+}
+
 export function keepSchematicThumbnail(
   instance: string,
   schematic: SchematicRow,

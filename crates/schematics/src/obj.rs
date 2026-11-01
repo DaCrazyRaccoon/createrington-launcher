@@ -1,9 +1,15 @@
 use std::collections::BTreeMap;
 
-use crate::MeshGroup;
-
 /// The numbers a corner takes in a group: x, y, z, u, v.
-const CORNER: usize = 5;
+pub(crate) const CORNER: usize = 5;
+
+/// The triangles of an OBJ model that show one texture.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Group {
+    pub(crate) texture: String,
+    /// Five numbers a corner and three corners a triangle: x, y and z in blocks, then u and v across the texture from its top left.
+    pub(crate) corners: Vec<f32>,
+}
 
 /// The material library an OBJ file names, as written after `mtllib`.
 pub(crate) fn library(obj: &str) -> Option<&str> {
@@ -35,14 +41,10 @@ pub(crate) fn materials(mtl: &str) -> BTreeMap<String, String> {
 }
 
 /// The faces of an OBJ file as triangles, one group per material in the order the file first uses it, each with the texture `materials` gives that material. `flip_v` turns the texture's V upside down, as the model's `flip_v` asks. A face of a material without a texture, or with a corner the file does not have, is left out.
-pub(crate) fn groups(
-    obj: &str,
-    materials: &BTreeMap<String, String>,
-    flip_v: bool,
-) -> Vec<MeshGroup> {
+pub(crate) fn groups(obj: &str, materials: &BTreeMap<String, String>, flip_v: bool) -> Vec<Group> {
     let mut positions: Vec<[f32; 3]> = Vec::new();
     let mut uvs: Vec<[f32; 2]> = Vec::new();
-    let mut groups: Vec<MeshGroup> = Vec::new();
+    let mut groups: Vec<Group> = Vec::new();
     let mut current: Option<usize> = None;
     for line in obj.lines() {
         let mut words = line.split_whitespace();
@@ -64,7 +66,7 @@ pub(crate) fn groups(
                         .iter()
                         .position(|group| &group.texture == texture)
                         .unwrap_or_else(|| {
-                            groups.push(MeshGroup {
+                            groups.push(Group {
                                 texture: texture.clone(),
                                 corners: Vec::new(),
                             });

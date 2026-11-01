@@ -50,7 +50,11 @@ export type SchematicViewRow = {
    */
   icons: { [key in string]: string };
   /**
-   * The triangles of every model among `models` that the game reads from an OBJ file, by full ID.
+   * The triangles of every part model the game reads from an OBJ file, by full ID, as stretches of `mesh_data`. An OBJ model only a blockstate names is not drawn, so it is left out.
    */
   meshes: { [key in string]: Array<MeshGroup> };
+  /**
+   * The key of the numbers of every mesh, kept in the cache as 32-bit little-endian floats, or `None` when the view has no mesh. The window reads them as they are.
+   */
+  meshData: string | null;
 };

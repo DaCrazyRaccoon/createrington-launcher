@@ -112,6 +112,21 @@ pub async fn schematic_atlas(
 }
 
 #[tauri::command]
+pub async fn schematic_mesh_data(
+    key: String,
+    schematics: State<'_, Schematics>,
+) -> Result<tauri::ipc::Response, SchematicsFailure> {
+    match schematics.mesh_data(&key).await? {
+        Some(bytes) => Ok(tauri::ipc::Response::new(bytes)),
+        None => Err(SchematicsError::Read(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "the mesh data is gone from the cache",
+        ))
+        .into()),
+    }
+}
+
+#[tauri::command]
 pub async fn schematic_thumbnail_keep(
     instance: InstanceId,
     file: String,

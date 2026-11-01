@@ -14,8 +14,13 @@ import type { MeshGroup } from "./generated/MeshGroup";
 import type { PaletteBlock } from "./generated/PaletteBlock";
 import type { Part } from "./generated/Part";
 
+export interface MeshPiece {
+  texture: string;
+  corners: Float32Array;
+}
+
 export interface MeshResources extends Resources {
-  getMeshModel: (id: string) => MeshGroup[] | undefined;
+  getMeshModel: (id: string) => MeshPiece[] | undefined;
 }
 
 const WHITE: [number, number, number] = [1, 1, 1];
@@ -32,14 +37,32 @@ export function partsTag(block: PaletteBlock): NbtCompound | undefined {
     : undefined;
 }
 
-function objMesh(groups: MeshGroup[], resources: Resources): Mesh {
+export function meshPieces(
+  meshes: Record<string, MeshGroup[]>,
+  data: ArrayBuffer | null,
+): Map<string, MeshPiece[]> {
+  const numbers = new Float32Array(data ?? new ArrayBuffer(0));
+  const pieces = new Map<string, MeshPiece[]>();
+  for (const [model, groups] of Object.entries(meshes)) {
+    pieces.set(
+      model,
+      groups.map((group) => ({
+        texture: group.texture,
+        corners: numbers.subarray(group.start, group.start + group.count),
+      })),
+    );
+  }
+  return pieces;
+}
+
+function objMesh(groups: MeshPiece[], resources: Resources): Mesh {
   const mesh = new Mesh();
   for (const group of groups) {
     const [u0, v0, u1, v1] = resources.getTextureUV(
       Identifier.parse(group.texture),
     );
     const corner = (at: number) => {
-      const [x, y, z, u, v] = group.corners.slice(at, at + CORNER);
+      const [x, y, z, u, v] = group.corners.subarray(at, at + CORNER);
       return new Vertex(
         new Vector(x, y, z),
         [...WHITE],
