@@ -198,22 +198,34 @@ impl Parts {
     }
 }
 
-/// The parts drawn for a block, as matrices from each model's space into the block's, or nothing when the block is not a bogey.
+/// The parts drawn for a block, as matrices from each model's space into the block's, or nothing when the block is not a bogey. A bogey of a mod not in the tables, known by its bogey data, is drawn as Create's standard one: large when its ID says so.
 pub(crate) fn parts(
     name: &str,
     properties: &BTreeMap<String, String>,
     bogey: Option<&Bogey>,
 ) -> Vec<(&'static str, Pose)> {
-    let Some((_, size, default_style)) = BLOCKS.iter().find(|(block, ..)| *block == name) else {
+    let known = BLOCKS
+        .iter()
+        .find(|(block, ..)| *block == name)
+        .map(|(_, size, style)| (*size, *style));
+    let other = || {
+        let size = if name.contains("large") {
+            Size::Large
+        } else {
+            Size::Small
+        };
+        bogey.map(|_| (size, STANDARD))
+    };
+    let Some((size, default_style)) = known.or_else(other) else {
         return Vec::new();
     };
     let upside_down = bogey.is_some_and(|bogey| bogey.upside_down)
         || properties.get("upside_down").is_some_and(|up| up == "true");
     let style = bogey.and_then(|bogey| bogey.style.as_deref());
     let mut parts = Parts::default();
-    let drawn = style.is_some_and(|style| draw(style, *size, upside_down, &mut parts));
+    let drawn = style.is_some_and(|style| draw(style, size, upside_down, &mut parts));
     if !drawn {
-        draw(default_style, *size, upside_down, &mut parts);
+        draw(default_style, size, upside_down, &mut parts);
     }
     let mut base = Pose::IDENTITY.center();
     if properties.get("axis").is_some_and(|axis| axis == "x") {
@@ -791,6 +803,25 @@ mod tests {
             origin_of(&drawn, "railways:block/bogey/passenger/frame").len(),
             1
         );
+    }
+
+    #[test]
+    fn a_bogey_of_another_mod_is_drawn_as_create_standard_one() {
+        let theirs = Bogey {
+            style: Some("othermod:fancy".to_owned()),
+            upside_down: false,
+        };
+        let small = parts("othermod:fancy_bogey", &properties("z"), Some(&theirs));
+        assert_eq!(origin_of(&small, FRAME).len(), 1);
+        assert_eq!(origin_of(&small, SMALL_WHEELS).len(), 2);
+        let large = parts(
+            "othermod:fancy_large_bogey",
+            &properties("z"),
+            Some(&theirs),
+        );
+        assert_eq!(origin_of(&large, DRIVE).len(), 1);
+        assert_eq!(origin_of(&large, LARGE_WHEELS).len(), 1);
+        assert!(parts("othermod:fancy_bogey", &properties("z"), None).is_empty());
     }
 
     #[test]
