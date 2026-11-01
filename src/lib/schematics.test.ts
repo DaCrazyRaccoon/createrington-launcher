@@ -110,6 +110,9 @@ describe("block swaps", () => {
     expect(fileNameProblem("  ")).not.toBeNull();
     expect(fileNameProblem("a/b")).not.toBeNull();
     expect(fileNameProblem(".hidden")).not.toBeNull();
+    expect(fileNameProblem("NUL")).not.toBeNull();
+    expect(fileNameProblem("com1.backup")).not.toBeNull();
+    expect(fileNameProblem("console")).toBeNull();
   });
 });
 

@@ -29,6 +29,7 @@ export const AIR = "minecraft:air";
 const SCHEMATIC_EXTENSION = "nbt";
 const NUMBER = new Intl.NumberFormat("en-US");
 const NOT_IN_A_FILE_NAME = /[/\\:*?"<>|]/;
+const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\s*(\.|$)/i;
 
 export function listSchematics(instance: string): Promise<SchematicRow[]> {
   return invokeFor<SchematicRow[]>("schematics_list", instance);
@@ -212,6 +213,7 @@ export function fileNameProblem(stem: string): string | null {
     name.endsWith(".")
   )
     return 'Leave out / \\ : * ? " < > | and dots at the ends.';
+  if (DEVICE_NAME.test(name)) return "Windows reserves this name.";
   return null;
 }
 

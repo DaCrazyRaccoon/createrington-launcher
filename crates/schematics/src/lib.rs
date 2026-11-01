@@ -48,6 +48,10 @@ const MODS_DIR: &str = "mods";
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// The namespace of Create's blocks: an instance whose mods hold them shows its schematics.
 const CREATE: &str = "create";
+const DEVICE_NAMES: [&str; 22] = [
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
 
 /// One schematic of an instance, as the page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -576,7 +580,7 @@ fn save(
         SaveAs::New(stem) => {
             let stem = stem.trim();
             let name = format!("{stem}.{EXTENSION}");
-            if plain(stem) != stem || !is_schematic_name(&name) {
+            if plain(stem) != stem || is_device_name(stem) || !is_schematic_name(&name) {
                 return Err(SchematicsError::Name);
             }
             let target = folder.join(&name);
@@ -884,6 +888,13 @@ fn plain(stem: &str) -> String {
         true => "schematic".to_owned(),
         false => trimmed.to_owned(),
     }
+}
+
+fn is_device_name(stem: &str) -> bool {
+    let base = stem.split('.').next().unwrap_or(stem).trim_end();
+    DEVICE_NAMES
+        .iter()
+        .any(|device| base.eq_ignore_ascii_case(device))
 }
 
 fn has_extension(name: &str) -> bool {
@@ -1302,6 +1313,8 @@ mod tests {
             ("a/b", SchematicsFailureKind::Name),
             ("..", SchematicsFailureKind::Name),
             ("", SchematicsFailureKind::Name),
+            ("NUL", SchematicsFailureKind::Name),
+            ("com1.backup", SchematicsFailureKind::Name),
         ] {
             let refused = schematics
                 .save(
