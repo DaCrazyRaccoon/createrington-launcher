@@ -88,10 +88,13 @@ describe("keepsNativeMenu", () => {
 
 describe("guardAgainstBrowser", () => {
   let stop: (() => void) | null = null;
+  let listening: ((event: KeyboardEvent) => void) | null = null;
 
   afterEach(() => {
     stop?.();
     stop = null;
+    if (listening) document.removeEventListener("keydown", listening);
+    listening = null;
     document.body.replaceChildren();
   });
 
@@ -117,7 +120,8 @@ describe("guardAgainstBrowser", () => {
   it("stops browser keys without keeping them from the app", () => {
     stop = guardAgainstBrowser();
     const seen: string[] = [];
-    document.addEventListener("keydown", (event) => seen.push(event.key));
+    listening = (event) => seen.push(event.key);
+    document.addEventListener("keydown", listening);
     const reload = new KeyboardEvent("keydown", {
       key: "F5",
       bubbles: true,
