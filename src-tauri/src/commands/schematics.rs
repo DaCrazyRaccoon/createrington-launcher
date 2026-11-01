@@ -138,18 +138,12 @@ pub async fn schematic_save(
     swaps: Swaps,
     name: Option<String>,
     instances: State<'_, Instances>,
-    installers: State<'_, Installers>,
     schematics: State<'_, Schematics>,
 ) -> Result<String, SchematicsFailure> {
     let found = instances.find(&instance).await?;
     found.usable()?;
-    let version = installed_minecraft(&installers, &found)
-        .await
-        .ok_or(SchematicsError::NotInstalled)?;
     let save_as = name.map_or(SaveAs::Overwrite, SaveAs::New);
-    Ok(schematics
-        .save(&found, &file, &version, swaps, save_as)
-        .await?)
+    Ok(schematics.save(&found, &file, swaps, save_as).await?)
 }
 
 #[tauri::command]

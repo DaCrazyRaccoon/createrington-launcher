@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::{
     nbt::{self, Tag},
-    structure::{NbtError, Structure},
+    structure::{self, NbtError, Structure},
 };
 
 /// The block IDs a schematic's swaps replace, each with the block it becomes.
@@ -60,7 +60,7 @@ pub(crate) fn properties_of(state: &Value) -> BTreeMap<String, Vec<String>> {
     found
 }
 
-/// Swaps the blocks of a structure as the viewer draws them. A swapped block keeps the properties the new one also has; one the new block has and the old one had not takes its first value, so the viewer finds a model for it.
+/// Swaps the blocks of a structure as the viewer draws them. A swapped block keeps every property it had; one the new block has and the old one had not takes its first value, so the viewer finds a model for it. A block swapped for air is taken out, as the reader leaves air out.
 pub(crate) fn apply(structure: &mut Structure, swaps: &Swaps, targets: &Targets) {
     for state in &mut structure.palette {
         let Some(to) = swaps.get(&state.name) else {
@@ -68,9 +68,6 @@ pub(crate) fn apply(structure: &mut Structure, swaps: &Swaps, targets: &Targets)
         };
         state.name.clone_from(to);
         if let Some(properties) = targets.get(to) {
-            state
-                .properties
-                .retain(|key, _| properties.contains_key(key));
             for (key, values) in properties {
                 if let Some(first) = values.first() {
                     state
@@ -84,26 +81,42 @@ pub(crate) fn apply(structure: &mut Structure, swaps: &Swaps, targets: &Targets)
     structure.entities = std::mem::take(&mut structure.entities)
         .into_iter()
         .map(|name| swaps.get(&name).cloned().unwrap_or(name))
+        .filter(|name| !structure::is_empty_block(name))
         .collect();
+    let palette = &structure.palette;
+    let kept: Vec<u32> = structure
+        .blocks
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|[.., state]| {
+            palette
+                .get(*state as usize)
+                .is_none_or(|state| !structure::is_empty_block(&state.name))
+        })
+        .flatten()
+        .copied()
+        .collect();
+    structure.blocks = kept;
 }
 
-/// The file with its palettes swapped and nothing else changed. A swapped block keeps the properties the new one also has; one the new block has and the old one had not is left out, so the game gives it the block's default.
-pub(crate) fn rewrite(bytes: &[u8], swaps: &Swaps, targets: &Targets) -> Result<Vec<u8>, NbtError> {
+/// The file with its palettes swapped and nothing else changed. A swapped block keeps every property it had, also those its blockstate file does not name, such as `waterlogged`: the game reads the ones the new block has, passes over the rest, and gives the new block's other ones their defaults.
+pub(crate) fn rewrite(bytes: &[u8], swaps: &Swaps) -> Result<Vec<u8>, NbtError> {
     let (name, mut root) = nbt::read(bytes)?;
     if let Some(Tag::List(_, entries)) = root.get_mut("palette") {
-        swap_palette(entries, swaps, targets);
+        swap_palette(entries, swaps);
     }
     if let Some(Tag::List(_, palettes)) = root.get_mut("palettes") {
         for palette in palettes {
             if let Tag::List(_, entries) = palette {
-                swap_palette(entries, swaps, targets);
+                swap_palette(entries, swaps);
             }
         }
     }
     Ok(nbt::write(&name, &root))
 }
 
-fn swap_palette(entries: &mut [Tag], swaps: &Swaps, targets: &Targets) {
+fn swap_palette(entries: &mut [Tag], swaps: &Swaps) {
     for entry in entries {
         let Some(to) = entry
             .get("Name")
@@ -114,22 +127,7 @@ fn swap_palette(entries: &mut [Tag], swaps: &Swaps, targets: &Targets) {
             continue;
         };
         if let Some(name) = entry.get_mut("Name") {
-            *name = Tag::String(to.clone().into_bytes());
-        }
-        let Some(properties) = targets.get(&to) else {
-            continue;
-        };
-        let emptied = match entry.get_mut("Properties") {
-            Some(Tag::Compound(kept)) => {
-                kept.retain(|(key, _)| {
-                    std::str::from_utf8(key).is_ok_and(|key| properties.contains_key(key))
-                });
-                kept.is_empty()
-            }
-            _ => false,
-        };
-        if emptied {
-            entry.remove("Properties");
+            *name = Tag::String(to.into_bytes());
         }
     }
 }
@@ -161,20 +159,21 @@ mod tests {
     }
 
     #[test]
-    fn a_swap_changes_only_the_palette_and_keeps_the_properties_the_new_block_has() {
+    fn a_swap_changes_only_the_names_in_the_palette_and_keeps_every_property() {
         let bytes = unpack(&structure_nbt()).unwrap();
         let swaps: Swaps = [
             ("create:shaft".to_owned(), "create:stairs".to_owned()),
             ("minecraft:stone".to_owned(), "minecraft:dirt".to_owned()),
         ]
         .into();
-        let written = rewrite(&bytes, &swaps, &targets()).unwrap();
+        let written = rewrite(&bytes, &swaps).unwrap();
         let read = structure::read(&written).unwrap();
         let before = structure::read(&bytes).unwrap();
         assert_eq!(read.blocks, before.blocks);
         assert_eq!(read.size, before.size);
         assert_eq!(read.palette[1].name, "create:stairs");
-        assert!(read.palette[1].properties.is_empty());
+        assert_eq!(read.palette[1].properties, before.palette[1].properties);
+        assert_eq!(read.palette[1].properties["waterlogged"], "false");
         assert_eq!(read.palette[2].name, "minecraft:dirt");
         assert_eq!(read.palette[0].name, "minecraft:air");
         let (_, tree) = nbt::read(&written).unwrap();
@@ -182,34 +181,26 @@ mod tests {
             panic!("no blocks");
         };
         assert!(blocks[0].get("nbt").is_some());
-        assert_eq!(
-            rewrite(&bytes, &Swaps::new(), &Targets::new()).unwrap(),
-            bytes
-        );
+        assert_eq!(rewrite(&bytes, &Swaps::new()).unwrap(), bytes);
 
         let mut drawn = before.clone();
         apply(&mut drawn, &swaps, &targets());
         assert_eq!(drawn.palette[1].name, "create:stairs");
         assert_eq!(drawn.palette[1].properties["facing"], "east");
         assert_eq!(drawn.palette[1].properties["half"], "bottom");
-        assert!(!drawn.palette[1].properties.contains_key("axis"));
+        assert_eq!(drawn.palette[1].properties["axis"], "y");
         assert_eq!(drawn.entities.iter().collect::<Vec<_>>(), ["create:stairs"]);
-    }
 
-    #[test]
-    fn a_property_both_blocks_have_is_kept_in_the_file() {
-        let bytes = unpack(&structure_nbt()).unwrap();
-        let mut targets = targets();
-        targets.insert(
-            "create:cogwheel".to_owned(),
-            [("axis".to_owned(), vec!["x".to_owned(), "y".to_owned()])].into(),
-        );
-        let swaps: Swaps = [("create:shaft".to_owned(), "create:cogwheel".to_owned())].into();
-        let read = structure::read(&rewrite(&bytes, &swaps, &targets).unwrap()).unwrap();
-        assert_eq!(read.palette[1].name, "create:cogwheel");
-        assert_eq!(
-            read.palette[1].properties.iter().collect::<Vec<_>>(),
-            [(&"axis".to_owned(), &"y".to_owned())]
-        );
+        let mut cleared = before.clone();
+        let to_air: Swaps = [
+            ("minecraft:stone".to_owned(), "minecraft:air".to_owned()),
+            ("create:shaft".to_owned(), "minecraft:air".to_owned()),
+        ]
+        .into();
+        apply(&mut cleared, &to_air, &Targets::new());
+        assert!(cleared.blocks.is_empty());
+        assert!(cleared.entities.is_empty());
+        let read = structure::read(&rewrite(&bytes, &to_air).unwrap()).unwrap();
+        assert!(read.blocks.is_empty());
     }
 }

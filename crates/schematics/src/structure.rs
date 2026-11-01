@@ -26,13 +26,19 @@ const INT_ARRAY: u8 = 11;
 const BELT: &str = "create:belt";
 const FROGPORT: &str = "create:package_frogport";
 
+pub(crate) const AIR: &str = "minecraft:air";
 /// Blocks that stand for nothing: a structure stores them, nobody draws them.
 const EMPTY_BLOCKS: [&str; 4] = [
-    "minecraft:air",
+    AIR,
     "minecraft:cave_air",
     "minecraft:void_air",
     "minecraft:structure_void",
 ];
+
+/// Whether a block is one the reader leaves out: air, and the structure void.
+pub(crate) fn is_empty_block(name: &str) -> bool {
+    EMPTY_BLOCKS.contains(&name)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NbtError {

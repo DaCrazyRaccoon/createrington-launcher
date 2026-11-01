@@ -10,7 +10,7 @@ use std::{
 use serde_json::Value;
 use zip::ZipArchive;
 
-use crate::obj;
+use crate::{obj, structure::AIR};
 
 const NESTED_JARS: &str = "META-INF/jarjar/";
 const MAX_ASSET_BYTES: u64 = 4 * 1024 * 1024;
@@ -734,12 +734,13 @@ fn names(index: &Index, files: &mut Files, blocks: &BTreeSet<String>) -> BTreeMa
     names
 }
 
-/// Every block the jars describe with a blockstate file, the jars inside mods too, with its English name and the name of its mod.
+/// Every block the jars describe with a blockstate file, the jars inside mods too, and air, which has none; each with its English name and the name of its mod.
 pub(crate) fn catalog(index: &Index) -> Vec<CatalogBlock> {
     let mut files = Files {
         open: HashMap::new(),
     };
     let mut ids = index.blocks.clone();
+    ids.insert(AIR.to_owned());
     let mut mods = index.mods.clone();
     for source in &index.nested {
         if let Some(archive) = files.archive(source) {

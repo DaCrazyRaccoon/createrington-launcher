@@ -58,13 +58,6 @@ impl Tag {
         }
     }
 
-    /// Takes `name` out of a compound.
-    pub(crate) fn remove(&mut self, name: &str) {
-        if let Self::Compound(entries) = self {
-            entries.retain(|(key, _)| key != name.as_bytes());
-        }
-    }
-
     /// The text of a string tag, when it is plain UTF-8.
     pub(crate) fn as_str(&self) -> Option<&str> {
         match self {

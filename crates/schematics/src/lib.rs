@@ -374,14 +374,12 @@ impl Schematics {
         &self,
         instance: &Instance,
         file: &str,
-        minecraft_version: &str,
         swaps: Swaps,
         save_as: SaveAs,
     ) -> Result<String, SchematicsError> {
         let path = self.file(instance, file).await?;
-        let index = self.index(instance, minecraft_version).await?;
         let folder = Self::folder(instance);
-        blocking(move || save(&path, &folder, &index, &swaps, save_as)).await
+        blocking(move || save(&path, &folder, &swaps, save_as)).await
     }
 
     /// Copies `.nbt` files into the schematics folder, each under a name nothing has yet, and answers those names. A file that is not a schematic is refused before anything is copied.
@@ -551,11 +549,10 @@ fn targets(index: &Index, swaps: &Swaps) -> swap::Targets {
 fn save(
     path: &Path,
     folder: &Path,
-    index: &Index,
     swaps: &Swaps,
     save_as: SaveAs,
 ) -> Result<String, SchematicsError> {
-    let written = swap::rewrite(&read_structure_bytes(path)?, swaps, &targets(index, swaps))?;
+    let written = swap::rewrite(&read_structure_bytes(path)?, swaps)?;
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(&written).map_err(SchematicsError::Save)?;
     let packed = encoder.finish().map_err(SchematicsError::Save)?;
@@ -1247,6 +1244,11 @@ mod tests {
                     mod_name: "Create".to_owned(),
                 },
                 SchematicBlock {
+                    id: "minecraft:air".to_owned(),
+                    name: None,
+                    mod_name: "Minecraft".to_owned(),
+                },
+                SchematicBlock {
                     id: "minecraft:stone".to_owned(),
                     name: Some("Stone".to_owned()),
                     mod_name: "Minecraft".to_owned(),
@@ -1270,7 +1272,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(view.palette[1].name, "minecraft:stone");
-        assert!(view.palette[1].properties.is_empty());
+        assert_eq!(view.palette[1].properties["axis"], "y");
         assert_eq!(
             view.blockstates.keys().collect::<Vec<_>>(),
             ["minecraft:stone"]
@@ -1280,7 +1282,6 @@ mod tests {
             .save(
                 &instance,
                 "ship.nbt",
-                "1.21.1",
                 swaps.clone(),
                 SaveAs::New(" ship (stone) ".to_owned()),
             )
@@ -1290,10 +1291,9 @@ mod tests {
         let read_back = |name: &str| {
             structure::read(&read_structure_bytes(&folder.join(name)).unwrap()).unwrap()
         };
-        assert_eq!(
-            read_back("ship (stone).nbt").palette[1].name,
-            "minecraft:stone"
-        );
+        let saved = read_back("ship (stone).nbt");
+        assert_eq!(saved.palette[1].name, "minecraft:stone");
+        assert_eq!(saved.palette[1].properties["axis"], "y");
         assert_eq!(read_back("ship.nbt").palette[1].name, "create:shaft");
         for (name, kind) in [
             ("ship (stone)", SchematicsFailureKind::NameTaken),
@@ -1305,7 +1305,6 @@ mod tests {
                 .save(
                     &instance,
                     "ship.nbt",
-                    "1.21.1",
                     swaps.clone(),
                     SaveAs::New(name.to_owned()),
                 )
@@ -1315,7 +1314,7 @@ mod tests {
         }
 
         let overwritten = schematics
-            .save(&instance, "ship.nbt", "1.21.1", swaps, SaveAs::Overwrite)
+            .save(&instance, "ship.nbt", swaps, SaveAs::Overwrite)
             .await
             .unwrap();
         assert_eq!(overwritten, "ship.nbt");
