@@ -486,32 +486,39 @@ pub(crate) fn icon_texture(state: &Value, models: &BTreeMap<String, Value>) -> O
         .or_else(|| textures.keys().find_map(|key| resolve(key)))
 }
 
-/// The models a blockstate draws for one set of properties, as the game picks them: the variant whose every `key=value` holds (the one naming the most, when several do), and each multipart piece whose `when` holds, the first option of a weighted list.
+/// The models the viewer draws for one set of a blockstate's properties, picked as deepslate's `getModelVariants` picks them, so a mesh is built for exactly the model the window asks for: with `variants`, the first key in the JSON's order whose every `key=value` holds (`""` holds for every state), else each multipart piece whose `when` holds; the first option of a weighted list. Nothing when deepslate would fail on the blockstate.
 fn models_for(state: &Value, properties: &BTreeMap<String, String>) -> Vec<String> {
-    let variant = state
-        .get("variants")
-        .and_then(Value::as_object)
-        .and_then(|variants| {
-            variants
-                .iter()
-                .filter(|(key, _)| key_holds(key, properties))
-                .max_by_key(|(key, _)| key.split(',').filter(|pair| !pair.is_empty()).count())
-        })
-        .map(|(_, entry)| entry);
-    let pieces = state
-        .get("multipart")
-        .and_then(Value::as_array)
+    let entries: Vec<&Value> = if let Some(variants) = state.get("variants") {
+        variants
+            .as_object()
+            .into_iter()
+            .flatten()
+            .find(|(key, _)| key_holds(key, properties))
+            .map(|(_, entry)| entry)
+            .into_iter()
+            .collect()
+    } else {
+        let mut applied = Vec::new();
+        for piece in state
+            .get("multipart")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let holds = match piece.get("when") {
+                Some(when) => when_holds(when, properties),
+                None => Some(true),
+            };
+            match holds {
+                Some(true) => applied.extend(piece.get("apply")),
+                Some(false) => {}
+                None => return Vec::new(),
+            }
+        }
+        applied
+    };
+    entries
         .into_iter()
-        .flatten()
-        .filter(|piece| {
-            piece
-                .get("when")
-                .is_none_or(|when| when_holds(when, properties))
-        })
-        .filter_map(|piece| piece.get("apply"));
-    variant
-        .into_iter()
-        .chain(pieces)
         .filter_map(|entry| {
             let first = match entry {
                 Value::Array(options) => options.first()?,
@@ -522,32 +529,45 @@ fn models_for(state: &Value, properties: &BTreeMap<String, String>) -> Vec<Strin
         .collect()
 }
 
+/// Whether every `key=value` of a variant key holds, as deepslate reads one: a pair without a value holds when the state lacks that property.
 fn key_holds(key: &str, properties: &BTreeMap<String, String>) -> bool {
-    key.split(',').filter(|pair| !pair.is_empty()).all(|pair| {
-        pair.split_once('=')
-            .is_some_and(|(name, value)| properties.get(name).is_some_and(|found| found == value))
+    key.split(',').all(|pair| {
+        let mut sides = pair.split('=');
+        let name = sides.next().unwrap_or_default();
+        properties.get(name).map(String::as_str) == sides.next()
     })
 }
 
-fn when_holds(when: &Value, properties: &BTreeMap<String, String>) -> bool {
-    let Some(conditions) = when.as_object() else {
-        return false;
-    };
+/// Whether a multipart `when` holds, as deepslate reads one, or `None` where deepslate would fail on it (a value that is not a string, read before any condition fails).
+fn when_holds(when: &Value, properties: &BTreeMap<String, String>) -> Option<bool> {
+    let conditions = when.as_object()?;
     if let Some(any) = conditions.get("OR").and_then(Value::as_array) {
-        return any.iter().any(|when| when_holds(when, properties));
+        for when in any {
+            if when_holds(when, properties)? {
+                return Some(true);
+            }
+        }
+        return Some(false);
     }
     if let Some(all) = conditions.get("AND").and_then(Value::as_array) {
-        return all.iter().all(|when| when_holds(when, properties));
+        for when in all {
+            if !when_holds(when, properties)? {
+                return Some(false);
+            }
+        }
+        return Some(true);
     }
-    conditions.iter().all(|(name, wanted)| {
-        let wanted = match wanted {
-            Value::String(text) => text.clone(),
-            other => other.to_string(),
-        };
-        properties
-            .get(name)
-            .is_some_and(|found| wanted.split('|').any(|option| option == found))
-    })
+    for (name, wanted) in conditions {
+        let found = properties.get(name);
+        if !wanted
+            .as_str()?
+            .split('|')
+            .any(|option| Some(option) == found.map(String::as_str))
+        {
+            return Some(false);
+        }
+    }
+    Some(true)
 }
 
 fn models_of_blockstate(state: &Value) -> Vec<String> {
@@ -929,32 +949,39 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_blockstate_draws_the_variant_and_the_pieces_whose_properties_hold() {
+    fn a_blockstate_draws_the_models_deepslate_picks_for_a_state() {
         let properties = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
             pairs
                 .iter()
                 .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
                 .collect()
         };
-        let variants: Value = serde_json::from_str(
-            r#"{"variants":{"axis=x,raised=false":{"model":"a:x"},"axis=z,raised=true":[{"model":"a:z1"},{"model":"a:z2"}],"":{"model":"a:any"}}}"#,
-        )
-        .unwrap();
+        let json = |text: &str| -> Value { serde_json::from_str(text).unwrap() };
+        let variants = json(
+            r#"{"variants":{"axis=x,raised=false":{"model":"a:x"},"axis=z,raised=true":[{"model":"a:z1"},{"model":"a:z2"}]}}"#,
+        );
         assert_eq!(
             models_for(&variants, &properties(&[("axis", "z"), ("raised", "true")])),
             ["a:z1"]
         );
+        assert!(models_for(
+            &variants,
+            &properties(&[("axis", "y"), ("raised", "false")])
+        )
+        .is_empty());
+        let empty_key_first =
+            json(r#"{"variants":{"axis=x":{"model":"a:x"},"":{"model":"a:any"}}}"#);
         assert_eq!(
-            models_for(
-                &variants,
-                &properties(&[("axis", "y"), ("raised", "false")])
-            ),
+            models_for(&empty_key_first, &properties(&[("axis", "x")])),
             ["a:any"]
         );
-        let multipart: Value = serde_json::from_str(
-            r#"{"multipart":[{"apply":{"model":"a:base"}},{"when":{"north":"true|side"},"apply":{"model":"a:north"}},{"when":{"OR":[{"east":"true"},{"west":true}]},"apply":{"model":"a:sides"}},{"when":{"AND":[{"east":"true"},{"up":"true"}]},"apply":{"model":"a:corner"}}]}"#,
-        )
-        .unwrap();
+        let both = json(
+            r#"{"variants":{"":{"model":"a:variant"}},"multipart":[{"apply":{"model":"a:piece"}}]}"#,
+        );
+        assert_eq!(models_for(&both, &properties(&[])), ["a:variant"]);
+        let multipart = json(
+            r#"{"multipart":[{"apply":{"model":"a:base"}},{"when":{"north":"true|side"},"apply":{"model":"a:north"}},{"when":{"OR":[{"east":"true"},{"west":"true"}]},"apply":{"model":"a:sides"}},{"when":{"AND":[{"east":"true"},{"up":"true"}]},"apply":{"model":"a:corner"}},{"when":{"a":"x","b":true},"apply":{"model":"a:never"}}]}"#,
+        );
         assert_eq!(
             models_for(
                 &multipart,
@@ -966,6 +993,7 @@ pub(crate) mod tests {
             models_for(&multipart, &properties(&[("east", "true"), ("up", "true")])),
             ["a:base", "a:sides", "a:corner"]
         );
+        assert!(models_for(&multipart, &properties(&[("a", "x")])).is_empty());
     }
 
     #[test]
