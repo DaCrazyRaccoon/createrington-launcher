@@ -1,5 +1,5 @@
 import { mat4 } from "gl-matrix";
-import { Identifier } from "deepslate/core";
+import { Identifier, type BlockState } from "deepslate/core";
 import { Vector } from "deepslate/math";
 import type { NbtCompound } from "deepslate/nbt";
 import {
@@ -194,13 +194,52 @@ export function swapTextures(mesh: Mesh, swaps: TextureSwap[]): void {
   }
 }
 
+export function variantTransform(turnX: number, turnY: number): mat4 {
+  const transform = mat4.create();
+  mat4.translate(transform, transform, [0.5, 0.5, 0.5]);
+  mat4.rotateY(transform, transform, -(turnY * Math.PI) / 180);
+  mat4.rotateX(transform, transform, -(turnX * Math.PI) / 180);
+  mat4.translate(transform, transform, [-0.5, -0.5, -0.5]);
+  return transform;
+}
+
+export function objVariantsMesh(
+  block: BlockState,
+  resources: MeshResources,
+): Mesh {
+  const mesh = new Mesh();
+  const definition = resources.getBlockDefinition(block.getName());
+  if (!definition) return mesh;
+  let variants;
+  try {
+    variants = definition.getModelVariants(block.getProperties());
+  } catch {
+    return mesh;
+  }
+  for (const variant of variants) {
+    const groups = resources.getMeshModel(
+      Identifier.parse(variant.model).toString(),
+    );
+    if (!groups) continue;
+    mesh.merge(
+      objMesh(groups, resources).transform(
+        variantTransform(variant.x ?? 0, variant.y ?? 0),
+      ),
+    );
+  }
+  return mesh;
+}
+
 export function installParts() {
   const original = SpecialRenderers.getBlockMesh;
   const renderers = SpecialRenderers as { getBlockMesh: typeof original };
   renderers.getBlockMesh = (block, nbt, atlas, hidden) => {
-    const mesh = original(block, nbt, atlas, hidden);
+    const resources = atlas as MeshResources;
+    const mesh = original(block, nbt, atlas, hidden).merge(
+      objVariantsMesh(block, resources),
+    );
     return nbt instanceof PartsTag
-      ? mesh.merge(partsMesh(nbt.parts, atlas as MeshResources))
+      ? mesh.merge(partsMesh(nbt.parts, resources))
       : mesh;
   };
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { BlockModel, Cull } from "deepslate/render";
-import { Identifier } from "deepslate/core";
+import { BlockDefinition, BlockModel, Cull } from "deepslate/render";
+import { BlockState, Identifier } from "deepslate/core";
 import {
   meshPieces,
+  objVariantsMesh,
   partsMesh,
   partsTag,
   swapTextures,
@@ -116,6 +117,46 @@ describe("partsMesh", () => {
       partsMesh(
         [{ model: "railways:block/bogey/gone", transform: moved(0, 0, 0) }],
         resources({}),
+      ).isEmpty(),
+    ).toBe(true);
+  });
+});
+
+describe("objVariantsMesh", () => {
+  const boiler = BlockDefinition.fromJson({
+    variants: {
+      "axis=x": { model: "railways:block/boiler_x", y: 90 },
+      "axis=z": { model: "railways:block/boiler_z" },
+      "axis=y": { model: "railways:block/plain" },
+    },
+  });
+  const shared: MeshResources = {
+    ...resources({
+      "railways:block/boiler_x": TRIANGLE,
+      "railways:block/boiler_z": TRIANGLE,
+    }),
+    getBlockDefinition: (id: Identifier) =>
+      id.toString() === "railways:boiler" ? boiler : null,
+  };
+  const state = (axis: string) =>
+    new BlockState(Identifier.parse("railways:boiler"), { axis });
+
+  it("draws a block's OBJ model turned the way its variant turns it", () => {
+    expect(corners(objVariantsMesh(state("z"), shared))[0][1]).toEqual([
+      0, 1, 1,
+    ]);
+    const [, turned] = corners(objVariantsMesh(state("x"), shared))[0];
+    expect(turned[0]).toBeCloseTo(0);
+    expect(turned[1]).toBeCloseTo(1);
+    expect(turned[2]).toBeCloseTo(0);
+  });
+
+  it("draws nothing for a variant whose model is not OBJ or a block without a blockstate", () => {
+    expect(objVariantsMesh(state("y"), shared).isEmpty()).toBe(true);
+    expect(
+      objVariantsMesh(
+        new BlockState(Identifier.parse("minecraft:stone"), {}),
+        shared,
       ).isEmpty(),
     ).toBe(true);
   });
