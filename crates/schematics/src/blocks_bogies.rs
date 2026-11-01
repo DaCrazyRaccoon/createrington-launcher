@@ -668,5 +668,8 @@ mod tests {
         assert!(!forwards(false, Some("SOUTH")));
         assert!(forwards(true, Some("SOUTH")));
         assert!(forwards(false, Some("WEST")));
+        assert!(!forwards(false, Some("EAST")));
+        assert!(forwards(false, Some("UP")));
+        assert!(!forwards(false, Some("DOWN")));
     }
 }
