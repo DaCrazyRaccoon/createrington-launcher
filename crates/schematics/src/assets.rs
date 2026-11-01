@@ -454,14 +454,7 @@ fn draw_item(
             .and_then(|model| model.elements)
             .unwrap_or_default()
             .iter()
-            .map(|element| {
-                format!(
-                    "{} {} {}",
-                    element.get("from").unwrap_or(&Value::Null),
-                    element.get("to").unwrap_or(&Value::Null),
-                    element.get("rotation").unwrap_or(&Value::Null)
-                )
-            })
+            .map(box_key)
             .collect()
     };
     let of_item = boxes(&item);
@@ -515,6 +508,38 @@ fn draw_item(
             }
         }
     }
+}
+
+fn box_key(element: &Value) -> String {
+    let numbers = |value: Option<&Value>| -> Vec<f64> {
+        value
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_f64).collect())
+            .unwrap_or_default()
+    };
+    let rotation = element.get("rotation").filter(|rotation| {
+        rotation
+            .get("angle")
+            .and_then(Value::as_f64)
+            .is_some_and(|angle| angle != 0.0)
+    });
+    let turn = rotation.map(|rotation| {
+        (
+            numbers(rotation.get("origin")),
+            rotation.get("angle").and_then(Value::as_f64),
+            rotation.get("axis").and_then(Value::as_str),
+            rotation
+                .get("rescale")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        )
+    });
+    format!(
+        "{:?} {:?} {:?}",
+        numbers(element.get("from")),
+        numbers(element.get("to")),
+        turn
+    )
 }
 
 fn entry_models(entry: &Value) -> Vec<String> {
@@ -1188,6 +1213,7 @@ pub(crate) mod tests {
         );
         let moved = r##"{"from":[0,4,0],"to":[16,8,16],"faces":{"up":{"texture":"#case"}}}"##;
         let moved_item = format!(r#"{{"elements":[{moved},{head}]}}"#);
+        let drum_model = r##"{"textures":{"case":"create:block/case"},"elements":[{"from":[0.0,0,0],"to":[16,4.0,16],"rotation":{"angle":0,"axis":"y","origin":[8,8,8]},"faces":{"up":{"texture":"#case"}}}]}"##;
         jar(
             &dir.join("mods").join("create.jar"),
             &[
@@ -1244,6 +1270,15 @@ pub(crate) mod tests {
                     "assets/create/models/item/pair.json",
                     br#"{"parent":"create:block/press/item"}"#,
                 ),
+                (
+                    "assets/create/blockstates/drum.json",
+                    br#"{"variants":{"":{"model":"create:block/drum"}}}"#,
+                ),
+                ("assets/create/models/block/drum.json", drum_model.as_bytes()),
+                (
+                    "assets/create/models/item/drum.json",
+                    br#"{"parent":"create:block/press/item"}"#,
+                ),
                 ("assets/create/textures/block/case.png", b"case png"),
                 ("assets/create/textures/block/head.png", b"head png"),
             ],
@@ -1260,6 +1295,7 @@ pub(crate) mod tests {
                 "create:pole",
                 "create:sides",
                 "create:pair",
+                "create:drum",
             ]),
             &ids(&[
                 "create:press",
@@ -1267,6 +1303,7 @@ pub(crate) mod tests {
                 "create:pole",
                 "create:sides",
                 "create:pair",
+                "create:drum",
             ]),
             &UsedStates::new(),
             &BTreeSet::new(),
@@ -1287,6 +1324,10 @@ pub(crate) mod tests {
         assert_eq!(
             resolved.blockstates["create:stand"]["multipart"][0]["apply"]["model"],
             "create:block/press/block"
+        );
+        assert_eq!(
+            resolved.blockstates["create:drum"]["variants"][""]["model"],
+            "create:item/drum"
         );
         let pole = &resolved.blockstates["create:pole"]["multipart"];
         assert_eq!(pole[0]["apply"]["model"], "create:item/pole");
