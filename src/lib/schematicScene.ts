@@ -19,6 +19,7 @@ import {
   partsTag,
   swapTextures,
   textureSwaps,
+  variantTransform,
   type MeshResources,
 } from "./parts";
 import {
@@ -189,15 +190,6 @@ function floorMesh(
     mesh.addLine(-margin, 0, z, width + margin, 0, z, FLOOR_LINE);
   }
   return mesh.rebuild(gl, { pos: true, color: true });
-}
-
-function variantTransform(turnX: number, turnY: number): mat4 {
-  const transform = mat4.create();
-  mat4.translate(transform, transform, [0.5, 0.5, 0.5]);
-  mat4.rotateY(transform, transform, -(turnY * Math.PI) / 180);
-  mat4.rotateX(transform, transform, -(turnX * Math.PI) / 180);
-  mat4.translate(transform, transform, [-0.5, -0.5, -0.5]);
-  return transform;
 }
 
 function insideBlock({ min, max }: Box): Box | null {
