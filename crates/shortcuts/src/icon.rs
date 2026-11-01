@@ -75,7 +75,17 @@ impl Icons {
         write_replacing(&path, &icon).await?;
         Ok(path)
     }
+
+    /// Writes the launcher's own PNG icon into the folder, for a shortcut whose modpack has no picture where the desktop needs an icon file. Answers its path.
+    pub async fn bundled(&self, png: &[u8]) -> Result<PathBuf, IconError> {
+        tokio::fs::create_dir_all(&self.dir).await?;
+        let path = self.dir.join(BUNDLED_ICON);
+        write_replacing(&path, png).await?;
+        Ok(path)
+    }
 }
+
+const BUNDLED_ICON: &str = "launcher.png";
 
 const ICON_EXTENSION: &str = if cfg!(windows) { "ico" } else { "png" };
 
@@ -185,6 +195,19 @@ mod tests {
     #[test]
     fn what_is_not_a_picture_is_refused() {
         assert!(ico(b"<html>not found</html>").is_err());
+    }
+
+    #[tokio::test]
+    async fn the_bundled_icon_is_written_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("launcher-bundled-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let png = picture(16, 16, ImageFormat::Png);
+
+        let path = Icons::new(&dir).unwrap().bundled(&png).await.unwrap();
+
+        assert_eq!(path, dir.join("launcher.png"));
+        assert_eq!(std::fs::read(&path).unwrap(), png);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

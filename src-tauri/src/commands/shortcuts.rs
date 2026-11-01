@@ -59,6 +59,23 @@ async fn pick_place(app: &AppHandle, name: &str) -> Option<PathBuf> {
     receiver.await.ok()??.into_path().ok()
 }
 
+#[cfg(target_os = "linux")]
+async fn launcher_icon(app: &AppHandle) -> Option<PathBuf> {
+    const BUNDLED_ICON: &[u8] = include_bytes!("../../icons/icon.png");
+    match app.state::<Icons>().bundled(BUNDLED_ICON).await {
+        Ok(icon) => Some(icon),
+        Err(error) => {
+            log::warn!("the shortcut has no icon: {error}");
+            None
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn launcher_icon(_app: &AppHandle) -> Option<PathBuf> {
+    None
+}
+
 #[tauri::command]
 pub async fn shortcut_create(
     instance: InstanceId,
@@ -103,6 +120,10 @@ pub async fn shortcut_create(
             }
         },
         None => None,
+    };
+    let icon = match icon {
+        Some(icon) => Some(icon),
+        None => launcher_icon(&app).await,
     };
     let description = match (&server, &world) {
         (Some(_), _) => format!("Join {name} in {}", found.name),
