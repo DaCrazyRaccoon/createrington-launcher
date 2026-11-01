@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { BlockModel } from "deepslate/render";
+import { BlockModel, Cull } from "deepslate/render";
 import { Identifier } from "deepslate/core";
 import {
   meshPieces,
   partsMesh,
   partsTag,
+  swapTextures,
+  textureSwaps,
   type MeshPiece,
   type MeshResources,
 } from "./parts";
@@ -146,7 +148,12 @@ describe("meshPieces", () => {
 
 describe("partsTag", () => {
   it("tags only a block with parts", () => {
-    const block = { name: "create:small_bogey", properties: {}, materials: {} };
+    const block = {
+      name: "create:small_bogey",
+      properties: {},
+      materials: {},
+      swappedTextures: {},
+    };
     expect(partsTag({ ...block, parts: [] })).toBeUndefined();
     expect(
       partsTag({
@@ -154,5 +161,54 @@ describe("partsTag", () => {
         parts: [{ model: "create:block/shaft", transform: moved(0, 0, 0) }],
       }),
     ).toBeDefined();
+  });
+});
+
+describe("swapTextures", () => {
+  const atlas: Record<string, [number, number, number, number]> = {
+    "create:block/belt/brass_belt_casing": [0, 0, 0.25, 0.25],
+    "create:block/belt/andesite_belt_casing": [0.5, 0.5, 0.75, 0.75],
+    "create:block/gearbox": [0.25, 0, 0.5, 0.25],
+  };
+  const shared: MeshResources = {
+    ...resources({}),
+    getTextureUV: (id: Identifier) => atlas[id.toString()],
+  };
+  const casing = BlockModel.fromJson({
+    textures: {
+      side: "create:block/belt/brass_belt_casing",
+      gear: "create:block/gearbox",
+    },
+    elements: [
+      {
+        from: [0, 0, 0],
+        to: [16, 16, 16],
+        faces: {
+          up: { texture: "#side", uv: [4, 4, 8, 8] },
+          down: { texture: "#gear" },
+        },
+      },
+    ],
+  });
+
+  it("moves a face from the swapped texture onto the same spot of the other", () => {
+    const mesh = casing.getMesh(shared, Cull.none());
+    swapTextures(
+      mesh,
+      textureSwaps(
+        {
+          "create:block/belt/brass_belt_casing":
+            "create:block/belt/andesite_belt_casing",
+        },
+        shared,
+      ),
+    );
+    const [up, down] = mesh.quads.map((quad) => quad.vertices()[0]);
+    expect(up.textureLimit).toEqual([0.5625, 0.5625, 0.625, 0.625]);
+    for (const coordinate of up.texture ?? []) {
+      expect(coordinate).toBeGreaterThanOrEqual(0.5625);
+      expect(coordinate).toBeLessThanOrEqual(0.625);
+    }
+    expect(down.textureLimit).toEqual([0.25, 0, 0.5, 0.25]);
   });
 });

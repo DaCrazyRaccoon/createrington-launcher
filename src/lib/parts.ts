@@ -135,6 +135,65 @@ export function partsMesh(parts: Part[], resources: MeshResources): Mesh {
   return mesh;
 }
 
+type Rect = [number, number, number, number];
+
+export interface TextureSwap {
+  from: Rect;
+  to: Rect;
+}
+
+const INSIDE = 1e-6;
+
+export function textureSwaps(
+  swapped: Record<string, string>,
+  resources: Resources,
+): TextureSwap[] {
+  return Object.entries(swapped).map(([from, to]) => ({
+    from: resources.getTextureUV(Identifier.parse(from)) as Rect,
+    to: resources.getTextureUV(Identifier.parse(to)) as Rect,
+  }));
+}
+
+function within([u0, v0, u1, v1]: Rect, limit: Rect): boolean {
+  return (
+    limit[0] >= u0 - INSIDE &&
+    limit[1] >= v0 - INSIDE &&
+    limit[2] <= u1 + INSIDE &&
+    limit[3] <= v1 + INSIDE
+  );
+}
+
+function moved(
+  [u0, v0, u1, v1]: Rect,
+  [x0, y0, x1, y1]: Rect,
+  u: number,
+  v: number,
+): [number, number] {
+  return [
+    x0 + ((u - u0) / (u1 - u0)) * (x1 - x0),
+    y0 + ((v - v0) / (v1 - v0)) * (y1 - y0),
+  ];
+}
+
+export function swapTextures(mesh: Mesh, swaps: TextureSwap[]): void {
+  const seen = new Set<Vertex>();
+  for (const quad of mesh.quads) {
+    for (const vertex of quad.vertices()) {
+      if (seen.has(vertex)) continue;
+      seen.add(vertex);
+      const { texture, textureLimit } = vertex;
+      if (!texture || !textureLimit) continue;
+      const swap = swaps.find(({ from }) => within(from, textureLimit));
+      if (!swap) continue;
+      vertex.texture = moved(swap.from, swap.to, texture[0], texture[1]);
+      vertex.textureLimit = [
+        ...moved(swap.from, swap.to, textureLimit[0], textureLimit[1]),
+        ...moved(swap.from, swap.to, textureLimit[2], textureLimit[3]),
+      ];
+    }
+  }
+}
+
 export function installParts() {
   const original = SpecialRenderers.getBlockMesh;
   const renderers = SpecialRenderers as { getBlockMesh: typeof original };
