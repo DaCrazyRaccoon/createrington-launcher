@@ -138,10 +138,12 @@ export function useSchematicPlayback({
 
   const scrub = useCallback(
     (at: number) => {
+      const clamped = Math.min(1, Math.max(0, at));
       setPlaying(false);
-      show(live.current.kind, Math.min(1, Math.max(0, at)));
+      show(live.current.kind, clamped);
+      if (clamped >= 1) void scene.current?.settle().then(redraw);
     },
-    [show],
+    [show, scene, redraw],
   );
 
   const labelAt = useCallback(
