@@ -305,25 +305,41 @@ describe("assembleCopycat", () => {
           : RESOURCES.getBlockModel(id),
       getTextureUV: (id: Identifier) => uv[id.toString()],
     } as Resources;
-    const quads = assembleCopycat(
-      copycat("railways:copycat_headstock", {
-        facing: "north",
-        style: "buffer",
-        upside_down: "false",
-      }),
-      resources,
-      Cull.none(),
-    ).quads;
+    const drawn = (facing: string, upsideDown: string) =>
+      assembleCopycat(
+        copycat("railways:copycat_headstock", {
+          facing,
+          style: "buffer",
+          upside_down: upsideDown,
+        }),
+        resources,
+        Cull.none(),
+      ).quads;
+    const quads = drawn("north", "false");
     const region = (quad: (typeof quads)[number]) =>
       (quad.vertices()[0].textureLimit?.[1] ?? 0) >= 0.5 ? "buffer" : "other";
+    const plateOf = (all: typeof quads) => {
+      const points = all
+        .filter((quad) => region(quad) === "other")
+        .flatMap((quad) => quad.vertices().map((v) => v.pos));
+      const axis = (pick: (p: (typeof points)[number]) => number) => [
+        Math.min(...points.map(pick)),
+        Math.max(...points.map(pick)),
+      ];
+      return { x: axis((p) => p.x), y: axis((p) => p.y), z: axis((p) => p.z) };
+    };
     const limits = quads.map((quad) => quad.vertices()[0].textureLimit ?? []);
     expect(limits.some((limit) => limit[0] >= 0.5)).toBe(false);
     expect(quads.filter((quad) => region(quad) === "buffer")).toHaveLength(6);
-    const plate = quads.filter((quad) => region(quad) === "other");
-    const points = plate.flatMap((quad) => quad.vertices().map((v) => v.pos));
-    expect(Math.min(...points.map((p) => p.y))).toBeCloseTo(0.25);
-    expect(Math.max(...points.map((p) => p.y))).toBeCloseTo(1);
-    expect(Math.min(...points.map((p) => p.z))).toBeCloseTo(13 / 16);
-    expect(Math.max(...points.map((p) => p.z))).toBeCloseTo(1);
+    const north = plateOf(quads);
+    expect(north.y[0]).toBeCloseTo(0.25);
+    expect(north.y[1]).toBeCloseTo(1);
+    expect(north.z[0]).toBeCloseTo(13 / 16);
+    expect(north.z[1]).toBeCloseTo(1);
+    const east = plateOf(drawn("east", "true"));
+    expect(east.x[0]).toBeCloseTo(0);
+    expect(east.x[1]).toBeCloseTo(3 / 16);
+    expect(east.y[0]).toBeCloseTo(0);
+    expect(east.y[1]).toBeCloseTo(0.75);
   });
 });
