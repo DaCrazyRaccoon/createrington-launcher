@@ -298,7 +298,8 @@ export async function createScene(
       block.properties.waterlogged === "true" && !named[index].isWaterlogged(),
   );
   const wet = named.map(
-    (state, index) => soaked[index] || state.isWaterlogged(),
+    (state, index) =>
+      soaked[index] || (state.isWaterlogged() && !state.is("lava")),
   );
   const tags = view.palette.map(
     (block) => copycatTag(block) ?? partsTag(block),
