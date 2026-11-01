@@ -33,6 +33,8 @@ const EXTENSION: &str = "nbt";
 const THUMBNAILS_DIR: &str = "schematic-thumbnails";
 const ATLASES_DIR: &str = "schematic-atlases";
 const MESHES_DIR: &str = "schematic-meshes";
+/// The most numbers the mesh data of one view holds, 256 MB of floats, well inside the window's 32-bit offsets.
+const MAX_MESH_NUMBERS: usize = 64 * 1024 * 1024;
 const MOST_SAME_NAMES: u32 = 1000;
 const MODS_DIR: &str = "mods";
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -560,19 +562,39 @@ fn pack_meshes(
     meshes: BTreeMap<String, Vec<obj::Group>>,
     kept: &Kept,
 ) -> Result<PackedMeshes, SchematicsError> {
+    pack_meshes_within(meshes, kept, MAX_MESH_NUMBERS)
+}
+
+/// As `pack_meshes`, holding at most `limit` numbers: a group that would pass it is left out, with a warning, rather than given a stretch the window cannot read.
+fn pack_meshes_within(
+    meshes: BTreeMap<String, Vec<obj::Group>>,
+    kept: &Kept,
+    limit: usize,
+) -> Result<PackedMeshes, SchematicsError> {
     let mut data = Vec::new();
     let mut placed = BTreeMap::new();
     for (model, groups) in meshes {
         let groups = groups
             .into_iter()
-            .map(|group| {
+            .filter_map(|group| {
                 let start = data.len() / 4;
+                let fits = start + group.corners.len() <= limit;
+                let (true, Ok(first), Ok(count)) = (
+                    fits,
+                    u32::try_from(start),
+                    u32::try_from(group.corners.len()),
+                ) else {
+                    log::warn!(
+                        "a mesh of {model} is left out: the mesh data would pass {limit} numbers"
+                    );
+                    return None;
+                };
                 data.extend(group.corners.iter().flat_map(|n| n.to_le_bytes()));
-                MeshGroup {
+                Some(MeshGroup {
                     texture: group.texture,
-                    start: u32::try_from(start).unwrap_or(u32::MAX),
-                    count: u32::try_from(group.corners.len()).unwrap_or(0),
-                }
+                    start: first,
+                    count,
+                })
             })
             .collect();
         placed.insert(model, groups);
@@ -911,6 +933,28 @@ mod tests {
             pack_meshes(BTreeMap::new(), &kept).unwrap(),
             (BTreeMap::new(), None)
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_mesh_past_the_limit_is_left_out_and_the_rest_keep_their_places() {
+        let dir = scratch("meshes-limit");
+        let kept = Kept::data(dir.join("cache"));
+        let group = |texture: &str| obj::Group {
+            texture: texture.to_owned(),
+            corners: vec![1.0; 15],
+        };
+        let meshes: BTreeMap<String, Vec<obj::Group>> = [
+            ("a:frame".to_owned(), vec![group("a:body"), group("a:trim")]),
+            ("b:wheel".to_owned(), vec![group("b:wheel")]),
+        ]
+        .into();
+        let (placed, key) = pack_meshes_within(meshes, &kept, 20).unwrap();
+        assert_eq!(placed["a:frame"].len(), 1);
+        assert_eq!(placed["a:frame"][0].start, 0);
+        assert!(placed["b:wheel"].is_empty());
+        let bytes = kept.read(Key::parse(&key.unwrap()).unwrap()).unwrap();
+        assert_eq!(bytes.len(), 15 * 4);
         let _ = fs::remove_dir_all(&dir);
     }
 
