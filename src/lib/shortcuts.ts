@@ -4,7 +4,6 @@ import { invokeFor } from "./instances";
 import { invoke } from "./invoke";
 
 export type { LaunchRequest };
-export type { ShortcutFailure } from "./generated/ShortcutFailure";
 
 const LAUNCH_EVENT = "launch-request";
 
