@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     io::{self, Read},
 };
 
@@ -166,6 +166,8 @@ pub(crate) struct Structure {
     pub(crate) palette: Vec<State>,
     /// Four numbers a block: x, y, z and its palette index.
     pub(crate) blocks: Vec<u32>,
+    /// The IDs of the blocks the file keeps block entity data for.
+    pub(crate) entities: BTreeSet<String>,
 }
 
 /// The bytes of a gzipped structure, unpacked, refusing what unpacks past a sane size. A file that is not gzipped is taken as it is.
@@ -246,6 +248,7 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
         .map(|state| EMPTY_BLOCKS.contains(&state.name.as_str()))
         .collect();
     let mut blocks = Vec::new();
+    let mut entities = BTreeSet::new();
     let mut counted = 0usize;
     let mut with_data: HashMap<(usize, Data), usize> = HashMap::new();
     for block in raw_blocks {
@@ -261,6 +264,9 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
         }
         counted += 1;
         if keep_blocks && counted <= MAX_BLOCKS {
+            if block.entity && !entities.contains(&palette[index].name) {
+                entities.insert(palette[index].name.clone());
+            }
             if !block.data.is_empty() {
                 index =
                     *with_data
@@ -284,6 +290,7 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
         size,
         palette,
         blocks,
+        entities,
     };
     Ok((structure, counted))
 }
@@ -292,6 +299,7 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
 struct Block {
     at: [i32; 4],
     data: Data,
+    entity: bool,
 }
 
 struct Reader<'a> {
@@ -562,11 +570,15 @@ impl Reader<'_> {
             let mut pos = None;
             let mut state = None;
             let mut data = Data::default();
+            let mut entity = false;
             while let Some((kind, name)) = self.entry()? {
                 match (kind, name.as_str()) {
                     (LIST, "pos") => pos = Some(self.position()?),
                     (INT, "state") => state = Some(self.i32()?),
-                    (COMPOUND, "nbt") if with_data => data = self.data()?,
+                    (COMPOUND, "nbt") if with_data => {
+                        entity = true;
+                        data = self.data()?;
+                    }
                     _ => self.skip(kind, 3)?,
                 }
             }
@@ -576,6 +588,7 @@ impl Reader<'_> {
             blocks.push(Block {
                 at: [x, y, z, state],
                 data,
+                entity,
             });
         }
         Ok(blocks)
@@ -734,6 +747,10 @@ pub(crate) mod tests {
         assert_eq!(structure.palette[1].name, "create:shaft");
         assert_eq!(structure.palette[1].properties["axis"], "y");
         assert_eq!(structure.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2]);
+        assert_eq!(
+            structure.entities.iter().collect::<Vec<_>>(),
+            ["create:shaft"]
+        );
         assert_eq!(measure(&bytes).unwrap(), ([2, 2, 1], 2));
     }
 

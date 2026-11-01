@@ -303,10 +303,11 @@ pub(crate) fn full_id(id: &str) -> String {
 /// The property sets each block of a schematic is used with, by block ID.
 pub(crate) type UsedStates = BTreeMap<String, BTreeSet<BTreeMap<String, String>>>;
 
-/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in place of some of them. Meshes are built for the OBJ models among the parts and among the models the `used` states draw.
+/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in place of some of them. A block of `entities` draws its item model in place of a model its blockstate names when the item model has every box of that model and more. Meshes are built for the OBJ models among the parts and among the models the `used` states draw.
 pub(crate) fn resolve(
     index: &Index,
     blocks: &BTreeSet<String>,
+    entities: &BTreeSet<String>,
     used: &UsedStates,
     parts: &BTreeSet<String>,
     swapped_in: &BTreeSet<String>,
@@ -329,25 +330,17 @@ pub(crate) fn resolve(
     }
     wanted_models.extend(parts.iter().cloned());
     let mut textures = BTreeSet::new();
-    while let Some(model) = wanted_models.pop() {
-        let id = full_id(&model);
-        if resolved.models.contains_key(&id) || id.starts_with("minecraft:builtin/") {
-            continue;
-        }
-        let Some(json) = files
-            .read(index, &id, "models", "json")
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        else {
-            resolved.models.insert(id, Value::Null);
-            continue;
-        };
-        if let Some(parent) = json.get("parent").and_then(Value::as_str) {
-            wanted_models.push(parent.to_owned());
-        }
-        textures.extend(textures_of_model(&json));
-        resolved.models.insert(id, json);
-    }
+    read_models(
+        index,
+        &mut files,
+        wanted_models,
+        &mut resolved.models,
+        &mut textures,
+    );
     resolved.models.retain(|_, model| !model.is_null());
+    for block in entities {
+        draw_item(index, &mut files, block, &mut resolved, &mut textures);
+    }
     let drawn: BTreeSet<String> = used
         .iter()
         .filter_map(|(block, sets)| Some((resolved.blockstates.get(block)?, sets)))
@@ -387,6 +380,141 @@ pub(crate) fn resolve(
     }
     resolved.names = names(index, &mut files, blocks);
     resolved
+}
+
+fn read_models(
+    index: &Index,
+    files: &mut Files,
+    mut wanted: Vec<String>,
+    models: &mut BTreeMap<String, Value>,
+    textures: &mut BTreeSet<String>,
+) -> Vec<String> {
+    let mut added = Vec::new();
+    while let Some(model) = wanted.pop() {
+        let id = full_id(&model);
+        if models.contains_key(&id) || id.starts_with("minecraft:builtin/") {
+            continue;
+        }
+        added.push(id.clone());
+        let Some(json) = files
+            .read(index, &id, "models", "json")
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        else {
+            models.insert(id, Value::Null);
+            continue;
+        };
+        if let Some(parent) = json.get("parent").and_then(Value::as_str) {
+            wanted.push(parent.to_owned());
+        }
+        textures.extend(textures_of_model(&json));
+        models.insert(id, json);
+    }
+    added
+}
+
+fn draw_item(
+    index: &Index,
+    files: &mut Files,
+    block: &str,
+    resolved: &mut Resolved,
+    textures: &mut BTreeSet<String>,
+) {
+    let Some((namespace, path)) = block.split_once(':') else {
+        return;
+    };
+    let Some(state) = resolved.blockstates.get(block) else {
+        return;
+    };
+    let item = format!("{namespace}:item/{path}");
+    let mut item_textures = BTreeSet::new();
+    let added = read_models(
+        index,
+        files,
+        vec![item.clone()],
+        &mut resolved.models,
+        &mut item_textures,
+    );
+    let boxes = |model: &str| -> BTreeSet<String> {
+        let mut at = resolved.models.get(model);
+        let mut loader = false;
+        for _ in 0..MAX_PARENTS {
+            let Some(json) = at else {
+                break;
+            };
+            loader |= json.get("loader").is_some();
+            at = json
+                .get("parent")
+                .and_then(Value::as_str)
+                .and_then(|parent| resolved.models.get(&full_id(parent)));
+        }
+        if loader {
+            return BTreeSet::new();
+        }
+        flattened(model, &resolved.models)
+            .and_then(|model| model.elements)
+            .unwrap_or_default()
+            .iter()
+            .map(|element| {
+                format!(
+                    "{} {} {}",
+                    element.get("from").unwrap_or(&Value::Null),
+                    element.get("to").unwrap_or(&Value::Null),
+                    element.get("rotation").unwrap_or(&Value::Null)
+                )
+            })
+            .collect()
+    };
+    let of_item = boxes(&item);
+    let replaced: BTreeSet<String> = models_of_blockstate(state)
+        .iter()
+        .map(|model| full_id(model))
+        .filter(|model| {
+            let own = boxes(model);
+            !own.is_empty() && own.len() < of_item.len() && own.is_subset(&of_item)
+        })
+        .collect();
+    if replaced.is_empty() {
+        for id in added {
+            resolved.models.remove(&id);
+        }
+        return;
+    }
+    resolved.models.retain(|_, model| !model.is_null());
+    textures.extend(item_textures);
+    if let Some(state) = resolved.blockstates.get_mut(block) {
+        if let Some(variants) = state.get_mut("variants").and_then(Value::as_object_mut) {
+            for variant in variants.values_mut() {
+                swap_model(variant, &replaced, &item);
+            }
+        }
+        if let Some(parts) = state.get_mut("multipart").and_then(Value::as_array_mut) {
+            for part in parts {
+                if let Some(apply) = part.get_mut("apply") {
+                    swap_model(apply, &replaced, &item);
+                }
+            }
+        }
+    }
+}
+
+fn swap_model(entry: &mut Value, replaced: &BTreeSet<String>, item: &str) {
+    match entry {
+        Value::Array(options) => {
+            for option in options {
+                swap_model(option, replaced, item);
+            }
+        }
+        Value::Object(variant) => {
+            let swaps = variant
+                .get("model")
+                .and_then(Value::as_str)
+                .is_some_and(|model| replaced.contains(&full_id(model)));
+            if swaps {
+                variant.insert("model".to_owned(), Value::String(item.to_owned()));
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The triangles of a model the game reads from an OBJ file, with the material library its `mtl_override` names or else the one beside it, each texture followed through the model's names to an ID. `None` for a model of boxes.
@@ -794,6 +922,7 @@ pub(crate) mod tests {
         let resolved = resolve(
             &index,
             &blocks,
+            &BTreeSet::new(),
             &UsedStates::new(),
             &BTreeSet::new(),
             &BTreeSet::new(),
@@ -928,7 +1057,14 @@ pub(crate) mod tests {
             ),
         ]
         .into();
-        let resolved = resolve(&index, &blocks, &used, &parts, &swapped_in);
+        let resolved = resolve(
+            &index,
+            &blocks,
+            &BTreeSet::new(),
+            &used,
+            &parts,
+            &swapped_in,
+        );
         assert!(resolved.missing.is_empty());
         assert!(resolved
             .models
@@ -999,6 +1135,90 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].texture, "create_bb:block/bogie/wheel");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_block_entity_draws_its_item_model_when_that_has_every_box_of_its_own_and_more() {
+        let dir = scratch("item-models");
+        let client = dir.join("client.jar");
+        jar(
+            &client,
+            &[("assets/minecraft/models/block/block.json", b"{}")],
+        );
+        let body = r##"{"from":[0,0,0],"to":[16,4,16],"faces":{"up":{"texture":"#case"}}}"##;
+        let head = r##"{"from":[4,4,4],"to":[12,8,12],"faces":{"up":{"texture":"#head"}}}"##;
+        let block_model = format!(
+            r#"{{"parent":"block/block","textures":{{"case":"create:block/case"}},"elements":[{body}]}}"#
+        );
+        let item_model = format!(
+            r#"{{"parent":"block/block","textures":{{"case":"create:block/case","head":"create:block/head"}},"elements":[{body},{head}]}}"#
+        );
+        let moved = r##"{"from":[0,4,0],"to":[16,8,16],"faces":{"up":{"texture":"#case"}}}"##;
+        let moved_item = format!(r#"{{"elements":[{moved},{head}]}}"#);
+        jar(
+            &dir.join("mods").join("create.jar"),
+            &[
+                (
+                    "assets/create/blockstates/press.json",
+                    br#"{"variants":{"facing=east":{"model":"create:block/press/block","y":90},"facing=north":[{"model":"create:block/press/block"}]}}"#,
+                ),
+                (
+                    "assets/create/models/block/press/block.json",
+                    block_model.as_bytes(),
+                ),
+                (
+                    "assets/create/models/item/press.json",
+                    br#"{"parent":"create:block/press/item"}"#,
+                ),
+                (
+                    "assets/create/models/block/press/item.json",
+                    item_model.as_bytes(),
+                ),
+                (
+                    "assets/create/blockstates/fan.json",
+                    br#"{"variants":{"":{"model":"create:block/press/block"}}}"#,
+                ),
+                ("assets/create/models/item/fan.json", moved_item.as_bytes()),
+                (
+                    "assets/create/blockstates/stand.json",
+                    br#"{"multipart":[{"apply":{"model":"create:block/press/block"}}]}"#,
+                ),
+                (
+                    "assets/create/models/item/stand.json",
+                    br#"{"parent":"create:block/press/item"}"#,
+                ),
+                ("assets/create/textures/block/case.png", b"case png"),
+                ("assets/create/textures/block/head.png", b"head png"),
+            ],
+        );
+        let index = Index::of(stamps(&client, &dir.join("mods")));
+        let ids =
+            |ids: &[&str]| -> BTreeSet<String> { ids.iter().map(|id| (*id).to_owned()).collect() };
+        let resolved = resolve(
+            &index,
+            &ids(&["create:press", "create:fan", "create:stand"]),
+            &ids(&["create:press", "create:fan"]),
+            &UsedStates::new(),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        );
+        let press = &resolved.blockstates["create:press"]["variants"];
+        assert_eq!(press["facing=east"]["model"], "create:item/press");
+        assert_eq!(press["facing=east"]["y"], 90);
+        assert_eq!(press["facing=north"][0]["model"], "create:item/press");
+        assert!(resolved.models.contains_key("create:item/press"));
+        assert!(resolved.models.contains_key("create:block/press/item"));
+        assert_eq!(resolved.textures["create:block/head"], b"head png");
+        assert_eq!(
+            resolved.blockstates["create:fan"]["variants"][""]["model"],
+            "create:block/press/block"
+        );
+        assert!(!resolved.models.contains_key("create:item/fan"));
+        assert_eq!(
+            resolved.blockstates["create:stand"]["multipart"][0]["apply"]["model"],
+            "create:block/press/block"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
