@@ -1,12 +1,19 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Schematic } from "./generated/Schematic";
 import { invoke } from "@tauri-apps/api/core";
+import type { SchematicBlock } from "./generated/SchematicBlock";
 import type { SchematicRow } from "./generated/SchematicRow";
 import type { SchematicView } from "./generated/SchematicView";
 import type { SchematicViewRow } from "./generated/SchematicViewRow";
 import { invokeFor } from "./instances";
 
-export type { Schematic, SchematicRow, SchematicView, SchematicViewRow };
+export type {
+  Schematic,
+  SchematicBlock,
+  SchematicRow,
+  SchematicView,
+  SchematicViewRow,
+};
 
 export interface Material {
   id: string;
@@ -15,8 +22,13 @@ export interface Material {
   icon: string | null;
 }
 
+export type Swaps = Record<string, string>;
+
+export const AIR = "minecraft:air";
+
 const SCHEMATIC_EXTENSION = "nbt";
 const NUMBER = new Intl.NumberFormat("en-US");
+const NOT_IN_A_FILE_NAME = /[/\\:*?"<>|]/;
 
 export function listSchematics(instance: string): Promise<SchematicRow[]> {
   return invokeFor<SchematicRow[]>("schematics_list", instance);
@@ -29,8 +41,178 @@ export function schematicsShown(instance: string): Promise<boolean> {
 export function viewSchematic(
   instance: string,
   file: string,
+  swaps: Swaps = {},
 ): Promise<SchematicViewRow> {
-  return invokeFor<SchematicViewRow>("schematic_view", instance, { file });
+  return invokeFor<SchematicViewRow>("schematic_view", instance, {
+    file,
+    swaps,
+  });
+}
+
+export function schematicBlocks(instance: string): Promise<SchematicBlock[]> {
+  return invokeFor<SchematicBlock[]>("schematic_blocks", instance);
+}
+
+export function schematicBlockIcons(
+  instance: string,
+  blocks: string[],
+): Promise<Record<string, string>> {
+  return invokeFor<Record<string, string>>("schematic_block_icons", instance, {
+    blocks,
+  });
+}
+
+export function saveSchematic(
+  instance: string,
+  file: string,
+  swaps: Swaps,
+  name: string | null,
+): Promise<string> {
+  return invokeFor<string>("schematic_save", instance, { file, swaps, name });
+}
+
+function pathOf(id: string): string {
+  return id.slice(id.indexOf(":") + 1);
+}
+
+function namespaceOf(id: string): string {
+  const at = id.indexOf(":");
+  return at < 0 ? "minecraft" : id.slice(0, at);
+}
+
+function wordsOf(id: string): string[] {
+  return pathOf(id).split("_");
+}
+
+export function blockKind(id: string): string {
+  const words = wordsOf(id);
+  return words[words.length - 1];
+}
+
+export function sameKind(
+  blocks: SchematicBlock[],
+  from: string,
+): SchematicBlock[] {
+  const kind = blockKind(from);
+  if (wordsOf(from).length < 2) return [];
+  const rank = (id: string) => [
+    namespaceOf(id) === namespaceOf(from) ? 0 : 1,
+    wordsOf(id).length,
+  ];
+  return blocks
+    .filter(
+      (block) =>
+        block.id !== from &&
+        wordsOf(block.id).length > 1 &&
+        blockKind(block.id) === kind,
+    )
+    .map((block) => ({ block, rank: rank(block.id) }))
+    .sort(
+      (one, other) =>
+        one.rank[0] - other.rank[0] ||
+        one.rank[1] - other.rank[1] ||
+        one.block.id.localeCompare(other.block.id),
+    )
+    .map(({ block }) => block);
+}
+
+function cores(from: string, to: string): [string[], string[]] {
+  const one = wordsOf(from);
+  const other = wordsOf(to);
+  let start = 0;
+  while (
+    start < one.length &&
+    start < other.length &&
+    one[start] === other[start]
+  ) {
+    start++;
+  }
+  let end = 0;
+  while (
+    end < one.length - start - 1 &&
+    end < other.length - start - 1 &&
+    one[one.length - 1 - end] === other[other.length - 1 - end]
+  ) {
+    end++;
+  }
+  return [
+    one.slice(start, one.length - end),
+    other.slice(start, other.length - end),
+  ];
+}
+
+export function familyWord(from: string, to: string): string | null {
+  const [core] = cores(from, to);
+  return core.length > 0 ? core.join(" ") : null;
+}
+
+export function familyOf(
+  from: string,
+  to: string,
+  used: string[],
+  known: Set<string>,
+): Swaps {
+  const [core, into] = cores(from, to);
+  const found: Swaps = {};
+  if (core.length === 0 || into.length === 0) return found;
+  for (const id of used) {
+    if (id === from || namespaceOf(id) !== namespaceOf(from)) continue;
+    const words = wordsOf(id);
+    const at = words.findIndex((_, start) =>
+      core.every((word, offset) => words[start + offset] === word),
+    );
+    if (at < 0) continue;
+    const swapped = [
+      ...words.slice(0, at),
+      ...into,
+      ...words.slice(at + core.length),
+    ].join("_");
+    const twin = `${namespaceOf(to)}:${swapped}`;
+    if (twin !== id && known.has(twin)) found[id] = twin;
+  }
+  return found;
+}
+
+export function familyMembers(from: string, used: string[]): string[] {
+  const core = wordsOf(from).slice(0, -1);
+  if (core.length === 0) return [];
+  return used.filter((id) => {
+    if (id === from || namespaceOf(id) !== namespaceOf(from)) return false;
+    const words = wordsOf(id);
+    return words.some((_, start) =>
+      core.every((word, offset) => words[start + offset] === word),
+    );
+  });
+}
+
+export function suggestedName(name: string, swaps: Swaps): string {
+  const words = new Set(
+    Object.entries(swaps).map(([from, to]) => cores(from, to)[1].join(" ")),
+  );
+  const [only] = words;
+  return words.size === 1 && only ? `${name} (${only})` : `${name} (modified)`;
+}
+
+export function listNames(names: string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+export function modifiedLabel(swaps: Swaps): string {
+  const count = Object.keys(swaps).length;
+  return count === 1 ? "1 block modified" : `${count} blocks modified`;
+}
+
+export function fileNameProblem(stem: string): string | null {
+  const name = stem.trim();
+  if (name === "") return "Give the schematic a name.";
+  if (
+    NOT_IN_A_FILE_NAME.test(name) ||
+    name.startsWith(".") ||
+    name.endsWith(".")
+  )
+    return 'Leave out / \\ : * ? " < > | and dots at the ends.';
+  return null;
 }
 
 export function atlasBytes(key: string): Promise<ArrayBuffer> {

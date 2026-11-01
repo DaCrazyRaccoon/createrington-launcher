@@ -19,6 +19,7 @@ export interface Schematics {
   remove: (file: string) => Promise<boolean>;
   reveal: (file: string) => void;
   openFolder: () => void;
+  reload: () => Promise<void>;
 }
 
 export function useSchematics(
@@ -93,6 +94,17 @@ export function useSchematics(
     },
     reveal(file) {
       revealSchematic(instance, file).catch(showFailure);
+    },
+    async reload() {
+      const of = ++generation.current;
+      try {
+        const listed = await listSchematics(instance);
+        if (of !== generation.current) return;
+        setRows(listed);
+        setFailed(false);
+      } catch (error) {
+        showFailure(error);
+      }
     },
     openFolder() {
       openSchematicsFolder(instance).catch(showFailure);

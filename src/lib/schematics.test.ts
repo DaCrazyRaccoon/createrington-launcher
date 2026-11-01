@@ -1,13 +1,117 @@
 import { describe, expect, it } from "vitest";
 import {
   blockName,
+  familyMembers,
+  familyOf,
+  familyWord,
+  fileNameProblem,
   layerLabel,
   materialsOf,
   missingLine,
+  modifiedLabel,
+  sameKind,
   sizeLine,
+  suggestedName,
   type Schematic,
+  type SchematicBlock,
   type SchematicView,
 } from "./schematics";
+
+const CATALOG: SchematicBlock[] = [
+  "chipped:boxed_spruce_planks",
+  "minecraft:oak_planks",
+  "minecraft:spruce_planks",
+  "minecraft:dark_oak_planks",
+  "minecraft:oak_log",
+  "minecraft:spruce_log",
+  "minecraft:dark_oak_log",
+  "minecraft:oak_slab",
+  "minecraft:spruce_slab",
+  "minecraft:stripped_oak_log",
+  "minecraft:stripped_spruce_log",
+  "minecraft:stone",
+  "minecraft:cobblestone",
+  "biomesoplenty:fir_planks",
+].map((id) => ({ id, name: null, modName: "Minecraft" }));
+const KNOWN = new Set(CATALOG.map((block) => block.id));
+
+describe("block swaps", () => {
+  it("offers the same block in other materials first", () => {
+    expect(
+      sameKind(CATALOG, "minecraft:oak_planks").map((block) => block.id),
+    ).toEqual([
+      "minecraft:spruce_planks",
+      "minecraft:dark_oak_planks",
+      "biomesoplenty:fir_planks",
+      "chipped:boxed_spruce_planks",
+    ]);
+    expect(sameKind(CATALOG, "minecraft:stone")).toEqual([]);
+  });
+
+  it("swaps the blocks of the same material that have a twin in the new one", () => {
+    const used = [
+      "minecraft:oak_planks",
+      "minecraft:oak_log",
+      "minecraft:oak_slab",
+      "minecraft:stripped_oak_log",
+      "minecraft:oak_fence",
+      "minecraft:stone",
+      "create:oak_window",
+    ];
+    expect(
+      familyOf("minecraft:oak_planks", "minecraft:spruce_planks", used, KNOWN),
+    ).toEqual({
+      "minecraft:oak_log": "minecraft:spruce_log",
+      "minecraft:oak_slab": "minecraft:spruce_slab",
+      "minecraft:stripped_oak_log": "minecraft:stripped_spruce_log",
+    });
+    expect(
+      familyOf(
+        "minecraft:oak_planks",
+        "minecraft:dark_oak_planks",
+        used,
+        KNOWN,
+      ),
+    ).toEqual({ "minecraft:oak_log": "minecraft:dark_oak_log" });
+    expect(
+      familyOf("minecraft:stone", "minecraft:cobblestone", used, KNOWN),
+    ).toEqual({});
+    expect(familyWord("minecraft:dark_oak_log", "minecraft:spruce_log")).toBe(
+      "dark oak",
+    );
+    expect(familyMembers("minecraft:oak_planks", used)).toEqual([
+      "minecraft:oak_log",
+      "minecraft:oak_slab",
+      "minecraft:stripped_oak_log",
+      "minecraft:oak_fence",
+    ]);
+    expect(familyMembers("minecraft:stone", used)).toEqual([]);
+  });
+
+  it("suggests a name after the material swapped to", () => {
+    expect(
+      suggestedName("ship", {
+        "minecraft:oak_planks": "minecraft:spruce_planks",
+        "minecraft:oak_log": "minecraft:spruce_log",
+      }),
+    ).toBe("ship (spruce)");
+    expect(
+      suggestedName("ship", {
+        "minecraft:oak_planks": "minecraft:spruce_planks",
+        "minecraft:stone": "minecraft:cobblestone",
+      }),
+    ).toBe("ship (modified)");
+    expect(modifiedLabel({ a: "b" })).toBe("1 block modified");
+    expect(modifiedLabel({ a: "b", c: "d" })).toBe("2 blocks modified");
+  });
+
+  it("refuses a name the folder cannot hold", () => {
+    expect(fileNameProblem("ship (spruce)")).toBeNull();
+    expect(fileNameProblem("  ")).not.toBeNull();
+    expect(fileNameProblem("a/b")).not.toBeNull();
+    expect(fileNameProblem(".hidden")).not.toBeNull();
+  });
+});
 
 const SCHEMATIC: Schematic = {
   file: "heli.nbt",
