@@ -11,6 +11,7 @@ import { useLaunchRequest } from "@/hooks/use-launch-request";
 import { useLauncherInfo } from "@/hooks/use-launcher-info";
 import { useLauncherUpdate } from "@/hooks/use-launcher-update";
 import { useSession } from "@/hooks/use-session";
+import { isGameRunning } from "@/lib/game";
 import type { LaunchRequest } from "@/lib/shortcuts";
 import { showFailure } from "@/lib/toasts";
 import { showWindow } from "@/lib/window";
@@ -40,13 +41,18 @@ function App() {
     ready: profile !== null && instances.picked !== null,
     needsPlayer: session.view.status === "signed-out" || update.required,
     onLaunch: (request) => {
-      setPendingLaunch(request);
-      void instances.pick(request.instance).then((found) => {
-        if (found) return;
-        setPendingLaunch(null);
-        showFailure(SHORTCUT_GONE);
-        showWindow().catch(() => undefined);
-      });
+      void isGameRunning(request.instance)
+        .catch(() => false)
+        .then((running) => {
+          if (running) return;
+          setPendingLaunch(request);
+          return instances.pick(request.instance).then((found) => {
+            if (found) return;
+            setPendingLaunch(null);
+            showFailure(SHORTCUT_GONE);
+            showWindow().catch(() => undefined);
+          });
+        });
     },
   });
 
