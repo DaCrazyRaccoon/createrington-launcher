@@ -847,6 +847,27 @@ mod tests {
     }
 
     #[test]
+    fn the_monobogey_wheels_sit_on_both_sides_of_the_rail_before_and_behind() {
+        let middle = [-0.8125, 0.5, -1.0];
+        let drawn = parts("railways:mono_bogey", &properties("z"), None);
+        let mut wheels: Vec<[f32; 3]> = drawn
+            .iter()
+            .filter(|(model, _)| *model == "railways:block/bogey/monorail/wheel")
+            .map(|(_, pose)| pose.apply(middle))
+            .collect();
+        wheels.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let y = 0.5 + DROP + 0.5;
+        for (found, wanted) in wheels.into_iter().zip([
+            [0.5 - 0.8125, y, -0.5],
+            [0.5 - 0.8125, y, 1.5],
+            [0.5 + 0.8125, y, -0.5],
+            [0.5 + 0.8125, y, 1.5],
+        ]) {
+            near(found, wanted);
+        }
+    }
+
+    #[test]
     fn the_handcar_handle_reaches_the_crank_without_a_number_that_is_not_one() {
         let drawn = parts("railways:handcar", &properties("z"), None);
         assert_eq!(drawn.len(), 7);
