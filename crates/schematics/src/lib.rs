@@ -436,6 +436,23 @@ fn read_structure_bytes(path: &Path) -> Result<Vec<u8>, SchematicsError> {
     structure::unpack(&packed).map_err(SchematicsError::Read)
 }
 
+fn drawn_as_items(structure: &structure::Structure, parts: &[Vec<Part>]) -> BTreeSet<String> {
+    let drawn_in_code: BTreeSet<&str> = structure
+        .palette
+        .iter()
+        .zip(parts)
+        .filter(|(_, parts)| !parts.is_empty())
+        .map(|(state, _)| state.name.as_str())
+        .chain(flaps::TUNNELS)
+        .collect();
+    structure
+        .entities
+        .iter()
+        .filter(|name| !drawn_in_code.contains(name.as_str()))
+        .cloned()
+        .collect()
+}
+
 fn view(
     path: &Path,
     index: &Index,
@@ -500,7 +517,14 @@ fn view(
         .iter()
         .flat_map(|index| swapped[*index].values().cloned())
         .collect();
-    let resolved = assets::resolve(index, &names, &used_states, &part_models, &swapped_in);
+    let resolved = assets::resolve(
+        index,
+        &names,
+        &drawn_as_items(&structure, &parts),
+        &used_states,
+        &part_models,
+        &swapped_in,
+    );
     let atlas = atlas::build(&resolved.textures);
     let mut opaque = Vec::new();
     let mut translucent = Vec::new();
@@ -1039,6 +1063,43 @@ mod tests {
             .unwrap_err();
         assert_eq!(refused.kind(), SchematicsFailureKind::NotInstalled);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_block_whose_parts_are_drawn_in_code_never_draws_its_item_model() {
+        let state = |name: &str| structure::State {
+            name: name.to_owned(),
+            ..Default::default()
+        };
+        let structure = structure::Structure {
+            palette: vec![
+                state("create:millstone"),
+                state("create:brass_tunnel"),
+                state("create:package_frogport"),
+                state("create:package_frogport"),
+                state("create:display_board"),
+            ],
+            entities: [
+                "create:millstone",
+                "create:brass_tunnel",
+                "create:package_frogport",
+            ]
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect(),
+            ..Default::default()
+        };
+        let head = Part {
+            model: "create:block/package_frogport/head".to_owned(),
+            transform: Vec::new(),
+        };
+        let parts = vec![Vec::new(), Vec::new(), Vec::new(), vec![head], Vec::new()];
+        assert_eq!(
+            drawn_as_items(&structure, &parts)
+                .iter()
+                .collect::<Vec<_>>(),
+            ["create:millstone"]
+        );
     }
 
     #[tokio::test]
