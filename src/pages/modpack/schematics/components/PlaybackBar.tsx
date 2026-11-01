@@ -78,10 +78,7 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
 
   return (
     <div className="bg-background/85 absolute inset-x-3 bottom-3 flex h-10 items-center gap-2.5 rounded-lg px-1.5 ring-1 ring-white/8">
-      <Hint
-        text={playback.playing ? "Pause (Space)" : "Play (Space)"}
-        side="top"
-      >
+      <Hint text={playback.playing ? "Pause" : "Play"} keys="Space" side="top">
         <Button
           size="icon-sm"
           aria-label={playback.playing ? "Pause" : "Play"}

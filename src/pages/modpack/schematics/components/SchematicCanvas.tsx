@@ -439,7 +439,7 @@ export function SchematicCanvas({
             className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
           >
             {MODES.map(({ id, label: mode, key, icon: Icon }) => (
-              <Hint key={id} text={`${mode} (${key})`} side="bottom">
+              <Hint key={id} text={mode} keys={key} side="bottom">
                 <SegmentTab
                   value={id}
                   aria-label={mode}
@@ -462,7 +462,7 @@ export function SchematicCanvas({
             className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
           >
             {TOOLS.map(({ id, label: use, key, icon: Icon }) => (
-              <Hint key={id} text={`${use} (${key})`} side="bottom">
+              <Hint key={id} text={use} keys={key} side="bottom">
                 <SegmentTab
                   value={id}
                   aria-label={use}
@@ -478,7 +478,7 @@ export function SchematicCanvas({
         <KeysPopover mode={rig.mode} disabled={!ready} />
       </div>
       <div className={VIEW_GROUP}>
-        <Hint text="Lighting (L)" side="bottom">
+        <Hint text="Lighting" keys="L" side="bottom">
           <ViewerButton
             aria-label="Lighting"
             aria-pressed={lit}
@@ -488,7 +488,7 @@ export function SchematicCanvas({
             <Sun />
           </ViewerButton>
         </Hint>
-        <Hint text="Capture (C)" side="bottom">
+        <Hint text="Capture" keys="C" side="bottom">
           <ViewerButton
             aria-label="Capture"
             disabled={!ready}
@@ -511,7 +511,7 @@ export function SchematicCanvas({
             <CircleDot />
           </ViewerButton>
         </Hint>
-        <Hint text="Reset (R)" side="bottom">
+        <Hint text="Reset" keys="R" side="bottom">
           <ViewerButton
             aria-label="Reset"
             disabled={!ready}
