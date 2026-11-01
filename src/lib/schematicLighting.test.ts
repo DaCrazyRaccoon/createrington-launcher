@@ -11,6 +11,7 @@ import {
 } from "deepslate/render";
 import {
   SUN,
+  daylight,
   finishWith,
   occludeMesh,
   shadowMapSize,
@@ -253,6 +254,16 @@ describe("finishWith", () => {
     expect(mesh.quads).toHaveLength(2);
     expect(mesh.quads.some(isWaterQuad)).toBe(false);
     expect(translucent.quads).toHaveLength(2);
+  });
+});
+
+describe("daylight", () => {
+  it("is white with the sun high and warm and dim with the sun low", () => {
+    expect(daylight([0, 1, 0])).toEqual({ sun: [1, 1, 1], sky: [1, 1, 1] });
+    const dawn = daylight([0.99, 0.02, 0.1]);
+    expect(dawn.sun[0]).toBe(1);
+    expect(dawn.sun[2]).toBeLessThan(0.5);
+    expect(dawn.sky[0]).toBeLessThan(dawn.sky[2]);
   });
 });
 

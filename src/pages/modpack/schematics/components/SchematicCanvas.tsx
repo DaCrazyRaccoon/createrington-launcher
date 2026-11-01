@@ -5,10 +5,11 @@ import {
   useState,
   type PointerEvent,
 } from "react";
-import { Button, Slider, Tabs, TabsList } from "@createrington/ui";
+import { Tabs, TabsList } from "@createrington/ui";
 import {
   Camera as CameraIcon,
   Check,
+  CircleDot,
   Footprints,
   Hand,
   MousePointer2,
@@ -26,17 +27,27 @@ import {
   type Pick,
 } from "@/lib/schematicCamera";
 import type { Scene } from "@/lib/schematicScene";
-import { blockName, layerLabel, type SchematicView } from "@/lib/schematics";
+import { blockName, type SchematicView } from "@/lib/schematics";
 import { captureName, saveScreenshot } from "@/lib/screenshots";
 import { showFailure, showSaved } from "@/lib/toasts";
-import { typingIn, viewerAction, type ViewerAction } from "@/lib/viewerKeys";
+import {
+  pressesControl,
+  typingIn,
+  viewerAction,
+  type ViewerAction,
+} from "@/lib/viewerKeys";
 import type { Solids } from "@/lib/walking";
 import { Hint } from "@/components/ui/hint";
 import { SegmentTab } from "@/components/ui/tabs";
+import { KeysPopover } from "@/pages/modpack/schematics/components/KeysPopover";
+import { PlaybackBar } from "@/pages/modpack/schematics/components/PlaybackBar";
+import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
+import { useCanvasRecording } from "@/pages/modpack/schematics/hooks/use-canvas-recording";
 import {
   useSchematicCamera,
   type CameraMode,
 } from "@/pages/modpack/schematics/hooks/use-schematic-camera";
+import { useSchematicPlayback } from "@/pages/modpack/schematics/hooks/use-schematic-playback";
 
 interface SchematicCanvasProps {
   instance: string;
@@ -56,10 +67,8 @@ interface LastDraw {
 
 const SAVED_TITLE = "Saved to Screenshots";
 const SHOW_LABEL = "Show";
-const PRESSED_BUTTON = "bg-white/10 text-primary hover:text-primary";
 const SHOT_MS = 1500;
 const CLICK_SLACK_PX = 4;
-const ICON_BUTTON = "text-muted-foreground";
 
 function samePick(a: Pick | null, b: Pick | null): boolean {
   if (a === null || b === null) return a === b;
@@ -92,11 +101,12 @@ const TOOLS: IconTab<Tool>[] = [
 ];
 
 const ICON_TAB =
-  "w-7 px-0 aria-selected:bg-white/10 aria-selected:text-primary aria-selected:shadow-sm";
+  "w-7 px-0 not-aria-selected:hover:text-foreground aria-selected:bg-white/10 aria-selected:text-primary aria-selected:shadow-sm";
 const MIDDLE_BUTTON = 1;
+const RIGHT_BUTTON = 2;
 
 const CANNOT_DRAW = "This schematic could not be drawn.";
-const PICK_HINT = "Click a block to pick its material";
+const PICK_HINT = "Click a block to pick its material, right click to clear";
 
 const HINTS: Record<CameraMode, string> = {
   orbit: "Drag to turn, scroll to zoom",
@@ -105,10 +115,13 @@ const HINTS: Record<CameraMode, string> = {
 };
 const HELD_HINTS: Record<CameraMode, string> = {
   orbit: "",
-  flight:
-    "W A S D to move, Space and Shift for up and down, Ctrl to sprint, scroll for speed, Esc to let go",
-  walk: "W A S D to walk, Space to jump, Ctrl to sprint, Shift to sneak, Esc to let go",
+  flight: "W A S D to move, Esc to let go",
+  walk: "W A S D to walk, Esc to let go",
 };
+const VIEW_GROUP =
+  "bg-background/85 absolute top-2 right-2 flex h-8 items-center rounded-lg p-0.5 ring-1 ring-white/8";
+const RECORDING_BUTTON =
+  "aria-pressed:bg-destructive/15 aria-pressed:text-destructive";
 export function SchematicCanvas({
   instance,
   name,
@@ -130,18 +143,15 @@ export function SchematicCanvas({
   const [looked, setLooked] = useState<Pick | null>(null);
   const lookedRef = useRef<Pick | null>(null);
   const [ready, setReady] = useState(false);
-  const [layers, setLayers] = useState<number | null>(null);
   const [lit, setLit] = useState(true);
   const [tool, setTool] = useState<Tool>("drag");
   const [heldDrag, setHeldDrag] = useState(false);
   const [broken, setBroken] = useState(false);
   const litRef = useRef(lit);
-  const layersRef = useRef(layers);
   const fitted = useRef(false);
   const highlightRef = useRef(highlighted);
+  const recordingRef = useRef(false);
   const actions = useRef<(action: ViewerAction) => void>(() => undefined);
-  const height = view?.size[1] ?? 1;
-  const shownLayers = layers ?? height;
 
   const draw = useCallback((camera: Camera, floor = false) => {
     const element = canvas.current;
@@ -157,7 +167,7 @@ export function SchematicCanvas({
     if (element.width !== width) element.width = width;
     if (element.height !== tall) element.height = tall;
     lastDraw.current = { camera, floor };
-    scene.current.draw(camera, width, tall, floor);
+    scene.current.draw(camera, width, tall, floor, recordingRef.current);
     if (document.pointerLockElement === element) {
       look(camera, element.clientWidth / 2, element.clientHeight / 2);
     }
@@ -194,6 +204,15 @@ export function SchematicCanvas({
 
   const rig = useSchematicCamera({ canvas, draw, solids });
   const { fit, redraw } = rig;
+  const playback = useSchematicPlayback({
+    scene,
+    ready,
+    orbiting: rig.mode === "orbit",
+    redraw,
+    setDrift: rig.setDrift,
+  });
+  const { resume } = playback;
+  const recorder = useCanvasRecording(canvas, name, redraw, recordingRef);
 
   useEffect(() => {
     const element = canvas.current;
@@ -217,9 +236,7 @@ export function SchematicCanvas({
         scene.current = made;
         center.current = centerOf(bounds);
         setReady(true);
-        if (layersRef.current !== null) {
-          void made.showLayers(layersRef.current).then(redraw);
-        }
+        resume();
         if (fitted.current) {
           redraw();
         } else {
@@ -238,13 +255,7 @@ export function SchematicCanvas({
       scene.current?.dispose();
       scene.current = null;
     };
-  }, [view, fit, redraw]);
-
-  function showLayers(top: number) {
-    layersRef.current = top;
-    setLayers(top);
-    void scene.current?.showLayers(top).then(redraw);
-  }
+  }, [view, fit, redraw, resume]);
 
   function toggleSun() {
     const next = !lit;
@@ -252,11 +263,6 @@ export function SchematicCanvas({
     setLit(next);
     scene.current?.setLit(next);
     redraw();
-  }
-
-  function stepLayers(by: number) {
-    const next = Math.max(1, Math.min(height, shownLayers + by));
-    if (next !== shownLayers) showLayers(next);
   }
 
   actions.current = (action) => {
@@ -271,10 +277,12 @@ export function SchematicCanvas({
       toggleSun();
     } else if (action === "reset") {
       rig.reset();
+    } else if (action === "play") {
+      playback.toggle();
     } else if (action === "layer-down") {
-      stepLayers(-1);
+      playback.stepLayer(-1);
     } else {
-      stepLayers(1);
+      playback.stepLayer(1);
     }
   };
 
@@ -282,7 +290,7 @@ export function SchematicCanvas({
     function onKeyDown(event: KeyboardEvent) {
       if (document.pointerLockElement || typingIn(event.target)) return;
       const action = viewerAction(event);
-      if (!action) return;
+      if (!action || pressesControl(action, event.target)) return;
       event.preventDefault();
       actions.current(action);
     }
@@ -365,6 +373,10 @@ export function SchematicCanvas({
       event.clientY - pressed[1],
     );
     if (moved > CLICK_SLACK_PX) return;
+    if (event.button === RIGHT_BUTTON) {
+      onHighlight(null);
+      return;
+    }
     const box = event.currentTarget.getBoundingClientRect();
     look(
       lastDraw.current.camera,
@@ -403,11 +415,11 @@ export function SchematicCanvas({
         onContextMenu={(event) => event.preventDefault()}
       />
       {looked && view && (
-        <div className="bg-background/85 pointer-events-none absolute top-2 right-2 flex h-8 items-center gap-2 rounded-lg px-3 text-xs ring-1 ring-white/8">
-          <span className="font-medium">
+        <div className="bg-background/85 pointer-events-none absolute top-2 left-1/2 flex h-8 max-w-[calc(100%-26rem)] -translate-x-1/2 items-center gap-2 rounded-lg px-3 text-xs ring-1 ring-white/8">
+          <span className="min-w-0 truncate font-medium">
             {blockName(looked.name, view.names)}
           </span>
-          <span className="text-muted-foreground tabular-nums">
+          <span className="text-muted-foreground shrink-0 tabular-nums">
             {looked.pos.join(", ")}
           </span>
         </div>
@@ -421,7 +433,7 @@ export function SchematicCanvas({
           Loading the blocks
         </p>
       ) : null}
-      <div className="absolute top-2 left-2 flex items-center gap-3">
+      <div className="absolute top-2 left-2 flex items-center gap-1.5">
         <Tabs
           value={rig.mode}
           className="contents"
@@ -432,7 +444,7 @@ export function SchematicCanvas({
             className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
           >
             {MODES.map(({ id, label: mode, key, icon: Icon }) => (
-              <Hint key={id} text={`${mode} (${key})`} side="bottom">
+              <Hint key={id} text={mode} keys={key} side="bottom">
                 <SegmentTab
                   value={id}
                   aria-label={mode}
@@ -455,7 +467,7 @@ export function SchematicCanvas({
             className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
           >
             {TOOLS.map(({ id, label: use, key, icon: Icon }) => (
-              <Hint key={id} text={`${use} (${key})`} side="bottom">
+              <Hint key={id} text={use} keys={key} side="bottom">
                 <SegmentTab
                   value={id}
                   aria-label={use}
@@ -468,69 +480,64 @@ export function SchematicCanvas({
             ))}
           </TabsList>
         </Tabs>
-        <span className="text-muted-foreground pointer-events-none text-xs">
-          {hint}
-        </span>
+        <KeysPopover mode={rig.mode} disabled={!ready} />
       </div>
-      <div className="bg-background/85 absolute inset-x-3 bottom-3 flex h-10 items-center gap-3 rounded-lg pr-1.5 pl-3.5 ring-1 ring-white/8">
-        <span className="text-muted-foreground text-xs">Layers</span>
-        <Slider
-          aria-label="Show the layers up to"
-          className="min-w-0 flex-1"
-          min={1}
-          max={height}
-          step={1}
-          value={[shownLayers]}
-          disabled={!ready || height <= 1}
-          onValueChange={([top]) => {
-            if (top !== undefined) setLayers(top);
-          }}
-          onValueCommit={([top]) => {
-            if (top !== undefined) showLayers(top);
-          }}
-        />
-        <span className="w-18 text-right text-xs tabular-nums">
-          {layerLabel(shownLayers, height)}
-        </span>
-        <span className="mx-0.5 h-4 w-px bg-white/10" />
-        <Hint text="Lighting (L)" side="top">
-          <Button
-            variant="ghost"
-            size="icon-sm"
+      <div className={VIEW_GROUP}>
+        <Hint text="Lighting" keys="L" side="bottom">
+          <ViewerButton
             aria-label="Lighting"
             aria-pressed={lit}
-            className={lit ? PRESSED_BUTTON : ICON_BUTTON}
             disabled={!ready}
             onClick={toggleSun}
           >
             <Sun />
-          </Button>
+          </ViewerButton>
         </Hint>
-        <Hint text="Capture (C)" side="top">
-          <Button
-            variant="ghost"
-            size="icon-sm"
+        <Hint text="Capture" keys="C" side="bottom">
+          <ViewerButton
             aria-label="Capture"
-            className={ICON_BUTTON}
             disabled={!ready}
             onClick={capture}
           >
             {shot ? <Check className="text-success" /> : <CameraIcon />}
-          </Button>
+          </ViewerButton>
         </Hint>
-        <Hint text="Reset (R)" side="top">
-          <Button
-            variant="ghost"
-            size="icon-sm"
+        <Hint
+          text={recorder.recording ? "Stop recording" : "Record a video"}
+          side="bottom"
+        >
+          <ViewerButton
+            aria-label={recorder.recording ? "Stop recording" : "Record"}
+            aria-pressed={recorder.recording}
+            className={RECORDING_BUTTON}
+            disabled={!ready}
+            onClick={recorder.toggle}
+          >
+            <CircleDot />
+          </ViewerButton>
+        </Hint>
+        <Hint text="Reset" keys="R" side="bottom">
+          <ViewerButton
             aria-label="Reset"
-            className={ICON_BUTTON}
             disabled={!ready}
             onClick={rig.reset}
           >
             <RotateCcw />
-          </Button>
+          </ViewerButton>
         </Hint>
       </div>
+      {recorder.recording && (
+        <div className="bg-background/85 text-destructive pointer-events-none absolute top-12 right-2 flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px] ring-1 ring-current/40">
+          <span className="size-1.5 rounded-full bg-current" />
+          Recording
+        </div>
+      )}
+      {hint && (
+        <span className="bg-background/60 text-muted-foreground pointer-events-none absolute bottom-15.5 left-1/2 -translate-x-1/2 rounded-md px-2 py-0.5 text-xs whitespace-nowrap">
+          {hint}
+        </span>
+      )}
+      <PlaybackBar playback={playback} disabled={!ready} />
     </div>
   );
 }

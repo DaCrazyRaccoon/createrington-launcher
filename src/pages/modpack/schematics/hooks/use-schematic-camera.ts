@@ -55,6 +55,7 @@ interface Motion {
   unlockedAt: number;
   frame: number;
   lastFrame: number;
+  drift: number;
 }
 
 type Vec3 = [number, number, number];
@@ -179,6 +180,7 @@ export function useSchematicCamera({
     unlockedAt: 0,
     frame: 0,
     lastFrame: 0,
+    drift: 0,
   });
   const drawRef = useRef(draw);
   const solidsRef = useRef(solids);
@@ -203,6 +205,10 @@ export function useSchematicCamera({
       o.distance = approach(o.distance, m.targetDistance, seconds, ZOOM_TIME);
       if (Math.abs(o.distance - m.targetDistance) > STILL) moving = true;
       else o.distance = m.targetDistance;
+      if (m.drift !== 0 && !m.dragging) {
+        o.yaw += m.drift * seconds;
+        moving = true;
+      }
       if (!m.dragging) {
         if (
           Math.abs(m.yawVelocity) > STILL ||
@@ -444,6 +450,14 @@ export function useSchematicCamera({
     wake();
   }, [land, wake]);
 
+  const setDrift = useCallback(
+    (radiansPerSecond: number) => {
+      motion.current.drift = radiansPerSecond;
+      if (radiansPerSecond !== 0) wake();
+    },
+    [wake],
+  );
+
   function onPointerDown(event: PointerEvent<HTMLCanvasElement>) {
     const m = motion.current;
     if (mode.current !== "orbit") {
@@ -521,6 +535,7 @@ export function useSchematicCamera({
     fit,
     setMode,
     reset,
+    setDrift,
     redraw: wake,
     onPointerDown,
     onPointerMove,

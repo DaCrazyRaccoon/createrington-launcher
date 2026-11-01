@@ -3,6 +3,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@createrington/ui";
 
 interface HintProps {
   text: string;
+  keys?: string;
   side: "top" | "right" | "bottom" | "left";
   when?: () => boolean;
   children: ReactElement;
@@ -29,7 +30,7 @@ function skipFocusWithoutKeyboard(event: FocusEvent<HTMLElement>) {
   if (!focusMovesByKeyboard) event.preventDefault();
 }
 
-export function Hint({ text, side, when, children }: HintProps) {
+export function Hint({ text, keys, side, when, children }: HintProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -46,7 +47,16 @@ export function Hint({ text, side, when, children }: HintProps) {
         collisionPadding={WINDOW_EDGE_GAP_PX}
         className="pointer-events-none z-70 max-w-64 wrap-anywhere"
       >
-        {text}
+        {keys ? (
+          <span className="inline-flex items-center gap-1.5 align-top">
+            {text}
+            <kbd className="inline-flex h-4 items-center rounded border border-current/20 bg-current/10 px-1 font-mono text-[11px] leading-none">
+              {keys}
+            </kbd>
+          </span>
+        ) : (
+          text
+        )}
       </TooltipContent>
     </Tooltip>
   );

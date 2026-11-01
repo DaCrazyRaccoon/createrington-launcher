@@ -704,6 +704,7 @@ dependencies = [
  "launcher-screenshots",
  "launcher-servers",
  "log",
+ "percent-encoding",
  "serde",
  "serde_json",
  "tauri",

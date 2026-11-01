@@ -1,7 +1,10 @@
+import { invoke as invokeRaw } from "@tauri-apps/api/core";
 import type { ScreenshotRow } from "./generated/ScreenshotRow";
 import { invoke } from "./invoke";
 
 export type { ScreenshotRow };
+
+const VIDEO_NAME_HEADER = "x-video-name";
 
 export function listScreenshots(instance: string): Promise<ScreenshotRow[]> {
   return invoke<ScreenshotRow[]>("screenshots_list", { instance });
@@ -36,6 +39,17 @@ export function saveScreenshot(
 ): Promise<string> {
   const image = dataUrl.slice(dataUrl.indexOf(",") + 1);
   return invoke<string>("screenshot_save", { instance, name, image });
+}
+
+export async function saveVideo(name: string, video: Blob): Promise<string> {
+  const bytes = new Uint8Array(await video.arrayBuffer());
+  return invokeRaw<string>("video_save", bytes, {
+    headers: { [VIDEO_NAME_HEADER]: encodeURIComponent(name) },
+  });
+}
+
+export function revealVideo(name: string): Promise<void> {
+  return invoke<void>("video_reveal", { name });
 }
 
 export function captureName(subject: string, at: Date): string {

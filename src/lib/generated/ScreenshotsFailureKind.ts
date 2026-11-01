@@ -13,4 +13,6 @@ export type ScreenshotsFailureKind =
   | "clipboard"
   | "picture"
   | "save"
+  | "video"
+  | "video-save"
   | InstallFailureKind;

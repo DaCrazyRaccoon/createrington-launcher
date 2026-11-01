@@ -39,6 +39,26 @@ import {
   type Ray,
 } from "./schematicCamera";
 import {
+  ALL_SHOWN,
+  appearTimes,
+  durationOf,
+  frameOf,
+  isBuilding,
+  isLayered,
+  layerCut,
+  shapeOf,
+  spanOf,
+  standing,
+  standingOn,
+  steppedLayers,
+  sunAt,
+  timelineOf,
+  type AnimatedBlock,
+  type AnimationKind,
+  type Standing,
+  type Timeline,
+} from "./schematicAnimation";
+import {
   SunlitRenderer,
   type BlockFinish,
   type MaterialAt,
@@ -62,7 +82,20 @@ export interface Scene {
     floor?: boolean,
     opaque?: boolean,
   ) => void;
-  showLayers: (top: number) => Promise<void>;
+  /** Draws a point of an animation; the first one that hides blocks builds the meshes again with every face kept. */
+  animate: (kind: AnimationKind, progress: number) => Promise<void>;
+  /** Builds the meshes the usual way again, with culled faces and smooth lighting, once every block stands whole. */
+  settle: () => Promise<void>;
+  /** How many blocks stand at a point of a building animation, and the highest layer they reach; null for the others. */
+  standingOf: (kind: AnimationKind, progress: number) => Standing | null;
+  /** The point of a layered animation one layer up or down from `progress`, with the layers below standing whole and the next not begun; null for the others. */
+  layerStep: (
+    kind: AnimationKind,
+    progress: number,
+    by: number,
+  ) => number | null;
+  /** How long the animation runs at 1x, in seconds. */
+  duration: (kind: AnimationKind) => number;
   setLit: (lit: boolean) => void;
   solids: Solids;
   dispose: () => void;
@@ -87,7 +120,6 @@ interface ModelElements {
 const NEAR = 0.1;
 const CHUNK = 8;
 const FRAME_BUDGET_MS = 8;
-const LAYER_REACH = 2;
 const NO_COLLISION =
   /(^|_)(grass|fern|torch|rail|sign|banner|button|lever|pressure_plate|wire|tripwire|hook|vine|vines|kelp|seagrass|water|lava|bush|lily_pad|roots|sprouts|fungus|mushroom|wart|leaf_litter|cobweb|ladder|scaffolding|tulip|orchid|dandelion|poppy|bluet|allium|lilac|peony|cornflower|daisy|lily_of_the_valley|torchflower|pitcher_plant|sunflower|bamboo|sugar_cane|wheat|carrots|potatoes|beetroots|cocoa|stem|flower|pickle|fire|portal|light|structure_void|barrier|air)$/;
 const FLOOR_REACH = 1_000_000;
@@ -317,8 +349,12 @@ export async function createScene(
   const chunkMap = new Map<number, Chunk>();
   const opaqueGrid = new Uint8Array(width * height * length);
   const wetGrid = new Uint8Array(width * height * length);
+  const materials = [...new Set(view.palette.map((block) => block.name))];
+  const materialOf = view.palette.map((block) => materials.indexOf(block.name));
+  const animated: AnimatedBlock[] = [];
   for (let at = 0; at + 3 < view.blocks.length; at += 4) {
     const [x, y, z, state] = view.blocks.slice(at, at + 4);
+    animated.push({ x, y, z, material: materialOf[state] });
     const placed: Placed = {
       pos: [x, y, z],
       state: states[state],
@@ -342,8 +378,6 @@ export async function createScene(
     chunk.blocks.push(placed);
   }
   const chunks = [...chunkMap.values()];
-  const materials = [...new Set(view.palette.map((block) => block.name))];
-  const materialOf = view.palette.map((block) => materials.indexOf(block.name));
   const materialAt: MaterialAt = (x, y, z) => {
     const placed = byKey.get(keyOf(x, y, z));
     return placed ? materialOf[placed.palette] : -1;
@@ -362,7 +396,33 @@ export async function createScene(
   };
   await nextFrame();
   const inside = (x: number, y: number, z: number) =>
-    x >= 0 && y >= 0 && z >= 0 && x < width && y < top && z < length;
+    x >= 0 && y >= 0 && z >= 0 && x < width && y < height && z < length;
+  let loose = false;
+  let order: AnimationKind | null = null;
+  let appear: Float32Array | null = null;
+  let timeline: Timeline = timelineOf([], new Float32Array());
+  let shownUpTo = ALL_SHOWN.build;
+  const shape = shapeOf(animated);
+  const topLayer = animated.reduce(
+    (top, block) => Math.max(top, block.y + 1),
+    0,
+  );
+  const standingAt = (key: number) =>
+    appear === null || standing(appear[key], shownUpTo);
+
+  function arrange(kind: AnimationKind): Timeline {
+    if (order === kind) return timeline;
+    order = kind;
+    const times = appearTimes(kind, animated, view.size);
+    const byCell = new Float32Array(width * height * length);
+    animated.forEach(({ x, y, z }, at) => {
+      byCell[keyOf(x, y, z)] = times[at];
+    });
+    timeline = timelineOf(animated, times);
+    appear = byCell;
+    renderer.setAppear(byCell);
+    return timeline;
+  }
   const opaqueAt: OpaqueAt = (x, y, z) =>
     inside(x, y, z) && opaqueGrid[keyOf(x, y, z)] === 1;
   const water: Water = {
@@ -391,13 +451,14 @@ export async function createScene(
     const y0 = Math.max(0, Math.floor(low[1]) - 1);
     const z0 = Math.max(0, Math.floor(low[2]) - 1);
     const x1 = Math.min(width - 1, Math.floor(high[0]) + 1);
-    const y1 = Math.min(top - 1, Math.floor(high[1]) + 1);
+    const y1 = Math.min(height - 1, Math.floor(high[1]) + 1);
     const z1 = Math.min(length - 1, Math.floor(high[2]) + 1);
     for (let x = x0; x <= x1; x++) {
       for (let y = y0; y <= y1; y++) {
         for (let z = z0; z <= z1; z++) {
-          const placed = byKey.get(keyOf(x, y, z));
-          if (!placed) continue;
+          const key = keyOf(x, y, z);
+          const placed = byKey.get(key);
+          if (!placed || !standingAt(key)) continue;
           for (const box of shapesOf(placed.palette)) {
             found.push({
               min: [box.min[0] + x, box.min[1] + y, box.min[2] + z],
@@ -409,26 +470,27 @@ export async function createScene(
     }
     return found;
   };
-  let top = height;
   let current: Chunk | null = null;
   const structure = {
     getSize: (): BlockPos => [width, height, length],
-    getBlocks: () =>
-      current ? current.blocks.filter((placed) => placed.pos[1] < top) : [],
-    getBlock: (pos: BlockPos) => {
-      const [x, y, z] = pos;
-      if (x < 0 || y < 0 || z < 0 || x >= width || y >= top || z >= length) {
-        return null;
-      }
-      return byKey.get(keyOf(x, y, z)) ?? null;
-    },
+    getBlocks: () => current?.blocks ?? [],
+    getBlock: (pos: BlockPos) =>
+      inside(...pos) ? (byKey.get(keyOf(...pos)) ?? null) : null,
   };
   const renderer = new SceneRenderer(
     gl,
     structure,
     resources,
     { chunkSize: CHUNK, useInvisibleBlockBuffer: false },
-    { extent, opaqueAt, materialAt, retexture, water },
+    {
+      extent,
+      opaqueAt,
+      materialAt,
+      retexture,
+      water,
+      cellOf: keyOf,
+      loose: () => loose,
+    },
   );
   (renderer as unknown as { gridMesh: Mesh }).gridMesh = floorMesh(
     gl,
@@ -480,30 +542,63 @@ export async function createScene(
       if (floor) renderer.drawGrid(view);
       renderer.drawStructure(view);
     },
-    showLayers(layers) {
-      const next = Math.max(1, Math.min(height, layers));
-      if (next === top) return worker ?? Promise.resolve();
-      const lowest = Math.max(0, Math.min(top, next) - LAYER_REACH);
-      const highest = Math.min(height - 1, Math.max(top, next) - 1);
-      top = next;
-      const lowRow = Math.floor(lowest / CHUNK);
-      const highRow = Math.floor(highest / CHUNK);
-      return build(
-        chunks.filter(
-          (chunk) => chunk.pos[1] >= lowRow && chunk.pos[1] <= highRow,
-        ),
+    animate(kind, progress) {
+      const frame = frameOf(kind, progress);
+      const span = spanOf(kind, shape);
+      if (isBuilding(kind)) arrange(kind);
+      shownUpTo = frame.build;
+      renderer.setAnimation({
+        build: frame.build,
+        span,
+        explode: frame.explode,
+      });
+      renderer.setSun(frame.sun === null ? null : sunAt(frame.sun));
+      const hiding = frame.build < 1 || frame.explode > 0;
+      if (hiding && !loose) {
+        loose = true;
+        return build(chunks);
+      }
+      return worker ?? Promise.resolve();
+    },
+    settle() {
+      if (!loose || shownUpTo < 1) return worker ?? Promise.resolve();
+      loose = false;
+      return build(chunks);
+    },
+    duration(kind) {
+      return durationOf(kind, shape);
+    },
+    standingOf(kind, progress) {
+      if (!isBuilding(kind)) return null;
+      const { built, layer } = standingOn(
+        arrange(kind),
+        frameOf(kind, progress).build,
       );
+      return { built, total: animated.length, layer, layers: topLayer };
+    },
+    layerStep(kind, progress, by) {
+      if (!isLayered(kind)) return null;
+      const steps = arrange(kind);
+      const { layer } = standingOn(steps, frameOf(kind, progress).build);
+      const cut = layerCut(steps, steppedLayers(steps, layer, by));
+      return kind === "apart" ? 1 - cut : cut;
     },
     setLit(lit) {
       renderer.lit = lit;
     },
     pick(ray) {
-      const hit = castRay(ray, [width, top, length], PICK_REACH, (x, y, z) => {
-        const placed = byKey.get(keyOf(x, y, z));
-        if (!placed) return [];
-        const shapes = shapesOf(placed.palette);
-        return shapes.length > 0 ? shapes : [WHOLE_BLOCK];
-      });
+      const hit = castRay(
+        ray,
+        [width, height, length],
+        PICK_REACH,
+        (x, y, z) => {
+          const key = keyOf(x, y, z);
+          const placed = byKey.get(key);
+          if (!placed || !standingAt(key)) return [];
+          const shapes = shapesOf(placed.palette);
+          return shapes.length > 0 ? shapes : [WHOLE_BLOCK];
+        },
+      );
       if (!hit) return null;
       const placed = byKey.get(keyOf(hit[0], hit[1], hit[2]));
       if (!placed) return null;
