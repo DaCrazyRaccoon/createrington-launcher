@@ -104,10 +104,10 @@ describe("frameOf", () => {
     expect(frameOf("sun", 0.3).sun).toBe(0.3);
   });
 
-  it("moves the blocks apart and back together", () => {
+  it("moves the blocks apart and back together, whole at both ends", () => {
     expect(frameOf("exploded", 0).explode).toBe(0);
     expect(frameOf("exploded", 0.5).explode).toBeCloseTo(1);
-    expect(frameOf("exploded", 1).explode).toBeCloseTo(0);
+    expect(frameOf("exploded", 1).explode).toBe(0);
   });
 
   it("keeps the timeline between 0 and 1", () => {

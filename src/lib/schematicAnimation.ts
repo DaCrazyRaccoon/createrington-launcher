@@ -151,7 +151,8 @@ function easeInOut(t: number): number {
 export function frameOf(kind: AnimationKind, progress: number): AnimationFrame {
   const at = Math.min(1, Math.max(0, progress));
   if (kind === "exploded") {
-    return { build: 2, explode: easeInOut(Math.sin(Math.PI * at)), sun: null };
+    const explode = at <= 0 || at >= 1 ? 0 : easeInOut(Math.sin(Math.PI * at));
+    return { build: 2, explode, sun: null };
   }
   if (kind === "sun") return { build: 2, explode: 0, sun: at };
   if (kind === "apart") return { build: 1 - at, explode: 0, sun: null };
