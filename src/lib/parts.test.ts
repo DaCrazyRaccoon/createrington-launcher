@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BlockModel } from "deepslate/render";
 import { Identifier } from "deepslate/core";
 import {
@@ -88,6 +88,25 @@ describe("partsMesh", () => {
       expect(x).toBeGreaterThanOrEqual(0.375 - 1e-6);
       expect(z).toBeLessThanOrEqual(0.625 + 1e-6);
     }
+  });
+
+  it("builds an OBJ model once and gives each part a copy of its own", () => {
+    const pieces: MeshPiece[] = TRIANGLE.map((piece) => ({ ...piece }));
+    const uv = vi.fn((): [number, number, number, number] => [0.5, 0, 1, 0.25]);
+    const shared = {
+      ...resources({ "create:block/track/bogey/bogey_wheel": pieces }),
+      getTextureUV: uv,
+    };
+    const part = (x: number) => ({
+      model: "create:block/track/bogey/bogey_wheel",
+      transform: moved(x, 0, 0),
+    });
+    const first = partsMesh([part(1)], shared);
+    const second = partsMesh([part(5)], shared);
+    expect(uv).toHaveBeenCalledTimes(1);
+    expect(corners(first)[0][0]).toEqual([1, 0, 0]);
+    expect(corners(second)[0][0]).toEqual([5, 0, 0]);
+    expect(second.quads[0].v1).not.toBe(first.quads[0].v1);
   });
 
   it("draws nothing for a model the jars do not have", () => {

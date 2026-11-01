@@ -55,7 +55,39 @@ export function meshPieces(
   return pieces;
 }
 
+const built = new WeakMap<MeshPiece[], Mesh>();
+
+function copyOf(mesh: Mesh): Mesh {
+  return new Mesh(
+    mesh.quads.map((quad) => {
+      const [a, b, c, d] = quad
+        .vertices()
+        .map(
+          (vertex) =>
+            new Vertex(
+              vertex.pos,
+              vertex.color,
+              vertex.texture,
+              vertex.textureLimit,
+              undefined,
+              undefined,
+            ),
+        );
+      return new Quad(a, b, c, d);
+    }),
+  );
+}
+
 function objMesh(groups: MeshPiece[], resources: Resources): Mesh {
+  let mesh = built.get(groups);
+  if (!mesh) {
+    mesh = buildObjMesh(groups, resources);
+    built.set(groups, mesh);
+  }
+  return copyOf(mesh);
+}
+
+function buildObjMesh(groups: MeshPiece[], resources: Resources): Mesh {
   const mesh = new Mesh();
   for (const group of groups) {
     const [u0, v0, u1, v1] = resources.getTextureUV(
