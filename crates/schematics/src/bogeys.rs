@@ -198,7 +198,7 @@ impl Parts {
     }
 }
 
-/// The parts drawn for a block, as matrices from each model's space into the block's, or nothing when the block is not a bogey. A bogey of a mod not in the tables, known by its bogey data, is drawn as Create's standard one: large when its ID says so.
+/// The parts drawn for a block, as matrices from each model's space into the block's, or nothing when the block is not a bogey. A bogey of a mod not in the tables, known by its bogey data, is drawn as Create's standard one: large when a word of its path is `large`.
 pub(crate) fn parts(
     name: &str,
     properties: &BTreeMap<String, String>,
@@ -209,7 +209,8 @@ pub(crate) fn parts(
         .find(|(block, ..)| *block == name)
         .map(|(_, size, style)| (*size, *style));
     let other = || {
-        let size = if name.contains("large") {
+        let path = name.split_once(':').map_or(name, |(_, path)| path);
+        let size = if path.split(['_', '/']).any(|word| word == "large") {
             Size::Large
         } else {
             Size::Small
@@ -821,6 +822,10 @@ mod tests {
         );
         assert_eq!(origin_of(&large, DRIVE).len(), 1);
         assert_eq!(origin_of(&large, LARGE_WHEELS).len(), 1);
+        for small_name in ["largemod:fancy_bogey", "othermod:enlarged_bogey"] {
+            let small = parts(small_name, &properties("z"), Some(&theirs));
+            assert_eq!(origin_of(&small, FRAME).len(), 1, "{small_name}");
+        }
         assert!(parts("othermod:fancy_bogey", &properties("z"), None).is_empty());
     }
 
