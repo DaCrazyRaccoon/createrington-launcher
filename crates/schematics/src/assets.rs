@@ -300,10 +300,14 @@ pub(crate) fn full_id(id: &str) -> String {
     }
 }
 
-/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in place of some of them.
+/// The property sets each block of a schematic is used with, by block ID.
+pub(crate) type UsedStates = BTreeMap<String, BTreeSet<BTreeMap<String, String>>>;
+
+/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in place of some of them. Meshes are built for the OBJ models among the parts and among the models the `used` states draw.
 pub(crate) fn resolve(
     index: &Index,
     blocks: &BTreeSet<String>,
+    used: &UsedStates,
     parts: &BTreeSet<String>,
     swapped_in: &BTreeSet<String>,
 ) -> Resolved {
@@ -344,10 +348,22 @@ pub(crate) fn resolve(
         resolved.models.insert(id, json);
     }
     resolved.models.retain(|_, model| !model.is_null());
-    for id in parts {
+    let drawn: BTreeSet<String> = used
+        .iter()
+        .filter_map(|(block, sets)| Some((resolved.blockstates.get(block)?, sets)))
+        .flat_map(|(state, sets)| {
+            sets.iter()
+                .flat_map(|properties| models_for(state, properties))
+        })
+        .map(|model| full_id(&model))
+        .collect();
+    for id in parts.iter().chain(&drawn) {
         let Some(model) = resolved.models.get(id) else {
             continue;
         };
+        if resolved.meshes.contains_key(id) {
+            continue;
+        }
         if let Some(groups) = obj_mesh(index, &mut files, id, model, &resolved.models) {
             textures.extend(groups.iter().map(|group| group.texture.clone()));
             resolved.meshes.insert(id.clone(), groups);
@@ -468,6 +484,70 @@ pub(crate) fn icon_texture(state: &Value, models: &BTreeMap<String, Value>) -> O
         .iter()
         .find_map(|key| resolve(key))
         .or_else(|| textures.keys().find_map(|key| resolve(key)))
+}
+
+/// The models a blockstate draws for one set of properties, as the game picks them: the variant whose every `key=value` holds (the one naming the most, when several do), and each multipart piece whose `when` holds, the first option of a weighted list.
+fn models_for(state: &Value, properties: &BTreeMap<String, String>) -> Vec<String> {
+    let variant = state
+        .get("variants")
+        .and_then(Value::as_object)
+        .and_then(|variants| {
+            variants
+                .iter()
+                .filter(|(key, _)| key_holds(key, properties))
+                .max_by_key(|(key, _)| key.split(',').filter(|pair| !pair.is_empty()).count())
+        })
+        .map(|(_, entry)| entry);
+    let pieces = state
+        .get("multipart")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|piece| {
+            piece
+                .get("when")
+                .is_none_or(|when| when_holds(when, properties))
+        })
+        .filter_map(|piece| piece.get("apply"));
+    variant
+        .into_iter()
+        .chain(pieces)
+        .filter_map(|entry| {
+            let first = match entry {
+                Value::Array(options) => options.first()?,
+                other => other,
+            };
+            first.get("model")?.as_str().map(str::to_owned)
+        })
+        .collect()
+}
+
+fn key_holds(key: &str, properties: &BTreeMap<String, String>) -> bool {
+    key.split(',').filter(|pair| !pair.is_empty()).all(|pair| {
+        pair.split_once('=')
+            .is_some_and(|(name, value)| properties.get(name).is_some_and(|found| found == value))
+    })
+}
+
+fn when_holds(when: &Value, properties: &BTreeMap<String, String>) -> bool {
+    let Some(conditions) = when.as_object() else {
+        return false;
+    };
+    if let Some(any) = conditions.get("OR").and_then(Value::as_array) {
+        return any.iter().any(|when| when_holds(when, properties));
+    }
+    if let Some(all) = conditions.get("AND").and_then(Value::as_array) {
+        return all.iter().all(|when| when_holds(when, properties));
+    }
+    conditions.iter().all(|(name, wanted)| {
+        let wanted = match wanted {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        properties
+            .get(name)
+            .is_some_and(|found| wanted.split('|').any(|option| option == found))
+    })
 }
 
 fn models_of_blockstate(state: &Value) -> Vec<String> {
@@ -681,7 +761,13 @@ pub(crate) mod tests {
             .iter()
             .map(|id| (*id).to_owned())
             .collect();
-        let resolved = resolve(&index, &blocks, &BTreeSet::new(), &BTreeSet::new());
+        let resolved = resolve(
+            &index,
+            &blocks,
+            &UsedStates::new(),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        );
         assert_eq!(resolved.missing, ["create:shaft"]);
         assert_eq!(
             resolved.blockstates.keys().collect::<Vec<_>>(),
@@ -718,7 +804,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn part_models_are_resolved_and_only_obj_part_models_become_meshes() {
+    fn obj_models_of_parts_and_of_used_blockstates_become_meshes() {
         let dir = scratch("bogey");
         let client = dir.join("client.jar");
         jar(
@@ -734,7 +820,11 @@ pub(crate) mod tests {
                 ),
                 (
                     "assets/create/blockstates/track.json",
-                    br#"{"variants":{"":{"model":"create:block/track/diag"}}}"#,
+                    br#"{"variants":{"shape=xo":{"model":"create:block/track/diag"},"shape=zo":{"model":"create:block/track/unused"}}}"#,
+                ),
+                (
+                    "assets/create/models/block/track/unused.json",
+                    br#"{"parent":"create:block/track/bogey/textures","loader":"neoforge:obj","model":"create:models/block/track/bogey/bogey_frame.obj"}"#,
                 ),
                 (
                     "assets/create/models/block/track/diag.json",
@@ -791,7 +881,24 @@ pub(crate) mod tests {
         .map(|id| (*id).to_owned())
         .collect();
         let swapped_in: BTreeSet<String> = ["create:block/belt/red_scroll".to_owned()].into();
-        let resolved = resolve(&index, &blocks, &parts, &swapped_in);
+        let properties = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect()
+        };
+        let used: UsedStates = [
+            (
+                "create:small_bogey".to_owned(),
+                [properties(&[("axis", "z")])].into(),
+            ),
+            (
+                "create:track".to_owned(),
+                [properties(&[("shape", "xo")])].into(),
+            ),
+        ]
+        .into();
+        let resolved = resolve(&index, &blocks, &used, &parts, &swapped_in);
         assert!(resolved.missing.is_empty());
         assert!(resolved
             .models
@@ -800,7 +907,10 @@ pub(crate) mod tests {
         assert!(resolved.models.contains_key("create:block/track/diag"));
         assert_eq!(
             resolved.meshes.keys().collect::<Vec<_>>(),
-            ["create:block/track/bogey/bogey_frame"]
+            [
+                "create:block/track/bogey/bogey_frame",
+                "create:block/track/diag"
+            ]
         );
         let frame = &resolved.meshes["create:block/track/bogey/bogey_frame"];
         assert_eq!(frame.len(), 1);
@@ -816,6 +926,46 @@ pub(crate) mod tests {
             b"red png"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_blockstate_draws_the_variant_and_the_pieces_whose_properties_hold() {
+        let properties = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect()
+        };
+        let variants: Value = serde_json::from_str(
+            r#"{"variants":{"axis=x,raised=false":{"model":"a:x"},"axis=z,raised=true":[{"model":"a:z1"},{"model":"a:z2"}],"":{"model":"a:any"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            models_for(&variants, &properties(&[("axis", "z"), ("raised", "true")])),
+            ["a:z1"]
+        );
+        assert_eq!(
+            models_for(
+                &variants,
+                &properties(&[("axis", "y"), ("raised", "false")])
+            ),
+            ["a:any"]
+        );
+        let multipart: Value = serde_json::from_str(
+            r#"{"multipart":[{"apply":{"model":"a:base"}},{"when":{"north":"true|side"},"apply":{"model":"a:north"}},{"when":{"OR":[{"east":"true"},{"west":true}]},"apply":{"model":"a:sides"}},{"when":{"AND":[{"east":"true"},{"up":"true"}]},"apply":{"model":"a:corner"}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            models_for(
+                &multipart,
+                &properties(&[("north", "side"), ("west", "true")])
+            ),
+            ["a:base", "a:north", "a:sides"]
+        );
+        assert_eq!(
+            models_for(&multipart, &properties(&[("east", "true"), ("up", "true")])),
+            ["a:base", "a:sides", "a:corner"]
+        );
     }
 
     #[test]
