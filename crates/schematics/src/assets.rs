@@ -465,9 +465,30 @@ fn draw_item(
             .collect()
     };
     let of_item = boxes(&item);
-    let replaced: BTreeSet<String> = models_of_blockstate(state)
-        .iter()
-        .map(|model| full_id(model))
+    let candidates: Vec<String> = match state.get("variants").and_then(Value::as_object) {
+        Some(variants) => variants.values().flat_map(entry_models).collect(),
+        None => {
+            let parts = state
+                .get("multipart")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let named: Vec<String> = parts
+                .iter()
+                .filter_map(|part| part.get("apply"))
+                .flat_map(entry_models)
+                .collect();
+            parts
+                .iter()
+                .filter(|part| part.get("when").is_none())
+                .filter_map(|part| part.get("apply"))
+                .flat_map(entry_models)
+                .filter(|model| named.iter().filter(|other| *other == model).count() == 1)
+                .collect()
+        }
+    };
+    let replaced: BTreeSet<String> = candidates
+        .into_iter()
         .filter(|model| {
             let own = boxes(model);
             !own.is_empty() && own.len() < of_item.len() && own.is_subset(&of_item)
@@ -486,14 +507,25 @@ fn draw_item(
             for variant in variants.values_mut() {
                 swap_model(variant, &replaced, &item);
             }
-        }
-        if let Some(parts) = state.get_mut("multipart").and_then(Value::as_array_mut) {
+        } else if let Some(parts) = state.get_mut("multipart").and_then(Value::as_array_mut) {
             for part in parts {
                 if let Some(apply) = part.get_mut("apply") {
                     swap_model(apply, &replaced, &item);
                 }
             }
         }
+    }
+}
+
+fn entry_models(entry: &Value) -> Vec<String> {
+    match entry {
+        Value::Array(options) => options.iter().flat_map(entry_models).collect(),
+        other => other
+            .get("model")
+            .and_then(Value::as_str)
+            .map(full_id)
+            .into_iter()
+            .collect(),
     }
 }
 
@@ -1188,6 +1220,30 @@ pub(crate) mod tests {
                     "assets/create/models/item/stand.json",
                     br#"{"parent":"create:block/press/item"}"#,
                 ),
+                (
+                    "assets/create/blockstates/pole.json",
+                    br#"{"multipart":[{"apply":{"model":"create:block/press/block"}},{"when":{"up":"true"},"apply":{"model":"create:block/pole_cap"}}]}"#,
+                ),
+                (
+                    "assets/create/models/item/pole.json",
+                    br#"{"parent":"create:block/press/item"}"#,
+                ),
+                (
+                    "assets/create/blockstates/sides.json",
+                    br#"{"multipart":[{"when":{"north":"true"},"apply":{"model":"create:block/press/block"}},{"when":{"east":"true"},"apply":{"model":"create:block/press/block","y":90}}]}"#,
+                ),
+                (
+                    "assets/create/models/item/sides.json",
+                    br#"{"parent":"create:block/press/item"}"#,
+                ),
+                (
+                    "assets/create/blockstates/pair.json",
+                    br#"{"multipart":[{"apply":{"model":"create:block/press/block"}},{"apply":{"model":"create:block/press/block","y":180}}]}"#,
+                ),
+                (
+                    "assets/create/models/item/pair.json",
+                    br#"{"parent":"create:block/press/item"}"#,
+                ),
                 ("assets/create/textures/block/case.png", b"case png"),
                 ("assets/create/textures/block/head.png", b"head png"),
             ],
@@ -1197,8 +1253,21 @@ pub(crate) mod tests {
             |ids: &[&str]| -> BTreeSet<String> { ids.iter().map(|id| (*id).to_owned()).collect() };
         let resolved = resolve(
             &index,
-            &ids(&["create:press", "create:fan", "create:stand"]),
-            &ids(&["create:press", "create:fan"]),
+            &ids(&[
+                "create:press",
+                "create:fan",
+                "create:stand",
+                "create:pole",
+                "create:sides",
+                "create:pair",
+            ]),
+            &ids(&[
+                "create:press",
+                "create:fan",
+                "create:pole",
+                "create:sides",
+                "create:pair",
+            ]),
             &UsedStates::new(),
             &BTreeSet::new(),
             &BTreeSet::new(),
@@ -1219,6 +1288,17 @@ pub(crate) mod tests {
             resolved.blockstates["create:stand"]["multipart"][0]["apply"]["model"],
             "create:block/press/block"
         );
+        let pole = &resolved.blockstates["create:pole"]["multipart"];
+        assert_eq!(pole[0]["apply"]["model"], "create:item/pole");
+        assert_eq!(pole[1]["apply"]["model"], "create:block/pole_cap");
+        for block in ["create:sides", "create:pair"] {
+            for part in resolved.blockstates[block]["multipart"].as_array().unwrap() {
+                assert_eq!(
+                    part["apply"]["model"], "create:block/press/block",
+                    "{block}"
+                );
+            }
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 
