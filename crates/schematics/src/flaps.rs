@@ -150,6 +150,18 @@ mod tests {
         );
         assert_eq!(both.len(), 2 * FLAP_COUNT);
         assert!(both.iter().all(|(model, _)| *model == TUNNEL_FLAP));
+        let east = parts(
+            "create:brass_tunnel",
+            &properties(&[("axis", "x")]),
+            Some(1 << 5),
+        );
+        near(east[0].1.apply([0.0; 3]), [1.0, 0.0, X_OFFSET]);
+        let north = parts(
+            "create:brass_tunnel",
+            &properties(&[("axis", "z")]),
+            Some(1 << 2),
+        );
+        near(north[0].1.apply([0.0; 3]), [X_OFFSET, 0.0, 0.0]);
         assert!(parts("create:andesite_tunnel", &properties(&[]), None).is_empty());
         assert!(parts(
             "create:shaft",
