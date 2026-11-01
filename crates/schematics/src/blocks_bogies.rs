@@ -643,6 +643,25 @@ mod tests {
     }
 
     #[test]
+    fn every_block_draws_its_default_style() {
+        for &(id, size, default) in &BLOCKS {
+            let drawn = parts(&format!("{NAMESPACE}{id}"), None, true);
+            match CREATE_STANDARD
+                .iter()
+                .find(|(name, of, _)| *name == default && *of == size)
+            {
+                Some((.., standard)) => {
+                    assert_eq!(drawn, Some(Drawn::CreateStandard(*standard)), "{id}");
+                }
+                None => assert!(
+                    matches!(&drawn, Some(Drawn::Parts(parts)) if !parts.is_empty()),
+                    "{id} draws nothing of {default}"
+                ),
+            }
+        }
+    }
+
+    #[test]
     fn a_bogey_faces_forwards_until_it_is_turned() {
         assert!(forwards(false, None));
         assert!(!forwards(true, None));
