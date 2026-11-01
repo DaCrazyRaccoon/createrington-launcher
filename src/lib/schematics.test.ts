@@ -6,7 +6,6 @@ import {
   familyOf,
   familyWord,
   fileNameProblem,
-  layerLabel,
   materialsOf,
   missingLine,
   modifiedLabel,
@@ -248,12 +247,5 @@ describe("missingLine", () => {
     expect(missingLine(["a:one", "b:two"], { "b:two": "Second" })).toBe(
       "2 blocks are drawn by their mods in the game and are not shown here: One, Second",
     );
-  });
-});
-
-describe("layerLabel", () => {
-  it("says all layers at the top and the range below it", () => {
-    expect(layerLabel(16, 16)).toBe("All 16");
-    expect(layerLabel(7, 16)).toBe("1 to 7");
   });
 });

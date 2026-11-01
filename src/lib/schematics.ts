@@ -336,7 +336,3 @@ export function missingLine(
     ? `1 block is drawn by its mod in the game and is not shown here: ${listed}`
     : `${missing.length} blocks are drawn by their mods in the game and are not shown here: ${listed}`;
 }
-
-export function layerLabel(layer: number, height: number): string {
-  return layer >= height ? `All ${height}` : `1 to ${layer}`;
-}

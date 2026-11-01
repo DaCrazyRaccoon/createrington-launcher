@@ -38,6 +38,23 @@ export function saveScreenshot(
   return invoke<string>("screenshot_save", { instance, name, image });
 }
 
+export function saveVideo(name: string, video: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result);
+      resolve(url.slice(url.indexOf(",") + 1));
+    };
+    reader.onerror = () =>
+      reject(reader.error ?? new Error("unreadable video"));
+    reader.readAsDataURL(video);
+  }).then((encoded) => invoke<string>("video_save", { name, video: encoded }));
+}
+
+export function revealVideo(name: string): Promise<void> {
+  return invoke<void>("video_reveal", { name });
+}
+
 export function captureName(subject: string, at: Date): string {
   const two = (part: number) => String(part).padStart(2, "0");
   const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
