@@ -1,6 +1,16 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Badge, Button, cn, Input, Skeleton, Tabs } from "@createrington/ui";
 import {
+  Badge,
+  Button,
+  cn,
+  DropdownMenuItem,
+  Input,
+  Skeleton,
+  Tabs,
+} from "@createrington/ui";
+import {
+  Copy,
+  Play,
   RefreshCw,
   Search,
   Server,
@@ -25,10 +35,12 @@ import {
   type ServerRow,
   type ServerState,
 } from "@/lib/servers";
+import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { createShortcut } from "@/lib/shortcuts";
-import { showFailure, showShortcutMade } from "@/lib/toasts";
+import { showFailure, showSaved, showShortcutMade } from "@/lib/toasts";
 import { trackWidths } from "@/lib/trackWidths";
 import { ContentIcon } from "@/components/content-tiles";
+import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { Hint } from "@/components/ui/hint";
 import { StillImage } from "@/components/ui/still-image";
@@ -227,30 +239,16 @@ function StatusCell({ row }: { row: ServerRow }) {
   );
 }
 
-function ServerActions({
-  name,
+function JoinButton({
   reason,
   onJoin,
-  onShortcut,
 }: {
-  name: string;
   reason: string | null;
   onJoin: () => void;
-  onShortcut: () => void;
 }) {
   const joinable = reason === null;
   return (
-    <div className="flex justify-end gap-1.5">
-      <Hint text="Create shortcut" side="top">
-        <Button
-          variant="outline"
-          size="icon-sm"
-          aria-label={`Create a shortcut to ${name}`}
-          onClick={onShortcut}
-        >
-          <SquareArrowOutUpRight />
-        </Button>
-      </Hint>
+    <div className="flex justify-end">
       <Hint text={reason ?? ""} side="top" when={() => reason !== null}>
         <Button
           variant="outline"
@@ -291,6 +289,11 @@ export function ServersPage({
   const [search, setSearch] = useState("");
   const [choosing, setChoosing] = useState<ServerRow | null>(null);
   const [purpose, setPurpose] = useState<ServerPick>("join");
+  const [menu, setMenu] = useState<{
+    row: ServerRow;
+    at: MenuPoint;
+    open: boolean;
+  } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const rows = servers.rows;
@@ -330,6 +333,13 @@ export function ServersPage({
     } else {
       makeShortcut(row.instances[0], row);
     }
+  }
+
+  function copyAddress(row: ServerRow) {
+    navigator.clipboard
+      .writeText(row.key)
+      .then(() => showSaved("Address copied", row.key))
+      .catch(showFailure);
   }
 
   function changeTab(next: string) {
@@ -454,6 +464,9 @@ export function ServersPage({
                       data-row-key={row.key}
                       className={ROW}
                       style={ROW_STYLE}
+                      onContextMenu={(event) =>
+                        setMenu({ row, at: menuPointOf(event), open: true })
+                      }
                     >
                       <ServerIcon
                         row={row}
@@ -461,11 +474,9 @@ export function ServersPage({
                       />
                       <Details row={row} instances={instancesOf(row)} />
                       <StatusCell row={row} />
-                      <ServerActions
-                        name={row.name}
+                      <JoinButton
                         reason={reason}
                         onJoin={() => pickFor(row, "join")}
-                        onShortcut={() => pickFor(row, "shortcut")}
                       />
                     </li>
                   ))}
@@ -475,6 +486,31 @@ export function ServersPage({
           </div>
         </section>
       </TitledPage>
+      <ContextMenu
+        at={menu?.open ? menu.at : null}
+        label={menu?.row.name ?? "Server"}
+        onClose={() => setMenu((shown) => shown && { ...shown, open: false })}
+      >
+        {menu && (
+          <>
+            <DropdownMenuItem
+              disabled={reason !== null}
+              onSelect={() => pickFor(menu.row, "join")}
+            >
+              <Play />
+              Join
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => pickFor(menu.row, "shortcut")}>
+              <SquareArrowOutUpRight />
+              Create shortcut
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => copyAddress(menu.row)}>
+              <Copy />
+              Copy address
+            </DropdownMenuItem>
+          </>
+        )}
+      </ContextMenu>
       <JoinServerDialog
         server={choosing}
         purpose={purpose}

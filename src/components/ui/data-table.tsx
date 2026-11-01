@@ -59,6 +59,7 @@ interface DataTableProps<T> {
   rows: T[];
   rowKey: (row: T) => string | number;
   onRowClick?: (row: T) => void;
+  onRowContextMenu?: (row: T, event: MouseEvent<HTMLTableRowElement>) => void;
   rowClassName?: (row: T) => string | undefined;
   actions?: (row: T) => DataTableAction[];
   actionSlots?: 1 | 2;
@@ -164,6 +165,7 @@ interface DataTableRowProps<T> {
   rowClassName?: (row: T) => string | undefined;
   rowHeight?: number;
   onRowClick?: (row: T) => void;
+  onRowContextMenu?: (row: T, event: MouseEvent<HTMLTableRowElement>) => void;
 }
 
 function DataTableRowInner<T>({
@@ -176,6 +178,7 @@ function DataTableRowInner<T>({
   rowClassName,
   rowHeight,
   onRowClick,
+  onRowContextMenu,
 }: DataTableRowProps<T>) {
   const hasActions = Boolean(actions);
 
@@ -215,6 +218,9 @@ function DataTableRowInner<T>({
       className={rowClassesOf(Boolean(onRowClick), rowClassName?.(row))}
       onClick={onRowClick ? handleRowClick : undefined}
       onKeyDown={onRowClick ? handleRowKeyDown : undefined}
+      onContextMenu={
+        onRowContextMenu ? (event) => onRowContextMenu(row, event) : undefined
+      }
     >
       {columns.map((column, position) => {
         const content = column.render(row, index);
@@ -254,6 +260,7 @@ export function DataTable<T>({
   rows,
   rowKey,
   onRowClick,
+  onRowContextMenu,
   rowClassName,
   actions,
   actionSlots = 2,
@@ -384,6 +391,7 @@ export function DataTable<T>({
                   rowClassName={rowClassName}
                   rowHeight={rowHeight}
                   onRowClick={onRowClick}
+                  onRowContextMenu={onRowContextMenu}
                 />
               );
             })}
