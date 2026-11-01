@@ -389,7 +389,7 @@ pub(crate) fn resolve(
     resolved
 }
 
-/// The triangles of a model the game reads from an OBJ file, with the material library beside it, each texture followed through the model's names to an ID. `None` for a model of boxes.
+/// The triangles of a model the game reads from an OBJ file, with the material library its `mtl_override` names or else the one beside it, each texture followed through the model's names to an ID. `None` for a model of boxes.
 fn obj_mesh(
     index: &Index,
     files: &mut Files,
@@ -411,15 +411,25 @@ fn obj_mesh(
     let path = path.strip_prefix("models/")?.strip_suffix(".obj")?;
     let bytes = files.read(index, &format!("{namespace}:{path}"), "models", "obj")?;
     let obj = String::from_utf8_lossy(&bytes);
-    let materials = obj::library(&obj)
+    let overridden = model
+        .get("mtl_override")
+        .and_then(Value::as_str)
+        .map(full_id)
         .and_then(|library| {
-            let name = library.strip_suffix(".mtl")?;
-            let near = match path.rsplit_once('/') {
-                Some((folder, _)) => format!("{namespace}:{folder}/{name}"),
-                None => format!("{namespace}:{name}"),
-            };
-            files.read(index, &near, "models", "mtl")
+            let (namespace, path) = library.split_once(':')?;
+            let path = path.strip_prefix("models/")?.strip_suffix(".mtl")?;
+            Some(format!("{namespace}:{path}"))
+        });
+    let beside = || {
+        let name = obj::library(&obj)?.strip_suffix(".mtl")?;
+        Some(match path.rsplit_once('/') {
+            Some((folder, _)) => format!("{namespace}:{folder}/{name}"),
+            None => format!("{namespace}:{name}"),
         })
+    };
+    let materials = overridden
+        .or_else(beside)
+        .and_then(|library| files.read(index, &library, "models", "mtl"))
         .map(|bytes| obj::materials(&String::from_utf8_lossy(&bytes)))
         .unwrap_or_default();
     let flip_v = model
@@ -945,6 +955,50 @@ pub(crate) mod tests {
             resolved.textures["create:block/belt/red_scroll"],
             b"red png"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_obj_model_reads_the_material_library_its_mtl_override_names() {
+        let dir = scratch("mtl-override");
+        let client = dir.join("client.jar");
+        jar(
+            &client,
+            &[("assets/minecraft/models/block/block.json", b"{}")],
+        );
+        jar(
+            &dir.join("mods").join("create_bb.jar"),
+            &[
+                (
+                    "assets/create_bb/models/block/bogie/wheels.obj",
+                    b"mtllib wheels.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nusemtl wheels\nf 1/1 2/2 3/3\n",
+                ),
+                (
+                    "assets/create_bb/models/block/bogie/textures.mtl",
+                    b"newmtl wheels\nmap_Kd #wheel\n",
+                ),
+            ],
+        );
+        let index = Index::of(stamps(&client, &dir.join("mods")));
+        let mut files = Files {
+            open: HashMap::new(),
+        };
+        let model: Value = serde_json::from_str(
+            r#"{"loader":"neoforge:obj","model":"create_bb:models/block/bogie/wheels.obj","mtl_override":"create_bb:models/block/bogie/textures.mtl","textures":{"wheel":"create_bb:block/bogie/wheel"}}"#,
+        )
+        .unwrap();
+        let models: BTreeMap<String, Value> =
+            [("create_bb:block/bogie/wheels".to_owned(), model.clone())].into();
+        let groups = obj_mesh(
+            &index,
+            &mut files,
+            "create_bb:block/bogie/wheels",
+            &model,
+            &models,
+        )
+        .unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].texture, "create_bb:block/bogie/wheel");
         let _ = fs::remove_dir_all(&dir);
     }
 

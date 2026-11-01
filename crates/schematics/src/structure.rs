@@ -120,12 +120,16 @@ pub(crate) struct Target {
     pub(crate) connection: Option<[i32; 3]>,
 }
 
-/// What a train bogey's block data says of its look: the style chosen, and whether it hangs upside down.
+/// What a train bogey's block data says of its look: the style chosen, whether it hangs upside down, and which way a Blocks & Bogies bogey was turned.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub(crate) struct Bogey {
     pub(crate) style: Option<String>,
     /// Only Rails' monorail bogey can hang upside down; Create's renderer and Rails' other styles never read the flag.
     pub(crate) upside_down: bool,
+    /// Blocks & Bogies' `IsForwards`, flipped each time a player turns the bogey.
+    pub(crate) is_forwards: bool,
+    /// Blocks & Bogies' `AssemblyDirection`, a direction's name such as `SOUTH`.
+    pub(crate) assembly_direction: Option<String>,
 }
 
 /// What of a block's data the viewer draws by.
@@ -404,7 +408,7 @@ impl Reader<'_> {
         Ok(material)
     }
 
-    /// What of a block's data the viewer draws by. The materials a copycat names: `Material` for a copycat of one part, `material_data` with a `material` a part for the rest, a part that holds nothing left out. A bogey's `BogeyData`: its `BogeyStyle` and `UpsideDown`. A belt's `Casing`, `Covered` and `Dye`. A Frogport's `PlacedYaw`, `Goggles` and `Target`. A belt tunnel's `Flaps`.
+    /// What of a block's data the viewer draws by. The materials a copycat names: `Material` for a copycat of one part, `material_data` with a `material` a part for the rest, a part that holds nothing left out. A bogey's `BogeyData`: its `BogeyStyle`, `UpsideDown`, `IsForwards` and `AssemblyDirection`. A belt's `Casing`, `Covered` and `Dye`. A Frogport's `PlacedYaw`, `Goggles` and `Target`. A belt tunnel's `Flaps`.
     fn data(&mut self) -> Result<Data, NbtError> {
         let mut materials = BTreeMap::new();
         let mut bogey = None;
@@ -537,6 +541,8 @@ impl Reader<'_> {
             match (kind, name.as_str()) {
                 (STRING, "BogeyStyle") => bogey.style = Some(self.string()?),
                 (BYTE, "UpsideDown") => bogey.upside_down = self.u8()? != 0,
+                (BYTE, "IsForwards") => bogey.is_forwards = self.u8()? != 0,
+                (STRING, "AssemblyDirection") => bogey.assembly_direction = Some(self.string()?),
                 _ => self.skip(kind, 5)?,
             }
         }
@@ -836,7 +842,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_bogey_gets_a_palette_entry_of_its_own_per_style() {
-        let data = |style: &str, upside_down: u8| {
+        let data = |style: &str, upside_down: u8, is_forwards: u8, direction: &str| {
             compound(&[
                 entry(STRING, "id", &string("railways:bogey")),
                 entry(
@@ -845,6 +851,8 @@ pub(crate) mod tests {
                     &compound(&[
                         entry(STRING, "BogeyStyle", &string(style)),
                         entry(BYTE, "UpsideDown", &[upside_down]),
+                        entry(BYTE, "IsForwards", &[is_forwards]),
+                        entry(STRING, "AssemblyDirection", &string(direction)),
                         entry(INT, "Other", &7i32.to_be_bytes()),
                     ]),
                 ),
@@ -852,9 +860,9 @@ pub(crate) mod tests {
         };
         let palette = list_of_compounds(&[state("railways:doubleaxle_bogey", &[("axis", "z")])]);
         let blocks = list_of_compounds(&[
-            copycat([0, 0, 0], 0, &data("railways:blomberg", 0)),
-            copycat([1, 0, 0], 0, &data("railways:blomberg", 0)),
-            copycat([2, 0, 0], 0, &data("railways:modern", 1)),
+            copycat([0, 0, 0], 0, &data("railways:blomberg", 0, 1, "SOUTH")),
+            copycat([1, 0, 0], 0, &data("railways:blomberg", 0, 1, "SOUTH")),
+            copycat([2, 0, 0], 0, &data("railways:modern", 1, 0, "WEST")),
             block([3, 0, 0], 0, false),
         ]);
         let mut root = vec![COMPOUND, 0, 0];
@@ -873,6 +881,8 @@ pub(crate) mod tests {
             Some(Bogey {
                 style: Some("railways:blomberg".to_owned()),
                 upside_down: false,
+                is_forwards: true,
+                assembly_direction: Some("SOUTH".to_owned()),
             })
         );
         assert_eq!(structure.palette[1].properties["axis"], "z");
@@ -881,6 +891,8 @@ pub(crate) mod tests {
             Some(Bogey {
                 style: Some("railways:modern".to_owned()),
                 upside_down: true,
+                is_forwards: false,
+                assembly_direction: Some("WEST".to_owned()),
             })
         );
     }
