@@ -106,7 +106,9 @@ export function useDraft<T extends DraftValues>(
     flashes,
     change(patch) {
       update(scope, (now) => ({ ...now, ...patch }));
-      if (refused?.field != null && refused.field in patch) setRefused(null);
+      if (refused && (refused.field === null || refused.field in patch)) {
+        setRefused(null);
+      }
     },
     revert() {
       if (saving) return;
