@@ -41,6 +41,7 @@ export function RunMenuItem({
   const { disabled } = runBlocked(entry, gameRunning);
   return (
     <DropdownMenuItem
+      variant={entry.playing ? "destructive" : "default"}
       disabled={disabled}
       onSelect={entry.playing ? onStop : onRun}
     >

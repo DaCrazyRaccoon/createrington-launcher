@@ -49,7 +49,7 @@ export function CurseforgeKeyRow() {
           <Button
             type="button"
             variant="outline"
-            className="w-20"
+            className="text-destructive hover:text-destructive w-20"
             disabled={blocked}
             onClick={() => key.remove()}
           >

@@ -207,7 +207,7 @@ export function OptionsPage({
             <Button
               variant="outline"
               size="sm"
-              className="mb-1"
+              className="text-destructive hover:text-destructive mb-1"
               disabled={action.busy}
               onClick={() => setConfirmingRemoval(true)}
             >

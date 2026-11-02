@@ -289,6 +289,7 @@ export function SchematicViewer({
             <Button
               variant="outline"
               size="sm"
+              className="text-destructive hover:text-destructive"
               onClick={() => setSwaps(NO_SWAPS)}
             >
               Discard

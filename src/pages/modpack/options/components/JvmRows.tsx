@@ -185,7 +185,7 @@ export function JvmRows({ jvm, settings, disabled }: JvmRowsProps) {
         <Button
           variant="outline"
           size="sm"
-          className="mb-1"
+          className="text-destructive hover:text-destructive mb-1"
           disabled={disabled || isJvmDefault(settings)}
           onClick={jvm.reset}
         >

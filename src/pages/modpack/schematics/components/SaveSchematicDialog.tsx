@@ -160,6 +160,7 @@ export function SaveSchematicDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            variant={where === "new" ? "default" : "destructive"}
             disabled={!savable}
             onClick={(event) => {
               event.preventDefault();

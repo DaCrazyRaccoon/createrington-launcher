@@ -239,8 +239,9 @@ function RowControls({
           </DropdownMenu>
         ) : (
           <Button
-            variant="destructive"
+            variant="outline"
             size="sm"
+            className="text-destructive hover:text-destructive"
             aria-label={`Delete ${label}`}
             disabled={blocked}
             onClick={() => onDelete(item)}

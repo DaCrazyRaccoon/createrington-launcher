@@ -444,7 +444,7 @@ export function DownloadsPage({ downloads, notice }: DownloadsPageProps) {
               <Button
                 variant="outline"
                 size="sm"
-                className="mb-1"
+                className="text-destructive hover:text-destructive mb-1"
                 onClick={() => forgetThese(chosen)}
               >
                 <Trash2 />
