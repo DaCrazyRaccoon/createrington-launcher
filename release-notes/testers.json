@@ -7,7 +7,7 @@
       {
         "type": "added",
         "title": "Desktop shortcuts",
-        "description": "Right-click a modpack, server, or world and choose Create shortcut to put a shortcut on your desktop. Double-clicking it starts the game directly without opening the launcher window."
+        "description": "Right-click a modpack, server, or world and choose Create shortcut to put a shortcut on your desktop. Double-clicking it starts the game directly without opening the launcher window. If the shortcut cannot start (for example, the modpack is missing or another game is already running), the launcher shows the window and explains what happened."
       },
       {
         "type": "added",
@@ -28,11 +28,6 @@
         "type": "fixed",
         "title": "Tables fit the smallest window",
         "description": "The servers and versions tables now fit inside the window at its smallest allowed size."
-      },
-      {
-        "type": "fixed",
-        "title": "Shortcut error handling",
-        "description": "When a shortcut cannot start (for example, the modpack is missing or another game is already running), the launcher shows the window and explains what happened."
       }
     ]
   },
