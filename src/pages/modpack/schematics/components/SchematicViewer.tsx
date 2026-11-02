@@ -130,7 +130,7 @@ export function SchematicViewer({
   const [saving, setSaving] = useState(false);
   const [writing, setWriting] = useState(false);
   const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState({ open: false, name: "" });
   const swaps = edits.file === schematic.file ? edits.value : NO_SWAPS;
   const picking = pick?.file === schematic.file ? pick.value : null;
   const swapCount = Object.keys(swaps).length;
@@ -186,7 +186,7 @@ export function SchematicViewer({
       previous: hasPrevious ? () => guarded(() => onStep(position - 2)) : null,
       next: hasNext ? () => guarded(() => onStep(position)) : null,
       close: () => guarded(onClose),
-      layered: picking !== null || saving || leaving !== null || deleting,
+      layered: picking !== null || saving || leaving !== null || deleting.open,
     };
   });
 
@@ -315,7 +315,7 @@ export function SchematicViewer({
           className="text-destructive hover:text-destructive"
           aria-disabled={busy || undefined}
           onClick={() => {
-            if (!busy) setDeleting(true);
+            if (!busy) setDeleting({ open: true, name: schematic.name });
           }}
         >
           <Trash2 />
@@ -433,14 +433,14 @@ export function SchematicViewer({
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog
-        open={deleting}
+        open={deleting.open}
         onOpenChange={(open) => {
-          if (!open) setDeleting(false);
+          if (!open) setDeleting({ ...deleting, open: false });
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {schematic.name}?</AlertDialogTitle>
+            <AlertDialogTitle>Delete {deleting.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               The schematic goes to the recycle bin.
             </AlertDialogDescription>
@@ -450,7 +450,7 @@ export function SchematicViewer({
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
-                setDeleting(false);
+                setDeleting({ ...deleting, open: false });
                 void remove();
               }}
             >
