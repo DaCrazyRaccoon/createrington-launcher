@@ -48,7 +48,7 @@ export interface DataTableColumn<T> {
 export interface DataTableAction {
   label: string;
   icon: LucideIcon;
-  variant?: "outline" | "destructive";
+  tone?: "destructive";
   disabled?: boolean;
   hint?: boolean;
   onClick: () => void;
@@ -94,7 +94,8 @@ function Spacer({ height, span }: { height: number; span: number }) {
 function ActionButton({ action }: { action: DataTableAction }) {
   const button = (
     <Button
-      variant={action.variant ?? "outline"}
+      variant="outline"
+      tone={action.tone}
       size="sm"
       aria-label={action.label}
       disabled={action.disabled}

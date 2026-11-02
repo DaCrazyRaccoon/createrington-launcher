@@ -13,7 +13,6 @@ import {
   RadioGroupItem,
   Switch,
 } from "@createrington/ui";
-import { DestructiveButton } from "@/components/ui/destructive-button";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { ArrowRight, FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
 import type { ContentManagement } from "@/pages/modpack/hooks/use-content-management";
@@ -205,7 +204,9 @@ export function OptionsPage({
             name="Remove"
             hint="Deletes the modpack with your worlds and settings"
           >
-            <DestructiveButton
+            <Button
+              variant="outline"
+              tone="destructive"
               size="sm"
               className="mb-1"
               disabled={action.busy}
@@ -213,7 +214,7 @@ export function OptionsPage({
             >
               <Trash2 />
               Remove
-            </DestructiveButton>
+            </Button>
           </SettingRow>
         </SettingsSection>
       </div>
@@ -230,7 +231,7 @@ export function OptionsPage({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={action.remove}>
+            <AlertDialogAction tone="destructive" onClick={action.remove}>
               Remove
             </AlertDialogAction>
           </AlertDialogFooter>

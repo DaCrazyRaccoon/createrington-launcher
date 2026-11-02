@@ -59,7 +59,7 @@ export function RestoreBackupDialog({
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           {world && (
             <AlertDialogAction
-              variant="destructive"
+              tone="destructive"
               onClick={() => restore("replace")}
             >
               Replace

@@ -47,7 +47,7 @@ export function StopGameDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            tone="destructive"
             onClick={() => {
               if (shown) onConfirm(shown.id);
             }}

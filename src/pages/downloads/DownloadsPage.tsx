@@ -22,7 +22,6 @@ import {
 } from "@/components/ui/data-table";
 import { DownloadIcon, StatusBadge } from "@/components/download-tiles";
 import { TitledPage } from "@/components/page-frame";
-import { DestructiveButton } from "@/components/ui/destructive-button";
 import { SelectionBar } from "@/components/ui/selection-bar";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 
@@ -282,7 +281,7 @@ function HistoryTable({
       {
         label: "Delete",
         icon: Trash2,
-        variant: "destructive",
+        tone: "destructive",
         hint: false,
         onClick: () => onForget([entry.id]),
       },
@@ -442,14 +441,16 @@ export function DownloadsPage({ downloads, notice }: DownloadsPageProps) {
               label="Selected downloads"
               onClear={() => setSelected(NONE_SELECTED)}
             >
-              <DestructiveButton
+              <Button
+                variant="outline"
+                tone="destructive"
                 size="sm"
                 className="mb-1"
                 onClick={() => forgetThese(chosen)}
               >
                 <Trash2 />
                 Delete
-              </DestructiveButton>
+              </Button>
             </SelectionBar>
           )}
         </section>

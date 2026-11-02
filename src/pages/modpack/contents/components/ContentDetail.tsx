@@ -507,7 +507,7 @@ function PictureDialog({
         {several && (
           <>
             <Button
-              variant="secondary"
+              tone="secondary"
               size="icon-sm"
               aria-label="Previous picture"
               className="absolute top-1/2 left-2 -translate-y-1/2"
@@ -516,7 +516,7 @@ function PictureDialog({
               <ChevronLeft />
             </Button>
             <Button
-              variant="secondary"
+              tone="secondary"
               size="icon-sm"
               aria-label="Next picture"
               className="absolute top-1/2 right-2 -translate-y-1/2"
