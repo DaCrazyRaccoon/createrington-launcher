@@ -102,6 +102,7 @@ export function useDraft<T extends DraftValues>(
       if (refused?.field != null && refused.field in patch) setRefused(null);
     },
     revert() {
+      if (saving) return;
       setPending({});
       setRefused(null);
     },

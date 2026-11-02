@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, cn } from "@createrington/ui";
 import { LoaderCircle, Save, Undo2 } from "lucide-react";
 import type { Draft, DraftValues } from "@/hooks/use-draft";
@@ -32,6 +32,12 @@ interface SaveBarProps {
 export function SaveBar({ draft, fade, className }: SaveBarProps) {
   const bar = useRef<HTMLDivElement>(null);
   const shown = draft.changed || draft.saving;
+  const now = { saving: draft.saving, problem: draft.refusal?.message ?? null };
+  const [kept, setKept] = useState(now);
+  if (shown && (kept.saving !== now.saving || kept.problem !== now.problem)) {
+    setKept(now);
+  }
+  const { saving, problem } = shown ? now : kept;
 
   useEffect(() => {
     if (draft.flashes === 0) return;
@@ -60,27 +66,22 @@ export function SaveBar({ draft, fade, className }: SaveBarProps) {
         <p
           className={cn(
             "mr-1 min-w-0 flex-1 truncate",
-            draft.refusal && "text-destructive",
+            problem && "text-destructive",
           )}
         >
-          {draft.refusal?.message ?? CHANGED}
+          {problem ?? CHANGED}
         </p>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={draft.saving}
-          onClick={draft.revert}
-        >
+        <Button variant="outline" size="sm" onClick={draft.revert}>
           <Undo2 />
           Revert
         </Button>
         <Button
           tone="primary"
           size="sm"
-          disabled={draft.saving}
+          aria-busy={saving || undefined}
           onClick={draft.save}
         >
-          {draft.saving ? <LoaderCircle className="animate-spin" /> : <Save />}
+          {saving ? <LoaderCircle className="animate-spin" /> : <Save />}
           Save
         </Button>
       </div>
