@@ -202,7 +202,7 @@ function SidebarAction({
     >
       <span className={cn("mb-1 flex flex-col", !collapsed && "mx-1.5")}>
         <Button
-          variant={action.playing ? "destructive" : "default"}
+          tone={action.playing ? "destructive" : undefined}
           aria-label={collapsed ? action.label : undefined}
           aria-disabled={banned || undefined}
           className={cn(

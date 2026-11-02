@@ -1,4 +1,5 @@
 import {
+  Button,
   cn,
   Input,
   Select,
@@ -18,7 +19,6 @@ import {
   type JvmSettings,
   type OtherJava,
 } from "@/lib/jvm";
-import { DestructiveButton } from "@/components/ui/destructive-button";
 import { Hint } from "@/components/ui/hint";
 import { SettingRow, SettingText } from "@/components/ui/setting-rows";
 
@@ -182,7 +182,9 @@ export function JvmRows({ jvm, settings, disabled }: JvmRowsProps) {
         name="Reset"
         hint="Back to the launcher's Java, no arguments and no variables"
       >
-        <DestructiveButton
+        <Button
+          variant="outline"
+          tone="destructive"
           size="sm"
           className="mb-1"
           disabled={disabled || isJvmDefault(settings)}
@@ -190,7 +192,7 @@ export function JvmRows({ jvm, settings, disabled }: JvmRowsProps) {
         >
           <RotateCcw />
           Reset to defaults
-        </DestructiveButton>
+        </Button>
       </SettingRow>
     </>
   );

@@ -59,7 +59,6 @@ import {
 } from "@/components/ui/data-table";
 import { DeleteContentDialog } from "@/pages/modpack/contents/components/DeleteContentDialog";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
-import { DestructiveButton } from "@/components/ui/destructive-button";
 import { Notice } from "@/components/ui/notice";
 import { TitledPage } from "@/components/page-frame";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
@@ -239,14 +238,16 @@ function RowControls({
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
-          <DestructiveButton
+          <Button
+            variant="outline"
+            tone="destructive"
             size="sm"
             aria-label={`Delete ${label}`}
             disabled={blocked}
             onClick={() => onDelete(item)}
           >
             <Trash2 />
-          </DestructiveButton>
+          </Button>
         )}
       </span>
     </span>

@@ -32,7 +32,6 @@ import {
 } from "@/lib/schematics";
 import { showFailure, showSaved } from "@/lib/toasts";
 import { CloseButton } from "@/components/ui/close-button";
-import { DestructiveButton } from "@/components/ui/destructive-button";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { MaterialsList } from "@/pages/modpack/schematics/components/MaterialsList";
 import { SaveSchematicDialog } from "@/pages/modpack/schematics/components/SaveSchematicDialog";
@@ -287,9 +286,14 @@ export function SchematicViewer({
               {swapping && <LoaderCircle className="size-3.5 animate-spin" />}
               {modifiedLabel(swaps)}
             </span>
-            <DestructiveButton size="sm" onClick={() => setSwaps(NO_SWAPS)}>
+            <Button
+              variant="outline"
+              tone="destructive"
+              size="sm"
+              onClick={() => setSwaps(NO_SWAPS)}
+            >
               Discard
-            </DestructiveButton>
+            </Button>
             <Button size="sm" onClick={() => setSaving(true)}>
               <Save />
               Save
@@ -306,7 +310,9 @@ export function SchematicViewer({
           <FolderOpen />
           Files
         </Button>
-        <DestructiveButton
+        <Button
+          variant="outline"
+          tone="destructive"
           size="sm"
           aria-disabled={busy || undefined}
           onClick={() => {
@@ -315,7 +321,7 @@ export function SchematicViewer({
         >
           <Trash2 />
           Delete
-        </DestructiveButton>
+        </Button>
         <span className="bg-border mx-0.5 h-4 w-px" />
         <CloseButton
           label="Close"
@@ -414,7 +420,7 @@ export function SchematicViewer({
           <AlertDialogFooter>
             <AlertDialogCancel>Keep editing</AlertDialogCancel>
             <AlertDialogAction
-              variant="destructive"
+              tone="destructive"
               onClick={() => {
                 const go = leaving?.go;
                 setLeaving(null);
@@ -443,7 +449,7 @@ export function SchematicViewer({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              variant="destructive"
+              tone="destructive"
               onClick={() => {
                 setDeleting({ ...deleting, open: false });
                 void remove();
