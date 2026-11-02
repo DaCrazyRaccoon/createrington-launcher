@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.4.9",
+    "date": "2026-11-02",
+    "summary": "Deleting a schematic now asks for confirmation before sending it to the recycle bin.",
+    "changes": [
+      {
+        "type": "fixed",
+        "title": "Confirmation before deleting a schematic",
+        "description": "Clicking the Delete button on a schematic now shows a confirmation dialog with the schematic name. The schematic is only sent to the recycle bin after you confirm."
+      }
+    ]
+  },
+  {
     "version": "0.4.8",
     "date": "2026-11-02",
     "summary": "You can now create desktop shortcuts to launch modpacks, join servers, or open worlds directly.",
