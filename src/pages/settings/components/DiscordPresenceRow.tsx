@@ -16,7 +16,7 @@ export function DiscordPresenceRow({
     <SettingRow name={NAME} hint={HINT}>
       <Switch
         checked={draft.values?.discordPresence ?? false}
-        disabled={!draft.values || draft.saving}
+        disabled={!draft.values}
         className="disabled:cursor-default"
         aria-label={NAME}
         onCheckedChange={(on) => draft.change({ discordPresence: on })}

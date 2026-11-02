@@ -56,12 +56,15 @@ function changesOf<T extends DraftValues>(
   return changes;
 }
 
-function without<T extends DraftValues>(
+function withoutSaved<T extends DraftValues>(
   pending: Partial<T>,
+  saved: Partial<T>,
   fields: (keyof T)[],
 ): Partial<T> {
   const left = { ...pending };
-  for (const field of fields) delete left[field];
+  for (const field of fields) {
+    if (Object.is(left[field], saved[field])) delete left[field];
+  }
   return left;
 }
 
@@ -110,14 +113,13 @@ export function useDraft<T extends DraftValues>(
       if (saving || !changed) return;
       const current = ++request.current;
       const live = () => current === request.current;
+      const settle = (fields: (keyof T)[]) => {
+        if (live()) setPending((now) => withoutSaved(now, changes, fields));
+      };
       setSaving(true);
       setRefused(null);
-      store(changes, (fields) => {
-        if (live()) setPending((now) => without(now, fields));
-      })
-        .then(() => {
-          if (live()) setPending({});
-        })
+      store(changes, settle)
+        .then(() => settle(Object.keys(changes) as (keyof T)[]))
         .catch((error: unknown) => {
           if (live()) {
             setRefused(isRefusal<T>(error) ? error : refusal(null, error));

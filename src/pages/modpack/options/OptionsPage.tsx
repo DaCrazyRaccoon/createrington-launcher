@@ -60,7 +60,6 @@ export function OptionsPage({
   const { stored, draft } = form;
   const launcherMb = launcherSetting ?? stored?.memory.launcherMb ?? 0;
   const values = draft.values;
-  const locked = action.playing || draft.saving;
   const sharing = share.state.status === "sharing";
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
   const chooseCustom = (customMb: number) => draft.change({ customMb });
@@ -79,7 +78,7 @@ export function OptionsPage({
             >
               <Switch
                 checked={values?.contentManagement === true}
-                disabled={!values || draft.saving}
+                disabled={!values}
                 aria-label="Content management"
                 onCheckedChange={(on) =>
                   draft.change({ contentManagement: on })
@@ -98,7 +97,7 @@ export function OptionsPage({
                 aria-label="Memory allocation"
                 className="flex flex-col gap-0.5"
                 value={values.customMb === null ? "launcher" : "custom"}
-                disabled={locked}
+                disabled={action.playing}
                 onValueChange={(value) =>
                   draft.change({
                     customMb: value === "custom" ? launcherMb : null,
@@ -135,13 +134,17 @@ export function OptionsPage({
                     className="ml-auto"
                     memoryMb={values.customMb ?? launcherMb}
                     range={stored.memory}
-                    disabled={values.customMb === null || locked}
+                    disabled={values.customMb === null || action.playing}
                     onMove={chooseCustom}
                     onChoose={chooseCustom}
                   />
                 </div>
               </RadioGroup>
-              <JvmRows settings={stored.jvm} draft={draft} disabled={locked} />
+              <JvmRows
+                settings={stored.jvm}
+                draft={draft}
+                disabled={action.playing}
+              />
             </SettingsSection>
           )}
 

@@ -24,7 +24,6 @@ export function ParallelDownloadsRow({
           max={stored.parallelDownloads.max}
           step={1}
           show={String}
-          disabled={draft.saving}
           onMove={choose}
           onChoose={choose}
         />

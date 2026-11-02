@@ -140,7 +140,7 @@ export function SettingsDialog({
                     label="Memory allocation"
                     memoryMb={draft.values.memoryMb}
                     range={stored.memory}
-                    disabled={playing || draft.saving}
+                    disabled={playing}
                     onMove={chooseMemory}
                     onChoose={chooseMemory}
                   />
