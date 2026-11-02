@@ -71,18 +71,33 @@ export function SaveBar({ draft, fade, className }: SaveBarProps) {
         >
           {problem ?? CHANGED}
         </p>
-        <Button variant="outline" size="sm" onClick={draft.revert}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="transition-colors dark:hover:bg-white/8"
+          onClick={draft.revert}
+        >
           <Undo2 />
           Revert
         </Button>
         <Button
           tone="primary"
           size="sm"
+          className="relative"
           aria-busy={saving || undefined}
           onClick={draft.save}
         >
-          {saving ? <LoaderCircle className="animate-spin" /> : <Save />}
-          Save
+          <span
+            className={cn("flex items-center gap-1.5", saving && "invisible")}
+          >
+            <Save />
+            Save
+          </span>
+          {saving && (
+            <span className="absolute inset-0 grid place-items-center">
+              <LoaderCircle className="animate-spin" />
+            </span>
+          )}
         </Button>
       </div>
     </>
