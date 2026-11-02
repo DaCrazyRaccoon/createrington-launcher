@@ -63,8 +63,8 @@ function Section({
 function AboutFooter({ info }: { info: LauncherInfo }) {
   const release =
     info.channel === "production"
-      ? info.version
-      : `${info.version} · ${channelName(info.channel)}`;
+      ? `v${info.version}`
+      : `v${info.version} · ${channelName(info.channel)}`;
 
   return (
     <div className="relative -mx-2 -mt-3 -mb-2 flex shrink-0 items-center gap-2 px-3.5 py-3.5">
