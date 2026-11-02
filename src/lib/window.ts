@@ -17,6 +17,15 @@ export function closeWindow(): Promise<void> {
   return Promise.resolve().then(() => getCurrentWindow().close());
 }
 
+export function onCloseRequested(refuses: () => boolean): () => void {
+  const listening = getCurrentWindow().onCloseRequested((event) => {
+    if (refuses()) event.preventDefault();
+  });
+  return () => {
+    void listening.then((stop) => stop());
+  };
+}
+
 export function isWindowMaximized(): Promise<boolean> {
   return Promise.resolve().then(() => getCurrentWindow().isMaximized());
 }

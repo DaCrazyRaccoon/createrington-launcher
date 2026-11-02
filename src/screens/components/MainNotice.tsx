@@ -6,7 +6,7 @@ import {
   ToggleLeft,
   Wrench,
 } from "lucide-react";
-import type { Jvm } from "@/pages/modpack/options/hooks/use-jvm";
+import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Session } from "@/hooks/use-session";
@@ -29,7 +29,7 @@ interface MainNoticeProps {
   instance: string;
   action: MainAction;
   share: LogShare;
-  jvm: Jvm;
+  options: OptionsForm;
   session: Session;
   appReachable: boolean;
 }
@@ -87,7 +87,7 @@ export function MainNotice({
   instance,
   action,
   share,
-  jvm,
+  options,
   session,
   appReachable,
 }: MainNoticeProps) {
@@ -103,8 +103,8 @@ export function MainNotice({
           <Button
             variant="outline"
             size="sm"
-            disabled={action.busy || jvm.settings?.extraFlagsOn === false}
-            onClick={() => jvm.flags.turn(false)}
+            disabled={action.busy || options.stored?.jvm.extraFlagsOn === false}
+            onClick={options.turnFlagsOff}
           >
             <ToggleLeft />
             Turn off arguments

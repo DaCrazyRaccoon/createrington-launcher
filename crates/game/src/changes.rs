@@ -1,0 +1,516 @@
+use std::path::PathBuf;
+
+use launcher_install::{Instance, ParallelDownloads};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    error::GameError,
+    game::{save_own, Game},
+    jvm,
+    jvm_settings::{JvmContext, JvmSettings},
+    memory::{self, MemorySettings},
+    settings::{self, LauncherSettings, ParallelDownloadsSetting},
+};
+
+/// Launcher settings the player changed, saved together. A field left out keeps what is stored.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct LauncherChange {
+    /// Memory for every instance without a setting of its own, rounded to a whole number of gigabytes within the machine.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub memory_mb: Option<u64>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub discord_presence: Option<bool>,
+    /// How many files download at once, moved into the range the launcher allows.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub parallel_downloads: Option<u32>,
+}
+
+/// The launcher settings the Settings window changes, as stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct LauncherValues {
+    /// The launcher's memory setting and the range it can be moved in, with no instance's own.
+    pub memory: MemorySettings,
+    pub discord_presence: bool,
+    pub parallel_downloads: ParallelDownloadsSetting,
+}
+
+/// Where the game of an instance takes its memory setting from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum MemoryChoice {
+    Launcher,
+    Custom {
+        #[serde(rename = "memoryMb")]
+        memory_mb: u64,
+    },
+}
+
+impl MemoryChoice {
+    fn custom_mb(self) -> Option<u64> {
+        match self {
+            Self::Launcher => None,
+            Self::Custom { memory_mb } => Some(memory_mb),
+        }
+    }
+}
+
+/// The Java that starts the game of an instance.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum JavaChoice {
+    Launcher,
+    /// A `java` or `javaw` executable the player picked, checked before anything is saved.
+    Own {
+        path: PathBuf,
+    },
+}
+
+/// What the player changed on the Options page of an instance, saved together. A field left out keeps what is stored.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct OptionsChange {
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub content_management: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub memory: Option<MemoryChoice>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub java: Option<JavaChoice>,
+    /// The player's own JVM flags as typed, refused when one of them is the launcher's to set.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub extra_flags: Option<String>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub extra_flags_on: Option<bool>,
+    /// `NAME=value` pairs as typed, refused when one is not well formed.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub environment: Option<String>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub environment_on: Option<bool>,
+}
+
+/// The settings of an instance its Options page shows, as stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceOptions {
+    pub content_management: bool,
+    pub memory: MemorySettings,
+    pub jvm: JvmSettings,
+}
+
+impl LauncherValues {
+    fn of(launcher: &LauncherSettings, total_mb: Option<u64>) -> Self {
+        Self {
+            memory: memory::settings(launcher.memory_mb, None, total_mb),
+            discord_presence: launcher.discord_presence,
+            parallel_downloads: launcher.parallel_downloads.into(),
+        }
+    }
+}
+
+impl Game {
+    /// The launcher settings the Settings window shows.
+    pub async fn launcher_settings(&self) -> LauncherValues {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        LauncherValues::of(&launcher, memory::total_memory_mb())
+    }
+
+    /// The settings of this instance its Options page shows.
+    pub async fn options(&self, instance: &Instance, context: JvmContext<'_>) -> InstanceOptions {
+        InstanceOptions {
+            content_management: self.content_management(instance).await,
+            memory: self.memory(instance).await,
+            jvm: self.jvm(instance, context).await,
+        }
+    }
+
+    /// Stores every change to the launcher's settings in one write and answers with what is stored.
+    pub async fn save_launcher_settings(
+        &self,
+        change: LauncherChange,
+    ) -> Result<LauncherValues, GameError> {
+        let total_mb = memory::total_memory_mb();
+        let _saving = self.saving.lock().await;
+        let stored = self.launcher_settings_to_change().await?;
+        let mut launcher = stored.clone();
+        if let Some(memory_mb) = change.memory_mb {
+            launcher.memory_mb =
+                Some(memory::settings(Some(memory_mb), None, total_mb).launcher_mb);
+        }
+        if let Some(on) = change.discord_presence {
+            launcher.discord_presence = on;
+        }
+        if let Some(count) = change.parallel_downloads {
+            launcher.parallel_downloads = ParallelDownloads::nearest(count.into());
+        }
+        if launcher != stored {
+            settings::save(&self.settings, &launcher)
+                .await
+                .map_err(GameError::Settings)?;
+        }
+        Ok(LauncherValues::of(&launcher, total_mb))
+    }
+
+    /// Checks every change to the settings of this instance, then stores them all in one write: a change that is refused leaves the file as it was. Answers with what is stored.
+    pub async fn save_options(
+        &self,
+        instance: &Instance,
+        context: JvmContext<'_>,
+        change: OptionsChange,
+    ) -> Result<InstanceOptions, GameError> {
+        let java_path = match &change.java {
+            None => None,
+            Some(JavaChoice::Launcher) => Some(None),
+            Some(JavaChoice::Own { path }) => {
+                Some(Some(self.usable_java(path, context.profile).await?))
+            }
+        };
+        if let Some(flags) = &change.extra_flags {
+            jvm::check_flags(&jvm::split_flags(flags)?)?;
+        }
+        if let Some(environment) = &change.environment {
+            jvm::split_environment(environment)?;
+        }
+
+        let total_mb = memory::total_memory_mb();
+        let saving = self.saving.lock().await;
+        let (launcher, stored) = self.settings_to_change(instance).await?;
+        let mut own = stored.clone();
+        if let Some(on) = change.content_management {
+            own.content_management = on;
+        }
+        if let Some(choice) = change.memory {
+            own.custom_memory_mb =
+                memory::settings(launcher.memory_mb, choice.custom_mb(), total_mb).custom_mb;
+        }
+        if let Some(path) = java_path {
+            own.java_path = path;
+        }
+        if let Some(flags) = change.extra_flags {
+            own.extra_jvm_flags = flags.trim().to_owned();
+        }
+        if let Some(on) = change.extra_flags_on {
+            own.extra_jvm_flags_on = on;
+        }
+        if let Some(environment) = change.environment {
+            own.environment = environment.trim().to_owned();
+        }
+        if let Some(on) = change.environment_on {
+            own.environment_on = on;
+        }
+        if own != stored {
+            save_own(instance, &own)
+                .await
+                .map_err(GameError::Settings)?;
+        }
+        drop(saving);
+
+        Ok(InstanceOptions {
+            content_management: own.content_management,
+            memory: memory::settings(launcher.memory_mb, own.custom_memory_mb, total_mb),
+            jvm: self.jvm_settings(instance, &own, context).await,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{game_in, instance_in, other_instance_in, scratch_dir};
+
+    const NO_CONTEXT: JvmContext<'static> = JvmContext {
+        profile: None,
+        others: &[],
+    };
+
+    fn launcher_memory(memory_mb: u64) -> LauncherChange {
+        LauncherChange {
+            memory_mb: Some(memory_mb),
+            ..LauncherChange::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn launchers_memory_is_stored_outside_the_instance() {
+        let dir = scratch_dir("save-launcher-memory");
+        let game = game_in(&dir);
+        let instance = instance_in(&dir).await;
+        let default = game.memory(&instance).await;
+        assert!(default.launcher_mb >= default.min_mb && default.launcher_mb <= default.max_mb);
+        assert!(!dir.join("settings.json").exists());
+
+        let stored = game
+            .save_launcher_settings(launcher_memory(default.min_mb + 100))
+            .await
+            .unwrap();
+
+        assert_eq!(stored.memory.launcher_mb, default.min_mb);
+        assert_eq!(game.memory(&instance).await.in_effect_mb(), default.min_mb);
+        assert!(dir.join("settings.json").is_file());
+        assert!(!instance.folder().join("launcher.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out() {
+        let dir = scratch_dir("save-launcher-all");
+        let game = game_in(&dir);
+        let settings_file = dir.join("settings.json");
+        assert!(game.discord_presence().await);
+        assert_eq!(game.parallel_downloads().await.count(), 16);
+
+        let stored = game
+            .save_launcher_settings(LauncherChange {
+                memory_mb: None,
+                discord_presence: Some(false),
+                parallel_downloads: Some(32),
+            })
+            .await
+            .unwrap();
+
+        assert!(!stored.discord_presence);
+        assert_eq!(stored.parallel_downloads.count, 32);
+        assert_eq!(game.launcher_settings().await, stored);
+        assert_eq!(
+            std::fs::read_to_string(&settings_file).unwrap(),
+            "{\n  \"format\": 1,\n  \"discordPresence\": false,\n  \"parallelDownloads\": 32\n}"
+        );
+
+        game_in(&dir)
+            .save_launcher_settings(LauncherChange {
+                memory_mb: None,
+                discord_presence: Some(true),
+                parallel_downloads: Some(16),
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&settings_file).unwrap(),
+            "{\n  \"format\": 1\n}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_launcher_change_that_changes_nothing_writes_no_file() {
+        let dir = scratch_dir("save-launcher-unchanged");
+        let game = game_in(&dir);
+
+        let stored = game
+            .save_launcher_settings(LauncherChange {
+                discord_presence: Some(true),
+                ..LauncherChange::default()
+            })
+            .await
+            .unwrap();
+
+        assert!(stored.discord_presence);
+        assert!(!dir.join("settings.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn content_management_is_off_until_it_is_turned_on_and_stays_with_the_instance() {
+        let dir = scratch_dir("save-content-management");
+        let game = game_in(&dir);
+        let instance = instance_in(&dir).await;
+        let instance_file = instance.folder().join("launcher.json");
+        assert!(!game.content_management(&instance).await);
+
+        let saved = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    content_management: Some(true),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(saved.content_management);
+        assert!(game.content_management(&instance).await);
+        assert_eq!(
+            std::fs::read_to_string(&instance_file).unwrap(),
+            "{\n  \"format\": 1,\n  \"contentManagement\": true\n}"
+        );
+        assert!(
+            !game
+                .content_management(&other_instance_in(&dir).await)
+                .await
+        );
+
+        game.save_options(
+            &instance,
+            NO_CONTEXT,
+            OptionsChange {
+                content_management: Some(false),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(!instance_file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn every_option_is_stored_in_one_write() {
+        let dir = scratch_dir("save-options-all");
+        let game = game_in(&dir);
+        let instance = instance_in(&dir).await;
+        let min_mb = game.memory(&instance).await.min_mb;
+
+        let saved = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    content_management: Some(true),
+                    memory: Some(MemoryChoice::Custom { memory_mb: min_mb }),
+                    java: Some(JavaChoice::Launcher),
+                    extra_flags: Some("  -XX:+UseStringDeduplication ".into()),
+                    extra_flags_on: Some(false),
+                    environment: Some("MESA_GL_VERSION_OVERRIDE=4.5".into()),
+                    environment_on: Some(false),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(game.options(&instance, NO_CONTEXT).await, saved);
+        assert!(saved.content_management);
+        assert_eq!(saved.memory.custom_mb, Some(min_mb));
+        assert_eq!(saved.jvm.extra_flags, "-XX:+UseStringDeduplication");
+        assert!(!saved.jvm.extra_flags_on);
+        assert_eq!(saved.jvm.environment, "MESA_GL_VERSION_OVERRIDE=4.5");
+        assert!(!saved.jvm.environment_on);
+        let written: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(instance.folder().join("launcher.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "format": 1,
+                "customMemoryMb": min_mb,
+                "contentManagement": true,
+                "extraJvmFlags": "-XX:+UseStringDeduplication",
+                "extraJvmFlagsOn": false,
+                "environment": "MESA_GL_VERSION_OVERRIDE=4.5",
+                "environmentOn": false
+            })
+        );
+
+        let back = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    memory: Some(MemoryChoice::Launcher),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(back.memory.custom_mb, None);
+        assert!(back.content_management);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_refused_change_stores_none_of_the_others() {
+        let dir = scratch_dir("save-options-refused");
+        let game = game_in(&dir);
+        let instance = instance_in(&dir).await;
+        let instance_file = instance.folder().join("launcher.json");
+
+        let flags = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    content_management: Some(true),
+                    extra_flags: Some("-Xmx4G".into()),
+                    ..OptionsChange::default()
+                },
+            )
+            .await;
+        let environment = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    content_management: Some(true),
+                    environment: Some("not a pair".into()),
+                    ..OptionsChange::default()
+                },
+            )
+            .await;
+        let java = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    content_management: Some(true),
+                    java: Some(JavaChoice::Own {
+                        path: dir.join("missing").join("javaw.exe"),
+                    }),
+                    ..OptionsChange::default()
+                },
+            )
+            .await;
+
+        assert!(matches!(flags, Err(GameError::Flag(_))), "{flags:?}");
+        assert!(
+            matches!(environment, Err(GameError::Environment(_))),
+            "{environment:?}"
+        );
+        assert!(matches!(java, Err(GameError::Java(_))), "{java:?}");
+        assert!(!instance_file.exists());
+        assert!(!game.content_management(&instance).await);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn changes_read_what_the_window_sends() {
+        let launcher: LauncherChange =
+            serde_json::from_value(serde_json::json!({ "parallelDownloads": 8 })).unwrap();
+        assert_eq!(
+            launcher,
+            LauncherChange {
+                parallel_downloads: Some(8),
+                ..LauncherChange::default()
+            }
+        );
+
+        let options: OptionsChange = serde_json::from_value(serde_json::json!({
+            "memory": { "kind": "custom", "memoryMb": 6144 },
+            "java": { "kind": "own", "path": "C:\\Java\\bin\\javaw.exe" },
+            "extraFlagsOn": false
+        }))
+        .unwrap();
+        assert_eq!(
+            options,
+            OptionsChange {
+                memory: Some(MemoryChoice::Custom { memory_mb: 6144 }),
+                java: Some(JavaChoice::Own {
+                    path: PathBuf::from("C:\\Java\\bin\\javaw.exe")
+                }),
+                extra_flags_on: Some(false),
+                ..OptionsChange::default()
+            }
+        );
+        let launcher_java: OptionsChange =
+            serde_json::from_value(serde_json::json!({ "java": { "kind": "launcher" } })).unwrap();
+        assert_eq!(launcher_java.java, Some(JavaChoice::Launcher));
+    }
+}

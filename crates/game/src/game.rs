@@ -259,28 +259,6 @@ impl Game {
         )
     }
 
-    /// Stores how much memory the game may use in every instance without a setting of its own. The answer holds what was stored, a whole number of gigabytes within the machine, next to the setting of `instance`.
-    pub async fn set_launcher_memory(
-        &self,
-        instance: &Instance,
-        memory_mb: u64,
-    ) -> Result<MemorySettings, GameError> {
-        let _saving = self.saving.lock().await;
-        let (mut launcher, own) = self.settings_to_change(instance).await?;
-        let wanted = memory::settings(
-            Some(memory_mb),
-            own.custom_memory_mb,
-            memory::total_memory_mb(),
-        );
-        if launcher.memory_mb != Some(wanted.launcher_mb) {
-            launcher.memory_mb = Some(wanted.launcher_mb);
-            settings::save(&self.settings, &launcher)
-                .await
-                .map_err(GameError::Settings)?;
-        }
-        Ok(wanted)
-    }
-
     /// Gives this instance a memory setting of its own. `None` takes it away, so the launcher's applies again.
     pub async fn set_custom_memory(
         &self,
@@ -304,23 +282,6 @@ impl Game {
         let _saving = self.saving.lock().await;
         let (_, own) = self.settings(instance).await;
         own.content_management
-    }
-
-    /// Turns content management of this instance on or off and answers with what is stored.
-    pub async fn set_content_management(
-        &self,
-        instance: &Instance,
-        on: bool,
-    ) -> Result<bool, GameError> {
-        let _saving = self.saving.lock().await;
-        let (_, mut own) = self.settings_to_change(instance).await?;
-        if own.content_management != on {
-            own.content_management = on;
-            save_own(instance, &own)
-                .await
-                .map_err(GameError::Settings)?;
-        }
-        Ok(on)
     }
 
     /// When the game of this instance was last started, in seconds since 1970. `None` until it has been.
@@ -388,40 +349,11 @@ impl Game {
         launcher.discord_presence
     }
 
-    /// Turns the Discord presence on or off and answers with what is stored.
-    pub async fn set_discord_presence(&self, on: bool) -> Result<bool, GameError> {
-        let _saving = self.saving.lock().await;
-        let mut launcher = self.launcher_settings_to_change().await?;
-        if launcher.discord_presence != on {
-            launcher.discord_presence = on;
-            settings::save(&self.settings, &launcher)
-                .await
-                .map_err(GameError::Settings)?;
-        }
-        Ok(on)
-    }
-
     /// How many files download at once. The default until chosen otherwise.
     pub async fn parallel_downloads(&self) -> ParallelDownloads {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
         launcher.parallel_downloads
-    }
-
-    /// Chooses how many files download at once and answers with what is stored.
-    pub async fn set_parallel_downloads(
-        &self,
-        count: ParallelDownloads,
-    ) -> Result<ParallelDownloads, GameError> {
-        let _saving = self.saving.lock().await;
-        let mut launcher = self.launcher_settings_to_change().await?;
-        if launcher.parallel_downloads != count {
-            launcher.parallel_downloads = count;
-            settings::save(&self.settings, &launcher)
-                .await
-                .map_err(GameError::Settings)?;
-        }
-        Ok(count)
     }
 
     /// Starts the game of this instance and returns when it has ended. With `quick_play`, the game joins that server or opens that world instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.
@@ -630,7 +562,7 @@ impl Game {
         Ok((launcher, own))
     }
 
-    async fn launcher_settings_to_change(&self) -> Result<LauncherSettings, GameError> {
+    pub(crate) async fn launcher_settings_to_change(&self) -> Result<LauncherSettings, GameError> {
         settings::load_to_change(&self.settings)
             .await
             .map_err(GameError::UnreadableSettings)
@@ -788,11 +720,14 @@ fn substitute(argument: &str, values: &HashMap<&str, &str>) -> String {
 mod tests {
     use std::{collections::BTreeMap, sync::OnceLock};
 
-    use launcher_core::config::Channel;
-    use launcher_install::{InstallError, Instances};
+    use launcher_install::InstallError;
 
     use super::*;
-    use crate::testing::scratch_dir;
+    use crate::{
+        changes::{LauncherChange, OptionsChange},
+        jvm_settings::JvmContext,
+        testing::{game_in, instance_in, other_instance_in, scratch_dir},
+    };
 
     const TOKEN: &str = "secret-token";
 
@@ -886,20 +821,15 @@ mod tests {
         (game, instance, profile, dir)
     }
 
-    fn game_in(dir: &Path) -> Game {
-        Game::new(dir.join("settings.json"), dir.join("logs"))
-    }
-
-    async fn instance_in(dir: &Path) -> Instance {
-        let instances = Instances::new(dir, Channel::Dev);
-        instances.list().await.unwrap().remove(0)
-    }
-
     const OTHER_LOG: &str = "game-Createrington (2).log";
 
-    async fn other_instance_in(dir: &Path) -> Instance {
-        let instances = Instances::new(dir, Channel::Staging);
-        instances.list().await.unwrap().remove(0)
+    async fn set_launcher_memory(game: &Game, memory_mb: u64) -> Result<(), GameError> {
+        game.save_launcher_settings(LauncherChange {
+            memory_mb: Some(memory_mb),
+            ..LauncherChange::default()
+        })
+        .await
+        .map(|_| ())
     }
 
     #[test]
@@ -1327,33 +1257,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn launchers_memory_is_stored_outside_the_instance() {
-        let (game, instance, _profile, dir) = game("play-memory").await;
-        let default = game.memory(&instance).await;
-        assert!(default.launcher_mb >= default.min_mb && default.launcher_mb <= default.max_mb);
-        assert_eq!(default.custom_mb, None);
-        assert!(!dir.join("settings.json").exists());
-
-        let stored = game
-            .set_launcher_memory(&instance, default.min_mb + 100)
-            .await
-            .unwrap();
-
-        assert_eq!(stored.launcher_mb, default.min_mb);
-        assert_eq!(stored.in_effect_mb(), default.min_mb);
-        assert_eq!(game.memory(&instance).await, stored);
-        assert!(dir.join("settings.json").is_file());
-        assert!(!instance.folder().join("launcher.json").exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[tokio::test]
     async fn instance_keeps_its_own_memory_until_it_is_taken_away() {
         let (game, instance, _profile, dir) = game("play-memory-custom").await;
         let launcher_mb = game.memory(&instance).await.min_mb;
-        game.set_launcher_memory(&instance, launcher_mb)
-            .await
-            .unwrap();
+        set_launcher_memory(&game, launcher_mb).await.unwrap();
         let instance_file = instance.folder().join("launcher.json");
 
         let custom = game
@@ -1385,99 +1292,16 @@ mod tests {
         assert!(!instance.folder().join("launcher.json").exists());
 
         let stored = game.memory(&instance).await.min_mb;
-        game.set_launcher_memory(&instance, stored).await.unwrap();
+        set_launcher_memory(&game, stored).await.unwrap();
         std::fs::write(
             dir.join("settings.json"),
             format!(r#"{{"memoryMb":{stored},"somethingNewer":true}}"#),
         )
         .unwrap();
-        game.set_launcher_memory(&instance, stored).await.unwrap();
+        set_launcher_memory(&game, stored).await.unwrap();
 
         let untouched = std::fs::read_to_string(dir.join("settings.json")).unwrap();
         assert!(untouched.contains("somethingNewer"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[tokio::test]
-    async fn content_management_is_off_until_it_is_turned_on_and_stays_with_the_instance() {
-        let (game, instance, _profile, dir) = game("play-content-management").await;
-        let instance_file = instance.folder().join("launcher.json");
-        assert!(!game.content_management(&instance).await);
-        assert!(!instance_file.exists());
-
-        assert!(game.set_content_management(&instance, true).await.unwrap());
-
-        assert!(game.content_management(&instance).await);
-        assert_eq!(
-            std::fs::read_to_string(&instance_file).unwrap(),
-            "{\n  \"format\": 1,\n  \"contentManagement\": true\n}"
-        );
-        assert!(
-            !game
-                .content_management(&other_instance_in(&dir).await)
-                .await
-        );
-        assert!(!game_in(&dir)
-            .set_content_management(&instance, false)
-            .await
-            .unwrap());
-        assert!(!game.content_management(&instance).await);
-        assert!(!instance_file.exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[tokio::test]
-    async fn discord_presence_is_on_until_it_is_turned_off() {
-        let dir = scratch_dir("play-discord-presence");
-        let game = game_in(&dir);
-        let settings_file = dir.join("settings.json");
-        assert!(game.discord_presence().await);
-        assert!(!settings_file.exists());
-
-        assert!(!game.set_discord_presence(false).await.unwrap());
-
-        assert!(!game.discord_presence().await);
-        assert_eq!(
-            std::fs::read_to_string(&settings_file).unwrap(),
-            "{\n  \"format\": 1,\n  \"discordPresence\": false\n}"
-        );
-        assert!(game_in(&dir).set_discord_presence(true).await.unwrap());
-        assert!(game.discord_presence().await);
-        assert_eq!(
-            std::fs::read_to_string(&settings_file).unwrap(),
-            "{\n  \"format\": 1\n}"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[tokio::test]
-    async fn parallel_downloads_are_the_default_until_chosen() {
-        let dir = scratch_dir("play-parallel-downloads");
-        let game = game_in(&dir);
-        let settings_file = dir.join("settings.json");
-        assert_eq!(game.parallel_downloads().await.count(), 16);
-        assert!(!settings_file.exists());
-
-        let chosen = game
-            .set_parallel_downloads(ParallelDownloads::nearest(32))
-            .await
-            .unwrap();
-
-        assert_eq!(chosen.count(), 32);
-        assert_eq!(game.parallel_downloads().await, chosen);
-        assert_eq!(
-            std::fs::read_to_string(&settings_file).unwrap(),
-            "{\n  \"format\": 1,\n  \"parallelDownloads\": 32\n}"
-        );
-        game_in(&dir)
-            .set_parallel_downloads(ParallelDownloads::default())
-            .await
-            .unwrap();
-        assert_eq!(game.parallel_downloads().await.count(), 16);
-        assert_eq!(
-            std::fs::read_to_string(&settings_file).unwrap(),
-            "{\n  \"format\": 1\n}"
-        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1653,20 +1477,33 @@ mod tests {
         let min_mb = game.memory(&instance).await.min_mb;
 
         let refused = [
-            game.set_discord_presence(false).await.map(|_| ()),
+            game.save_launcher_settings(LauncherChange {
+                discord_presence: Some(false),
+                ..LauncherChange::default()
+            })
+            .await
+            .map(|_| ()),
             game.set_last_view(LastView::Instance {
                 id: instance.id.clone(),
             })
             .await,
-            game.set_launcher_memory(&instance, min_mb)
-                .await
-                .map(|_| ()),
+            set_launcher_memory(&game, min_mb).await,
             game.set_custom_memory(&instance, Some(min_mb))
                 .await
                 .map(|_| ()),
-            game.set_content_management(&instance, true)
-                .await
-                .map(|_| ()),
+            game.save_options(
+                &instance,
+                JvmContext {
+                    profile: None,
+                    others: &[],
+                },
+                OptionsChange {
+                    content_management: Some(true),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .map(|_| ()),
         ];
 
         for outcome in refused {
@@ -1699,7 +1536,11 @@ mod tests {
             .open(&launcher_file)
             .unwrap();
 
-        let refused = game.set_discord_presence(false).await;
+        let presence_off = || LauncherChange {
+            discord_presence: Some(false),
+            ..LauncherChange::default()
+        };
+        let refused = game.save_launcher_settings(presence_off()).await;
         let refused_too = game.set_custom_memory(&instance, Some(2048)).await;
 
         assert!(matches!(refused, Err(GameError::UnreadableSettings(_))));
@@ -1709,7 +1550,13 @@ mod tests {
         assert!(!instance.folder().join("launcher.json").exists());
         assert!(!part_files_in(&dir));
 
-        assert!(!game.set_discord_presence(false).await.unwrap());
+        assert!(
+            !game
+                .save_launcher_settings(presence_off())
+                .await
+                .unwrap()
+                .discord_presence
+        );
         let written: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&launcher_file).unwrap()).unwrap();
         assert_eq!(written["memoryMb"], 4096);
@@ -1816,7 +1663,7 @@ mod tests {
     #[tokio::test]
     async fn memory_of_a_second_instance_stays_its_own_when_the_launcher_has_another() {
         let (game, instance, _profile, dir) = game("play-memory-second").await;
-        game.set_launcher_memory(&instance, 2048).await.unwrap();
+        set_launcher_memory(&game, 2048).await.unwrap();
         let instance_file = instance.folder().join("launcher.json");
         std::fs::write(&instance_file, br#"{"memoryMb":3072}"#).unwrap();
 

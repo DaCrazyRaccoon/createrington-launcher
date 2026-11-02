@@ -1,3 +1,4 @@
+mod changes;
 mod crash;
 mod error;
 mod game;
@@ -9,6 +10,9 @@ mod settings;
 mod share;
 mod window;
 
+pub use changes::{
+    InstanceOptions, JavaChoice, LauncherChange, LauncherValues, MemoryChoice, OptionsChange,
+};
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind};
 pub use game::{Game, GameExit, Player, Playtime, QuickPlay};
@@ -21,12 +25,31 @@ pub use share::{LogShare, ShareError};
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
+
+    use launcher_core::config::Channel;
+    use launcher_install::{Instance, Instances};
+
+    use crate::Game;
 
     pub(crate) fn scratch_dir(test: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("launcher-game-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    pub(crate) fn game_in(dir: &Path) -> Game {
+        Game::new(dir.join("settings.json"), dir.join("logs"))
+    }
+
+    pub(crate) async fn instance_in(dir: &Path) -> Instance {
+        let instances = Instances::new(dir, Channel::Dev);
+        instances.list().await.unwrap().remove(0)
+    }
+
+    pub(crate) async fn other_instance_in(dir: &Path) -> Instance {
+        let instances = Instances::new(dir, Channel::Staging);
+        instances.list().await.unwrap().remove(0)
     }
 }
