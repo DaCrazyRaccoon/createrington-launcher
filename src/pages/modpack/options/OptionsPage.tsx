@@ -206,6 +206,7 @@ export function OptionsPage({
           >
             <Button
               variant="outline"
+              tone="destructive"
               size="sm"
               className="mb-1"
               disabled={action.busy}
@@ -230,7 +231,7 @@ export function OptionsPage({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={action.remove}>
+            <AlertDialogAction tone="destructive" onClick={action.remove}>
               Remove
             </AlertDialogAction>
           </AlertDialogFooter>

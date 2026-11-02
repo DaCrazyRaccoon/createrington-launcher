@@ -165,8 +165,8 @@ export function ScreenshotViewer({
         </Button>
         <Button
           variant="outline"
+          tone="destructive"
           size="sm"
-          className="text-destructive hover:text-destructive"
           aria-disabled={busy || undefined}
           onClick={remove}
         >

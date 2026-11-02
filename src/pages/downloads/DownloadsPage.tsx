@@ -281,7 +281,7 @@ function HistoryTable({
       {
         label: "Delete",
         icon: Trash2,
-        variant: "destructive",
+        tone: "destructive",
         hint: false,
         onClick: () => onForget([entry.id]),
       },
@@ -443,6 +443,7 @@ export function DownloadsPage({ downloads, notice }: DownloadsPageProps) {
             >
               <Button
                 variant="outline"
+                tone="destructive"
                 size="sm"
                 className="mb-1"
                 onClick={() => forgetThese(chosen)}

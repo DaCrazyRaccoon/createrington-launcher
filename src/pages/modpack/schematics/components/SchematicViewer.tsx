@@ -288,6 +288,7 @@ export function SchematicViewer({
             </span>
             <Button
               variant="outline"
+              tone="destructive"
               size="sm"
               onClick={() => setSwaps(NO_SWAPS)}
             >
@@ -311,8 +312,8 @@ export function SchematicViewer({
         </Button>
         <Button
           variant="outline"
+          tone="destructive"
           size="sm"
-          className="text-destructive hover:text-destructive"
           aria-disabled={busy || undefined}
           onClick={() => {
             if (!busy) setDeleting({ open: true, name: schematic.name });
@@ -419,7 +420,7 @@ export function SchematicViewer({
           <AlertDialogFooter>
             <AlertDialogCancel>Keep editing</AlertDialogCancel>
             <AlertDialogAction
-              variant="destructive"
+              tone="destructive"
               onClick={() => {
                 const go = leaving?.go;
                 setLeaving(null);
@@ -448,7 +449,7 @@ export function SchematicViewer({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              variant="destructive"
+              tone="destructive"
               onClick={() => {
                 setDeleting({ ...deleting, open: false });
                 void remove();

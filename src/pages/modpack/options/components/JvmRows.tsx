@@ -184,6 +184,7 @@ export function JvmRows({ jvm, settings, disabled }: JvmRowsProps) {
       >
         <Button
           variant="outline"
+          tone="destructive"
           size="sm"
           className="mb-1"
           disabled={disabled || isJvmDefault(settings)}

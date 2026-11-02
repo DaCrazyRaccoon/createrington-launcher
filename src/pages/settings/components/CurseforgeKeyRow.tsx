@@ -49,6 +49,7 @@ export function CurseforgeKeyRow() {
           <Button
             type="button"
             variant="outline"
+            tone="destructive"
             className="w-20"
             disabled={blocked}
             onClick={() => key.remove()}
