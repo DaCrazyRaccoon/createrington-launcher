@@ -73,7 +73,7 @@ export function useDraft<T extends DraftValues>(
   scope: string,
   store: Store<T>,
 ): Draft<T> {
-  const [pending, setPending] = useState<Partial<T>>({});
+  const [drafts, setDrafts] = useState<Record<string, Partial<T>>>({});
   const [refused, setRefused] = useState<Refusal<T> | null>(null);
   const [saving, setSaving] = useState(false);
   const [flashes, setFlashes] = useState(0);
@@ -82,7 +82,6 @@ export function useDraft<T extends DraftValues>(
 
   if (scope !== shownScope) {
     setShownScope(scope);
-    setPending({});
     setRefused(null);
     setSaving(false);
   }
@@ -91,8 +90,13 @@ export function useDraft<T extends DraftValues>(
     request.current += 1;
   }, [scope]);
 
+  const pending = drafts[scope] ?? {};
   const changes = stored ? changesOf(stored, pending) : {};
   const changed = Object.keys(changes).length > 0;
+
+  function update(of: string, next: (now: Partial<T>) => Partial<T>) {
+    setDrafts((all) => ({ ...all, [of]: next(all[of] ?? {}) }));
+  }
 
   return {
     values: stored && { ...stored, ...pending },
@@ -101,20 +105,21 @@ export function useDraft<T extends DraftValues>(
     refusal: refused,
     flashes,
     change(patch) {
-      setPending((now) => ({ ...now, ...patch }));
+      update(scope, (now) => ({ ...now, ...patch }));
       if (refused?.field != null && refused.field in patch) setRefused(null);
     },
     revert() {
       if (saving) return;
-      setPending({});
+      update(scope, () => ({}));
       setRefused(null);
     },
     save() {
       if (saving || !changed) return;
       const current = ++request.current;
       const live = () => current === request.current;
+      const of = scope;
       const settle = (fields: (keyof T)[]) => {
-        if (live()) setPending((now) => withoutSaved(now, changes, fields));
+        update(of, (now) => withoutSaved(now, changes, fields));
       };
       setSaving(true);
       setRefused(null);
