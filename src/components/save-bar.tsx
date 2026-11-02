@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, cn } from "@createrington/ui";
-import { LoaderCircle, Save, Undo2 } from "lucide-react";
+import { Save, Undo2 } from "lucide-react";
 import type { Draft, DraftValues } from "@/hooks/use-draft";
 
 const CHANGED = "You have unsaved changes";
@@ -80,24 +80,9 @@ export function SaveBar({ draft, fade, className }: SaveBarProps) {
           <Undo2 />
           Revert
         </Button>
-        <Button
-          tone="primary"
-          size="sm"
-          className="relative"
-          aria-busy={saving || undefined}
-          onClick={draft.save}
-        >
-          <span
-            className={cn("flex items-center gap-1.5", saving && "invisible")}
-          >
-            <Save />
-            Save
-          </span>
-          {saving && (
-            <span className="absolute inset-0 grid place-items-center">
-              <LoaderCircle className="animate-spin" />
-            </span>
-          )}
+        <Button tone="primary" size="sm" loading={saving} onClick={draft.save}>
+          <Save />
+          Save
         </Button>
       </div>
     </>
