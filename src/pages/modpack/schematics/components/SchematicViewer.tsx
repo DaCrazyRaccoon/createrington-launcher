@@ -130,6 +130,7 @@ export function SchematicViewer({
   const [saving, setSaving] = useState(false);
   const [writing, setWriting] = useState(false);
   const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const swaps = edits.file === schematic.file ? edits.value : NO_SWAPS;
   const picking = pick?.file === schematic.file ? pick.value : null;
   const swapCount = Object.keys(swaps).length;
@@ -185,7 +186,7 @@ export function SchematicViewer({
       previous: hasPrevious ? () => guarded(() => onStep(position - 2)) : null,
       next: hasNext ? () => guarded(() => onStep(position)) : null,
       close: () => guarded(onClose),
-      layered: picking !== null || saving || leaving !== null,
+      layered: picking !== null || saving || leaving !== null || deleting,
     };
   });
 
@@ -313,7 +314,9 @@ export function SchematicViewer({
           size="sm"
           className="text-destructive hover:text-destructive"
           aria-disabled={busy || undefined}
-          onClick={remove}
+          onClick={() => {
+            if (!busy) setDeleting(true);
+          }}
         >
           <Trash2 />
           Delete
@@ -425,6 +428,33 @@ export function SchematicViewer({
               }}
             >
               Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={deleting}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {schematic.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The schematic goes to the recycle bin.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                setDeleting(false);
+                void remove();
+              }}
+            >
+              Delete
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
