@@ -1,3 +1,7 @@
+## v0.4.9 (2026-11-02)
+
+- [fix] Ask for confirmation before deleting a schematic, showing its name in a dialog that sends it to the recycle bin
+
 ## v0.4.8 (2026-11-02)
 
 - [add] Create desktop shortcuts that start a modpack, join a server, or open a singleplayer world without showing the launcher
