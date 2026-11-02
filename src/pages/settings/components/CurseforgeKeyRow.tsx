@@ -1,4 +1,4 @@
-import { Button, cn, Input } from "@createrington/ui";
+import { Button, Input } from "@createrington/ui";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SettingText } from "@/components/ui/setting-rows";
 
@@ -19,7 +19,6 @@ export function CurseforgeKeyRow({
   const refusal =
     draft.refusal?.field === "curseforgeKey" ? draft.refusal.message : null;
   const problem = refusal ?? (held && keyStatus === "refused" ? REFUSED : null);
-  const blocked = !draft.values || draft.saving;
 
   return (
     <div className="flex min-h-9 items-center justify-between gap-4">
@@ -36,22 +35,22 @@ export function CurseforgeKeyRow({
           placeholder="Paste your key"
           value={held ? MASK : (typed ?? "")}
           readOnly={held}
-          disabled={blocked}
+          disabled={!draft.values}
           onChange={(event) =>
             draft.change({ curseforgeKey: event.target.value })
           }
           className="w-72 min-w-0"
         />
-        <Button
-          variant="outline"
-          tone="destructive"
-          className={cn("w-20", !held && "invisible")}
-          disabled={blocked || !held}
-          aria-hidden={!held || undefined}
-          onClick={() => draft.change({ curseforgeKey: "" })}
-        >
-          Remove
-        </Button>
+        {held && (
+          <Button
+            variant="outline"
+            tone="destructive"
+            className="w-20"
+            onClick={() => draft.change({ curseforgeKey: "" })}
+          >
+            Remove
+          </Button>
+        )}
       </div>
     </div>
   );
