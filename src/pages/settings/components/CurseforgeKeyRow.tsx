@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Button, Input } from "@createrington/ui";
 import { LoaderCircle } from "lucide-react";
-import { useCurseforgeKey } from "@/pages/settings/hooks/use-curseforge-key";
+import type { CurseforgeKey } from "@/pages/settings/hooks/use-curseforge-key";
 import { SettingText } from "@/components/ui/setting-rows";
 
 const NAME = "CurseForge API key";
@@ -9,8 +9,13 @@ const HINT = "Asks CurseForge directly for content";
 const REFUSED = "CurseForge refused this key";
 const MASK = "••••••••••••••••";
 
-export function CurseforgeKeyRow() {
-  const key = useCurseforgeKey();
+interface CurseforgeKeyRowProps {
+  curseforgeKey: CurseforgeKey;
+}
+
+export function CurseforgeKeyRow({
+  curseforgeKey: key,
+}: CurseforgeKeyRowProps) {
   const [draft, setDraft] = useState("");
   const loading = key.status === null;
   const held = key.status === "set" || key.status === "refused";
@@ -31,8 +36,10 @@ export function CurseforgeKeyRow() {
       onSubmit={submit}
       className="flex min-h-9 items-center justify-between gap-4"
     >
-      <SettingText name={NAME} hint={problem ?? HINT} problem={!!problem} />
-      <div className="flex items-center gap-2">
+      <div className="shrink-0">
+        <SettingText name={NAME} hint={problem ?? HINT} problem={!!problem} />
+      </div>
+      <div className="flex min-w-0 items-center gap-2">
         <Input
           type="password"
           autoComplete="off"
@@ -43,7 +50,7 @@ export function CurseforgeKeyRow() {
           readOnly={held}
           disabled={blocked}
           onChange={(event) => setDraft(event.target.value)}
-          className="w-72"
+          className="w-72 min-w-0"
         />
         {held ? (
           <Button

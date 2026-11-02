@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { Instance } from "@/lib/instances";
+import type { Page } from "@/lib/generated/Page";
 import { reportNoPage, reportPage } from "@/lib/launcher";
-import type { Page } from "@/hooks/use-navigation";
 
 export function usePresencePage(
   instance: Instance,

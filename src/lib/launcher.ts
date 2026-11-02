@@ -1,9 +1,20 @@
+import type { Channel } from "./generated/Channel";
 import type { LauncherInfo } from "./generated/LauncherInfo";
 import type { Page } from "./generated/Page";
 import type { ParallelDownloadsSetting } from "./generated/ParallelDownloadsSetting";
 import { invoke } from "./invoke";
 
-export type { LauncherInfo, ParallelDownloadsSetting };
+export type { Channel, LauncherInfo, ParallelDownloadsSetting };
+
+const CHANNEL_NAMES: Record<Channel, string> = {
+  dev: "dev",
+  staging: "preview",
+  production: "production",
+};
+
+export function channelName(channel: Channel): string {
+  return CHANNEL_NAMES[channel];
+}
 
 export function getLauncherInfo(): Promise<LauncherInfo> {
   return invoke<LauncherInfo>("launcher_info");
