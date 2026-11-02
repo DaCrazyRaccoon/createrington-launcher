@@ -3,7 +3,10 @@ import ReactDOM from "react-dom/client";
 import App from "@/App";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Toasts } from "@/components/toasts";
+import { guardAgainstBrowser } from "@/lib/browserGuard";
 import "@/index.css";
+
+if (import.meta.env.PROD) guardAgainstBrowser();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
