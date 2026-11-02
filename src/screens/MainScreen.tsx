@@ -12,6 +12,9 @@ import { useLogShare } from "@/hooks/use-log-share";
 import { useMainAction, type MainAction } from "@/hooks/use-main-action";
 import { useMemory } from "@/hooks/use-memory";
 import { useModpack } from "@/screens/hooks/use-modpack";
+import { useCurseforgeKey } from "@/pages/settings/hooks/use-curseforge-key";
+import { useDiscordPresence } from "@/pages/settings/hooks/use-discord-presence";
+import { useParallelDownloads } from "@/pages/settings/hooks/use-parallel-downloads";
 import { isSection, useNavigation } from "@/hooks/use-navigation";
 import { usePresencePage } from "@/screens/hooks/use-presence-page";
 import { useReleaseNotes } from "@/hooks/use-release-notes";
@@ -135,6 +138,9 @@ export function MainScreen({
   const memory = useMemory(instance.id, action.removals);
   const jvm = useJvm(instance.id, action.removals);
   const management = useContentManagement(instance.id, action.removals);
+  const presence = useDiscordPresence();
+  const parallelDownloads = useParallelDownloads();
+  const curseforgeKey = useCurseforgeKey();
   const sidebar = useSidebar();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] =
@@ -472,6 +478,9 @@ export function MainScreen({
         section={settingsSection}
         info={info}
         memory={memory}
+        presence={presence}
+        downloads={parallelDownloads}
+        curseforgeKey={curseforgeKey}
         playing={action.playing}
         onSectionChange={setSettingsSection}
         onClose={() => setSettingsOpen(false)}

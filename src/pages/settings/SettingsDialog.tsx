@@ -17,6 +17,9 @@ import { showFailure } from "@/lib/toasts";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import { DiscordPresenceRow } from "@/pages/settings/components/DiscordPresenceRow";
 import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
+import type { CurseforgeKey } from "@/pages/settings/hooks/use-curseforge-key";
+import type { DiscordPresence } from "@/pages/settings/hooks/use-discord-presence";
+import type { ParallelDownloads } from "@/pages/settings/hooks/use-parallel-downloads";
 import { DialogContent } from "@/components/ui/dialog";
 import { MemorySlider } from "@/components/ui/memory-slider";
 import { SettingRow } from "@/components/ui/setting-rows";
@@ -34,6 +37,9 @@ interface SettingsDialogProps {
   section: SettingsSection;
   info: LauncherInfo | null;
   memory: Memory;
+  presence: DiscordPresence;
+  downloads: ParallelDownloads;
+  curseforgeKey: CurseforgeKey;
   playing: boolean;
   onSectionChange: (section: SettingsSection) => void;
   onClose: () => void;
@@ -83,6 +89,9 @@ export function SettingsDialog({
   section,
   info,
   memory,
+  presence,
+  downloads,
+  curseforgeKey,
   playing,
   onSectionChange,
   onClose,
@@ -146,9 +155,9 @@ export function SettingsDialog({
               )}
             </Section>
             <Section id="launcher">
-              <DiscordPresenceRow />
-              <ParallelDownloadsRow />
-              <CurseforgeKeyRow />
+              <DiscordPresenceRow presence={presence} />
+              <ParallelDownloadsRow downloads={downloads} />
+              <CurseforgeKeyRow curseforgeKey={curseforgeKey} />
               <SettingRow name="Launcher log">
                 <Button
                   variant="outline"

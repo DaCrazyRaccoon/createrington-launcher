@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Button, Input } from "@createrington/ui";
 import { LoaderCircle } from "lucide-react";
-import { useCurseforgeKey } from "@/pages/settings/hooks/use-curseforge-key";
+import type { CurseforgeKey } from "@/pages/settings/hooks/use-curseforge-key";
 import { SettingText } from "@/components/ui/setting-rows";
 
 const NAME = "CurseForge API key";
@@ -9,8 +9,13 @@ const HINT = "Asks CurseForge directly for content";
 const REFUSED = "CurseForge refused this key";
 const MASK = "••••••••••••••••";
 
-export function CurseforgeKeyRow() {
-  const key = useCurseforgeKey();
+interface CurseforgeKeyRowProps {
+  curseforgeKey: CurseforgeKey;
+}
+
+export function CurseforgeKeyRow({
+  curseforgeKey: key,
+}: CurseforgeKeyRowProps) {
   const [draft, setDraft] = useState("");
   const loading = key.status === null;
   const held = key.status === "set" || key.status === "refused";
