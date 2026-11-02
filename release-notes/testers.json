@@ -1,5 +1,42 @@
 [
   {
+    "version": "0.4.8",
+    "date": "2026-11-02",
+    "summary": "You can now create desktop shortcuts to launch modpacks, join servers, or open worlds directly.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Desktop shortcuts",
+        "description": "Right-click a modpack, server, or world and choose Create shortcut to put a shortcut on your desktop. Double-clicking it starts the game directly without opening the launcher window."
+      },
+      {
+        "type": "added",
+        "title": "Right-click menus",
+        "description": "The library, servers, and saves pages now have right-click context menus with quick actions like Play, Join, Open folder, Copy address, and Create shortcut."
+      },
+      {
+        "type": "added",
+        "title": "Browser keys blocked in the app",
+        "description": "Keys like F5, Ctrl+P, and Ctrl+S no longer trigger browser actions inside the launcher. This also works on non-Latin keyboard layouts."
+      },
+      {
+        "type": "fixed",
+        "title": "Long toast messages no longer cut off",
+        "description": "Toast notifications with long text now wrap to multiple lines instead of being clipped."
+      },
+      {
+        "type": "fixed",
+        "title": "Tables fit the smallest window",
+        "description": "The servers and versions tables now fit inside the window at its smallest allowed size."
+      },
+      {
+        "type": "fixed",
+        "title": "Shortcut error handling",
+        "description": "When a shortcut cannot start (for example, the modpack is missing or another game is already running), the launcher shows the window and explains what happened."
+      }
+    ]
+  },
+  {
     "version": "0.4.7",
     "date": "2026-11-01",
     "summary": "Schematics can now be animated with a playback bar, blocks can be swapped and saved, and many more block types render in the viewer.",
