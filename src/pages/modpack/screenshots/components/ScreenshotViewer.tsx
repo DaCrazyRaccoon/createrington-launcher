@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { ScreenshotRow } from "@/lib/screenshots";
 import { CloseButton } from "@/components/ui/close-button";
+import { DestructiveButton } from "@/components/ui/destructive-button";
 
 interface ScreenshotViewerProps {
   screenshot: ScreenshotRow;
@@ -163,16 +164,14 @@ export function ScreenshotViewer({
           <FolderOpen />
           Files
         </Button>
-        <Button
-          variant="outline"
+        <DestructiveButton
           size="sm"
-          className="text-destructive hover:text-destructive"
           aria-disabled={busy || undefined}
           onClick={remove}
         >
           <Trash2 />
           Delete
-        </Button>
+        </DestructiveButton>
         <span className="bg-border mx-0.5 h-4 w-px" />
         <CloseButton label="Close" className="mx-2" onClick={onClose} />
       </div>

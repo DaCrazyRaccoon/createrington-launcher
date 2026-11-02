@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/data-table";
 import { DownloadIcon, StatusBadge } from "@/components/download-tiles";
 import { TitledPage } from "@/components/page-frame";
+import { DestructiveButton } from "@/components/ui/destructive-button";
 import { SelectionBar } from "@/components/ui/selection-bar";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 
@@ -441,15 +442,14 @@ export function DownloadsPage({ downloads, notice }: DownloadsPageProps) {
               label="Selected downloads"
               onClear={() => setSelected(NONE_SELECTED)}
             >
-              <Button
-                variant="outline"
+              <DestructiveButton
                 size="sm"
-                className="text-destructive hover:text-destructive mb-1"
+                className="mb-1"
                 onClick={() => forgetThese(chosen)}
               >
                 <Trash2 />
                 Delete
-              </Button>
+              </DestructiveButton>
             </SelectionBar>
           )}
         </section>

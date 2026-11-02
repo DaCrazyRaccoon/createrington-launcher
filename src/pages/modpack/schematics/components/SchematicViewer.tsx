@@ -32,6 +32,7 @@ import {
 } from "@/lib/schematics";
 import { showFailure, showSaved } from "@/lib/toasts";
 import { CloseButton } from "@/components/ui/close-button";
+import { DestructiveButton } from "@/components/ui/destructive-button";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { MaterialsList } from "@/pages/modpack/schematics/components/MaterialsList";
 import { SaveSchematicDialog } from "@/pages/modpack/schematics/components/SaveSchematicDialog";
@@ -286,14 +287,9 @@ export function SchematicViewer({
               {swapping && <LoaderCircle className="size-3.5 animate-spin" />}
               {modifiedLabel(swaps)}
             </span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-destructive hover:text-destructive"
-              onClick={() => setSwaps(NO_SWAPS)}
-            >
+            <DestructiveButton size="sm" onClick={() => setSwaps(NO_SWAPS)}>
               Discard
-            </Button>
+            </DestructiveButton>
             <Button size="sm" onClick={() => setSaving(true)}>
               <Save />
               Save
@@ -310,10 +306,8 @@ export function SchematicViewer({
           <FolderOpen />
           Files
         </Button>
-        <Button
-          variant="outline"
+        <DestructiveButton
           size="sm"
-          className="text-destructive hover:text-destructive"
           aria-disabled={busy || undefined}
           onClick={() => {
             if (!busy) setDeleting({ open: true, name: schematic.name });
@@ -321,7 +315,7 @@ export function SchematicViewer({
         >
           <Trash2 />
           Delete
-        </Button>
+        </DestructiveButton>
         <span className="bg-border mx-0.5 h-4 w-px" />
         <CloseButton
           label="Close"

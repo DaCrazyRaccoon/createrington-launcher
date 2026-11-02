@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Button, Input } from "@createrington/ui";
 import { LoaderCircle } from "lucide-react";
 import { useCurseforgeKey } from "@/pages/settings/hooks/use-curseforge-key";
+import { DestructiveButton } from "@/components/ui/destructive-button";
 import { SettingText } from "@/components/ui/setting-rows";
 
 const NAME = "CurseForge API key";
@@ -46,15 +47,14 @@ export function CurseforgeKeyRow() {
           className="w-72"
         />
         {held ? (
-          <Button
+          <DestructiveButton
             type="button"
-            variant="outline"
-            className="text-destructive hover:text-destructive w-20"
+            className="w-20"
             disabled={blocked}
             onClick={() => key.remove()}
           >
             {key.busy ? <LoaderCircle className="animate-spin" /> : "Remove"}
-          </Button>
+          </DestructiveButton>
         ) : (
           <Button
             type="submit"
