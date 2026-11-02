@@ -70,6 +70,7 @@ interface SidebarProps {
   onOpenInstance: (id: string) => void;
   onStop: () => void;
   onSignOut: () => void;
+  onOpenSettings: () => void;
   onReleaseNotes?: () => void;
 }
 
@@ -236,6 +237,7 @@ export function Sidebar({
   onOpenInstance,
   onStop,
   onSignOut,
+  onOpenSettings,
   onReleaseNotes,
 }: SidebarProps) {
   const offer = update.available;
@@ -402,9 +404,8 @@ export function Sidebar({
       <SidebarItem
         icon={<Settings className="size-[18px]" />}
         label="Settings"
-        current={navigation.page === "settings"}
         collapsed={collapsed}
-        onClick={() => navigation.go("settings")}
+        onClick={onOpenSettings}
       />
       {offer && (
         <SidebarItem

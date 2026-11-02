@@ -45,6 +45,37 @@ export function UnderlineTab({
   );
 }
 
+export function SideTabsList({
+  className,
+  ...props
+}: ComponentProps<typeof TabsList>) {
+  return (
+    <TabsList
+      className={cn(
+        "h-auto w-full flex-col items-stretch gap-0.5 rounded-none bg-transparent p-0",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function SideTab({
+  className,
+  ...props
+}: ComponentProps<typeof TabsTrigger>) {
+  return (
+    <TabsTrigger
+      className={cn(
+        "text-muted-foreground hover:text-foreground data-[state=active]:bg-secondary data-[state=active]:hover:bg-secondary h-9 flex-none justify-start gap-2.5 px-2.5 text-[13.5px] font-medium hover:bg-white/5 data-[state=active]:shadow-none [&_svg:not([class*='size-'])]:size-4.5",
+        POINTER_FOCUS,
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 export function SegmentTab({
   className,
   ...props

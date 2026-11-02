@@ -43,7 +43,10 @@ import { ModpackPage } from "@/pages/modpack/ModpackPage";
 import { PageFrame } from "@/components/page-frame";
 import { ReleaseNotesDialog } from "@/components/release-notes-dialog";
 import { ServersPage } from "@/pages/servers/ServersPage";
-import { SettingsPage, type SettingsTab } from "@/pages/settings/SettingsPage";
+import {
+  SettingsDialog,
+  type SettingsSection,
+} from "@/pages/settings/SettingsDialog";
 import { Sidebar } from "@/components/sidebar";
 import {
   StopGameDialog,
@@ -133,7 +136,14 @@ export function MainScreen({
   const jvm = useJvm(instance.id, action.removals);
   const management = useContentManagement(instance.id, action.removals);
   const sidebar = useSidebar();
-  usePresencePage(instance, navigation.page, navigation.inLibrary);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSection>("game");
+  usePresencePage(
+    instance,
+    settingsOpen ? "settings" : navigation.page,
+    navigation.inLibrary,
+  );
   const sitePack =
     instance.origin.source === "modrinth" ||
     instance.origin.source === "curseforge";
@@ -198,11 +208,10 @@ export function MainScreen({
   const inLibrary = navigation.inLibrary;
   const go = navigation.go;
   const [stopping, setStopping] = useState<StopTarget | null>(null);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("game");
 
-  function openSettings(tab: SettingsTab) {
-    setSettingsTab(tab);
-    navigation.go("settings");
+  function openSettings(section?: SettingsSection) {
+    if (section) setSettingsSection(section);
+    setSettingsOpen(true);
   }
   if (stopping && library.playing !== stopping.id) setStopping(null);
 
@@ -384,6 +393,7 @@ export function MainScreen({
           onOpenInstance={(id) => openInstance(id, "open")}
           onStop={() => setStopping({ id: instance.id, name: modpack.name })}
           onSignOut={session.signOut}
+          onOpenSettings={() => openSettings()}
           onReleaseNotes={
             releaseNotes.notes.length > 0 ? releaseNotes.show : undefined
           }
@@ -409,16 +419,7 @@ export function MainScreen({
               onInstallPack={installPack}
               onCreated={(created) => openInstance(created.id, "install")}
               onImported={imported}
-              onOpenSettings={() => openSettings("launcher")}
-            />
-          ) : navigation.page === "settings" ? (
-            <SettingsPage
-              info={info}
-              memory={memory}
-              playing={action.playing}
-              tab={settingsTab}
-              notice={notice}
-              onTabChange={setSettingsTab}
+              onOpenSettings={() => openSettings("integrations")}
             />
           ) : navigation.page === "downloads" ? (
             <DownloadsPage downloads={downloads} notice={notice} />
@@ -460,12 +461,21 @@ export function MainScreen({
               }
               notice={notice}
               onOpenSettings={() => openSettings("game")}
-              onOpenKeySettings={() => openSettings("launcher")}
+              onOpenKeySettings={() => openSettings("integrations")}
               onOpenScreenshots={() => navigation.go("screenshots")}
             />
           )}
         </PageFrame>
       </div>
+      <SettingsDialog
+        open={settingsOpen}
+        section={settingsSection}
+        info={info}
+        memory={memory}
+        playing={action.playing}
+        onSectionChange={setSettingsSection}
+        onClose={() => setSettingsOpen(false)}
+      />
       <ReleaseNotesDialog view={releaseNotes} />
       <StopGameDialog
         target={stopping}
