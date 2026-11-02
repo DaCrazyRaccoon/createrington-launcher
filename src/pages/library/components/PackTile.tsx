@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import type { Modpack } from "@/lib/modpack";
 import { InstanceIcon } from "@/components/instance-icon";
 
@@ -12,11 +12,15 @@ export interface PackItem {
   status: ReactNode;
   action: ReactNode;
   onOpen?: () => void;
+  onMenu?: (event: MouseEvent<Element>) => void;
 }
 
 export function PackTile({ item }: { item: PackItem }) {
   return (
-    <div className="group/art relative flex min-w-0 items-center gap-3 rounded-md p-2 transition-colors hover:bg-white/4">
+    <div
+      className="group/art relative flex min-w-0 items-center gap-3 rounded-md p-2 transition-colors hover:bg-white/4"
+      onContextMenu={item.onMenu}
+    >
       {item.onOpen && (
         <button
           type="button"

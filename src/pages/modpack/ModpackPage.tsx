@@ -91,6 +91,7 @@ export function ModpackPage({
     return (
       <SavesPage
         key={instance}
+        instance={instance}
         saves={saves}
         action={action}
         gameElsewhere={gameElsewhere}

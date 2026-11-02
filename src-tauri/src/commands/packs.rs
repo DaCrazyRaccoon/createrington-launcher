@@ -6,7 +6,8 @@ use launcher_install::{
     InstallError, InstallFailure, Installers, Instance, InstanceId, Instances, PackHits, PackState,
     PackVersions,
 };
-use tauri::{AppHandle, State};
+use launcher_shortcuts::Icons;
+use tauri::{AppHandle, Manager, State};
 
 use super::{instance_at_rest, page_of, site_of, tidy_shared};
 
@@ -132,6 +133,9 @@ pub async fn pack_remove(
     let instance = instance_at_rest(&instance, &instances, &game).await?;
     installers.remove(&instance).await?;
     game.remove_logs(&instance).await;
+    if let Err(error) = app.state::<Icons>().forget(&instance.id.to_string()).await {
+        log::warn!("the shortcut icon of {} stays: {error}", instance.id);
+    }
     tidy_shared(&app);
     Ok(())
 }

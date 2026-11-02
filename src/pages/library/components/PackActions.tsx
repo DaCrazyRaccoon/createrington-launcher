@@ -1,4 +1,4 @@
-import { Button } from "@createrington/ui";
+import { Button, DropdownMenuItem } from "@createrington/ui";
 import { Download, ExternalLink, Play, Square } from "lucide-react";
 import type { LibraryEntry } from "@/pages/library/hooks/use-library";
 import { BANNED_HINT } from "@/lib/mainAction";
@@ -21,6 +21,35 @@ function actionIcon(entry: LibraryEntry) {
   return entry.action === "play" ? <Play /> : <Download />;
 }
 
+function runBlocked(entry: LibraryEntry, gameRunning: boolean) {
+  const blocked = gameRunning && entry.action === "play" && !entry.busy;
+  const banned = entry.door === "banned";
+  return {
+    blocked,
+    banned,
+    disabled:
+      blocked || banned || !entry.known || (entry.busy && !entry.playing),
+  };
+}
+
+export function RunMenuItem({
+  entry,
+  gameRunning,
+  onRun,
+  onStop,
+}: Omit<RunButtonProps, "labelled">) {
+  const { disabled } = runBlocked(entry, gameRunning);
+  return (
+    <DropdownMenuItem
+      disabled={disabled}
+      onSelect={entry.playing ? onStop : onRun}
+    >
+      {actionIcon(entry)}
+      {entry.label}
+    </DropdownMenuItem>
+  );
+}
+
 export function RunButton({
   entry,
   gameRunning,
@@ -28,10 +57,7 @@ export function RunButton({
   onRun,
   onStop,
 }: RunButtonProps) {
-  const blocked = gameRunning && entry.action === "play" && !entry.busy;
-  const banned = entry.door === "banned";
-  const disabled =
-    blocked || banned || !entry.known || (entry.busy && !entry.playing);
+  const { blocked, banned, disabled } = runBlocked(entry, gameRunning);
 
   return (
     <Hint

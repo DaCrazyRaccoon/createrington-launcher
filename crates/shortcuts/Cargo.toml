@@ -1,0 +1,25 @@
+[package]
+name = "launcher-shortcuts"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+bindings = ["dep:ts-rs", "launcher-install/bindings"]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["gif", "ico", "jpeg", "png", "webp"] }
+launcher-install = { path = "../install" }
+log = "0.4"
+reqwest.workspace = true
+serde.workspace = true
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "rt"] }
+ts-rs = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "rt-multi-thread"] }

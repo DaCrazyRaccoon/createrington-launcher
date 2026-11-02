@@ -24,6 +24,7 @@ import {
   Pencil,
   RefreshCw,
   Sprout,
+  SquareArrowOutUpRight,
   Trash2,
   X,
 } from "lucide-react";
@@ -49,6 +50,8 @@ import {
   type Backup,
   type WorldRow,
 } from "@/lib/saves";
+import { createShortcut } from "@/lib/shortcuts";
+import { showFailure, showShortcutMade } from "@/lib/toasts";
 import { trackWidths } from "@/lib/trackWidths";
 import { whenLabel } from "@/lib/when";
 import { DataTableScroller } from "@/components/ui/data-table";
@@ -70,6 +73,7 @@ import {
 type SavesTab = "worlds" | "backups";
 
 interface SavesPageProps {
+  instance: string;
   saves: Saves;
   action: MainAction;
   gameElsewhere: boolean;
@@ -319,6 +323,7 @@ function Message({ title, text }: { title: string; text: string }) {
 }
 
 export function SavesPage({
+  instance,
   saves,
   action,
   gameElsewhere,
@@ -546,6 +551,17 @@ export function SavesPage({
             <DropdownMenuItem onSelect={() => saves.openWorld(world.folder)}>
               <FolderOpen />
               Open folder
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={world.damaged}
+              onSelect={() =>
+                createShortcut(instance, world.name, { world: world.folder })
+                  .then(showShortcutMade)
+                  .catch(showFailure)
+              }
+            >
+              <SquareArrowOutUpRight />
+              Create shortcut
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem

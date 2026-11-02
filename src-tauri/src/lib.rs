@@ -9,7 +9,7 @@ use std::{convert::Infallible, sync::Arc};
 
 use launcher_auth::{Auth, Build, KeyringStore, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
-use launcher_core::config;
+use launcher_core::{config, launch::LaunchRequest};
 use launcher_game::{Game, LogShare};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
 use launcher_presence::Presence;
@@ -17,14 +17,19 @@ use launcher_saves::Saves;
 use launcher_schematics::Schematics;
 use launcher_screenshots::Screenshots;
 use launcher_servers::Servers;
+use launcher_shortcuts::Icons;
 use tauri::{Manager, WebviewWindowBuilder};
 
 use crate::{
     adapters::{Keyring, ManagedSession},
-    commands::update::{PendingUpdate, UpdateProgress},
+    commands::{
+        shortcuts::PendingLaunch,
+        update::{PendingUpdate, UpdateProgress},
+    },
 };
 
 const MEMBERSHIP_FILE: &str = "membership.json";
+const SHORTCUT_ICONS: &str = "shortcuts";
 
 pub fn run() {
     plugins::log_panics();
@@ -49,9 +54,13 @@ pub fn run() {
         );
     }
 
+    let launch = LaunchRequest::from_args(plugins::launch_args());
+    let launched = launch.as_ref().map(|request| request.instance.clone());
+
     builder
         .manage(PendingUpdate::default())
         .manage(UpdateProgress::default())
+        .manage(PendingLaunch::new(launch))
         .setup(move |app| {
             let root = app.path().app_local_data_dir()?;
             let layout = Layout::new(&root);
@@ -92,6 +101,7 @@ pub fn run() {
             app.manage(Screenshots::new(&layout));
             app.manage(Saves::new());
             app.manage(Schematics::new(layout.shared(), layout.cache()));
+            app.manage(Icons::new(layout.data().join(SHORTCUT_ICONS))?);
             app.manage(modrinth);
             app.manage(Changelogs::new());
             app.manage(Categories::new());
@@ -109,9 +119,15 @@ pub fn run() {
             });
             let windows = &app.config().app.windows;
             for window in windows.iter().filter(|window| !window.create) {
-                WebviewWindowBuilder::from_config(app.handle(), window)?
+                let built = WebviewWindowBuilder::from_config(app.handle(), window)?
                     .data_directory(layout.webview())
+                    .visible(launched.is_none())
+                    .focused(launched.is_none())
                     .build()?;
+                if launched.is_some() {
+                    built.minimize()?;
+                    built.show()?;
+                }
             }
             let info = config::launcher_info();
             log::info!(
@@ -119,6 +135,9 @@ pub fn run() {
                 info.version,
                 info.channel
             );
+            if let Some(instance) = &launched {
+                log::info!("launcher started by a shortcut to {instance}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -128,6 +147,7 @@ pub fn run() {
             commands::launcher::release_notes,
             commands::launcher::release_notes_seen,
             commands::launcher::logs_open,
+            commands::launcher::window_show,
             commands::update::update_check,
             commands::update::update_install,
             commands::update::update_progress,
@@ -254,7 +274,9 @@ pub fn run() {
             commands::schematics::schematics_import,
             commands::schematics::schematic_delete,
             commands::schematics::schematic_reveal,
-            commands::schematics::schematics_folder_open
+            commands::schematics::schematics_folder_open,
+            commands::shortcuts::launch_request_take,
+            commands::shortcuts::shortcut_create
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

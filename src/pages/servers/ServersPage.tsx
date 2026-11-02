@@ -1,6 +1,23 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Badge, Button, cn, Input, Skeleton, Tabs } from "@createrington/ui";
-import { RefreshCw, Search, Server, Star, X } from "lucide-react";
+import {
+  Badge,
+  Button,
+  cn,
+  DropdownMenuItem,
+  Input,
+  Skeleton,
+  Tabs,
+} from "@createrington/ui";
+import {
+  Copy,
+  Play,
+  RefreshCw,
+  Search,
+  Server,
+  SquareArrowOutUpRight,
+  Star,
+  X,
+} from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Servers } from "@/pages/servers/hooks/use-servers";
 import type { Instance } from "@/lib/instances";
@@ -18,12 +35,19 @@ import {
   type ServerRow,
   type ServerState,
 } from "@/lib/servers";
+import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
+import { createShortcut } from "@/lib/shortcuts";
+import { showFailure, showSaved, showShortcutMade } from "@/lib/toasts";
 import { trackWidths } from "@/lib/trackWidths";
 import { ContentIcon } from "@/components/content-tiles";
+import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { Hint } from "@/components/ui/hint";
 import { StillImage } from "@/components/ui/still-image";
-import { JoinServerDialog } from "@/pages/servers/components/JoinServerDialog";
+import {
+  JoinServerDialog,
+  type ServerPick,
+} from "@/pages/servers/components/JoinServerDialog";
 import { Motd } from "@/pages/servers/components/Motd";
 import { TitledPage } from "@/components/page-frame";
 import { PlayerHead } from "@/components/player-head";
@@ -68,8 +92,8 @@ const ROW_PADDING = 24;
 const ROW_GAP = 14;
 const COLUMNS = [
   { width: 56, grow: 0 },
-  { width: 240 },
-  { width: 200 },
+  { width: 230 },
+  { width: 188 },
   { width: 100, grow: 0 },
 ];
 const TRACKS = trackWidths(
@@ -264,6 +288,12 @@ export function ServersPage({
   const [tab, setTab] = useState<ServerFilter>("all");
   const [search, setSearch] = useState("");
   const [choosing, setChoosing] = useState<ServerRow | null>(null);
+  const [purpose, setPurpose] = useState<ServerPick>("join");
+  const [menu, setMenu] = useState<{
+    row: ServerRow;
+    at: MenuPoint;
+    open: boolean;
+  } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const rows = servers.rows;
@@ -287,6 +317,30 @@ export function ServersPage({
       .map((id) => known.get(id))
       .filter((listed): listed is Instance => listed !== undefined);
   const reason = action.playing ? PLAYING_HINT : action.busy ? BUSY_HINT : null;
+
+  function makeShortcut(instance: string, row: ServerRow) {
+    createShortcut(instance, row.name, { server: row.key })
+      .then(showShortcutMade)
+      .catch(showFailure);
+  }
+
+  function pickFor(row: ServerRow, wanted: ServerPick) {
+    if (row.instances.length > 1) {
+      setPurpose(wanted);
+      setChoosing(row);
+    } else if (wanted === "join") {
+      onJoin(row.instances[0], row.key);
+    } else {
+      makeShortcut(row.instances[0], row);
+    }
+  }
+
+  function copyAddress(row: ServerRow) {
+    navigator.clipboard
+      .writeText(row.key)
+      .then(() => showSaved("Address copied", row.key))
+      .catch(showFailure);
+  }
 
   function changeTab(next: string) {
     setTab(next as ServerFilter);
@@ -410,6 +464,9 @@ export function ServersPage({
                       data-row-key={row.key}
                       className={ROW}
                       style={ROW_STYLE}
+                      onContextMenu={(event) =>
+                        setMenu({ row, at: menuPointOf(event), open: true })
+                      }
                     >
                       <ServerIcon
                         row={row}
@@ -419,11 +476,7 @@ export function ServersPage({
                       <StatusCell row={row} />
                       <JoinButton
                         reason={reason}
-                        onJoin={() =>
-                          row.instances.length > 1
-                            ? setChoosing(row)
-                            : onJoin(row.instances[0], row.key)
-                        }
+                        onJoin={() => pickFor(row, "join")}
                       />
                     </li>
                   ))}
@@ -433,12 +486,40 @@ export function ServersPage({
           </div>
         </section>
       </TitledPage>
+      <ContextMenu
+        at={menu?.open ? menu.at : null}
+        label={menu?.row.name ?? "Server"}
+        onClose={() => setMenu((shown) => shown && { ...shown, open: false })}
+      >
+        {menu && (
+          <>
+            <DropdownMenuItem
+              disabled={reason !== null}
+              onSelect={() => pickFor(menu.row, "join")}
+            >
+              <Play />
+              Join
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => pickFor(menu.row, "shortcut")}>
+              <SquareArrowOutUpRight />
+              Create shortcut
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => copyAddress(menu.row)}>
+              <Copy />
+              Copy address
+            </DropdownMenuItem>
+          </>
+        )}
+      </ContextMenu>
       <JoinServerDialog
         server={choosing}
+        purpose={purpose}
         instances={servers.instances}
         onPick={(picked, server) => {
+          const row = choosing;
           setChoosing(null);
-          onJoin(picked, server);
+          if (purpose === "join") onJoin(picked, server);
+          else if (row) makeShortcut(picked, row);
         }}
         onClose={() => setChoosing(null)}
       />

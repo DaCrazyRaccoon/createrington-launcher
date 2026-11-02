@@ -1,4 +1,9 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "./invoke";
+
+export function showWindow(): Promise<void> {
+  return invoke<void>("window_show");
+}
 
 export function minimizeWindow(): Promise<void> {
   return Promise.resolve().then(() => getCurrentWindow().minimize());

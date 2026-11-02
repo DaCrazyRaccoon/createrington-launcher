@@ -1,22 +1,26 @@
 import { useState, type ReactNode } from "react";
-import { Button } from "@createrington/ui";
-import { Plus } from "lucide-react";
+import { Button, DropdownMenuItem } from "@createrington/ui";
+import { FolderOpen, Plus, SquareArrowOutUpRight } from "lucide-react";
 import { useToday } from "@/hooks/use-today";
 import type { Library, LibraryEntry } from "@/pages/library/hooks/use-library";
 import { useLibraryView } from "@/pages/library/hooks/use-library-view";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { ImportStarted } from "@/lib/importing";
-import type { Instance } from "@/lib/instances";
+import { openInstanceFolder, type Instance } from "@/lib/instances";
 import { openApplyPage } from "@/lib/launcher";
 import type { FeaturedPack } from "@/lib/packs";
+import { createShortcut } from "@/lib/shortcuts";
+import { showFailure, showShortcutMade } from "@/lib/toasts";
 import {
   byRecentPlay,
   nameMatches,
   sorted,
   type LibrarySort,
 } from "@/lib/library";
+import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { whenLabel } from "@/lib/when";
+import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { TitledPage } from "@/components/page-frame";
 import { SearchField } from "@/components/ui/search-field";
@@ -26,7 +30,7 @@ import {
   LibraryToolbar,
   type LibraryFilter,
 } from "@/pages/library/components/LibraryToolbar";
-import { RunButton } from "@/pages/library/components/PackActions";
+import { RunButton, RunMenuItem } from "@/pages/library/components/PackActions";
 import { PackStatus } from "@/pages/library/components/PackStatus";
 import type { PackItem } from "@/pages/library/components/PackTile";
 import { Shelf } from "@/pages/library/components/Shelf";
@@ -83,6 +87,11 @@ export function LibraryPage({
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [sort, setSort] = useState<LibrarySort>("recent");
   const [adding, setAdding] = useState(false);
+  const [menu, setMenu] = useState<{
+    id: string;
+    at: MenuPoint;
+    open: boolean;
+  } | null>(null);
   const { view, setView } = useLibraryView();
   const today = useToday();
   const now = new Date(today);
@@ -99,6 +108,11 @@ export function LibraryPage({
     return at === null
       ? NOT_PLAYED
       : whenLabel(new Date(at * MS_PER_SECOND), now);
+  }
+
+  function run(entry: LibraryEntry) {
+    if (entry.door === "apply") openApplyPage().catch(() => undefined);
+    else onRun(entry.id);
   }
 
   function installedItem(entry: LibraryEntry): PackItem {
@@ -121,17 +135,19 @@ export function LibraryPage({
         <RunButton
           entry={entry}
           gameRunning={gameRunning}
-          onRun={() =>
-            entry.door === "apply"
-              ? openApplyPage().catch(() => undefined)
-              : onRun(entry.id)
-          }
+          onRun={() => run(entry)}
           onStop={() => onStop(entry.id, entry.name)}
         />
       ),
       onOpen: () => onOpen(entry.id),
+      onMenu: (event) =>
+        setMenu({ id: entry.id, at: menuPointOf(event), open: true }),
     };
   }
+
+  const menuEntry = menu
+    ? entries.find((entry) => entry.id === menu.id)
+    : undefined;
 
   function matching<T extends { name: string }>(items: T[]): T[] {
     return items.filter((item) => nameMatches(item.name, search));
@@ -223,6 +239,40 @@ export function LibraryPage({
           </DataTableScroller>
         </div>
       </section>
+      <ContextMenu
+        at={menuEntry && menu?.open ? menu.at : null}
+        label={menuEntry?.name ?? "Modpack"}
+        onClose={() => setMenu((shown) => shown && { ...shown, open: false })}
+      >
+        {menuEntry && (
+          <>
+            <RunMenuItem
+              entry={menuEntry}
+              gameRunning={gameRunning}
+              onRun={() => run(menuEntry)}
+              onStop={() => onStop(menuEntry.id, menuEntry.name)}
+            />
+            <DropdownMenuItem
+              onSelect={() =>
+                createShortcut(menuEntry.id, menuEntry.name)
+                  .then(showShortcutMade)
+                  .catch(showFailure)
+              }
+            >
+              <SquareArrowOutUpRight />
+              Create shortcut
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() =>
+                openInstanceFolder(menuEntry.id).catch(showFailure)
+              }
+            >
+              <FolderOpen />
+              Open folder
+            </DropdownMenuItem>
+          </>
+        )}
+      </ContextMenu>
       <AddInstanceDialog
         open={adding}
         featured={library.featured}

@@ -1,3 +1,14 @@
+## v0.4.8 (2026-11-02)
+
+- [add] Create desktop shortcuts that start a modpack, join a server, or open a singleplayer world without showing the launcher
+- [add] Right-click context menus on the library, servers, and saves pages for quick actions and shortcut creation
+- [add] Block browser-native keys and the context menu in production builds, matching physical key codes so it works on non-Latin layouts
+- [add] Show the launcher window with a message when a shortcut cannot start because the modpack is missing or another game is running
+- [add] Fall back to the launcher icon for Linux shortcuts when the modpack has none, and clean up shortcut icons when a modpack is removed
+- [add] Require the folder token before a second launcher instance can hand over launch arguments
+- [fix] Wrap long toast messages instead of cutting them off at the edge
+- [fix] Fit the servers and versions tables within the smallest window size
+
 ## v0.4.7 (2026-11-01)
 
 ### schematics
