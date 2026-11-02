@@ -2,7 +2,9 @@ use launcher_game::{
     Game, GameFailure, InstanceOptions, JvmContext, LastView, LauncherChange, LauncherValues,
     OptionsChange,
 };
-use launcher_install::{Installers, Instance, InstanceId, Instances, LaunchProfile};
+use launcher_install::{
+    Installers, Instance, InstanceId, Instances, LaunchProfile, ParallelDownloads,
+};
 use launcher_presence::Presence;
 use tauri::State;
 
@@ -41,6 +43,7 @@ pub async fn launcher_settings_save(
     installers: State<'_, Installers>,
 ) -> Result<LauncherValues, GameFailure> {
     let switches = change.discord_presence.is_some();
+    let downloads = change.parallel_downloads.is_some();
     let saving = game.save_launcher_settings(change);
     let saved = match switches {
         true => {
@@ -50,7 +53,11 @@ pub async fn launcher_settings_save(
         }
         false => saving.await?,
     };
-    installers.set_parallel_downloads(game.parallel_downloads().await);
+    if downloads {
+        installers.set_parallel_downloads(ParallelDownloads::nearest(
+            saved.parallel_downloads.count.into(),
+        ));
+    }
     Ok(saved)
 }
 
