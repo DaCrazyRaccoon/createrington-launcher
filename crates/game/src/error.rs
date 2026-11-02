@@ -33,9 +33,9 @@ pub enum GameError {
     Start(#[source] io::Error),
     #[error("The launcher lost track of the game.")]
     Wait(#[source] io::Error),
-    #[error("Could not save the setting.")]
+    #[error("Could not save the settings.")]
     Settings(#[source] io::Error),
-    #[error("Could not read the stored settings, so the setting was not changed.")]
+    #[error("Could not read the stored settings, so nothing was changed.")]
     UnreadableSettings(#[source] io::Error),
     #[error("A world of this modpack is still being changed. Play once it is done.")]
     WorldInUse,

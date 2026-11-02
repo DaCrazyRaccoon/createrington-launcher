@@ -9,7 +9,6 @@ import {
 } from "@createrington/ui";
 import { AppWindow, FolderOpen, Gamepad2, type LucideIcon } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
-import type { Memory } from "@/hooks/use-memory";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
@@ -17,9 +16,8 @@ import { showFailure } from "@/lib/toasts";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import { DiscordPresenceRow } from "@/pages/settings/components/DiscordPresenceRow";
 import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
-import type { CurseforgeKey } from "@/pages/settings/hooks/use-curseforge-key";
-import type { DiscordPresence } from "@/pages/settings/hooks/use-discord-presence";
-import type { ParallelDownloads } from "@/pages/settings/hooks/use-parallel-downloads";
+import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { SaveBar } from "@/components/save-bar";
 import { DialogContent } from "@/components/ui/dialog";
 import { MemorySlider } from "@/components/ui/memory-slider";
 import { SettingRow } from "@/components/ui/setting-rows";
@@ -36,10 +34,7 @@ interface SettingsDialogProps {
   open: boolean;
   section: SettingsSection;
   info: LauncherInfo | null;
-  memory: Memory;
-  presence: DiscordPresence;
-  downloads: ParallelDownloads;
-  curseforgeKey: CurseforgeKey;
+  form: SettingsForm;
   playing: boolean;
   onSectionChange: (section: SettingsSection) => void;
   onClose: () => void;
@@ -56,7 +51,7 @@ function Section({
 
   return (
     <TabsContent value={id} className="min-h-0 overflow-y-auto" tabIndex={-1}>
-      <div className="flex flex-col gap-5 px-7 pt-5 pb-6">
+      <div className="flex flex-col gap-5 px-7 pt-5 pb-22">
         <h2 className="flex h-8 items-center text-base font-semibold">
           {label}
         </h2>
@@ -88,15 +83,13 @@ export function SettingsDialog({
   open,
   section,
   info,
-  memory,
-  presence,
-  downloads,
-  curseforgeKey,
+  form,
   playing,
   onSectionChange,
   onClose,
 }: SettingsDialogProps) {
-  const settings = memory.settings;
+  const { stored, draft } = form;
+  const chooseMemory = (memoryMb: number) => draft.change({ memoryMb });
 
   return (
     <Dialog
@@ -136,28 +129,28 @@ export function SettingsDialog({
             </div>
             {info && <AboutFooter info={info} />}
           </div>
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="relative flex min-w-0 flex-1 flex-col">
             <Section id="game">
-              {settings && (
+              {stored && draft.values && (
                 <SettingRow
                   name="Memory allocation"
                   hint="How much memory Minecraft may use"
                 >
                   <MemorySlider
                     label="Memory allocation"
-                    memoryMb={settings.launcherMb}
-                    range={settings}
-                    disabled={playing}
-                    onMove={memory.moveLauncher}
-                    onChoose={memory.chooseLauncher}
+                    memoryMb={draft.values.memoryMb}
+                    range={stored.memory}
+                    disabled={playing || draft.saving}
+                    onMove={chooseMemory}
+                    onChoose={chooseMemory}
                   />
                 </SettingRow>
               )}
             </Section>
             <Section id="launcher">
-              <DiscordPresenceRow presence={presence} />
-              <ParallelDownloadsRow downloads={downloads} />
-              <CurseforgeKeyRow curseforgeKey={curseforgeKey} />
+              <DiscordPresenceRow form={form} />
+              <ParallelDownloadsRow form={form} />
+              <CurseforgeKeyRow form={form} />
               <SettingRow name="Launcher log">
                 <Button
                   variant="outline"
@@ -169,6 +162,11 @@ export function SettingsDialog({
                 </Button>
               </SettingRow>
             </Section>
+            <SaveBar
+              draft={draft}
+              fade="from-background"
+              className="inset-x-7"
+            />
           </div>
         </Tabs>
       </DialogContent>

@@ -1,0 +1,135 @@
+import { useEffect, useRef, useState } from "react";
+import { isFailure } from "@/lib/failure";
+
+export type DraftValues = Record<string, string | number | boolean | null>;
+
+export interface Refusal<T extends DraftValues> {
+  field: keyof T | null;
+  message: string;
+}
+
+export type Store<T extends DraftValues> = (
+  changes: Partial<T>,
+  settled: (fields: (keyof T)[]) => void,
+) => Promise<void>;
+
+export interface Draft<T extends DraftValues> {
+  values: T | null;
+  changed: boolean;
+  saving: boolean;
+  refusal: Refusal<T> | null;
+  flashes: number;
+  change: (patch: Partial<T>) => void;
+  revert: () => void;
+  save: () => void;
+  holds: () => boolean;
+}
+
+const NOT_SAVED = "The settings could not be saved.";
+
+export function refusal<T extends DraftValues>(
+  field: keyof T | null,
+  error: unknown,
+): Refusal<T> {
+  return { field, message: isFailure(error) ? error.message : NOT_SAVED };
+}
+
+function isRefusal<T extends DraftValues>(error: unknown): error is Refusal<T> {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "field" in error &&
+    "message" in error
+  );
+}
+
+function changesOf<T extends DraftValues>(
+  stored: T,
+  pending: Partial<T>,
+): Partial<T> {
+  const changes: Partial<T> = {};
+  for (const field of Object.keys(pending) as (keyof T)[]) {
+    if (!Object.is(pending[field], stored[field])) {
+      changes[field] = pending[field];
+    }
+  }
+  return changes;
+}
+
+function without<T extends DraftValues>(
+  pending: Partial<T>,
+  fields: (keyof T)[],
+): Partial<T> {
+  const left = { ...pending };
+  for (const field of fields) delete left[field];
+  return left;
+}
+
+export function useDraft<T extends DraftValues>(
+  stored: T | null,
+  scope: string,
+  store: Store<T>,
+): Draft<T> {
+  const [pending, setPending] = useState<Partial<T>>({});
+  const [refused, setRefused] = useState<Refusal<T> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [flashes, setFlashes] = useState(0);
+  const [shownScope, setShownScope] = useState(scope);
+  const request = useRef(0);
+
+  if (scope !== shownScope) {
+    setShownScope(scope);
+    setPending({});
+    setRefused(null);
+    setSaving(false);
+  }
+
+  useEffect(() => {
+    request.current += 1;
+  }, [scope]);
+
+  const changes = stored ? changesOf(stored, pending) : {};
+  const changed = Object.keys(changes).length > 0;
+
+  return {
+    values: stored && { ...stored, ...pending },
+    changed,
+    saving,
+    refusal: refused,
+    flashes,
+    change(patch) {
+      setPending((now) => ({ ...now, ...patch }));
+      if (refused?.field != null && refused.field in patch) setRefused(null);
+    },
+    revert() {
+      setPending({});
+      setRefused(null);
+    },
+    save() {
+      if (saving || !changed) return;
+      const current = ++request.current;
+      const live = () => current === request.current;
+      setSaving(true);
+      setRefused(null);
+      store(changes, (fields) => {
+        if (live()) setPending((now) => without(now, fields));
+      })
+        .then(() => {
+          if (live()) setPending({});
+        })
+        .catch((error: unknown) => {
+          if (live()) {
+            setRefused(isRefusal<T>(error) ? error : refusal(null, error));
+          }
+        })
+        .finally(() => {
+          if (live()) setSaving(false);
+        });
+    },
+    holds() {
+      if (!changed && !saving) return false;
+      setFlashes((count) => count + 1);
+      return true;
+    },
+  };
+}

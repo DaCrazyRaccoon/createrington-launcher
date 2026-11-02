@@ -1,12 +1,10 @@
 import type { ReactNode } from "react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
-import type { ContentManagement } from "@/pages/modpack/hooks/use-content-management";
-import type { Jvm } from "@/pages/modpack/options/hooks/use-jvm";
+import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
-import type { Memory } from "@/hooks/use-memory";
 import type { ModpackSection } from "@/hooks/use-navigation";
 import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-versions";
 import type { Releases } from "@/pages/modpack/versions/hooks/use-releases";
@@ -35,9 +33,8 @@ interface ModpackPageProps {
   contents: Contents;
   updates: ContentUpdatesByPath;
   contentActions: ContentActions;
-  management: ContentManagement;
-  memory: Memory;
-  jvm: Jvm;
+  options: OptionsForm;
+  launcherMb: number | null;
   share: LogShare;
   screenshots: Screenshots;
   schematics: Schematics;
@@ -72,9 +69,8 @@ export function ModpackPage({
   contents,
   updates,
   contentActions,
-  management,
-  memory,
-  jvm,
+  options,
+  launcherMb,
   share,
   screenshots,
   schematics,
@@ -126,7 +122,7 @@ export function ModpackPage({
         updates={updates}
         actions={contentActions}
         action={action}
-        managed={management.on === true}
+        managed={options.stored?.contentManagement === true}
         curseforge={curseforge}
         notice={notice}
         onOpenSettings={onOpenKeySettings}
@@ -164,9 +160,8 @@ export function ModpackPage({
           instance={instance}
           modpack={modpack}
           action={action}
-          management={management}
-          memory={memory}
-          jvm={jvm}
+          form={options}
+          launcherMb={launcherMb}
           share={share}
           gameElsewhere={gameElsewhere}
           onOpenSettings={onOpenSettings}

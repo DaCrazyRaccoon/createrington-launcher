@@ -11,21 +11,24 @@ import {
   Switch,
 } from "@createrington/ui";
 import { RotateCcw } from "lucide-react";
-import type { Jvm, TypedField } from "@/pages/modpack/options/hooks/use-jvm";
 import {
   isJvmDefault,
-  javaName,
-  type JavaSetting,
-  type JvmSettings,
-  type OtherJava,
-} from "@/lib/jvm";
+  JVM_DEFAULTS,
+  type OptionsValues,
+} from "@/pages/modpack/options/hooks/use-options-form";
+import type { Draft } from "@/hooks/use-draft";
+import { chooseJavaFile, javaName, type JvmSettings } from "@/lib/jvm";
+import { showFailure } from "@/lib/toasts";
 import { Hint } from "@/components/ui/hint";
 import { SettingRow, SettingText } from "@/components/ui/setting-rows";
 
 const LAUNCHER = "launcher";
 const PICK = "pick";
 const LAUNCHER_HINT = "installed by the launcher for this version of Minecraft";
+const LAUNCHER_PENDING_HINT =
+  "Installed by the launcher for this version of Minecraft";
 const NOT_INSTALLED_HINT = "Installed with the modpack";
+const UNCHECKED_HINT = "Checked when you save";
 const FLAGS_HINT = "Added after the launcher's own flags";
 const FLAGS_EXAMPLE =
   "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
@@ -33,34 +36,70 @@ const ENVIRONMENT_HINT = "NAME=value pairs the game starts with";
 const ENVIRONMENT_EXAMPLE = "MESA_GL_VERSION_OVERRIDE=4.5";
 
 interface JvmRowsProps {
-  jvm: Jvm;
   settings: JvmSettings;
+  draft: Draft<OptionsValues>;
   disabled: boolean;
 }
 
-function javaLine(java: JavaSetting, problem: string | null): string {
-  if (problem) return problem;
-  if (java.kind === "launcher") {
-    return java.java
-      ? `${javaName(java.java)}, ${LAUNCHER_HINT}`
-      : NOT_INSTALLED_HINT;
+interface JavaOption {
+  path: string;
+  label: string;
+  line: string;
+  problem: string | null;
+}
+
+function launcherLine(settings: JvmSettings): string {
+  if (settings.java.kind !== "launcher") return LAUNCHER_PENDING_HINT;
+  return settings.java.java
+    ? `${javaName(settings.java.java)}, ${LAUNCHER_HINT}`
+    : NOT_INSTALLED_HINT;
+}
+
+function knownJavas(settings: JvmSettings): JavaOption[] {
+  const known: JavaOption[] = [];
+  const stored = settings.java.kind === "own" ? settings.java : null;
+  if (stored) {
+    const name = stored.java ? javaName(stored.java) : stored.path;
+    known.push({
+      path: stored.path,
+      label: name,
+      line: stored.problem ?? name,
+      problem: stored.problem,
+    });
   }
-  if (java.problem) return java.problem;
-  return java.java ? javaName(java.java) : java.path;
+  for (const other of settings.otherJavas) {
+    if (known.some((java) => java.path === other.path)) continue;
+    const name = other.java ? javaName(other.java) : other.path;
+    known.push({
+      path: other.path,
+      label: `${name} · ${other.instance}`,
+      line: name,
+      problem: null,
+    });
+  }
+  return known;
 }
 
-function otherLabel(other: OtherJava): string {
-  const name = other.java ? javaName(other.java) : other.path;
-  return `${name} · ${other.instance}`;
-}
+function JavaRow({ settings, draft, disabled }: JvmRowsProps) {
+  const chosen = draft.values?.java ?? null;
+  const known = knownJavas(settings);
+  const picked =
+    chosen === null || known.some((java) => java.path === chosen)
+      ? null
+      : { path: chosen, label: chosen, line: UNCHECKED_HINT, problem: null };
+  const options = picked ? [...known, picked] : known;
+  const current = options.find((java) => java.path === chosen) ?? null;
+  const refusal =
+    draft.refusal?.field === "java" ? draft.refusal.message : null;
+  const problem = refusal ?? current?.problem ?? null;
 
-function JavaRow({ jvm, settings, disabled }: JvmRowsProps) {
-  const java = settings.java;
-  const own = java.kind === "own" ? java : null;
-  const problem = jvm.javaProblem ?? own?.problem ?? null;
-  const ownListed =
-    own !== null &&
-    settings.otherJavas.some((other) => other.path === own.path);
+  function pick() {
+    chooseJavaFile()
+      .then((path) => {
+        if (path) draft.change({ java: path });
+      })
+      .catch(showFailure);
+  }
 
   return (
     <div className="flex min-h-9 items-center justify-between gap-4">
@@ -72,22 +111,22 @@ function JavaRow({ jvm, settings, disabled }: JvmRowsProps) {
             problem ? "text-destructive" : "text-muted-foreground",
           )}
         >
-          {javaLine(java, jvm.javaProblem)}
+          {problem ?? current?.line ?? launcherLine(settings)}
         </p>
-        {own && (
-          <Hint text={own.path} side="bottom">
+        {chosen && (
+          <Hint text={chosen} side="bottom">
             <p className="text-muted-foreground max-w-[46ch] truncate font-mono text-xs">
-              {own.path}
+              {chosen}
             </p>
           </Hint>
         )}
       </div>
       <Select
-        value={own?.path ?? LAUNCHER}
+        value={chosen ?? LAUNCHER}
         disabled={disabled}
         onValueChange={(value) => {
-          if (value === PICK) jvm.pickJava();
-          else jvm.chooseJava(value === LAUNCHER ? null : value);
+          if (value === PICK) pick();
+          else draft.change({ java: value === LAUNCHER ? null : value });
         }}
       >
         <SelectTrigger size="sm" aria-label="Java runtime" className="max-w-60">
@@ -95,14 +134,9 @@ function JavaRow({ jvm, settings, disabled }: JvmRowsProps) {
         </SelectTrigger>
         <SelectContent align="end">
           <SelectItem value={LAUNCHER}>Launcher's Java</SelectItem>
-          {own && !ownListed && (
-            <SelectItem value={own.path}>
-              {own.java ? javaName(own.java) : own.path}
-            </SelectItem>
-          )}
-          {settings.otherJavas.map((other) => (
-            <SelectItem key={other.path} value={other.path}>
-              {otherLabel(other)}
+          {options.map((java) => (
+            <SelectItem key={java.path} value={java.path}>
+              {java.label}
             </SelectItem>
           ))}
           <SelectSeparator />
@@ -117,13 +151,23 @@ interface TypedRowProps {
   name: string;
   hint: string;
   example: string;
-  field: TypedField;
-  on: boolean;
+  text: "extraFlags" | "environment";
+  on: "extraFlagsOn" | "environmentOn";
+  draft: Draft<OptionsValues>;
   disabled: boolean;
 }
 
-function TypedRow({ name, hint, example, field, on, disabled }: TypedRowProps) {
-  const problem = field.problem;
+function TypedRow({
+  name,
+  hint,
+  example,
+  text,
+  on,
+  draft,
+  disabled,
+}: TypedRowProps) {
+  const problem = draft.refusal?.field === text ? draft.refusal.message : null;
+  const turnedOn = draft.values?.[on] ?? true;
 
   return (
     <div className="flex flex-col gap-2">
@@ -134,48 +178,49 @@ function TypedRow({ name, hint, example, field, on, disabled }: TypedRowProps) {
           problem={problem !== null}
         />
         <Switch
-          checked={on}
+          checked={turnedOn}
           disabled={disabled}
           aria-label={`${name} on`}
-          onCheckedChange={field.turn}
+          onCheckedChange={(checked) => draft.change({ [on]: checked })}
         />
       </div>
       <Input
         aria-label={name}
         aria-invalid={problem !== null || undefined}
-        className={cn("h-8 font-mono text-xs md:text-xs", !on && "opacity-50")}
+        className={cn(
+          "h-8 font-mono text-xs md:text-xs",
+          !turnedOn && "opacity-50",
+        )}
         placeholder={example}
         spellCheck={false}
-        value={field.text}
+        value={draft.values?.[text] ?? ""}
         disabled={disabled}
-        onChange={(event) => field.type(event.target.value)}
-        onBlur={field.save}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") field.save();
-        }}
+        onChange={(event) => draft.change({ [text]: event.target.value })}
       />
     </div>
   );
 }
 
-export function JvmRows({ jvm, settings, disabled }: JvmRowsProps) {
+export function JvmRows({ settings, draft, disabled }: JvmRowsProps) {
   return (
     <>
-      <JavaRow jvm={jvm} settings={settings} disabled={disabled} />
+      <JavaRow settings={settings} draft={draft} disabled={disabled} />
       <TypedRow
         name="Java arguments"
         hint={FLAGS_HINT}
         example={FLAGS_EXAMPLE}
-        field={jvm.flags}
-        on={settings.extraFlagsOn}
+        text="extraFlags"
+        on="extraFlagsOn"
+        draft={draft}
         disabled={disabled}
       />
       <TypedRow
         name="Environment variables"
         hint={ENVIRONMENT_HINT}
         example={ENVIRONMENT_EXAMPLE}
-        field={jvm.environment}
-        on={settings.environmentOn}
+        text="environment"
+        on="environmentOn"
+        draft={draft}
         disabled={disabled}
       />
       <SettingRow
@@ -187,8 +232,8 @@ export function JvmRows({ jvm, settings, disabled }: JvmRowsProps) {
           tone="destructive"
           size="sm"
           className="mb-1"
-          disabled={disabled || isJvmDefault(settings)}
-          onClick={jvm.reset}
+          disabled={disabled || !draft.values || isJvmDefault(draft.values)}
+          onClick={() => draft.change(JVM_DEFAULTS)}
         >
           <RotateCcw />
           Reset to defaults

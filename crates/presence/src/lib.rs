@@ -130,10 +130,20 @@ impl Presence {
         &self,
         deciding: impl Future<Output = Result<bool, E>>,
     ) -> Result<bool, E> {
+        self.switch_after(deciding, |on| *on).await
+    }
+
+    /// Switches as `switch_with` does, for a decision that answers with more than the switch: `on` reads the switch from the answer.
+    pub async fn switch_after<T, E>(
+        &self,
+        deciding: impl Future<Output = Result<T, E>>,
+        on: impl FnOnce(&T) -> bool,
+    ) -> Result<T, E> {
         let _switching = self.switching.lock().await;
-        let on = deciding.await?;
-        self.wanted.send_modify(|wanted| wanted.on = on);
-        Ok(on)
+        let answer = deciding.await?;
+        let switched = on(&answer);
+        self.wanted.send_modify(|wanted| wanted.on = switched);
+        Ok(answer)
     }
 }
 

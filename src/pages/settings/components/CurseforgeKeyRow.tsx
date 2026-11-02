@@ -1,7 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { Button, Input } from "@createrington/ui";
-import { LoaderCircle } from "lucide-react";
-import type { CurseforgeKey } from "@/pages/settings/hooks/use-curseforge-key";
+import { Button, cn, Input } from "@createrington/ui";
+import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SettingText } from "@/components/ui/setting-rows";
 
 const NAME = "CurseForge API key";
@@ -10,32 +8,21 @@ const REFUSED = "CurseForge refused this key";
 const MASK = "••••••••••••••••";
 
 interface CurseforgeKeyRowProps {
-  curseforgeKey: CurseforgeKey;
+  form: SettingsForm;
 }
 
 export function CurseforgeKeyRow({
-  curseforgeKey: key,
+  form: { keyStatus, draft },
 }: CurseforgeKeyRowProps) {
-  const [draft, setDraft] = useState("");
-  const loading = key.status === null;
-  const held = key.status === "set" || key.status === "refused";
-  const problem = key.failure ?? (key.status === "refused" ? REFUSED : null);
-  const blocked = loading || key.busy;
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = draft.trim();
-    if (held || blocked || !value) return;
-    key.save(value).then((saved) => {
-      if (saved) setDraft("");
-    });
-  }
+  const typed = draft.values?.curseforgeKey;
+  const held = typed === null;
+  const refusal =
+    draft.refusal?.field === "curseforgeKey" ? draft.refusal.message : null;
+  const problem = refusal ?? (held && keyStatus === "refused" ? REFUSED : null);
+  const blocked = !draft.values || draft.saving;
 
   return (
-    <form
-      onSubmit={submit}
-      className="flex min-h-9 items-center justify-between gap-4"
-    >
+    <div className="flex min-h-9 items-center justify-between gap-4">
       <div className="shrink-0">
         <SettingText name={NAME} hint={problem ?? HINT} problem={!!problem} />
       </div>
@@ -45,35 +32,27 @@ export function CurseforgeKeyRow({
           autoComplete="off"
           spellCheck={false}
           aria-label={NAME}
+          aria-invalid={refusal !== null || undefined}
           placeholder="Paste your key"
-          value={held ? MASK : draft}
+          value={held ? MASK : (typed ?? "")}
           readOnly={held}
           disabled={blocked}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) =>
+            draft.change({ curseforgeKey: event.target.value })
+          }
           className="w-72 min-w-0"
         />
-        {held ? (
-          <Button
-            type="button"
-            variant="outline"
-            tone="destructive"
-            className="w-20"
-            disabled={blocked}
-            onClick={() => key.remove()}
-          >
-            {key.busy ? <LoaderCircle className="animate-spin" /> : "Remove"}
-          </Button>
-        ) : (
-          <Button
-            type="submit"
-            variant="outline"
-            className="w-20"
-            disabled={blocked || !draft.trim()}
-          >
-            {key.busy ? <LoaderCircle className="animate-spin" /> : "Save"}
-          </Button>
-        )}
+        <Button
+          variant="outline"
+          tone="destructive"
+          className={cn("w-20", !held && "invisible")}
+          disabled={blocked || !held}
+          aria-hidden={!held || undefined}
+          onClick={() => draft.change({ curseforgeKey: "" })}
+        >
+          Remove
+        </Button>
       </div>
-    </form>
+    </div>
   );
 }

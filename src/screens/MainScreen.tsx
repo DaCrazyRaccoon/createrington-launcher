@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
-import { useContentManagement } from "@/pages/modpack/hooks/use-content-management";
-import { useJvm } from "@/pages/modpack/options/hooks/use-jvm";
+import { useOptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { useContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
 import { useContents } from "@/pages/modpack/contents/hooks/use-contents";
 import { useCurseforgeAccess } from "@/hooks/use-curseforge-access";
@@ -10,12 +9,13 @@ import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { useLibrary } from "@/pages/library/hooks/use-library";
 import { useLogShare } from "@/hooks/use-log-share";
 import { useMainAction, type MainAction } from "@/hooks/use-main-action";
-import { useMemory } from "@/hooks/use-memory";
 import { useModpack } from "@/screens/hooks/use-modpack";
-import { useCurseforgeKey } from "@/pages/settings/hooks/use-curseforge-key";
-import { useDiscordPresence } from "@/pages/settings/hooks/use-discord-presence";
-import { useParallelDownloads } from "@/pages/settings/hooks/use-parallel-downloads";
-import { isSection, useNavigation } from "@/hooks/use-navigation";
+import { useSettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import {
+  isSection,
+  useNavigation,
+  type Navigation,
+} from "@/hooks/use-navigation";
 import { usePresencePage } from "@/screens/hooks/use-presence-page";
 import { useReleaseNotes } from "@/hooks/use-release-notes";
 import { usePackVersions } from "@/pages/modpack/versions/hooks/use-pack-versions";
@@ -135,12 +135,8 @@ export function MainScreen({
       }),
     onInstanceDescribed,
   );
-  const memory = useMemory(instance.id, action.removals);
-  const jvm = useJvm(instance.id, action.removals);
-  const management = useContentManagement(instance.id, action.removals);
-  const presence = useDiscordPresence();
-  const parallelDownloads = useParallelDownloads();
-  const curseforgeKey = useCurseforgeKey();
+  const options = useOptionsForm(instance.id, action.removals);
+  const settings = useSettingsForm();
   const sidebar = useSidebar();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] =
@@ -171,7 +167,8 @@ export function MainScreen({
   );
   const updates = useContentUpdates(
     instance.id,
-    navigation.page === "contents" && management.on === true,
+    navigation.page === "contents" &&
+      options.stored?.contentManagement === true,
     contents,
   );
   const contentActions = useContentActions(
@@ -219,6 +216,34 @@ export function MainScreen({
     if (section) setSettingsSection(section);
     setSettingsOpen(true);
   }
+
+  function closeSettings() {
+    if (!settings.draft.holds()) setSettingsOpen(false);
+  }
+
+  function stays(): boolean {
+    if (settingsOpen && settings.draft.holds()) return true;
+    return navigation.page === "options" && options.draft.holds();
+  }
+
+  const guarded: Navigation = {
+    ...navigation,
+    go(page) {
+      if (page === navigation.page || !stays()) navigation.go(page);
+    },
+    back() {
+      if (!stays()) navigation.back();
+    },
+    forward() {
+      if (!stays()) navigation.forward();
+    },
+  };
+  const sidebarAction: MainAction = {
+    ...action,
+    run() {
+      if (!stays()) action.run();
+    },
+  };
   if (stopping && library.playing !== stopping.id) setStopping(null);
 
   useEffect(() => {
@@ -253,6 +278,7 @@ export function MainScreen({
   }, [runHere, runsNow, onRan]);
 
   function openInstance(id: string, intent: OpenIntent): Promise<void> {
+    if (stays()) return Promise.resolve();
     if (id !== instance.id) {
       return onOpenElsewhere(id, intent).then((opened) => {
         if (opened) navigation.go("overview");
@@ -369,7 +395,7 @@ export function MainScreen({
       instance={instance.id}
       action={action}
       share={logShare}
-      jvm={jvm}
+      options={options}
       session={session}
       appReachable={profile.appReachable}
     />
@@ -377,10 +403,10 @@ export function MainScreen({
 
   return (
     <div className="bg-background text-foreground flex h-full flex-col">
-      <TitleBar navigation={navigation}>
+      <TitleBar navigation={guarded}>
         <Downloads
           downloads={downloads}
-          onShowAll={() => navigation.go("downloads")}
+          onShowAll={() => guarded.go("downloads")}
         />
       </TitleBar>
       <div className="flex min-h-0 flex-1">
@@ -388,9 +414,9 @@ export function MainScreen({
           collapsed={sidebar.collapsed}
           instance={instance.id}
           modpack={modpack}
-          action={action}
+          action={sidebarAction}
           library={library}
-          navigation={navigation}
+          navigation={guarded}
           update={update}
           profile={profile}
           version={info?.version ?? null}
@@ -398,7 +424,9 @@ export function MainScreen({
           onToggle={sidebar.toggle}
           onOpenInstance={(id) => openInstance(id, "open")}
           onStop={() => setStopping({ id: instance.id, name: modpack.name })}
-          onSignOut={session.signOut}
+          onSignOut={() => {
+            if (!stays()) session.signOut();
+          }}
           onOpenSettings={() => openSettings()}
           onReleaseNotes={
             releaseNotes.notes.length > 0 ? releaseNotes.show : undefined
@@ -451,9 +479,8 @@ export function MainScreen({
               contents={contents}
               updates={updates}
               contentActions={contentActions}
-              management={management}
-              memory={memory}
-              jvm={jvm}
+              options={options}
+              launcherMb={settings.stored?.memory.launcherMb ?? null}
               share={logShare}
               screenshots={screenshots}
               schematics={schematics}
@@ -468,7 +495,7 @@ export function MainScreen({
               notice={notice}
               onOpenSettings={() => openSettings("game")}
               onOpenKeySettings={() => openSettings("launcher")}
-              onOpenScreenshots={() => navigation.go("screenshots")}
+              onOpenScreenshots={() => guarded.go("screenshots")}
             />
           )}
         </PageFrame>
@@ -477,13 +504,10 @@ export function MainScreen({
         open={settingsOpen}
         section={settingsSection}
         info={info}
-        memory={memory}
-        presence={presence}
-        downloads={parallelDownloads}
-        curseforgeKey={curseforgeKey}
+        form={settings}
         playing={action.playing}
         onSectionChange={setSettingsSection}
-        onClose={() => setSettingsOpen(false)}
+        onClose={closeSettings}
       />
       <ReleaseNotesDialog view={releaseNotes} />
       <StopGameDialog

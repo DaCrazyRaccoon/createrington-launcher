@@ -154,17 +154,6 @@ pub(crate) struct InstanceSettings {
     pub unknown: Map<String, Value>,
 }
 
-impl InstanceSettings {
-    /// Puts the Java, the flags and the environment back to the defaults, leaving the rest as it is.
-    pub(crate) fn reset_jvm(&mut self) {
-        self.java_path = None;
-        self.extra_jvm_flags.clear();
-        self.extra_jvm_flags_on = true;
-        self.environment.clear();
-        self.environment_on = true;
-    }
-}
-
 impl Default for InstanceSettings {
     fn default() -> Self {
         Self {
@@ -495,10 +484,7 @@ mod tests {
         );
         assert_eq!(load::<InstanceSettings>(&path).await, chosen);
 
-        let mut reset = chosen.clone();
-        reset.reset_jvm();
-        assert_eq!(reset, InstanceSettings::default());
-        save(&path, &reset).await.unwrap();
+        save(&path, &InstanceSettings::default()).await.unwrap();
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "{\n  \"format\": 1\n}"

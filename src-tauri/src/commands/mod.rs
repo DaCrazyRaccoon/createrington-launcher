@@ -6,7 +6,6 @@ pub mod game;
 pub mod import;
 pub mod install;
 pub mod instances;
-pub mod jvm;
 pub mod launcher;
 pub mod packs;
 pub mod presence;

@@ -27,36 +27,3 @@ export function stopGame(instance: string): Promise<boolean> {
 export function getPlaytime(instance: string): Promise<Playtime> {
   return invokeFor<Playtime>("game_playtime", instance);
 }
-
-export function getMemory(instance: string): Promise<MemorySettings> {
-  return invokeFor<MemorySettings>("memory_get", instance);
-}
-
-export function setLauncherMemory(
-  instance: string,
-  memoryMb: number,
-): Promise<MemorySettings> {
-  return invokeFor<MemorySettings>("memory_set_launcher", instance, {
-    memoryMb,
-  });
-}
-
-export function setCustomMemory(
-  instance: string,
-  memoryMb: number | null,
-): Promise<MemorySettings> {
-  return invokeFor<MemorySettings>("memory_set_custom", instance, {
-    memoryMb,
-  });
-}
-
-export function getContentManagement(instance: string): Promise<boolean> {
-  return invokeFor<boolean>("content_management_get", instance);
-}
-
-export function setContentManagement(
-  instance: string,
-  on: boolean,
-): Promise<boolean> {
-  return invokeFor<boolean>("content_management_set", instance, { on });
-}

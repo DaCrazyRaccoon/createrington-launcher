@@ -1,11 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use launcher_install::{Instance, LaunchProfile};
 use serde::Serialize;
 
 use crate::{
     error::GameError,
-    game::{save_own, settings_of, Game},
+    game::{settings_of, Game},
     java::{self, JavaInfo},
     jvm,
     settings::{self, InstanceSettings},
@@ -88,104 +88,20 @@ impl Game {
         self.jvm_settings(instance, &own, context).await
     }
 
-    /// Picks the Java that starts this instance's game: `None` for the launcher's own, else a `java` or `javaw` executable, which is checked first.
-    pub async fn set_java(
+    /// The `java` or `javaw` executable next to `picked` that is to start the game, once it answers and can run the game of `profile`.
+    pub(crate) async fn usable_java(
         &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        picked: Option<PathBuf>,
-    ) -> Result<JvmSettings, GameError> {
-        let chosen = match picked {
-            None => None,
-            Some(picked) => {
-                let path = java::preferred(&picked);
-                let java = self.java.probe(&path).await.map_err(|problem| {
-                    GameError::Java(format!("This program cannot start the game. {problem}"))
-                })?;
-                if let Some(problem) = mismatch(&java, context.profile) {
-                    return Err(GameError::Java(problem));
-                }
-                Some(path)
-            }
-        };
-        self.change(instance, context, |own| own.java_path = chosen)
-            .await
-    }
-
-    /// Stores the player's own JVM flags, once none of them is the launcher's to set.
-    pub async fn set_extra_flags(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        flags: String,
-    ) -> Result<JvmSettings, GameError> {
-        jvm::check_flags(&jvm::split_flags(&flags)?)?;
-        self.change(instance, context, |own| {
-            own.extra_jvm_flags = flags.trim().to_owned();
-        })
-        .await
-    }
-
-    /// Passes the player's own JVM flags to the game, or keeps them without passing them.
-    pub async fn set_extra_flags_on(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        on: bool,
-    ) -> Result<JvmSettings, GameError> {
-        self.change(instance, context, |own| own.extra_jvm_flags_on = on)
-            .await
-    }
-
-    /// Stores the environment variables the game gets, `NAME=value` pairs, once every one is well formed.
-    pub async fn set_environment(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        environment: String,
-    ) -> Result<JvmSettings, GameError> {
-        jvm::split_environment(&environment)?;
-        self.change(instance, context, |own| {
-            own.environment = environment.trim().to_owned();
-        })
-        .await
-    }
-
-    /// Gives the game the environment variables, or keeps them without.
-    pub async fn set_environment_on(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        on: bool,
-    ) -> Result<JvmSettings, GameError> {
-        self.change(instance, context, |own| own.environment_on = on)
-            .await
-    }
-
-    /// Puts the Java, the flags and the environment of this instance back to the defaults.
-    pub async fn reset_jvm(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-    ) -> Result<JvmSettings, GameError> {
-        self.change(instance, context, InstanceSettings::reset_jvm)
-            .await
-    }
-
-    async fn change(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        apply: impl FnOnce(&mut InstanceSettings),
-    ) -> Result<JvmSettings, GameError> {
-        let _saving = self.saving.lock().await;
-        let (_, mut own) = self.settings_to_change(instance).await?;
-        apply(&mut own);
-        save_own(instance, &own)
-            .await
-            .map_err(GameError::Settings)?;
-        drop(_saving);
-        Ok(self.jvm_settings(instance, &own, context).await)
+        picked: &Path,
+        profile: Option<&LaunchProfile>,
+    ) -> Result<PathBuf, GameError> {
+        let path = java::preferred(picked);
+        let java = self.java.probe(&path).await.map_err(|problem| {
+            GameError::Java(format!("This program cannot start the game. {problem}"))
+        })?;
+        match mismatch(&java, profile) {
+            Some(problem) => Err(GameError::Java(problem)),
+            None => Ok(path),
+        }
     }
 
     pub(crate) async fn jvm_for_launch(
@@ -249,7 +165,7 @@ impl Game {
         })
     }
 
-    async fn jvm_settings(
+    pub(crate) async fn jvm_settings(
         &self,
         instance: &Instance,
         own: &InstanceSettings,
