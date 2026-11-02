@@ -12,9 +12,10 @@ import {
   Download,
   FolderOpen,
   Gamepad2,
-  Info,
+  LifeBuoy,
   type LucideIcon,
 } from "lucide-react";
+import icon from "../../../src-tauri/icons/icon.png";
 import type { Memory } from "@/hooks/use-memory";
 import type { LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
@@ -28,13 +29,14 @@ import { MemorySlider } from "@/components/ui/memory-slider";
 import { SettingRow } from "@/components/ui/setting-rows";
 import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
-export type SettingsSection = "game" | "downloads" | "integrations" | "about";
+export type SettingsSection =
+  "game" | "downloads" | "integrations" | "troubleshooting";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "game", label: "Game", icon: Gamepad2 },
   { id: "downloads", label: "Downloads", icon: Download },
   { id: "integrations", label: "Integrations", icon: Blocks },
-  { id: "about", label: "About", icon: Info },
+  { id: "troubleshooting", label: "Troubleshooting", icon: LifeBuoy },
 ];
 
 interface SettingsDialogProps {
@@ -65,6 +67,24 @@ function Section({
         {children}
       </div>
     </TabsContent>
+  );
+}
+
+function AboutFooter({ info }: { info: LauncherInfo }) {
+  const release =
+    info.channel === "production"
+      ? info.version
+      : `${info.version} · ${info.channel}`;
+
+  return (
+    <div className="relative -mx-2 -mt-3 -mb-2 flex shrink-0 items-center gap-2 px-3.5 py-3.5">
+      <div className="from-sidebar pointer-events-none absolute inset-x-0 bottom-full h-8 bg-linear-to-t to-transparent" />
+      <img src={icon} alt="" draggable={false} className="size-6 shrink-0" />
+      <div className="min-w-0 text-xs leading-snug break-words">
+        <p className="font-medium">Createrington Launcher</p>
+        <p className="text-muted-foreground tabular-nums">{release}</p>
+      </div>
+    </div>
   );
 }
 
@@ -105,14 +125,17 @@ export function SettingsDialog({
                 Settings of the launcher
               </DialogDescription>
             </div>
-            <SideTabsList>
-              {SECTIONS.map(({ id, label, icon: Icon }) => (
-                <SideTab key={id} value={id}>
-                  <Icon />
-                  {label}
-                </SideTab>
-              ))}
-            </SideTabsList>
+            <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+              <SideTabsList>
+                {SECTIONS.map(({ id, label, icon: Icon }) => (
+                  <SideTab key={id} value={id}>
+                    <Icon />
+                    {label}
+                  </SideTab>
+                ))}
+              </SideTabsList>
+            </div>
+            {info && <AboutFooter info={info} />}
           </div>
           <div className="flex min-w-0 flex-1 flex-col">
             <Section id="game">
@@ -139,7 +162,7 @@ export function SettingsDialog({
               <DiscordPresenceRow />
               <CurseforgeKeyRow />
             </Section>
-            <Section id="about">
+            <Section id="troubleshooting">
               <SettingRow name="Launcher log">
                 <Button
                   variant="outline"
@@ -150,11 +173,6 @@ export function SettingsDialog({
                   Open log folder
                 </Button>
               </SettingRow>
-              <p className="text-muted-foreground text-xs">
-                {info
-                  ? `v${info.version} · ${info.channel} · ${info.apiBaseUrl}`
-                  : "Not running inside the launcher shell"}
-              </p>
             </Section>
           </div>
         </Tabs>
