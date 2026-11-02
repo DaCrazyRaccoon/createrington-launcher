@@ -419,7 +419,7 @@ export function MainScreen({
               onInstallPack={installPack}
               onCreated={(created) => openInstance(created.id, "install")}
               onImported={imported}
-              onOpenSettings={() => openSettings("integrations")}
+              onOpenSettings={() => openSettings("launcher")}
             />
           ) : navigation.page === "downloads" ? (
             <DownloadsPage downloads={downloads} notice={notice} />
@@ -461,7 +461,7 @@ export function MainScreen({
               }
               notice={notice}
               onOpenSettings={() => openSettings("game")}
-              onOpenKeySettings={() => openSettings("integrations")}
+              onOpenKeySettings={() => openSettings("launcher")}
               onOpenScreenshots={() => navigation.go("screenshots")}
             />
           )}

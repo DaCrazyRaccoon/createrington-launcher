@@ -7,14 +7,7 @@ import {
   Tabs,
   TabsContent,
 } from "@createrington/ui";
-import {
-  Blocks,
-  Download,
-  FolderOpen,
-  Gamepad2,
-  LifeBuoy,
-  type LucideIcon,
-} from "lucide-react";
+import { AppWindow, FolderOpen, Gamepad2, type LucideIcon } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
 import type { Memory } from "@/hooks/use-memory";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
@@ -29,14 +22,11 @@ import { MemorySlider } from "@/components/ui/memory-slider";
 import { SettingRow } from "@/components/ui/setting-rows";
 import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
-export type SettingsSection =
-  "game" | "downloads" | "integrations" | "troubleshooting";
+export type SettingsSection = "game" | "launcher";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "game", label: "Game", icon: Gamepad2 },
-  { id: "downloads", label: "Downloads", icon: Download },
-  { id: "integrations", label: "Integrations", icon: Blocks },
-  { id: "troubleshooting", label: "Troubleshooting", icon: LifeBuoy },
+  { id: "launcher", label: "Launcher", icon: AppWindow },
 ];
 
 interface SettingsDialogProps {
@@ -155,14 +145,10 @@ export function SettingsDialog({
                 </SettingRow>
               )}
             </Section>
-            <Section id="downloads">
-              <ParallelDownloadsRow />
-            </Section>
-            <Section id="integrations">
+            <Section id="launcher">
               <DiscordPresenceRow />
+              <ParallelDownloadsRow />
               <CurseforgeKeyRow />
-            </Section>
-            <Section id="troubleshooting">
               <SettingRow name="Launcher log">
                 <Button
                   variant="outline"
