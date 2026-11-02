@@ -3,7 +3,7 @@ import { Button } from "@createrington/ui";
 import wordmark from "@/assets/createrington-launcher.png";
 import backdrop from "@/assets/sign-in-backdrop.webp";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
-import type { LauncherInfo } from "@/lib/launcher";
+import { channelName, type LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
 import { showFailure } from "@/lib/toasts";
 import { TitleBar } from "@/components/title-bar";
@@ -71,7 +71,7 @@ export function Gate({ info, update, loading, children }: GateProps) {
         <div className="text-muted-foreground absolute bottom-3 left-14 flex items-center gap-4 text-xs">
           {info && (
             <span>
-              v{info.version} · {info.channel}
+              v{info.version} · {channelName(info.channel)}
             </span>
           )}
           {!loading && (

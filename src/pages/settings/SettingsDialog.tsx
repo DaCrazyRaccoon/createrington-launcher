@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
 import type { Memory } from "@/hooks/use-memory";
-import type { LauncherInfo } from "@/lib/launcher";
+import { channelName, type LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { showFailure } from "@/lib/toasts";
@@ -74,7 +74,7 @@ function AboutFooter({ info }: { info: LauncherInfo }) {
   const release =
     info.channel === "production"
       ? info.version
-      : `${info.version} · ${info.channel}`;
+      : `${info.version} · ${channelName(info.channel)}`;
 
   return (
     <div className="relative -mx-2 -mt-3 -mb-2 flex shrink-0 items-center gap-2 px-3.5 py-3.5">
