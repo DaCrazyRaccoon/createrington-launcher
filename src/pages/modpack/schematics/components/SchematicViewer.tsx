@@ -66,7 +66,14 @@ interface Keys {
   layered: boolean;
 }
 
+interface Discarding {
+  open: boolean;
+  what: string;
+  then: (() => void) | null;
+}
+
 const NO_SWAPS: Swaps = {};
+const NOT_DISCARDING: Discarding = { open: false, what: "", then: null };
 const FOCUSABLE = "button:not([disabled]), [role=slider]";
 const STEP_BUTTON =
   "text-muted-foreground hover:text-foreground grid w-10 shrink-0 place-items-center rounded-md transition-colors hover:bg-white/8 disabled:pointer-events-none disabled:opacity-30 [&_svg]:size-7";
@@ -129,7 +136,7 @@ export function SchematicViewer({
   const [counted, setCounted] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
   const [writing, setWriting] = useState(false);
-  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
+  const [discarding, setDiscarding] = useState(NOT_DISCARDING);
   const [deleting, setDeleting] = useState({ open: false, name: "" });
   const swaps = edits.file === schematic.file ? edits.value : NO_SWAPS;
   const picking = pick?.file === schematic.file ? pick.value : null;
@@ -178,15 +185,20 @@ export function SchematicViewer({
   const hasNext = position < count;
   const label = `Schematic ${schematic.name}`;
   const meta = sizeLine(schematic);
-  const guarded = (go: () => void) =>
-    swapCount > 0 ? setLeaving({ go }) : go();
+  const askDiscard = (then: (() => void) | null) =>
+    setDiscarding({
+      open: true,
+      what: `${modifiedLabel(swaps)} in ${schematic.name}`,
+      then,
+    });
+  const guarded = (go: () => void) => (swapCount > 0 ? askDiscard(go) : go());
 
   useEffect(() => {
     keys.current = {
       previous: hasPrevious ? () => guarded(() => onStep(position - 2)) : null,
       next: hasNext ? () => guarded(() => onStep(position)) : null,
       close: () => guarded(onClose),
-      layered: picking !== null || saving || leaving !== null || deleting.open,
+      layered: picking !== null || saving || discarding.open || deleting.open,
     };
   });
 
@@ -290,7 +302,7 @@ export function SchematicViewer({
               variant="outline"
               tone="destructive"
               size="sm"
-              onClick={() => setSwaps(NO_SWAPS)}
+              onClick={() => askDiscard(null)}
             >
               Discard
             </Button>
@@ -405,16 +417,16 @@ export function SchematicViewer({
         onSave={(name) => void save(name)}
       />
       <AlertDialog
-        open={leaving !== null}
+        open={discarding.open}
         onOpenChange={(open) => {
-          if (!open) setLeaving(null);
+          if (!open) setDiscarding({ ...discarding, open: false });
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Discard the changes?</AlertDialogTitle>
             <AlertDialogDescription>
-              {modifiedLabel(swaps)} in {schematic.name}, not saved yet.
+              {discarding.what}, not saved yet.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -422,10 +434,9 @@ export function SchematicViewer({
             <AlertDialogAction
               tone="destructive"
               onClick={() => {
-                const go = leaving?.go;
-                setLeaving(null);
+                setDiscarding({ ...discarding, open: false });
                 setSwaps(NO_SWAPS);
-                go?.();
+                discarding.then?.();
               }}
             >
               Discard
