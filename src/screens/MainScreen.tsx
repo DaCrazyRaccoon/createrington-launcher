@@ -36,7 +36,7 @@ import { setLastView } from "@/lib/library";
 import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
 import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
 import type { LaunchRequest } from "@/lib/shortcuts";
-import { showWindow } from "@/lib/window";
+import { onCloseRequested, showWindow } from "@/lib/window";
 import { showFailure, showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
@@ -115,6 +115,7 @@ export function MainScreen({
 }: MainScreenProps) {
   const modpack = useModpack(instance);
   const latest = useRef<MainAction | null>(null);
+  const staying = useRef<() => boolean>(() => false);
   const quietLaunch = useRef<QuietStage | null>(null);
   const navigation = useNavigation(startsInLibrary);
   const curseforge = useCurseforgeAccess(profile.membership);
@@ -248,7 +249,10 @@ export function MainScreen({
 
   useEffect(() => {
     latest.current = action;
+    staying.current = stays;
   });
+
+  useEffect(() => onCloseRequested(() => staying.current()), []);
 
   useEffect(
     () =>
