@@ -3,7 +3,6 @@ import type { LauncherChange } from "./generated/LauncherChange";
 import type { LauncherValues } from "./generated/LauncherValues";
 import type { OptionsChange } from "./generated/OptionsChange";
 import type { Overrides } from "./generated/Overrides";
-import type { OwnMemory } from "./generated/OwnMemory";
 import { invokeFor } from "./instances";
 import { invoke } from "./invoke";
 
@@ -13,7 +12,6 @@ export type {
   LauncherValues,
   OptionsChange,
   Overrides,
-  OwnMemory,
 };
 
 export function getOverrides(): Promise<Overrides> {
