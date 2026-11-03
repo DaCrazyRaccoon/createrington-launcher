@@ -9,31 +9,50 @@ import {
   type OptionsChange,
 } from "@/lib/settings";
 import { showFailure } from "@/lib/toasts";
-import { refusal, useDraft, type Draft, type Store } from "@/hooks/use-draft";
+import {
+  refusal,
+  useDraft,
+  type Draft,
+  type Refusal,
+  type Store,
+} from "@/hooks/use-draft";
 
 export type OptionsValues = {
   contentManagement: boolean;
-  customMb: number | null;
+  memoryOwn: boolean;
+  customMb: number;
+  javaOwn: boolean;
   java: string | null;
+  flagsOwn: boolean;
   extraFlags: string;
-  extraFlagsOn: boolean;
+  environmentOwn: boolean;
   environment: string;
-  environmentOn: boolean;
 };
+
+export type OverrideRow = "memory" | "java" | "flags" | "environment";
 
 export interface OptionsForm {
   stored: InstanceOptions | null;
   draft: Draft<OptionsValues>;
+  choose: (row: OverrideRow, own: boolean) => void;
+  reset: () => void;
   turnFlagsOff: () => void;
 }
 
-export const JVM_DEFAULTS = {
-  java: null,
-  extraFlags: "",
-  extraFlagsOn: true,
-  environment: "",
-  environmentOn: true,
-} satisfies Partial<OptionsValues>;
+const ROWS = {
+  memory: ["memoryOwn", "customMb"],
+  java: ["javaOwn", "java"],
+  flags: ["flagsOwn", "extraFlags"],
+  environment: ["environmentOwn", "environment"],
+} as const satisfies Record<
+  OverrideRow,
+  readonly [keyof OptionsValues, keyof OptionsValues]
+>;
+
+const NO_JAVA: Refusal<OptionsValues> = {
+  field: "java",
+  message: "Choose a Java, or switch back to Launcher",
+};
 
 const FIELDS: Partial<Record<GameFailureKind, keyof OptionsValues>> = {
   flag: "extraFlags",
@@ -42,45 +61,53 @@ const FIELDS: Partial<Record<GameFailureKind, keyof OptionsValues>> = {
 };
 
 export function isJvmDefault(values: OptionsValues): boolean {
-  return (Object.keys(JVM_DEFAULTS) as (keyof typeof JVM_DEFAULTS)[]).every(
-    (field) => values[field] === JVM_DEFAULTS[field],
+  return (
+    !values.javaOwn &&
+    !values.flagsOwn &&
+    !values.environmentOwn &&
+    values.extraFlags === "" &&
+    values.environment === ""
   );
 }
 
-function valuesOf(stored: InstanceOptions): OptionsValues {
+function valuesOf(stored: InstanceOptions, launcherMb: number): OptionsValues {
   const { java, extraFlags, extraFlagsOn, environment, environmentOn } =
     stored.jvm;
   return {
     contentManagement: stored.contentManagement,
-    customMb: stored.memory.customMb,
+    memoryOwn: stored.memory.customMb !== null,
+    customMb: stored.memory.customMb ?? launcherMb,
+    javaOwn: java.kind === "own",
     java: java.kind === "own" ? java.path : null,
+    flagsOwn: extraFlagsOn && extraFlags !== "",
     extraFlags,
-    extraFlagsOn,
+    environmentOwn: environmentOn && environment !== "",
     environment,
-    environmentOn,
   };
 }
 
-function changeOf(changes: Partial<OptionsValues>): OptionsChange {
-  const { customMb, java } = changes;
+function changeOf(
+  changes: Partial<OptionsValues>,
+  full: OptionsValues,
+): OptionsChange {
+  const touched = (...fields: (keyof OptionsValues)[]) =>
+    fields.some((field) => field in changes);
   return {
     contentManagement: changes.contentManagement,
-    memory:
-      customMb === undefined
-        ? undefined
-        : customMb === null
-          ? { kind: "launcher" }
-          : { kind: "custom", memoryMb: customMb },
-    java:
-      java === undefined
-        ? undefined
-        : java === null
-          ? { kind: "launcher" }
-          : { kind: "own", path: java },
+    memory: !touched("memoryOwn", "customMb")
+      ? undefined
+      : full.memoryOwn
+        ? { kind: "custom", memoryMb: full.customMb }
+        : { kind: "launcher" },
+    java: !touched("javaOwn", "java")
+      ? undefined
+      : full.javaOwn && full.java !== null
+        ? { kind: "own", path: full.java }
+        : { kind: "launcher" },
     extraFlags: changes.extraFlags,
-    extraFlagsOn: changes.extraFlagsOn,
+    extraFlagsOn: touched("flagsOwn") ? full.flagsOwn : undefined,
     environment: changes.environment,
-    environmentOn: changes.environmentOn,
+    environmentOn: touched("environmentOwn") ? full.environmentOwn : undefined,
   };
 }
 
@@ -92,6 +119,7 @@ function fieldOf(error: unknown): keyof OptionsValues | null {
 export function useOptionsForm(
   instance: string,
   removals: number,
+  launcherMb: number | null,
 ): OptionsForm {
   const [stored, setStored] = useState<InstanceOptions | null>(null);
   const [shown, setShown] = useState(instance);
@@ -120,18 +148,43 @@ export function useOptionsForm(
     });
   }
 
-  const store: Store<OptionsValues> = (changes) =>
-    save(changeOf(changes)).catch((error: unknown) => {
+  const saved =
+    stored && valuesOf(stored, launcherMb ?? stored.memory.launcherMb);
+
+  const store: Store<OptionsValues> = (changes) => {
+    if (!saved) return Promise.resolve();
+    const full = { ...saved, ...changes };
+    if (full.javaOwn && full.java === null) {
+      return Promise.reject(NO_JAVA);
+    }
+    return save(changeOf(changes, full)).catch((error: unknown) => {
       throw refusal<OptionsValues>(fieldOf(error), error);
     });
+  };
+
+  const draft = useDraft(saved, `${instance}:${removals}`, store);
 
   return {
     stored,
-    draft: useDraft(
-      stored && valuesOf(stored),
-      `${instance}:${removals}`,
-      store,
-    ),
+    draft,
+    choose(row, own) {
+      const [ownField, valueField] = ROWS[row];
+      draft.change(
+        own
+          ? { [ownField]: true }
+          : { [ownField]: false, [valueField]: undefined },
+      );
+    },
+    reset() {
+      draft.change({
+        javaOwn: false,
+        java: undefined,
+        flagsOwn: false,
+        extraFlags: "",
+        environmentOwn: false,
+        environment: "",
+      });
+    },
     turnFlagsOff() {
       save({ extraFlagsOn: false }).catch(showFailure);
     },

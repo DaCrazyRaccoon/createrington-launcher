@@ -1,6 +1,6 @@
 use launcher_game::{
     Game, GameFailure, InstanceOptions, JvmContext, LastView, LauncherChange, LauncherValues,
-    OptionsChange,
+    OptionsChange, Overrides,
 };
 use launcher_install::{
     Installers, Instance, InstanceId, Instances, LaunchProfile, ParallelDownloads,
@@ -59,6 +59,15 @@ pub async fn launcher_settings_save(
         ));
     }
     Ok(saved)
+}
+
+#[tauri::command]
+pub async fn launcher_overrides_get(
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<Overrides, GameFailure> {
+    let all = instances.list().await.unwrap_or_default();
+    Ok(game.overrides(&all).await)
 }
 
 #[tauri::command]

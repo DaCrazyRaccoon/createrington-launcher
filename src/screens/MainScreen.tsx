@@ -136,8 +136,12 @@ export function MainScreen({
       }),
     onInstanceDescribed,
   );
-  const options = useOptionsForm(instance.id, action.removals);
   const settings = useSettingsForm();
+  const options = useOptionsForm(
+    instance.id,
+    action.removals,
+    settings.stored?.memory.launcherMb ?? null,
+  );
   const sidebar = useSidebar();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] =
@@ -292,6 +296,22 @@ export function MainScreen({
     navigation.go("overview");
     if (!action.busy && runsOn(intent, action.action)) action.run();
     return Promise.resolve();
+  }
+
+  function openOptionsOf(id: string) {
+    if (settings.draft.holds()) return;
+    setSettingsOpen(false);
+    if (id === instance.id) {
+      navigation.go("options");
+      return;
+    }
+    if (navigation.page === "options" && options.draft.holds()) return;
+    onOpenElsewhere(id, "open")
+      .then((opened) => {
+        if (opened) navigation.go("options");
+        else library.refresh();
+      })
+      .catch(showFailure);
   }
 
   function installPack(pack: FeaturedPack) {
@@ -497,7 +517,6 @@ export function MainScreen({
                 instance.origin.source === "curseforge" && curseforge === "none"
               }
               notice={notice}
-              onOpenSettings={() => openSettings("game")}
               onOpenKeySettings={() => openSettings("launcher")}
               onOpenScreenshots={() => guarded.go("screenshots")}
             />
@@ -511,6 +530,7 @@ export function MainScreen({
         form={settings}
         playing={action.playing}
         onSectionChange={setSettingsSection}
+        onOpenOptions={openOptionsOf}
         onClose={closeSettings}
       />
       <ReleaseNotesDialog view={releaseNotes} />

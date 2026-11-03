@@ -11,16 +11,19 @@ import { AppWindow, FolderOpen, Gamepad2, type LucideIcon } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
+import { gigabytes } from "@/lib/memory";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { showFailure } from "@/lib/toasts";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import { DiscordPresenceRow } from "@/pages/settings/components/DiscordPresenceRow";
+import { OwnValues } from "@/pages/settings/components/OwnValues";
 import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
+import { useOverrides } from "@/pages/settings/hooks/use-overrides";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SaveBar } from "@/components/save-bar";
 import { DialogContent } from "@/components/ui/dialog";
 import { MemorySlider } from "@/components/ui/memory-slider";
-import { SettingRow } from "@/components/ui/setting-rows";
+import { SettingRow, SettingText } from "@/components/ui/setting-rows";
 import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
 export type SettingsSection = "game" | "launcher";
@@ -37,6 +40,7 @@ interface SettingsDialogProps {
   form: SettingsForm;
   playing: boolean;
   onSectionChange: (section: SettingsSection) => void;
+  onOpenOptions: (instance: string) => void;
   onClose: () => void;
 }
 
@@ -86,9 +90,11 @@ export function SettingsDialog({
   form,
   playing,
   onSectionChange,
+  onOpenOptions,
   onClose,
 }: SettingsDialogProps) {
   const { stored, draft } = form;
+  const overrides = useOverrides(open);
   const chooseMemory = (memoryMb: number) => draft.change({ memoryMb });
 
   return (
@@ -132,10 +138,23 @@ export function SettingsDialog({
           <div className="relative flex min-w-0 flex-1 flex-col">
             <Section id="game">
               {stored && draft.values && (
-                <SettingRow
-                  name="Memory allocation"
-                  hint="How much memory Minecraft may use"
-                >
+                <div className="flex min-h-9 items-center justify-between gap-4">
+                  <div>
+                    <SettingText
+                      name="Memory allocation"
+                      hint="How much memory Minecraft may use"
+                    />
+                    <OwnValues
+                      name="Memory allocation"
+                      owners={
+                        overrides?.memory.map(({ instance, memoryMb }) => ({
+                          instance,
+                          value: gigabytes(memoryMb),
+                        })) ?? null
+                      }
+                      onOpen={onOpenOptions}
+                    />
+                  </div>
                   <MemorySlider
                     label="Memory allocation"
                     memoryMb={draft.values.memoryMb}
@@ -144,7 +163,7 @@ export function SettingsDialog({
                     onMove={chooseMemory}
                     onChoose={chooseMemory}
                   />
-                </SettingRow>
+                </div>
               )}
             </Section>
             <Section id="launcher">
