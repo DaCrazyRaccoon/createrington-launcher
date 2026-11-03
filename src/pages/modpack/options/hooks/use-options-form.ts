@@ -9,7 +9,13 @@ import {
   type OptionsChange,
 } from "@/lib/settings";
 import { showFailure } from "@/lib/toasts";
-import { refusal, useDraft, type Draft, type Store } from "@/hooks/use-draft";
+import {
+  refusal,
+  useDraft,
+  type Draft,
+  type Refusal,
+  type Store,
+} from "@/hooks/use-draft";
 
 export type OptionsValues = {
   contentManagement: boolean;
@@ -42,6 +48,11 @@ const ROWS = {
   OverrideRow,
   readonly [keyof OptionsValues, keyof OptionsValues]
 >;
+
+const NO_JAVA: Refusal<OptionsValues> = {
+  field: "java",
+  message: "Choose a Java, or switch back to Launcher",
+};
 
 const FIELDS: Partial<Record<GameFailureKind, keyof OptionsValues>> = {
   flag: "extraFlags",
@@ -142,11 +153,13 @@ export function useOptionsForm(
 
   const store: Store<OptionsValues> = (changes) => {
     if (!saved) return Promise.resolve();
-    return save(changeOf(changes, { ...saved, ...changes })).catch(
-      (error: unknown) => {
-        throw refusal<OptionsValues>(fieldOf(error), error);
-      },
-    );
+    const full = { ...saved, ...changes };
+    if (full.javaOwn && full.java === null) {
+      return Promise.reject(NO_JAVA);
+    }
+    return save(changeOf(changes, full)).catch((error: unknown) => {
+      throw refusal<OptionsValues>(fieldOf(error), error);
+    });
   };
 
   const draft = useDraft(saved, `${instance}:${removals}`, store);
