@@ -6,6 +6,7 @@ mod java;
 mod jvm;
 mod jvm_settings;
 mod memory;
+mod overrides;
 mod settings;
 mod share;
 mod window;
@@ -20,6 +21,7 @@ pub use java::JavaInfo;
 pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, OtherJava};
 pub use memory::MemorySettings;
+pub use overrides::{Overrides, OwnMemory};
 pub use settings::{LastView, ParallelDownloadsSetting};
 pub use share::{LogShare, ShareError};
 

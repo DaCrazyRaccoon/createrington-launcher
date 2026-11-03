@@ -221,6 +221,7 @@ pub fn run() {
             commands::game::log_share,
             commands::settings::launcher_settings_get,
             commands::settings::launcher_settings_save,
+            commands::settings::launcher_overrides_get,
             commands::settings::options_get,
             commands::settings::options_save,
             commands::settings::view_last_get,
