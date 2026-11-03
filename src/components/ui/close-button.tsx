@@ -13,7 +13,7 @@ export function CloseButton({ label, className, onClick }: CloseButtonProps) {
       type="button"
       aria-label={label}
       className={cn(
-        "group ring-offset-background focus:ring-ring text-foreground/70 hover:text-foreground shrink-0 rounded-xs transition-colors focus:ring-2 focus:ring-offset-2 focus:outline-hidden",
+        "group focus-ring text-foreground/70 hover:text-foreground shrink-0 rounded-xs transition-colors outline-none",
         className,
       )}
       onClick={onClick}

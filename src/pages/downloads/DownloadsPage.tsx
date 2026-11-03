@@ -291,7 +291,7 @@ function HistoryTable({
 
   const rowClass = useCallback(
     (entry: DownloadEntry) =>
-      selected.has(entry.id) ? "bg-primary/6 hover:bg-primary/8" : undefined,
+      selected.has(entry.id) ? "bg-selected hover:bg-selected" : undefined,
     [selected],
   );
 

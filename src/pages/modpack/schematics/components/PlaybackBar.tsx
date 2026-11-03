@@ -77,7 +77,7 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
   const chosen = CHOICES.find((choice) => choice.kind === playback.kind);
 
   return (
-    <div className="bg-background/85 absolute inset-x-3 bottom-3 flex h-10 items-center gap-2.5 rounded-lg px-1.5 ring-1 ring-white/8">
+    <div className="bg-background/85 absolute inset-x-3 bottom-3 flex h-10 items-center gap-2.5 ring-edge rounded-lg px-1.5 ring-1">
       <Hint text={playback.playing ? "Pause" : "Play"} keys="Space" side="top">
         <Button
           size="icon-sm"
@@ -94,7 +94,7 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
         </Button>
       </Hint>
       <PlaybackTrack playback={playback} disabled={disabled} />
-      <span className="h-4 w-px shrink-0 bg-white/10" />
+      <span className="bg-border h-4 w-px shrink-0" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <ViewerButton className="text-foreground px-2" disabled={disabled}>

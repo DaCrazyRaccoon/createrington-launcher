@@ -172,7 +172,7 @@ function HitRow({
       aria-label={`Open the detail of ${hit.name}`}
       className={cn(
         ROW,
-        "border-border/60 hover:bg-accent/40 focus-visible:outline-ring cursor-pointer border-b outline-none focus-visible:outline-2 focus-visible:-outline-offset-2",
+        "border-border/60 hover:bg-hover focus-ring-inset cursor-pointer border-b outline-none",
       )}
       onClick={(event) => {
         if ((event.target as Element).closest(INTERACTIVE)) return;
@@ -298,7 +298,7 @@ function DependencyRow({
   switch (dependency.state) {
     case "install":
       return (
-        <label className={cn(grid, "hover:bg-accent/50 cursor-pointer")}>
+        <label className={cn(grid, "hover:bg-hover cursor-pointer")}>
           <Checkbox
             checked={chosen}
             aria-label={`Install ${name}`}
@@ -668,7 +668,7 @@ function AddContentSteps({
               variant="ghost"
               size="icon-xs"
               aria-label="Clear search"
-              className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
+              className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent"
               onClick={() => {
                 add.setText("");
                 searchInput.current?.focus();

@@ -49,7 +49,7 @@ export function OwnValues({ name, owners, onOpen }: OwnValuesProps) {
               <button
                 key={instance.id}
                 type="button"
-                className="flex h-9 items-center gap-2.5 rounded-md px-2 text-left hover:bg-white/6 [&>svg]:size-3.5"
+                className="flex h-9 items-center gap-2.5 rounded-md px-2 text-left hover:bg-hover focus-ring-inset [&>svg]:size-3.5"
                 onClick={() => {
                   setOpen(false);
                   onOpen(instance.id);

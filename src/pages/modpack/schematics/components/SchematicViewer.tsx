@@ -76,7 +76,7 @@ const NO_SWAPS: Swaps = {};
 const NOT_DISCARDING: Discarding = { open: false, what: "", then: null };
 const FOCUSABLE = "button:not([disabled]), [role=slider]";
 const STEP_BUTTON =
-  "text-muted-foreground hover:text-foreground grid w-10 shrink-0 place-items-center rounded-md transition-colors hover:bg-white/8 disabled:pointer-events-none disabled:opacity-30 [&_svg]:size-7";
+  "text-muted-foreground hover:text-foreground grid w-10 shrink-0 place-items-center rounded-md transition-colors hover:bg-hover focus-ring-inset disabled:pointer-events-none disabled:opacity-30 [&_svg]:size-7";
 
 function keepTabInside(dialog: HTMLElement, event: KeyboardEvent) {
   const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));

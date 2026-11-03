@@ -71,7 +71,7 @@ function Tile({
       disabled={schematic.damaged}
       onClick={onOpen}
     >
-      <span className="bg-background relative block aspect-video w-full overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent ring-1 ring-white/8 transition-[outline-color] group-hover:outline-white/35 group-focus-visible:outline-white/35 group-disabled:outline-transparent">
+      <span className="bg-background relative block aspect-video w-full overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent ring-edge ring-1 transition-[outline-color] group-hover:outline-foreground/35 group-focus-visible:outline-focus group-disabled:outline-transparent">
         {thumbnail ? (
           <StillImage
             src={thumbnail}

@@ -133,7 +133,7 @@ function WorldIcon({ url }: { url: string | null }) {
       src={url}
       alt=""
       draggable={false}
-      className="size-14 rounded-md object-cover ring-1 ring-white/8"
+      className="ring-edge size-14 rounded-md object-cover ring-1"
       onError={() => setFailed(url)}
     />
   ) : (
@@ -686,7 +686,7 @@ export function SavesPage({
                     variant="ghost"
                     size="icon-xs"
                     aria-label="Show every backup"
-                    className="text-muted-foreground hover:text-foreground hover:bg-transparent dark:hover:bg-transparent"
+                    className="text-muted-foreground hover:text-foreground hover:bg-transparent"
                     onClick={() => setBackupsOf(null)}
                   >
                     <X />

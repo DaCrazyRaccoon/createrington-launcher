@@ -51,7 +51,7 @@ function KindRow({
     <label
       className={cn(
         "grid h-[50px] grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md pr-2.5 pl-2",
-        present ? "hover:bg-accent/50 cursor-pointer" : "opacity-50",
+        present ? "hover:bg-hover cursor-pointer" : "opacity-50",
       )}
     >
       <Checkbox

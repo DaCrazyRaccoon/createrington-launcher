@@ -53,7 +53,7 @@ function KeyRows({ rows }: { rows: [string, string][] }) {
       {rows.map(([what, keys]) => (
         <div key={what} className="contents">
           <dt className="text-muted-foreground">{what}</dt>
-          <dd className="rounded bg-white/8 px-1.5 py-px text-center whitespace-nowrap tabular-nums">
+          <dd className="bg-secondary rounded px-1.5 py-px text-center whitespace-nowrap tabular-nums">
             {keys}
           </dd>
         </div>
@@ -65,7 +65,7 @@ function KeyRows({ rows }: { rows: [string, string][] }) {
 export function KeysPopover({ mode, disabled }: KeysPopoverProps) {
   return (
     <Popover>
-      <div className="bg-background/85 flex h-8 items-center rounded-lg p-0.5 ring-1 ring-white/8">
+      <div className="bg-background/85 flex h-8 items-center ring-edge rounded-lg p-0.5 ring-1">
         <PopoverTrigger asChild>
           <ViewerButton aria-label="Keys" disabled={disabled}>
             <CircleHelp />
@@ -79,7 +79,7 @@ export function KeysPopover({ mode, disabled }: KeysPopoverProps) {
       >
         <span className="font-semibold">{TITLES[mode]}</span>
         <KeyRows rows={MOVES[mode]} />
-        <span className="h-px bg-white/8" />
+        <span className="bg-border h-px" />
         <KeyRows rows={VIEWER} />
       </PopoverContent>
     </Popover>

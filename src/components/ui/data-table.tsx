@@ -148,8 +148,7 @@ function cellClassesOf<T>(column: DataTableColumn<T>) {
   return classes;
 }
 
-const ROW_CLASSES =
-  "group/art focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2";
+const ROW_CLASSES = "group/art focus-ring-inset";
 
 function rowClassesOf(clickable: boolean, extra: string | undefined) {
   if (!clickable && !extra) return ROW_CLASSES;

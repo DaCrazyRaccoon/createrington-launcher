@@ -33,7 +33,7 @@ interface Group {
 const MOST_FOUND = 60;
 const LOADING_ROWS = 6;
 const ROW =
-  "flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left transition-colors hover:bg-white/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left transition-colors hover:bg-hover focus-ring-inset outline-none";
 
 function nameOf(block: SchematicBlock): string {
   return block.name ?? blockName(block.id, {});
@@ -154,7 +154,7 @@ export function SwapPicker({
         onChange={setQuery}
       />
       {members.length > 0 && (
-        <div className="bg-background mx-2.5 mb-2 flex items-start gap-2.5 rounded-md px-2.5 py-2 ring-1 ring-white/8">
+        <div className="bg-background mx-2.5 mb-2 flex items-start gap-2.5 ring-edge rounded-md px-2.5 py-2 ring-1">
           <Checkbox
             id="swap-family"
             className="mt-0.5"

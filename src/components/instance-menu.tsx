@@ -85,7 +85,7 @@ export function InstanceMenu({
               <button
                 type="button"
                 aria-current={entry.id === current || undefined}
-                className="group/art flex h-11 w-full items-center gap-2.5 rounded-md px-1.5 text-left hover:bg-white/8"
+                className="group/art aria-[current]:bg-selected flex h-11 w-full items-center gap-2.5 rounded-md px-1.5 text-left hover:bg-hover focus-ring-inset"
                 onClick={() => choose(entry.id)}
               >
                 <InstanceIcon
@@ -117,7 +117,7 @@ export function InstanceMenu({
         <div aria-hidden className="bg-border -mx-2 h-px" />
         <button
           type="button"
-          className="flex h-8 w-full items-center justify-center gap-1 rounded-md text-[13px] font-medium hover:bg-white/8 [&_svg]:size-3.5"
+          className="flex h-8 w-full items-center justify-center gap-1 rounded-md text-[13px] font-medium hover:bg-hover focus-ring-inset [&_svg]:size-3.5"
           onClick={() => {
             changeOpen(false);
             onOpenLibrary();

@@ -92,7 +92,7 @@ export function DeleteContentDialog({
             {plan.onlyNeeded.map((path) => (
               <label
                 key={path}
-                className="hover:bg-accent/50 flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2"
+                className="hover:bg-hover flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2"
               >
                 <Checkbox
                   checked={chosen.has(path)}

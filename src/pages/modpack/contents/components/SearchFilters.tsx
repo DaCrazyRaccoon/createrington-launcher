@@ -97,7 +97,7 @@ const PACK_LOADERS: { id: string; label: string }[] = [
 ];
 
 const CONTROL =
-  "border-input dark:bg-input/30 dark:hover:bg-input/50 dark:data-[state=open]:bg-input/50 flex h-8 shrink-0 items-center gap-[7px] rounded-md border pr-[9px] pl-2.5 text-[13px] whitespace-nowrap shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:shrink-0";
+  "border-input bg-input/30 hover:bg-hover data-[state=open]:bg-selected focus-ring flex h-8 shrink-0 items-center gap-[7px] rounded-md border pr-[9px] pl-2.5 text-[13px] whitespace-nowrap shadow-xs outline-none [&_svg]:shrink-0";
 
 export function SortMenu({ add }: { add: Narrowable }) {
   const label = SORTS.find((sort) => sort.id === add.sort)?.label ?? "";
@@ -216,7 +216,7 @@ function Categories({
                   category.parentId ? "pl-8" : "pl-1.5",
                   disabled
                     ? "text-muted-foreground"
-                    : "hover:bg-accent/50 cursor-pointer",
+                    : "hover:bg-hover cursor-pointer",
                 )}
               >
                 <Checkbox

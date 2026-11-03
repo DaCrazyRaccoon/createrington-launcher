@@ -50,10 +50,10 @@ function RailButton({
       type="button"
       aria-current={current ? "true" : undefined}
       className={cn(
-        "focus-visible:outline-ring flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-medium outline-none focus-visible:outline-2",
+        "focus-ring-inset flex h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] font-medium outline-none",
         current
-          ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+          ? "bg-selected text-foreground"
+          : "text-muted-foreground hover:bg-hover hover:text-foreground",
       )}
       onClick={onClick}
     >
@@ -134,7 +134,7 @@ function FoundRow({
       aria-label={`Import ${found.name}`}
       className={cn(
         ROW,
-        "border-border/60 hover:bg-accent/40 focus-visible:outline-ring border-b pr-3 pl-4 text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2",
+        "border-border/60 hover:bg-hover focus-ring-inset border-b pr-3 pl-4 text-left outline-none",
       )}
       onClick={onPick}
     >
@@ -194,7 +194,7 @@ function LauncherPane({
             variant="ghost"
             size="icon-xs"
             aria-label="Clear search"
-            className="text-muted-foreground hover:text-foreground absolute top-1/2 right-5 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
+            className="text-muted-foreground hover:text-foreground absolute top-1/2 right-5 -translate-y-1/2 hover:bg-transparent"
             onClick={() => {
               importing.setQuery("");
               searchInput.current?.focus();
