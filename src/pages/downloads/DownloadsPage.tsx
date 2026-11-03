@@ -25,7 +25,7 @@ import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
 import { TitledPage } from "@/components/page-frame";
 import { SelectionBar } from "@/components/ui/selection-bar";
-import { TabCount } from "@/components/ui/tab-count";
+import { Count } from "@/components/ui/count";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 
 type Tab = "progress" | "completed";
@@ -393,7 +393,7 @@ export function DownloadsPage({ downloads, notice }: DownloadsPageProps) {
               {TABS.map(({ id, label }) => (
                 <UnderlineTab key={id} value={id}>
                   {label}
-                  {counts[id] !== null && <TabCount>{counts[id]}</TabCount>}
+                  {counts[id] !== null && <Count>{counts[id]}</Count>}
                 </UnderlineTab>
               ))}
             </UnderlineTabsList>

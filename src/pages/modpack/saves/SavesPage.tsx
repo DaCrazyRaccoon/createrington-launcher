@@ -59,7 +59,7 @@ import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
 import { Pill, type PillTone } from "@/components/ui/pill";
 import { SearchField } from "@/components/ui/search-field";
-import { TabCount } from "@/components/ui/tab-count";
+import { Count } from "@/components/ui/count";
 import { StillImage } from "@/components/ui/still-image";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { TitledPage } from "@/components/page-frame";
@@ -646,11 +646,11 @@ export function SavesPage({
             <UnderlineTabsList className={TABS_SLOT}>
               <UnderlineTab value="worlds">
                 Worlds
-                {worlds !== null && <TabCount>{worlds.length}</TabCount>}
+                {worlds !== null && <Count>{worlds.length}</Count>}
               </UnderlineTab>
               <UnderlineTab value="backups">
                 Backups
-                {backups !== null && <TabCount>{backups.length}</TabCount>}
+                {backups !== null && <Count>{backups.length}</Count>}
               </UnderlineTab>
             </UnderlineTabsList>
             <div className="hidden flex-1 @min-[760px]:block" />

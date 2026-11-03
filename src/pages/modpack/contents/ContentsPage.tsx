@@ -58,7 +58,7 @@ import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
 import { Pill } from "@/components/ui/pill";
 import { SearchField } from "@/components/ui/search-field";
-import { TabCount } from "@/components/ui/tab-count";
+import { Count } from "@/components/ui/count";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { Notice } from "@/components/ui/notice";
 import { TitledPage } from "@/components/page-frame";
@@ -439,7 +439,7 @@ export function ContentsPage({
               {TABS.map(({ id, label }, index) => (
                 <UnderlineTab key={id} value={id}>
                   {label}
-                  {!contents.loading && <TabCount>{counts[index]}</TabCount>}
+                  {!contents.loading && <Count>{counts[index]}</Count>}
                 </UnderlineTab>
               ))}
             </UnderlineTabsList>

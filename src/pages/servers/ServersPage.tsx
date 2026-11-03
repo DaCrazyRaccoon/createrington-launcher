@@ -44,7 +44,7 @@ import { PagePanel } from "@/components/ui/page-panel";
 import { Pill, type PillTone } from "@/components/ui/pill";
 import { SearchField } from "@/components/ui/search-field";
 import { StillImage } from "@/components/ui/still-image";
-import { TabCount } from "@/components/ui/tab-count";
+import { Count } from "@/components/ui/count";
 import {
   JoinServerDialog,
   type ServerPick,
@@ -360,7 +360,7 @@ export function ServersPage({
               {TABS.map(({ id, label }, index) => (
                 <UnderlineTab key={id} value={id}>
                   {label}
-                  {rows !== null && <TabCount>{counts[index]}</TabCount>}
+                  {rows !== null && <Count>{counts[index]}</Count>}
                 </UnderlineTab>
               ))}
             </UnderlineTabsList>
