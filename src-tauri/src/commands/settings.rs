@@ -1,14 +1,15 @@
 use launcher_game::{
-    Game, GameFailure, InstanceOptions, JvmContext, LastView, LauncherChange, LauncherValues,
-    OptionsChange, Overrides,
+    Game, GameFailure, InstanceOptions, InterfaceScale, JvmContext, LastView, LauncherChange,
+    LauncherValues, Opening, OptionsChange, Overrides,
 };
 use launcher_install::{
     Installers, Instance, InstanceId, Instances, LaunchProfile, ParallelDownloads,
 };
 use launcher_presence::Presence;
-use tauri::State;
+use tauri::{State, WebviewWindow};
 
 use super::usable_instance;
+use crate::window;
 
 struct Context {
     profile: Option<LaunchProfile>,
@@ -38,12 +39,14 @@ pub async fn launcher_settings_get(game: State<'_, Game>) -> Result<LauncherValu
 #[tauri::command]
 pub async fn launcher_settings_save(
     change: LauncherChange,
+    window: WebviewWindow,
     game: State<'_, Game>,
     presence: State<'_, Presence>,
     installers: State<'_, Installers>,
 ) -> Result<LauncherValues, GameFailure> {
     let switches = change.discord_presence.is_some();
     let downloads = change.parallel_downloads.is_some();
+    let scales = change.interface_scale.is_some();
     let saving = game.save_launcher_settings(change);
     let saved = match switches {
         true => {
@@ -57,6 +60,12 @@ pub async fn launcher_settings_save(
         installers.set_parallel_downloads(ParallelDownloads::nearest(
             saved.parallel_downloads.count.into(),
         ));
+    }
+    if scales {
+        let scale = InterfaceScale::nearest(saved.interface_scale.percent.into());
+        if let Err(error) = window::fit_scale(&window, scale) {
+            log::warn!("could not scale the window: {error}");
+        }
     }
     Ok(saved)
 }
@@ -98,8 +107,8 @@ pub async fn options_save(
 }
 
 #[tauri::command]
-pub async fn view_last_get(game: State<'_, Game>) -> Result<LastView, GameFailure> {
-    Ok(game.last_view().await)
+pub async fn view_opening_get(game: State<'_, Game>) -> Result<Opening, GameFailure> {
+    Ok(game.opening().await)
 }
 
 #[tauri::command]
