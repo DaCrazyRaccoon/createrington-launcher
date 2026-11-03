@@ -8,7 +8,7 @@ interface SettingsSectionProps {
 
 export function SettingsSection({ title, children }: SettingsSectionProps) {
   return (
-    <section className="border-border flex flex-col gap-3 border-t pt-4 first:border-t-0 first:pt-0">
+    <section className="border-border flex flex-col gap-3 border-t pt-4 first-of-type:border-t-0 first-of-type:pt-0">
       <h2 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
         {title}
       </h2>

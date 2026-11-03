@@ -65,7 +65,7 @@ interface SidebarProps {
   update: LauncherUpdate;
   profile: Profile;
   version: string | null;
-  schematics: boolean;
+  hidden: Page[];
   onToggle: () => void;
   onOpenInstance: (id: string) => void;
   onStop: () => void;
@@ -232,7 +232,7 @@ export function Sidebar({
   update,
   profile,
   version,
-  schematics,
+  hidden,
   onToggle,
   onOpenInstance,
   onStop,
@@ -354,34 +354,34 @@ export function Sidebar({
           aria-label="Sections of this modpack"
           className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
         >
-          {SECTIONS.filter(
-            (section) => section.page !== "schematics" || schematics,
-          ).map((section) => {
-            const newer = section.page === "versions" && action.behind;
-            return (
-              <SidebarItem
-                key={section.page}
-                section
-                icon={
-                  newer && collapsed ? (
-                    <ArrowUp className="text-primary size-[18px]" />
-                  ) : (
-                    <section.icon className="size-[18px]" />
-                  )
-                }
-                label={section.label}
-                note={newer ? NEWER_NOTE : undefined}
-                current={navigation.page === section.page}
-                collapsed={collapsed}
-                trailing={
-                  newer && (
-                    <ArrowUp className="text-primary mr-1 size-4 shrink-0" />
-                  )
-                }
-                onClick={() => navigation.go(section.page)}
-              />
-            );
-          })}
+          {SECTIONS.filter((section) => !hidden.includes(section.page)).map(
+            (section) => {
+              const newer = section.page === "versions" && action.behind;
+              return (
+                <SidebarItem
+                  key={section.page}
+                  section
+                  icon={
+                    newer && collapsed ? (
+                      <ArrowUp className="text-primary size-[18px]" />
+                    ) : (
+                      <section.icon className="size-[18px]" />
+                    )
+                  }
+                  label={section.label}
+                  note={newer ? NEWER_NOTE : undefined}
+                  current={navigation.page === section.page}
+                  collapsed={collapsed}
+                  trailing={
+                    newer && (
+                      <ArrowUp className="text-primary mr-1 size-4 shrink-0" />
+                    )
+                  }
+                  onClick={() => navigation.go(section.page)}
+                />
+              );
+            },
+          )}
         </nav>
       )}
 
@@ -394,13 +394,15 @@ export function Sidebar({
           onClick={() => navigation.go("library")}
         />
       )}
-      <SidebarItem
-        icon={<Server className="size-[18px]" />}
-        label="Servers"
-        current={navigation.page === "servers"}
-        collapsed={collapsed}
-        onClick={() => navigation.go("servers")}
-      />
+      {!hidden.includes("servers") && (
+        <SidebarItem
+          icon={<Server className="size-[18px]" />}
+          label="Servers"
+          current={navigation.page === "servers"}
+          collapsed={collapsed}
+          onClick={() => navigation.go("servers")}
+        />
+      )}
       <SidebarItem
         icon={<Settings className="size-[18px]" />}
         label="Settings"

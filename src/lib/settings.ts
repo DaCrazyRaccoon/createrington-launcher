@@ -3,6 +3,9 @@ import type { LauncherChange } from "./generated/LauncherChange";
 import type { LauncherValues } from "./generated/LauncherValues";
 import type { OptionsChange } from "./generated/OptionsChange";
 import type { Overrides } from "./generated/Overrides";
+import type { Page } from "./generated/Page";
+import type { ReduceMotion } from "./generated/ReduceMotion";
+import type { StartPage } from "./generated/StartPage";
 import { invokeFor } from "./instances";
 import { invoke } from "./invoke";
 
@@ -12,7 +15,31 @@ export type {
   LauncherValues,
   OptionsChange,
   Overrides,
+  ReduceMotion,
+  StartPage,
 };
+
+type ShownKey =
+  "serversShown" | "savesShown" | "screenshotsShown" | "schematicsShown";
+
+type HideablePage = Extract<
+  Page,
+  "servers" | "saves" | "screenshots" | "schematics"
+>;
+
+const HIDEABLE: [HideablePage, ShownKey][] = [
+  ["servers", "serversShown"],
+  ["saves", "savesShown"],
+  ["screenshots", "screenshotsShown"],
+  ["schematics", "schematicsShown"],
+];
+
+export function hiddenPages(
+  values: Pick<LauncherValues, ShownKey> | null,
+): HideablePage[] {
+  if (!values) return [];
+  return HIDEABLE.filter(([, key]) => !values[key]).map(([page]) => page);
+}
 
 export function getOverrides(): Promise<Overrides> {
   return invoke<Overrides>("launcher_overrides_get");

@@ -15,6 +15,7 @@ import {
   isSection,
   useNavigation,
   type Navigation,
+  type Page,
 } from "@/hooks/use-navigation";
 import { usePresencePage } from "@/screens/hooks/use-presence-page";
 import { useReleaseNotes } from "@/hooks/use-release-notes";
@@ -34,6 +35,8 @@ import { onInstanceGone, type Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
 import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
+import { chooseMotion } from "@/lib/motion";
+import { hiddenPages } from "@/lib/settings";
 import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
 import type { LaunchRequest } from "@/lib/shortcuts";
 import { onCloseRequested, showWindow } from "@/lib/window";
@@ -216,6 +219,12 @@ export function MainScreen({
   const inLibrary = navigation.inLibrary;
   const go = navigation.go;
   const [stopping, setStopping] = useState<StopTarget | null>(null);
+  const hidden: Page[] = [
+    ...hiddenPages(settings.stored),
+    ...(schematicsShown ? [] : (["schematics"] as const)),
+  ];
+  const pageHidden = hidden.includes(navigation.page);
+  const reduceMotion = settings.stored?.reduceMotion;
 
   function openSettings(section?: SettingsSection) {
     if (section) setSettingsSection(section);
@@ -234,6 +243,7 @@ export function MainScreen({
   const guarded: Navigation = {
     ...navigation,
     go(page) {
+      if (hidden.includes(page)) return;
       if (page === navigation.page || !stays()) navigation.go(page);
     },
     back() {
@@ -257,6 +267,14 @@ export function MainScreen({
   });
 
   useEffect(() => onCloseRequested(() => staying.current()), []);
+
+  useEffect(() => {
+    if (reduceMotion) chooseMotion(reduceMotion);
+  }, [reduceMotion]);
+
+  useEffect(() => {
+    if (pageHidden) go(inLibrary ? "library" : "overview");
+  }, [pageHidden, inLibrary, go]);
 
   useEffect(
     () =>
@@ -444,7 +462,7 @@ export function MainScreen({
           update={update}
           profile={profile}
           version={info?.version ?? null}
-          schematics={schematicsShown}
+          hidden={hidden}
           onToggle={sidebar.toggle}
           onOpenInstance={(id) => openInstance(id, "open")}
           onStop={() => setStopping({ id: instance.id, name: modpack.name })}
@@ -518,7 +536,11 @@ export function MainScreen({
               }
               notice={notice}
               onOpenKeySettings={() => openSettings("launcher")}
-              onOpenScreenshots={() => guarded.go("screenshots")}
+              onOpenScreenshots={
+                hidden.includes("screenshots")
+                  ? undefined
+                  : () => guarded.go("screenshots")
+              }
             />
           )}
         </PageFrame>

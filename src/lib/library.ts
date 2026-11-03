@@ -1,6 +1,7 @@
 import type { Instance } from "./generated/Instance";
 import type { LastView } from "./generated/LastView";
 import type { LoaderKind } from "./generated/LoaderKind";
+import type { Opening } from "./generated/Opening";
 import type { PackAction } from "./generated/PackAction";
 import type { ReleaseGame } from "./generated/ReleaseGame";
 import { refreshed } from "./instances";
@@ -17,7 +18,7 @@ export interface StartView {
   library: boolean;
 }
 
-const LIBRARY: LastView = { kind: "library" };
+const LIBRARY: Opening = { last: { kind: "library" }, library: true };
 const MS_PER_SECOND = 1000;
 
 export const LOADER_NAMES: Record<LoaderKind, string> = {
@@ -27,8 +28,8 @@ export const LOADER_NAMES: Record<LoaderKind, string> = {
   quilt: "Quilt",
 };
 
-export function getLastView(): Promise<LastView> {
-  return invoke<LastView>("view_last_get").catch(() => LIBRARY);
+export function getOpening(): Promise<Opening> {
+  return invoke<Opening>("view_opening_get").catch(() => LIBRARY);
 }
 
 export function setLastView(view: LastView): Promise<void> {
@@ -64,7 +65,7 @@ export function startedNow(
 
 export function startView(
   instances: Instance[],
-  last: LastView,
+  { last, library }: Opening,
 ): StartView | null {
   const first = byName(instances)[0];
   if (!first) return null;
@@ -73,7 +74,7 @@ export function startView(
       ? instances.find((instance) => instance.id === last.id)
       : undefined;
   return opened
-    ? { instance: opened, library: false }
+    ? { instance: opened, library }
     : { instance: first, library: true };
 }
 

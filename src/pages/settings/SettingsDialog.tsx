@@ -7,7 +7,13 @@ import {
   Tabs,
   TabsContent,
 } from "@createrington/ui";
-import { AppWindow, FolderOpen, Gamepad2, type LucideIcon } from "lucide-react";
+import {
+  AppWindow,
+  FolderOpen,
+  Gamepad2,
+  Palette,
+  type LucideIcon,
+} from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
@@ -18,6 +24,7 @@ import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import { DiscordPresenceRow } from "@/pages/settings/components/DiscordPresenceRow";
 import { OwnValues } from "@/pages/settings/components/OwnValues";
 import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
+import { PreferencesRows } from "@/pages/settings/components/PreferencesRows";
 import { useOverrides } from "@/pages/settings/hooks/use-overrides";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SaveBar } from "@/components/save-bar";
@@ -26,11 +33,12 @@ import { MemorySlider } from "@/components/ui/memory-slider";
 import { SettingRow, SettingText } from "@/components/ui/setting-rows";
 import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
-export type SettingsSection = "game" | "launcher";
+export type SettingsSection = "game" | "launcher" | "preferences";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "game", label: "Game", icon: Gamepad2 },
   { id: "launcher", label: "Launcher", icon: AppWindow },
+  { id: "preferences", label: "Preferences", icon: Palette },
 ];
 
 interface SettingsDialogProps {
@@ -180,6 +188,9 @@ export function SettingsDialog({
                   Open log folder
                 </Button>
               </SettingRow>
+            </Section>
+            <Section id="preferences">
+              <PreferencesRows form={form} />
             </Section>
             <SaveBar
               draft={draft}

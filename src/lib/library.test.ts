@@ -25,28 +25,39 @@ const createrington = instance("a", "Createrington");
 const testPack = instance("b", "Createrington Test");
 const atm = instance("c", "All the Mods 10");
 
+const LAST_B = { kind: "instance", id: "b" } as const;
+const LIBRARY = { kind: "library" } as const;
+
 describe("startView", () => {
   test("opens the instance that was open when the launcher closed", () => {
     expect(
-      startView([createrington, testPack], { kind: "instance", id: "b" }),
+      startView([createrington, testPack], { last: LAST_B, library: false }),
     ).toEqual({ instance: testPack, library: false });
+  });
+
+  test("opens the Library in front of that instance when the player starts there", () => {
+    expect(
+      startView([createrington, testPack], { last: LAST_B, library: true }),
+    ).toEqual({ instance: testPack, library: true });
   });
 
   test("opens the Library when that instance is gone", () => {
     expect(
-      startView([createrington, atm], { kind: "instance", id: "b" }),
+      startView([createrington, atm], { last: LAST_B, library: false }),
     ).toEqual({ instance: atm, library: true });
   });
 
   test("opens the Library on a first start", () => {
-    expect(startView([createrington], { kind: "library" })).toEqual({
+    expect(
+      startView([createrington], { last: LIBRARY, library: true }),
+    ).toEqual({
       instance: createrington,
       library: true,
     });
   });
 
   test("has nothing to open without instances", () => {
-    expect(startView([], { kind: "library" })).toBeNull();
+    expect(startView([], { last: LIBRARY, library: true })).toBeNull();
   });
 });
 

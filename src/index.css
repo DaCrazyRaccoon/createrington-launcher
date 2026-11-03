@@ -31,12 +31,20 @@ body {
     var(--animate-pulse);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-slot="skeleton"] {
-    animation:
-      skeleton-in 0s 200ms both,
-      var(--animate-pulse);
-  }
+@custom-variant motion-reduce (&:where([data-reduce-motion], [data-reduce-motion] *));
+
+[data-reduce-motion] [data-slot="skeleton"] {
+  animation:
+    skeleton-in 0s 200ms both,
+    var(--animate-pulse);
+}
+
+[data-reduce-motion] *:not([data-slot="skeleton"], .animate-spin),
+[data-reduce-motion] *::before,
+[data-reduce-motion] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
 }
 
 @keyframes skeleton-in {

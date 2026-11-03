@@ -51,7 +51,7 @@ interface SchematicViewerProps {
   onDelete: () => Promise<boolean>;
   onReveal: () => void;
   onSaved: (file: string) => void;
-  onOpenScreenshots: () => void;
+  onOpenScreenshots?: () => void;
 }
 
 interface OfFile<T> {
