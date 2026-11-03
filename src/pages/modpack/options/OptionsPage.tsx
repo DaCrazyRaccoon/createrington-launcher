@@ -8,30 +8,23 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
-  Label,
-  RadioGroup,
-  RadioGroupItem,
   Switch,
 } from "@createrington/ui";
 import { AlertDialogContent } from "@/components/ui/dialog";
-import { ArrowRight, FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
+import { FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { JvmRows } from "@/pages/modpack/options/components/JvmRows";
+import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
 import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
 import { openInstanceFolder } from "@/lib/instances";
-import { gigabytes } from "@/lib/memory";
 import type { Modpack } from "@/lib/modpack";
 import { showFailure } from "@/lib/toasts";
 import { LogShareResult } from "@/components/log-share-result";
 import { SaveBar } from "@/components/save-bar";
 import { Hint } from "@/components/ui/hint";
 import { MemorySlider } from "@/components/ui/memory-slider";
-import {
-  SettingRow,
-  SettingsSection,
-  SettingText,
-} from "@/components/ui/setting-rows";
+import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 interface OptionsPageProps {
   instance: string;
@@ -41,7 +34,6 @@ interface OptionsPageProps {
   launcherMb: number | null;
   share: LogShare;
   gameElsewhere: boolean;
-  onOpenSettings: () => void;
 }
 
 const PLAYING_HINT = "Another modpack is being played";
@@ -54,7 +46,6 @@ export function OptionsPage({
   launcherMb: launcherSetting,
   share,
   gameElsewhere,
-  onOpenSettings,
 }: OptionsPageProps) {
   const repairBlocked = gameElsewhere && !action.busy;
   const { stored, draft } = form;
@@ -89,60 +80,25 @@ export function OptionsPage({
 
           {stored && values && (
             <SettingsSection title="Game">
-              <SettingText
+              <OverrideRow
                 name="Memory allocation"
                 hint="How much memory Minecraft may use in this modpack"
-              />
-              <RadioGroup
-                aria-label="Memory allocation"
-                className="flex flex-col gap-0.5"
-                value={values.customMb === null ? "launcher" : "custom"}
+                own={values.memoryOwn}
                 disabled={action.playing}
-                onValueChange={(value) =>
-                  draft.change({
-                    customMb: value === "custom" ? launcherMb : null,
-                  })
-                }
+                onChoose={(own) => form.choose("memory", own)}
               >
-                <div className="flex min-h-9 items-center gap-2.5">
-                  <RadioGroupItem id="memory-launcher" value="launcher" />
-                  <Label
-                    htmlFor="memory-launcher"
-                    className="gap-2.5 font-normal"
-                  >
-                    Createrington settings
-                    <span className="text-muted-foreground tabular-nums">
-                      {gigabytes(launcherMb)}
-                    </span>
-                  </Label>
-                  <button
-                    type="button"
-                    className="text-muted-foreground hover:text-foreground ml-auto flex items-center gap-1 rounded-sm text-[12.5px] [&_svg]:size-3.5"
-                    onClick={onOpenSettings}
-                  >
-                    Change in Settings
-                    <ArrowRight />
-                  </button>
-                </div>
-                <div className="flex min-h-9 items-center gap-2.5">
-                  <RadioGroupItem id="memory-custom" value="custom" />
-                  <Label htmlFor="memory-custom" className="font-normal">
-                    Custom RAM allocation
-                  </Label>
-                  <MemorySlider
-                    label="Custom RAM allocation"
-                    className="ml-auto"
-                    memoryMb={values.customMb ?? launcherMb}
-                    range={stored.memory}
-                    disabled={values.customMb === null || action.playing}
-                    onMove={chooseCustom}
-                    onChoose={chooseCustom}
-                  />
-                </div>
-              </RadioGroup>
+                <MemorySlider
+                  label="Memory allocation"
+                  memoryMb={values.memoryOwn ? values.customMb : launcherMb}
+                  range={stored.memory}
+                  disabled={!values.memoryOwn || action.playing}
+                  onMove={chooseCustom}
+                  onChoose={chooseCustom}
+                />
+              </OverrideRow>
               <JvmRows
                 settings={stored.jvm}
-                draft={draft}
+                form={form}
                 disabled={action.playing}
               />
             </SettingsSection>

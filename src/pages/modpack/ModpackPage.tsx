@@ -43,7 +43,6 @@ interface ModpackPageProps {
   curseforge: CurseforgeAccess | null;
   packSiteUnavailable: boolean;
   notice: ReactNode;
-  onOpenSettings: () => void;
   onOpenKeySettings: () => void;
   onOpenScreenshots: () => void;
 }
@@ -79,7 +78,6 @@ export function ModpackPage({
   curseforge,
   packSiteUnavailable,
   notice,
-  onOpenSettings,
   onOpenKeySettings,
   onOpenScreenshots,
 }: ModpackPageProps) {
@@ -164,7 +162,6 @@ export function ModpackPage({
           launcherMb={launcherMb}
           share={share}
           gameElsewhere={gameElsewhere}
-          onOpenSettings={onOpenSettings}
         />
       )}
     </TitledPage>
