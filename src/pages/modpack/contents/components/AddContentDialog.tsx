@@ -6,7 +6,6 @@ import {
   Dialog,
   DialogDescription,
   DialogTitle,
-  Input,
   Skeleton,
   Tabs,
   TabsList,
@@ -15,6 +14,7 @@ import { DialogContent } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow } from "@/components/ui/list-row";
 import { RowLabel } from "@/components/ui/row";
+import { SearchField } from "@/components/ui/search-field";
 import {
   SegmentTab,
   UnderlineTab,
@@ -27,8 +27,6 @@ import {
   Download,
   ExternalLink,
   LoaderCircle,
-  Search,
-  X,
 } from "lucide-react";
 import {
   useAddContent,
@@ -507,7 +505,6 @@ function AddContentSteps({
   onOpenSettings: () => void;
 }) {
   const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const resultsKey = add.resultsKey;
   const asked = useMemo(() => detailsOfInstance(instance), [instance]);
@@ -633,37 +630,16 @@ function AddContentSteps({
             ))}
           </TabsList>
         </Tabs>
-        <div className="relative min-w-0 flex-1">
-          <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-          <Input
-            ref={searchInput}
-            autoFocus
-            value={add.text}
-            placeholder={`Search ${noun} on ${SITE_LABELS[add.site]}`}
-            aria-label={`Search ${noun} on ${SITE_LABELS[add.site]}`}
-            className="h-8 pr-8 pl-8"
-            disabled={unavailable}
-            onChange={(event) => add.setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") add.submit();
-            }}
-          />
-          {add.text && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Clear search"
-              className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent"
-              onClick={() => {
-                add.setText("");
-                searchInput.current?.focus();
-              }}
-            >
-              <X />
-            </Button>
-          )}
-        </div>
+        <SearchField
+          autoFocus
+          value={add.text}
+          label={`Search ${noun} on ${SITE_LABELS[add.site]}`}
+          placeholder={`Search ${noun} on ${SITE_LABELS[add.site]}`}
+          className="min-w-0 flex-1"
+          disabled={unavailable}
+          onChange={add.setText}
+          onSubmit={add.submit}
+        />
         <div
           className={cn("flex items-center gap-3", unavailable && "invisible")}
         >

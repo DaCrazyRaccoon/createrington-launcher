@@ -1,6 +1,5 @@
-import { useRef } from "react";
-import { Button, cn, Input, Skeleton } from "@createrington/ui";
-import { ChevronRight, FileUp, LoaderCircle, Search, X } from "lucide-react";
+import { Button, cn, Skeleton } from "@createrington/ui";
+import { ChevronRight, FileUp, LoaderCircle, X } from "lucide-react";
 import { siteLabel } from "@/lib/contents";
 import {
   gameLine,
@@ -19,6 +18,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow, ListRowButton } from "@/components/ui/list-row";
 import { NavItem } from "@/components/ui/nav-item";
 import { Notice } from "@/components/ui/notice";
+import { SearchField } from "@/components/ui/search-field";
 import { DialogBottom as Footer } from "@/pages/modpack/contents/components/content-dialog";
 import type { Importing, ImportSource } from "@/pages/library/hooks/use-import";
 import type { PackFile } from "@/pages/library/hooks/use-pack-file";
@@ -155,7 +155,6 @@ function LauncherPane({
   launcher: OtherLauncher;
   importing: Importing;
 }) {
-  const searchInput = useRef<HTMLInputElement>(null);
   const today = useToday();
   const scan = importing.scans[launcher];
   const label = OTHER_LAUNCHERS.find(({ id }) => id === launcher)?.label;
@@ -165,32 +164,14 @@ function LauncherPane({
     scan !== undefined && scan !== "failed" && scan.found.length === 0;
   return (
     <>
-      <div className="relative shrink-0 px-4 py-3">
-        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-6.5 size-4 -translate-y-1/2" />
-        <Input
-          ref={searchInput}
+      <div className="shrink-0 px-4 py-3">
+        <SearchField
           value={importing.query}
+          label={`Search the instances of the ${label}`}
           placeholder={`Search instances in the ${label}`}
-          aria-label={`Search the instances of the ${label}`}
-          className="h-8 pr-8 pl-8"
           disabled={notInstalled || empty}
-          onChange={(event) => importing.setQuery(event.target.value)}
+          onChange={importing.setQuery}
         />
-        {importing.query && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Clear search"
-            className="text-muted-foreground hover:text-foreground absolute top-1/2 right-5 -translate-y-1/2 hover:bg-transparent"
-            onClick={() => {
-              importing.setQuery("");
-              searchInput.current?.focus();
-            }}
-          >
-            <X />
-          </Button>
-        )}
       </div>
       <div className="border-border min-h-0 flex-1 overflow-y-auto border-t">
         {scan === undefined ? (

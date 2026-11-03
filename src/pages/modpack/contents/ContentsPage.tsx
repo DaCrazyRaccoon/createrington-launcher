@@ -8,7 +8,6 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Input,
   Skeleton,
   Switch,
   Tabs,
@@ -20,9 +19,7 @@ import {
   FileUp,
   LoaderCircle,
   Plus,
-  Search,
   Trash2,
-  X,
 } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
@@ -60,6 +57,7 @@ import {
 import { DeleteContentDialog } from "@/pages/modpack/contents/components/DeleteContentDialog";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
+import { SearchField } from "@/components/ui/search-field";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { Notice } from "@/components/ui/notice";
 import { TitledPage } from "@/components/page-frame";
@@ -273,7 +271,6 @@ export function ContentsPage({
   const [dropped, setDropped] = useState<DroppedFiles | null>(null);
   const [detail, setDetail] = useState<ContentRow | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
   const blocked = action.contentLocked;
   const { switched, updating, removing, switchOn, update, askDelete } = actions;
   const twins = contents.twins;
@@ -458,32 +455,13 @@ export function ContentsPage({
             </UnderlineTabsList>
             <div className="hidden flex-1 @min-[830px]:block" />
             <div className={TOOLS_SLOT}>
-              <div className="relative flex-1">
-                <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-                <Input
-                  ref={searchInput}
-                  value={search}
-                  placeholder="Search"
-                  aria-label="Search the contents"
-                  className="h-8 w-full pr-8 pl-8 @min-[830px]:w-55"
-                  onChange={(event) => changeSearch(event.target.value)}
-                />
-                {search && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Clear search"
-                    className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent"
-                    onClick={() => {
-                      changeSearch("");
-                      searchInput.current?.focus();
-                    }}
-                  >
-                    <X />
-                  </Button>
-                )}
-              </div>
+              <SearchField
+                value={search}
+                label="Search the contents"
+                className="flex-1"
+                inputClassName="@min-[830px]:w-55"
+                onChange={changeSearch}
+              />
               {managed && (
                 <Button
                   variant="outline"

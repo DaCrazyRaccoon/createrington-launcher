@@ -1,21 +1,30 @@
 import { useRef } from "react";
-import { Button, cn, Input } from "@createrington/ui";
-import { Search, X } from "lucide-react";
+import { cn, Input } from "@createrington/ui";
+import { Search } from "lucide-react";
+import { ClearButton } from "@/components/ui/clear-button";
 
 interface SearchFieldProps {
   value: string;
   label: string;
+  placeholder?: string;
   className?: string;
+  inputClassName?: string;
   autoFocus?: boolean;
+  disabled?: boolean;
   onChange: (value: string) => void;
+  onSubmit?: () => void;
 }
 
 export function SearchField({
   value,
   label,
+  placeholder = "Search",
   className,
+  inputClassName,
   autoFocus,
+  disabled,
   onChange,
+  onSubmit,
 }: SearchFieldProps) {
   const input = useRef<HTMLInputElement>(null);
 
@@ -25,26 +34,28 @@ export function SearchField({
       <Input
         ref={input}
         value={value}
-        placeholder="Search"
+        placeholder={placeholder}
         aria-label={label}
         autoFocus={autoFocus}
-        className="h-8 w-full pr-8 pl-8"
+        disabled={disabled}
+        className={cn("h-8 w-full pr-8 pl-8", inputClassName)}
         onChange={(event) => onChange(event.target.value)}
+        onKeyDown={
+          onSubmit &&
+          ((event) => {
+            if (event.key === "Enter") onSubmit();
+          })
+        }
       />
-      {value && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Clear search"
-          className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent"
+      {value && !disabled && (
+        <ClearButton
+          label="Clear search"
+          className="absolute top-1/2 right-1 -translate-y-1/2"
           onClick={() => {
             onChange("");
             input.current?.focus();
           }}
-        >
-          <X />
-        </Button>
+        />
       )}
     </div>
   );

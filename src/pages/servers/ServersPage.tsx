@@ -4,7 +4,6 @@ import {
   Button,
   cn,
   DropdownMenuItem,
-  Input,
   Skeleton,
   Tabs,
 } from "@createrington/ui";
@@ -12,11 +11,9 @@ import {
   Copy,
   Play,
   RefreshCw,
-  Search,
   Server,
   SquareArrowOutUpRight,
   Star,
-  X,
 } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Servers } from "@/pages/servers/hooks/use-servers";
@@ -45,6 +42,7 @@ import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
+import { SearchField } from "@/components/ui/search-field";
 import { StillImage } from "@/components/ui/still-image";
 import {
   JoinServerDialog,
@@ -297,7 +295,6 @@ export function ServersPage({
     open: boolean;
   } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
   const rows = servers.rows;
   const loading = rows === null && !servers.failed;
   const known = useMemo(
@@ -375,32 +372,13 @@ export function ServersPage({
             </UnderlineTabsList>
             <div className="hidden flex-1 @min-[830px]:block" />
             <div className={TOOLS_SLOT}>
-              <div className="relative flex-1">
-                <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-                <Input
-                  ref={searchInput}
-                  value={search}
-                  placeholder="Search"
-                  aria-label="Search the servers"
-                  className="h-8 w-full pr-8 pl-8 @min-[830px]:w-55"
-                  onChange={(event) => changeSearch(event.target.value)}
-                />
-                {search && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Clear search"
-                    className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent"
-                    onClick={() => {
-                      changeSearch("");
-                      searchInput.current?.focus();
-                    }}
-                  >
-                    <X />
-                  </Button>
-                )}
-              </div>
+              <SearchField
+                value={search}
+                label="Search the servers"
+                className="flex-1"
+                inputClassName="@min-[830px]:w-55"
+                onChange={changeSearch}
+              />
               <Hint text="Refresh" side="bottom">
                 <Button
                   variant="outline"

@@ -26,7 +26,6 @@ import {
   Sprout,
   SquareArrowOutUpRight,
   Trash2,
-  X,
 } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
 import { useToday } from "@/hooks/use-today";
@@ -54,6 +53,7 @@ import { createShortcut } from "@/lib/shortcuts";
 import { showFailure, showShortcutMade } from "@/lib/toasts";
 import { trackWidths } from "@/lib/trackWidths";
 import { whenLabel } from "@/lib/when";
+import { ClearButton } from "@/components/ui/clear-button";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
@@ -674,16 +674,10 @@ export function SavesPage({
               {!onWorlds && backupsOf && (
                 <span className="bg-secondary inline-flex h-8 max-w-56 min-w-0 shrink items-center gap-1 rounded-md pr-1 pl-2.5 text-[13px]">
                   <span className="truncate">Backups of {backupsOf.name}</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Show every backup"
-                    className="text-muted-foreground hover:text-foreground hover:bg-transparent"
+                  <ClearButton
+                    label="Show every backup"
                     onClick={() => setBackupsOf(null)}
-                  >
-                    <X />
-                  </Button>
+                  />
                 </span>
               )}
               <SearchField

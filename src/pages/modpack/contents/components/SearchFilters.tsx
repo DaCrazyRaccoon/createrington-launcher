@@ -44,6 +44,7 @@ import {
 } from "@/lib/contents";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { DialogContent } from "@/components/ui/dialog";
+import { FilterButton } from "@/components/ui/filter-button";
 import { RowLabel } from "@/components/ui/row";
 
 const SORTS: { id: ContentSort; label: string }[] = [
@@ -97,23 +98,16 @@ const PACK_LOADERS: { id: string; label: string }[] = [
   { id: "quilt", label: LOADER_LABELS.quilt },
 ];
 
-const CONTROL =
-  "border-input bg-input/30 hover:bg-hover data-[state=open]:bg-selected flex h-8 shrink-0 items-center gap-[7px] rounded-md border pr-[9px] pl-2.5 text-[13px] whitespace-nowrap shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:shrink-0";
-
 export function SortMenu({ add }: { add: Narrowable }) {
   const label = SORTS.find((sort) => sort.id === add.sort)?.label ?? "";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Sort by ${label}`}
-          className={cn(CONTROL, "w-33")}
-        >
-          <ArrowDownWideNarrow className="text-muted-foreground size-[15px]" />
+        <FilterButton aria-label={`Sort by ${label}`} className="w-33">
+          <ArrowDownWideNarrow />
           <span className="flex-1 text-left">{label}</span>
-          <ChevronDown className="text-muted-foreground size-3.5" />
-        </button>
+          <ChevronDown className="size-3.5" />
+        </FilterButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-45">
         {SORTS.map((sort) => (
@@ -401,16 +395,15 @@ export function FiltersButton({ add }: { add: Narrowable }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        type="button"
+      <FilterButton
         aria-label={`Filters, ${add.filterCount} active`}
-        className={cn(CONTROL, "w-27")}
+        className="w-27"
         onClick={() => {
           if (add.categoriesFailed) add.retryCategories();
           setOpen(true);
         }}
       >
-        <SlidersHorizontal className="text-muted-foreground size-[15px]" />
+        <SlidersHorizontal />
         <span className="flex-1 text-left">Filters</span>
         <span
           aria-hidden="true"
@@ -423,7 +416,7 @@ export function FiltersButton({ add }: { add: Narrowable }) {
         >
           {add.filterCount}
         </span>
-      </button>
+      </FilterButton>
       <FiltersDialog add={add} open={open} onClose={() => setOpen(false)} />
     </>
   );
