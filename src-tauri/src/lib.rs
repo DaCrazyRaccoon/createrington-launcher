@@ -117,17 +117,23 @@ pub fn run() {
                 let stored = async { Ok::<_, Infallible>(game.discord_presence().await) };
                 let _ = handle.state::<Presence>().switch_with(stored).await;
             });
+            let scale = tauri::async_runtime::block_on(app.state::<Game>().interface_scale());
             let windows = &app.config().app.windows;
             for window in windows.iter().filter(|window| !window.create) {
                 let built = WebviewWindowBuilder::from_config(app.handle(), window)?
                     .data_directory(layout.webview())
-                    .visible(launched.is_none())
+                    .visible(false)
                     .focused(launched.is_none())
                     .build()?;
+                match window::fit_scale(&built, scale) {
+                    Ok(true) => built.center()?,
+                    Ok(false) => {}
+                    Err(error) => log::warn!("could not scale the window: {error}"),
+                }
                 if launched.is_some() {
                     built.minimize()?;
-                    built.show()?;
                 }
+                built.show()?;
             }
             let info = config::launcher_info();
             log::info!(
@@ -224,7 +230,7 @@ pub fn run() {
             commands::settings::launcher_overrides_get,
             commands::settings::options_get,
             commands::settings::options_save,
-            commands::settings::view_last_get,
+            commands::settings::view_opening_get,
             commands::settings::view_last_set,
             commands::presence::presence_page,
             commands::presence::presence_leave,

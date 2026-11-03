@@ -57,7 +57,7 @@ interface SchematicCanvasProps {
   label: string;
   highlighted: string | null;
   onHighlight: (name: string | null) => void;
-  onOpenScreenshots: () => void;
+  onOpenScreenshots?: () => void;
 }
 
 interface LastDraw {
@@ -311,10 +311,14 @@ export function SchematicCanvas({
         setShot(true);
         window.clearTimeout(shotTimer.current);
         shotTimer.current = window.setTimeout(() => setShot(false), SHOT_MS);
-        showSaved(SAVED_TITLE, file, {
-          label: SHOW_LABEL,
-          onClick: onOpenScreenshots,
-        });
+        showSaved(
+          SAVED_TITLE,
+          file,
+          onOpenScreenshots && {
+            label: SHOW_LABEL,
+            onClick: onOpenScreenshots,
+          },
+        );
       },
       showFailure,
     );

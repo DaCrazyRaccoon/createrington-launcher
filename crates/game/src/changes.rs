@@ -9,6 +9,7 @@ use crate::{
     jvm,
     jvm_settings::{JvmContext, JvmSettings},
     memory::{self, MemorySettings},
+    preferences::{InterfaceScale, InterfaceScaleSetting, ReduceMotion, StartPage},
     settings::{self, LauncherSettings, ParallelDownloadsSetting},
 };
 
@@ -25,6 +26,21 @@ pub struct LauncherChange {
     /// How many files download at once, moved into the range the launcher allows.
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub parallel_downloads: Option<u32>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub start_page: Option<StartPage>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub servers_shown: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub saves_shown: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub screenshots_shown: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub schematics_shown: Option<bool>,
+    /// The scale in percent, moved onto the nearest step within the range the launcher allows.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub interface_scale: Option<u32>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub reduce_motion: Option<ReduceMotion>,
 }
 
 /// The launcher settings the Settings window changes, as stored.
@@ -36,6 +52,13 @@ pub struct LauncherValues {
     pub memory: MemorySettings,
     pub discord_presence: bool,
     pub parallel_downloads: ParallelDownloadsSetting,
+    pub start_page: StartPage,
+    pub servers_shown: bool,
+    pub saves_shown: bool,
+    pub screenshots_shown: bool,
+    pub schematics_shown: bool,
+    pub interface_scale: InterfaceScaleSetting,
+    pub reduce_motion: ReduceMotion,
 }
 
 /// Where the game of an instance takes its memory setting from.
@@ -110,7 +133,45 @@ impl LauncherValues {
             memory: memory::settings(launcher.memory_mb, None, total_mb),
             discord_presence: launcher.discord_presence,
             parallel_downloads: launcher.parallel_downloads.into(),
+            start_page: launcher.start_page,
+            servers_shown: launcher.servers_shown,
+            saves_shown: launcher.saves_shown,
+            screenshots_shown: launcher.screenshots_shown,
+            schematics_shown: launcher.schematics_shown,
+            interface_scale: launcher.interface_scale.into(),
+            reduce_motion: launcher.reduce_motion,
         }
+    }
+}
+
+fn apply(launcher: &mut LauncherSettings, change: LauncherChange, total_mb: Option<u64>) {
+    if let Some(memory_mb) = change.memory_mb {
+        launcher.memory_mb = Some(memory::settings(Some(memory_mb), None, total_mb).launcher_mb);
+    }
+    if let Some(on) = change.discord_presence {
+        launcher.discord_presence = on;
+    }
+    if let Some(count) = change.parallel_downloads {
+        launcher.parallel_downloads = ParallelDownloads::nearest(count.into());
+    }
+    if let Some(page) = change.start_page {
+        launcher.start_page = page;
+    }
+    for (shown, stored) in [
+        (change.servers_shown, &mut launcher.servers_shown),
+        (change.saves_shown, &mut launcher.saves_shown),
+        (change.screenshots_shown, &mut launcher.screenshots_shown),
+        (change.schematics_shown, &mut launcher.schematics_shown),
+    ] {
+        if let Some(shown) = shown {
+            *stored = shown;
+        }
+    }
+    if let Some(percent) = change.interface_scale {
+        launcher.interface_scale = InterfaceScale::nearest(percent.into());
+    }
+    if let Some(motion) = change.reduce_motion {
+        launcher.reduce_motion = motion;
     }
 }
 
@@ -140,16 +201,7 @@ impl Game {
         let _saving = self.saving.lock().await;
         let stored = self.launcher_settings_to_change().await?;
         let mut launcher = stored.clone();
-        if let Some(memory_mb) = change.memory_mb {
-            launcher.memory_mb =
-                Some(memory::settings(Some(memory_mb), None, total_mb).launcher_mb);
-        }
-        if let Some(on) = change.discord_presence {
-            launcher.discord_presence = on;
-        }
-        if let Some(count) = change.parallel_downloads {
-            launcher.parallel_downloads = ParallelDownloads::nearest(count.into());
-        }
+        apply(&mut launcher, change, total_mb);
         if launcher != stored {
             settings::save(&self.settings, &launcher)
                 .await
@@ -271,16 +323,41 @@ mod tests {
                 memory_mb: None,
                 discord_presence: Some(false),
                 parallel_downloads: Some(32),
+                start_page: Some(StartPage::Library),
+                servers_shown: Some(false),
+                saves_shown: Some(true),
+                screenshots_shown: Some(false),
+                schematics_shown: None,
+                interface_scale: Some(126),
+                reduce_motion: Some(ReduceMotion::Off),
             })
             .await
             .unwrap();
 
         assert!(!stored.discord_presence);
         assert_eq!(stored.parallel_downloads.count, 32);
+        assert_eq!(stored.start_page, StartPage::Library);
+        assert!(!stored.servers_shown && stored.saves_shown && !stored.screenshots_shown);
+        assert!(stored.schematics_shown);
+        assert_eq!(stored.interface_scale.percent, 130);
+        assert_eq!(stored.reduce_motion, ReduceMotion::Off);
         assert_eq!(game.launcher_settings().await, stored);
+        assert_eq!(game.interface_scale().await.percent(), 130);
+        assert!(game.opening().await.library);
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&settings_file).unwrap()).unwrap();
         assert_eq!(
-            std::fs::read_to_string(&settings_file).unwrap(),
-            "{\n  \"format\": 1,\n  \"discordPresence\": false,\n  \"parallelDownloads\": 32\n}"
+            written,
+            serde_json::json!({
+                "format": 1,
+                "discordPresence": false,
+                "parallelDownloads": 32,
+                "startPage": "library",
+                "serversShown": false,
+                "screenshotsShown": false,
+                "interfaceScale": 130,
+                "reduceMotion": "off"
+            })
         );
 
         game_in(&dir)
@@ -288,6 +365,13 @@ mod tests {
                 memory_mb: None,
                 discord_presence: Some(true),
                 parallel_downloads: Some(16),
+                start_page: Some(StartPage::LastOpened),
+                servers_shown: Some(true),
+                saves_shown: None,
+                screenshots_shown: Some(true),
+                schematics_shown: Some(true),
+                interface_scale: Some(100),
+                reduce_motion: Some(ReduceMotion::System),
             })
             .await
             .unwrap();

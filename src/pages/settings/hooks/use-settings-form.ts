@@ -10,6 +10,8 @@ import {
   saveLauncherSettings,
   type LauncherChange,
   type LauncherValues,
+  type ReduceMotion,
+  type StartPage,
 } from "@/lib/settings";
 import { refusal, useDraft, type Draft, type Store } from "@/hooks/use-draft";
 
@@ -18,6 +20,13 @@ export type SettingsValues = {
   discordPresence: boolean;
   parallelDownloads: number;
   curseforgeKey: string | null;
+  startPage: StartPage;
+  serversShown: boolean;
+  savesShown: boolean;
+  screenshotsShown: boolean;
+  schematicsShown: boolean;
+  interfaceScale: number;
+  reduceMotion: ReduceMotion;
 };
 
 export interface SettingsForm {
@@ -34,14 +43,13 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     discordPresence: stored.discordPresence,
     parallelDownloads: stored.parallelDownloads.count,
     curseforgeKey: key === "none" ? "" : null,
-  };
-}
-
-function launcherChangeOf(changes: Partial<SettingsValues>): LauncherChange {
-  return {
-    memoryMb: changes.memoryMb,
-    discordPresence: changes.discordPresence,
-    parallelDownloads: changes.parallelDownloads,
+    startPage: stored.startPage,
+    serversShown: stored.serversShown,
+    savesShown: stored.savesShown,
+    screenshotsShown: stored.screenshotsShown,
+    schematicsShown: stored.schematicsShown,
+    interfaceScale: stored.interfaceScale.percent,
+    reduceMotion: stored.reduceMotion,
   };
 }
 
@@ -83,7 +91,8 @@ export function useSettingsForm(): SettingsForm {
       settled(["curseforgeKey"]);
     }
     if (Object.keys(launcher).length > 0) {
-      setStored(await saveLauncherSettings(launcherChangeOf(launcher)));
+      const change: LauncherChange = launcher;
+      setStored(await saveLauncherSettings(change));
     }
   };
 

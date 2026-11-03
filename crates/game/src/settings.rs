@@ -8,6 +8,8 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::fs;
 
+use crate::preferences::{readable, InterfaceScale, ReduceMotion, StartPage};
+
 const FORMAT: u32 = 1;
 
 pub(crate) trait Stored: DeserializeOwned + Default {
@@ -33,6 +35,26 @@ pub(crate) struct LauncherSettings {
         deserialize_with = "readable_view"
     )]
     pub last_view: LastView,
+    #[serde(
+        skip_serializing_if = "StartPage::is_default",
+        deserialize_with = "readable"
+    )]
+    pub start_page: StartPage,
+    #[serde(skip_serializing_if = "is_on")]
+    pub servers_shown: bool,
+    #[serde(skip_serializing_if = "is_on")]
+    pub saves_shown: bool,
+    #[serde(skip_serializing_if = "is_on")]
+    pub screenshots_shown: bool,
+    #[serde(skip_serializing_if = "is_on")]
+    pub schematics_shown: bool,
+    #[serde(skip_serializing_if = "InterfaceScale::is_default")]
+    pub interface_scale: InterfaceScale,
+    #[serde(
+        skip_serializing_if = "ReduceMotion::is_default",
+        deserialize_with = "readable"
+    )]
+    pub reduce_motion: ReduceMotion,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
@@ -107,6 +129,13 @@ impl Default for LauncherSettings {
             discord_presence: true,
             parallel_downloads: ParallelDownloads::default(),
             last_view: LastView::Library,
+            start_page: StartPage::default(),
+            servers_shown: true,
+            saves_shown: true,
+            screenshots_shown: true,
+            schematics_shown: true,
+            interface_scale: InterfaceScale::default(),
+            reduce_motion: ReduceMotion::default(),
             unknown: Map::new(),
         }
     }
@@ -327,6 +356,47 @@ mod tests {
             let read: LauncherSettings = load(&path).await;
             assert_eq!(read.parallel_downloads.count(), count, "stored {stored}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn preferences_are_stored_unless_the_default_and_unknown_ones_read_as_the_default() {
+        let dir = scratch_dir("settings-preferences");
+        let path = dir.join("settings.json");
+        let chosen = LauncherSettings {
+            start_page: StartPage::Library,
+            servers_shown: false,
+            schematics_shown: false,
+            interface_scale: InterfaceScale::nearest(120.0),
+            reduce_motion: ReduceMotion::On,
+            ..LauncherSettings::default()
+        };
+        save(&path, &chosen).await.unwrap();
+
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "format": 1,
+                "startPage": "library",
+                "serversShown": false,
+                "schematicsShown": false,
+                "interfaceScale": 120,
+                "reduceMotion": "on"
+            })
+        );
+        assert_eq!(load::<LauncherSettings>(&path).await, chosen);
+
+        std::fs::write(
+            &path,
+            br#"{"memoryMb":4096,"startPage":"servers","interfaceScale":137,"reduceMotion":2}"#,
+        )
+        .unwrap();
+        let read: LauncherSettings = load(&path).await;
+        assert_eq!(read.memory_mb, Some(4096));
+        assert_eq!(read.start_page, StartPage::LastOpened);
+        assert_eq!(read.interface_scale.percent(), 140);
+        assert_eq!(read.reduce_motion, ReduceMotion::System);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

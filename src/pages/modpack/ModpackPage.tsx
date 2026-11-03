@@ -44,7 +44,7 @@ interface ModpackPageProps {
   packSiteUnavailable: boolean;
   notice: ReactNode;
   onOpenKeySettings: () => void;
-  onOpenScreenshots: () => void;
+  onOpenScreenshots?: () => void;
 }
 
 const TITLES: Record<

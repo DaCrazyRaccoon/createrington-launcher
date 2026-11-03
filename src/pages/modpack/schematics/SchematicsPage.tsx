@@ -20,7 +20,7 @@ interface SchematicsPageProps {
   instance: string;
   schematics: Schematics;
   notice: ReactNode;
-  onOpenScreenshots: () => void;
+  onOpenScreenshots?: () => void;
 }
 
 interface Viewing {
