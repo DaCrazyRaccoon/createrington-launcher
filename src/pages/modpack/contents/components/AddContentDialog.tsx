@@ -13,6 +13,8 @@ import {
 } from "@createrington/ui";
 import { DialogContent } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ListRow } from "@/components/ui/list-row";
+import { RowLabel } from "@/components/ui/row";
 import {
   SegmentTab,
   UnderlineTab,
@@ -102,9 +104,7 @@ const IMPORT_TAB = "import";
 const SITES: ContentSite[] = ["curseforge", "modrinth"];
 
 const LOADING_ROWS = 8;
-const ROW =
-  "group/art grid h-14 grid-cols-[minmax(0,1fr)_5.5rem_8.5rem] items-center";
-const INTERACTIVE = "button, a, [role=menuitem]";
+const ROW = "grid-cols-[minmax(0,1fr)_5.5rem_8.5rem]";
 
 type RowState = "install" | "planning" | "installing" | "pack" | "installed";
 
@@ -167,25 +167,10 @@ function HitRow({
   onOpen: (hit: ContentHit) => void;
 }) {
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={`Open the detail of ${hit.name}`}
-      className={cn(
-        ROW,
-        "border-border/60 hover:bg-hover focus-ring-inset cursor-pointer border-b outline-none",
-      )}
-      onClick={(event) => {
-        if ((event.target as Element).closest(INTERACTIVE)) return;
-        onOpen(hit);
-      }}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onOpen(hit);
-        }
-      }}
+    <ListRow
+      label={`Open the detail of ${hit.name}`}
+      className={ROW}
+      onOpen={() => onOpen(hit)}
     >
       <div className="flex min-w-0 items-center gap-3 pr-3 pl-5">
         <ContentIcon
@@ -219,7 +204,7 @@ function HitRow({
           onInstall={onInstall}
         />
       </div>
-    </div>
+    </ListRow>
   );
 }
 
@@ -227,7 +212,7 @@ function LoadingRows() {
   return (
     <>
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <div key={index} className={cn(ROW, "border-border/60 border-b")}>
+        <ListRow key={index} className={ROW}>
           <div className="flex items-center gap-3 pr-3 pl-5">
             <Skeleton className="size-9 rounded-md" />
             <div className="flex flex-col gap-1.5">
@@ -241,7 +226,7 @@ function LoadingRows() {
           <div className="flex justify-end pr-5">
             <Skeleton className="h-8 w-17" />
           </div>
-        </div>
+        </ListRow>
       ))}
     </>
   );
@@ -299,7 +284,7 @@ function DependencyRow({
   switch (dependency.state) {
     case "install":
       return (
-        <label className={cn(grid, "hover:bg-hover cursor-pointer")}>
+        <RowLabel className={grid}>
           <Checkbox
             checked={chosen}
             aria-label={`Install ${name}`}
@@ -313,7 +298,7 @@ function DependencyRow({
           <span className="text-muted-foreground text-[13px] tabular-nums">
             {formatSize(dependency.file.size)}
           </span>
-        </label>
+        </RowLabel>
       );
     case "present":
       return (

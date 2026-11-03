@@ -49,6 +49,7 @@ import { ContentIcon, SiteDot } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { DialogContent } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
 import {
   SegmentTab,
@@ -132,9 +133,7 @@ const PACK_WORDING: DetailWording = {
 };
 
 const LOADING_ROWS = 7;
-const ROW =
-  "group/art grid h-14 grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center";
-const INTERACTIVE = "button, a, [role=menuitem]";
+const ROW = "grid-cols-[minmax(0,1fr)_7.5rem_8.5rem]";
 const NOTE =
   "NeoForge, Forge, Fabric and Quilt modpacks, Minecraft 1.19 and newer";
 const UNAVAILABLE = "The Createrington modpacks cannot be loaded right now";
@@ -194,28 +193,11 @@ function PackRow({
   action: ReactNode;
   onOpen?: () => void;
 }) {
-  const opens = onOpen !== undefined;
   return (
-    <div
-      role={opens ? "button" : undefined}
-      tabIndex={opens ? 0 : undefined}
-      aria-label={opens ? `Open the detail of ${name}` : undefined}
-      className={cn(
-        ROW,
-        "border-border/60 border-b outline-none",
-        opens && "hover:bg-hover focus-ring-inset cursor-pointer",
-      )}
-      onClick={(event) => {
-        if ((event.target as Element).closest(INTERACTIVE)) return;
-        onOpen?.();
-      }}
-      onKeyDown={(event) => {
-        if (!opens || event.target !== event.currentTarget) return;
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onOpen();
-        }
-      }}
+    <ListRow
+      label={`Open the detail of ${name}`}
+      className={ROW}
+      onOpen={onOpen}
     >
       <div className="flex min-w-0 items-center gap-3 pr-3 pl-5">
         <ContentIcon
@@ -241,7 +223,7 @@ function PackRow({
         {middle}
       </div>
       <div className="flex justify-end pr-5">{action}</div>
-    </div>
+    </ListRow>
   );
 }
 
@@ -249,7 +231,7 @@ function LoadingRows() {
   return (
     <>
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <div key={index} className={cn(ROW, "border-border/60 border-b")}>
+        <ListRow key={index} className={ROW}>
           <div className="flex items-center gap-3 pr-3 pl-5">
             <Skeleton className="size-9 rounded-md" />
             <div className="flex flex-col gap-1.5">
@@ -263,7 +245,7 @@ function LoadingRows() {
           <div className="flex justify-end pr-5">
             <Skeleton className="h-8 w-17" />
           </div>
-        </div>
+        </ListRow>
       ))}
     </>
   );

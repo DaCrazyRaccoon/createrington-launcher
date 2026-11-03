@@ -8,6 +8,7 @@ import {
 } from "@/lib/contentImport";
 import { ContentIcon, SitePill } from "@/components/content-tiles";
 import { Hint } from "@/components/ui/hint";
+import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
 import {
   DialogBottom as Footer,
@@ -15,8 +16,7 @@ import {
 } from "@/pages/modpack/contents/components/content-dialog";
 import type { ContentImport } from "@/pages/modpack/contents/hooks/use-content-import";
 
-const ROW =
-  "grid h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border/60 pr-5 pl-5";
+const ROW = "grid-cols-[minmax(0,1fr)_auto] gap-3 px-5";
 
 const FOLDER_LABELS: Record<PackFolder, string> = {
   mods: "Mod",
@@ -72,7 +72,7 @@ function Verdict({ file }: { file: ImportFile }) {
 function FileRow({ file }: { file: ImportFile }) {
   const project = file.project;
   return (
-    <div className={ROW}>
+    <ListRow className={ROW}>
       <div
         className={cn(
           "flex min-w-0 items-center gap-3",
@@ -107,7 +107,7 @@ function FileRow({ file }: { file: ImportFile }) {
         </div>
       </div>
       <Verdict file={file} />
-    </div>
+    </ListRow>
   );
 }
 

@@ -43,6 +43,8 @@ import { Hint } from "@/components/ui/hint";
 import { InstanceMenu } from "@/components/instance-menu";
 import { PlayerHead } from "@/components/player-head";
 import { StatusDot } from "@/components/status-dot";
+import { NavItem } from "@/components/ui/nav-item";
+import { Row } from "@/components/ui/row";
 import { StillImage } from "@/components/ui/still-image";
 
 const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
@@ -128,15 +130,14 @@ function SidebarItem({
         collapsed || note !== undefined || isCutOff(labelText.current)
       }
     >
-      <button
-        type="button"
+      <NavItem
         aria-label={collapsed || note ? named : undefined}
         aria-disabled={disabled || undefined}
         aria-current={current ? "page" : undefined}
+        current={current}
         className={cn(
-          "text-muted-foreground hover:text-foreground focus-ring-inset flex w-full items-center gap-2.5 rounded-md text-left hover:bg-hover",
+          "h-auto font-normal",
           section ? "min-h-9 px-1.5 py-0.5" : "min-h-11 p-1.5",
-          current && "bg-selected text-foreground hover:bg-selected",
           collapsed && "px-1",
           className,
         )}
@@ -172,7 +173,7 @@ function SidebarItem({
             {trailing}
           </>
         )}
-      </button>
+      </NavItem>
     </Hint>
   );
 }
@@ -285,12 +286,11 @@ export function Sidebar({
           onOpen={onOpenInstance}
           onOpenLibrary={() => navigation.go("library")}
         >
-          <button
-            type="button"
+          <Row
             aria-label={collapsed ? headName : undefined}
+            selected={menuOpen}
             className={cn(
-              "group/art focus-ring-inset flex min-h-11 w-full items-center gap-2.5 rounded-md px-1.5 py-1 text-left hover:bg-hover",
-              menuOpen && "bg-selected hover:bg-selected",
+              "group/art min-h-11 w-full gap-2.5 px-1.5 py-1",
               collapsed && "justify-center px-0",
             )}
           >
@@ -337,7 +337,7 @@ export function Sidebar({
                 <ChevronsUpDown className="text-muted-foreground mr-1 size-4 shrink-0" />
               </>
             )}
-          </button>
+          </Row>
         </InstanceMenu>
         {!inLibrary && (
           <SidebarAction

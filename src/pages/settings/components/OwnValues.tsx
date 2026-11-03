@@ -4,6 +4,7 @@ import { ArrowRight, ChevronDown } from "lucide-react";
 import type { Instance } from "@/lib/instances";
 import { modpackOf } from "@/lib/modpack";
 import { InstanceIcon } from "@/components/instance-icon";
+import { Row } from "@/components/ui/row";
 
 export interface OwnValue {
   instance: Instance;
@@ -46,10 +47,9 @@ export function OwnValues({ name, owners, onOpen }: OwnValuesProps) {
             className="bg-card flex max-h-72 w-82 flex-col gap-0.5 overflow-y-auto rounded-lg p-1 text-sm"
           >
             {owners.map(({ instance, value }) => (
-              <button
+              <Row
                 key={instance.id}
-                type="button"
-                className="flex h-9 items-center gap-2.5 rounded-md px-2 text-left hover:bg-hover focus-ring-inset [&>svg]:size-3.5"
+                className="h-9 gap-2.5 px-2 [&>svg]:size-3.5"
                 onClick={() => {
                   setOpen(false);
                   onOpen(instance.id);
@@ -64,7 +64,7 @@ export function OwnValues({ name, owners, onOpen }: OwnValuesProps) {
                   {value}
                 </span>
                 <ArrowRight className="text-muted-foreground" />
-              </button>
+              </Row>
             ))}
           </PopoverContent>
         </Popover>

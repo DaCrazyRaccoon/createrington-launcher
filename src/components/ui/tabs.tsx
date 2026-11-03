@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
 import { cn, TabsList, TabsTrigger } from "@createrington/ui";
+import { NAV_ITEM } from "@/components/ui/nav-item";
 
 const POINTER_FOCUS =
   "[:root:not([data-keyboard])_&]:focus-visible:ring-0 [:root:not([data-keyboard])_&]:focus-visible:outline-none";
@@ -67,7 +68,8 @@ export function SideTab({
   return (
     <TabsTrigger
       className={cn(
-        "text-muted-foreground hover:text-foreground data-[state=active]:bg-selected data-[state=active]:hover:bg-selected h-9 flex-none justify-start gap-2.5 px-2.5 text-[13.5px] font-medium hover:bg-hover data-[state=active]:shadow-none [&_svg:not([class*='size-'])]:size-4.5",
+        NAV_ITEM,
+        "flex-none justify-start data-[state=active]:bg-selected data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:hover:bg-selected",
         POINTER_FOCUS,
         className,
       )}

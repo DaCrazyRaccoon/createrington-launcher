@@ -23,6 +23,7 @@ import {
 } from "@/lib/importing";
 import { ContentIcon } from "@/components/content-tiles";
 import { Notice } from "@/components/ui/notice";
+import { RowLabel } from "@/components/ui/row";
 import {
   DialogBottom as Footer,
   DialogTop as Header,
@@ -48,10 +49,11 @@ function KindRow({
   const amount = holdingAmount(holding, importing.sizes);
   const label = KIND_LABELS[holding.kind];
   return (
-    <label
+    <RowLabel
+      disabled={!present}
       className={cn(
-        "grid h-[50px] grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md pr-2.5 pl-2",
-        present ? "hover:bg-hover cursor-pointer" : "opacity-50",
+        "grid h-[50px] grid-cols-[1rem_minmax(0,1fr)_auto] gap-x-3 pr-2.5 pl-2",
+        !present && "opacity-50",
       )}
     >
       <Checkbox
@@ -69,7 +71,7 @@ function KindRow({
       <span className="text-muted-foreground w-16 text-right text-[13px] whitespace-nowrap tabular-nums">
         {amount === null ? <Skeleton className="ml-auto h-3.5 w-11" /> : amount}
       </span>
-    </label>
+    </RowLabel>
   );
 }
 
