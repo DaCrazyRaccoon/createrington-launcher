@@ -89,7 +89,7 @@ function FileRow({ file }: { file: ImportFile }) {
           <span className="truncate leading-[18px] font-medium">
             {file.title}
           </span>
-          <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground flex h-5 min-w-0 items-center gap-1.5 text-xs">
             {project ? (
               <SitePill site={project.source} />
             ) : (

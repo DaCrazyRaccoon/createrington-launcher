@@ -265,7 +265,7 @@ function DependencyRow({
   const grid =
     "group/art grid h-12 grid-cols-[1rem_2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-md pr-3 pl-2";
   const line = (text: string) => (
-    <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
+    <span className="text-muted-foreground flex h-5 min-w-0 items-center gap-1.5 text-xs">
       <Pill tone={dependency.required ? "primary" : "neutral"}>
         {dependency.required ? "Required" : "Optional"}
       </Pill>

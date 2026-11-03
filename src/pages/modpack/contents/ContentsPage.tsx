@@ -119,7 +119,7 @@ function NameCell({ item }: { item: ContentRow }) {
       />
       <div className="flex min-w-0 flex-col">
         <span className="truncate font-medium">{item.title}</span>
-        <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
+        <span className="text-muted-foreground flex h-5 min-w-0 items-center gap-1.5 text-xs">
           <SitePill site={site} />
           {item.author && <span className="truncate">{item.author}</span>}
         </span>
