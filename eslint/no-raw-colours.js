@@ -1,27 +1,30 @@
 // Fails on a colour written by hand in UI code: a Tailwind palette colour
 // (red-600), white or black (bg-white/8), a hex or functional colour
-// (#f16436, rgb(...)), and a hover, pressed, selected or open fill that is not
-// the shared `bg-hover` / `bg-selected` token. A colour has to come from a
-// theme token so both themes get it. The real exceptions live in one allow list
-// in eslint.config.js; what is left over from before the rule sits in
-// eslint-suppressions.json, a baseline that only shrinks.
+// (#f16436, rgb(...)), and a hover, focus, active, pressed, selected or open
+// fill that is not the shared `bg-hover` / `bg-selected` token. A colour has
+// to come from a theme token so both themes get it. The real exceptions live
+// in one allow list in eslint.config.js; what is left over from before the
+// rule sits in eslint-suppressions.json, a baseline that only shrinks.
 
 const PALETTE =
   "red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone";
 
 const STATE_FILL =
-  "(?:(?:group-)?hover|focus|aria-(?:pressed|selected|expanded|current)|data-\\[state=(?:active|open|on|checked)\\])";
+  "(?:(?:group|peer)-)?(?:hover|active|focus(?:-visible|-within)?|aria-(?:pressed|selected|expanded|current|checked)|data-\\[state=(?:active|open|on|checked)\\])";
 
 const SHARED_FILL = "(?:hover|selected|transparent)";
+
+// Tailwind's opacity suffix (/50, /[0.06]) and the important suffix (!).
+const SUFFIX = "(?:/(?:\\d{1,3}|\\[[^\\]]+\\]))?!?$";
 
 const CHECKS = [
   {
     name: "palette colour",
-    pattern: new RegExp(`-(?:${PALETTE})-\\d{2,3}(?:/\\d{1,3})?$`),
+    pattern: new RegExp(`-(?:${PALETTE})-\\d{2,3}${SUFFIX}`),
   },
   {
     name: "white or black",
-    pattern: /-(?:white|black)(?:\/\d{1,3})?$/,
+    pattern: new RegExp(`-(?:white|black)${SUFFIX}`),
   },
   {
     name: "hex colour",
@@ -38,12 +41,10 @@ const CHECKS = [
   },
 ];
 
-function allowed(token, file, allowList) {
-  return allowList.some(
-    ({ match, in: only }) =>
-      (only === undefined || file.endsWith(only)) &&
-      new RegExp(match, "i").test(token),
-  );
+function allowListFor(file, allowList) {
+  return allowList
+    .filter(({ in: only }) => only === undefined || file.endsWith(only))
+    .map(({ match }) => new RegExp(match, "i"));
 }
 
 export default {
@@ -80,12 +81,14 @@ export default {
   },
 
   create(context) {
-    const allowList = context.options[0]?.allow ?? [];
     const file = context.filename.replaceAll("\\", "/");
+    const allowed = allowListFor(file, context.options[0]?.allow ?? []);
 
     function check(node, text) {
       for (const token of text.split(/\s+/)) {
-        if (token === "" || allowed(token, file, allowList)) continue;
+        if (token === "" || allowed.some((entry) => entry.test(token))) {
+          continue;
+        }
         const hit = CHECKS.find(({ pattern }) => pattern.test(token));
         if (hit) {
           context.report({
