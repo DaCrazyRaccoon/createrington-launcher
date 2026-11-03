@@ -9,6 +9,7 @@ import {
   TabsList,
 } from "@createrington/ui";
 import type { ReduceMotion, StartPage } from "@/lib/settings";
+import type { Theme } from "@/lib/theme";
 import type {
   SettingsForm,
   SettingsValues,
@@ -54,12 +55,49 @@ const MOTION: { value: ReduceMotion; label: string }[] = [
   { value: "off", label: "Off" },
 ];
 
+const THEMES: { value: Theme; label: string }[] = [
+  { value: "dark", label: "Dark" },
+  { value: "light", label: "Light" },
+  { value: "system", label: "System" },
+];
+
 const START_NAME = "Start page";
+const THEME_NAME = "Theme";
 const SCALE_NAME = "Interface scale";
 const MOTION_NAME = "Reduce motion";
 
 interface PreferencesRowsProps {
   form: SettingsForm;
+}
+
+interface ChoicesProps<T extends string> {
+  name: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChoose: (value: T) => void;
+}
+
+function Choices<T extends string>({
+  name,
+  value,
+  options,
+  onChoose,
+}: ChoicesProps<T>) {
+  return (
+    <Tabs
+      value={value}
+      className="contents"
+      onValueChange={(next) => onChoose(next as T)}
+    >
+      <TabsList aria-label={name} className="h-8 shrink-0 p-0.5">
+        {options.map((option) => (
+          <SegmentTab key={option.value} value={option.value}>
+            {option.label}
+          </SegmentTab>
+        ))}
+      </TabsList>
+    </Tabs>
+  );
 }
 
 export function PreferencesRows({
@@ -107,6 +145,14 @@ export function PreferencesRows({
         ))}
       </SettingsSection>
       <SettingsSection title="Display">
+        <SettingRow name={THEME_NAME} hint="Colours of the launcher">
+          <Choices
+            name={THEME_NAME}
+            value={values.theme}
+            options={THEMES}
+            onChoose={(theme) => change({ theme })}
+          />
+        </SettingRow>
         <SettingRow
           name={SCALE_NAME}
           hint="Size of text and controls in the launcher"
@@ -126,21 +172,12 @@ export function PreferencesRows({
           name={MOTION_NAME}
           hint="Fades and slides of pages, dialogs and the save bar"
         >
-          <Tabs
+          <Choices
+            name={MOTION_NAME}
             value={values.reduceMotion}
-            className="contents"
-            onValueChange={(next) =>
-              change({ reduceMotion: next as ReduceMotion })
-            }
-          >
-            <TabsList aria-label={MOTION_NAME} className="h-8 shrink-0 p-0.5">
-              {MOTION.map(({ value, label }) => (
-                <SegmentTab key={value} value={value}>
-                  {label}
-                </SegmentTab>
-              ))}
-            </TabsList>
-          </Tabs>
+            options={MOTION}
+            onChoose={(reduceMotion) => change({ reduceMotion })}
+          />
         </SettingRow>
       </SettingsSection>
     </>
