@@ -16,7 +16,7 @@ import { useToday } from "@/hooks/use-today";
 import { ContentIcon, PackageTile } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ListRow } from "@/components/ui/list-row";
+import { ListRow, ListRowButton } from "@/components/ui/list-row";
 import { NavItem } from "@/components/ui/nav-item";
 import { Notice } from "@/components/ui/notice";
 import { DialogBottom as Footer } from "@/pages/modpack/contents/components/content-dialog";
@@ -121,10 +121,10 @@ function FoundRow({
   onPick: () => void;
 }) {
   return (
-    <ListRow
+    <ListRowButton
       label={`Import ${found.name}`}
       className={cn(ROW, "pr-3 pl-4")}
-      onOpen={onPick}
+      onClick={onPick}
     >
       <span className="flex min-w-0 items-center gap-3 pr-3">
         <ContentIcon sources={[found.iconUrl]} className="size-9" />
@@ -144,7 +144,7 @@ function FoundRow({
         {playedOn(found.lastPlayed, new Date(today))}
       </span>
       <ChevronRight className="text-muted-foreground size-4 justify-self-end" />
-    </ListRow>
+    </ListRowButton>
   );
 }
 
