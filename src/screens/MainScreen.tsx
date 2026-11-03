@@ -4,6 +4,7 @@ import { useOptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { useContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
 import { useContents } from "@/pages/modpack/contents/hooks/use-contents";
 import { useCurseforgeAccess } from "@/hooks/use-curseforge-access";
+import { useDarkTheme } from "@/hooks/use-dark-theme";
 import { useDownloads } from "@/hooks/use-downloads";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { useLibrary } from "@/pages/library/hooks/use-library";
@@ -35,6 +36,7 @@ import { onInstanceGone, type Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
 import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
+import { pictureOf } from "@/lib/modpack";
 import { chooseMotion } from "@/lib/motion";
 import { hiddenPages } from "@/lib/settings";
 import { chooseTheme } from "@/lib/theme";
@@ -227,6 +229,7 @@ export function MainScreen({
   const pageHidden = hidden.includes(navigation.page);
   const reduceMotion = settings.stored?.reduceMotion;
   const theme = settings.stored?.theme;
+  const dark = useDarkTheme();
 
   function openSettings(section?: SettingsSection) {
     if (section) setSettingsSection(section);
@@ -481,7 +484,7 @@ export function MainScreen({
           }
         />
         <PageFrame
-          picture={modpack.picture}
+          picture={pictureOf(modpack, dark)}
           dimmed={navigation.page !== "overview"}
           view={
             isSection(navigation.page)

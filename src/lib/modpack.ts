@@ -1,6 +1,7 @@
 import icon from "../../src-tauri/icons/icon.png";
 import wordmark from "../assets/createrington-wordmark.png";
 import picture from "../assets/modpack-createrington.webp";
+import lightPicture from "../assets/modpack-createrington-light.webp";
 import type { Instance, Origin } from "./instances";
 
 export interface Modpack {
@@ -8,18 +9,23 @@ export interface Modpack {
   icon: string;
   fallbackIcon: string;
   picture: string;
+  lightPicture: string;
   wordmark: string;
   branded: boolean;
 }
 
-type Art = Pick<Modpack, "icon" | "picture" | "wordmark">;
+type Art = Pick<Modpack, "icon" | "picture" | "lightPicture" | "wordmark">;
 
 const ART: Record<Origin["source"], Art> = {
-  createrington: { icon, picture, wordmark },
-  custom: { icon, picture, wordmark },
-  modrinth: { icon, picture, wordmark },
-  curseforge: { icon, picture, wordmark },
+  createrington: { icon, picture, lightPicture, wordmark },
+  custom: { icon, picture, lightPicture, wordmark },
+  modrinth: { icon, picture, lightPicture, wordmark },
+  curseforge: { icon, picture, lightPicture, wordmark },
 };
+
+export function pictureOf(modpack: Modpack, dark: boolean): string {
+  return dark ? modpack.picture : modpack.lightPicture;
+}
 
 export function modpackOf(instance: Instance): Modpack {
   const art = ART[instance.origin.source];

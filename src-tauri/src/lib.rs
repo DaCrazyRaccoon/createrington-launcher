@@ -118,13 +118,18 @@ pub fn run() {
                 let _ = handle.state::<Presence>().switch_with(stored).await;
             });
             let scale = tauri::async_runtime::block_on(app.state::<Game>().interface_scale());
+            let theme = tauri::async_runtime::block_on(app.state::<Game>().theme());
             let windows = &app.config().app.windows;
             for window in windows.iter().filter(|window| !window.create) {
                 let built = WebviewWindowBuilder::from_config(app.handle(), window)?
                     .data_directory(layout.webview())
+                    .initialization_script(window::theme_script(theme))
                     .visible(false)
                     .focused(launched.is_none())
                     .build()?;
+                if let Err(error) = window::paint_theme(&built, theme) {
+                    log::warn!("could not colour the window: {error}");
+                }
                 match window::fit_scale(&built, scale) {
                     Ok(true) => built.center()?,
                     Ok(false) => {}

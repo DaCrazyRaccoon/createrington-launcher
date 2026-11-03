@@ -23,7 +23,7 @@ use crate::{
     error::GameError,
     java::JavaProbe,
     memory::{self, MemorySettings},
-    preferences::{InterfaceScale, Opening},
+    preferences::{InterfaceScale, Opening, Theme},
     settings::{self, InstanceSettings, LastView, LauncherSettings},
     share::LogShare,
     window,
@@ -362,6 +362,13 @@ impl Game {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
         launcher.interface_scale
+    }
+
+    /// The colours of the window. Dark until chosen otherwise.
+    pub async fn theme(&self) -> Theme {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.theme
     }
 
     /// Starts the game of this instance and returns when it has ended. With `quick_play`, the game joins that server or opens that world instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.

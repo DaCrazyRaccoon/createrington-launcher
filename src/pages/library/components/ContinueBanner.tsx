@@ -1,4 +1,6 @@
 import { Button } from "@createrington/ui";
+import { pictureOf } from "@/lib/modpack";
+import { useDarkTheme } from "@/hooks/use-dark-theme";
 import { InstanceIcon } from "@/components/instance-icon";
 import type { LibraryEntry } from "@/pages/library/hooks/use-library";
 import { PackStatus } from "@/pages/library/components/PackStatus";
@@ -22,11 +24,12 @@ export function ContinueBanner({
   onStop,
 }: ContinueBannerProps) {
   const line = entry.game ? `${entry.summary} · ${entry.game}` : entry.summary;
+  const dark = useDarkTheme();
 
   return (
     <div className="border-border relative mx-6 mt-5 mb-1 h-49 overflow-hidden rounded-lg border">
       <img
-        src={entry.modpack.picture}
+        src={pictureOf(entry.modpack, dark)}
         alt=""
         draggable={false}
         className="absolute inset-0 size-full object-cover object-[center_45%]"

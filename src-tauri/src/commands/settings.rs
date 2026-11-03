@@ -47,6 +47,7 @@ pub async fn launcher_settings_save(
     let switches = change.discord_presence.is_some();
     let downloads = change.parallel_downloads.is_some();
     let scales = change.interface_scale.is_some();
+    let colours = change.theme.is_some();
     let saving = game.save_launcher_settings(change);
     let saved = match switches {
         true => {
@@ -65,6 +66,11 @@ pub async fn launcher_settings_save(
         let scale = InterfaceScale::nearest(saved.interface_scale.percent.into());
         if let Err(error) = window::fit_scale(&window, scale) {
             log::warn!("could not scale the window: {error}");
+        }
+    }
+    if colours {
+        if let Err(error) = window::paint_theme(&window, saved.theme) {
+            log::warn!("could not colour the window: {error}");
         }
     }
     Ok(saved)
