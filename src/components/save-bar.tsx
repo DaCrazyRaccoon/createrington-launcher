@@ -74,7 +74,7 @@ export function SaveBar({ draft, fade, className }: SaveBarProps) {
         <Button
           variant="ghost"
           size="sm"
-          className="transition-colors dark:hover:bg-white/8"
+          className="transition-colors"
           onClick={draft.revert}
         >
           <Undo2 />

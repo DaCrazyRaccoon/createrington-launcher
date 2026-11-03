@@ -389,7 +389,7 @@ export function ServersPage({
                     variant="ghost"
                     size="icon-xs"
                     aria-label="Clear search"
-                    className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
+                    className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent"
                     onClick={() => {
                       changeSearch("");
                       searchInput.current?.focus();

@@ -134,9 +134,9 @@ function SidebarItem({
         aria-disabled={disabled || undefined}
         aria-current={current ? "page" : undefined}
         className={cn(
-          "text-muted-foreground hover:text-foreground flex w-full items-center gap-2.5 rounded-md text-left hover:bg-white/5",
+          "text-muted-foreground hover:text-foreground focus-ring-inset flex w-full items-center gap-2.5 rounded-md text-left hover:bg-hover",
           section ? "min-h-9 px-1.5 py-0.5" : "min-h-11 p-1.5",
-          current && "bg-secondary text-foreground hover:bg-secondary",
+          current && "bg-selected text-foreground hover:bg-selected",
           collapsed && "px-1",
           className,
         )}
@@ -289,8 +289,8 @@ export function Sidebar({
             type="button"
             aria-label={collapsed ? headName : undefined}
             className={cn(
-              "group/art flex min-h-11 w-full items-center gap-2.5 rounded-md px-1.5 py-1 text-left hover:bg-white/5",
-              menuOpen && "bg-secondary hover:bg-secondary",
+              "group/art focus-ring-inset flex min-h-11 w-full items-center gap-2.5 rounded-md px-1.5 py-1 text-left hover:bg-hover",
+              menuOpen && "bg-selected hover:bg-selected",
               collapsed && "justify-center px-0",
             )}
           >

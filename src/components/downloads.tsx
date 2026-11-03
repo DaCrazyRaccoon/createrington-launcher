@@ -70,8 +70,8 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
             type="button"
             aria-label={progress ? `Downloads, ${done}%` : "Downloads"}
             className={cn(
-              "text-muted-foreground hover:text-foreground flex h-7 items-center rounded-md px-[7px] hover:bg-white/8 [&_svg]:size-3.5",
-              open && "bg-secondary text-foreground hover:bg-secondary",
+              "text-muted-foreground hover:text-foreground flex h-7 items-center rounded-md px-[7px] hover:bg-hover focus-ring-inset [&_svg]:size-3.5",
+              open && "bg-selected text-foreground hover:bg-selected",
             )}
           >
             <span
@@ -174,7 +174,7 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
         <div aria-hidden className="bg-border -mx-2 h-px" />
         <button
           type="button"
-          className="flex h-8 w-full items-center justify-center gap-1 rounded-md text-[13px] font-medium hover:bg-white/8 [&_svg]:size-3.5"
+          className="flex h-8 w-full items-center justify-center gap-1 rounded-md text-[13px] font-medium hover:bg-hover focus-ring-inset [&_svg]:size-3.5"
           onClick={showAll}
         >
           Show all downloads

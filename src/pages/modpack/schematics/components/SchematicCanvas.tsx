@@ -101,7 +101,7 @@ const TOOLS: IconTab<Tool>[] = [
 ];
 
 const ICON_TAB =
-  "w-7 px-0 not-aria-selected:hover:text-foreground aria-selected:bg-white/10 aria-selected:text-primary aria-selected:shadow-sm";
+  "w-7 px-0 not-aria-selected:hover:text-foreground not-aria-selected:hover:bg-hover aria-selected:bg-selected aria-selected:text-primary aria-selected:shadow-sm";
 const MIDDLE_BUTTON = 1;
 const RIGHT_BUTTON = 2;
 
@@ -119,7 +119,7 @@ const HELD_HINTS: Record<CameraMode, string> = {
   walk: "W A S D to walk, Esc to let go",
 };
 const VIEW_GROUP =
-  "bg-background/85 absolute top-2 right-2 flex h-8 items-center rounded-lg p-0.5 ring-1 ring-white/8";
+  "bg-background/85 ring-edge absolute top-2 right-2 flex h-8 items-center rounded-lg p-0.5 ring-1";
 const RECORDING_BUTTON =
   "aria-pressed:bg-destructive/15 aria-pressed:text-destructive";
 export function SchematicCanvas({
@@ -397,7 +397,7 @@ export function SchematicCanvas({
       : HINTS[rig.mode];
 
   return (
-    <div className="bg-background relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-md ring-1 ring-white/8">
+    <div className="bg-background relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-md ring-1 ring-edge">
       <canvas
         ref={canvas}
         aria-label={label}
@@ -419,7 +419,7 @@ export function SchematicCanvas({
         onContextMenu={(event) => event.preventDefault()}
       />
       {looked && view && (
-        <div className="bg-background/85 pointer-events-none absolute top-2 left-1/2 flex h-8 max-w-[calc(100%-26rem)] -translate-x-1/2 items-center gap-2 rounded-lg px-3 text-xs ring-1 ring-white/8">
+        <div className="bg-background/85 pointer-events-none absolute top-2 left-1/2 flex h-8 max-w-[calc(100%-26rem)] -translate-x-1/2 items-center gap-2 rounded-lg px-3 text-xs ring-1 ring-edge">
           <span className="min-w-0 truncate font-medium">
             {blockName(looked.name, view.names)}
           </span>
@@ -445,7 +445,7 @@ export function SchematicCanvas({
         >
           <TabsList
             aria-label="How to move"
-            className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
+            className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"
           >
             {MODES.map(({ id, label: mode, key, icon: Icon }) => (
               <Hint key={id} text={mode} keys={key} side="bottom">
@@ -468,7 +468,7 @@ export function SchematicCanvas({
         >
           <TabsList
             aria-label="What a click does"
-            className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
+            className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"
           >
             {TOOLS.map(({ id, label: use, key, icon: Icon }) => (
               <Hint key={id} text={use} keys={key} side="bottom">

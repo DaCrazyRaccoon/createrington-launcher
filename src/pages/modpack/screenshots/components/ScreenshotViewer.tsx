@@ -32,7 +32,7 @@ interface Keys {
 const COPIED_MS = 1500;
 const FOCUSABLE = "button:not([disabled])";
 const STEP_BUTTON =
-  "text-muted-foreground hover:text-foreground grid w-12 shrink-0 place-items-center rounded-md transition-colors hover:bg-white/8 disabled:pointer-events-none disabled:opacity-30 [&_svg]:size-7";
+  "text-muted-foreground hover:text-foreground grid w-12 shrink-0 place-items-center rounded-md transition-colors hover:bg-hover focus-ring-inset disabled:pointer-events-none disabled:opacity-30 [&_svg]:size-7";
 
 function keepTabInside(dialog: HTMLElement, event: KeyboardEvent) {
   const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
@@ -193,7 +193,7 @@ export function ScreenshotViewer({
             alt={`Screenshot from ${label}`}
             draggable={false}
             className={cn(
-              "max-h-full max-w-full rounded-md ring-1 ring-white/8",
+              "ring-edge max-h-full max-w-full rounded-md ring-1",
               busy && "opacity-60",
             )}
           />

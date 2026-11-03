@@ -202,8 +202,7 @@ function PackRow({
       className={cn(
         ROW,
         "border-border/60 border-b outline-none",
-        opens &&
-          "hover:bg-accent/40 focus-visible:outline-ring cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2",
+        opens && "hover:bg-hover focus-ring-inset cursor-pointer",
       )}
       onClick={(event) => {
         if ((event.target as Element).closest(INTERACTIVE)) return;
@@ -486,7 +485,7 @@ function ModpacksTab({
             variant="ghost"
             size="icon-xs"
             aria-label="Clear search"
-            className="text-muted-foreground hover:text-foreground absolute top-1/2 right-6 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
+            className="text-muted-foreground hover:text-foreground absolute top-1/2 right-6 -translate-y-1/2 hover:bg-transparent"
             onClick={() => {
               add.setText("");
               searchInput.current?.focus();

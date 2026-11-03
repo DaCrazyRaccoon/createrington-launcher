@@ -38,10 +38,10 @@ interface MaterialsListProps {
 }
 
 const ROW =
-  "flex h-8 w-full items-center gap-2.5 rounded-md pr-9 pl-2 text-left transition-colors hover:bg-white/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const ROW_PRESSED = "bg-white/10 hover:bg-white/12";
+  "flex h-8 w-full items-center gap-2.5 rounded-md pr-9 pl-2 text-left transition-colors hover:bg-hover focus-ring-inset outline-none";
+const ROW_PRESSED = "bg-selected hover:bg-selected";
 const ROW_ACTION =
-  "text-muted-foreground hover:text-foreground absolute top-1 right-1 grid size-6 place-items-center rounded-md opacity-0 transition-[opacity,color,background-color] group-hover:opacity-100 hover:bg-white/10 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-3.5";
+  "text-muted-foreground hover:text-foreground absolute top-1 right-1 grid size-6 place-items-center rounded-md opacity-0 transition-[opacity,color,background-color] group-hover:opacity-100 hover:bg-hover focus-visible:opacity-100 focus-ring-inset outline-none [&_svg]:size-3.5";
 
 const ICON_PX = 20;
 const LOADING_ROWS = 8;
@@ -92,7 +92,7 @@ export function MaterialsList({
   return (
     <aside
       aria-label="Materials"
-      className="bg-card flex min-h-0 w-66 shrink-0 flex-col overflow-hidden rounded-md ring-1 ring-white/8"
+      className="bg-card ring-edge flex min-h-0 w-66 shrink-0 flex-col overflow-hidden rounded-md ring-1"
     >
       <div className="border-border flex h-10 shrink-0 items-center gap-1.5 border-b px-3.5">
         <span className="text-sm font-semibold">Materials</span>
@@ -128,7 +128,7 @@ export function MaterialsList({
                   <li
                     className={cn(
                       "group relative rounded-md",
-                      material.id === picking && "bg-white/10",
+                      material.id === picking && "bg-selected",
                     )}
                   >
                     <button
