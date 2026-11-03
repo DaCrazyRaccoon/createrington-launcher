@@ -281,16 +281,16 @@ export const RELEASE_TYPE_LABELS: Record<string, string> = {
   alpha: "Alpha",
 };
 
-const RELEASE_TYPE_CLASSES: Record<string, string> = {
-  release: "border-success/30 bg-success/10 text-success",
-  beta: "border-primary/30 bg-primary/15 text-primary",
-  alpha: "border-destructive/30 bg-destructive/12 text-destructive",
-};
-const OTHER_RELEASE_TYPE_CLASSES =
-  "border-border bg-muted text-muted-foreground";
+export type ReleaseTypeTone = "success" | "primary" | "destructive" | "neutral";
 
-export function releaseTypeClasses(type: ReleaseType): string {
-  return RELEASE_TYPE_CLASSES[type] ?? OTHER_RELEASE_TYPE_CLASSES;
+const RELEASE_TYPE_TONES: Record<string, ReleaseTypeTone> = {
+  release: "success",
+  beta: "primary",
+  alpha: "destructive",
+};
+
+export function releaseTypeTone(type: ReleaseType): ReleaseTypeTone {
+  return RELEASE_TYPE_TONES[type] ?? "neutral";
 }
 
 export function releaseTypeLabel(type: ReleaseType): string {

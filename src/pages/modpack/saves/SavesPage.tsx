@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Badge,
   Button,
   cn,
   DropdownMenu,
@@ -58,7 +57,9 @@ import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
+import { Pill, type PillTone } from "@/components/ui/pill";
 import { SearchField } from "@/components/ui/search-field";
+import { TabCount } from "@/components/ui/tab-count";
 import { StillImage } from "@/components/ui/still-image";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { TitledPage } from "@/components/page-frame";
@@ -84,7 +85,7 @@ interface SavesPageProps {
 
 interface Chip {
   text: string;
-  className: string;
+  tone: PillTone;
   hint?: string;
 }
 
@@ -101,9 +102,6 @@ const WORK_LINES: Record<SaveWork, string> = {
   restoring: "Restoring",
 };
 
-const CHIP =
-  "inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11px] font-medium tabular-nums";
-const PLAIN_CHIP = "bg-secondary text-muted-foreground";
 const TABS_SLOT =
   "order-2 h-10 basis-full justify-start @min-[760px]:order-none @min-[760px]:ml-7 @min-[760px]:h-13 @min-[760px]:basis-auto";
 const TOOLS_SLOT =
@@ -171,7 +169,7 @@ function chipsOf(world: WorldRow, minecraft: string | null): Chip[] {
   if (world.damaged) {
     chips.push({
       text: "Unreadable",
-      className: "bg-destructive/15 text-destructive",
+      tone: "destructive",
       hint: "Its level.dat could not be read",
     });
   }
@@ -180,21 +178,18 @@ function chipsOf(world: WorldRow, minecraft: string | null): Chip[] {
       isNewerVersion(world.version, minecraft)
         ? {
             text: world.version,
-            className: "bg-primary/15 text-primary",
+            tone: "primary",
             hint: `Made in a newer Minecraft than this modpack's ${minecraft}. It may not load.`,
           }
-        : { text: world.version, className: PLAIN_CHIP },
+        : { text: world.version, tone: "neutral" },
     );
   }
   if (world.hardcore) {
-    chips.push({
-      text: "Hardcore",
-      className: "bg-destructive/15 text-destructive",
-    });
+    chips.push({ text: "Hardcore", tone: "destructive" });
   } else if (world.mode) {
-    chips.push({ text: MODE_LABELS[world.mode], className: PLAIN_CHIP });
+    chips.push({ text: MODE_LABELS[world.mode], tone: "neutral" });
   }
-  if (world.cheats) chips.push({ text: "Cheats", className: PLAIN_CHIP });
+  if (world.cheats) chips.push({ text: "Cheats", tone: "neutral" });
   return chips;
 }
 
@@ -204,14 +199,14 @@ function Chips({ chips }: { chips: Chip[] }) {
       {chips.map((chip) =>
         chip.hint ? (
           <Hint key={chip.text} text={chip.hint} side="bottom">
-            <span tabIndex={0} className={cn(CHIP, chip.className)}>
+            <Pill tabIndex={0} tone={chip.tone}>
               {chip.text}
-            </span>
+            </Pill>
           </Hint>
         ) : (
-          <span key={chip.text} className={cn(CHIP, chip.className)}>
+          <Pill key={chip.text} tone={chip.tone}>
             {chip.text}
-          </span>
+          </Pill>
         ),
       )}
     </div>
@@ -476,13 +471,10 @@ export function SavesPage({
         <div className="flex items-center justify-end gap-1">
           {world.inGame ? (
             <span className="flex w-24 justify-center">
-              <Badge
-                variant="outline"
-                className="border-success/30 bg-success/10 text-success gap-1.5"
-              >
+              <Pill tone="success">
                 <span className="bg-success size-1.5 rounded-full" />
                 In game
-              </Badge>
+              </Pill>
             </span>
           ) : (
             <RowButton
@@ -654,19 +646,11 @@ export function SavesPage({
             <UnderlineTabsList className={TABS_SLOT}>
               <UnderlineTab value="worlds">
                 Worlds
-                {worlds !== null && (
-                  <span className="text-muted-foreground font-normal tabular-nums">
-                    ({worlds.length})
-                  </span>
-                )}
+                {worlds !== null && <TabCount>{worlds.length}</TabCount>}
               </UnderlineTab>
               <UnderlineTab value="backups">
                 Backups
-                {backups !== null && (
-                  <span className="text-muted-foreground font-normal tabular-nums">
-                    ({backups.length})
-                  </span>
-                )}
+                {backups !== null && <TabCount>{backups.length}</TabCount>}
               </UnderlineTab>
             </UnderlineTabsList>
             <div className="hidden flex-1 @min-[760px]:block" />
