@@ -42,7 +42,9 @@ import { trackWidths } from "@/lib/trackWidths";
 import { ContentIcon } from "@/components/content-tiles";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
+import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
+import { PagePanel } from "@/components/ui/page-panel";
 import { StillImage } from "@/components/ui/still-image";
 import {
   JoinServerDialog,
@@ -417,74 +419,53 @@ export function ServersPage({
         }
         notice={notice}
       >
-        <section aria-label="Servers" className="relative flex min-h-0 flex-1">
-          <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
-            <DataTableScroller ref={scroller}>
-              {servers.failed ? (
-                <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
-                  <p>The servers could not be read.</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mb-1"
-                    onClick={servers.retry}
+        <PagePanel label="Servers">
+          <DataTableScroller ref={scroller}>
+            {servers.failed ? (
+              <ErrorState onRetry={servers.retry}>
+                The servers could not be read.
+              </ErrorState>
+            ) : loading ? (
+              <div className="@container" style={{ minWidth: TRACKS.minWidth }}>
+                {Array.from({ length: LOADING_ROWS }, (_, index) => (
+                  <LoadingRow key={index} />
+                ))}
+              </div>
+            ) : rows !== null && rows.length === 0 ? (
+              <EmptyState title="No servers yet">
+                A server you add in the game shows up here the next time you
+                open this page.
+              </EmptyState>
+            ) : shown.length === 0 ? (
+              <EmptyState>Nothing matches.</EmptyState>
+            ) : (
+              <ul className="@container" style={{ minWidth: TRACKS.minWidth }}>
+                {shown.map((row) => (
+                  <li
+                    key={row.key}
+                    data-row-key={row.key}
+                    className={ROW}
+                    style={ROW_STYLE}
+                    onContextMenu={(event) =>
+                      setMenu({ row, at: menuPointOf(event), open: true })
+                    }
                   >
-                    Try again
-                  </Button>
-                </div>
-              ) : loading ? (
-                <div
-                  className="@container"
-                  style={{ minWidth: TRACKS.minWidth }}
-                >
-                  {Array.from({ length: LOADING_ROWS }, (_, index) => (
-                    <LoadingRow key={index} />
-                  ))}
-                </div>
-              ) : rows !== null && rows.length === 0 ? (
-                <div className="text-muted-foreground flex flex-col items-center gap-1 px-4 py-8 text-center">
-                  <p className="text-foreground font-medium">No servers yet</p>
-                  <p>
-                    A server you add in the game shows up here the next time you
-                    open this page.
-                  </p>
-                </div>
-              ) : shown.length === 0 ? (
-                <p className="text-muted-foreground px-4 py-8 text-center">
-                  Nothing matches.
-                </p>
-              ) : (
-                <ul
-                  className="@container"
-                  style={{ minWidth: TRACKS.minWidth }}
-                >
-                  {shown.map((row) => (
-                    <li
-                      key={row.key}
-                      data-row-key={row.key}
-                      className={ROW}
-                      style={ROW_STYLE}
-                      onContextMenu={(event) =>
-                        setMenu({ row, at: menuPointOf(event), open: true })
-                      }
-                    >
-                      <ServerIcon
-                        row={row}
-                        onStar={() => servers.star(row.key)}
-                      />
-                      <Details row={row} instances={instancesOf(row)} />
-                      <StatusCell row={row} />
-                      <JoinButton
-                        reason={reason}
-                        onJoin={() => pickFor(row, "join")}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </DataTableScroller>
-          </div>
-        </section>
+                    <ServerIcon
+                      row={row}
+                      onStar={() => servers.star(row.key)}
+                    />
+                    <Details row={row} instances={instancesOf(row)} />
+                    <StatusCell row={row} />
+                    <JoinButton
+                      reason={reason}
+                      onJoin={() => pickFor(row, "join")}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </DataTableScroller>
+        </PagePanel>
       </TitledPage>
       <ContextMenu
         at={menu?.open ? menu.at : null}

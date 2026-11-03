@@ -44,6 +44,7 @@ import { openPage } from "@/lib/links";
 import { formatOf, linkUrl, pictureUrl } from "@/lib/richText";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { isWebLink } from "@/lib/webLink";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   DialogBottom,
   DialogTop,
@@ -679,9 +680,7 @@ function Versions({
         ) : versions === null ? (
           <LoadingVersions />
         ) : versions.files.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            {wording.nothing}
-          </p>
+          <EmptyState>{wording.nothing}</EmptyState>
         ) : (
           versions.files.map((file) => (
             <VersionRow

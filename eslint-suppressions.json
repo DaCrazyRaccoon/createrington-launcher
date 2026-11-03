@@ -1,0 +1,27 @@
+{
+  "src/components/download-tiles.tsx": {
+    "launcher/no-raw-colours": {
+      "count": 1
+    }
+  },
+  "src/components/sidebar.tsx": {
+    "launcher/no-raw-colours": {
+      "count": 2
+    }
+  },
+  "src/components/ui/selection-bar.tsx": {
+    "launcher/no-raw-colours": {
+      "count": 3
+    }
+  },
+  "src/pages/modpack/schematics/components/SchematicCanvas.tsx": {
+    "launcher/no-raw-colours": {
+      "count": 1
+    }
+  },
+  "src/pages/servers/ServersPage.tsx": {
+    "launcher/no-raw-colours": {
+      "count": 2
+    }
+  }
+}

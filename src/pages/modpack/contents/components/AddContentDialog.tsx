@@ -12,6 +12,7 @@ import {
   TabsList,
 } from "@createrington/ui";
 import { DialogContent } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   SegmentTab,
   UnderlineTab,
@@ -704,9 +705,7 @@ function AddContentSteps({
         ) : add.results === null ? (
           <LoadingRows />
         ) : add.results.projects.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            Nothing matches.
-          </p>
+          <EmptyState>Nothing matches.</EmptyState>
         ) : (
           <div className={cn(add.loading && "opacity-60")}>
             {add.results.projects.map((hit) => (

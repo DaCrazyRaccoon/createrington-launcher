@@ -15,6 +15,7 @@ import { packGameLine } from "@/lib/modpacks";
 import { useToday } from "@/hooks/use-today";
 import { ContentIcon, PackageTile } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { DialogBottom as Footer } from "@/pages/modpack/contents/components/content-dialog";
 import type { Importing, ImportSource } from "@/pages/library/hooks/use-import";
@@ -208,17 +209,11 @@ function LauncherPane({
         {scan === undefined ? (
           <LoadingRows />
         ) : notInstalled ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            {NOT_INSTALLED[launcher]}
-          </p>
+          <EmptyState>{NOT_INSTALLED[launcher]}</EmptyState>
         ) : empty ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            {NOTHING_FOUND[launcher]}
-          </p>
+          <EmptyState>{NOTHING_FOUND[launcher]}</EmptyState>
         ) : importing.shown && importing.shown.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            Nothing matches.
-          </p>
+          <EmptyState>Nothing matches.</EmptyState>
         ) : (
           importing.shown?.map((found) => (
             <FoundRow
