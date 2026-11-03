@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { ScreenshotRow } from "@/lib/screenshots";
 import { CloseButton } from "@/components/ui/close-button";
+import { IconButton } from "@/components/ui/icon-button";
 
 interface ScreenshotViewerProps {
   screenshot: ScreenshotRow;
@@ -31,8 +32,7 @@ interface Keys {
 
 const COPIED_MS = 1500;
 const FOCUSABLE = "button:not([disabled])";
-const STEP_BUTTON =
-  "text-muted-foreground hover:text-foreground grid w-12 shrink-0 place-items-center rounded-md transition-colors hover:bg-hover focus-ring-inset disabled:pointer-events-none disabled:opacity-30 [&_svg]:size-7";
+const STEP_BUTTON = "w-12 [&_svg]:size-7";
 
 function keepTabInside(dialog: HTMLElement, event: KeyboardEvent) {
   const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
@@ -177,15 +177,14 @@ export function ScreenshotViewer({
         <CloseButton label="Close" className="mx-2" onClick={onClose} />
       </div>
       <div className="flex min-h-0 flex-1 items-stretch px-2 pb-4">
-        <button
-          type="button"
-          aria-label="Previous screenshot"
+        <IconButton
+          label="Previous screenshot"
           className={STEP_BUTTON}
           disabled={!hasPrevious}
           onClick={() => onStep(position - 2)}
         >
           <ChevronLeft />
-        </button>
+        </IconButton>
         <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center px-2">
           <img
             key={screenshot.name}
@@ -198,15 +197,14 @@ export function ScreenshotViewer({
             )}
           />
         </div>
-        <button
-          type="button"
-          aria-label="Next screenshot"
+        <IconButton
+          label="Next screenshot"
           className={STEP_BUTTON}
           disabled={!hasNext}
           onClick={() => onStep(position)}
         >
           <ChevronRight />
-        </button>
+        </IconButton>
       </div>
     </div>
   );

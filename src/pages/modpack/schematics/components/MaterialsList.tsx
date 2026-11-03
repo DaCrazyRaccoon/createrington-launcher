@@ -23,6 +23,8 @@ import {
   type SchematicViewRow,
 } from "@/lib/schematics";
 import { Hint } from "@/components/ui/hint";
+import { IconButton } from "@/components/ui/icon-button";
+import { Row } from "@/components/ui/row";
 
 interface MaterialsListProps {
   view: SchematicViewRow | null;
@@ -37,11 +39,9 @@ interface MaterialsListProps {
   onClosePicker: () => void;
 }
 
-const ROW =
-  "flex h-8 w-full items-center gap-2.5 rounded-md pr-9 pl-2 text-left transition-colors hover:bg-hover focus-ring-inset outline-none";
-const ROW_PRESSED = "bg-selected hover:bg-selected";
+const ROW = "h-8 w-full gap-2.5 pr-9 pl-2";
 const ROW_ACTION =
-  "text-muted-foreground hover:text-foreground absolute top-1 right-1 grid size-6 place-items-center rounded-md opacity-0 transition-[opacity,color,background-color] group-hover:opacity-100 hover:bg-hover focus-visible:opacity-100 focus-ring-inset outline-none [&_svg]:size-3.5";
+  "absolute top-1 right-1 size-6 opacity-0 transition-[opacity,color,background-color] group-hover:opacity-100 focus-visible:opacity-100 [&_svg]:size-3.5";
 
 const ICON_PX = 20;
 const LOADING_ROWS = 8;
@@ -131,10 +131,10 @@ export function MaterialsList({
                       material.id === picking && "bg-selected",
                     )}
                   >
-                    <button
-                      type="button"
+                    <Row
                       aria-pressed={pressed}
-                      className={cn(ROW, pressed && ROW_PRESSED)}
+                      selected={pressed}
+                      className={ROW}
                       onClick={() => onHighlight(pressed ? null : material.id)}
                     >
                       {uv && view ? (
@@ -160,26 +160,24 @@ export function MaterialsList({
                       <span className="text-muted-foreground text-xs tabular-nums">
                         {countLabel(material.count)}
                       </span>
-                    </button>
+                    </Row>
                     {was ? (
                       <Hint
                         text={`Undo the swap of ${listNames(was)}`}
                         side="left"
                       >
-                        <button
-                          type="button"
-                          aria-label={`Undo the swap of ${listNames(was)}`}
+                        <IconButton
+                          label={`Undo the swap of ${listNames(was)}`}
                           className={ROW_ACTION}
                           onClick={() => onUndo(material.id)}
                         >
                           <Undo2 />
-                        </button>
+                        </IconButton>
                       </Hint>
                     ) : (
                       <Hint text="Swap" side="left">
-                        <button
-                          type="button"
-                          aria-label={`Swap ${material.name}`}
+                        <IconButton
+                          label={`Swap ${material.name}`}
                           className={cn(
                             ROW_ACTION,
                             material.id === picking && "opacity-100",
@@ -187,7 +185,7 @@ export function MaterialsList({
                           onClick={() => onSwap(material.id)}
                         >
                           <ArrowLeftRight />
-                        </button>
+                        </IconButton>
                       </Hint>
                     )}
                   </li>

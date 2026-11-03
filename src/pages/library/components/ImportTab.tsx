@@ -16,13 +16,14 @@ import { useToday } from "@/hooks/use-today";
 import { ContentIcon, PackageTile } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ListRow, ListRowButton } from "@/components/ui/list-row";
+import { NavItem } from "@/components/ui/nav-item";
 import { Notice } from "@/components/ui/notice";
 import { DialogBottom as Footer } from "@/pages/modpack/contents/components/content-dialog";
 import type { Importing, ImportSource } from "@/pages/library/hooks/use-import";
 import type { PackFile } from "@/pages/library/hooks/use-pack-file";
 
-const ROW =
-  "grid h-14 w-full grid-cols-[minmax(0,1fr)_5rem_4.5rem_1.5rem] items-center";
+const ROW = "grid-cols-[minmax(0,1fr)_5rem_4.5rem_1.5rem]";
 const LOADING_ROWS = 4;
 const NOT_INSTALLED: Record<OtherLauncher, string> = {
   curseforge: "The CurseForge app is not installed on this computer.",
@@ -47,22 +48,12 @@ function RailButton({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-current={current ? "true" : undefined}
-      className={cn(
-        "focus-ring-inset flex h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] font-medium outline-none",
-        current
-          ? "bg-selected text-foreground"
-          : "text-muted-foreground hover:bg-hover hover:text-foreground",
-      )}
-      onClick={onClick}
-    >
+    <NavItem current={current} onClick={onClick}>
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <span className="text-muted-foreground text-xs tabular-nums">
         {count}
       </span>
-    </button>
+    </NavItem>
   );
 }
 
@@ -106,7 +97,7 @@ function LoadingRows() {
   return (
     <>
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <div key={index} className={cn(ROW, "border-border/60 border-b pl-4")}>
+        <ListRow key={index} className={cn(ROW, "pl-4")}>
           <div className="flex items-center gap-3">
             <Skeleton className="size-9 rounded-md" />
             <div className="flex flex-col gap-1.5">
@@ -114,7 +105,7 @@ function LoadingRows() {
               <Skeleton className="h-3 w-56" />
             </div>
           </div>
-        </div>
+        </ListRow>
       ))}
     </>
   );
@@ -130,13 +121,9 @@ function FoundRow({
   onPick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={`Import ${found.name}`}
-      className={cn(
-        ROW,
-        "border-border/60 hover:bg-hover focus-ring-inset border-b pr-3 pl-4 text-left outline-none",
-      )}
+    <ListRowButton
+      label={`Import ${found.name}`}
+      className={cn(ROW, "pr-3 pl-4")}
       onClick={onPick}
     >
       <span className="flex min-w-0 items-center gap-3 pr-3">
@@ -157,7 +144,7 @@ function FoundRow({
         {playedOn(found.lastPlayed, new Date(today))}
       </span>
       <ChevronRight className="text-muted-foreground size-4 justify-self-end" />
-    </button>
+    </ListRowButton>
   );
 }
 

@@ -6,6 +6,7 @@ import { nameMatches } from "@/lib/library";
 import { InstanceIcon } from "@/components/instance-icon";
 import { StatusDot } from "@/components/status-dot";
 import { Hint } from "@/components/ui/hint";
+import { Row } from "@/components/ui/row";
 import { SearchField } from "@/components/ui/search-field";
 
 interface InstanceMenuProps {
@@ -82,10 +83,10 @@ export function InstanceMenu({
         <ul className="flex max-h-[274px] flex-col gap-0.5 overflow-y-auto">
           {shown.map((entry) => (
             <li key={entry.id} className="shrink-0">
-              <button
-                type="button"
+              <Row
                 aria-current={entry.id === current || undefined}
-                className="group/art aria-[current]:bg-selected flex h-11 w-full items-center gap-2.5 rounded-md px-1.5 text-left hover:bg-hover focus-ring-inset"
+                selected={entry.id === current}
+                className="group/art h-11 w-full gap-2.5 px-1.5"
                 onClick={() => choose(entry.id)}
               >
                 <InstanceIcon
@@ -104,7 +105,7 @@ export function InstanceMenu({
                 {entry.id === current && (
                   <Check className="mr-0.5 size-4 shrink-0" />
                 )}
-              </button>
+              </Row>
             </li>
           ))}
           {entries !== null && shown.length === 0 && (
@@ -115,9 +116,8 @@ export function InstanceMenu({
           {entries === null && <li className="h-11" />}
         </ul>
         <div aria-hidden className="bg-border -mx-2 h-px" />
-        <button
-          type="button"
-          className="flex h-8 w-full items-center justify-center gap-1 rounded-md text-[13px] font-medium hover:bg-hover focus-ring-inset [&_svg]:size-3.5"
+        <Row
+          className="h-8 w-full justify-center gap-1 text-[13px] font-medium [&_svg]:size-3.5"
           onClick={() => {
             changeOpen(false);
             onOpenLibrary();
@@ -125,7 +125,7 @@ export function InstanceMenu({
         >
           Open library
           <ChevronRight className="text-muted-foreground" />
-        </button>
+        </Row>
       </PopoverContent>
     </Popover>
   );

@@ -13,6 +13,7 @@ import {
   type Swaps,
 } from "@/lib/schematics";
 import { CloseButton } from "@/components/ui/close-button";
+import { Row } from "@/components/ui/row";
 import { SearchField } from "@/components/ui/search-field";
 import type { BlockCatalog } from "@/pages/modpack/schematics/hooks/use-block-catalog";
 
@@ -32,8 +33,7 @@ interface Group {
 
 const MOST_FOUND = 60;
 const LOADING_ROWS = 6;
-const ROW =
-  "flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left transition-colors hover:bg-hover focus-ring-inset outline-none";
+const ROW = "h-8 w-full gap-2.5 px-2";
 
 function nameOf(block: SchematicBlock): string {
   return block.name ?? blockName(block.id, {});
@@ -197,11 +197,7 @@ export function SwapPicker({
                 <ul>
                   {group.blocks.map((block) => (
                     <li key={block.id}>
-                      <button
-                        type="button"
-                        className={ROW}
-                        onClick={() => pick(block.id)}
-                      >
+                      <Row className={ROW} onClick={() => pick(block.id)}>
                         <BlockIcon url={icons[block.id]} />
                         <span className="min-w-0 flex-1 truncate text-[13px]">
                           {nameOf(block)}
@@ -209,7 +205,7 @@ export function SwapPicker({
                         <span className="text-muted-foreground max-w-28 truncate text-xs">
                           {block.modName}
                         </span>
-                      </button>
+                      </Row>
                     </li>
                   ))}
                 </ul>

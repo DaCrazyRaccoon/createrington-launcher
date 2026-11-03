@@ -44,6 +44,7 @@ import {
 } from "@/lib/contents";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { DialogContent } from "@/components/ui/dialog";
+import { RowLabel } from "@/components/ui/row";
 
 const SORTS: { id: ContentSort; label: string }[] = [
   { id: "relevance", label: "Relevance" },
@@ -209,14 +210,13 @@ function Categories({
             const checked = draft.categories.includes(category.id);
             const disabled = full && !checked;
             return (
-              <label
+              <RowLabel
                 key={category.id}
+                disabled={disabled}
                 className={cn(
-                  "flex h-7.5 items-center gap-2.5 rounded-sm pr-1.5 text-[13px]",
+                  "h-7.5 gap-2.5 rounded-sm pr-1.5 text-[13px]",
                   category.parentId ? "pl-8" : "pl-1.5",
-                  disabled
-                    ? "text-muted-foreground"
-                    : "hover:bg-hover cursor-pointer",
+                  disabled && "text-muted-foreground",
                 )}
               >
                 <Checkbox
@@ -225,7 +225,7 @@ function Categories({
                   onCheckedChange={() => onToggle(category.id)}
                 />
                 <span className="truncate">{category.name}</span>
-              </label>
+              </RowLabel>
             );
           })}
         </div>

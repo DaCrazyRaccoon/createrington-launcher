@@ -45,6 +45,7 @@ import { formatOf, linkUrl, pictureUrl } from "@/lib/richText";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { isWebLink } from "@/lib/webLink";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ListRow } from "@/components/ui/list-row";
 import {
   DialogBottom,
   DialogTop,
@@ -127,8 +128,7 @@ const LINKS: { key: keyof ProjectLinks; label: string }[] = [
 ];
 
 const LOADING_ROWS = 6;
-const VERSION_ROW =
-  "grid h-14 grid-cols-[minmax(0,1fr)_auto_5.75rem] items-center gap-3 px-5";
+const VERSION_ROW = "grid-cols-[minmax(0,1fr)_auto_5.75rem] gap-3 px-5";
 
 function TypePill({ type }: { type: ReleaseType }) {
   return (
@@ -564,7 +564,7 @@ function VersionRow({
     parts.push(`${formatCount(file.downloads)} downloads`);
   }
   return (
-    <div className={cn(VERSION_ROW, "border-border/60 border-b")}>
+    <ListRow className={VERSION_ROW}>
       <div className="flex min-w-0 flex-col justify-center gap-0.5">
         <span className="flex min-w-0 items-center gap-2 leading-[18px]">
           <span className="truncate font-medium">{version}</span>
@@ -608,7 +608,7 @@ function VersionRow({
           </Button>
         )}
       </div>
-    </div>
+    </ListRow>
   );
 }
 
@@ -616,10 +616,7 @@ function LoadingVersions() {
   return (
     <>
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <div
-          key={index}
-          className={cn(VERSION_ROW, "border-border/60 border-b")}
-        >
+        <ListRow key={index} className={VERSION_ROW}>
           <div className="flex flex-col gap-1.5">
             <Skeleton className="h-3.5 w-32" />
             <Skeleton className="h-3 w-64" />
@@ -628,7 +625,7 @@ function LoadingVersions() {
           <div className="flex justify-end">
             <Skeleton className="h-8 w-17" />
           </div>
-        </div>
+        </ListRow>
       ))}
     </>
   );

@@ -33,6 +33,7 @@ import {
 import { showFailure, showSaved } from "@/lib/toasts";
 import { CloseButton } from "@/components/ui/close-button";
 import { AlertDialogContent } from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
 import { MaterialsList } from "@/pages/modpack/schematics/components/MaterialsList";
 import { SaveSchematicDialog } from "@/pages/modpack/schematics/components/SaveSchematicDialog";
 import { SchematicCanvas } from "@/pages/modpack/schematics/components/SchematicCanvas";
@@ -75,8 +76,7 @@ interface Discarding {
 const NO_SWAPS: Swaps = {};
 const NOT_DISCARDING: Discarding = { open: false, what: "", then: null };
 const FOCUSABLE = "button:not([disabled]), [role=slider]";
-const STEP_BUTTON =
-  "text-muted-foreground hover:text-foreground grid w-10 shrink-0 place-items-center rounded-md transition-colors hover:bg-hover focus-ring-inset disabled:pointer-events-none disabled:opacity-30 [&_svg]:size-7";
+const STEP_BUTTON = "w-10 [&_svg]:size-7";
 
 function keepTabInside(dialog: HTMLElement, event: KeyboardEvent) {
   const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
@@ -342,15 +342,14 @@ export function SchematicViewer({
         />
       </div>
       <div className="flex min-h-0 flex-1 items-stretch gap-2 pr-4 pb-4 pl-2">
-        <button
-          type="button"
-          aria-label="Previous schematic"
+        <IconButton
+          label="Previous schematic"
           className={STEP_BUTTON}
           disabled={!hasPrevious}
           onClick={() => guarded(() => onStep(position - 2))}
         >
           <ChevronLeft />
-        </button>
+        </IconButton>
         <SchematicCanvas
           key={`${instance}/${schematic.file}`}
           instance={instance}
@@ -362,15 +361,14 @@ export function SchematicViewer({
           onHighlight={setHighlighted}
           onOpenScreenshots={onOpenScreenshots}
         />
-        <button
-          type="button"
-          aria-label="Next schematic"
+        <IconButton
+          label="Next schematic"
           className={STEP_BUTTON}
           disabled={!hasNext}
           onClick={() => guarded(() => onStep(position))}
         >
           <ChevronRight />
-        </button>
+        </IconButton>
         <MaterialsList
           view={view}
           cleared={cleared}

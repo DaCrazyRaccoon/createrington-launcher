@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import { ArrowLeft, ArrowRight, Copy, Minus, Square, X } from "lucide-react";
 import icon from "../../src-tauri/icons/icon.png";
@@ -9,43 +9,15 @@ import {
   minimizeWindow,
   toggleMaximizeWindow,
 } from "@/lib/window";
+import { IconButton } from "@/components/ui/icon-button";
 
 interface TitleBarProps {
   navigation?: Navigation;
   children?: ReactNode;
 }
 
-interface BarButtonProps extends ComponentProps<"button"> {
-  label: string;
-}
-
-function ArrowButton({ label, className, ...props }: BarButtonProps) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      className={cn(
-        "text-muted-foreground hover:text-foreground grid size-7 place-items-center rounded-md hover:bg-hover focus-ring-inset disabled:pointer-events-none disabled:opacity-35 [&_svg]:size-4",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-function WindowButton({ label, className, ...props }: BarButtonProps) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      className={cn(
-        "text-muted-foreground hover:text-foreground grid h-9 w-11.5 place-items-center hover:bg-hover focus-ring-inset [&_svg]:size-3.5",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
+const ARROW_BUTTON = "size-7";
+const WINDOW_BUTTON = "h-9 w-11.5 rounded-none [&_svg]:size-3.5";
 
 export function TitleBar({ navigation, children }: TitleBarProps) {
   const maximized = useWindowMaximized();
@@ -72,20 +44,22 @@ export function TitleBar({ navigation, children }: TitleBarProps) {
       </div>
       {navigation && (
         <div className="flex items-center gap-0.5">
-          <ArrowButton
+          <IconButton
             label="Back"
+            className={ARROW_BUTTON}
             disabled={!navigation.canGoBack}
             onClick={navigation.back}
           >
             <ArrowLeft />
-          </ArrowButton>
-          <ArrowButton
+          </IconButton>
+          <IconButton
             label="Forward"
+            className={ARROW_BUTTON}
             disabled={!navigation.canGoForward}
             onClick={navigation.forward}
           >
             <ArrowRight />
-          </ArrowButton>
+          </IconButton>
         </div>
       )}
       <div data-tauri-drag-region className="flex-1 self-stretch" />
@@ -96,25 +70,27 @@ export function TitleBar({ navigation, children }: TitleBarProps) {
         </>
       )}
       <div className="flex">
-        <WindowButton
+        <IconButton
           label="Minimise"
+          className={WINDOW_BUTTON}
           onClick={() => minimizeWindow().catch(() => undefined)}
         >
           <Minus />
-        </WindowButton>
-        <WindowButton
+        </IconButton>
+        <IconButton
           label={maximized ? "Restore" : "Maximise"}
+          className={WINDOW_BUTTON}
           onClick={() => toggleMaximizeWindow().catch(() => undefined)}
         >
           {maximized ? <Copy /> : <Square />}
-        </WindowButton>
-        <WindowButton
+        </IconButton>
+        <IconButton
           label="Close"
-          className="hover:bg-red-600 hover:text-white"
+          className={cn(WINDOW_BUTTON, "hover:bg-red-600 hover:text-white")}
           onClick={() => closeWindow().catch(() => undefined)}
         >
           <X />
-        </WindowButton>
+        </IconButton>
       </div>
     </header>
   );
