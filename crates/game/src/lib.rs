@@ -23,7 +23,9 @@ pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, OtherJava};
 pub use memory::MemorySettings;
 pub use overrides::{Overrides, OwnMemory};
-pub use preferences::{InterfaceScale, InterfaceScaleSetting, Opening, ReduceMotion, StartPage};
+pub use preferences::{
+    InterfaceScale, InterfaceScaleSetting, Opening, ReduceMotion, StartPage, Theme,
+};
 pub use settings::{LastView, ParallelDownloadsSetting};
 pub use share::{LogShare, ShareError};
 

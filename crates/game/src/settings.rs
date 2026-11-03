@@ -8,7 +8,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::fs;
 
-use crate::preferences::{readable, InterfaceScale, ReduceMotion, StartPage};
+use crate::preferences::{readable, InterfaceScale, ReduceMotion, StartPage, Theme};
 
 const FORMAT: u32 = 1;
 
@@ -55,6 +55,11 @@ pub(crate) struct LauncherSettings {
         deserialize_with = "readable"
     )]
     pub reduce_motion: ReduceMotion,
+    #[serde(
+        skip_serializing_if = "Theme::is_default",
+        deserialize_with = "readable"
+    )]
+    pub theme: Theme,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
@@ -136,6 +141,7 @@ impl Default for LauncherSettings {
             schematics_shown: true,
             interface_scale: InterfaceScale::default(),
             reduce_motion: ReduceMotion::default(),
+            theme: Theme::default(),
             unknown: Map::new(),
         }
     }
@@ -369,6 +375,7 @@ mod tests {
             schematics_shown: false,
             interface_scale: InterfaceScale::nearest(120.0),
             reduce_motion: ReduceMotion::On,
+            theme: Theme::Light,
             ..LauncherSettings::default()
         };
         save(&path, &chosen).await.unwrap();
@@ -382,14 +389,15 @@ mod tests {
                 "serversShown": false,
                 "schematicsShown": false,
                 "interfaceScale": 120,
-                "reduceMotion": "on"
+                "reduceMotion": "on",
+                "theme": "light"
             })
         );
         assert_eq!(load::<LauncherSettings>(&path).await, chosen);
 
         std::fs::write(
             &path,
-            br#"{"memoryMb":4096,"startPage":"servers","interfaceScale":137,"reduceMotion":2}"#,
+            br#"{"memoryMb":4096,"startPage":"servers","interfaceScale":137,"reduceMotion":2,"theme":"sepia"}"#,
         )
         .unwrap();
         let read: LauncherSettings = load(&path).await;
@@ -397,6 +405,7 @@ mod tests {
         assert_eq!(read.start_page, StartPage::LastOpened);
         assert_eq!(read.interface_scale.percent(), 140);
         assert_eq!(read.reduce_motion, ReduceMotion::System);
+        assert_eq!(read.theme, Theme::Dark);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
