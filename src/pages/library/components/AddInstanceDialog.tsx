@@ -17,8 +17,6 @@ import {
   Download,
   ExternalLink,
   LoaderCircle,
-  Search,
-  X,
 } from "lucide-react";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
@@ -51,6 +49,7 @@ import { DialogContent } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
+import { SearchField } from "@/components/ui/search-field";
 import {
   SegmentTab,
   UnderlineTab,
@@ -401,7 +400,6 @@ function ModpacksTab({
   onOpen: (hit: PackHit) => void;
   onOpenSettings: () => void;
 }) {
-  const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const resultsKey = add.resultsKey;
 
@@ -442,36 +440,16 @@ function ModpacksTab({
           <FiltersButton add={add} />
         </div>
       </div>
-      <div className="relative shrink-0 px-5 py-3">
-        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-7.5 size-4 -translate-y-1/2" />
-        <Input
-          ref={searchInput}
+      <div className="shrink-0 px-5 py-3">
+        <SearchField
           autoFocus
           value={add.text}
+          label={`Search modpacks on ${label}`}
           placeholder={`Search modpacks on ${label}`}
-          aria-label={`Search modpacks on ${label}`}
-          className="h-8 pr-8 pl-8"
           disabled={unavailable}
-          onChange={(event) => add.setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") add.submit();
-          }}
+          onChange={add.setText}
+          onSubmit={add.submit}
         />
-        {add.text && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Clear search"
-            className="text-muted-foreground hover:text-foreground absolute top-1/2 right-6 -translate-y-1/2 hover:bg-transparent"
-            onClick={() => {
-              add.setText("");
-              searchInput.current?.focus();
-            }}
-          >
-            <X />
-          </Button>
-        )}
       </div>
       <div
         ref={list}
