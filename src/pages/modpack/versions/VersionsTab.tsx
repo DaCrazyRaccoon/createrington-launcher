@@ -21,9 +21,10 @@ import {
   type DataTableAction,
   type DataTableColumn,
 } from "@/components/ui/data-table";
+import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
+import { PagePanel } from "@/components/ui/page-panel";
 import { Paginator } from "@/components/ui/paginator";
-import { RetryButton } from "@/components/ui/retry-button";
 import { VersionBadges } from "@/pages/modpack/versions/components/VersionBadges";
 
 interface VersionsTabProps {
@@ -162,22 +163,17 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
   }
 
   return (
-    <section aria-label="Versions" className="relative flex min-h-0 flex-1">
-      <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
+    <>
+      <PagePanel label="Versions">
         <DataTableScroller ref={scroller}>
           {list.failed ? (
-            <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
-              <p>The versions could not be loaded.</p>
-              <RetryButton
-                at={list.retryAt}
-                className="mb-1"
-                onClick={list.retry}
-              />
-            </div>
+            <ErrorState retryAt={list.retryAt} onRetry={list.retry}>
+              The versions could not be loaded.
+            </ErrorState>
           ) : !list.loading && total === 0 ? (
-            <p className="text-muted-foreground px-4 py-8 text-center">
+            <EmptyState>
               No version of this modpack can be installed yet.
-            </p>
+            </EmptyState>
           ) : (
             <DataTable
               columns={columns}
@@ -206,7 +202,7 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
             />
           </div>
         )}
-      </div>
+      </PagePanel>
       <ChangelogDialog
         release={open}
         installed={action.installed}
@@ -231,6 +227,6 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+    </>
   );
 }

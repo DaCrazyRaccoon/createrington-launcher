@@ -58,6 +58,8 @@ import {
   type DataTableColumn,
 } from "@/components/ui/data-table";
 import { DeleteContentDialog } from "@/pages/modpack/contents/components/DeleteContentDialog";
+import { EmptyState, ErrorState } from "@/components/ui/empty-state";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { Notice } from "@/components/ui/notice";
 import { TitledPage } from "@/components/page-frame";
@@ -498,67 +500,58 @@ export function ContentsPage({
         }
         notice={shownNotice}
       >
-        <section aria-label="Contents" className="relative flex min-h-0 flex-1">
-          <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
-            {contents.stale && (
-              <div className="border-border text-muted-foreground flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2 text-[13px]">
-                <span>
-                  The list could not be refreshed and shows what it held before.
+        <PagePanel
+          label="Contents"
+          overlay={
+            dragging &&
+            !adding && (
+              <div className="border-primary bg-background/80 text-foreground pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-2.5 rounded-lg border border-dashed">
+                <FileUp className="text-primary size-9" />
+                <span className="font-medium">
+                  Drop to add mods, resource packs or shaders
                 </span>
-                <Button variant="outline" size="sm" onClick={contents.retry}>
-                  Try again
-                </Button>
               </div>
-            )}
-            <DataTableScroller ref={scroller}>
-              {contents.failed ? (
-                <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
-                  <p>The contents could not be read.</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mb-1"
-                    onClick={contents.retry}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              ) : !contents.loading && contents.items.length === 0 ? (
-                <p className="text-muted-foreground px-4 py-8 text-center">
-                  Nothing is installed yet.
-                </p>
-              ) : !contents.loading && shown.length === 0 ? (
-                <p className="text-muted-foreground px-4 py-8 text-center">
-                  Nothing matches.
-                </p>
-              ) : (
-                <DataTable
-                  columns={columns}
-                  rows={shown.slice(start, end)}
-                  rowKey={rowKeyOf}
-                  rowClassName={rowClass}
-                  onRowClick={openDetail}
-                  spacers={spacers}
-                  firstIndex={start}
-                  rowHeight={ROW_HEIGHT}
-                  edgePadding={EDGE_PADDING}
-                  headerClassName="[&_tr]:border-b-0"
-                  headCellClassName={HEAD_CELL}
-                  loading={contents.loading}
-                  loadingRows={LOADING_ROWS}
-                />
-              )}
-            </DataTableScroller>
-          </div>
-          {dragging && !adding && (
-            <div className="border-primary bg-background/80 text-foreground pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-2.5 rounded-lg border border-dashed">
-              <FileUp className="text-primary size-9" />
-              <span className="font-medium">
-                Drop to add mods, resource packs or shaders
+            )
+          }
+        >
+          {contents.stale && (
+            <div className="border-border text-muted-foreground flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2 text-[13px]">
+              <span>
+                The list could not be refreshed and shows what it held before.
               </span>
+              <Button variant="outline" size="sm" onClick={contents.retry}>
+                Try again
+              </Button>
             </div>
           )}
-        </section>
+          <DataTableScroller ref={scroller}>
+            {contents.failed ? (
+              <ErrorState onRetry={contents.retry}>
+                The contents could not be read.
+              </ErrorState>
+            ) : !contents.loading && contents.items.length === 0 ? (
+              <EmptyState>Nothing is installed yet.</EmptyState>
+            ) : !contents.loading && shown.length === 0 ? (
+              <EmptyState>Nothing matches.</EmptyState>
+            ) : (
+              <DataTable
+                columns={columns}
+                rows={shown.slice(start, end)}
+                rowKey={rowKeyOf}
+                rowClassName={rowClass}
+                onRowClick={openDetail}
+                spacers={spacers}
+                firstIndex={start}
+                rowHeight={ROW_HEIGHT}
+                edgePadding={EDGE_PADDING}
+                headerClassName="[&_tr]:border-b-0"
+                headCellClassName={HEAD_CELL}
+                loading={contents.loading}
+                loadingRows={LOADING_ROWS}
+              />
+            )}
+          </DataTableScroller>
+        </PagePanel>
       </TitledPage>
       <DeleteContentDialog
         deletion={actions.deletion}

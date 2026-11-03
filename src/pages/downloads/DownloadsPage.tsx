@@ -21,6 +21,8 @@ import {
   type DataTableColumn,
 } from "@/components/ui/data-table";
 import { DownloadIcon, StatusBadge } from "@/components/download-tiles";
+import { EmptyState, ErrorState } from "@/components/ui/empty-state";
+import { PagePanel } from "@/components/ui/page-panel";
 import { TitledPage } from "@/components/page-frame";
 import { SelectionBar } from "@/components/ui/selection-bar";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
@@ -159,9 +161,7 @@ function ActiveTable({ active, onCancel }: ActiveTableProps) {
   return (
     <DataTableScroller>
       {active.length === 0 ? (
-        <p className="text-muted-foreground px-4 py-8 text-center">
-          Nothing is downloading
-        </p>
+        <EmptyState>Nothing is downloading</EmptyState>
       ) : (
         <DataTable
           columns={columns}
@@ -301,21 +301,11 @@ function HistoryTable({
       className={chosen > 0 ? "pb-18" : undefined}
     >
       {downloads.failed && history.length === 0 ? (
-        <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
-          <p>The downloads could not be read.</p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mb-1"
-            onClick={downloads.retry}
-          >
-            Try again
-          </Button>
-        </div>
+        <ErrorState onRetry={downloads.retry}>
+          The downloads could not be read.
+        </ErrorState>
       ) : !downloads.loading && history.length === 0 ? (
-        <p className="text-muted-foreground px-4 py-8 text-center">
-          No downloads yet
-        </p>
+        <EmptyState>No downloads yet</EmptyState>
       ) : (
         <DataTable
           columns={columns}
@@ -414,46 +404,45 @@ export function DownloadsPage({ downloads, notice }: DownloadsPageProps) {
         }
         notice={notice}
       >
-        <section
-          aria-label="Downloads"
-          className="relative flex min-h-0 flex-1"
-        >
-          <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
-            {tab === "progress" ? (
-              <ActiveTable
-                active={downloads.active}
-                onCancel={downloads.cancel}
-              />
-            ) : (
-              <HistoryTable
-                downloads={downloads}
-                selected={selected}
-                chosen={chosen.length}
-                onToggle={toggle}
-                onToggleAll={toggleAll}
-                onForget={forgetThese}
-              />
-            )}
-          </div>
-          {tab === "completed" && (
-            <SelectionBar
-              count={chosen.length}
-              label="Selected downloads"
-              onClear={() => setSelected(NONE_SELECTED)}
-            >
-              <Button
-                variant="outline"
-                tone="destructive"
-                size="sm"
-                className="mb-1"
-                onClick={() => forgetThese(chosen)}
+        <PagePanel
+          label="Downloads"
+          overlay={
+            tab === "completed" && (
+              <SelectionBar
+                count={chosen.length}
+                label="Selected downloads"
+                onClear={() => setSelected(NONE_SELECTED)}
               >
-                <Trash2 />
-                Delete
-              </Button>
-            </SelectionBar>
+                <Button
+                  variant="outline"
+                  tone="destructive"
+                  size="sm"
+                  className="mb-1"
+                  onClick={() => forgetThese(chosen)}
+                >
+                  <Trash2 />
+                  Delete
+                </Button>
+              </SelectionBar>
+            )
+          }
+        >
+          {tab === "progress" ? (
+            <ActiveTable
+              active={downloads.active}
+              onCancel={downloads.cancel}
+            />
+          ) : (
+            <HistoryTable
+              downloads={downloads}
+              selected={selected}
+              chosen={chosen.length}
+              onToggle={toggle}
+              onToggleAll={toggleAll}
+              onForget={forgetThese}
+            />
           )}
-        </section>
+        </PagePanel>
       </TitledPage>
     </Tabs>
   );

@@ -22,6 +22,8 @@ import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { whenLabel } from "@/lib/when";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PagePanel } from "@/components/ui/page-panel";
 import { TitledPage } from "@/components/page-frame";
 import { SearchField } from "@/components/ui/search-field";
 import { AddInstanceDialog } from "@/pages/library/components/AddInstanceDialog";
@@ -200,45 +202,41 @@ export function LibraryPage({
       }
       notice={notice}
     >
-      <section aria-label="Library" className="relative flex min-h-0 flex-1">
-        <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
-          <DataTableScroller>
-            {recent && (
-              <ContinueBanner
-                entry={recent}
-                played={playedLabel(recent.lastPlayed)}
-                gameRunning={gameRunning}
-                onOpen={() => onOpen(recent.id)}
-                onRun={() => onRun(recent.id)}
-                onStop={() => onStop(recent.id, recent.name)}
-              />
-            )}
-            <LibraryToolbar
-              filter={filter}
-              counts={counts}
-              sort={sort}
-              view={view}
-              onFilter={setFilter}
-              onSort={setSort}
-              onView={setView}
+      <PagePanel label="Library">
+        <DataTableScroller>
+          {recent && (
+            <ContinueBanner
+              entry={recent}
+              played={playedLabel(recent.lastPlayed)}
+              gameRunning={gameRunning}
+              onOpen={() => onOpen(recent.id)}
+              onRun={() => onRun(recent.id)}
+              onStop={() => onStop(recent.id, recent.name)}
             />
-            {shelves.map((id) => (
-              <Shelf
-                key={id}
-                title={SHELF_TITLES[id]}
-                items={items[id]}
-                view={view}
-                failure={null}
-              />
-            ))}
-            {loaded && shelves.length === 0 && (
-              <p className="text-muted-foreground px-6 py-8 text-center">
-                {searching ? NO_MATCH : EMPTY[filter]}
-              </p>
-            )}
-          </DataTableScroller>
-        </div>
-      </section>
+          )}
+          <LibraryToolbar
+            filter={filter}
+            counts={counts}
+            sort={sort}
+            view={view}
+            onFilter={setFilter}
+            onSort={setSort}
+            onView={setView}
+          />
+          {shelves.map((id) => (
+            <Shelf
+              key={id}
+              title={SHELF_TITLES[id]}
+              items={items[id]}
+              view={view}
+              failure={null}
+            />
+          ))}
+          {loaded && shelves.length === 0 && (
+            <EmptyState>{searching ? NO_MATCH : EMPTY[filter]}</EmptyState>
+          )}
+        </DataTableScroller>
+      </PagePanel>
       <ContextMenu
         at={menuEntry && menu?.open ? menu.at : null}
         label={menuEntry?.name ?? "Modpack"}

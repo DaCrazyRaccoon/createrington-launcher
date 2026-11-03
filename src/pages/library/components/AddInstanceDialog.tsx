@@ -48,6 +48,7 @@ import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ContentIcon, SiteDot } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { DialogContent } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import {
   SegmentTab,
@@ -270,20 +271,23 @@ function LoadingRows() {
 
 function MembersOnly({ membership }: { membership: Membership }) {
   return (
-    <div className="text-muted-foreground flex flex-col items-center gap-3 px-4 py-8 text-center">
-      <p>{membership === "banned" ? BANNED : MEMBERS_ONLY}</p>
-      {membership === "not-a-member" && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="mb-1"
-          onClick={() => openApplyPage().catch(() => undefined)}
-        >
-          Apply to join
-          <ExternalLink />
-        </Button>
-      )}
-    </div>
+    <EmptyState
+      action={
+        membership === "not-a-member" && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="mb-1"
+            onClick={() => openApplyPage().catch(() => undefined)}
+          >
+            Apply to join
+            <ExternalLink />
+          </Button>
+        )
+      }
+    >
+      {membership === "banned" ? BANNED : MEMBERS_ONLY}
+    </EmptyState>
   );
 }
 
@@ -308,11 +312,7 @@ function FeaturedRows({
     return <MembersOnly membership={membership} />;
   }
   if (failed) {
-    return (
-      <p className="text-muted-foreground px-4 py-8 text-center">
-        {UNAVAILABLE}
-      </p>
-    );
+    return <EmptyState>{UNAVAILABLE}</EmptyState>;
   }
   if (featured === null) return <LoadingRows />;
   const wanted = search.trim().toLocaleLowerCase();
@@ -320,11 +320,7 @@ function FeaturedRows({
     (pack) => wanted === "" || pack.name.toLocaleLowerCase().includes(wanted),
   );
   if (shown.length === 0) {
-    return (
-      <p className="text-muted-foreground px-4 py-8 text-center">
-        Nothing matches.
-      </p>
-    );
+    return <EmptyState>Nothing matches.</EmptyState>;
   }
   return (
     <>
@@ -524,9 +520,7 @@ function ModpacksTab({
         ) : add.results === null ? (
           <LoadingRows />
         ) : add.results.projects.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            Nothing matches.
-          </p>
+          <EmptyState>Nothing matches.</EmptyState>
         ) : (
           <div className={cn(add.loading && "opacity-60")}>
             {add.results.projects.map((hit) => {

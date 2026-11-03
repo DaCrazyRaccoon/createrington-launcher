@@ -7,7 +7,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Button,
 } from "@createrington/ui";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { Download, FileText, Wrench } from "lucide-react";
@@ -25,7 +24,9 @@ import {
   type DataTableColumn,
 } from "@/components/ui/data-table";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
+import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
+import { PagePanel } from "@/components/ui/page-panel";
 import { Paginator } from "@/components/ui/paginator";
 import { VersionBadges } from "@/pages/modpack/versions/components/VersionBadges";
 
@@ -177,29 +178,19 @@ export function PackVersionsTab({
   }
 
   return (
-    <section aria-label="Versions" className="relative flex min-h-0 flex-1">
-      <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
+    <>
+      <PagePanel label="Versions">
         <DataTableScroller ref={scroller}>
           {unavailable ? (
             <div className="flex justify-center px-4 py-8">
               <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
             </div>
           ) : list.failed ? (
-            <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
-              <p>The versions could not be loaded.</p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="mb-1"
-                onClick={list.retry}
-              >
-                Try again
-              </Button>
-            </div>
+            <ErrorState onRetry={list.retry}>
+              The versions could not be loaded.
+            </ErrorState>
           ) : !list.loading && total === 0 ? (
-            <p className="text-muted-foreground px-4 py-8 text-center">
-              No version of this modpack is listed.
-            </p>
+            <EmptyState>No version of this modpack is listed.</EmptyState>
           ) : (
             <DataTable
               columns={columns}
@@ -228,7 +219,7 @@ export function PackVersionsTab({
             />
           </div>
         )}
-      </div>
+      </PagePanel>
       {changelog.changelog && (
         <VersionChangelogDialog
           name={name}
@@ -262,6 +253,6 @@ export function PackVersionsTab({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+    </>
   );
 }
