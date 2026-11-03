@@ -105,7 +105,14 @@ export function useDraft<T extends DraftValues>(
     refusal: refused,
     flashes,
     change(patch) {
-      update(scope, (now) => ({ ...now, ...patch }));
+      update(scope, (now) => {
+        const next = { ...now };
+        for (const field of Object.keys(patch) as (keyof T)[]) {
+          if (patch[field] === undefined) delete next[field];
+          else next[field] = patch[field];
+        }
+        return next;
+      });
       if (refused && (refused.field === null || refused.field in patch)) {
         setRefused(null);
       }

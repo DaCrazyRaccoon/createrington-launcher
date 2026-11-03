@@ -155,19 +155,17 @@ export function useOptionsForm(
     stored,
     draft,
     choose(row, own) {
-      if (!saved) return;
       const [ownField, valueField] = ROWS[row];
       draft.change(
         own
           ? { [ownField]: true }
-          : { [ownField]: false, [valueField]: saved[valueField] },
+          : { [ownField]: false, [valueField]: undefined },
       );
     },
     reset() {
-      if (!saved) return;
       draft.change({
         javaOwn: false,
-        java: saved.java,
+        java: undefined,
         flagsOwn: false,
         extraFlags: "",
         environmentOwn: false,
