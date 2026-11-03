@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import {
   Button,
   Input,
@@ -171,6 +172,19 @@ function TypedRow({
   const { draft } = form;
   const problem = draft.refusal?.field === text ? draft.refusal.message : null;
   const custom = draft.values?.[own] === true;
+  const input = useRef<HTMLInputElement>(null);
+  const focusing = useRef(false);
+
+  useEffect(() => {
+    const field = input.current;
+    if (!custom || !focusing.current || !field) return;
+    focusing.current = false;
+    const frame = requestAnimationFrame(() => {
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [custom]);
 
   return (
     <OverrideRow
@@ -179,9 +193,13 @@ function TypedRow({
       problem={problem !== null}
       own={custom}
       disabled={disabled}
-      onChoose={(next) => form.choose(row, next)}
+      onChoose={(next) => {
+        focusing.current = next;
+        form.choose(row, next);
+      }}
     >
       <Input
+        ref={input}
         aria-label={name}
         aria-invalid={problem !== null || undefined}
         className="h-8 font-mono text-xs md:text-xs"
