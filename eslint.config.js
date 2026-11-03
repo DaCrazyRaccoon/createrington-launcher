@@ -5,6 +5,24 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 import prettierPlugin from "eslint-plugin-prettier/recommended";
 import { defineConfig, globalIgnores } from "eslint/config";
+import noRawColours from "./eslint/no-raw-colours.js";
+
+// The only raw colours the launcher draws on purpose. Everything else comes
+// from a theme token; what predates the rule is counted in
+// eslint-suppressions.json and may only shrink.
+const RAW_COLOURS_ALLOWED = [
+  { match: "#f16436", why: "CurseForge's brand colour" },
+  { match: "#1bd96a", why: "Modrinth's brand colour" },
+  {
+    match: "^shadow-black/\\d+$|rgb\\(0[ _]0[ _]0/",
+    why: "a shadow stays black in both themes",
+  },
+  {
+    match: "red-600|-white$",
+    in: "src/components/title-bar.tsx",
+    why: "the window close button turns red like the OS's",
+  },
+];
 
 export default defineConfig([
   globalIgnores(["dist", "target", "src-tauri", ".pnpm-store", ".local"]),
@@ -48,6 +66,15 @@ export default defineConfig([
     files: ["src/components/ui/dialog.tsx"],
     rules: {
       "no-restricted-imports": "off",
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    plugins: {
+      launcher: { rules: { "no-raw-colours": noRawColours } },
+    },
+    rules: {
+      "launcher/no-raw-colours": ["error", { allow: RAW_COLOURS_ALLOWED }],
     },
   },
 ]);
