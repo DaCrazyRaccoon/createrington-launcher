@@ -47,7 +47,7 @@ export function SearchField({
           })
         }
       />
-      {value && (
+      {value && !disabled && (
         <ClearButton
           label="Clear search"
           className="absolute top-1/2 right-1 -translate-y-1/2"
