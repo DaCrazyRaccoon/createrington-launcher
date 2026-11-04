@@ -10,6 +10,7 @@ import { ContentIcon, SitePill } from "@/components/content-tiles";
 import { Hint } from "@/components/ui/hint";
 import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
+import { Pill } from "@/components/ui/pill";
 import {
   DialogBottom as Footer,
   Muted,
@@ -88,14 +89,12 @@ function FileRow({ file }: { file: ImportFile }) {
           <span className="truncate leading-[18px] font-medium">
             {file.title}
           </span>
-          <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground flex h-5 min-w-0 items-center gap-1.5 text-xs">
             {project ? (
               <SitePill site={project.source} />
             ) : (
               !NOT_CONTENT.has(file.verdict) && (
-                <span className="border-primary/30 bg-primary/15 text-primary shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium">
-                  Custom
-                </span>
+                <Pill tone="primary">Custom</Pill>
               )
             )}
             <span className="truncate">

@@ -3,6 +3,7 @@ import { ArrowUpDown, LayoutGrid, List, type LucideIcon } from "lucide-react";
 import type { LibrarySort } from "@/lib/library";
 import type { LibraryView } from "@/pages/library/hooks/use-library-view";
 import { SegmentTab } from "@/components/ui/tabs";
+import { Count } from "@/components/ui/count";
 
 export type LibraryFilter = "all" | "updates";
 
@@ -51,11 +52,7 @@ export function LibraryToolbar({
           {FILTERS.map(({ id, label }) => (
             <SegmentTab key={id} value={id}>
               {label}
-              {counts[id] !== null && (
-                <span className="text-muted-foreground font-normal tabular-nums">
-                  {counts[id]}
-                </span>
-              )}
+              {counts[id] !== null && <Count>{counts[id]}</Count>}
             </SegmentTab>
           ))}
         </TabsList>

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import { Package } from "lucide-react";
+import { Pill } from "@/components/ui/pill";
 import { StillImage } from "@/components/ui/still-image";
 import {
   formatSize,
@@ -11,12 +12,6 @@ import {
   type Project,
   type ProjectSource,
 } from "@/lib/contents";
-
-const SITE_CLASSES: Record<ContentSite, string> = {
-  curseforge: "border-[#f16436]/40 bg-[#f16436]/15 text-[#f16436]",
-  modrinth: "border-[#1bd96a]/35 bg-[#1bd96a]/12 text-[#1bd96a]",
-};
-const OTHER_SITE_CLASSES = "border-border bg-muted text-muted-foreground";
 
 const SITE_DOT_CLASSES: Record<ContentSite, string> = {
   curseforge: "bg-[#f16436]",
@@ -77,16 +72,7 @@ export function ContentIcon({ sources, className }: ContentIconProps) {
 }
 
 export function SitePill({ site }: { site: ProjectSource }) {
-  return (
-    <span
-      className={cn(
-        "shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium",
-        siteClasses(site, SITE_CLASSES, OTHER_SITE_CLASSES),
-      )}
-    >
-      {siteLabel(site)}
-    </span>
-  );
+  return <Pill tone={siteNamed(site) ?? "neutral"}>{siteLabel(site)}</Pill>;
 }
 
 export function SiteDot({ site }: { site: ProjectSource }) {

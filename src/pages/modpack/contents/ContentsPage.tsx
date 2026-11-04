@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Badge,
   Button,
   cn,
   DropdownMenu,
@@ -57,7 +56,9 @@ import {
 import { DeleteContentDialog } from "@/pages/modpack/contents/components/DeleteContentDialog";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
+import { Pill } from "@/components/ui/pill";
 import { SearchField } from "@/components/ui/search-field";
+import { Count } from "@/components/ui/count";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { Notice } from "@/components/ui/notice";
 import { TitledPage } from "@/components/page-frame";
@@ -118,7 +119,7 @@ function NameCell({ item }: { item: ContentRow }) {
       />
       <div className="flex min-w-0 flex-col">
         <span className="truncate font-medium">{item.title}</span>
-        <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
+        <span className="text-muted-foreground flex h-5 min-w-0 items-center gap-1.5 text-xs">
           <SitePill site={site} />
           {item.author && <span className="truncate">{item.author}</span>}
         </span>
@@ -169,14 +170,7 @@ function OriginCell({ item }: { item: ContentRow }) {
   if (!isCustom(item)) {
     return <span className="text-muted-foreground">Modpack</span>;
   }
-  return (
-    <Badge
-      variant="outline"
-      className="border-primary/30 bg-primary/15 text-primary"
-    >
-      Custom
-    </Badge>
-  );
+  return <Pill tone="primary">Custom</Pill>;
 }
 
 interface RowControlsProps {
@@ -445,11 +439,7 @@ export function ContentsPage({
               {TABS.map(({ id, label }, index) => (
                 <UnderlineTab key={id} value={id}>
                   {label}
-                  {!contents.loading && (
-                    <span className="text-muted-foreground font-normal tabular-nums">
-                      ({counts[index]})
-                    </span>
-                  )}
+                  {!contents.loading && <Count>{counts[index]}</Count>}
                 </UnderlineTab>
               ))}
             </UnderlineTabsList>

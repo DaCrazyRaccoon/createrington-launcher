@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  Badge,
   Button,
   cn,
   Dialog,
@@ -26,8 +25,8 @@ import {
   formatCount,
   formatDate,
   formatSize,
-  releaseTypeClasses,
   releaseTypeLabel,
+  releaseTypeTone,
   siteLabel,
   targetLabel,
   type ContentFile,
@@ -46,6 +45,7 @@ import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { isWebLink } from "@/lib/webLink";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow } from "@/components/ui/list-row";
+import { Pill } from "@/components/ui/pill";
 import {
   DialogBottom,
   DialogTop,
@@ -131,16 +131,7 @@ const LOADING_ROWS = 6;
 const VERSION_ROW = "grid-cols-[minmax(0,1fr)_auto_5.75rem] gap-3 px-5";
 
 function TypePill({ type }: { type: ReleaseType }) {
-  return (
-    <span
-      className={cn(
-        "shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium",
-        releaseTypeClasses(type),
-      )}
-    >
-      {releaseTypeLabel(type)}
-    </span>
-  );
+  return <Pill tone={releaseTypeTone(type)}>{releaseTypeLabel(type)}</Pill>;
 }
 
 function Installed({ children }: { children: string }) {
@@ -371,13 +362,9 @@ function Overview({
         {details && details.categories.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {details.categories.map((category) => (
-              <Badge
-                key={category}
-                variant="outline"
-                className="text-foreground/85 font-medium"
-              >
+              <Pill key={category} tone="neutral">
                 {category}
-              </Badge>
+              </Pill>
             ))}
           </div>
         )}

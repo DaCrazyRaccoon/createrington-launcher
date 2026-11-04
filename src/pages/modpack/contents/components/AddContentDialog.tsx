@@ -13,6 +13,7 @@ import {
 import { DialogContent } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow } from "@/components/ui/list-row";
+import { Pill } from "@/components/ui/pill";
 import { RowLabel } from "@/components/ui/row";
 import { SearchField } from "@/components/ui/search-field";
 import {
@@ -264,17 +265,10 @@ function DependencyRow({
   const grid =
     "group/art grid h-12 grid-cols-[1rem_2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-md pr-3 pl-2";
   const line = (text: string) => (
-    <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
-      <span
-        className={cn(
-          "shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium",
-          dependency.required
-            ? "border-primary/30 bg-primary/15 text-primary"
-            : "border-border bg-muted text-muted-foreground",
-        )}
-      >
+    <span className="text-muted-foreground flex h-5 min-w-0 items-center gap-1.5 text-xs">
+      <Pill tone={dependency.required ? "primary" : "neutral"}>
         {dependency.required ? "Required" : "Optional"}
-      </span>
+      </Pill>
       <span className="truncate">{text}</span>
     </span>
   );

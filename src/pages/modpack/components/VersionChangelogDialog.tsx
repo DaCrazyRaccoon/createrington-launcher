@@ -1,6 +1,4 @@
 import {
-  Badge,
-  cn,
   Dialog,
   DialogDescription,
   DialogHeader,
@@ -11,12 +9,13 @@ import type { Changelog } from "@/pages/modpack/hooks/use-version-changelog";
 import {
   formatDate,
   formatSize,
-  releaseTypeClasses,
   releaseTypeLabel,
+  releaseTypeTone,
 } from "@/lib/contents";
 import { formatOf } from "@/lib/richText";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { DialogContent } from "@/components/ui/dialog";
+import { Pill } from "@/components/ui/pill";
 import { RichText } from "@/components/rich-text";
 
 interface VersionChangelogDialogProps {
@@ -59,20 +58,10 @@ export function VersionChangelogDialog({
         <DialogHeader className="border-border gap-1.5 border-b py-4 pr-12 pl-5">
           <DialogTitle className="flex flex-wrap items-center gap-2">
             {name} {version}
-            <Badge
-              variant="outline"
-              className={cn(
-                "font-medium",
-                releaseTypeClasses(file.releaseType),
-              )}
-            >
+            <Pill tone={releaseTypeTone(file.releaseType)}>
               {releaseTypeLabel(file.releaseType)}
-            </Badge>
-            {installed && (
-              <Badge variant="outline" className="text-muted-foreground">
-                Installed
-              </Badge>
-            )}
+            </Pill>
+            {installed && <Pill tone="neutral">Installed</Pill>}
           </DialogTitle>
           <DialogDescription className="truncate">{subtitle}</DialogDescription>
         </DialogHeader>

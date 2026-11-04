@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Badge,
   Button,
   cn,
   DropdownMenuItem,
@@ -42,8 +41,10 @@ import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
+import { Pill, type PillTone } from "@/components/ui/pill";
 import { SearchField } from "@/components/ui/search-field";
 import { StillImage } from "@/components/ui/still-image";
+import { Count } from "@/components/ui/count";
 import {
   JoinServerDialog,
   type ServerPick,
@@ -73,10 +74,10 @@ const STATE_LABELS: Record<ServerState, string> = {
   unknown: "Checking",
 };
 
-const STATE_CLASSES: Record<ServerState, string> = {
-  online: "border-success/30 bg-success/10 text-success",
-  offline: "border-input text-muted-foreground bg-white/6",
-  unknown: "border-input text-muted-foreground bg-white/6",
+const STATE_TONES: Record<ServerState, PillTone> = {
+  online: "success",
+  offline: "neutral",
+  unknown: "neutral",
 };
 
 const BUSY_HINT = "The launcher is busy";
@@ -156,13 +157,13 @@ function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
 function ModpackChip({ instance }: { instance: Instance }) {
   const modpack = modpackOf(instance);
   return (
-    <span className="bg-secondary text-muted-foreground inline-flex h-5 max-w-56 min-w-0 items-center gap-1.5 rounded-full pr-2 pl-1 text-[11px] font-medium">
+    <Pill tone="neutral" className="max-w-56 min-w-0 shrink pl-1">
       <ContentIcon
         sources={[modpack.icon, modpack.fallbackIcon]}
         className="size-3.5 rounded-xs"
       />
       <span className="truncate">{instance.name}</span>
-    </span>
+    </Pill>
   );
 }
 
@@ -207,15 +208,12 @@ function StatusCell({ row }: { row: ServerRow }) {
   const line = playersLine(status);
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <Badge
-        variant="outline"
-        className={cn(
-          "w-[68px] shrink-0 justify-center",
-          STATE_CLASSES[status.state],
-        )}
+      <Pill
+        tone={STATE_TONES[status.state]}
+        className="w-[68px] justify-center"
       >
         {STATE_LABELS[status.state]}
-      </Badge>
+      </Pill>
       <div className="flex h-[18px] min-w-0 items-center gap-1.5">
         {shown.length > 0 && (
           <span className="flex shrink-0 items-center -space-x-1.5">
@@ -362,11 +360,7 @@ export function ServersPage({
               {TABS.map(({ id, label }, index) => (
                 <UnderlineTab key={id} value={id}>
                   {label}
-                  {rows !== null && (
-                    <span className="text-muted-foreground font-normal tabular-nums">
-                      ({counts[index]})
-                    </span>
-                  )}
+                  {rows !== null && <Count>{counts[index]}</Count>}
                 </UnderlineTab>
               ))}
             </UnderlineTabsList>

@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import {
-  Badge,
   cn,
   Dialog,
   DialogDescription,
@@ -8,6 +7,7 @@ import {
   DialogTitle,
 } from "@createrington/ui";
 import { DialogContent } from "@/components/ui/dialog";
+import { Pill } from "@/components/ui/pill";
 import {
   ArrowRight,
   ArrowUp,
@@ -141,9 +141,7 @@ function ModRow({ change, kind }: { change: PackChange; kind: ChangeKind }) {
         <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs tabular-nums">
           <ModLabel change={change} kind={kind} />
           {change.disabled && !isSwitchOnly(change) && (
-            <Badge variant="outline" className="text-muted-foreground px-1.5">
-              Disabled
-            </Badge>
+            <Pill tone="neutral">Disabled</Pill>
           )}
         </div>
       </div>
