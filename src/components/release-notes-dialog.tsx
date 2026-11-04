@@ -65,7 +65,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
         className="text-sm sm:max-w-140"
         onInteractOutside={keepOpenOnTitleBar}
       >
-        <DialogTop className="h-16 gap-3">
+        <DialogTop className="h-auto gap-3 py-3.5">
           <img
             src={icon}
             alt=""
