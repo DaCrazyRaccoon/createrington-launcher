@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@createrington/ui";
 import { CircleHelp } from "lucide-react";
 import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
@@ -63,11 +64,12 @@ function KeyRows({ rows }: { rows: [string, string][] }) {
 }
 
 export function KeysPopover({ mode, disabled }: KeysPopoverProps) {
+  const [open, setOpen] = useState(false);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <div className="bg-background/85 flex h-8 items-center ring-edge rounded-lg p-0.5 ring-1">
         <PopoverTrigger asChild>
-          <ViewerButton aria-label="Keys" disabled={disabled}>
+          <ViewerButton label="Keys" selected={open} disabled={disabled}>
             <CircleHelp />
           </ViewerButton>
         </PopoverTrigger>

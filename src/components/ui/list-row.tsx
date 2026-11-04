@@ -1,4 +1,9 @@
-import type { ComponentProps, KeyboardEvent, MouseEvent } from "react";
+import type {
+  ComponentProps,
+  HTMLAttributes,
+  KeyboardEvent,
+  MouseEvent,
+} from "react";
 import { cn } from "@createrington/ui";
 
 const INTERACTIVE = "button, a, [role=menuitem]";
@@ -8,20 +13,27 @@ const LIST_ROW =
 const OPENS =
   "group/art focus-ring-inset cursor-pointer transition-colors hover:bg-hover";
 
-interface ListRowProps extends ComponentProps<"div"> {
+interface ListRowProps extends HTMLAttributes<HTMLElement> {
+  as?: "div" | "li";
   label?: string;
   onOpen?: () => void;
 }
 
-export function ListRow({ label, onOpen, className, ...props }: ListRowProps) {
+export function ListRow({
+  as: Tag = "div",
+  label,
+  onOpen,
+  className,
+  ...props
+}: ListRowProps) {
   const opens = onOpen !== undefined;
 
-  function click(event: MouseEvent<HTMLDivElement>) {
+  function click(event: MouseEvent<HTMLElement>) {
     if ((event.target as Element).closest(INTERACTIVE)) return;
     onOpen?.();
   }
 
-  function keyDown(event: KeyboardEvent<HTMLDivElement>) {
+  function keyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -30,7 +42,7 @@ export function ListRow({ label, onOpen, className, ...props }: ListRowProps) {
   }
 
   return (
-    <div
+    <Tag
       role={opens ? "button" : undefined}
       tabIndex={opens ? 0 : undefined}
       aria-label={opens ? label : undefined}

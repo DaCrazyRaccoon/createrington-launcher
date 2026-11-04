@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   Button,
   DropdownMenu,
@@ -75,6 +75,7 @@ function PlaybackTrack({ playback, disabled }: PlaybackBarProps) {
 
 export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
   const chosen = CHOICES.find((choice) => choice.kind === playback.kind);
+  const [choosing, setChoosing] = useState(false);
 
   return (
     <div className="bg-background/85 absolute inset-x-3 bottom-3 flex h-10 items-center gap-2.5 ring-edge rounded-lg px-1.5 ring-1">
@@ -95,9 +96,14 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
       </Hint>
       <PlaybackTrack playback={playback} disabled={disabled} />
       <span className="bg-border h-4 w-px shrink-0" />
-      <DropdownMenu>
+      <DropdownMenu open={choosing} onOpenChange={setChoosing}>
         <DropdownMenuTrigger asChild>
-          <ViewerButton className="text-foreground px-2" disabled={disabled}>
+          <ViewerButton
+            label={chosen ? `Animation, ${chosen.label}` : "Animation"}
+            selected={choosing}
+            className="text-foreground px-2"
+            disabled={disabled}
+          >
             {chosen?.short}
             <ChevronUp className="text-muted-foreground" />
           </ViewerButton>
@@ -142,7 +148,7 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
       </DropdownMenu>
       <Hint text="Speed" side="top">
         <ViewerButton
-          aria-label={`Speed ${playback.speed}x`}
+          label={`Speed ${playback.speed}x`}
           className="text-foreground w-10 tabular-nums"
           disabled={disabled}
           onClick={playback.nextSpeed}
@@ -152,8 +158,8 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
       </Hint>
       <Hint text="Loop" side="top">
         <ViewerButton
-          aria-label="Loop"
-          aria-pressed={playback.loop}
+          label="Loop"
+          pressed={playback.loop}
           disabled={disabled}
           onClick={playback.toggleLoop}
         >

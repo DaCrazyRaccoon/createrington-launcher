@@ -8,6 +8,7 @@ import { tileColumns } from "@/lib/trackWidths";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
+import { PictureTile } from "@/components/ui/picture-tile";
 import { SearchField } from "@/components/ui/search-field";
 import { StillImage } from "@/components/ui/still-image";
 import { TitledPage } from "@/components/page-frame";
@@ -65,16 +66,13 @@ function Tile({
   }, [waiting, key]);
 
   return (
-    <button
+    <PictureTile
       ref={tile}
-      type="button"
-      aria-label={`Open the schematic ${schematic.name}`}
-      className="group flex w-full min-w-0 flex-col gap-1.5 text-left"
-      disabled={schematic.damaged}
-      onClick={onOpen}
-    >
-      <span className="bg-background relative block aspect-video w-full overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent ring-edge ring-1 transition-[outline-color] group-hover:outline-foreground/35 group-focus-visible:outline-focus group-disabled:outline-transparent">
-        {thumbnail ? (
+      label={`Open the schematic ${schematic.name}`}
+      name={schematic.name}
+      caption={sizeLine(schematic) ?? DAMAGED}
+      picture={
+        thumbnail ? (
           <StillImage
             src={thumbnail}
             alt=""
@@ -88,17 +86,11 @@ function Tile({
           <span className="text-muted-foreground absolute inset-0 grid place-items-center">
             <DraftingCompass className="size-6" />
           </span>
-        )}
-      </span>
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate text-[13.5px] leading-[18px] font-medium">
-          {schematic.name}
-        </span>
-        <span className="text-muted-foreground group-hover:text-foreground group-disabled:text-muted-foreground truncate text-xs tabular-nums transition-colors">
-          {sizeLine(schematic) ?? DAMAGED}
-        </span>
-      </span>
-    </button>
+        )
+      }
+      disabled={schematic.damaged}
+      onClick={onOpen}
+    />
   );
 }
 

@@ -8,10 +8,5 @@
     "launcher/no-raw-colours": {
       "count": 3
     }
-  },
-  "src/pages/modpack/schematics/components/SchematicCanvas.tsx": {
-    "launcher/no-raw-colours": {
-      "count": 1
-    }
   }
 }

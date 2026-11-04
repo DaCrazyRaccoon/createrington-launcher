@@ -120,8 +120,7 @@ const HELD_HINTS: Record<CameraMode, string> = {
 };
 const VIEW_GROUP =
   "bg-background/85 ring-edge absolute top-2 right-2 flex h-8 items-center rounded-lg p-0.5 ring-1";
-const RECORDING_BUTTON =
-  "aria-pressed:bg-destructive/15 aria-pressed:text-destructive";
+const RECORDING = "bg-destructive/15 text-destructive";
 export function SchematicCanvas({
   instance,
   name,
@@ -489,8 +488,8 @@ export function SchematicCanvas({
       <div className={VIEW_GROUP}>
         <Hint text="Lighting" keys="L" side="bottom">
           <ViewerButton
-            aria-label="Lighting"
-            aria-pressed={lit}
+            label="Lighting"
+            pressed={lit}
             disabled={!ready}
             onClick={toggleSun}
           >
@@ -498,11 +497,7 @@ export function SchematicCanvas({
           </ViewerButton>
         </Hint>
         <Hint text="Capture" keys="C" side="bottom">
-          <ViewerButton
-            aria-label="Capture"
-            disabled={!ready}
-            onClick={capture}
-          >
+          <ViewerButton label="Capture" disabled={!ready} onClick={capture}>
             {shot ? <Check className="text-success" /> : <CameraIcon />}
           </ViewerButton>
         </Hint>
@@ -511,9 +506,9 @@ export function SchematicCanvas({
           side="bottom"
         >
           <ViewerButton
-            aria-label={recorder.recording ? "Stop recording" : "Record"}
-            aria-pressed={recorder.recording}
-            className={RECORDING_BUTTON}
+            label={recorder.recording ? "Stop recording" : "Record"}
+            pressed={recorder.recording}
+            className={recorder.recording ? RECORDING : undefined}
             disabled={!ready}
             onClick={recorder.toggle}
           >
@@ -521,11 +516,7 @@ export function SchematicCanvas({
           </ViewerButton>
         </Hint>
         <Hint text="Reset" keys="R" side="bottom">
-          <ViewerButton
-            aria-label="Reset"
-            disabled={!ready}
-            onClick={rig.reset}
-          >
+          <ViewerButton label="Reset" disabled={!ready} onClick={rig.reset}>
             <RotateCcw />
           </ViewerButton>
         </Hint>
