@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@createrington/ui";
+import { Caption } from "@/components/ui/caption";
 
 interface SettingsSectionProps {
   title: string;
@@ -9,9 +10,7 @@ interface SettingsSectionProps {
 export function SettingsSection({ title, children }: SettingsSectionProps) {
   return (
     <section className="border-border flex flex-col gap-3 border-t pt-4 first-of-type:border-t-0 first-of-type:pt-0">
-      <h2 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
-        {title}
-      </h2>
+      <Caption as="h2">{title}</Caption>
       {children}
     </section>
   );

@@ -43,17 +43,20 @@ import { openPage } from "@/lib/links";
 import { formatOf, linkUrl, pictureUrl } from "@/lib/richText";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { isWebLink } from "@/lib/webLink";
+import { Caption } from "@/components/ui/caption";
 import { EmptyState } from "@/components/ui/empty-state";
+import { InfoCard } from "@/components/ui/info-card";
 import { ListRow } from "@/components/ui/list-row";
+import { Muted } from "@/components/ui/muted";
 import { Pill } from "@/components/ui/pill";
-import {
-  DialogBottom,
-  DialogTop,
-  Muted,
-} from "@/pages/modpack/contents/components/content-dialog";
 import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
 import { ContentIcon, SitePill } from "@/components/content-tiles";
-import { DialogContent } from "@/components/ui/dialog";
+import {
+  DialogBottom,
+  DialogContent,
+  DialogNotice,
+  DialogTop,
+} from "@/components/ui/dialog";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { Notice } from "@/components/ui/notice";
 import { RichText } from "@/components/rich-text";
@@ -161,13 +164,13 @@ function FailureStrip({
 }) {
   if (!failure) return null;
   return (
-    <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+    <DialogNotice>
       <Notice title={failure}>
         <Button variant="outline" size="sm" onClick={onDismiss}>
           Dismiss
         </Button>
       </Notice>
-    </div>
+    </DialogNotice>
   );
 }
 
@@ -296,7 +299,7 @@ function Overview({
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-        <div className="border-border bg-muted/40 flex items-start gap-3.5 rounded-lg border p-3.5">
+        <InfoCard className="flex items-start gap-3.5 p-3.5">
           <ContentIcon
             key={project.iconUrl ?? ""}
             sources={[project.iconUrl]}
@@ -335,14 +338,14 @@ function Overview({
               onInstall={onInstall}
             />
           </div>
-        </div>
+        </InfoCard>
         {details ? (
           <div className="flex flex-wrap gap-x-8 gap-y-2 px-0.5">
             {[...lead, ...statsOf(details)].map((stat) => (
               <div key={stat.label} className="flex flex-col gap-0.5">
-                <span className="text-muted-foreground text-[11px] leading-3.5 font-semibold tracking-wider uppercase">
+                <Caption as="span" className="text-[11px] leading-3.5">
                   {stat.label}
-                </span>
+                </Caption>
                 <span className="text-sm leading-5 tabular-nums">
                   {stat.value}
                 </span>

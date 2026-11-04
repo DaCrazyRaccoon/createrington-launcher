@@ -1,12 +1,7 @@
 import { useRef, useState } from "react";
-import {
-  cn,
-  Dialog,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@createrington/ui";
-import { DialogContent } from "@/components/ui/dialog";
+import { cn, Dialog, DialogDescription, DialogTitle } from "@createrington/ui";
+import { Caption } from "@/components/ui/caption";
+import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
 import {
   ArrowRight,
@@ -184,7 +179,7 @@ export function ChangelogDialog({
         className="text-sm sm:max-w-160"
         onInteractOutside={keepOpenOnTitleBar}
       >
-        <DialogHeader className="border-border gap-1.5 border-b py-4 pr-12 pl-5">
+        <DialogTop stacked>
           <DialogTitle className="flex flex-wrap items-center gap-2">
             Version {shown.version}
             <VersionBadges
@@ -194,7 +189,7 @@ export function ChangelogDialog({
             />
           </DialogTitle>
           <DialogDescription>{subtitle(shown)}</DialogDescription>
-        </DialogHeader>
+        </DialogTop>
         <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto px-5 pt-4 pb-5">
           {changelog.notes && (
             <Markdown
@@ -218,10 +213,10 @@ export function ChangelogDialog({
             if (changes.length === 0) return null;
             return (
               <section key={group.kind}>
-                <h3 className="text-muted-foreground mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase">
+                <Caption as="h3" className="mb-2 flex items-center gap-1.5">
                   <group.icon className={cn("size-3.5", group.tone)} />
                   {group.title} ({changes.length})
-                </h3>
+                </Caption>
                 <ul className="grid grid-cols-2 gap-x-5 gap-y-2">
                   {changes.map((change) => (
                     <ModRow

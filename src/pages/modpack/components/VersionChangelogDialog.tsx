@@ -1,7 +1,6 @@
 import {
   Dialog,
   DialogDescription,
-  DialogHeader,
   DialogTitle,
   Skeleton,
 } from "@createrington/ui";
@@ -14,7 +13,7 @@ import {
 } from "@/lib/contents";
 import { formatOf } from "@/lib/richText";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { DialogContent } from "@/components/ui/dialog";
+import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
 import { RichText } from "@/components/rich-text";
 
@@ -55,7 +54,7 @@ export function VersionChangelogDialog({
         className="text-sm sm:max-w-160"
         onInteractOutside={keepOpenOnTitleBar}
       >
-        <DialogHeader className="border-border gap-1.5 border-b py-4 pr-12 pl-5">
+        <DialogTop stacked>
           <DialogTitle className="flex flex-wrap items-center gap-2">
             {name} {version}
             <Pill tone={releaseTypeTone(file.releaseType)}>
@@ -64,7 +63,7 @@ export function VersionChangelogDialog({
             {installed && <Pill tone="neutral">Installed</Pill>}
           </DialogTitle>
           <DialogDescription className="truncate">{subtitle}</DialogDescription>
-        </DialogHeader>
+        </DialogTop>
         <div className="flex min-h-0 flex-col overflow-y-auto px-5 pt-4 pb-5">
           {changelog.loading ? (
             <div className="flex max-w-[70ch] flex-col gap-2">

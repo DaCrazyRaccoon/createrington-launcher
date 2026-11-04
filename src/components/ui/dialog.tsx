@@ -1,12 +1,20 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import {
   AlertDialogContent as AlertContent,
   cn,
   DialogContent as Content,
+  DialogHeader,
 } from "@createrington/ui";
 
 const BELOW_TITLE_BAR =
   "top-[calc(50%+var(--title-bar-height)/2)] max-h-[calc(100%-var(--title-bar-height)-2rem)] outline-none";
+
+const DIALOG_TOP = "border-border shrink-0 border-b pr-12 pl-5 text-left";
+const DIALOG_TOP_ROW = "h-13 flex-row items-center gap-0";
+const DIALOG_TOP_STACKED = "gap-1.5 py-4";
+
+const DIALOG_BOTTOM =
+  "border-border flex h-12 shrink-0 items-center gap-1 border-t py-2 pr-3 pl-5";
 
 const SIZES = {
   fit: "",
@@ -50,5 +58,34 @@ export function AlertDialogContent({
       className={cn(BELOW_TITLE_BAR, className)}
       onOpenAutoFocus={takingFocus(onOpenAutoFocus)}
     />
+  );
+}
+
+interface DialogTopProps extends ComponentProps<typeof DialogHeader> {
+  stacked?: boolean;
+}
+
+export function DialogTop({ stacked, className, ...props }: DialogTopProps) {
+  return (
+    <DialogHeader
+      className={cn(
+        DIALOG_TOP,
+        stacked ? DIALOG_TOP_STACKED : DIALOG_TOP_ROW,
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function DialogBottom({ className, ...props }: ComponentProps<"div">) {
+  return <div className={cn(DIALOG_BOTTOM, className)} {...props} />;
+}
+
+export function DialogNotice({ children }: { children: ReactNode }) {
+  return (
+    <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+      {children}
+    </div>
   );
 }

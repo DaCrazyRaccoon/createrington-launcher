@@ -1,6 +1,5 @@
 import { Button } from "@createrington/ui";
-import { CircleCheck } from "lucide-react";
-import { CloseButton } from "@/components/ui/close-button";
+import { ToastCard } from "@/components/ui/toast-card";
 
 export interface ToastAction {
   label: string;
@@ -23,8 +22,7 @@ export function FinishedToast({
   onClose,
 }: FinishedToastProps) {
   return (
-    <div className="bg-card border-border flex w-89 items-center gap-3 rounded-lg border py-2.5 pr-2 pl-3.5 text-sm shadow-lg">
-      <CircleCheck className="text-success size-[18px] shrink-0" />
+    <ToastCard tone="success" onClose={onClose}>
       <div className="min-w-0 flex-1 leading-tight">
         <p className="keep-descenders font-semibold break-words">{title}</p>
         <p className="text-muted-foreground text-xs break-words">
@@ -42,7 +40,6 @@ export function FinishedToast({
           {action.label}
         </Button>
       )}
-      <CloseButton label="Close" className="mr-1.5" onClick={onClose} />
-    </div>
+    </ToastCard>
   );
 }
