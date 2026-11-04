@@ -7,14 +7,12 @@ import {
   type ImportFile,
 } from "@/lib/contentImport";
 import { ContentIcon, SitePill } from "@/components/content-tiles";
+import { DialogBottom as Footer, DialogNotice } from "@/components/ui/dialog";
 import { Hint } from "@/components/ui/hint";
 import { ListRow } from "@/components/ui/list-row";
+import { Muted } from "@/components/ui/muted";
 import { Notice } from "@/components/ui/notice";
 import { Pill } from "@/components/ui/pill";
-import {
-  DialogBottom as Footer,
-  Muted,
-} from "@/pages/modpack/contents/components/content-dialog";
 import type { ContentImport } from "@/pages/modpack/contents/hooks/use-content-import";
 
 const ROW = "grid-cols-[minmax(0,1fr)_auto] gap-3 px-5";
@@ -199,7 +197,7 @@ export function ImportContentTab({
         </div>
       )}
       {importing.failure && (
-        <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+        <DialogNotice>
           <Notice title={importing.failure}>
             <Button
               variant="outline"
@@ -209,7 +207,7 @@ export function ImportContentTab({
               Dismiss
             </Button>
           </Notice>
-        </div>
+        </DialogNotice>
       )}
       <Footer>
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">

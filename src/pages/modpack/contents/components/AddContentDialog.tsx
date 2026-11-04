@@ -10,7 +10,12 @@ import {
   Tabs,
   TabsList,
 } from "@createrington/ui";
-import { DialogContent } from "@/components/ui/dialog";
+import {
+  DialogBottom as Footer,
+  DialogContent,
+  DialogTop as Header,
+} from "@/components/ui/dialog";
+import { Muted } from "@/components/ui/muted";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow } from "@/components/ui/list-row";
 import { Pill } from "@/components/ui/pill";
@@ -50,11 +55,6 @@ import {
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import { openPage as open } from "@/lib/links";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import {
-  DialogBottom as Footer,
-  DialogTop as Header,
-  Muted,
-} from "@/pages/modpack/contents/components/content-dialog";
 import { ContentIcon, PlannedFile, SiteDot } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";

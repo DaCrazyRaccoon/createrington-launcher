@@ -45,7 +45,13 @@ import type { FeaturedPack } from "@/lib/packs";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ContentIcon, SiteDot } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
-import { DialogContent } from "@/components/ui/dialog";
+import {
+  DialogBottom as Footer,
+  DialogContent,
+  DialogNotice,
+  DialogTop as Header,
+} from "@/components/ui/dialog";
+import { Muted } from "@/components/ui/muted";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
@@ -59,11 +65,6 @@ import {
   ContentDetail,
   type DetailWording,
 } from "@/pages/modpack/contents/components/ContentDetail";
-import {
-  DialogBottom as Footer,
-  DialogTop as Header,
-  Muted,
-} from "@/pages/modpack/contents/components/content-dialog";
 import {
   Choice,
   Field,
@@ -631,7 +632,7 @@ function CustomTab({
         </div>
       </div>
       {notice && (
-        <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+        <DialogNotice>
           <Notice title={notice}>
             <Button
               variant="outline"
@@ -643,7 +644,7 @@ function CustomTab({
               {custom.failure ? "Dismiss" : "Retry"}
             </Button>
           </Notice>
-        </div>
+        </DialogNotice>
       )}
       <Footer>
         <span className="flex-1" />

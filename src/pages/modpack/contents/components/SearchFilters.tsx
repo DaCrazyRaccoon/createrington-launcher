@@ -5,7 +5,6 @@ import {
   cn,
   Dialog,
   DialogDescription,
-  DialogHeader,
   DialogTitle,
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -43,7 +42,7 @@ import {
   type Narrowing,
 } from "@/lib/contents";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { DialogContent } from "@/components/ui/dialog";
+import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { FilterButton } from "@/components/ui/filter-button";
 import { RowLabel } from "@/components/ui/row";
 
@@ -275,13 +274,13 @@ function FiltersDialog({
         className="flex flex-col gap-0 p-0 text-sm sm:max-w-160"
         onInteractOutside={keepOpenOnTitleBar}
       >
-        <DialogHeader className="border-border gap-1 border-b py-4 pr-12 pl-5">
+        <DialogTop stacked className="gap-1">
           <DialogTitle className="text-base">Filters</DialogTitle>
           <DialogDescription className="text-[13px]">
             {KIND_NAMES[add.kind]} on {SITE_LABELS[add.site]}
             {target}
           </DialogDescription>
-        </DialogHeader>
+        </DialogTop>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 pt-4 pb-5">
           {modpacks && (
             <div className="grid grid-cols-2 gap-x-6 gap-y-4">

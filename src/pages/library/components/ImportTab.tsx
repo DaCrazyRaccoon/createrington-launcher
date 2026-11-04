@@ -14,12 +14,14 @@ import { packGameLine } from "@/lib/modpacks";
 import { useToday } from "@/hooks/use-today";
 import { ContentIcon, PackageTile } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
+import { Caption } from "@/components/ui/caption";
+import { DialogBottom as Footer, DialogNotice } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SummaryCard } from "@/components/ui/info-card";
 import { ListRow, ListRowButton } from "@/components/ui/list-row";
 import { NavItem } from "@/components/ui/nav-item";
 import { Notice } from "@/components/ui/notice";
 import { SearchField } from "@/components/ui/search-field";
-import { DialogBottom as Footer } from "@/pages/modpack/contents/components/content-dialog";
 import type { Importing, ImportSource } from "@/pages/library/hooks/use-import";
 import type { PackFile } from "@/pages/library/hooks/use-pack-file";
 
@@ -63,9 +65,7 @@ function Rail({ importing }: { importing: Importing }) {
       aria-label="Import from"
       className="border-border flex w-47 shrink-0 flex-col gap-0.5 border-r px-2 py-3"
     >
-      <p className="text-muted-foreground px-2 pt-1 pb-1.5 text-xs font-semibold tracking-wider uppercase">
-        Launchers
-      </p>
+      <Caption className="px-2 pt-1 pb-1.5">Launchers</Caption>
       {OTHER_LAUNCHERS.map(({ id, label }) => {
         const scan = importing.scans[id];
         const count =
@@ -202,29 +202,29 @@ function FilePane({ file }: { file: PackFile }) {
   if (file.path && preview) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
-        <div className="border-border bg-muted/40 flex items-center gap-3 rounded-lg border p-3 text-sm">
-          <PackageTile className="size-9" />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate leading-[18px] font-medium">
-              {preview.name}
-            </span>
-            <span className="text-muted-foreground truncate text-xs leading-4">
+        <SummaryCard
+          icon={<PackageTile className="size-9" />}
+          name={preview.name}
+          line={
+            <span className="truncate">
               {siteLabel(preview.site)} · {preview.version} ·{" "}
               {packGameLine(preview.game)} · {preview.files}{" "}
               {preview.files === 1 ? "file" : "files"}
             </span>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Choose another file"
-            className="text-muted-foreground"
-            disabled={file.adding}
-            onClick={file.clear}
-          >
-            <X />
-          </Button>
-        </div>
+          }
+          action={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Choose another file"
+              className="text-muted-foreground"
+              disabled={file.adding}
+              onClick={file.clear}
+            >
+              <X />
+            </Button>
+          }
+        />
         <p className="text-muted-foreground truncate text-[13px]">
           {file.path}
         </p>
@@ -306,7 +306,7 @@ export function ImportTab({
         </div>
       </div>
       {failure ? (
-        <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+        <DialogNotice>
           <Notice title={failure}>
             <Button
               variant="outline"
@@ -318,12 +318,12 @@ export function ImportTab({
               Dismiss
             </Button>
           </Notice>
-        </div>
+        </DialogNotice>
       ) : (
         unavailable && (
-          <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+          <DialogNotice>
             <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
-          </div>
+          </DialogNotice>
         )
       )}
       <Footer>

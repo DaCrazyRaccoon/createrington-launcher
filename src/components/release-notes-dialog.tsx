@@ -3,10 +3,10 @@ import {
   cn,
   Dialog,
   DialogDescription,
-  DialogHeader,
   DialogTitle,
 } from "@createrington/ui";
-import { DialogContent } from "@/components/ui/dialog";
+import { Caption } from "@/components/ui/caption";
+import { DialogBottom, DialogContent, DialogTop } from "@/components/ui/dialog";
 import {
   ArrowUp,
   ChevronLeft,
@@ -65,7 +65,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
         className="text-sm sm:max-w-140"
         onInteractOutside={keepOpenOnTitleBar}
       >
-        <DialogHeader className="border-border flex-row items-center gap-3 border-b py-3.5 pr-12 pl-5 text-left">
+        <DialogTop className="h-auto gap-3 py-3.5">
           <img
             src={icon}
             alt=""
@@ -73,15 +73,13 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
             className="size-9 shrink-0"
           />
           <div className="min-w-0">
-            <DialogDescription className="text-xs font-semibold tracking-wider uppercase">
-              Release notes
-            </DialogDescription>
+            <Caption as={DialogDescription}>Release notes</Caption>
             <DialogTitle>
               Createrington Launcher{" "}
               <span className="tabular-nums">{note.version}</span>
             </DialogTitle>
           </div>
-        </DialogHeader>
+        </DialogTop>
         <div
           key={note.version}
           className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pt-4 pb-5"
@@ -97,10 +95,10 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
             if (changes.length === 0) return null;
             return (
               <section key={group.kind}>
-                <h3 className="text-muted-foreground mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase">
+                <Caption as="h3" className="mb-2 flex items-center gap-1.5">
                   <group.icon className={cn("size-3.5", group.tone)} />
                   {group.title}
-                </h3>
+                </Caption>
                 <ul className="flex flex-col gap-2.5">
                   {changes.map((change, position) => (
                     <li key={position}>
@@ -117,7 +115,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
             );
           })}
         </div>
-        <div className="border-border flex shrink-0 items-center gap-1 border-t py-2 pr-3 pl-5">
+        <DialogBottom>
           <p className="text-muted-foreground mr-auto text-xs tabular-nums">
             {index + 1} of {notes.length}
           </p>
@@ -139,7 +137,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
             Next
             <ChevronRight />
           </Button>
-        </div>
+        </DialogBottom>
       </DialogContent>
     </Dialog>
   );
