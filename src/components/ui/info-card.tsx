@@ -10,7 +10,7 @@ export function InfoCard({ className, ...props }: ComponentProps<"div">) {
 interface SummaryCardProps {
   icon: ReactNode;
   name: string;
-  aside?: string;
+  aside?: string | null;
   line: ReactNode;
   action?: ReactNode;
 }

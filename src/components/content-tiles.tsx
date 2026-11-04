@@ -106,7 +106,7 @@ export function PlannedFile({ project, file }: PlannedFileProps) {
         />
       }
       name={project.name}
-      aside={project.author ?? undefined}
+      aside={project.author}
       line={
         <>
           <SitePill site={file.source} />
