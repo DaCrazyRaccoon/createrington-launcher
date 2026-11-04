@@ -99,7 +99,7 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
       <DropdownMenu open={choosing} onOpenChange={setChoosing}>
         <DropdownMenuTrigger asChild>
           <ViewerButton
-            label={chosen ? `Animation, ${chosen.label}` : "Animation"}
+            label={chosen ? `Animation, ${chosen.short}` : "Animation"}
             selected={choosing}
             className="text-foreground px-2"
             disabled={disabled}
