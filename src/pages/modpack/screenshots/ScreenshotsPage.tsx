@@ -9,6 +9,7 @@ import { whenLabel } from "@/lib/when";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
+import { PictureTile } from "@/components/ui/picture-tile";
 import { StillImage } from "@/components/ui/still-image";
 import { TitledPage } from "@/components/page-frame";
 import { ScreenshotViewer } from "@/pages/modpack/screenshots/components/ScreenshotViewer";
@@ -38,13 +39,10 @@ function Tile({
   onOpen: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={`Screenshot from ${label}`}
-      className="group flex w-full min-w-0 flex-col gap-1.5 text-left"
-      onClick={onOpen}
-    >
-      <span className="bg-background relative block aspect-video w-full overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent ring-edge ring-1 transition-[outline-color] group-hover:outline-foreground/35 group-focus-visible:outline-focus">
+    <PictureTile
+      label={`Screenshot from ${label}`}
+      caption={label}
+      picture={
         <StillImage
           src={screenshot.thumbnailUrl}
           alt=""
@@ -52,11 +50,9 @@ function Tile({
           loading="lazy"
           className="absolute inset-0 size-full object-cover"
         />
-      </span>
-      <span className="text-muted-foreground group-hover:text-foreground text-xs tabular-nums transition-colors">
-        {label}
-      </span>
-    </button>
+      }
+      onClick={onOpen}
+    />
   );
 }
 

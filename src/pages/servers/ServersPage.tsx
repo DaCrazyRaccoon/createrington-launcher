@@ -40,6 +40,7 @@ import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
+import { ListRow } from "@/components/ui/list-row";
 import { PagePanel } from "@/components/ui/page-panel";
 import { Pill, type PillTone } from "@/components/ui/pill";
 import { SearchField } from "@/components/ui/search-field";
@@ -88,7 +89,7 @@ const TABS_SLOT =
   "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
-const ROW = "group border-border grid h-22 items-center border-b";
+const ROW = "group border-border h-22";
 const ROW_PADDING = 24;
 const ROW_GAP = 14;
 const COLUMNS = [
@@ -264,7 +265,7 @@ function JoinButton({
 
 function LoadingRow() {
   return (
-    <div className={ROW} style={ROW_STYLE}>
+    <ListRow className={ROW} style={ROW_STYLE}>
       <Skeleton className="size-14 rounded-md" />
       <div className="flex flex-col gap-2">
         <Skeleton className="h-4 w-40" />
@@ -273,7 +274,7 @@ function LoadingRow() {
       </div>
       <Skeleton className="h-5 w-[68px] rounded-full" />
       <div />
-    </div>
+    </ListRow>
   );
 }
 
@@ -413,7 +414,8 @@ export function ServersPage({
             ) : (
               <ul className="@container" style={{ minWidth: TRACKS.minWidth }}>
                 {shown.map((row) => (
-                  <li
+                  <ListRow
+                    as="li"
                     key={row.key}
                     data-row-key={row.key}
                     className={ROW}
@@ -432,7 +434,7 @@ export function ServersPage({
                       reason={reason}
                       onJoin={() => pickFor(row, "join")}
                     />
-                  </li>
+                  </ListRow>
                 ))}
               </ul>
             )}
