@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import {
   AlertDialogContent as AlertContent,
   cn,
@@ -15,6 +15,8 @@ const DIALOG_TOP_STACKED = "gap-1.5 py-4";
 
 const DIALOG_BOTTOM =
   "border-border flex h-12 shrink-0 items-center gap-1 border-t py-2 pr-3 pl-5";
+const DIALOG_NOTICE =
+  "border-border flex shrink-0 justify-end border-t px-5 py-3";
 
 const SIZES = {
   fit: "",
@@ -82,10 +84,6 @@ export function DialogBottom({ className, ...props }: ComponentProps<"div">) {
   return <div className={cn(DIALOG_BOTTOM, className)} {...props} />;
 }
 
-export function DialogNotice({ children }: { children: ReactNode }) {
-  return (
-    <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
-      {children}
-    </div>
-  );
+export function DialogNotice({ className, ...props }: ComponentProps<"div">) {
+  return <div className={cn(DIALOG_NOTICE, className)} {...props} />;
 }
