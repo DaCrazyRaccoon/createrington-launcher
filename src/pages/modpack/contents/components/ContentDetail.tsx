@@ -43,23 +43,23 @@ import { openPage } from "@/lib/links";
 import { formatOf, linkUrl, pictureUrl } from "@/lib/richText";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { isWebLink } from "@/lib/webLink";
-import { Caption } from "@/components/ui/caption";
-import { EmptyState } from "@/components/ui/empty-state";
-import { InfoCard } from "@/components/ui/info-card";
-import { ListRow } from "@/components/ui/list-row";
-import { Muted } from "@/components/ui/muted";
-import { Pill } from "@/components/ui/pill";
-import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
 import { ContentIcon, SitePill } from "@/components/content-tiles";
+import { RichText } from "@/components/rich-text";
+import { Caption } from "@/components/ui/caption";
 import {
   DialogBottom,
   DialogContent,
   DialogNotice,
   DialogTop,
 } from "@/components/ui/dialog";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { EmptyState } from "@/components/ui/empty-state";
+import { InfoCard } from "@/components/ui/info-card";
+import { ListRow } from "@/components/ui/list-row";
+import { Muted } from "@/components/ui/muted";
 import { Notice } from "@/components/ui/notice";
-import { RichText } from "@/components/rich-text";
+import { Pill } from "@/components/ui/pill";
+import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
 
 export interface DetailWording {
   installed: (version: string | null) => string;
