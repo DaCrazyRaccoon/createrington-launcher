@@ -130,6 +130,22 @@ pub fn run() {
                 if let Err(error) = window::paint_theme(&built, theme) {
                     log::warn!("could not colour the window: {error}");
                 }
+                let repaint = app.handle().clone();
+                built.on_window_event(move |event| {
+                    if !matches!(event, tauri::WindowEvent::ThemeChanged(_)) {
+                        return;
+                    }
+                    let handle = repaint.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let theme = handle.state::<Game>().theme().await;
+                        let Some(window) = window::main(&handle) else {
+                            return;
+                        };
+                        if let Err(error) = window::paint_theme(&window, theme) {
+                            log::warn!("could not colour the window: {error}");
+                        }
+                    });
+                });
                 match window::fit_scale(&built, scale) {
                     Ok(true) => built.center()?,
                     Ok(false) => {}
