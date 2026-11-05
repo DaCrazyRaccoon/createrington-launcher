@@ -13,6 +13,7 @@ import {
   type ReduceMotion,
   type StartPage,
 } from "@/lib/settings";
+import type { Theme } from "@/lib/theme";
 import { refusal, useDraft, type Draft, type Store } from "@/hooks/use-draft";
 
 export type SettingsValues = {
@@ -27,6 +28,7 @@ export type SettingsValues = {
   schematicsShown: boolean;
   interfaceScale: number;
   reduceMotion: ReduceMotion;
+  theme: Theme;
 };
 
 export interface SettingsForm {
@@ -50,6 +52,7 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     schematicsShown: stored.schematicsShown,
     interfaceScale: stored.interfaceScale.percent,
     reduceMotion: stored.reduceMotion,
+    theme: stored.theme,
   };
 }
 

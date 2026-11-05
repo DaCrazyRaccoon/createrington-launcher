@@ -9,7 +9,7 @@ use crate::{
     jvm,
     jvm_settings::{JvmContext, JvmSettings},
     memory::{self, MemorySettings},
-    preferences::{InterfaceScale, InterfaceScaleSetting, ReduceMotion, StartPage},
+    preferences::{InterfaceScale, InterfaceScaleSetting, ReduceMotion, StartPage, Theme},
     settings::{self, LauncherSettings, ParallelDownloadsSetting},
 };
 
@@ -41,6 +41,8 @@ pub struct LauncherChange {
     pub interface_scale: Option<u32>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub reduce_motion: Option<ReduceMotion>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub theme: Option<Theme>,
 }
 
 /// The launcher settings the Settings window changes, as stored.
@@ -59,6 +61,7 @@ pub struct LauncherValues {
     pub schematics_shown: bool,
     pub interface_scale: InterfaceScaleSetting,
     pub reduce_motion: ReduceMotion,
+    pub theme: Theme,
 }
 
 /// Where the game of an instance takes its memory setting from.
@@ -140,6 +143,7 @@ impl LauncherValues {
             schematics_shown: launcher.schematics_shown,
             interface_scale: launcher.interface_scale.into(),
             reduce_motion: launcher.reduce_motion,
+            theme: launcher.theme,
         }
     }
 }
@@ -172,6 +176,9 @@ fn apply(launcher: &mut LauncherSettings, change: LauncherChange, total_mb: Opti
     }
     if let Some(motion) = change.reduce_motion {
         launcher.reduce_motion = motion;
+    }
+    if let Some(theme) = change.theme {
+        launcher.theme = theme;
     }
 }
 
@@ -330,10 +337,12 @@ mod tests {
                 schematics_shown: None,
                 interface_scale: Some(126),
                 reduce_motion: Some(ReduceMotion::Off),
+                theme: Some(Theme::System),
             })
             .await
             .unwrap();
 
+        assert_eq!(stored.theme, Theme::System);
         assert!(!stored.discord_presence);
         assert_eq!(stored.parallel_downloads.count, 32);
         assert_eq!(stored.start_page, StartPage::Library);
@@ -356,7 +365,8 @@ mod tests {
                 "serversShown": false,
                 "screenshotsShown": false,
                 "interfaceScale": 130,
-                "reduceMotion": "off"
+                "reduceMotion": "off",
+                "theme": "system"
             })
         );
 
@@ -372,6 +382,7 @@ mod tests {
                 schematics_shown: Some(true),
                 interface_scale: Some(100),
                 reduce_motion: Some(ReduceMotion::System),
+                theme: Some(Theme::Dark),
             })
             .await
             .unwrap();

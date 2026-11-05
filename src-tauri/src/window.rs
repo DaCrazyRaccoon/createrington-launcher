@@ -1,8 +1,55 @@
-use launcher_game::InterfaceScale;
+use launcher_game::{InterfaceScale, Theme};
 use launcher_install::Layout;
-use tauri::{AppHandle, LogicalSize, Manager, WebviewWindow};
+use tauri::{window::Color, AppHandle, LogicalSize, Manager, WebviewWindow};
 
 const MAIN_WINDOW: &str = "main";
+const DARK_BACKGROUND: Color = Color(15, 15, 19, 255);
+const LIGHT_BACKGROUND: Color = Color(244, 244, 246, 255);
+
+fn choice_of(theme: Theme) -> &'static str {
+    match theme {
+        Theme::Dark => "dark",
+        Theme::Light => "light",
+        Theme::System => "system",
+    }
+}
+
+pub fn theme_script(theme: Theme) -> String {
+    let choice = choice_of(theme);
+    format!(
+        r#"(() => {{
+  const choice = "{choice}";
+  const dark = choice === "dark" || (choice === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const mark = (root) => {{
+    root.classList.toggle("dark", dark);
+    root.dataset.themeChoice = choice;
+  }};
+  if (document.documentElement) {{
+    mark(document.documentElement);
+    return;
+  }}
+  new MutationObserver((_, observer) => {{
+    if (!document.documentElement) return;
+    mark(document.documentElement);
+    observer.disconnect();
+  }}).observe(document, {{ childList: true }});
+}})();"#
+    )
+}
+
+pub fn paint_theme(window: &WebviewWindow, theme: Theme) -> tauri::Result<()> {
+    let dark = match theme {
+        Theme::Dark => true,
+        Theme::Light => false,
+        Theme::System => !matches!(window.theme(), Ok(tauri::Theme::Light)),
+    };
+    let color = if dark {
+        DARK_BACKGROUND
+    } else {
+        LIGHT_BACKGROUND
+    };
+    window.set_background_color(Some(color))
+}
 
 pub fn fit_scale(window: &WebviewWindow, scale: InterfaceScale) -> tauri::Result<bool> {
     let factor = scale.factor();

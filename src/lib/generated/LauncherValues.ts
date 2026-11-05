@@ -4,6 +4,7 @@ import type { MemorySettings } from "./MemorySettings";
 import type { ParallelDownloadsSetting } from "./ParallelDownloadsSetting";
 import type { ReduceMotion } from "./ReduceMotion";
 import type { StartPage } from "./StartPage";
+import type { Theme } from "./Theme";
 
 /**
  * The launcher settings the Settings window changes, as stored.
@@ -22,4 +23,5 @@ export type LauncherValues = {
   schematicsShown: boolean;
   interfaceScale: InterfaceScaleSetting;
   reduceMotion: ReduceMotion;
+  theme: Theme;
 };
