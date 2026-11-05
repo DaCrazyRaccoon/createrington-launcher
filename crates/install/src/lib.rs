@@ -46,6 +46,7 @@ mod rules;
 mod runtime;
 pub mod sqlite;
 mod tidy;
+mod upkeep;
 mod versions;
 mod world_lock;
 
@@ -92,6 +93,7 @@ pub use pack::{InstallOutcome, Replaced};
 pub use profile::LaunchProfile;
 pub use progress::{Progress, ProgressSnapshot};
 pub use tidy::Tidied;
+pub use upkeep::{clear_marked_webview, CacheUsage};
 pub use versions::{PackAction, PackState, PackVersion, PackVersions, ReleaseGame, Versions};
 pub use world_lock::{world_open, SESSION_LOCK};
 

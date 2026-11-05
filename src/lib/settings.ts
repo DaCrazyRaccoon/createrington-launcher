@@ -55,6 +55,10 @@ export function saveLauncherSettings(
   return invoke<LauncherValues>("launcher_settings_save", { change });
 }
 
+export function resetLauncherSettings(): Promise<LauncherValues> {
+  return invoke<LauncherValues>("launcher_settings_reset");
+}
+
 export function getOptions(instance: string): Promise<InstanceOptions> {
   return invokeFor<InstanceOptions>("options_get", instance);
 }

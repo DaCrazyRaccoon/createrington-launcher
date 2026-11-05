@@ -572,6 +572,7 @@ export function MainScreen({
         info={info}
         form={settings}
         playing={action.playing}
+        installing={downloads.active.length > 0}
         onSectionChange={setSettingsSection}
         onOpenOptions={openOptionsOf}
         onClose={closeSettings}

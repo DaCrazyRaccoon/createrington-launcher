@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import {
-  Button,
   Dialog,
   DialogDescription,
   DialogTitle,
@@ -9,8 +8,8 @@ import {
 } from "@createrington/ui";
 import {
   AppWindow,
-  FolderOpen,
   Gamepad2,
+  LifeBuoy,
   Palette,
   Plug,
   SlidersHorizontal,
@@ -18,25 +17,29 @@ import {
 } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
-import { openLogFolder } from "@/lib/logs";
 import { gigabytes } from "@/lib/memory";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { showFailure } from "@/lib/toasts";
 import { AppearanceRows } from "@/pages/settings/components/AppearanceRows";
 import { IntegrationsRows } from "@/pages/settings/components/IntegrationsRows";
 import { OwnValues } from "@/pages/settings/components/OwnValues";
 import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
 import { PreferencesRows } from "@/pages/settings/components/PreferencesRows";
+import { TroubleshootingRows } from "@/pages/settings/components/TroubleshootingRows";
 import { useOverrides } from "@/pages/settings/hooks/use-overrides";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SaveBar } from "@/components/save-bar";
 import { DialogContent } from "@/components/ui/dialog";
 import { MemorySlider } from "@/components/ui/memory-slider";
-import { SettingRow, SettingText } from "@/components/ui/setting-rows";
+import { SettingText } from "@/components/ui/setting-rows";
 import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
 export type SettingsSection =
-  "game" | "launcher" | "appearance" | "preferences" | "integrations";
+  | "game"
+  | "launcher"
+  | "appearance"
+  | "preferences"
+  | "integrations"
+  | "troubleshooting";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "game", label: "Game", icon: Gamepad2 },
@@ -44,6 +47,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
   { id: "integrations", label: "Integrations", icon: Plug },
+  { id: "troubleshooting", label: "Troubleshooting", icon: LifeBuoy },
 ];
 
 interface SettingsDialogProps {
@@ -52,6 +56,7 @@ interface SettingsDialogProps {
   info: LauncherInfo | null;
   form: SettingsForm;
   playing: boolean;
+  installing: boolean;
   onSectionChange: (section: SettingsSection) => void;
   onOpenOptions: (instance: string) => void;
   onClose: () => void;
@@ -102,6 +107,7 @@ export function SettingsDialog({
   info,
   form,
   playing,
+  installing,
   onSectionChange,
   onOpenOptions,
   onClose,
@@ -181,16 +187,6 @@ export function SettingsDialog({
             </Section>
             <Section id="launcher">
               <ParallelDownloadsRow form={form} />
-              <SettingRow name="Launcher log">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openLogFolder().catch(showFailure)}
-                >
-                  <FolderOpen />
-                  Open log folder
-                </Button>
-              </SettingRow>
             </Section>
             <Section id="appearance">
               <AppearanceRows form={form} />
@@ -200,6 +196,13 @@ export function SettingsDialog({
             </Section>
             <Section id="integrations">
               <IntegrationsRows form={form} />
+            </Section>
+            <Section id="troubleshooting">
+              <TroubleshootingRows
+                form={form}
+                open={open}
+                busy={playing || installing}
+              />
             </Section>
             <SaveBar
               draft={draft}

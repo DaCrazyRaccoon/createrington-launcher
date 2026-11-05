@@ -102,6 +102,34 @@ fn place(shared: &Path, component: &str) -> Result<Place, InstallError> {
     })
 }
 
+/// Every runtime that is installed with all its files, by component.
+pub(crate) async fn runtimes(shared: &Path) -> Result<Vec<JavaRuntime>, InstallError> {
+    let mut components = Vec::new();
+    match fs::read_dir(shared.join(JAVA_DIR)).await {
+        Ok(mut entries) => {
+            while let Some(entry) = entries.next_entry().await.map_err(InstallError::Disk)? {
+                let path = entry.path();
+                let is_marker = path
+                    .extension()
+                    .is_some_and(|extension| extension == "json");
+                if let Some(component) = path.file_stem().filter(|_| is_marker) {
+                    components.push(component.to_string_lossy().into_owned());
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(InstallError::Disk(error)),
+    }
+    components.sort_unstable();
+    let mut runtimes = Vec::new();
+    for component in components {
+        if let Some(runtime) = installed(shared, &component).await? {
+            runtimes.push(runtime);
+        }
+    }
+    Ok(runtimes)
+}
+
 pub(crate) async fn installed(
     shared: &Path,
     component: &str,
