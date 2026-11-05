@@ -19,6 +19,8 @@ import { refusal, useDraft, type Draft, type Store } from "@/hooks/use-draft";
 export type SettingsValues = {
   memoryMb: number;
   discordPresence: boolean;
+  discordShowsModpack: boolean;
+  discordShowsServer: boolean;
   parallelDownloads: number;
   curseforgeKey: string | null;
   startPage: StartPage;
@@ -47,6 +49,8 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
   return {
     memoryMb: stored.memory.launcherMb,
     discordPresence: stored.discordPresence,
+    discordShowsModpack: stored.discordShowsModpack,
+    discordShowsServer: stored.discordShowsServer,
     parallelDownloads: stored.parallelDownloads.count,
     curseforgeKey: key === "none" ? "" : null,
     startPage: stored.startPage,

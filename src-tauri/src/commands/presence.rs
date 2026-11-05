@@ -1,6 +1,17 @@
+use launcher_game::LauncherValues;
 use launcher_install::{InstallFailure, Instance, InstanceId, Instances};
-use launcher_presence::{Activity, Modpack, Page, Presence};
+use launcher_presence::{Activity, Detail, Modpack, Page, Presence, Setting};
 use tauri::State;
+
+pub(crate) fn presence_setting(values: &LauncherValues) -> Setting {
+    Setting {
+        on: values.discord_presence,
+        detail: Detail {
+            modpack: values.discord_shows_modpack,
+            server: values.discord_shows_server,
+        },
+    }
+}
 
 pub(super) fn shown_modpack(instance: &Instance) -> Modpack {
     Modpack {

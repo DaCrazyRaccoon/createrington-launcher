@@ -2,7 +2,7 @@ import { Button, Input } from "@createrington/ui";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SettingText } from "@/components/ui/setting-rows";
 
-const NAME = "CurseForge API key";
+const NAME = "API key";
 const HINT = "Asks CurseForge directly for content";
 const REFUSED = "CurseForge refused this key";
 const MASK = "••••••••••••••••";

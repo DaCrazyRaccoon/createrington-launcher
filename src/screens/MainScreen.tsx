@@ -516,7 +516,7 @@ export function MainScreen({
               onInstallPack={installPack}
               onCreated={(created) => openInstance(created.id, "install")}
               onImported={imported}
-              onOpenSettings={() => openSettings("launcher")}
+              onOpenSettings={() => openSettings("integrations")}
             />
           ) : navigation.page === "downloads" ? (
             <DownloadsPage downloads={downloads} notice={notice} />
@@ -556,7 +556,7 @@ export function MainScreen({
                 instance.origin.source === "curseforge" && curseforge === "none"
               }
               notice={notice}
-              onOpenKeySettings={() => openSettings("launcher")}
+              onOpenKeySettings={() => openSettings("integrations")}
               onOpenScreenshots={
                 hidden.includes("screenshots")
                   ? undefined

@@ -6,7 +6,7 @@ use tokio::{
     time::timeout,
 };
 
-use crate::{activity::Activity, error::PresenceError, pipes};
+use crate::{activity::Payload, error::PresenceError, pipes};
 
 pub(crate) const HANDSHAKE: u32 = 0;
 pub(crate) const FRAME: u32 = 1;
@@ -43,7 +43,7 @@ impl Connection {
     /// Answers with what Discord stored.
     pub(crate) async fn set_activity(
         &mut self,
-        activity: Option<&Activity>,
+        activity: Option<&Payload>,
     ) -> Result<Value, PresenceError> {
         let activity = activity.map(serde_json::to_value).transpose()?;
         self.set_activity_json(activity).await

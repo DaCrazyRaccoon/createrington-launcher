@@ -15,6 +15,8 @@ export type LauncherValues = {
    */
   memory: MemorySettings;
   discordPresence: boolean;
+  discordShowsModpack: boolean;
+  discordShowsServer: boolean;
   parallelDownloads: ParallelDownloadsSetting;
   startPage: StartPage;
   serversShown: boolean;

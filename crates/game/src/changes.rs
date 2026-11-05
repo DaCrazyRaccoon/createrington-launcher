@@ -23,6 +23,10 @@ pub struct LauncherChange {
     pub memory_mb: Option<u64>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub discord_presence: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub discord_shows_modpack: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub discord_shows_server: Option<bool>,
     /// How many files download at once, moved into the range the launcher allows.
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub parallel_downloads: Option<u32>,
@@ -61,6 +65,8 @@ pub struct LauncherValues {
     /// The launcher's memory setting and the range it can be moved in, with no instance's own.
     pub memory: MemorySettings,
     pub discord_presence: bool,
+    pub discord_shows_modpack: bool,
+    pub discord_shows_server: bool,
     pub parallel_downloads: ParallelDownloadsSetting,
     pub start_page: StartPage,
     pub servers_shown: bool,
@@ -147,6 +153,8 @@ impl LauncherValues {
         Self {
             memory: memory::settings(launcher.memory_mb, None, total_mb),
             discord_presence: launcher.discord_presence,
+            discord_shows_modpack: launcher.discord_shows_modpack,
+            discord_shows_server: launcher.discord_shows_server,
             parallel_downloads: launcher.parallel_downloads.into(),
             start_page: launcher.start_page,
             servers_shown: launcher.servers_shown,
@@ -168,8 +176,20 @@ fn apply(launcher: &mut LauncherSettings, change: LauncherChange, total_mb: Opti
     if let Some(memory_mb) = change.memory_mb {
         launcher.memory_mb = Some(memory::settings(Some(memory_mb), None, total_mb).launcher_mb);
     }
-    if let Some(on) = change.discord_presence {
-        launcher.discord_presence = on;
+    for (told, stored) in [
+        (change.discord_presence, &mut launcher.discord_presence),
+        (
+            change.discord_shows_modpack,
+            &mut launcher.discord_shows_modpack,
+        ),
+        (
+            change.discord_shows_server,
+            &mut launcher.discord_shows_server,
+        ),
+    ] {
+        if let Some(told) = told {
+            *stored = told;
+        }
     }
     if let Some(count) = change.parallel_downloads {
         launcher.parallel_downloads = ParallelDownloads::nearest(count.into());
@@ -354,13 +374,17 @@ mod tests {
         let dir = scratch_dir("save-launcher-all");
         let game = game_in(&dir);
         let settings_file = dir.join("settings.json");
-        assert!(game.discord_presence().await);
+        let defaults = game.launcher_settings().await;
+        assert!(defaults.discord_presence);
+        assert!(defaults.discord_shows_modpack && defaults.discord_shows_server);
         assert_eq!(game.parallel_downloads().await.count(), 16);
 
         let stored = game
             .save_launcher_settings(LauncherChange {
                 memory_mb: None,
                 discord_presence: Some(false),
+                discord_shows_modpack: Some(false),
+                discord_shows_server: None,
                 parallel_downloads: Some(32),
                 start_page: Some(StartPage::Library),
                 servers_shown: Some(false),
@@ -380,6 +404,7 @@ mod tests {
 
         assert_eq!(stored.theme, Theme::System);
         assert!(!stored.discord_presence);
+        assert!(!stored.discord_shows_modpack && stored.discord_shows_server);
         assert_eq!(stored.parallel_downloads.count, 32);
         assert_eq!(stored.start_page, StartPage::Library);
         assert!(!stored.servers_shown && stored.saves_shown && !stored.screenshots_shown);
@@ -396,6 +421,7 @@ mod tests {
             serde_json::json!({
                 "format": 1,
                 "discordPresence": false,
+                "discordShowsModpack": false,
                 "parallelDownloads": 32,
                 "startPage": "library",
                 "serversShown": false,
@@ -414,6 +440,8 @@ mod tests {
             .save_launcher_settings(LauncherChange {
                 memory_mb: None,
                 discord_presence: Some(true),
+                discord_shows_modpack: Some(true),
+                discord_shows_server: Some(true),
                 parallel_downloads: Some(16),
                 start_page: Some(StartPage::LastOpened),
                 servers_shown: Some(true),

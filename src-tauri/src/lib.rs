@@ -116,8 +116,11 @@ pub fn run() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let game = handle.state::<Game>();
-                let stored = async { Ok::<_, Infallible>(game.discord_presence().await) };
-                let _ = handle.state::<Presence>().switch_with(stored).await;
+                let stored = async { Ok::<_, Infallible>(game.launcher_settings().await) };
+                let _ = handle
+                    .state::<Presence>()
+                    .switch_after(stored, commands::presence::presence_setting)
+                    .await;
             });
             let WindowSettings {
                 interface_scale: scale,

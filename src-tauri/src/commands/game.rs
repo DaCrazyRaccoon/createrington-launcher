@@ -77,7 +77,8 @@ pub async fn game_start(
     let on_window = || {
         window::minimize_main(&app);
         minimized.store(true, Ordering::Relaxed);
-        let playing = presence.play(Activity::playing(&shown_modpack(&instance)));
+        let modpack = shown_modpack(&instance);
+        let playing = presence.play(Activity::playing(&modpack, server.as_deref()));
         *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
     };
     let exit = game
