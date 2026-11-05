@@ -86,7 +86,7 @@ export function IntegrationsRows({ form }: IntegrationsRowsProps) {
             <AlertDialogAction
               onClick={() => draft.change({ discordShowsServer: true })}
             >
-              Show it
+              Confirm
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
