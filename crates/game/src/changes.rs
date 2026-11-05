@@ -376,7 +376,7 @@ mod tests {
         let settings_file = dir.join("settings.json");
         let defaults = game.launcher_settings().await;
         assert!(defaults.discord_presence);
-        assert!(defaults.discord_shows_modpack && defaults.discord_shows_server);
+        assert!(defaults.discord_shows_modpack && !defaults.discord_shows_server);
         assert_eq!(game.parallel_downloads().await.count(), 16);
 
         let stored = game
@@ -384,7 +384,7 @@ mod tests {
                 memory_mb: None,
                 discord_presence: Some(false),
                 discord_shows_modpack: Some(false),
-                discord_shows_server: None,
+                discord_shows_server: Some(true),
                 parallel_downloads: Some(32),
                 start_page: Some(StartPage::Library),
                 servers_shown: Some(false),
@@ -422,6 +422,7 @@ mod tests {
                 "format": 1,
                 "discordPresence": false,
                 "discordShowsModpack": false,
+                "discordShowsServer": true,
                 "parallelDownloads": 32,
                 "startPage": "library",
                 "serversShown": false,
@@ -441,7 +442,7 @@ mod tests {
                 memory_mb: None,
                 discord_presence: Some(true),
                 discord_shows_modpack: Some(true),
-                discord_shows_server: Some(true),
+                discord_shows_server: Some(false),
                 parallel_downloads: Some(16),
                 start_page: Some(StartPage::LastOpened),
                 servers_shown: Some(true),
