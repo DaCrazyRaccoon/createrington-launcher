@@ -40,6 +40,8 @@ pub struct LauncherChange {
     pub createrington_packs_shown: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub release_notes_shown: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub install_notifications: Option<bool>,
     /// The scale in percent, moved onto the nearest step within the range the launcher allows.
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub interface_scale: Option<u32>,
@@ -65,6 +67,7 @@ pub struct LauncherValues {
     pub schematics_shown: bool,
     pub createrington_packs_shown: bool,
     pub release_notes_shown: bool,
+    pub install_notifications: bool,
     pub interface_scale: InterfaceScaleSetting,
     pub reduce_motion: ReduceMotion,
     pub theme: Theme,
@@ -149,6 +152,7 @@ impl LauncherValues {
             schematics_shown: launcher.schematics_shown,
             createrington_packs_shown: launcher.createrington_packs_shown,
             release_notes_shown: launcher.release_notes_shown,
+            install_notifications: launcher.install_notifications,
             interface_scale: launcher.interface_scale.into(),
             reduce_motion: launcher.reduce_motion,
             theme: launcher.theme,
@@ -181,6 +185,10 @@ fn apply(launcher: &mut LauncherSettings, change: LauncherChange, total_mb: Opti
         (
             change.release_notes_shown,
             &mut launcher.release_notes_shown,
+        ),
+        (
+            change.install_notifications,
+            &mut launcher.install_notifications,
         ),
     ] {
         if let Some(shown) = shown {
@@ -353,6 +361,7 @@ mod tests {
                 schematics_shown: None,
                 createrington_packs_shown: Some(false),
                 release_notes_shown: Some(false),
+                install_notifications: Some(false),
                 interface_scale: Some(126),
                 reduce_motion: Some(ReduceMotion::Off),
                 theme: Some(Theme::System),
@@ -384,6 +393,7 @@ mod tests {
                 "screenshotsShown": false,
                 "createringtonPacksShown": false,
                 "releaseNotesShown": false,
+                "installNotifications": false,
                 "interfaceScale": 130,
                 "reduceMotion": "off",
                 "theme": "system"
@@ -402,6 +412,7 @@ mod tests {
                 schematics_shown: Some(true),
                 createrington_packs_shown: Some(true),
                 release_notes_shown: Some(true),
+                install_notifications: Some(true),
                 interface_scale: Some(100),
                 reduce_motion: Some(ReduceMotion::System),
                 theme: Some(Theme::Dark),

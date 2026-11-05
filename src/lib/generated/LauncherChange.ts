@@ -23,6 +23,7 @@ export type LauncherChange = {
   schematicsShown?: boolean;
   createringtonPacksShown?: boolean;
   releaseNotesShown?: boolean;
+  installNotifications?: boolean;
   /**
    * The scale in percent, moved onto the nearest step within the range the launcher allows.
    */

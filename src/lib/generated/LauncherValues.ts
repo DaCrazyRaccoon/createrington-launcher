@@ -23,6 +23,7 @@ export type LauncherValues = {
   schematicsShown: boolean;
   createringtonPacksShown: boolean;
   releaseNotesShown: boolean;
+  installNotifications: boolean;
   interfaceScale: InterfaceScaleSetting;
   reduceMotion: ReduceMotion;
   theme: Theme;

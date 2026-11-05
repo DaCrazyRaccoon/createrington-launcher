@@ -54,6 +54,9 @@ pub(crate) struct LauncherSettings {
     /// Whether the release notes open by themselves after an update.
     #[serde(skip_serializing_if = "is_on")]
     pub release_notes_shown: bool,
+    /// Whether a desktop notification says that an install finished while the window was minimised.
+    #[serde(skip_serializing_if = "is_on")]
+    pub install_notifications: bool,
     #[serde(skip_serializing_if = "InterfaceScale::is_default")]
     pub interface_scale: InterfaceScale,
     #[serde(
@@ -147,6 +150,7 @@ impl Default for LauncherSettings {
             schematics_shown: true,
             createrington_packs_shown: true,
             release_notes_shown: true,
+            install_notifications: true,
             interface_scale: InterfaceScale::default(),
             reduce_motion: ReduceMotion::default(),
             theme: Theme::default(),
@@ -383,6 +387,7 @@ mod tests {
             schematics_shown: false,
             createrington_packs_shown: false,
             release_notes_shown: false,
+            install_notifications: false,
             interface_scale: InterfaceScale::nearest(120.0),
             reduce_motion: ReduceMotion::On,
             theme: Theme::Light,
@@ -400,6 +405,7 @@ mod tests {
                 "schematicsShown": false,
                 "createringtonPacksShown": false,
                 "releaseNotesShown": false,
+                "installNotifications": false,
                 "interfaceScale": 120,
                 "reduceMotion": "on",
                 "theme": "light"
