@@ -121,8 +121,9 @@ export function useSettingsForm(): SettingsForm {
     keyStatus,
     draft,
     reset: async () => {
+      const values = await resetLauncherSettings();
       draft.revert();
-      setStored(await resetLauncherSettings());
+      setStored(values);
     },
   };
 }
