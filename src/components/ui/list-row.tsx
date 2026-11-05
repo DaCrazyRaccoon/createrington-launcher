@@ -8,8 +8,7 @@ import { cn } from "@createrington/ui";
 
 const INTERACTIVE = "button, a, [role=menuitem]";
 
-const LIST_ROW =
-  "border-border/60 grid h-14 items-center border-b outline-none";
+const LIST_ROW = "border-border grid h-14 items-center border-b outline-none";
 const OPENS =
   "group/art focus-ring-inset cursor-pointer transition-colors hover:bg-hover";
 

@@ -89,7 +89,7 @@ const TABS_SLOT =
   "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
-const ROW = "group border-border h-22";
+const ROW = "group h-22";
 const ROW_PADDING = 24;
 const ROW_GAP = 14;
 const COLUMNS = [
