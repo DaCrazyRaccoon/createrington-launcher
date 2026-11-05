@@ -8,7 +8,7 @@ use launcher_install::{
 use launcher_presence::Presence;
 use tauri::{State, WebviewWindow};
 
-use super::usable_instance;
+use super::{presence::presence_setting, usable_instance};
 use crate::window;
 
 struct Context {
@@ -44,18 +44,16 @@ pub async fn launcher_settings_save(
     presence: State<'_, Presence>,
     installers: State<'_, Installers>,
 ) -> Result<LauncherValues, GameFailure> {
-    let switches = change.discord_presence.is_some();
+    let switches = change.discord_presence.is_some()
+        || change.discord_shows_modpack.is_some()
+        || change.discord_shows_server.is_some();
     let downloads = change.parallel_downloads.is_some();
     let scales = change.interface_scale.is_some();
     let colours = change.theme.is_some();
     let frames = change.system_window_frame.is_some();
     let saving = game.save_launcher_settings(change);
     let saved = match switches {
-        true => {
-            presence
-                .switch_after(saving, |saved| saved.discord_presence)
-                .await?
-        }
+        true => presence.switch_after(saving, presence_setting).await?,
         false => saving.await?,
     };
     if downloads {

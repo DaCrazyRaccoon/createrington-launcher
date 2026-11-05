@@ -25,6 +25,12 @@ pub(crate) struct LauncherSettings {
     pub memory_mb: Option<u64>,
     #[serde(skip_serializing_if = "is_on")]
     pub discord_presence: bool,
+    /// Whether Discord is told the modpack's name and icon.
+    #[serde(skip_serializing_if = "is_on")]
+    pub discord_shows_modpack: bool,
+    /// Whether Discord is told the server the launcher started the game on. Off until the player turns it on: the address may be a private one.
+    #[serde(skip_serializing_if = "is_off")]
+    pub discord_shows_server: bool,
     #[serde(
         skip_serializing_if = "ParallelDownloads::is_default",
         deserialize_with = "readable_count"
@@ -148,6 +154,8 @@ impl Default for LauncherSettings {
             format: FORMAT,
             memory_mb: None,
             discord_presence: true,
+            discord_shows_modpack: true,
+            discord_shows_server: false,
             parallel_downloads: ParallelDownloads::default(),
             last_view: LastView::Library,
             start_page: StartPage::default(),

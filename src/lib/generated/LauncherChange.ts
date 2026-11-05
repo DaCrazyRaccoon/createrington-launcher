@@ -12,6 +12,8 @@ export type LauncherChange = {
    */
   memoryMb?: number;
   discordPresence?: boolean;
+  discordShowsModpack?: boolean;
+  discordShowsServer?: boolean;
   /**
    * How many files download at once, moved into the range the launcher allows.
    */

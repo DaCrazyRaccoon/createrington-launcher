@@ -12,6 +12,7 @@ import {
   FolderOpen,
   Gamepad2,
   Palette,
+  Plug,
   SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
@@ -22,8 +23,7 @@ import { gigabytes } from "@/lib/memory";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { showFailure } from "@/lib/toasts";
 import { AppearanceRows } from "@/pages/settings/components/AppearanceRows";
-import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
-import { DiscordPresenceRow } from "@/pages/settings/components/DiscordPresenceRow";
+import { IntegrationsRows } from "@/pages/settings/components/IntegrationsRows";
 import { OwnValues } from "@/pages/settings/components/OwnValues";
 import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
 import { PreferencesRows } from "@/pages/settings/components/PreferencesRows";
@@ -36,13 +36,14 @@ import { SettingRow, SettingText } from "@/components/ui/setting-rows";
 import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
 export type SettingsSection =
-  "game" | "launcher" | "appearance" | "preferences";
+  "game" | "launcher" | "appearance" | "preferences" | "integrations";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "game", label: "Game", icon: Gamepad2 },
   { id: "launcher", label: "Launcher", icon: AppWindow },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
+  { id: "integrations", label: "Integrations", icon: Plug },
 ];
 
 interface SettingsDialogProps {
@@ -179,9 +180,7 @@ export function SettingsDialog({
               )}
             </Section>
             <Section id="launcher">
-              <DiscordPresenceRow form={form} />
               <ParallelDownloadsRow form={form} />
-              <CurseforgeKeyRow form={form} />
               <SettingRow name="Launcher log">
                 <Button
                   variant="outline"
@@ -198,6 +197,9 @@ export function SettingsDialog({
             </Section>
             <Section id="preferences">
               <PreferencesRows form={form} />
+            </Section>
+            <Section id="integrations">
+              <IntegrationsRows form={form} />
             </Section>
             <SaveBar
               draft={draft}

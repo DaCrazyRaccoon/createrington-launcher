@@ -351,13 +351,6 @@ impl Game {
         }
     }
 
-    /// Whether Discord shows what the player plays. On until it is turned off.
-    pub async fn discord_presence(&self) -> bool {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.discord_presence
-    }
-
     /// How many files download at once. The default until chosen otherwise.
     pub async fn parallel_downloads(&self) -> ParallelDownloads {
         let _saving = self.saving.lock().await;
@@ -1556,7 +1549,7 @@ mod tests {
         assert!(launcher_file.is_dir());
         assert!(instance_file.is_dir());
         assert!(!part_files_in(&dir));
-        assert!(game.discord_presence().await);
+        assert!(game.launcher_settings().await.discord_presence);
         assert_eq!(game.opening().await.last, LastView::Library);
         assert!(!game.content_management(&instance).await);
         let _ = std::fs::remove_dir_all(&dir);
