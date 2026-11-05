@@ -4,11 +4,13 @@ use tauri::{window::Color, AppHandle, LogicalSize, Manager, WebviewWindow};
 
 const MAIN_WINDOW: &str = "main";
 const DARK_BACKGROUND: Color = Color(15, 15, 19, 255);
+const OLED_BACKGROUND: Color = Color(0, 0, 0, 255);
 const LIGHT_BACKGROUND: Color = Color(244, 244, 246, 255);
 
 fn choice_of(theme: Theme) -> &'static str {
     match theme {
         Theme::Dark => "dark",
+        Theme::Oled => "oled",
         Theme::Light => "light",
         Theme::System => "system",
     }
@@ -19,9 +21,11 @@ pub fn theme_script(theme: Theme, system_frame: bool) -> String {
     format!(
         r#"(() => {{
   const choice = "{choice}";
-  const dark = choice === "dark" || (choice === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const oled = choice === "oled";
+  const dark = choice === "dark" || oled || (choice === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
   const mark = (root) => {{
     root.classList.toggle("dark", dark);
+    root.classList.toggle("oled", oled);
     root.dataset.themeChoice = choice;
     root.dataset.systemFrame = "{system_frame}";
   }};
@@ -39,15 +43,12 @@ pub fn theme_script(theme: Theme, system_frame: bool) -> String {
 }
 
 pub fn paint_theme(window: &WebviewWindow, theme: Theme) -> tauri::Result<()> {
-    let dark = match theme {
-        Theme::Dark => true,
-        Theme::Light => false,
-        Theme::System => !matches!(window.theme(), Ok(tauri::Theme::Light)),
-    };
-    let color = if dark {
-        DARK_BACKGROUND
-    } else {
-        LIGHT_BACKGROUND
+    let color = match theme {
+        Theme::Dark => DARK_BACKGROUND,
+        Theme::Oled => OLED_BACKGROUND,
+        Theme::Light => LIGHT_BACKGROUND,
+        Theme::System if matches!(window.theme(), Ok(tauri::Theme::Light)) => LIGHT_BACKGROUND,
+        Theme::System => DARK_BACKGROUND,
     };
     window.set_background_color(Some(color))
 }

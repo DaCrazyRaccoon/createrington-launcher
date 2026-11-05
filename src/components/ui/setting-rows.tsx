@@ -41,12 +41,18 @@ export function SettingText({ name, hint, problem }: SettingTextProps) {
 }
 
 interface SettingRowProps extends SettingTextProps {
+  stacked?: boolean;
   children: ReactNode;
 }
 
-export function SettingRow({ name, hint, children }: SettingRowProps) {
+export function SettingRow({ name, hint, stacked, children }: SettingRowProps) {
   return (
-    <div className="flex min-h-9 items-center justify-between gap-4">
+    <div
+      className={cn(
+        "flex min-h-9",
+        stacked ? "flex-col gap-2.5" : "items-center justify-between gap-4",
+      )}
+    >
       <SettingText name={name} hint={hint} />
       {children}
     </div>

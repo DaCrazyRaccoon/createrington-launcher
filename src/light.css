@@ -1,4 +1,5 @@
-:root:not(.dark) {
+:root:not(.dark),
+.light {
   color-scheme: light;
   --background: oklch(0.968 0.003 285.885);
   --foreground: oklch(0.21 0.01 285.885);

@@ -66,6 +66,7 @@ import {
   type Water,
 } from "./schematicLighting";
 import { atlasBytes, meshBytes, type SchematicView } from "./schematics";
+import type { Look } from "./theme";
 import type { Box, Solids } from "./walking";
 
 installCopycats();
@@ -97,8 +98,8 @@ export interface Scene {
   /** How long the animation runs at 1x, in seconds. */
   duration: (kind: AnimationKind) => number;
   setLit: (lit: boolean) => void;
-  /** Colours the floor grid and the backdrop of an opaque frame for the dark or the light theme. */
-  setDark: (dark: boolean) => void;
+  /** Colours the floor grid and the backdrop of an opaque frame for the look of the theme. */
+  setLook: (look: Look) => void;
   solids: Solids;
   dispose: () => void;
 }
@@ -131,12 +132,14 @@ const FLOOR: Box = {
 };
 const WHOLE_BLOCK: Box = { min: [0, 0, 0], max: [1, 1, 1] };
 type Rgb = [number, number, number];
-const FLOOR_LINE: Record<"dark" | "light", Rgb> = {
+const FLOOR_LINE: Record<Look, Rgb> = {
   dark: [0.28, 0.28, 0.32],
+  oled: [0.28, 0.28, 0.32],
   light: [0.76, 0.76, 0.79],
 };
-const BACKDROP: Record<"dark" | "light", Rgb> = {
+const BACKDROP: Record<Look, Rgb> = {
   dark: [15 / 255, 15 / 255, 19 / 255],
+  oled: [0, 0, 0],
   light: [244 / 255, 244 / 255, 246 / 255],
 };
 const PICK_REACH = 1000;
@@ -503,7 +506,7 @@ export async function createScene(
       loose: () => loose,
     },
   );
-  let theme: "dark" | "light" = "dark";
+  let theme: Look = "dark";
   const grid = floorMesh(gl, new Mesh(), width, length, FLOOR_LINE[theme]);
   (renderer as unknown as { gridMesh: Mesh }).gridMesh = grid;
   renderer.useFastMeshes(chunks.map((chunk) => chunk.pos));
@@ -616,10 +619,9 @@ export async function createScene(
     setHighlight(name) {
       renderer.highlight = name === null ? -1 : materials.indexOf(name);
     },
-    setDark(dark) {
-      const next = dark ? "dark" : "light";
-      if (next === theme || disposed) return;
-      theme = next;
+    setLook(look) {
+      if (look === theme || disposed) return;
+      theme = look;
       floorMesh(gl, grid, width, length, FLOOR_LINE[theme]);
     },
     solids,

@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "@createrington/ui/styles/theme.css";
 @import "./light.css";
+@import "./oled.css";
 @import "sonner/dist/styles.css";
 
 @source "../node_modules/@createrington/ui/dist";
