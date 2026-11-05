@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getReleaseNotes,
   markReleaseNotesSeen,
@@ -21,8 +21,8 @@ export function useReleaseNotes(
   const [notes, setNotes] = useState<ReleaseNote[]>([]);
   const [unseen, setUnseen] = useState(false);
   const [open, setOpen] = useState<boolean | null>(null);
+  const decided = useRef(false);
   const [index, setIndex] = useState(0);
-  const shownAfterUpdate = onScreen && unseen;
 
   useEffect(() => {
     getReleaseNotes()
@@ -34,8 +34,13 @@ export function useReleaseNotes(
   }, []);
 
   useEffect(() => {
-    if (shownAfterUpdate) markReleaseNotesSeen().catch(() => undefined);
-  }, [shownAfterUpdate]);
+    if (decided.current || !onScreen || !unseen || wanted === undefined) return;
+    decided.current = true;
+    const choice = wanted;
+    markReleaseNotesSeen()
+      .catch(() => undefined)
+      .then(() => setOpen((shown) => shown ?? choice));
+  }, [onScreen, unseen, wanted]);
 
   function show() {
     setIndex(0);
@@ -44,7 +49,7 @@ export function useReleaseNotes(
 
   return {
     notes,
-    open: open ?? (unseen && wanted === true),
+    open: open ?? false,
     index,
     show,
     close: () => setOpen(false),
