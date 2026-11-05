@@ -17,6 +17,10 @@ export type CacheUsage = {
    */
   leftovers: number;
   /**
+   * The three together.
+   */
+  total: number;
+  /**
    * Whether the web cache is already due to go when the launcher starts next.
    */
   webviewClearing: boolean;

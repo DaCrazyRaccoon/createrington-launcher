@@ -25,14 +25,10 @@ pub struct CacheUsage {
     pub webview: u64,
     /// Downloads an interrupted install left behind.
     pub leftovers: u64,
+    /// The three together.
+    pub total: u64,
     /// Whether the web cache is already due to go when the launcher starts next.
     pub webview_clearing: bool,
-}
-
-impl CacheUsage {
-    pub fn total(&self) -> u64 {
-        self.projects + self.webview + self.leftovers
-    }
 }
 
 pub(crate) async fn usage(layout: &Layout) -> CacheUsage {
@@ -43,10 +39,14 @@ pub(crate) async fn usage(layout: &Layout) -> CacheUsage {
 }
 
 fn measure(layout: &Layout) -> CacheUsage {
+    let projects = sqlite_size(&layout.projects());
+    let webview = folder_size(&layout.webview());
+    let leftovers = leftovers(layout).iter().map(|(_, size)| size).sum();
     CacheUsage {
-        projects: sqlite_size(&layout.projects()),
-        webview: folder_size(&layout.webview()),
-        leftovers: leftovers(layout).iter().map(|(_, size)| size).sum(),
+        projects,
+        webview,
+        leftovers,
+        total: projects + webview + leftovers,
         webview_clearing: marker(layout).exists(),
     }
 }
@@ -215,10 +215,10 @@ mod tests {
                 projects: 120,
                 webview: 300,
                 leftovers: 12,
+                total: 432,
                 webview_clearing: false,
             }
         );
-        assert_eq!(usage.total(), 432);
         assert_eq!(
             measure(&Layout::new(dir.join("missing"))),
             CacheUsage::default()

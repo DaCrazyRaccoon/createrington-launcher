@@ -117,7 +117,6 @@ export function TroubleshootingRows({
   const [removingJava, setRemovingJava] = useState(false);
   const [resetting, setResetting] = useState(false);
   const usage = cache.usage;
-  const total = usage ? usage.projects + usage.webview + usage.leftovers : null;
 
   function clearCache() {
     cache
@@ -192,10 +191,10 @@ export function TroubleshootingRows({
           }
         >
           <div className="flex shrink-0 items-center gap-3">
-            {total !== null && <Muted>{formatSize(total)}</Muted>}
+            {usage && <Muted>{formatSize(usage.total)}</Muted>}
             <BusyButton
               busy={busy}
-              working={usage === null || cache.clearing}
+              working={cache.clearing}
               onClick={() => setConfirmingClear(true)}
             >
               <Eraser />
@@ -246,7 +245,7 @@ export function TroubleshootingRows({
       <SettingsSection title="Reset">
         <SettingRow
           name="Reset all settings"
-          hint="Puts every setting in every section back to its default. A modpack's own options stay"
+          hint="Puts every setting back to its default. A modpack's own options and your credentials stay"
         >
           <Button
             variant="outline"
@@ -292,8 +291,8 @@ export function TroubleshootingRows({
           <AlertDialogHeader>
             <AlertDialogTitle>Reset all settings?</AlertDialogTitle>
             <AlertDialogDescription>
-              Every setting in every section goes back to its default. A
-              modpack's own options stay.
+              Every setting goes back to its default. A modpack's own options
+              and your credentials stay.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
