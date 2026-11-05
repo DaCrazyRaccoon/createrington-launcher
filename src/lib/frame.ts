@@ -2,6 +2,7 @@ let system = false;
 const listeners = new Set<() => void>();
 
 function apply(next: boolean) {
+  document.documentElement.dataset.systemFrame = String(next);
   if (next === system) return;
   system = next;
   listeners.forEach((listener) => listener());
