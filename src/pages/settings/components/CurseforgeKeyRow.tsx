@@ -3,6 +3,7 @@ import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SettingText } from "@/components/ui/setting-rows";
 
 const NAME = "API key";
+const LABEL = "CurseForge API key";
 const HINT = "Asks CurseForge directly for content";
 const REFUSED = "CurseForge refused this key";
 const MASK = "••••••••••••••••";
@@ -30,7 +31,7 @@ export function CurseforgeKeyRow({
           type="password"
           autoComplete="off"
           spellCheck={false}
-          aria-label={NAME}
+          aria-label={LABEL}
           aria-invalid={refusal !== null || undefined}
           placeholder="Paste your key"
           value={held ? MASK : (typed ?? "")}
