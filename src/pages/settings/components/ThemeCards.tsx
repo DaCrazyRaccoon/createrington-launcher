@@ -15,11 +15,17 @@ const PREVIOUS_KEYS = ["ArrowLeft", "ArrowUp"];
 
 const SPLIT = "[clip-path:polygon(58%_0,100%_0,100%_100%,42%_100%)]";
 
+const LOOK_CLASSES: Record<Look, string> = {
+  dark: "dark",
+  oled: "dark oled",
+  light: "light",
+};
+
 function Miniature({ look, split }: { look: Look; split?: boolean }) {
   return (
     <div
       className={cn(
-        look,
+        LOOK_CLASSES[look],
         "bg-background ring-edge absolute inset-0 flex rounded-md ring-1 ring-inset",
         split && SPLIT,
       )}
