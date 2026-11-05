@@ -135,7 +135,7 @@ export function ScreenshotViewer({
       aria-modal="true"
       aria-label={`Screenshot from ${label}`}
       tabIndex={-1}
-      className="bg-background fixed inset-x-0 top-9 bottom-0 z-50 flex flex-col text-sm outline-none"
+      className="dark bg-background text-foreground fixed inset-x-0 top-9 bottom-0 z-50 flex flex-col text-sm outline-none"
     >
       <div className="flex h-13 shrink-0 items-center gap-3 pr-3 pl-6">
         <div className="flex min-w-0 flex-1 flex-col">
