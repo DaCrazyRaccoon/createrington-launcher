@@ -1,11 +1,10 @@
-import type { InstanceUsage } from "./generated/InstanceUsage";
 import type { LogsUsage } from "./generated/LogsUsage";
 import type { StorageUsage } from "./generated/StorageUsage";
 import type { Tidied } from "./generated/Tidied";
 import { invoke } from "./invoke";
 import { sizeLabel } from "./saves";
 
-export type { InstanceUsage, LogsUsage, StorageUsage, Tidied };
+export type { LogsUsage, StorageUsage, Tidied };
 
 const PART_KINDS: Record<string, string> = {
   minecraft: "Minecraft",
