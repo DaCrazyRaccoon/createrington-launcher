@@ -57,7 +57,7 @@ interface SettingsDialogProps {
   info: LauncherInfo | null;
   form: SettingsForm;
   playing: boolean;
-  installing: boolean;
+  busy: boolean;
   onSectionChange: (section: SettingsSection) => void;
   onOpenOptions: (instance: string) => void;
   onClose: () => void;
@@ -114,7 +114,7 @@ export function SettingsDialog({
   info,
   form,
   playing,
-  installing,
+  busy,
   onSectionChange,
   onOpenOptions,
   onClose,
@@ -209,11 +209,7 @@ export function SettingsDialog({
               <IntegrationsRows form={form} />
             </Section>
             <Section id="troubleshooting" onClose={onClose}>
-              <TroubleshootingRows
-                form={form}
-                open={open}
-                busy={playing || installing}
-              />
+              <TroubleshootingRows form={form} open={open} busy={busy} />
             </Section>
             <SaveBar
               draft={draft}
