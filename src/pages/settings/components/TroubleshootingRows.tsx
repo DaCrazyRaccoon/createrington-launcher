@@ -164,7 +164,7 @@ export function TroubleshootingRows({
             onClick={() => openLogFolder().catch(showFailure)}
           >
             <FolderOpen />
-            Open folder
+            Open
           </Button>
         </SettingRow>
         <SettingRow
@@ -178,7 +178,7 @@ export function TroubleshootingRows({
             onClick={() => openDataFolder().catch(showFailure)}
           >
             <FolderOpen />
-            Open folder
+            Open
           </Button>
         </SettingRow>
       </SettingsSection>
@@ -188,7 +188,7 @@ export function TroubleshootingRows({
           hint={
             usage?.webviewClearing
               ? `What the content sites said about projects, the web cache of the window and leftover downloads. The web cache ${WEBVIEW_LATER}.`
-              : "What the content sites said about projects, the web cache of the window and leftover downloads. Modpacks, worlds and settings stay."
+              : "What the content sites said about projects, the web cache of the window and leftover downloads"
           }
         >
           <div className="flex shrink-0 items-center gap-3">
@@ -199,7 +199,7 @@ export function TroubleshootingRows({
               onClick={() => setConfirmingClear(true)}
             >
               <Eraser />
-              Clear cache
+              Clear
             </BusyButton>
           </div>
         </SettingRow>
@@ -223,7 +223,7 @@ export function TroubleshootingRows({
             onClick={share.share}
           >
             <Share2 />
-            {share.state.status === "sharing" ? "Sharing" : "Share log"}
+            {share.state.status === "sharing" ? "Sharing" : "Share"}
           </Button>
         </SettingRow>
         <LogShareResult state={share.state} />
@@ -246,7 +246,7 @@ export function TroubleshootingRows({
       <SettingsSection title="Reset">
         <SettingRow
           name="Reset all settings"
-          hint="Every launcher setting back to its default. Modpacks and their options, your account and your CurseForge key stay"
+          hint="Puts every setting in every section back to its default. A modpack's own options stay"
         >
           <Button
             variant="outline"
@@ -266,8 +266,7 @@ export function TroubleshootingRows({
           <AlertDialogHeader>
             <AlertDialogTitle>Clear the cache?</AlertDialogTitle>
             <AlertDialogDescription>
-              Modpacks, worlds and settings stay. The web cache is in use by the
-              window, so it {WEBVIEW_LATER}.
+              The web cache is in use by the window, so it {WEBVIEW_LATER}.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {usage && (
@@ -293,9 +292,8 @@ export function TroubleshootingRows({
           <AlertDialogHeader>
             <AlertDialogTitle>Reset all settings?</AlertDialogTitle>
             <AlertDialogDescription>
-              Every setting of the launcher goes back to its default, in every
-              section. Modpacks and their options, your account and your
-              CurseForge key stay.
+              Every setting in every section goes back to its default. A
+              modpack's own options stay.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
