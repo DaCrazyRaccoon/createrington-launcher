@@ -5,11 +5,11 @@
  */
 export type LogsUsage = {
   /**
-   * The launcher's log folder: its own log and the output of each modpack's game.
+   * The launcher's log folder: its own log and the output of each modpack's game. The game's own logs inside a modpack's folder count as the modpack's.
    */
   total: number;
   /**
-   * What removing the old logs would free.
+   * What removing the old logs would free: the folder's earlier files, and the game's archived logs inside each modpack's folder.
    */
   old: number;
 };
