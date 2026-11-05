@@ -36,6 +36,10 @@ pub struct LauncherChange {
     pub screenshots_shown: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub schematics_shown: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub createrington_packs_shown: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub release_notes_shown: Option<bool>,
     /// The scale in percent, moved onto the nearest step within the range the launcher allows.
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub interface_scale: Option<u32>,
@@ -59,6 +63,8 @@ pub struct LauncherValues {
     pub saves_shown: bool,
     pub screenshots_shown: bool,
     pub schematics_shown: bool,
+    pub createrington_packs_shown: bool,
+    pub release_notes_shown: bool,
     pub interface_scale: InterfaceScaleSetting,
     pub reduce_motion: ReduceMotion,
     pub theme: Theme,
@@ -141,6 +147,8 @@ impl LauncherValues {
             saves_shown: launcher.saves_shown,
             screenshots_shown: launcher.screenshots_shown,
             schematics_shown: launcher.schematics_shown,
+            createrington_packs_shown: launcher.createrington_packs_shown,
+            release_notes_shown: launcher.release_notes_shown,
             interface_scale: launcher.interface_scale.into(),
             reduce_motion: launcher.reduce_motion,
             theme: launcher.theme,
@@ -166,6 +174,14 @@ fn apply(launcher: &mut LauncherSettings, change: LauncherChange, total_mb: Opti
         (change.saves_shown, &mut launcher.saves_shown),
         (change.screenshots_shown, &mut launcher.screenshots_shown),
         (change.schematics_shown, &mut launcher.schematics_shown),
+        (
+            change.createrington_packs_shown,
+            &mut launcher.createrington_packs_shown,
+        ),
+        (
+            change.release_notes_shown,
+            &mut launcher.release_notes_shown,
+        ),
     ] {
         if let Some(shown) = shown {
             *stored = shown;
@@ -335,6 +351,8 @@ mod tests {
                 saves_shown: Some(true),
                 screenshots_shown: Some(false),
                 schematics_shown: None,
+                createrington_packs_shown: Some(false),
+                release_notes_shown: Some(false),
                 interface_scale: Some(126),
                 reduce_motion: Some(ReduceMotion::Off),
                 theme: Some(Theme::System),
@@ -364,6 +382,8 @@ mod tests {
                 "startPage": "library",
                 "serversShown": false,
                 "screenshotsShown": false,
+                "createringtonPacksShown": false,
+                "releaseNotesShown": false,
                 "interfaceScale": 130,
                 "reduceMotion": "off",
                 "theme": "system"
@@ -380,6 +400,8 @@ mod tests {
                 saves_shown: None,
                 screenshots_shown: Some(true),
                 schematics_shown: Some(true),
+                createrington_packs_shown: Some(true),
+                release_notes_shown: Some(true),
                 interface_scale: Some(100),
                 reduce_motion: Some(ReduceMotion::System),
                 theme: Some(Theme::Dark),

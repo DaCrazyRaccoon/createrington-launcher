@@ -12,6 +12,7 @@ import {
   FolderOpen,
   Gamepad2,
   Palette,
+  SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
@@ -20,6 +21,7 @@ import { openLogFolder } from "@/lib/logs";
 import { gigabytes } from "@/lib/memory";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { showFailure } from "@/lib/toasts";
+import { AppearanceRows } from "@/pages/settings/components/AppearanceRows";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import { DiscordPresenceRow } from "@/pages/settings/components/DiscordPresenceRow";
 import { OwnValues } from "@/pages/settings/components/OwnValues";
@@ -33,12 +35,14 @@ import { MemorySlider } from "@/components/ui/memory-slider";
 import { SettingRow, SettingText } from "@/components/ui/setting-rows";
 import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
-export type SettingsSection = "game" | "launcher" | "preferences";
+export type SettingsSection =
+  "game" | "launcher" | "appearance" | "preferences";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "game", label: "Game", icon: Gamepad2 },
   { id: "launcher", label: "Launcher", icon: AppWindow },
-  { id: "preferences", label: "Preferences", icon: Palette },
+  { id: "appearance", label: "Appearance", icon: Palette },
+  { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
 ];
 
 interface SettingsDialogProps {
@@ -188,6 +192,9 @@ export function SettingsDialog({
                   Open log folder
                 </Button>
               </SettingRow>
+            </Section>
+            <Section id="appearance">
+              <AppearanceRows form={form} />
             </Section>
             <Section id="preferences">
               <PreferencesRows form={form} />

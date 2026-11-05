@@ -92,6 +92,7 @@ interface AddInstanceDialogProps {
   featuredFailed: boolean;
   membership: Membership;
   curseforge: CurseforgeAccess | null;
+  createringtonPacksShown: boolean;
   onInstallPack: (pack: FeaturedPack) => Promise<void>;
   onCreated: (instance: Instance) => Promise<void>;
   onImported: (started: ImportStarted) => Promise<void>;
@@ -380,6 +381,7 @@ function PackDetail({
 
 function ModpacksTab({
   add,
+  sites,
   featured,
   featuredFailed,
   membership,
@@ -391,6 +393,7 @@ function ModpacksTab({
   onOpenSettings,
 }: {
   add: AddInstance;
+  sites: typeof SITES;
   featured: FeaturedEntry[] | null;
   featuredFailed: boolean;
   membership: Membership;
@@ -425,7 +428,7 @@ function ModpacksTab({
           onValueChange={(next) => add.setPackSite(next as PackSite)}
         >
           <TabsList aria-label="Site" className="h-8 p-0.5">
-            {SITES.map((site) => (
+            {sites.map((site) => (
               <SegmentTab key={site.id} value={site.id}>
                 <PackSiteDot site={site.id} />
                 {site.label}
@@ -673,6 +676,7 @@ function AddInstanceBody({
   featuredFailed,
   membership,
   curseforge,
+  createringtonPacksShown,
   onInstallPack,
   onCreated,
   onImported,
@@ -684,6 +688,9 @@ function AddInstanceBody({
   const [creating, setCreating] = useState<string | null>(null);
   const [failed, setFailed] = useState<FeaturedFailure | null>(null);
   const noCurseforge = curseforge === "none";
+  const sites = createringtonPacksShown
+    ? SITES
+    : SITES.filter((site) => site.id !== "createrington");
   const add = useAddInstance(
     onCreated,
     noCurseforge ? "modrinth" : "curseforge",
@@ -749,6 +756,7 @@ function AddInstanceBody({
       {tab === "modpacks" ? (
         <ModpacksTab
           add={add}
+          sites={sites}
           featured={featured}
           featuredFailed={featuredFailed}
           membership={membership}
@@ -780,6 +788,7 @@ export function AddInstanceDialog({
   featuredFailed,
   membership,
   curseforge,
+  createringtonPacksShown,
   onInstallPack,
   onCreated,
   onImported,
@@ -801,6 +810,7 @@ export function AddInstanceDialog({
       >
         {open && (
           <AddInstanceBody
+            createringtonPacksShown={createringtonPacksShown}
             featured={featured}
             featuredFailed={featuredFailed}
             membership={membership}

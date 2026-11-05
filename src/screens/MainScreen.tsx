@@ -187,7 +187,10 @@ export function MainScreen({
     contents,
     action.joinContent,
   );
-  const releaseNotes = useReleaseNotes(action.ready);
+  const releaseNotes = useReleaseNotes(
+    action.ready,
+    settings.stored?.releaseNotesShown,
+  );
   const servers = useServers(
     navigation.page === "servers",
     action.playing,
@@ -497,6 +500,9 @@ export function MainScreen({
               library={library}
               membership={profile.membership}
               curseforge={curseforge}
+              createringtonPacksShown={
+                settings.stored?.createringtonPacksShown ?? true
+              }
               notice={notice}
               onOpen={(id) => openInstance(id, "open")}
               onRun={(id) => openInstance(id, "run")}

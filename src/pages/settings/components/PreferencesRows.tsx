@@ -5,18 +5,13 @@ import {
   SelectTrigger,
   SelectValue,
   Switch,
-  Tabs,
-  TabsList,
 } from "@createrington/ui";
-import type { ReduceMotion, StartPage } from "@/lib/settings";
-import type { Theme } from "@/lib/theme";
+import type { StartPage } from "@/lib/settings";
 import type {
   SettingsForm,
   SettingsValues,
 } from "@/pages/settings/hooks/use-settings-form";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
-import { SegmentTab } from "@/components/ui/tabs";
-import { ValueSlider } from "@/components/ui/value-slider";
 
 type ShownField =
   "serversShown" | "savesShown" | "screenshotsShown" | "schematicsShown";
@@ -49,55 +44,12 @@ const HIDEABLE: { field: ShownField; name: string; hint: string }[] = [
   },
 ];
 
-const MOTION: { value: ReduceMotion; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "on", label: "On" },
-  { value: "off", label: "Off" },
-];
-
-const THEMES: { value: Theme; label: string }[] = [
-  { value: "dark", label: "Dark" },
-  { value: "light", label: "Light" },
-  { value: "system", label: "System" },
-];
-
 const START_NAME = "Start page";
-const THEME_NAME = "Theme";
-const SCALE_NAME = "Interface scale";
-const MOTION_NAME = "Reduce motion";
+const PACKS_NAME = "Createrington packs";
+const NOTES_NAME = "Release notes";
 
 interface PreferencesRowsProps {
   form: SettingsForm;
-}
-
-interface ChoicesProps<T extends string> {
-  name: string;
-  value: T;
-  options: { value: T; label: string }[];
-  onChoose: (value: T) => void;
-}
-
-function Choices<T extends string>({
-  name,
-  value,
-  options,
-  onChoose,
-}: ChoicesProps<T>) {
-  return (
-    <Tabs
-      value={value}
-      className="contents"
-      onValueChange={(next) => onChoose(next as T)}
-    >
-      <TabsList aria-label={name} className="h-8 shrink-0 p-0.5">
-        {options.map((option) => (
-          <SegmentTab key={option.value} value={option.value}>
-            {option.label}
-          </SegmentTab>
-        ))}
-      </TabsList>
-    </Tabs>
-  );
 }
 
 export function PreferencesRows({
@@ -106,8 +58,6 @@ export function PreferencesRows({
   const values = draft.values;
   if (!stored || !values) return null;
   const change = (patch: Partial<SettingsValues>) => draft.change(patch);
-  const scale = stored.interfaceScale;
-  const chooseScale = (interfaceScale: number) => change({ interfaceScale });
 
   return (
     <>
@@ -144,39 +94,27 @@ export function PreferencesRows({
           </SettingRow>
         ))}
       </SettingsSection>
-      <SettingsSection title="Display">
-        <SettingRow name={THEME_NAME} hint="Colours of the launcher">
-          <Choices
-            name={THEME_NAME}
-            value={values.theme}
-            options={THEMES}
-            onChoose={(theme) => change({ theme })}
+      <SettingsSection title="Library">
+        <SettingRow
+          name={PACKS_NAME}
+          hint="The Createrington tab when adding an instance"
+        >
+          <Switch
+            checked={values.createringtonPacksShown}
+            aria-label={PACKS_NAME}
+            onCheckedChange={(on) => change({ createringtonPacksShown: on })}
           />
         </SettingRow>
+      </SettingsSection>
+      <SettingsSection title="Updates">
         <SettingRow
-          name={SCALE_NAME}
-          hint="Size of text and controls in the launcher"
+          name={NOTES_NAME}
+          hint="Open what changed after the launcher updates"
         >
-          <ValueSlider
-            label={SCALE_NAME}
-            value={values.interfaceScale}
-            min={scale.min}
-            max={scale.max}
-            step={scale.step}
-            show={(percent) => `${percent}%`}
-            onMove={chooseScale}
-            onChoose={chooseScale}
-          />
-        </SettingRow>
-        <SettingRow
-          name={MOTION_NAME}
-          hint="Fades and slides of pages, dialogs and the save bar"
-        >
-          <Choices
-            name={MOTION_NAME}
-            value={values.reduceMotion}
-            options={MOTION}
-            onChoose={(reduceMotion) => change({ reduceMotion })}
+          <Switch
+            checked={values.releaseNotesShown}
+            aria-label={NOTES_NAME}
+            onCheckedChange={(on) => change({ releaseNotesShown: on })}
           />
         </SettingRow>
       </SettingsSection>

@@ -26,6 +26,8 @@ export type SettingsValues = {
   savesShown: boolean;
   screenshotsShown: boolean;
   schematicsShown: boolean;
+  createringtonPacksShown: boolean;
+  releaseNotesShown: boolean;
   interfaceScale: number;
   reduceMotion: ReduceMotion;
   theme: Theme;
@@ -50,6 +52,8 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     savesShown: stored.savesShown,
     screenshotsShown: stored.screenshotsShown,
     schematicsShown: stored.schematicsShown,
+    createringtonPacksShown: stored.createringtonPacksShown,
+    releaseNotesShown: stored.releaseNotesShown,
     interfaceScale: stored.interfaceScale.percent,
     reduceMotion: stored.reduceMotion,
     theme: stored.theme,
