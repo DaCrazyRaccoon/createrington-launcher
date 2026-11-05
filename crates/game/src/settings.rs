@@ -57,6 +57,9 @@ pub(crate) struct LauncherSettings {
     /// Whether a desktop notification says that an install finished while the window was minimised.
     #[serde(skip_serializing_if = "is_on")]
     pub install_notifications: bool,
+    /// Whether the window wears the system's frame instead of the launcher's own title bar.
+    #[serde(skip_serializing_if = "is_off")]
+    pub system_window_frame: bool,
     #[serde(skip_serializing_if = "InterfaceScale::is_default")]
     pub interface_scale: InterfaceScale,
     #[serde(
@@ -131,6 +134,10 @@ fn is_on(setting: &bool) -> bool {
     *setting
 }
 
+fn is_off(setting: &bool) -> bool {
+    !*setting
+}
+
 fn is_zero(seconds: &u64) -> bool {
     *seconds == 0
 }
@@ -151,6 +158,7 @@ impl Default for LauncherSettings {
             createrington_packs_shown: true,
             release_notes_shown: true,
             install_notifications: true,
+            system_window_frame: false,
             interface_scale: InterfaceScale::default(),
             reduce_motion: ReduceMotion::default(),
             theme: Theme::default(),
@@ -388,6 +396,7 @@ mod tests {
             createrington_packs_shown: false,
             release_notes_shown: false,
             install_notifications: false,
+            system_window_frame: true,
             interface_scale: InterfaceScale::nearest(120.0),
             reduce_motion: ReduceMotion::On,
             theme: Theme::Light,
@@ -406,6 +415,7 @@ mod tests {
                 "createringtonPacksShown": false,
                 "releaseNotesShown": false,
                 "installNotifications": false,
+                "systemWindowFrame": true,
                 "interfaceScale": 120,
                 "reduceMotion": "on",
                 "theme": "light"

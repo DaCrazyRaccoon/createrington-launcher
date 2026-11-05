@@ -39,6 +39,7 @@ import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
 import { pictureOf } from "@/lib/modpack";
 import { chooseMotion } from "@/lib/motion";
 import { hiddenPages } from "@/lib/settings";
+import { chooseFrame } from "@/lib/frame";
 import { chooseTheme } from "@/lib/theme";
 import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
 import type { LaunchRequest } from "@/lib/shortcuts";
@@ -232,6 +233,7 @@ export function MainScreen({
   const pageHidden = hidden.includes(navigation.page);
   const reduceMotion = settings.stored?.reduceMotion;
   const theme = settings.stored?.theme;
+  const systemFrame = settings.stored?.systemWindowFrame;
   const dark = useDarkTheme();
 
   function openSettings(section?: SettingsSection) {
@@ -283,6 +285,10 @@ export function MainScreen({
   useEffect(() => {
     if (theme) chooseTheme(theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (systemFrame !== undefined) chooseFrame(systemFrame);
+  }, [systemFrame]);
 
   useEffect(() => {
     if (pageHidden) go(inLibrary ? "library" : "overview");

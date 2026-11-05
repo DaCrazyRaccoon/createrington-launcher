@@ -14,7 +14,7 @@ fn choice_of(theme: Theme) -> &'static str {
     }
 }
 
-pub fn theme_script(theme: Theme) -> String {
+pub fn theme_script(theme: Theme, system_frame: bool) -> String {
     let choice = choice_of(theme);
     format!(
         r#"(() => {{
@@ -23,6 +23,7 @@ pub fn theme_script(theme: Theme) -> String {
   const mark = (root) => {{
     root.classList.toggle("dark", dark);
     root.dataset.themeChoice = choice;
+    root.dataset.systemFrame = "{system_frame}";
   }};
   if (document.documentElement) {{
     mark(document.documentElement);
