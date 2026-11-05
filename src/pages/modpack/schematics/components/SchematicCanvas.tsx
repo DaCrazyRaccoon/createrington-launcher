@@ -38,7 +38,7 @@ import {
 } from "@/lib/viewerKeys";
 import type { Solids } from "@/lib/walking";
 import { Hint } from "@/components/ui/hint";
-import { useThemeLook } from "@/pages/modpack/schematics/hooks/use-theme-look";
+import { useThemeLook } from "@/hooks/use-theme-look";
 import { SegmentTab } from "@/components/ui/tabs";
 import { KeysPopover } from "@/pages/modpack/schematics/components/KeysPopover";
 import { PlaybackBar } from "@/pages/modpack/schematics/components/PlaybackBar";
