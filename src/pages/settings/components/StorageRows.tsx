@@ -59,7 +59,7 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
     removeUnused()
       .then((tidied) => {
         showSaved("Unused game files removed", freedLine(tidied.freed));
-        storage.refresh();
+        storage.unusedGone();
       })
       .catch(showFailure)
       .finally(() => setRemovingUnused(false));
@@ -70,7 +70,7 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
     removeOldLogs()
       .then((freed) => {
         showSaved("Old logs deleted", freedLine(freed));
-        storage.refresh();
+        storage.oldLogsGone();
       })
       .catch(showFailure)
       .finally(() => setDeletingLogs(false));
@@ -93,6 +93,7 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
           instances={storage.instances}
           usage={storage.usage}
           logs={storage.logs}
+          failed={storage.failed}
         />
       </SettingsSection>
       <SettingsSection title="Downloads">
@@ -108,7 +109,7 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
             <BusyButton
               busy={busy}
               working={removingUnused}
-              disabled={unused?.freed === 0}
+              disabled={!unused || unused.parts.length === 0}
               onClick={() => setConfirmingUnused(true)}
             >
               <Trash2 />
@@ -118,7 +119,7 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
         </SettingRow>
         <SettingRow
           name="Old logs"
-          hint="Earlier logs of the launcher and of each modpack's game. The latest ones stay"
+          hint="The launcher's earlier logs and the game's archived logs inside each modpack's folder. The latest ones stay"
         >
           <div className="flex shrink-0 items-center gap-3">
             <Aside bytes={oldLogs} />
@@ -126,7 +127,7 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
               variant="outline"
               size="sm"
               className="mb-1"
-              disabled={deletingLogs || oldLogs === 0}
+              disabled={deletingLogs || oldLogs === null || oldLogs === 0}
               onClick={deleteOldLogs}
             >
               <Trash2 />

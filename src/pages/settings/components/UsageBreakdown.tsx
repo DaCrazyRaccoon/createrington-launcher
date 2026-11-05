@@ -89,6 +89,7 @@ interface UsageBreakdownProps {
   instances: Instance[] | null;
   usage: StorageUsage | null;
   logs: LogsUsage | null;
+  failed: boolean;
 }
 
 function instanceRowsOf({ instances, usage }: UsageBreakdownProps): UsageRow[] {
@@ -134,10 +135,16 @@ function PartIcon({ icon: Icon }: { icon: LucideIcon }) {
   );
 }
 
-function Size({ bytes }: { bytes: number | null }) {
+function Size({ bytes, failed }: { bytes: number | null; failed: boolean }) {
   return (
     <span className="text-muted-foreground flex w-16 shrink-0 justify-end text-[13px] tabular-nums">
-      {bytes === null ? <Skeleton className="h-3.5 w-12" /> : sizeLabel(bytes)}
+      {bytes !== null ? (
+        sizeLabel(bytes)
+      ) : failed ? (
+        "Unknown"
+      ) : (
+        <Skeleton className="h-3.5 w-12" />
+      )}
     </span>
   );
 }
@@ -146,7 +153,15 @@ function Swatch({ colour }: { colour: string }) {
   return <span className={cn("size-2.5 shrink-0 rounded-full", colour)} />;
 }
 
-function UsageLine({ row, nested }: { row: UsageRow; nested?: boolean }) {
+function UsageLine({
+  row,
+  failed,
+  nested,
+}: {
+  row: UsageRow;
+  failed: boolean;
+  nested?: boolean;
+}) {
   const { colour, icon, name, size, folder } = row;
 
   return (
@@ -154,7 +169,7 @@ function UsageLine({ row, nested }: { row: UsageRow; nested?: boolean }) {
       <Swatch colour={colour} />
       {icon}
       <span className="min-w-0 flex-1 truncate">{name}</span>
-      <Size bytes={size} />
+      <Size bytes={size} failed={failed} />
       {folder ? (
         <IconButton
           label={`Open the folder of ${name}`}
@@ -171,10 +186,19 @@ function UsageLine({ row, nested }: { row: UsageRow; nested?: boolean }) {
 }
 
 export function UsageBreakdown(props: UsageBreakdownProps) {
-  const { instances, usage, logs } = props;
+  const { instances, usage, logs, failed } = props;
   const [expanded, setExpanded] = useState(false);
   const modpacks = instanceRowsOf(props);
   const parts = partRowsOf(props);
+  const allModpacks: UsageRow = {
+    key: "modpacks",
+    colour: MODPACKS_COLOUR,
+    icon: null,
+    name: "Modpacks",
+    size: sumOf(modpacks),
+    folder: null,
+  };
+  const segments = expanded ? [...modpacks, ...parts] : [allModpacks, ...parts];
   const total = usage && logs ? usage.total + logs.total : null;
   const Chevron = expanded ? ChevronUp : ChevronDown;
 
@@ -182,15 +206,16 @@ export function UsageBreakdown(props: UsageBreakdownProps) {
     <div className="flex flex-col gap-3">
       <div className="flex h-9 items-center gap-2.5">
         <span className="min-w-0 flex-1 font-medium">Total</span>
-        <Size bytes={total} />
+        <Size bytes={total} failed={failed} />
         <span className="size-7 shrink-0" />
       </div>
-      {total === null ? (
+      {total === null && !failed ? (
         <Skeleton className="h-2.5 w-full rounded-full" />
       ) : (
         <div className="bg-muted flex h-2.5 overflow-hidden rounded-full">
-          {total > 0 &&
-            [...modpacks, ...parts].map(
+          {total !== null &&
+            total > 0 &&
+            segments.map(
               ({ key, colour, size }) =>
                 size !== null &&
                 size > 0 && (
@@ -216,16 +241,18 @@ export function UsageBreakdown(props: UsageBreakdownProps) {
               <span className="truncate">Modpacks</span>
               {instances && <Count>{instances.length}</Count>}
             </span>
-            <Size bytes={sumOf(modpacks)} />
+            <Size bytes={allModpacks.size} failed={failed} />
             <span className="text-muted-foreground flex size-7 shrink-0 items-center justify-center [&_svg]:size-4">
               <Chevron />
             </span>
           </Row>
         </li>
         {expanded &&
-          modpacks.map((row) => <UsageLine key={row.key} row={row} nested />)}
+          modpacks.map((row) => (
+            <UsageLine key={row.key} row={row} failed={failed} nested />
+          ))}
         {parts.map((row) => (
-          <UsageLine key={row.key} row={row} />
+          <UsageLine key={row.key} row={row} failed={failed} />
         ))}
       </ul>
     </div>

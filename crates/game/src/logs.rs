@@ -18,9 +18,9 @@ const ROTATED_LOG_SUFFIXES: [&str; 2] = [".log", ".bak"];
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct LogsUsage {
-    /// The launcher's log folder: its own log and the output of each modpack's game.
+    /// The launcher's log folder: its own log and the output of each modpack's game. The game's own logs inside a modpack's folder count as the modpack's.
     pub total: u64,
-    /// What removing the old logs would free.
+    /// What removing the old logs would free: the folder's earlier files, and the game's archived logs inside each modpack's folder.
     pub old: u64,
 }
 
