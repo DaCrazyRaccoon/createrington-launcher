@@ -20,7 +20,6 @@ import type { LogsUsage, StorageUsage } from "@/lib/storage";
 import { showFailure } from "@/lib/toasts";
 import { InstanceIcon } from "@/components/instance-icon";
 import { Count } from "@/components/ui/count";
-import { Hint } from "@/components/ui/hint";
 import { IconButton } from "@/components/ui/icon-button";
 import { Row } from "@/components/ui/row";
 
@@ -192,15 +191,14 @@ export function UsageBreakdown(props: UsageBreakdownProps) {
         <div className="bg-muted flex h-2.5 overflow-hidden rounded-full">
           {total > 0 &&
             [...modpacks, ...parts].map(
-              ({ key, colour, name, size }) =>
+              ({ key, colour, size }) =>
                 size !== null &&
                 size > 0 && (
-                  <Hint key={key} text={name} side="top">
-                    <span
-                      className={cn("h-full shrink-0", colour)}
-                      style={{ width: `${(size / total) * 100}%` }}
-                    />
-                  </Hint>
+                  <span
+                    key={key}
+                    className={cn("h-full shrink-0", colour)}
+                    style={{ width: `${(size / total) * 100}%` }}
+                  />
                 ),
             )}
         </div>
