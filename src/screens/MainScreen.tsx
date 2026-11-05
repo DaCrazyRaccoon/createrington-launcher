@@ -497,6 +497,9 @@ export function MainScreen({
               library={library}
               membership={profile.membership}
               curseforge={curseforge}
+              createringtonPacksShown={
+                settings.stored?.createringtonPacksShown ?? true
+              }
               notice={notice}
               onOpen={(id) => openInstance(id, "open")}
               onRun={(id) => openInstance(id, "run")}

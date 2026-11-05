@@ -45,6 +45,7 @@ const HIDEABLE: { field: ShownField; name: string; hint: string }[] = [
 ];
 
 const START_NAME = "Start page";
+const PACKS_NAME = "Createrington packs";
 
 interface PreferencesRowsProps {
   form: SettingsForm;
@@ -91,6 +92,18 @@ export function PreferencesRows({
             />
           </SettingRow>
         ))}
+      </SettingsSection>
+      <SettingsSection title="Library">
+        <SettingRow
+          name={PACKS_NAME}
+          hint="The Createrington tab when adding an instance"
+        >
+          <Switch
+            checked={values.createringtonPacksShown}
+            aria-label={PACKS_NAME}
+            onCheckedChange={(on) => change({ createringtonPacksShown: on })}
+          />
+        </SettingRow>
       </SettingsSection>
     </>
   );

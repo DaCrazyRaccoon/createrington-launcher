@@ -41,6 +41,7 @@ interface LibraryPageProps {
   library: Library;
   membership: Membership;
   curseforge: CurseforgeAccess | null;
+  createringtonPacksShown: boolean;
   notice: ReactNode;
   onOpen: (id: string) => void;
   onRun: (id: string) => void;
@@ -76,6 +77,7 @@ export function LibraryPage({
   library,
   membership,
   curseforge,
+  createringtonPacksShown,
   notice,
   onOpen,
   onRun,
@@ -277,6 +279,7 @@ export function LibraryPage({
         featuredFailed={library.featuredFailed}
         membership={membership}
         curseforge={curseforge}
+        createringtonPacksShown={createringtonPacksShown}
         onInstallPack={onInstallPack}
         onCreated={created}
         onImported={imported}

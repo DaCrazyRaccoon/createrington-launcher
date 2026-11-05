@@ -48,6 +48,9 @@ pub(crate) struct LauncherSettings {
     pub screenshots_shown: bool,
     #[serde(skip_serializing_if = "is_on")]
     pub schematics_shown: bool,
+    /// Whether the Add instance window offers the Createrington packs.
+    #[serde(skip_serializing_if = "is_on")]
+    pub createrington_packs_shown: bool,
     #[serde(skip_serializing_if = "InterfaceScale::is_default")]
     pub interface_scale: InterfaceScale,
     #[serde(
@@ -139,6 +142,7 @@ impl Default for LauncherSettings {
             saves_shown: true,
             screenshots_shown: true,
             schematics_shown: true,
+            createrington_packs_shown: true,
             interface_scale: InterfaceScale::default(),
             reduce_motion: ReduceMotion::default(),
             theme: Theme::default(),
@@ -373,6 +377,7 @@ mod tests {
             start_page: StartPage::Library,
             servers_shown: false,
             schematics_shown: false,
+            createrington_packs_shown: false,
             interface_scale: InterfaceScale::nearest(120.0),
             reduce_motion: ReduceMotion::On,
             theme: Theme::Light,
@@ -388,6 +393,7 @@ mod tests {
                 "startPage": "library",
                 "serversShown": false,
                 "schematicsShown": false,
+                "createringtonPacksShown": false,
                 "interfaceScale": 120,
                 "reduceMotion": "on",
                 "theme": "light"
