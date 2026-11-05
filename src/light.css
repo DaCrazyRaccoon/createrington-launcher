@@ -29,23 +29,24 @@
   --sidebar-ring: oklch(0.6 0.012 285.885);
   --discord: oklch(0.577 0.209 273.854);
   --discord-foreground: oklch(0.45 0.16 274);
+  --hover: oklch(0.21 0.01 285.885 / 5%);
+  --selected: oklch(0.21 0.01 285.885 / 9%);
+  --edge: oklch(0.21 0.01 285.885 / 10%);
+  --focus: oklch(0.4 0.01 285.885);
 }
 
-:root:not(.dark) .mc-btn:focus-visible {
-  outline-color: var(--foreground);
-}
-
-:root:not(.dark) .mc-btn--outline {
+:root:not(.dark) .mc-btn--outline:not(.dark *) {
   --mc-face: var(--card);
   --mc-ring: oklch(1 0 0 / 0.7);
   --mc-base: oklch(from var(--background) calc(l - 0.16) c h);
 }
 
-:root:not(.dark) .mc-btn--secondary {
+:root:not(.dark) .mc-btn--secondary:not(.dark *) {
   --mc-base: oklch(from var(--secondary) calc(l - 0.16) c h);
 }
 
-:root:not(.dark) .mc-btn--outline:not(:disabled):hover,
-:root:not(.dark) .mc-btn--block.mc-btn--secondary:not(:disabled):hover {
+:root:not(.dark) .mc-btn--outline:not(:disabled, .dark *):hover,
+:root:not(.dark)
+  .mc-btn--block.mc-btn--secondary:not(:disabled, .dark *):hover {
   filter: brightness(0.96);
 }
