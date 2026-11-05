@@ -1,19 +1,13 @@
 import { Switch } from "@createrington/ui";
 import type { ReduceMotion } from "@/lib/settings";
-import type { Theme } from "@/lib/theme";
 import { Choices } from "@/pages/settings/components/Choices";
+import { ThemeCards } from "@/pages/settings/components/ThemeCards";
 import type {
   SettingsForm,
   SettingsValues,
 } from "@/pages/settings/hooks/use-settings-form";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 import { ValueSlider } from "@/components/ui/value-slider";
-
-const THEMES: { value: Theme; label: string }[] = [
-  { value: "dark", label: "Dark" },
-  { value: "light", label: "Light" },
-  { value: "system", label: "System" },
-];
 
 const MOTION: { value: ReduceMotion; label: string }[] = [
   { value: "system", label: "System" },
@@ -42,11 +36,10 @@ export function AppearanceRows({
   return (
     <>
       <SettingsSection title="Display">
-        <SettingRow name={THEME_NAME} hint="Colours of the launcher">
-          <Choices
+        <SettingRow name={THEME_NAME} hint="Colours of the launcher" stacked>
+          <ThemeCards
             name={THEME_NAME}
             value={values.theme}
-            options={THEMES}
             onChoose={(theme) => change({ theme })}
           />
         </SettingRow>
