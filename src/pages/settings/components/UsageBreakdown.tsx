@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { cn, Skeleton } from "@createrington/ui";
 import {
+  Boxes,
   ChevronDown,
   ChevronUp,
   Coffee,
@@ -18,17 +19,17 @@ import { sizeLabel } from "@/lib/saves";
 import type { LogsUsage, StorageUsage } from "@/lib/storage";
 import { showFailure } from "@/lib/toasts";
 import { InstanceIcon } from "@/components/instance-icon";
+import { Count } from "@/components/ui/count";
 import { IconButton } from "@/components/ui/icon-button";
 import { Row } from "@/components/ui/row";
 
-const INSTANCES_SHOWN = 4;
-
+const MODPACKS_COLOUR = "bg-primary/60";
 const INSTANCE_COLOURS = [
-  "bg-chart-1",
-  "bg-chart-2",
-  "bg-chart-3",
-  "bg-chart-4",
-  "bg-chart-5",
+  "bg-primary/60",
+  "bg-primary/45",
+  "bg-primary/32",
+  "bg-primary/22",
+  "bg-primary/14",
 ];
 
 const PARTS: {
@@ -40,37 +41,37 @@ const PARTS: {
   {
     name: "Minecraft, libraries and assets",
     icon: Package,
-    colour: "bg-foreground/70",
+    colour: "bg-foreground/40",
     of: (usage) => usage?.minecraft ?? null,
   },
   {
     name: "Java runtimes",
     icon: Coffee,
-    colour: "bg-foreground/55",
+    colour: "bg-foreground/30",
     of: (usage) => usage?.java ?? null,
   },
   {
     name: "Mod loaders",
     icon: Puzzle,
-    colour: "bg-foreground/40",
+    colour: "bg-foreground/22",
     of: (usage) => usage?.loaders ?? null,
   },
   {
     name: "Cache",
     icon: Database,
-    colour: "bg-foreground/28",
+    colour: "bg-foreground/16",
     of: (usage) => usage?.cache ?? null,
   },
   {
     name: "Logs",
     icon: ScrollText,
-    colour: "bg-foreground/18",
+    colour: "bg-foreground/11",
     of: (_, logs) => logs?.total ?? null,
   },
   {
     name: "Settings and history",
     icon: FileCog,
-    colour: "bg-foreground/10",
+    colour: "bg-foreground/7",
     of: (usage) => usage?.data ?? null,
   },
 ];
@@ -90,8 +91,8 @@ interface UsageBreakdownProps {
   logs: LogsUsage | null;
 }
 
-function rowsOf({ instances, usage, logs }: UsageBreakdownProps): UsageRow[] {
-  const ofInstances = (instances ?? []).map((instance, index) => ({
+function instanceRowsOf({ instances, usage }: UsageBreakdownProps): UsageRow[] {
+  return (instances ?? []).map((instance, index) => ({
     key: instance.id,
     colour: INSTANCE_COLOURS[index % INSTANCE_COLOURS.length] ?? "",
     icon: (
@@ -103,19 +104,34 @@ function rowsOf({ instances, usage, logs }: UsageBreakdownProps): UsageRow[] {
       null,
     folder: instance.id,
   }));
-  const ofParts = PARTS.map(({ name, icon: Icon, colour, of }) => ({
+}
+
+function partRowsOf({ usage, logs }: UsageBreakdownProps): UsageRow[] {
+  return PARTS.map(({ name, icon: Icon, colour, of }) => ({
     key: name,
     colour,
-    icon: (
-      <span className="flex size-5 items-center justify-center">
-        <Icon className="text-muted-foreground size-4" />
-      </span>
-    ),
+    icon: <PartIcon icon={Icon} />,
     name,
     size: of(usage, logs),
     folder: null,
   }));
-  return [...ofInstances, ...ofParts];
+}
+
+function sumOf(rows: UsageRow[]): number | null {
+  let sum = 0;
+  for (const row of rows) {
+    if (row.size === null) return null;
+    sum += row.size;
+  }
+  return sum;
+}
+
+function PartIcon({ icon: Icon }: { icon: LucideIcon }) {
+  return (
+    <span className="flex size-5 shrink-0 items-center justify-center">
+      <Icon className="text-muted-foreground size-4" />
+    </span>
+  );
 }
 
 function Size({ bytes }: { bytes: number | null }) {
@@ -126,12 +142,16 @@ function Size({ bytes }: { bytes: number | null }) {
   );
 }
 
-function UsageLine({ row }: { row: UsageRow }) {
+function Swatch({ colour }: { colour: string }) {
+  return <span className={cn("size-2.5 shrink-0 rounded-full", colour)} />;
+}
+
+function UsageLine({ row, nested }: { row: UsageRow; nested?: boolean }) {
   const { colour, icon, name, size, folder } = row;
 
   return (
-    <li className="flex h-9 items-center gap-2.5">
-      <span className={cn("size-2.5 shrink-0 rounded-full", colour)} />
+    <li className={cn("flex h-9 items-center gap-2.5", nested && "pl-5")}>
+      <Swatch colour={colour} />
       {icon}
       <span className="min-w-0 flex-1 truncate">{name}</span>
       <Size bytes={size} />
@@ -151,14 +171,12 @@ function UsageLine({ row }: { row: UsageRow }) {
 }
 
 export function UsageBreakdown(props: UsageBreakdownProps) {
-  const { usage, logs } = props;
+  const { instances, usage, logs } = props;
   const [expanded, setExpanded] = useState(false);
-  const rows = rowsOf(props);
+  const modpacks = instanceRowsOf(props);
+  const parts = partRowsOf(props);
   const total = usage && logs ? usage.total + logs.total : null;
-  const instances = rows.filter((row) => row.folder !== null);
-  const parts = rows.filter((row) => row.folder === null);
-  const hidden = Math.max(0, instances.length - INSTANCES_SHOWN);
-  const shown = expanded ? instances : instances.slice(0, INSTANCES_SHOWN);
+  const Chevron = expanded ? ChevronUp : ChevronDown;
 
   return (
     <div className="flex flex-col gap-3">
@@ -172,7 +190,7 @@ export function UsageBreakdown(props: UsageBreakdownProps) {
       ) : (
         <div className="bg-muted flex h-2.5 overflow-hidden rounded-full">
           {total > 0 &&
-            rows.map(
+            [...modpacks, ...parts].map(
               ({ key, colour, size }) =>
                 size !== null &&
                 size > 0 && (
@@ -186,24 +204,26 @@ export function UsageBreakdown(props: UsageBreakdownProps) {
         </div>
       )}
       <ul className="flex flex-col">
-        {shown.map((row) => (
-          <UsageLine key={row.key} row={row} />
-        ))}
-        {hidden > 0 && (
-          <li>
-            <Row
-              className="h-9 w-full justify-center gap-1 text-[13px] font-medium [&_svg]:size-3.5"
-              onClick={() => setExpanded((now) => !now)}
-            >
-              {expanded ? "Show fewer" : `Show ${hidden} more`}
-              {expanded ? (
-                <ChevronUp className="text-muted-foreground" />
-              ) : (
-                <ChevronDown className="text-muted-foreground" />
-              )}
-            </Row>
-          </li>
-        )}
+        <li className="-mx-2">
+          <Row
+            className="h-9 w-full gap-2.5 px-2"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((now) => !now)}
+          >
+            <Swatch colour={MODPACKS_COLOUR} />
+            <PartIcon icon={Boxes} />
+            <span className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span className="truncate">Modpacks</span>
+              {instances && <Count>{instances.length}</Count>}
+            </span>
+            <Size bytes={sumOf(modpacks)} />
+            <span className="text-muted-foreground flex size-7 shrink-0 items-center justify-center [&_svg]:size-4">
+              <Chevron />
+            </span>
+          </Row>
+        </li>
+        {expanded &&
+          modpacks.map((row) => <UsageLine key={row.key} row={row} nested />)}
         {parts.map((row) => (
           <UsageLine key={row.key} row={row} />
         ))}
