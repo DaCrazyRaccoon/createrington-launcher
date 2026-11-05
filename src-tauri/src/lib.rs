@@ -1,6 +1,7 @@
 mod adapters;
 mod commands;
 mod error;
+mod notify;
 mod plugins;
 mod schemes;
 mod window;
@@ -43,7 +44,8 @@ pub fn run() {
         .plugin(plugins::log())
         .plugin(plugins::single_instance())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init());
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init());
     builder = schemes::register(builder);
     if let Some(source) = config::update_source() {
         builder = builder.plugin(

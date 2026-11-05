@@ -371,6 +371,13 @@ impl Game {
         launcher.theme
     }
 
+    /// Whether the player wants a desktop notification when an install finishes while the window is minimised. On until chosen otherwise.
+    pub async fn install_notifications(&self) -> bool {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.install_notifications
+    }
+
     /// Starts the game of this instance and returns when it has ended. With `quick_play`, the game joins that server or opens that world instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.
     pub async fn play(
         &self,
