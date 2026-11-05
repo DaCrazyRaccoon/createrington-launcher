@@ -24,6 +24,7 @@ export type LauncherChange = {
   createringtonPacksShown?: boolean;
   releaseNotesShown?: boolean;
   installNotifications?: boolean;
+  systemWindowFrame?: boolean;
   /**
    * The scale in percent, moved onto the nearest step within the range the launcher allows.
    */

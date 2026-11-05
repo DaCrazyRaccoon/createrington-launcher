@@ -29,6 +29,7 @@ export type SettingsValues = {
   createringtonPacksShown: boolean;
   releaseNotesShown: boolean;
   installNotifications: boolean;
+  systemWindowFrame: boolean;
   interfaceScale: number;
   reduceMotion: ReduceMotion;
   theme: Theme;
@@ -56,6 +57,7 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     createringtonPacksShown: stored.createringtonPacksShown,
     releaseNotesShown: stored.releaseNotesShown,
     installNotifications: stored.installNotifications,
+    systemWindowFrame: stored.systemWindowFrame,
     interfaceScale: stored.interfaceScale.percent,
     reduceMotion: stored.reduceMotion,
     theme: stored.theme,

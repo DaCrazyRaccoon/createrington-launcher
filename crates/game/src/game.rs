@@ -378,6 +378,13 @@ impl Game {
         launcher.install_notifications
     }
 
+    /// Whether the window wears the system's frame instead of the launcher's own title bar. Off until chosen otherwise.
+    pub async fn system_window_frame(&self) -> bool {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.system_window_frame
+    }
+
     /// Starts the game of this instance and returns when it has ended. With `quick_play`, the game joins that server or opens that world instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.
     pub async fn play(
         &self,

@@ -121,11 +121,13 @@ pub fn run() {
             });
             let scale = tauri::async_runtime::block_on(app.state::<Game>().interface_scale());
             let theme = tauri::async_runtime::block_on(app.state::<Game>().theme());
+            let frame = tauri::async_runtime::block_on(app.state::<Game>().system_window_frame());
             let windows = &app.config().app.windows;
             for window in windows.iter().filter(|window| !window.create) {
                 let built = WebviewWindowBuilder::from_config(app.handle(), window)?
                     .data_directory(layout.webview())
-                    .initialization_script(window::theme_script(theme))
+                    .initialization_script(window::theme_script(theme, frame))
+                    .decorations(frame)
                     .visible(false)
                     .focused(launched.is_none())
                     .build()?;

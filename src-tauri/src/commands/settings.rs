@@ -48,6 +48,7 @@ pub async fn launcher_settings_save(
     let downloads = change.parallel_downloads.is_some();
     let scales = change.interface_scale.is_some();
     let colours = change.theme.is_some();
+    let frames = change.system_window_frame.is_some();
     let saving = game.save_launcher_settings(change);
     let saved = match switches {
         true => {
@@ -71,6 +72,11 @@ pub async fn launcher_settings_save(
     if colours {
         if let Err(error) = window::paint_theme(&window, saved.theme) {
             log::warn!("could not colour the window: {error}");
+        }
+    }
+    if frames {
+        if let Err(error) = window.set_decorations(saved.system_window_frame) {
+            log::warn!("could not change the window frame: {error}");
         }
     }
     Ok(saved)
