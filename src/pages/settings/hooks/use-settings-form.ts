@@ -7,6 +7,7 @@ import {
 } from "@/lib/curseforge";
 import {
   getLauncherSettings,
+  resetLauncherSettings,
   saveLauncherSettings,
   type LauncherChange,
   type LauncherValues,
@@ -41,6 +42,7 @@ export interface SettingsForm {
   stored: LauncherValues | null;
   keyStatus: KeyStatus | null;
   draft: Draft<SettingsValues>;
+  reset: () => Promise<void>;
 }
 
 const SCOPE = "launcher";
@@ -112,10 +114,16 @@ export function useSettingsForm(): SettingsForm {
   };
 
   const values = stored && keyStatus ? valuesOf(stored, keyStatus) : null;
+  const draft = useDraft(values, SCOPE, store);
 
   return {
     stored,
     keyStatus,
-    draft: useDraft(values, SCOPE, store),
+    draft,
+    reset: async () => {
+      const values = await resetLauncherSettings();
+      draft.revert();
+      setStored(values);
+    },
   };
 }

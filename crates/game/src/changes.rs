@@ -242,6 +242,18 @@ impl Game {
         LauncherValues::of(&launcher, memory::total_memory_mb())
     }
 
+    /// Forgets every launcher setting: the file goes, so the defaults serve from now on. Answers with them. The settings of the instances stay, and so does everything outside the file: accounts and keys.
+    pub async fn reset_launcher_settings(&self) -> Result<LauncherValues, GameError> {
+        let _saving = self.saving.lock().await;
+        settings::remove(&self.settings)
+            .await
+            .map_err(GameError::Settings)?;
+        Ok(LauncherValues::of(
+            &LauncherSettings::default(),
+            memory::total_memory_mb(),
+        ))
+    }
+
     /// The settings of this instance its Options page shows.
     pub async fn options(&self, instance: &Instance, context: JvmContext<'_>) -> InstanceOptions {
         InstanceOptions {
@@ -481,6 +493,33 @@ mod tests {
 
         assert!(stored.discord_presence);
         assert!(!dir.join("settings.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_reset_forgets_every_launcher_setting_and_leaves_an_instance_its_own() {
+        let dir = scratch_dir("reset-launcher");
+        let game = game_in(&dir);
+        let instance = instance_in(&dir).await;
+        let settings_file = dir.join("settings.json");
+        game.save_launcher_settings(LauncherChange {
+            discord_presence: Some(false),
+            theme: Some(Theme::System),
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
+        game.set_custom_memory(&instance, Some(2048)).await.unwrap();
+        assert!(settings_file.is_file());
+
+        let reset = game.reset_launcher_settings().await.unwrap();
+
+        assert!(reset.discord_presence);
+        assert_eq!(reset.theme, Theme::Dark);
+        assert_eq!(game.launcher_settings().await, reset);
+        assert!(!settings_file.exists());
+        assert_eq!(game.memory(&instance).await.in_effect_mb(), 2048);
+        assert!(game.reset_launcher_settings().await.is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

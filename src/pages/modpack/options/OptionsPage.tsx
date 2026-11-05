@@ -56,12 +56,15 @@ export function OptionsPage({
   const chooseCustom = (customMb: number) => draft.change({ customMb });
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div
+      className="group/bar relative flex min-h-0 flex-1 flex-col"
+      data-bar={draft.changed || draft.saving ? "shown" : "hidden"}
+    >
       <section
         aria-label="Options"
         className="bg-card border-border relative min-h-0 flex-1 overflow-y-auto border-t"
       >
-        <div className="flex max-w-175 flex-col gap-5 px-6 pt-5 pb-22">
+        <div className="flex max-w-175 flex-col gap-5 px-6 pt-5 pb-5 group-data-[bar=shown]/bar:pb-22">
           <SettingsSection title="Contents">
             <SettingRow
               name="Content management"

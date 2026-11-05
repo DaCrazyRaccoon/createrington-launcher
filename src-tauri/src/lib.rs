@@ -127,6 +127,11 @@ pub fn run() {
                 theme,
                 system_window_frame: frame,
             } = tauri::async_runtime::block_on(app.state::<Game>().window_settings());
+            match launcher_install::clear_marked_webview(&layout) {
+                Ok(true) => log::info!("the web cache was cleared"),
+                Ok(false) => {}
+                Err(error) => log::warn!("the web cache could not be cleared: {error}"),
+            }
             let windows = &app.config().app.windows;
             for window in windows.iter().filter(|window| !window.create) {
                 let built = WebviewWindowBuilder::from_config(app.handle(), window)?
@@ -184,6 +189,13 @@ pub fn run() {
             commands::launcher::release_notes_seen,
             commands::launcher::logs_open,
             commands::launcher::window_show,
+            commands::troubleshooting::data_open,
+            commands::troubleshooting::cache_usage,
+            commands::troubleshooting::cache_clear,
+            commands::troubleshooting::java_remove,
+            commands::troubleshooting::diagnostics,
+            commands::troubleshooting::launcher_log_share,
+            commands::troubleshooting::launcher_settings_reset,
             commands::update::update_check,
             commands::update::update_install,
             commands::update::update_progress,

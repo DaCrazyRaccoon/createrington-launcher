@@ -47,37 +47,68 @@ pub async fn launcher_settings_save(
     let switches = change.discord_presence.is_some()
         || change.discord_shows_modpack.is_some()
         || change.discord_shows_server.is_some();
-    let downloads = change.parallel_downloads.is_some();
-    let scales = change.interface_scale.is_some();
-    let colours = change.theme.is_some();
-    let frames = change.system_window_frame.is_some();
+    let applied = Applied::of(&change);
     let saving = game.save_launcher_settings(change);
     let saved = match switches {
         true => presence.switch_after(saving, presence_setting).await?,
         false => saving.await?,
     };
-    if downloads {
+    apply(&saved, applied, &window, &installers);
+    Ok(saved)
+}
+
+pub(super) struct Applied {
+    downloads: bool,
+    scales: bool,
+    colours: bool,
+    frames: bool,
+}
+
+impl Applied {
+    pub(super) const ALL: Self = Self {
+        downloads: true,
+        scales: true,
+        colours: true,
+        frames: true,
+    };
+
+    fn of(change: &LauncherChange) -> Self {
+        Self {
+            downloads: change.parallel_downloads.is_some(),
+            scales: change.interface_scale.is_some(),
+            colours: change.theme.is_some(),
+            frames: change.system_window_frame.is_some(),
+        }
+    }
+}
+
+pub(super) fn apply(
+    saved: &LauncherValues,
+    applied: Applied,
+    window: &WebviewWindow,
+    installers: &Installers,
+) {
+    if applied.downloads {
         installers.set_parallel_downloads(ParallelDownloads::nearest(
             saved.parallel_downloads.count.into(),
         ));
     }
-    if scales {
+    if applied.scales {
         let scale = InterfaceScale::nearest(saved.interface_scale.percent.into());
-        if let Err(error) = window::fit_scale(&window, scale) {
+        if let Err(error) = window::fit_scale(window, scale) {
             log::warn!("could not scale the window: {error}");
         }
     }
-    if colours {
-        if let Err(error) = window::paint_theme(&window, saved.theme) {
+    if applied.colours {
+        if let Err(error) = window::paint_theme(window, saved.theme) {
             log::warn!("could not colour the window: {error}");
         }
     }
-    if frames {
+    if applied.frames {
         if let Err(error) = window.set_decorations(saved.system_window_frame) {
             log::warn!("could not change the window frame: {error}");
         }
     }
-    Ok(saved)
 }
 
 #[tauri::command]

@@ -16,6 +16,7 @@ use crate::{
     history::{DownloadHistory, HistoryError},
     installer::{InstallStatus, Installer, RunningDownload},
     instance::{Instance, InstanceId, Instances},
+    java::{self, JavaRuntime},
     latest::Latest,
     layout::Layout,
     loader::{LoaderKind, LoaderSources, LoaderVersion},
@@ -23,6 +24,7 @@ use crate::{
     mojang::{Mojang, Releases},
     runtime::Held,
     tidy::{self, Tidied},
+    upkeep::{self, CacheUsage},
 };
 
 /// How long Mojang's list of versions is taken without asking again. A release comes out a few times a year.
@@ -279,23 +281,70 @@ impl Installers {
         &self,
         game_running: impl FnOnce() -> bool,
     ) -> Result<Option<Tidied>, InstallError> {
+        let Some(_held) = self.claim_shared().await? else {
+            return Ok(None);
+        };
+        if self.any_running() || game_running() {
+            return Ok(None);
+        }
+        tidy::tidy(&self.shared).await.map(Some)
+    }
+
+    /// What the cache holds.
+    pub async fn cache_usage(&self) -> CacheUsage {
+        upkeep::usage(&self.shared.layout).await
+    }
+
+    /// Empties the cache: what the sites said about projects, the leftovers of interrupted downloads, and the web cache of the window, which goes when the launcher starts next. Refused with `InProgress` while an install holds the shared folder or a run of any instance is on, and with `GameRunning` while `game_running` says a game is.
+    pub async fn clear_cache(
+        &self,
+        game_running: impl FnOnce() -> bool,
+    ) -> Result<(), InstallError> {
+        let _held = self.at_rest(game_running).await?;
+        upkeep::clear(&self.shared).await
+    }
+
+    /// Removes every Java runtime from the shared folder, so the next install or game start downloads it anew. Refused as `clear_cache` is.
+    pub async fn remove_java(
+        &self,
+        game_running: impl FnOnce() -> bool,
+    ) -> Result<(), InstallError> {
+        let _held = self.at_rest(game_running).await?;
+        upkeep::remove_java(&self.shared).await
+    }
+
+    /// The Java runtimes the launcher installed for itself, by component.
+    pub async fn java_runtimes(&self) -> Result<Vec<JavaRuntime>, InstallError> {
+        java::runtimes(&self.shared.layout.shared()).await
+    }
+
+    /// The shared folder held with nothing running, or why not.
+    async fn at_rest(&self, game_running: impl FnOnce() -> bool) -> Result<Held<'_>, InstallError> {
+        let Some(held) = self.claim_shared().await? else {
+            return Err(InstallError::InProgress);
+        };
+        if self.any_running() {
+            return Err(InstallError::InProgress);
+        }
+        if game_running() {
+            return Err(InstallError::GameRunning);
+        }
+        Ok(held)
+    }
+
+    async fn claim_shared(&self) -> Result<Option<Held<'_>>, InstallError> {
         let folder = self.shared.layout.shared();
         let claimed = tokio::task::spawn_blocking(move || SharedLock::try_claim(&folder))
             .await
             .map_err(|error| InstallError::Disk(io::Error::other(error)))?
             .map_err(InstallError::Disk)?;
-        let Some(lock) = claimed else {
-            return Ok(None);
-        };
-        let _held = Held::new(lock, &self.shared.holding);
-        let running = self
-            .installers()
+        Ok(claimed.map(|lock| Held::new(lock, &self.shared.holding)))
+    }
+
+    fn any_running(&self) -> bool {
+        self.installers()
             .values()
-            .any(|installer| installer.running.is_claimed());
-        if running || game_running() {
-            return Ok(None);
-        }
-        tidy::tidy(&self.shared).await.map(Some)
+            .any(|installer| installer.running.is_claimed())
     }
 
     /// Chooses how many files every installer downloads at once, from its next batch on.

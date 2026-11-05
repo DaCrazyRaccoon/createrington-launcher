@@ -33,6 +33,8 @@ const SETTINGS_FILE: &str = "launcher.json";
 const LOG_PREFIX: &str = "game-";
 const LOG_SUFFIX: &str = "log";
 const PREVIOUS_LOG_SUFFIX: &str = "previous.log";
+/// The launcher's own log, as the log plugin of the window names it.
+const LAUNCHER_LOG: &str = "launcher.log";
 const LAUNCHER_NAME: &str = "createrington-launcher";
 const USER_TYPE: &str = "msa";
 const WINDOW_POLL: Duration = Duration::from_millis(500);
@@ -536,6 +538,11 @@ impl Game {
         share: &LogShare,
     ) -> Result<String, GameError> {
         Ok(share.share(&self.log_of(instance)).await?)
+    }
+
+    /// Uploads the launcher's own log, as `share_log` does a game's, and answers with the address it can be read at.
+    pub async fn share_launcher_log(&self, share: &LogShare) -> Result<String, GameError> {
+        Ok(share.share(&self.logs.join(LAUNCHER_LOG)).await?)
     }
 
     /// Deletes the output the game of this instance left behind. For an instance that is gone.

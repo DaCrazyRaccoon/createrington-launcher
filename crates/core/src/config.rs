@@ -18,6 +18,15 @@ pub enum Channel {
 }
 
 impl Channel {
+    /// The channel as `LAUNCHER_CHANNEL` names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dev => "dev",
+            Self::Staging => "staging",
+            Self::Production => "production",
+        }
+    }
+
     /// The release notes file this channel ships, relative to `release-notes/`.
     pub fn notes_file(self) -> Option<&'static str> {
         match self {

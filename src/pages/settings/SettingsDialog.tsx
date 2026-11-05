@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import {
-  Button,
   Dialog,
   DialogDescription,
   DialogTitle,
@@ -9,8 +8,8 @@ import {
 } from "@createrington/ui";
 import {
   AppWindow,
-  FolderOpen,
   Gamepad2,
+  Hammer,
   Palette,
   Plug,
   SlidersHorizontal,
@@ -18,25 +17,30 @@ import {
 } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
-import { openLogFolder } from "@/lib/logs";
 import { gigabytes } from "@/lib/memory";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { showFailure } from "@/lib/toasts";
 import { AppearanceRows } from "@/pages/settings/components/AppearanceRows";
 import { IntegrationsRows } from "@/pages/settings/components/IntegrationsRows";
 import { OwnValues } from "@/pages/settings/components/OwnValues";
 import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
 import { PreferencesRows } from "@/pages/settings/components/PreferencesRows";
+import { TroubleshootingRows } from "@/pages/settings/components/TroubleshootingRows";
 import { useOverrides } from "@/pages/settings/hooks/use-overrides";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SaveBar } from "@/components/save-bar";
+import { CloseButton } from "@/components/ui/close-button";
 import { DialogContent } from "@/components/ui/dialog";
 import { MemorySlider } from "@/components/ui/memory-slider";
-import { SettingRow, SettingText } from "@/components/ui/setting-rows";
+import { SettingText } from "@/components/ui/setting-rows";
 import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
 export type SettingsSection =
-  "game" | "launcher" | "appearance" | "preferences" | "integrations";
+  | "game"
+  | "launcher"
+  | "appearance"
+  | "preferences"
+  | "integrations"
+  | "troubleshooting";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "game", label: "Game", icon: Gamepad2 },
@@ -44,6 +48,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
   { id: "integrations", label: "Integrations", icon: Plug },
+  { id: "troubleshooting", label: "Troubleshooting", icon: Hammer },
 ];
 
 interface SettingsDialogProps {
@@ -52,6 +57,7 @@ interface SettingsDialogProps {
   info: LauncherInfo | null;
   form: SettingsForm;
   playing: boolean;
+  busy: boolean;
   onSectionChange: (section: SettingsSection) => void;
   onOpenOptions: (instance: string) => void;
   onClose: () => void;
@@ -59,19 +65,25 @@ interface SettingsDialogProps {
 
 function Section({
   id,
+  onClose,
   children,
 }: {
   id: SettingsSection;
+  onClose: () => void;
   children: ReactNode;
 }) {
   const label = SECTIONS.find((section) => section.id === id)?.label;
 
   return (
     <TabsContent value={id} className="min-h-0 overflow-y-auto" tabIndex={-1}>
-      <div className="flex flex-col gap-5 px-7 pt-5 pb-22">
-        <h2 className="flex h-8 items-center text-base font-semibold">
-          {label}
-        </h2>
+      <div className="bg-background sticky top-0 z-10 px-7 pt-5">
+        <div className="flex h-8 items-center justify-between gap-4">
+          <h2 className="text-base font-semibold">{label}</h2>
+          <CloseButton label="Close" onClick={onClose} />
+        </div>
+        <div className="from-background pointer-events-none absolute inset-x-0 top-full h-8 bg-linear-to-b to-transparent" />
+      </div>
+      <div className="flex flex-col gap-5 px-7 pt-5 pb-5 group-data-[bar=shown]/bar:pb-22">
         {children}
       </div>
     </TabsContent>
@@ -102,6 +114,7 @@ export function SettingsDialog({
   info,
   form,
   playing,
+  busy,
   onSectionChange,
   onOpenOptions,
   onClose,
@@ -120,6 +133,7 @@ export function SettingsDialog({
       <DialogContent
         size="large"
         className="overflow-hidden text-sm"
+        showCloseButton={false}
         onInteractOutside={keepOpenOnTitleBar}
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
@@ -148,8 +162,11 @@ export function SettingsDialog({
             </div>
             {info && <AboutFooter info={info} />}
           </div>
-          <div className="relative flex min-w-0 flex-1 flex-col">
-            <Section id="game">
+          <div
+            className="group/bar relative flex min-w-0 flex-1 flex-col"
+            data-bar={draft.changed || draft.saving ? "shown" : "hidden"}
+          >
+            <Section id="game" onClose={onClose}>
               {stored && draft.values && (
                 <div className="flex min-h-9 items-center justify-between gap-4">
                   <div>
@@ -179,27 +196,20 @@ export function SettingsDialog({
                 </div>
               )}
             </Section>
-            <Section id="launcher">
+            <Section id="launcher" onClose={onClose}>
               <ParallelDownloadsRow form={form} />
-              <SettingRow name="Launcher log">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openLogFolder().catch(showFailure)}
-                >
-                  <FolderOpen />
-                  Open log folder
-                </Button>
-              </SettingRow>
             </Section>
-            <Section id="appearance">
+            <Section id="appearance" onClose={onClose}>
               <AppearanceRows form={form} />
             </Section>
-            <Section id="preferences">
+            <Section id="preferences" onClose={onClose}>
               <PreferencesRows form={form} />
             </Section>
-            <Section id="integrations">
+            <Section id="integrations" onClose={onClose}>
               <IntegrationsRows form={form} />
+            </Section>
+            <Section id="troubleshooting" onClose={onClose}>
+              <TroubleshootingRows form={form} open={open} busy={busy} />
             </Section>
             <SaveBar
               draft={draft}
