@@ -3,8 +3,7 @@
 // (#f16436, rgb(...)), and a hover, focus, active, pressed, selected or open
 // fill that is not the shared `bg-hover` / `bg-selected` token. A colour has
 // to come from a theme token so both themes get it. The real exceptions live
-// in one allow list in eslint.config.js; what is left over from before the
-// rule sits in eslint-suppressions.json, a baseline that only shrinks.
+// in one allow list in eslint.config.js.
 
 const PALETTE =
   "red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone";

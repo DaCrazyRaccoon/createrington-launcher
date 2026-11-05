@@ -272,7 +272,7 @@ export function Sidebar({
         )}
         onClick={onToggle}
       >
-        <span className="group-focus-visible:bg-foreground absolute inset-y-0 left-[3px] w-0.5 group-hover:bg-white/15" />
+        <span className="absolute inset-y-0 left-[3px] w-0.5 outline-1 -outline-offset-1 outline-transparent group-hover:bg-selected group-focus-visible:outline-focus" />
       </button>
 
       <div className="mb-3.5 flex flex-col gap-2">
