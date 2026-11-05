@@ -14,8 +14,11 @@ export type { Step } from "./generated/Step";
 export type { Waiting } from "./generated/Waiting";
 export type { InstallOutcome, InstallStatus, PackState };
 
-export function startInstall(instance: string): Promise<InstallOutcome> {
-  return invokeInTurn<InstallOutcome>("install_start", instance);
+export function startInstall(
+  instance: string,
+  notify = true,
+): Promise<InstallOutcome> {
+  return invokeInTurn<InstallOutcome>("install_start", instance, { notify });
 }
 
 export function installRelease(

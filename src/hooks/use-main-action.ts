@@ -367,7 +367,7 @@ export function useMainAction(
       action === "play"
         ? check().then((state) =>
             state !== null && state.action === "play"
-              ? startInstall(instance)
+              ? startInstall(instance, false)
               : null,
           )
         : startInstall(instance);

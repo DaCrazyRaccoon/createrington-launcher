@@ -6,11 +6,12 @@ use launcher_install::{
 use tauri::{AppHandle, State};
 
 use super::{all_at_rest, instance_at_rest, tidy_shared};
-use crate::notify;
+use crate::notify::{self, Purpose};
 
 #[tauri::command]
 pub async fn install_start(
     instance: InstanceId,
+    notify: bool,
     app: AppHandle,
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
@@ -23,7 +24,9 @@ pub async fn install_start(
         .modpack()
         .install(auth.inner())
         .await;
-    notify::install_done(&app, &instance.name, &result).await;
+    if notify {
+        notify::install_done(&app, &instance.name, Purpose::Install, &result).await;
+    }
     let outcome = result?;
     tidy_shared(&app);
     Ok(outcome)
@@ -45,7 +48,7 @@ pub async fn install_release(
         .modpack()
         .install_release(auth.inner(), &version)
         .await;
-    notify::install_done(&app, &instance.name, &result).await;
+    notify::install_done(&app, &instance.name, Purpose::Install, &result).await;
     let outcome = result?;
     tidy_shared(&app);
     Ok(outcome)
@@ -66,7 +69,7 @@ pub async fn install_newest(
         .modpack()
         .install_newest(auth.inner())
         .await;
-    notify::install_done(&app, &instance.name, &result).await;
+    notify::install_done(&app, &instance.name, Purpose::Install, &result).await;
     let outcome = result?;
     tidy_shared(&app);
     Ok(outcome)
@@ -91,7 +94,7 @@ pub async fn install_repair(
         .modpack()
         .repair_when(auth.inner(), no_game)
         .await;
-    notify::install_done(&app, &instance.name, &result).await;
+    notify::install_done(&app, &instance.name, Purpose::Repair, &result).await;
     Ok(result?)
 }
 
