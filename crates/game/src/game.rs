@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt, io,
     path::{Path, PathBuf},
     process::Stdio,
@@ -22,6 +22,7 @@ use crate::{
     crash::{self, CrashCause},
     error::GameError,
     java::JavaProbe,
+    logs::{self, LogsUsage, OldLogs},
     memory::{self, MemorySettings},
     preferences::{InterfaceScale, Opening, Theme},
     settings::{self, InstanceSettings, LastView, LauncherSettings},
@@ -552,6 +553,41 @@ impl Game {
             if let Err(error) = settings::remove(&file).await {
                 log::warn!("could not remove {}: {error}", file.display());
             }
+        }
+    }
+
+    /// What the log folder holds, with what `remove_old_logs` would free.
+    pub async fn logs_usage(&self, instances: &[Instance]) -> LogsUsage {
+        let old = self.old_logs(instances);
+        tokio::task::spawn_blocking(move || logs::usage(&old))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Deletes the earlier logs: the launcher's rotated ones, the output of the games before the last and of modpacks that are gone, and the game's own archived logs in each modpack whose game is not running. Answers the bytes freed.
+    pub async fn remove_old_logs(&self, instances: &[Instance]) -> u64 {
+        let old = self.old_logs(instances);
+        tokio::task::spawn_blocking(move || logs::remove(&old))
+            .await
+            .unwrap_or_default()
+    }
+
+    fn old_logs(&self, instances: &[Instance]) -> OldLogs {
+        let mut kept = HashSet::from([self.logs.join(LAUNCHER_LOG)]);
+        let mut archives = Vec::new();
+        for instance in instances {
+            let log = self.log_of(instance);
+            if self.is_running(&instance.id) {
+                kept.insert(log.with_extension(PREVIOUS_LOG_SUFFIX));
+            } else {
+                archives.push(instance.folder().join(logs::GAME_LOGS_DIR));
+            }
+            kept.insert(log);
+        }
+        OldLogs {
+            folder: self.logs.clone(),
+            kept,
+            archives,
         }
     }
 

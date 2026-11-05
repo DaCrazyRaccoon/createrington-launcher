@@ -20,6 +20,11 @@ impl Layout {
         Self { root: root.into() }
     }
 
+    /// The local data folder itself.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Java, the Minecraft client and the loader, for every instance.
     pub fn shared(&self) -> PathBuf {
         self.root.join(SHARED_DIR)

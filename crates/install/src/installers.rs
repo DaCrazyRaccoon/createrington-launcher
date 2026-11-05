@@ -23,6 +23,7 @@ use crate::{
     lock::SharedLock,
     mojang::{Mojang, Releases},
     runtime::Held,
+    storage::{self, StorageUsage},
     tidy::{self, Tidied},
     upkeep::{self, CacheUsage},
 };
@@ -293,6 +294,20 @@ impl Installers {
     /// What the cache holds.
     pub async fn cache_usage(&self) -> CacheUsage {
         upkeep::usage(&self.shared.layout).await
+    }
+
+    /// What the data folder holds, with what a tidy of the shared folder would free.
+    pub async fn storage_usage(&self) -> Result<StorageUsage, InstallError> {
+        storage::usage(&self.shared).await
+    }
+
+    /// Removes from the shared folder what no instance runs on anymore, at the player's request. Refused as `clear_cache` is.
+    pub async fn free_unused(
+        &self,
+        game_running: impl FnOnce() -> bool,
+    ) -> Result<Tidied, InstallError> {
+        let _held = self.at_rest(game_running).await?;
+        tidy::tidy(&self.shared).await
     }
 
     /// Empties the cache: what the sites said about projects, the leftovers of interrupted downloads, and the web cache of the window, which goes when the launcher starts next. Refused with `InProgress` while an install holds the shared folder or a run of any instance is on, and with `GameRunning` while `game_running` says a game is.

@@ -5,9 +5,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use serde::Serialize;
 use tokio::fs;
 
 use crate::{
+    disk::size_of,
     error::InstallError,
     installers::Shared,
     instance::{Instance, Origin},
@@ -19,8 +21,9 @@ use crate::{
     pack::{key, PackRecord, Swap, RECORD_FILE, SWAP_FILE},
 };
 
-/// What a tidy of the shared folder removed.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+/// What a tidy of the shared folder removed, or what one would remove.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct Tidied {
     /// Each part as the shared folder names it, like `minecraft/1.20.1` or `java/java-runtime-gamma`.
     pub parts: Vec<String>,
@@ -87,19 +90,54 @@ struct Doomed {
     paths: Vec<String>,
 }
 
+/// The parts that go and the files that stay, worked out from the records.
+struct Plan {
+    doomed: Vec<Doomed>,
+    kept: HashSet<String>,
+}
+
 /// Removes from the shared folder every part no instance of the channel runs on, with the files only those parts listed. A file a remaining part lists stays, and so does whatever no record lists. Nothing is removed when what an instance runs on cannot be read, or when a part that stays was recorded by a newer launcher in a way this one cannot read. The caller holds the lock on the shared folder and makes sure that nothing runs. No instance is made until the tidy ends: a new one could find a part ready that is about to go.
 pub(crate) async fn tidy(installers: &Shared) -> Result<Tidied, InstallError> {
     let shared = installers.layout.shared();
     let _creations = installers.instances.hold_creations().await;
-    let Some(needed) = needed(installers, &shared).await? else {
+    let Some(Plan { doomed, kept }) = plan(installers, &shared).await? else {
         return Ok(Tidied::default());
     };
-    let (used, unused): (Vec<Part>, Vec<Part>) = parts(&shared)
+    let tidied = tokio::task::spawn_blocking(move || remove(&shared, doomed, &kept))
+        .await
+        .map_err(|error| InstallError::Disk(io::Error::other(error)))?;
+    if !tidied.parts.is_empty() {
+        log::info!(
+            "removed {} from the shared folder, which no instance runs on anymore: {} MB freed",
+            tidied.parts.join(", "),
+            tidied.freed / 1_000_000
+        );
+    }
+    Ok(tidied)
+}
+
+/// What `tidy` would remove, with the bytes it would free, without holding anything: an estimate for the window.
+pub(crate) async fn unused(installers: &Shared) -> Result<Tidied, InstallError> {
+    let shared = installers.layout.shared();
+    let Some(Plan { doomed, kept }) = plan(installers, &shared).await? else {
+        return Ok(Tidied::default());
+    };
+    tokio::task::spawn_blocking(move || measure(&shared, doomed, &kept))
+        .await
+        .map_err(|error| InstallError::Disk(io::Error::other(error)))
+}
+
+/// `None` when nothing is to go: no part is unused, or a record cannot be read and the folder stays as it is.
+async fn plan(installers: &Shared, shared: &Path) -> Result<Option<Plan>, InstallError> {
+    let Some(needed) = needed(installers, shared).await? else {
+        return Ok(None);
+    };
+    let (used, unused): (Vec<Part>, Vec<Part>) = parts(shared)
         .await?
         .into_iter()
         .partition(|part| needed.contains(&path_key(&part.marker)));
     if unused.is_empty() {
-        return Ok(Tidied::default());
+        return Ok(None);
     }
 
     let mut kept = HashSet::new();
@@ -112,7 +150,7 @@ pub(crate) async fn tidy(installers: &Shared) -> Result<Tidied, InstallError> {
                     "the files of {} are not known to this launcher, the shared folder stays as it is",
                     part.name
                 );
-                return Ok(Tidied::default());
+                return Ok(None);
             }
         }
     }
@@ -136,18 +174,7 @@ pub(crate) async fn tidy(installers: &Shared) -> Result<Tidied, InstallError> {
             ),
         }
     }
-
-    let tidied = tokio::task::spawn_blocking(move || remove(&shared, doomed, &kept))
-        .await
-        .map_err(|error| InstallError::Disk(io::Error::other(error)))?;
-    if !tidied.parts.is_empty() {
-        log::info!(
-            "removed {} from the shared folder, which no instance runs on anymore: {} MB freed",
-            tidied.parts.join(", "),
-            tidied.freed / 1_000_000
-        );
-    }
-    Ok(tidied)
+    Ok(Some(Plan { doomed, kept }))
 }
 
 /// The markers of every part an instance of the channel runs on, as `path_key` gives them. `None` when what an instance runs on cannot be read.
@@ -308,6 +335,56 @@ fn remove(shared: &Path, doomed: Vec<Doomed>, kept: &HashSet<String>) -> Tidied 
     tidied
 }
 
+/// What `remove` would free, measured instead of removed.
+fn measure(shared: &Path, doomed: Vec<Doomed>, kept: &HashSet<String>) -> Tidied {
+    let mut tidied = Tidied::default();
+    let mut counted = HashSet::new();
+    for Doomed { part, paths } in doomed {
+        for path in paths {
+            if kept.contains(&key(&path)) {
+                continue;
+            }
+            let Some(relative) = safe_relative(&path) else {
+                continue;
+            };
+            let file = shared.join(relative);
+            if counted.contains(&file) {
+                continue;
+            }
+            if std::fs::symlink_metadata(&file).is_ok_and(|found| !found.is_dir()) {
+                tidied.freed += size_of(&file);
+                counted.insert(file);
+            }
+        }
+        let inside = key(&format!("{}/", part.name));
+        if !kept.iter().any(|path| path.starts_with(&inside)) {
+            tidied.freed += size_below(&part.folder, &counted);
+        }
+        tidied.parts.push(part.name);
+    }
+    tidied
+}
+
+/// The bytes under `path` that are not in `counted` already.
+fn size_below(path: &Path, counted: &HashSet<PathBuf>) -> u64 {
+    let Ok(found) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if !found.is_dir() {
+        return if counted.contains(path) {
+            0
+        } else {
+            found.len()
+        };
+    }
+    std::fs::read_dir(path).map_or(0, |entries| {
+        entries
+            .flatten()
+            .map(|entry| size_below(&entry.path(), counted))
+            .sum()
+    })
+}
+
 fn marker_gone(marker: &Path) -> io::Result<()> {
     match std::fs::remove_file(marker) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -338,18 +415,6 @@ fn removed_folder(folder: &Path) -> u64 {
             size.saturating_sub(size_of(folder))
         }
     }
-}
-
-fn size_of(path: &Path) -> u64 {
-    let Ok(found) = std::fs::symlink_metadata(path) else {
-        return 0;
-    };
-    if !found.is_dir() {
-        return found.len();
-    }
-    std::fs::read_dir(path).map_or(0, |entries| {
-        entries.flatten().map(|entry| size_of(&entry.path())).sum()
-    })
 }
 
 /// Removes `folder` and each folder above it that is left empty, up to the folders right in the shared one.
@@ -469,10 +534,16 @@ mod tests {
         assert_eq!(tidy(&setup.installers).await, Some(Tidied::default()));
 
         setup.installers.remove(&setup.old).await.unwrap();
+        let unused = super::unused(&setup.installers.shared).await.unwrap();
         let tidied = tidy(&setup.installers).await.unwrap();
 
         assert_eq!(tidied.parts, [format!("minecraft/{OLD}")]);
         assert!(tidied.freed > 0);
+        assert_eq!(unused, tidied);
+        assert_eq!(
+            super::unused(&setup.installers.shared).await.unwrap(),
+            Tidied::default()
+        );
         for gone in [
             format!("minecraft/{OLD}.json"),
             format!("minecraft/{OLD}"),
@@ -499,8 +570,10 @@ mod tests {
         setup.installers.remove(&setup.old).await.unwrap();
         setup.installers.remove(&setup.current).await.unwrap();
 
+        let unused = super::unused(&setup.installers.shared).await.unwrap();
         let mut tidied = tidy(&setup.installers).await.unwrap();
 
+        assert_eq!(unused, tidied);
         tidied.parts.sort();
         assert_eq!(
             tidied.parts,

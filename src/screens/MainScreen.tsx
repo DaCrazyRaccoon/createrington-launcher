@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import { useOptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { useContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
@@ -53,10 +60,7 @@ import { ModpackPage } from "@/pages/modpack/ModpackPage";
 import { PageFrame } from "@/components/page-frame";
 import { ReleaseNotesDialog } from "@/components/release-notes-dialog";
 import { ServersPage } from "@/pages/servers/ServersPage";
-import {
-  SettingsDialog,
-  type SettingsSection,
-} from "@/pages/settings/SettingsDialog";
+import type { SettingsSection } from "@/pages/settings/SettingsDialog";
 import { Sidebar } from "@/components/sidebar";
 import {
   StopGameDialog,
@@ -70,6 +74,12 @@ export interface PendingJoin {
 }
 
 type QuietStage = "starting" | "installing" | "playing";
+
+const SettingsDialog = lazy(() =>
+  import("@/pages/settings/SettingsDialog").then((module) => ({
+    default: module.SettingsDialog,
+  })),
+);
 
 const ANOTHER_GAME = {
   kind: "game-running",
@@ -151,8 +161,10 @@ export function MainScreen({
   );
   const sidebar = useSidebar();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("game");
+  if (settingsOpen && !settingsLoaded) setSettingsLoaded(true);
   usePresencePage(
     instance,
     settingsOpen ? "settings" : navigation.page,
@@ -566,17 +578,21 @@ export function MainScreen({
           )}
         </PageFrame>
       </div>
-      <SettingsDialog
-        open={settingsOpen}
-        section={settingsSection}
-        info={info}
-        form={settings}
-        playing={action.playing}
-        busy={library.playing !== null || downloads.active.length > 0}
-        onSectionChange={setSettingsSection}
-        onOpenOptions={openOptionsOf}
-        onClose={closeSettings}
-      />
+      {settingsLoaded && (
+        <Suspense fallback={null}>
+          <SettingsDialog
+            open={settingsOpen}
+            section={settingsSection}
+            info={info}
+            form={settings}
+            playing={action.playing}
+            busy={library.playing !== null || downloads.active.length > 0}
+            onSectionChange={setSettingsSection}
+            onOpenOptions={openOptionsOf}
+            onClose={closeSettings}
+          />
+        </Suspense>
+      )}
       <ReleaseNotesDialog view={releaseNotes} />
       <StopGameDialog
         target={stopping}

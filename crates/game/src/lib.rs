@@ -5,6 +5,7 @@ mod game;
 mod java;
 mod jvm;
 mod jvm_settings;
+mod logs;
 mod memory;
 mod overrides;
 mod preferences;
@@ -21,6 +22,7 @@ pub use game::{Game, GameExit, Player, Playtime, QuickPlay, WindowSettings};
 pub use java::JavaInfo;
 pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, OtherJava};
+pub use logs::LogsUsage;
 pub use memory::MemorySettings;
 pub use overrides::{Overrides, OwnMemory};
 pub use preferences::{
