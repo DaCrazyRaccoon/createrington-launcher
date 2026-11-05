@@ -1,5 +1,18 @@
 use std::{io, path::Path};
 
+/// Every byte at `path`: a file's own, or everything under a folder, links not followed. Nothing for what is not there.
+pub(crate) fn size_of(path: &Path) -> u64 {
+    let Ok(found) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if !found.is_dir() {
+        return found.len();
+    }
+    std::fs::read_dir(path).map_or(0, |entries| {
+        entries.flatten().map(|entry| size_of(&entry.path())).sum()
+    })
+}
+
 /// The bytes the launcher may still write on the drive that holds `path`. The folder itself need not exist yet.
 #[cfg(windows)]
 pub(crate) fn free_space(path: &Path) -> io::Result<u64> {

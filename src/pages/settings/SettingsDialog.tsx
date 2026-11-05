@@ -7,9 +7,9 @@ import {
   TabsContent,
 } from "@createrington/ui";
 import {
-  AppWindow,
   Gamepad2,
   Hammer,
+  HardDrive,
   Palette,
   Plug,
   SlidersHorizontal,
@@ -22,8 +22,8 @@ import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { AppearanceRows } from "@/pages/settings/components/AppearanceRows";
 import { IntegrationsRows } from "@/pages/settings/components/IntegrationsRows";
 import { OwnValues } from "@/pages/settings/components/OwnValues";
-import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
 import { PreferencesRows } from "@/pages/settings/components/PreferencesRows";
+import { StorageRows } from "@/pages/settings/components/StorageRows";
 import { TroubleshootingRows } from "@/pages/settings/components/TroubleshootingRows";
 import { useOverrides } from "@/pages/settings/hooks/use-overrides";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
@@ -36,18 +36,18 @@ import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
 export type SettingsSection =
   | "game"
-  | "launcher"
   | "appearance"
   | "preferences"
   | "integrations"
+  | "storage"
   | "troubleshooting";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "game", label: "Game", icon: Gamepad2 },
-  { id: "launcher", label: "Launcher", icon: AppWindow },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
   { id: "integrations", label: "Integrations", icon: Plug },
+  { id: "storage", label: "Storage", icon: HardDrive },
   { id: "troubleshooting", label: "Troubleshooting", icon: Hammer },
 ];
 
@@ -196,9 +196,6 @@ export function SettingsDialog({
                 </div>
               )}
             </Section>
-            <Section id="launcher" onClose={onClose}>
-              <ParallelDownloadsRow form={form} />
-            </Section>
             <Section id="appearance" onClose={onClose}>
               <AppearanceRows form={form} />
             </Section>
@@ -207,6 +204,9 @@ export function SettingsDialog({
             </Section>
             <Section id="integrations" onClose={onClose}>
               <IntegrationsRows form={form} />
+            </Section>
+            <Section id="storage" onClose={onClose}>
+              <StorageRows form={form} open={open} busy={busy} />
             </Section>
             <Section id="troubleshooting" onClose={onClose}>
               <TroubleshootingRows form={form} open={open} busy={busy} />

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,62 +22,29 @@ import { formatSize } from "@/lib/contents";
 import { openLogFolder } from "@/lib/logs";
 import { showFailure, showSaved } from "@/lib/toasts";
 import {
+  cacheHint,
   getDiagnostics,
   openDataFolder,
   removeJava,
   shareLauncherLog,
-  type CacheUsage,
+  WEBVIEW_LATER,
 } from "@/lib/troubleshooting";
+import { BusyButton } from "@/pages/settings/components/BusyButton";
+import { ClearCacheDialog } from "@/pages/settings/components/ClearCacheDialog";
 import { useCache } from "@/pages/settings/hooks/use-cache";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { useShare } from "@/hooks/use-share";
 import { LogShareResult } from "@/components/log-share-result";
 import { AlertDialogContent } from "@/components/ui/dialog";
-import { Hint } from "@/components/ui/hint";
 import { Muted } from "@/components/ui/muted";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
-const BUSY_HINT = "Not while a game runs or a download is on";
 const COPIED_FOR_MS = 2000;
-const WEBVIEW_LATER = "goes when the launcher starts next";
-
-const CACHE_LINES: { name: string; of: (usage: CacheUsage) => number }[] = [
-  { name: "What the content sites said about projects", of: (u) => u.projects },
-  { name: "The web cache of the window", of: (u) => u.webview },
-  { name: "Leftover downloads", of: (u) => u.leftovers },
-];
 
 interface TroubleshootingRowsProps {
   form: SettingsForm;
   open: boolean;
   busy: boolean;
-}
-
-function BusyButton({
-  busy,
-  working,
-  onClick,
-  children,
-}: {
-  busy: boolean;
-  working: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Hint text={BUSY_HINT} side="top" when={() => busy}>
-      <Button
-        variant="outline"
-        size="sm"
-        className="mb-1 aria-disabled:opacity-50"
-        disabled={working}
-        aria-disabled={busy || undefined}
-        onClick={busy ? undefined : onClick}
-      >
-        {children}
-      </Button>
-    </Hint>
-  );
 }
 
 function CopyDiagnosticsButton() {
@@ -182,14 +149,7 @@ export function TroubleshootingRows({
         </SettingRow>
       </SettingsSection>
       <SettingsSection title="Cache">
-        <SettingRow
-          name="Clear cache"
-          hint={
-            usage?.webviewClearing
-              ? `What the content sites said about projects, the web cache of the window and leftover downloads. The web cache ${WEBVIEW_LATER}.`
-              : "What the content sites said about projects, the web cache of the window and leftover downloads"
-          }
-        >
+        <SettingRow name="Clear cache" hint={cacheHint(usage)}>
           <div className="flex shrink-0 items-center gap-3">
             {usage && <Muted>{formatSize(usage.total)}</Muted>}
             <BusyButton
@@ -260,32 +220,12 @@ export function TroubleshootingRows({
           </Button>
         </SettingRow>
       </SettingsSection>
-      <AlertDialog open={confirmingClear} onOpenChange={setConfirmingClear}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Clear the cache?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The web cache is in use by the window, so it {WEBVIEW_LATER}.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {usage && (
-            <ul className="flex flex-col gap-1 text-[13px]">
-              {CACHE_LINES.map(({ name, of }) => (
-                <li key={name} className="flex justify-between gap-4">
-                  <span>{name}</span>
-                  <span className="text-muted-foreground tabular-nums">
-                    {formatSize(of(usage))}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={clearCache}>Clear</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ClearCacheDialog
+        open={confirmingClear}
+        usage={usage}
+        onOpenChange={setConfirmingClear}
+        onClear={clearCache}
+      />
       <AlertDialog open={confirmingReset} onOpenChange={setConfirmingReset}>
         <AlertDialogContent>
           <AlertDialogHeader>
