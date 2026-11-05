@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
-import { cn } from "@createrington/ui";
+import { useState, type ReactNode } from "react";
+import { cn, Skeleton } from "@createrington/ui";
 import {
+  ChevronDown,
+  ChevronUp,
   Coffee,
   Database,
   FileCog,
@@ -16,8 +18,10 @@ import { sizeLabel } from "@/lib/saves";
 import type { LogsUsage, StorageUsage } from "@/lib/storage";
 import { showFailure } from "@/lib/toasts";
 import { InstanceIcon } from "@/components/instance-icon";
-import { Hint } from "@/components/ui/hint";
 import { IconButton } from "@/components/ui/icon-button";
+import { Row } from "@/components/ui/row";
+
+const INSTANCES_SHOWN = 4;
 
 const INSTANCE_COLOURS = [
   "bg-chart-1",
@@ -116,16 +120,45 @@ function rowsOf({ instances, usage, logs }: UsageBreakdownProps): UsageRow[] {
 
 function Size({ bytes }: { bytes: number | null }) {
   return (
-    <span className="text-muted-foreground w-16 shrink-0 text-right text-[13px] tabular-nums">
-      {bytes === null ? "" : sizeLabel(bytes)}
+    <span className="text-muted-foreground flex w-16 shrink-0 justify-end text-[13px] tabular-nums">
+      {bytes === null ? <Skeleton className="h-3.5 w-12" /> : sizeLabel(bytes)}
     </span>
+  );
+}
+
+function UsageLine({ row }: { row: UsageRow }) {
+  const { colour, icon, name, size, folder } = row;
+
+  return (
+    <li className="flex h-9 items-center gap-2.5">
+      <span className={cn("size-2.5 shrink-0 rounded-full", colour)} />
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+      <Size bytes={size} />
+      {folder ? (
+        <IconButton
+          label={`Open the folder of ${name}`}
+          className="size-7"
+          onClick={() => openInstanceFolder(folder).catch(showFailure)}
+        >
+          <FolderOpen />
+        </IconButton>
+      ) : (
+        <span className="size-7 shrink-0" />
+      )}
+    </li>
   );
 }
 
 export function UsageBreakdown(props: UsageBreakdownProps) {
   const { usage, logs } = props;
+  const [expanded, setExpanded] = useState(false);
   const rows = rowsOf(props);
   const total = usage && logs ? usage.total + logs.total : null;
+  const instances = rows.filter((row) => row.folder !== null);
+  const parts = rows.filter((row) => row.folder === null);
+  const hidden = Math.max(0, instances.length - INSTANCES_SHOWN);
+  const shown = expanded ? instances : instances.slice(0, INSTANCES_SHOWN);
 
   return (
     <div className="flex flex-col gap-3">
@@ -134,42 +167,45 @@ export function UsageBreakdown(props: UsageBreakdownProps) {
         <Size bytes={total} />
         <span className="size-7 shrink-0" />
       </div>
-      <div className="bg-muted flex h-2.5 overflow-hidden rounded-full">
-        {total !== null &&
-          total > 0 &&
-          rows.map(
-            ({ key, colour, size }) =>
-              size !== null &&
-              size > 0 && (
-                <span
-                  key={key}
-                  className={cn("h-full shrink-0", colour)}
-                  style={{ width: `${(size / total) * 100}%` }}
-                />
-              ),
-          )}
-      </div>
-      <ul className="flex flex-col">
-        {rows.map(({ key, colour, icon, name, size, folder }) => (
-          <li key={key} className="flex h-9 items-center gap-2.5">
-            <span className={cn("size-2.5 shrink-0 rounded-full", colour)} />
-            {icon}
-            <span className="min-w-0 flex-1 truncate">{name}</span>
-            <Size bytes={size} />
-            {folder ? (
-              <Hint text="Open folder" side="top">
-                <IconButton
-                  label={`Open the folder of ${name}`}
-                  className="size-7"
-                  onClick={() => openInstanceFolder(folder).catch(showFailure)}
-                >
-                  <FolderOpen />
-                </IconButton>
-              </Hint>
-            ) : (
-              <span className="size-7 shrink-0" />
+      {total === null ? (
+        <Skeleton className="h-2.5 w-full rounded-full" />
+      ) : (
+        <div className="bg-muted flex h-2.5 overflow-hidden rounded-full">
+          {total > 0 &&
+            rows.map(
+              ({ key, colour, size }) =>
+                size !== null &&
+                size > 0 && (
+                  <span
+                    key={key}
+                    className={cn("h-full shrink-0", colour)}
+                    style={{ width: `${(size / total) * 100}%` }}
+                  />
+                ),
             )}
+        </div>
+      )}
+      <ul className="flex flex-col">
+        {shown.map((row) => (
+          <UsageLine key={row.key} row={row} />
+        ))}
+        {hidden > 0 && (
+          <li>
+            <Row
+              className="h-9 w-full justify-center gap-1 text-[13px] font-medium [&_svg]:size-3.5"
+              onClick={() => setExpanded((now) => !now)}
+            >
+              {expanded ? "Show fewer" : `Show ${hidden} more`}
+              {expanded ? (
+                <ChevronUp className="text-muted-foreground" />
+              ) : (
+                <ChevronDown className="text-muted-foreground" />
+              )}
+            </Row>
           </li>
+        )}
+        {parts.map((row) => (
+          <UsageLine key={row.key} row={row} />
         ))}
       </ul>
     </div>
