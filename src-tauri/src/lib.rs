@@ -11,7 +11,7 @@ use std::{convert::Infallible, sync::Arc};
 use launcher_auth::{Auth, Build, KeyringStore, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
 use launcher_core::{config, launch::LaunchRequest};
-use launcher_game::{Game, LogShare};
+use launcher_game::{Game, LogShare, WindowSettings};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
 use launcher_presence::Presence;
 use launcher_saves::Saves;
@@ -119,9 +119,11 @@ pub fn run() {
                 let stored = async { Ok::<_, Infallible>(game.discord_presence().await) };
                 let _ = handle.state::<Presence>().switch_with(stored).await;
             });
-            let scale = tauri::async_runtime::block_on(app.state::<Game>().interface_scale());
-            let theme = tauri::async_runtime::block_on(app.state::<Game>().theme());
-            let frame = tauri::async_runtime::block_on(app.state::<Game>().system_window_frame());
+            let WindowSettings {
+                interface_scale: scale,
+                theme,
+                system_window_frame: frame,
+            } = tauri::async_runtime::block_on(app.state::<Game>().window_settings());
             let windows = &app.config().app.windows;
             for window in windows.iter().filter(|window| !window.create) {
                 let built = WebviewWindowBuilder::from_config(app.handle(), window)?

@@ -132,6 +132,14 @@ pub struct Playtime {
     pub played_seconds: u64,
 }
 
+/// What the window needs before it is built: its scale, its colours and whose frame it wears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowSettings {
+    pub interface_scale: InterfaceScale,
+    pub theme: Theme,
+    pub system_window_frame: bool,
+}
+
 /// Starts the game of an instance and follows it until it ends. One game runs at a time, whichever instance it belongs to.
 pub struct Game {
     pub(crate) settings: PathBuf,
@@ -357,7 +365,7 @@ impl Game {
         launcher.parallel_downloads
     }
 
-    /// The size of the window's text and controls. 100 percent until chosen otherwise.
+    /// The size of the window's text and controls, as the window is built. 100 percent until chosen otherwise.
     pub async fn interface_scale(&self) -> InterfaceScale {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
@@ -378,11 +386,15 @@ impl Game {
         launcher.install_notifications
     }
 
-    /// Whether the window wears the system's frame instead of the launcher's own title bar. Off until chosen otherwise.
-    pub async fn system_window_frame(&self) -> bool {
+    /// What the window needs before it is built, read from the settings in one go.
+    pub async fn window_settings(&self) -> WindowSettings {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.system_window_frame
+        WindowSettings {
+            interface_scale: launcher.interface_scale,
+            theme: launcher.theme,
+            system_window_frame: launcher.system_window_frame,
+        }
     }
 
     /// Starts the game of this instance and returns when it has ended. With `quick_play`, the game joins that server or opens that world instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.

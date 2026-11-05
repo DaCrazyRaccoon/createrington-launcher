@@ -17,7 +17,7 @@ pub use changes::{
 };
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind};
-pub use game::{Game, GameExit, Player, Playtime, QuickPlay};
+pub use game::{Game, GameExit, Player, Playtime, QuickPlay, WindowSettings};
 pub use java::JavaInfo;
 pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, OtherJava};
