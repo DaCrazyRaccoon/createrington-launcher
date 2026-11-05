@@ -51,6 +51,9 @@ pub(crate) struct LauncherSettings {
     /// Whether the Add instance window offers the Createrington packs.
     #[serde(skip_serializing_if = "is_on")]
     pub createrington_packs_shown: bool,
+    /// Whether the release notes open by themselves after an update.
+    #[serde(skip_serializing_if = "is_on")]
+    pub release_notes_shown: bool,
     #[serde(skip_serializing_if = "InterfaceScale::is_default")]
     pub interface_scale: InterfaceScale,
     #[serde(
@@ -143,6 +146,7 @@ impl Default for LauncherSettings {
             screenshots_shown: true,
             schematics_shown: true,
             createrington_packs_shown: true,
+            release_notes_shown: true,
             interface_scale: InterfaceScale::default(),
             reduce_motion: ReduceMotion::default(),
             theme: Theme::default(),
@@ -378,6 +382,7 @@ mod tests {
             servers_shown: false,
             schematics_shown: false,
             createrington_packs_shown: false,
+            release_notes_shown: false,
             interface_scale: InterfaceScale::nearest(120.0),
             reduce_motion: ReduceMotion::On,
             theme: Theme::Light,
@@ -394,6 +399,7 @@ mod tests {
                 "serversShown": false,
                 "schematicsShown": false,
                 "createringtonPacksShown": false,
+                "releaseNotesShown": false,
                 "interfaceScale": 120,
                 "reduceMotion": "on",
                 "theme": "light"

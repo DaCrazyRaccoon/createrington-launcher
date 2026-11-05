@@ -14,7 +14,10 @@ export interface ReleaseNotesView {
   goTo: (index: number) => void;
 }
 
-export function useReleaseNotes(onScreen: boolean): ReleaseNotesView {
+export function useReleaseNotes(
+  onScreen: boolean,
+  wanted: boolean | undefined,
+): ReleaseNotesView {
   const [notes, setNotes] = useState<ReleaseNote[]>([]);
   const [unseen, setUnseen] = useState(false);
   const [open, setOpen] = useState<boolean | null>(null);
@@ -41,7 +44,7 @@ export function useReleaseNotes(onScreen: boolean): ReleaseNotesView {
 
   return {
     notes,
-    open: open ?? unseen,
+    open: open ?? (unseen && wanted === true),
     index,
     show,
     close: () => setOpen(false),

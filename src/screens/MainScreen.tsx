@@ -187,7 +187,10 @@ export function MainScreen({
     contents,
     action.joinContent,
   );
-  const releaseNotes = useReleaseNotes(action.ready);
+  const releaseNotes = useReleaseNotes(
+    action.ready,
+    settings.stored?.releaseNotesShown,
+  );
   const servers = useServers(
     navigation.page === "servers",
     action.playing,

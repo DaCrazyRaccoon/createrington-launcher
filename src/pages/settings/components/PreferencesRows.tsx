@@ -46,6 +46,7 @@ const HIDEABLE: { field: ShownField; name: string; hint: string }[] = [
 
 const START_NAME = "Start page";
 const PACKS_NAME = "Createrington packs";
+const NOTES_NAME = "Release notes";
 
 interface PreferencesRowsProps {
   form: SettingsForm;
@@ -102,6 +103,18 @@ export function PreferencesRows({
             checked={values.createringtonPacksShown}
             aria-label={PACKS_NAME}
             onCheckedChange={(on) => change({ createringtonPacksShown: on })}
+          />
+        </SettingRow>
+      </SettingsSection>
+      <SettingsSection title="Updates">
+        <SettingRow
+          name={NOTES_NAME}
+          hint="Open what changed after the launcher updates"
+        >
+          <Switch
+            checked={values.releaseNotesShown}
+            aria-label={NOTES_NAME}
+            onCheckedChange={(on) => change({ releaseNotesShown: on })}
           />
         </SettingRow>
       </SettingsSection>
