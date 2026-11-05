@@ -37,13 +37,14 @@ impl ReduceMotion {
     }
 }
 
-/// The colours of the window: dark, light, or as the system is set.
+/// The colours of the window: dark, pure black for OLED screens, light, or as the system is set.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub enum Theme {
     #[default]
     Dark,
+    Oled,
     Light,
     System,
 }

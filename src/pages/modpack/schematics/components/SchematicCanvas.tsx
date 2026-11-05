@@ -38,7 +38,7 @@ import {
 } from "@/lib/viewerKeys";
 import type { Solids } from "@/lib/walking";
 import { Hint } from "@/components/ui/hint";
-import { useDarkTheme } from "@/hooks/use-dark-theme";
+import { useThemeLook } from "@/pages/modpack/schematics/hooks/use-theme-look";
 import { SegmentTab } from "@/components/ui/tabs";
 import { KeysPopover } from "@/pages/modpack/schematics/components/KeysPopover";
 import { PlaybackBar } from "@/pages/modpack/schematics/components/PlaybackBar";
@@ -148,8 +148,8 @@ export function SchematicCanvas({
   const [heldDrag, setHeldDrag] = useState(false);
   const [broken, setBroken] = useState(false);
   const litRef = useRef(lit);
-  const dark = useDarkTheme();
-  const darkRef = useRef(dark);
+  const theme = useThemeLook();
+  const themeRef = useRef(theme);
   const fitted = useRef(false);
   const highlightRef = useRef(highlighted);
   const recordingRef = useRef(false);
@@ -234,7 +234,7 @@ export function SchematicCanvas({
           return;
         }
         made.setLit(litRef.current);
-        made.setDark(darkRef.current);
+        made.setLook(themeRef.current);
         made.setHighlight(highlightRef.current);
         scene.current = made;
         center.current = centerOf(bounds);
@@ -261,10 +261,10 @@ export function SchematicCanvas({
   }, [view, fit, redraw, resume]);
 
   useEffect(() => {
-    darkRef.current = dark;
-    scene.current?.setDark(dark);
+    themeRef.current = theme;
+    scene.current?.setLook(theme);
     redraw();
-  }, [dark, redraw]);
+  }, [theme, redraw]);
 
   function toggleSun() {
     const next = !lit;
