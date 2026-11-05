@@ -100,7 +100,7 @@ struct Plan {
 pub(crate) async fn tidy(installers: &Shared) -> Result<Tidied, InstallError> {
     let shared = installers.layout.shared();
     let _creations = installers.instances.hold_creations().await;
-    let Some(Plan { doomed, kept }) = plan(installers, &shared).await? else {
+    let Some(Plan { doomed, kept }) = plan(installers, &shared, Run::Tidy).await? else {
         return Ok(Tidied::default());
     };
     let tidied = tokio::task::spawn_blocking(move || remove(&shared, doomed, &kept))
@@ -116,10 +116,10 @@ pub(crate) async fn tidy(installers: &Shared) -> Result<Tidied, InstallError> {
     Ok(tidied)
 }
 
-/// What `tidy` would remove, with the bytes it would free, without holding anything: an estimate for the window.
+/// What `tidy` would remove, with the bytes it would free, without holding anything and without a word in the log: an estimate for the window, asked for again and again.
 pub(crate) async fn unused(installers: &Shared) -> Result<Tidied, InstallError> {
     let shared = installers.layout.shared();
-    let Some(Plan { doomed, kept }) = plan(installers, &shared).await? else {
+    let Some(Plan { doomed, kept }) = plan(installers, &shared, Run::Estimate).await? else {
         return Ok(Tidied::default());
     };
     tokio::task::spawn_blocking(move || measure(&shared, doomed, &kept))
@@ -127,9 +127,24 @@ pub(crate) async fn unused(installers: &Shared) -> Result<Tidied, InstallError> 
         .map_err(|error| InstallError::Disk(io::Error::other(error)))
 }
 
+/// What a plan is made for: a tidy says in the log why a part stays, an estimate stays quiet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Run {
+    Tidy,
+    Estimate,
+}
+
+impl Run {
+    fn note(self, message: impl FnOnce() -> String) {
+        if self == Self::Tidy {
+            log::info!("{}", message());
+        }
+    }
+}
+
 /// `None` when nothing is to go: no part is unused, or a record cannot be read and the folder stays as it is.
-async fn plan(installers: &Shared, shared: &Path) -> Result<Option<Plan>, InstallError> {
-    let Some(needed) = needed(installers, shared).await? else {
+async fn plan(installers: &Shared, shared: &Path, run: Run) -> Result<Option<Plan>, InstallError> {
+    let Some(needed) = needed(installers, shared, run).await? else {
         return Ok(None);
     };
     let (used, unused): (Vec<Part>, Vec<Part>) = parts(shared)
@@ -146,10 +161,12 @@ async fn plan(installers: &Shared, shared: &Path) -> Result<Option<Plan>, Instal
             Ok(Some(found)) => kept.extend(part.paths(found.record).iter().map(|path| key(path))),
             Ok(None) => {}
             Err(_) => {
-                log::info!(
-                    "the files of {} are not known to this launcher, the shared folder stays as it is",
-                    part.name
-                );
+                run.note(|| {
+                    format!(
+                        "the files of {} are not known to this launcher, the shared folder stays as it is",
+                        part.name
+                    )
+                });
                 return Ok(None);
             }
         }
@@ -162,16 +179,20 @@ async fn plan(installers: &Shared, shared: &Path) -> Result<Option<Plan>, Instal
                 doomed.push(Doomed { part, paths });
             }
             Ok(Some(found)) => {
-                log::info!(
-                    "{} is no longer run on and stays, a newer launcher installed it",
-                    part.name
-                );
+                run.note(|| {
+                    format!(
+                        "{} is no longer run on and stays, a newer launcher installed it",
+                        part.name
+                    )
+                });
                 kept.extend(part.paths(found.record).iter().map(|path| key(path)));
             }
-            Ok(None) | Err(_) => log::info!(
-                "{} is no longer run on and stays, its record cannot be read",
-                part.name
-            ),
+            Ok(None) | Err(_) => run.note(|| {
+                format!(
+                    "{} is no longer run on and stays, its record cannot be read",
+                    part.name
+                )
+            }),
         }
     }
     Ok(Some(Plan { doomed, kept }))
@@ -181,6 +202,7 @@ async fn plan(installers: &Shared, shared: &Path) -> Result<Option<Plan>, Instal
 async fn needed(
     installers: &Shared,
     shared: &Path,
+    run: Run,
 ) -> Result<Option<HashSet<String>>, InstallError> {
     let snapshot = installers
         .instances
@@ -188,7 +210,7 @@ async fn needed(
         .await
         .map_err(InstallError::Disk)?;
     let Some(instances) = snapshot else {
-        log::info!("an instance file cannot be read, the shared folder stays as it is");
+        run.note(|| "an instance file cannot be read, the shared folder stays as it is".to_owned());
         return Ok(None);
     };
     let mut needed = HashSet::new();
@@ -198,10 +220,12 @@ async fn needed(
             None => None,
         };
         let Some(markers) = markers else {
-            log::info!(
-                "what {} runs on cannot be read, the shared folder stays as it is",
-                instance.folder().display()
-            );
+            run.note(|| {
+                format!(
+                    "what {} runs on cannot be read, the shared folder stays as it is",
+                    instance.folder().display()
+                )
+            });
             return Ok(None);
         };
         needed.extend(markers.iter().map(|marker| path_key(marker)));
