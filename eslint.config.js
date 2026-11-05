@@ -8,8 +8,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import noRawColours from "./eslint/no-raw-colours.js";
 
 // The only raw colours the launcher draws on purpose. Everything else comes
-// from a theme token; what predates the rule is counted in
-// eslint-suppressions.json and may only shrink.
+// from a theme token.
 const RAW_COLOURS_ALLOWED = [
   { match: "#f16436", why: "CurseForge's brand colour" },
   { match: "#1bd96a", why: "Modrinth's brand colour" },
