@@ -151,6 +151,7 @@ mod tests {
     use super::*;
 
     const LOCK_RELEASED_WITHIN: Duration = Duration::from_secs(10);
+    const LOCK_RETRY_INTERVAL: Duration = Duration::from_millis(20);
 
     fn scratch_dir(test: &str) -> PathBuf {
         let dir =
@@ -162,11 +163,21 @@ mod tests {
     fn first(dir: &Path) -> Running {
         let deadline = Instant::now() + LOCK_RELEASED_WITHIN;
         loop {
-            let _ = fs::remove_file(dir.join(PORT_FILE));
-            match claim(dir, &[]).unwrap() {
-                Claim::First(running) => return running,
-                Claim::Second { .. } => assert!(Instant::now() < deadline, "the lock must be free"),
+            if lock_is_free(dir) {
+                let _ = fs::remove_file(dir.join(PORT_FILE));
+                if let Claim::First(running) = claim(dir, &[]).unwrap() {
+                    return running;
+                }
             }
+            assert!(Instant::now() < deadline, "the lock must be free");
+            thread::sleep(LOCK_RETRY_INTERVAL);
+        }
+    }
+
+    fn lock_is_free(dir: &Path) -> bool {
+        match File::create(dir.join(LOCK_FILE)) {
+            Ok(probe) => probe.try_lock().is_ok(),
+            Err(_) => true,
         }
     }
 
