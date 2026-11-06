@@ -7,6 +7,7 @@ import {
   type SettingsSection,
 } from "@/lib/settingsSearch";
 import { Caption } from "@/components/ui/caption";
+import { Muted } from "@/components/ui/muted";
 import { NavItem } from "@/components/ui/nav-item";
 import { SearchField } from "@/components/ui/search-field";
 import { SideTab, SideTabsList } from "@/components/ui/tabs";
@@ -54,8 +55,8 @@ export function SettingsNav({ sections, onFind }: SettingsNavProps) {
             ))}
           </SideTabsList>
         ) : found.length === 0 ? (
-          <p className="text-muted-foreground px-2.5 py-2 text-[13px]">
-            No settings found
+          <p className="px-2.5 py-2">
+            <Muted>No settings found</Muted>
           </p>
         ) : (
           <div className="flex flex-col gap-3">
