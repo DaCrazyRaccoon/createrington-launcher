@@ -21,7 +21,6 @@ pub const SAVES_DIR: &str = "saves";
 /// The folder of an instance the game writes its own world backups to, and the launcher too.
 pub const BACKUPS_DIR: &str = "backups";
 const ZIP: &str = ".zip";
-/// What a backup the launcher made by itself ends with, so it is told apart from one the player made.
 const AUTO_SUFFIX: &str = ".auto.zip";
 const ICON: &str = "icon.png";
 const STATS_DIR: &str = "stats";
@@ -528,7 +527,6 @@ fn stamp_now() -> String {
     chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string()
 }
 
-/// When the world was last saved: the game writes `level.dat` on every save. `None` for a world without one.
 fn saved_at(world: &Path) -> Option<SystemTime> {
     fs::metadata(world.join(files::LEVEL_DAT))
         .and_then(|metadata| metadata.modified())
@@ -547,7 +545,6 @@ fn worlds_before(saves: &Path) -> WorldsBefore {
     WorldsBefore { saved }
 }
 
-/// Zips the world into the backups folder as `<stamp>_<folder><suffix>`, a name nothing has yet, and answers the backup.
 fn zip_into(
     backups: &Path,
     world: &Path,
@@ -565,7 +562,6 @@ fn zip_into(
     backup_of(&path, file).ok_or_else(|| SavesError::BackUp(io::ErrorKind::NotFound.into()))
 }
 
-/// Deletes the automatic backups of the world beyond the newest `kept`. Answers the names of the ones that went.
 fn prune(
     backups: &Path,
     folder: &str,
