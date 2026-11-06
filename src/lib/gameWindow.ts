@@ -1,17 +1,9 @@
-import type { FullscreenChoice } from "./generated/FullscreenChoice";
 import type { GameWindowSettings } from "./generated/GameWindowSettings";
 import type { LauncherValues } from "./generated/LauncherValues";
 import type { WhilePlaying } from "./generated/WhilePlaying";
 import type { WindowSize } from "./generated/WindowSize";
-import type { WindowSizeChoice } from "./generated/WindowSizeChoice";
 
-export type {
-  FullscreenChoice,
-  GameWindowSettings,
-  WhilePlaying,
-  WindowSize,
-  WindowSizeChoice,
-};
+export type { GameWindowSettings, WhilePlaying, WindowSize };
 
 export const GAMES_OWN_SIZE: WindowSize = { width: 854, height: 480 };
 
