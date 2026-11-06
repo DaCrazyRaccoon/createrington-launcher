@@ -94,8 +94,7 @@ const PLAYING_HINT = "The game is running";
 const BUSY_HINT = "The launcher is busy";
 const CHANGING_HINT = "A world is being changed";
 const NO_WORLD_HINT = "This zip holds no world";
-const AUTOMATIC_HINT =
-  "Made by the launcher when the game closed. Only the last few of these are kept";
+const AUTOMATIC_HINT = "Made by the launcher when the game closed";
 const LOADING_ROWS = 4;
 const COPIED_FOR_MS = 2000;
 

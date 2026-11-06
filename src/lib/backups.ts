@@ -12,8 +12,7 @@ export const BACKUPS_NAME = "Back up worlds when the game closes";
 export const BACKUPS_HINT =
   "Zips every world you played into the modpack's backups folder";
 export const KEPT_NAME = "Keep the last";
-export const KEPT_HINT =
-  "Automatic backups per world. Older ones are deleted, backups you made yourself never";
+export const KEPT_HINT = "Older automatic backups of a world are deleted";
 
 export function keptLabel(count: number): string {
   return count === 1 ? "1 backup" : `${count} backups`;
