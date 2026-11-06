@@ -8,6 +8,7 @@ import {
   fileVersion,
   filtersFor,
   isReplaceable,
+  newestOf,
   NO_NARROWING,
   pathKey,
   replacedFileOf,
@@ -302,6 +303,39 @@ describe("isReplaceable", () => {
     };
     expect(isReplaceable(shipped)).toBe(true);
     expect(isReplaceable(item("mods/own.jar"))).toBe(true);
+  });
+});
+
+describe("newestOf", () => {
+  const typed = (id: string, releaseType: string): ContentFile => ({
+    ...siteFile(`${id}.jar`, id, null),
+    id,
+    releaseType,
+  });
+  const always = () => true;
+  const files = [
+    typed("beta-2", "beta"),
+    typed("release-1", "release"),
+    typed("beta-1", "beta"),
+  ];
+
+  test("the newest file the level admits, ahead of the installed one", () => {
+    expect(newestOf(files, "beta-1", always, "release")?.id).toBe("release-1");
+    expect(newestOf(files, "beta-1", always, "beta")?.id).toBe("beta-2");
+    expect(newestOf(files, null, always, "release")?.id).toBe("release-1");
+  });
+
+  test("an installed file above the level is the newest, never an older one", () => {
+    expect(newestOf(files, "beta-2", always, "release")?.id).toBe("beta-2");
+  });
+
+  test("a project without a file at the level still installs its newest fitting one", () => {
+    const betas = [typed("beta-2", "beta"), typed("beta-1", "beta")];
+    expect(newestOf(betas, null, always, "release")?.id).toBe("beta-2");
+    expect(
+      newestOf(betas, null, (file) => file.id === "beta-1", "release")?.id,
+    ).toBe("beta-1");
+    expect(newestOf(betas, null, () => false, "release")).toBeNull();
   });
 });
 

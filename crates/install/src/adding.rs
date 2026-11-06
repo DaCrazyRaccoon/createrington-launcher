@@ -156,7 +156,7 @@ impl<'a> ContentAdding<'a> {
         Self { installer }
     }
 
-    /// The plan for the newest file of the project with this ID that fits this modpack and is finished enough for `level`, as `content_plan` makes it. `ContentUnfit` when the site lists none among its first page of fitting files.
+    /// The plan for the newest file of the project with this ID that fits this modpack and is finished enough for `level`, as `content_plan` makes it. A project whose first page of fitting files holds none that finished gives its newest fitting file: the level narrows updates, not whether a project can be installed. `ContentUnfit` when the site lists nothing fitting.
     pub async fn content_plan_newest(
         self,
         source: &impl ContentSource,
@@ -179,12 +179,14 @@ impl<'a> ContentAdding<'a> {
             page: 0,
             limit: CONTENT_MAX_PAGE_SIZE,
         };
-        let file = source
-            .files(project_id, &target, page)
-            .await?
-            .files
+        let files = source.files(project_id, &target, page).await?.files;
+        let admitted = files
+            .iter()
+            .position(|file| level.admits(&file.release_type))
+            .unwrap_or_default();
+        let file = files
             .into_iter()
-            .find(|file| level.admits(&file.release_type))
+            .nth(admitted)
             .ok_or_else(|| InstallError::ContentUnfit(project.name.clone()))?;
         self.plan_of(source, file, project).await
     }

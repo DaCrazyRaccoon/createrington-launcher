@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { admits } from "@/lib/contents";
+import { newestOf } from "@/lib/contents";
 import type {
   ContentFile,
   ContentVersions,
@@ -128,10 +128,9 @@ export function useContentDetail(
     versionsLoading: shown === null && versionsFailure?.key !== versionsKey,
     versionsFailure:
       versionsFailure?.key === versionsKey ? versionsFailure.message : null,
-    newest:
-      first?.files.find(
-        (file) => fits(file) && admits(releases, file.releaseType),
-      ) ?? null,
+    newest: first
+      ? newestOf(first.files, first.installed, fits, releases)
+      : null,
     installed: (shown ?? first)?.installed ?? null,
     changelog: changelog.changelog,
     setTab,

@@ -82,6 +82,17 @@ impl FakeContent {
         self
     }
 
+    /// Marks the file with `file_id` as a beta.
+    pub(crate) fn beta(mut self, file_id: &str) -> Self {
+        let file = self
+            .files
+            .iter_mut()
+            .find(|file| file.id == file_id)
+            .expect("a listed file");
+        file.release_type = ReleaseType::Beta;
+        self
+    }
+
     /// A file served by `site` at `/content/<name>`, or by nobody when `contents` is `None`.
     pub(crate) fn file(
         mut self,
@@ -968,7 +979,8 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
             "lithium.jar",
             Some(&jar("lithium")),
             &[],
-        );
+        )
+        .beta("prickle-v1");
     installer
         .adding()
         .content_install(&modrinth, "lithium-v1", &[])
@@ -1057,6 +1069,15 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
         .unwrap();
     assert_eq!(plan.file.id, "sodium-v2", "the newest file is planned");
     assert_eq!(plan.project.id, "sodium");
+    let betas_only = installer
+        .adding()
+        .content_plan_newest(&modrinth, "prickle", ReleaseLevel::Release)
+        .await
+        .unwrap();
+    assert_eq!(
+        betas_only.file.id, "prickle-v1",
+        "a project without a file at the level still installs its newest"
+    );
     let unfit = installer
         .adding()
         .content_plan_newest(&modrinth, "nofile", ReleaseLevel::Release)

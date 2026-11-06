@@ -311,6 +311,22 @@ export function admits(level: ReleaseLevel, type: ReleaseType): boolean {
   return level === "alpha" || ADMITTED[level].includes(type);
 }
 
+export function newestOf(
+  files: ContentFile[],
+  installed: string | null,
+  fits: (file: ContentFile) => boolean,
+  releases: ReleaseLevel,
+): ContentFile | null {
+  const installedAt = files.findIndex((file) => file.id === installed);
+  const ahead = installedAt >= 0 ? files.slice(0, installedAt) : files;
+  const newer = ahead.find(
+    (file) => fits(file) && admits(releases, file.releaseType),
+  );
+  if (newer) return newer;
+  if (installedAt >= 0) return files[installedAt];
+  return files.find(fits) ?? null;
+}
+
 export function formatDate(iso: string | null): string | null {
   if (!iso) return null;
   const date = new Date(iso);
