@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@createrington/ui";
+import type { Setting } from "@/lib/settingsSearch";
 import { Caption } from "@/components/ui/caption";
 
 interface SettingsSectionProps {
@@ -16,16 +17,23 @@ export function SettingsSection({ title, children }: SettingsSectionProps) {
   );
 }
 
-interface SettingTextProps {
-  name: string;
+type Named =
+  { setting: Setting; name?: never } | { name: string; setting?: never };
+
+type SettingTextProps = Named & {
   hint?: string;
   problem?: boolean;
-}
+};
 
-export function SettingText({ name, hint, problem }: SettingTextProps) {
+export function SettingText({
+  setting,
+  name,
+  hint = setting?.hint,
+  problem,
+}: SettingTextProps) {
   return (
     <div>
-      <p className="font-medium">{name}</p>
+      <p className="font-medium">{name ?? setting?.name}</p>
       {hint && (
         <p
           className={cn(
@@ -40,20 +48,39 @@ export function SettingText({ name, hint, problem }: SettingTextProps) {
   );
 }
 
-interface SettingRowProps extends SettingTextProps {
-  stacked?: boolean;
+interface SettingBlockProps {
+  setting: Setting;
+  className?: string;
   children: ReactNode;
 }
 
-export function SettingRow({ name, hint, stacked, children }: SettingRowProps) {
+export function SettingBlock({
+  setting,
+  className,
+  children,
+}: SettingBlockProps) {
+  return (
+    <div data-setting={setting.id} className={cn("rounded-md", className)}>
+      {children}
+    </div>
+  );
+}
+
+type SettingRowProps = SettingTextProps & {
+  stacked?: boolean;
+  children: ReactNode;
+};
+
+export function SettingRow({ stacked, children, ...text }: SettingRowProps) {
   return (
     <div
+      data-setting={text.setting?.id}
       className={cn(
-        "flex min-h-9",
+        "flex min-h-9 rounded-md",
         stacked ? "flex-col gap-2.5" : "items-center justify-between gap-4",
       )}
     >
-      <SettingText name={name} hint={hint} />
+      <SettingText {...text} />
       {children}
     </div>
   );

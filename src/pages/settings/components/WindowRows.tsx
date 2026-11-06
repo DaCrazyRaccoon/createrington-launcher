@@ -18,19 +18,17 @@ import {
   type WhilePlaying,
 } from "@/lib/gameWindow";
 import type { Overrides } from "@/lib/settings";
+import { SETTINGS } from "@/lib/settingsSearch";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
 import { WindowSizeFields } from "@/components/window-size-fields";
 import {
+  SettingBlock,
   SettingRow,
   SettingsSection,
   SettingText,
 } from "@/components/ui/setting-rows";
 
-const SIZE_NAME = "Window size";
-const SIZE_HINT = "Width and height the game opens with";
-const FULLSCREEN_NAME = "Fullscreen";
-const STARTS_NAME = "When the game starts";
-const CLOSES_NAME = "When the game closes";
+const ROWS = SETTINGS.game;
 const ON = "On";
 const OFF = "Off";
 
@@ -66,16 +64,16 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <SettingBlock setting={ROWS.windowSize} className="flex flex-col gap-2">
       <div className="flex min-h-9 items-center justify-between gap-4">
         <div>
           <SettingText
-            name={SIZE_NAME}
-            hint={problem ?? SIZE_HINT}
+            setting={ROWS.windowSize}
+            hint={problem ?? undefined}
             problem={problem !== null}
           />
           <OwnValues
-            name={SIZE_NAME}
+            name={ROWS.windowSize.name}
             owners={
               overrides?.windowSize.map(({ instance, size }) => ({
                 instance,
@@ -89,7 +87,7 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
           checked={shown}
           disabled={playing}
           className="disabled:cursor-default"
-          aria-label={`${SIZE_NAME} on`}
+          aria-label={`${ROWS.windowSize.name} on`}
           onCheckedChange={turn}
         />
       </div>
@@ -106,7 +104,7 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
           })
         }
       />
-    </div>
+    </SettingBlock>
   );
 }
 
@@ -121,14 +119,14 @@ export function WindowRows(props: WindowRowsProps) {
     <>
       <SettingsSection title="Window">
         <SizeRow {...props} />
-        <div className="flex min-h-9 items-center justify-between gap-4">
+        <SettingBlock
+          setting={ROWS.fullscreen}
+          className="flex min-h-9 items-center justify-between gap-4"
+        >
           <div>
-            <SettingText
-              name={FULLSCREEN_NAME}
-              hint="Start the game in fullscreen"
-            />
+            <SettingText setting={ROWS.fullscreen} />
             <OwnValues
-              name={FULLSCREEN_NAME}
+              name={ROWS.fullscreen.name}
               owners={
                 overrides?.fullscreen.map(({ instance, on }) => ({
                   instance,
@@ -142,16 +140,13 @@ export function WindowRows(props: WindowRowsProps) {
             checked={values.fullscreen}
             disabled={playing}
             className="disabled:cursor-default"
-            aria-label={FULLSCREEN_NAME}
+            aria-label={ROWS.fullscreen.name}
             onCheckedChange={(on) => change({ fullscreen: on })}
           />
-        </div>
+        </SettingBlock>
       </SettingsSection>
       <SettingsSection title="While playing">
-        <SettingRow
-          name={STARTS_NAME}
-          hint="What the launcher does while the game runs"
-        >
+        <SettingRow setting={ROWS.whilePlaying}>
           <Select
             value={values.whilePlaying}
             disabled={playing}
@@ -159,7 +154,11 @@ export function WindowRows(props: WindowRowsProps) {
               change({ whilePlaying: next as WhilePlaying })
             }
           >
-            <SelectTrigger size="sm" aria-label={STARTS_NAME} className="w-52">
+            <SelectTrigger
+              size="sm"
+              aria-label={ROWS.whilePlaying.name}
+              className="w-52"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
@@ -171,15 +170,12 @@ export function WindowRows(props: WindowRowsProps) {
             </SelectContent>
           </Select>
         </SettingRow>
-        <SettingRow
-          name={CLOSES_NAME}
-          hint="Bring the launcher back when it was minimised"
-        >
+        <SettingRow setting={ROWS.afterGame}>
           <Switch
             checked={values.backAfterGame}
             disabled={values.whilePlaying !== "minimised"}
             className="disabled:cursor-default"
-            aria-label={CLOSES_NAME}
+            aria-label={ROWS.afterGame.name}
             onCheckedChange={(on) => change({ backAfterGame: on })}
           />
         </SettingRow>

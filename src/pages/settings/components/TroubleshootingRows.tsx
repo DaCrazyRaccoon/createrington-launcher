@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { formatSize } from "@/lib/contents";
 import { openLogFolder } from "@/lib/logs";
+import { SETTINGS } from "@/lib/settingsSearch";
 import { showFailure, showSaved } from "@/lib/toasts";
 import {
   cacheHint,
@@ -38,6 +39,8 @@ import { LogShareResult } from "@/components/log-share-result";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { Muted } from "@/components/ui/muted";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
+
+const ROWS = SETTINGS.troubleshooting;
 
 const COPIED_FOR_MS = 2000;
 
@@ -122,7 +125,7 @@ export function TroubleshootingRows({
   return (
     <>
       <SettingsSection title="Folders">
-        <SettingRow name="Log folder" hint="The launcher's own log files">
+        <SettingRow setting={ROWS.logFolder}>
           <Button
             variant="outline"
             size="sm"
@@ -133,10 +136,7 @@ export function TroubleshootingRows({
             Open
           </Button>
         </SettingRow>
-        <SettingRow
-          name="Data folder"
-          hint="Everything the launcher keeps: modpacks, Java, settings and the cache"
-        >
+        <SettingRow setting={ROWS.dataFolder}>
           <Button
             variant="outline"
             size="sm"
@@ -149,7 +149,7 @@ export function TroubleshootingRows({
         </SettingRow>
       </SettingsSection>
       <SettingsSection title="Cache">
-        <SettingRow name="Clear cache" hint={cacheHint(usage)}>
+        <SettingRow setting={ROWS.clearCache} hint={cacheHint(usage)}>
           <div className="flex shrink-0 items-center gap-3">
             {usage && <Muted>{formatSize(usage.total)}</Muted>}
             <BusyButton
@@ -164,16 +164,10 @@ export function TroubleshootingRows({
         </SettingRow>
       </SettingsSection>
       <SettingsSection title="Bug report">
-        <SettingRow
-          name="Diagnostic info"
-          hint="Launcher version, channel, operating system, Java and the number of modpacks, as text to paste"
-        >
+        <SettingRow setting={ROWS.diagnostics}>
           <CopyDiagnosticsButton />
         </SettingRow>
-        <SettingRow
-          name="Launcher log"
-          hint="Uploads the launcher's log to mclo.gs, where anyone with the link can read it"
-        >
+        <SettingRow setting={ROWS.launcherLog}>
           <Button
             variant="outline"
             size="sm"
@@ -188,10 +182,7 @@ export function TroubleshootingRows({
         <LogShareResult state={share.state} />
       </SettingsSection>
       <SettingsSection title="Java">
-        <SettingRow
-          name="Reinstall Java"
-          hint="Removes the Java the launcher installed for itself. It is downloaded again the next time a modpack starts or installs"
-        >
+        <SettingRow setting={ROWS.reinstallJava}>
           <BusyButton
             busy={busy}
             working={removingJava}
@@ -203,10 +194,7 @@ export function TroubleshootingRows({
         </SettingRow>
       </SettingsSection>
       <SettingsSection title="Reset">
-        <SettingRow
-          name="Reset all settings"
-          hint="Puts every setting back to its default. A modpack's own options and your credentials stay"
-        >
+        <SettingRow setting={ROWS.reset}>
           <Button
             variant="outline"
             tone="destructive"

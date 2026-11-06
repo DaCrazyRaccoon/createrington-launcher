@@ -26,6 +26,10 @@ export function followSystemMotion() {
   apply();
 }
 
+export function motionReduced(): boolean {
+  return document.documentElement.hasAttribute(ATTRIBUTE);
+}
+
 export function chooseMotion(choice: ReduceMotion) {
   chosen = choice;
   apply();

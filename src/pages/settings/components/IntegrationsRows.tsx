@@ -11,13 +11,12 @@ import {
 } from "@createrington/ui";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { SETTINGS } from "@/lib/settingsSearch";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
-const PRESENCE_NAME = "Rich Presence";
-const MODPACK_NAME = "Modpack";
+const ROWS = SETTINGS.integrations;
 const MODPACK_LABEL = "Show the modpack on Discord";
-const SERVER_NAME = "Server";
 const SERVER_LABEL = "Show the server on Discord";
 
 interface IntegrationsRowsProps {
@@ -33,16 +32,16 @@ export function IntegrationsRows({ form }: IntegrationsRowsProps) {
   return (
     <>
       <SettingsSection title="Discord">
-        <SettingRow name={PRESENCE_NAME} hint="Shows what you play on Discord">
+        <SettingRow setting={ROWS.presence}>
           <Switch
             checked={presence}
             disabled={!values}
             className="disabled:cursor-default"
-            aria-label={PRESENCE_NAME}
+            aria-label={ROWS.presence.name}
             onCheckedChange={(on) => draft.change({ discordPresence: on })}
           />
         </SettingRow>
-        <SettingRow name={MODPACK_NAME} hint="The modpack's name and icon">
+        <SettingRow setting={ROWS.modpack}>
           <Switch
             checked={values?.discordShowsModpack ?? false}
             disabled={!presence}
@@ -51,10 +50,7 @@ export function IntegrationsRows({ form }: IntegrationsRowsProps) {
             onCheckedChange={(on) => draft.change({ discordShowsModpack: on })}
           />
         </SettingRow>
-        <SettingRow
-          name={SERVER_NAME}
-          hint="The address of the server the launcher started the game on"
-        >
+        <SettingRow setting={ROWS.server}>
           <Switch
             checked={values?.discordShowsServer ?? false}
             disabled={!presence}

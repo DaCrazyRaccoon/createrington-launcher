@@ -3,10 +3,10 @@ import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { HOOK_KEYS, HOOK_ROWS, HOOK_VARIABLES } from "@/lib/hooks";
 import { textOwners, type Overrides } from "@/lib/settings";
-import { SettingsSection } from "@/components/ui/setting-rows";
+import { SETTINGS } from "@/lib/settingsSearch";
+import { SettingBlock, SettingsSection } from "@/components/ui/setting-rows";
 
-const WHERE =
-  "Commands run in the modpack's folder, without a shell: a program and its arguments. They can use these variables, which they also get in their environment.";
+const ROWS = SETTINGS.hooks;
 
 interface HooksRowsProps {
   form: SettingsForm;
@@ -27,11 +27,10 @@ export function HooksRows({
   return (
     <>
       <SettingsSection title="Commands">
-        {HOOK_ROWS.map(({ hook, name, hint, example }) => (
+        {HOOK_ROWS.map(({ hook, example }) => (
           <TypedRow
             key={hook}
-            name={name}
-            hint={hint}
+            setting={ROWS[hook]}
             example={example}
             text={HOOK_KEYS[hook].text}
             on={HOOK_KEYS[hook].on}
@@ -45,16 +44,20 @@ export function HooksRows({
           />
         ))}
       </SettingsSection>
-      <SettingsSection title="Variables">
-        <p className="text-muted-foreground max-w-[60ch] text-xs">{WHERE}</p>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-          {HOOK_VARIABLES.map(({ name, meaning }) => (
-            <Fragment key={name}>
-              <dt className="font-mono">{name}</dt>
-              <dd className="text-muted-foreground">{meaning}</dd>
-            </Fragment>
-          ))}
-        </dl>
+      <SettingsSection title={ROWS.variables.name}>
+        <SettingBlock setting={ROWS.variables} className="flex flex-col gap-3">
+          <p className="text-muted-foreground max-w-[60ch] text-xs">
+            {ROWS.variables.hint}
+          </p>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+            {HOOK_VARIABLES.map(({ name, meaning }) => (
+              <Fragment key={name}>
+                <dt className="font-mono">{name}</dt>
+                <dd className="text-muted-foreground">{meaning}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </SettingBlock>
       </SettingsSection>
     </>
   );

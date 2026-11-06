@@ -7,6 +7,7 @@ import {
   Switch,
 } from "@createrington/ui";
 import type { StartPage } from "@/lib/settings";
+import { SETTINGS } from "@/lib/settingsSearch";
 import type {
   SettingsForm,
   SettingsValues,
@@ -16,35 +17,22 @@ import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 type ShownField =
   "serversShown" | "savesShown" | "screenshotsShown" | "schematicsShown";
 
+const ROWS = SETTINGS.preferences;
+
 const START_PAGES: { value: StartPage; label: string }[] = [
   { value: "lastOpened", label: "Last opened" },
   { value: "library", label: "Library" },
 ];
 
-const HIDEABLE: { field: ShownField; name: string; hint: string }[] = [
-  {
-    field: "serversShown",
-    name: "Servers",
-    hint: "Your servers and who is online",
-  },
-  {
-    field: "savesShown",
-    name: "Saves",
-    hint: "Worlds and backups of the open modpack",
-  },
-  {
-    field: "screenshotsShown",
-    name: "Screenshots",
-    hint: "Screenshots and videos of the open modpack",
-  },
-  {
-    field: "schematicsShown",
-    name: "Schematics",
-    hint: "Shown only for modpacks that have schematics",
-  },
+const HIDEABLE: {
+  field: ShownField;
+  setting: "servers" | "saves" | "screenshots" | "schematics";
+}[] = [
+  { field: "serversShown", setting: "servers" },
+  { field: "savesShown", setting: "saves" },
+  { field: "screenshotsShown", setting: "screenshots" },
+  { field: "schematicsShown", setting: "schematics" },
 ];
-
-const START_NAME = "Start page";
 
 interface PreferencesRowsProps {
   form: SettingsForm;
@@ -60,15 +48,16 @@ export function PreferencesRows({
   return (
     <>
       <SettingsSection title="Start">
-        <SettingRow
-          name={START_NAME}
-          hint="What the launcher shows when it opens"
-        >
+        <SettingRow setting={ROWS.startPage}>
           <Select
             value={values.startPage}
             onValueChange={(next) => change({ startPage: next as StartPage })}
           >
-            <SelectTrigger size="sm" aria-label={START_NAME} className="w-40">
+            <SelectTrigger
+              size="sm"
+              aria-label={ROWS.startPage.name}
+              className="w-40"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
@@ -82,11 +71,11 @@ export function PreferencesRows({
         </SettingRow>
       </SettingsSection>
       <SettingsSection title="Sidebar">
-        {HIDEABLE.map(({ field, name, hint }) => (
-          <SettingRow key={field} name={name} hint={hint}>
+        {HIDEABLE.map(({ field, setting }) => (
+          <SettingRow key={field} setting={ROWS[setting]}>
             <Switch
               checked={values[field]}
-              aria-label={name}
+              aria-label={ROWS[setting].name}
               onCheckedChange={(on) => change({ [field]: on })}
             />
           </SettingRow>

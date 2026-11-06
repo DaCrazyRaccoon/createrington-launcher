@@ -11,26 +11,21 @@ import { WindowRows } from "@/pages/settings/components/WindowRows";
 import { javaName } from "@/lib/jvm";
 import { gigabytes } from "@/lib/memory";
 import { textOwners, type Overrides } from "@/lib/settings";
+import { SETTINGS } from "@/lib/settingsSearch";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { JavaSelect } from "@/components/java-select";
 import { MemorySlider } from "@/components/ui/memory-slider";
 import {
+  SettingBlock,
   SettingRow,
   SettingsSection,
   SettingText,
 } from "@/components/ui/setting-rows";
 
-const MEMORY_NAME = "Memory allocation";
-const JAVA_NAME = "Java runtime";
-const JAVA_HINT = "Starts every modpack without a Java of its own";
+const ROWS = SETTINGS.game;
 const LAUNCHER_JAVA = "Launcher's Java";
-const FLAGS_NAME = "Java arguments";
-const FLAGS_HINT = "Passed to every modpack without arguments of its own";
 const FLAGS_EXAMPLE =
   "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
-const ENVIRONMENT_NAME = "Environment variables";
-const ENVIRONMENT_HINT =
-  "NAME=value pairs for every modpack without variables of its own";
 const ENVIRONMENT_EXAMPLE = "MESA_GL_VERSION_OVERRIDE=4.5";
 
 interface GameRowsProps {
@@ -71,14 +66,14 @@ export function GameRows({
   return (
     <>
       <SettingsSection title="Memory">
-        <div className="flex min-h-9 items-center justify-between gap-4">
+        <SettingBlock
+          setting={ROWS.memory}
+          className="flex min-h-9 items-center justify-between gap-4"
+        >
           <div>
-            <SettingText
-              name={MEMORY_NAME}
-              hint="How much memory Minecraft may use"
-            />
+            <SettingText setting={ROWS.memory} />
             <OwnValues
-              name={MEMORY_NAME}
+              name={ROWS.memory.name}
               owners={
                 overrides?.memory.map(({ instance, memoryMb }) => ({
                   instance,
@@ -89,25 +84,28 @@ export function GameRows({
             />
           </div>
           <MemorySlider
-            label={MEMORY_NAME}
+            label={ROWS.memory.name}
             memoryMb={values.memoryMb}
             range={stored.memory}
             disabled={playing}
             onMove={chooseMemory}
             onChoose={chooseMemory}
           />
-        </div>
+        </SettingBlock>
       </SettingsSection>
       <SettingsSection title="Java">
-        <div className="flex min-h-9 items-center justify-between gap-4">
+        <SettingBlock
+          setting={ROWS.java}
+          className="flex min-h-9 items-center justify-between gap-4"
+        >
           <div>
             <SettingText
-              name={JAVA_NAME}
-              hint={javaProblem ?? JAVA_HINT}
+              setting={ROWS.java}
+              hint={javaProblem ?? undefined}
               problem={javaProblem !== null}
             />
             <OwnValues
-              name={JAVA_NAME}
+              name={ROWS.java.name}
               owners={
                 overrides?.java.map(({ instance, path, java }) => ({
                   instance,
@@ -118,7 +116,7 @@ export function GameRows({
             />
           </div>
           <JavaSelect
-            label={JAVA_NAME}
+            label={ROWS.java.name}
             options={javaOptions}
             chosen={values.java}
             launcherLabel={LAUNCHER_JAVA}
@@ -127,10 +125,9 @@ export function GameRows({
             align="end"
             onChoose={(path) => draft.change({ java: path })}
           />
-        </div>
+        </SettingBlock>
         <TypedRow
-          name={FLAGS_NAME}
-          hint={FLAGS_HINT}
+          setting={ROWS.flags}
           example={FLAGS_EXAMPLE}
           text="extraFlags"
           on="extraFlagsOn"
@@ -141,8 +138,7 @@ export function GameRows({
           onOpenOptions={onOpenOptions}
         />
         <TypedRow
-          name={ENVIRONMENT_NAME}
-          hint={ENVIRONMENT_HINT}
+          setting={ROWS.environment}
           example={ENVIRONMENT_EXAMPLE}
           text="environment"
           on="environmentOn"
@@ -152,10 +148,7 @@ export function GameRows({
           disabled={playing}
           onOpenOptions={onOpenOptions}
         />
-        <SettingRow
-          name="Reset"
-          hint="Back to the launcher's Java, no arguments and no variables"
-        >
+        <SettingRow setting={ROWS.reset}>
           <Button
             variant="outline"
             tone="destructive"

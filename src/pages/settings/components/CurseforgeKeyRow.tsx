@@ -1,10 +1,10 @@
 import { Button, Input } from "@createrington/ui";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
-import { SettingText } from "@/components/ui/setting-rows";
+import { SETTINGS } from "@/lib/settingsSearch";
+import { SettingBlock, SettingText } from "@/components/ui/setting-rows";
 
-const NAME = "API key";
+const SETTING = SETTINGS.integrations.curseforgeKey;
 const LABEL = "CurseForge API key";
-const HINT = "Asks CurseForge directly for content";
 const REFUSED = "CurseForge refused this key";
 const MASK = "••••••••••••••••";
 
@@ -22,9 +22,16 @@ export function CurseforgeKeyRow({
   const problem = refusal ?? (held && keyStatus === "refused" ? REFUSED : null);
 
   return (
-    <div className="flex min-h-9 items-center justify-between gap-4">
+    <SettingBlock
+      setting={SETTING}
+      className="flex min-h-9 items-center justify-between gap-4"
+    >
       <div className="shrink-0">
-        <SettingText name={NAME} hint={problem ?? HINT} problem={!!problem} />
+        <SettingText
+          setting={SETTING}
+          hint={problem ?? undefined}
+          problem={!!problem}
+        />
       </div>
       <div className="flex min-w-0 items-center gap-2">
         <Input
@@ -53,6 +60,6 @@ export function CurseforgeKeyRow({
           </Button>
         )}
       </div>
-    </div>
+    </SettingBlock>
   );
 }

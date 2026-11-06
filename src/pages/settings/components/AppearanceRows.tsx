@@ -1,5 +1,6 @@
 import { Switch } from "@createrington/ui";
 import type { ReduceMotion } from "@/lib/settings";
+import { SETTINGS } from "@/lib/settingsSearch";
 import { Choices } from "@/pages/settings/components/Choices";
 import { ThemeCards } from "@/pages/settings/components/ThemeCards";
 import type {
@@ -9,16 +10,13 @@ import type {
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 import { ValueSlider } from "@/components/ui/value-slider";
 
+const ROWS = SETTINGS.appearance;
+
 const MOTION: { value: ReduceMotion; label: string }[] = [
   { value: "system", label: "System" },
   { value: "on", label: "On" },
   { value: "off", label: "Off" },
 ];
-
-const THEME_NAME = "Theme";
-const SCALE_NAME = "Interface scale";
-const MOTION_NAME = "Reduce motion";
-const FRAME_NAME = "System window frame";
 
 interface AppearanceRowsProps {
   form: SettingsForm;
@@ -36,19 +34,16 @@ export function AppearanceRows({
   return (
     <>
       <SettingsSection title="Display">
-        <SettingRow name={THEME_NAME} hint="Colours of the launcher" stacked>
+        <SettingRow setting={ROWS.theme} stacked>
           <ThemeCards
-            name={THEME_NAME}
+            name={ROWS.theme.name}
             value={values.theme}
             onChoose={(theme) => change({ theme })}
           />
         </SettingRow>
-        <SettingRow
-          name={SCALE_NAME}
-          hint="Size of text and controls in the launcher"
-        >
+        <SettingRow setting={ROWS.scale}>
           <ValueSlider
-            label={SCALE_NAME}
+            label={ROWS.scale.name}
             value={values.interfaceScale}
             min={scale.min}
             max={scale.max}
@@ -58,12 +53,9 @@ export function AppearanceRows({
             onChoose={chooseScale}
           />
         </SettingRow>
-        <SettingRow
-          name={MOTION_NAME}
-          hint="Fades and slides of pages, dialogs and the save bar"
-        >
+        <SettingRow setting={ROWS.motion}>
           <Choices
-            name={MOTION_NAME}
+            name={ROWS.motion.name}
             value={values.reduceMotion}
             options={MOTION}
             onChoose={(reduceMotion) => change({ reduceMotion })}
@@ -71,13 +63,10 @@ export function AppearanceRows({
         </SettingRow>
       </SettingsSection>
       <SettingsSection title="Window">
-        <SettingRow
-          name={FRAME_NAME}
-          hint="The frame of Windows or Linux instead of the launcher's own bar; Back, Forward and Downloads stay in a row under it"
-        >
+        <SettingRow setting={ROWS.frame}>
           <Switch
             checked={values.systemWindowFrame}
-            aria-label={FRAME_NAME}
+            aria-label={ROWS.frame.name}
             onCheckedChange={(on) => change({ systemWindowFrame: on })}
           />
         </SettingRow>

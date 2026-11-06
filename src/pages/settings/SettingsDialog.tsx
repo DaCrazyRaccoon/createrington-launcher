@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import {
   Dialog,
   DialogDescription,
@@ -16,10 +16,10 @@ import {
   Plug,
   SlidersHorizontal,
   Terminal,
-  type LucideIcon,
 } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
+import type { SettingsSection } from "@/lib/settingsSearch";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { AppearanceRows } from "@/pages/settings/components/AppearanceRows";
 import { ContentRows } from "@/pages/settings/components/ContentRows";
@@ -28,27 +28,20 @@ import { HooksRows } from "@/pages/settings/components/HooksRows";
 import { IntegrationsRows } from "@/pages/settings/components/IntegrationsRows";
 import { NotificationsRows } from "@/pages/settings/components/NotificationsRows";
 import { PreferencesRows } from "@/pages/settings/components/PreferencesRows";
+import {
+  SettingsNav,
+  type NavSection,
+} from "@/pages/settings/components/SettingsNav";
 import { StorageRows } from "@/pages/settings/components/StorageRows";
 import { TroubleshootingRows } from "@/pages/settings/components/TroubleshootingRows";
+import { useFoundSetting } from "@/pages/settings/hooks/use-found-setting";
 import { useOverrides } from "@/pages/settings/hooks/use-overrides";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SaveBar } from "@/components/save-bar";
 import { CloseButton } from "@/components/ui/close-button";
 import { DialogContent } from "@/components/ui/dialog";
-import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
-export type SettingsSection =
-  | "game"
-  | "hooks"
-  | "content"
-  | "appearance"
-  | "preferences"
-  | "notifications"
-  | "integrations"
-  | "storage"
-  | "troubleshooting";
-
-const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
+const SECTIONS: NavSection[] = [
   { id: "game", label: "Game", icon: Gamepad2 },
   { id: "hooks", label: "Launch hooks", icon: Terminal },
   { id: "content", label: "Content", icon: Package },
@@ -130,6 +123,8 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const { draft } = form;
   const overrides = useOverrides(open);
+  const content = useRef<HTMLDivElement>(null);
+  const find = useFoundSetting(content);
 
   return (
     <Dialog
@@ -158,19 +153,17 @@ export function SettingsDialog({
                 Settings of the launcher
               </DialogDescription>
             </div>
-            <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-              <SideTabsList>
-                {SECTIONS.map(({ id, label, icon: Icon }) => (
-                  <SideTab key={id} value={id}>
-                    <Icon />
-                    {label}
-                  </SideTab>
-                ))}
-              </SideTabsList>
-            </div>
+            <SettingsNav
+              sections={SECTIONS}
+              onFind={(found, setting) => {
+                onSectionChange(found);
+                find(setting.id);
+              }}
+            />
             {info && <AboutFooter info={info} />}
           </div>
           <div
+            ref={content}
             className="group/bar relative flex min-w-0 flex-1 flex-col"
             data-bar={draft.changed || draft.saving ? "shown" : "hidden"}
           >

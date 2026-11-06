@@ -18,6 +18,7 @@ import {
   removeUnused,
 } from "@/lib/storage";
 import { showFailure, showSaved } from "@/lib/toasts";
+import { SETTINGS } from "@/lib/settingsSearch";
 import { cacheHint, WEBVIEW_LATER } from "@/lib/troubleshooting";
 import { BusyButton } from "@/pages/settings/components/BusyButton";
 import { ClearCacheDialog } from "@/pages/settings/components/ClearCacheDialog";
@@ -28,7 +29,13 @@ import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { useStorage } from "@/pages/settings/hooks/use-storage";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { Muted } from "@/components/ui/muted";
-import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
+import {
+  SettingBlock,
+  SettingRow,
+  SettingsSection,
+} from "@/components/ui/setting-rows";
+
+const ROWS = SETTINGS.storage;
 
 interface StorageRowsProps {
   form: SettingsForm;
@@ -88,22 +95,21 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
 
   return (
     <>
-      <SettingsSection title="Usage">
-        <UsageBreakdown
-          instances={storage.instances}
-          usage={storage.usage}
-          logs={storage.logs}
-          failed={storage.failed}
-        />
+      <SettingsSection title={ROWS.usage.name}>
+        <SettingBlock setting={ROWS.usage}>
+          <UsageBreakdown
+            instances={storage.instances}
+            usage={storage.usage}
+            logs={storage.logs}
+            failed={storage.failed}
+          />
+        </SettingBlock>
       </SettingsSection>
       <SettingsSection title="Downloads">
         <ParallelDownloadsRow form={form} />
       </SettingsSection>
       <SettingsSection title="Free up space">
-        <SettingRow
-          name="Unused game files"
-          hint="Minecraft versions, mod loaders and Java runtimes no modpack runs on anymore. A modpack that needs one again downloads it"
-        >
+        <SettingRow setting={ROWS.unused}>
           <div className="flex shrink-0 items-center gap-3">
             <Aside bytes={unused?.freed ?? null} />
             <BusyButton
@@ -117,10 +123,7 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
             </BusyButton>
           </div>
         </SettingRow>
-        <SettingRow
-          name="Old logs"
-          hint="The launcher's earlier logs and the game's archived logs inside each modpack's folder. The latest ones stay"
-        >
+        <SettingRow setting={ROWS.oldLogs}>
           <div className="flex shrink-0 items-center gap-3">
             <Aside bytes={oldLogs} />
             <Button
@@ -135,7 +138,7 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
             </Button>
           </div>
         </SettingRow>
-        <SettingRow name="Cache" hint={cacheHint(cache.usage)}>
+        <SettingRow setting={ROWS.cache} hint={cacheHint(cache.usage)}>
           <div className="flex shrink-0 items-center gap-3">
             <Aside bytes={cache.usage?.total ?? null} />
             <BusyButton
