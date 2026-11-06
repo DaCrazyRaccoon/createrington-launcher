@@ -541,7 +541,10 @@ impl Game {
         let status = loop {
             tokio::select! {
                 status = game.wait() => break status.map_err(GameError::Wait)?,
-                _ = stop.notified(), if !stopped => {
+                _ = stop.notified() => {
+                    if stopped {
+                        continue;
+                    }
                     on_window = None;
                     match game.start_kill() {
                         Ok(()) => stopped = true,
@@ -2152,6 +2155,29 @@ mod tests {
 
         assert_eq!(exit.unwrap(), GameExit::stopped_early());
         assert!(!dir.join("logs").join(LOG).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_post_exit_command_runs_after_a_game_stopped_twice() {
+        let (game, instance, profile, dir) = game("play-stop-twice").await;
+        let script = hook_script(&dir);
+        set_launcher_hooks(&game, "", "", &format!("\"{script}\" fail")).await;
+        let playing = game.play(&instance, &profile, player("sleeper"), None, || {});
+        let stopping = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(game.stop(&instance.id));
+            assert!(game.stop(&instance.id));
+        };
+
+        let (exit, ()) = tokio::join!(playing, stopping);
+
+        let exit = exit.unwrap();
+        assert!(exit.stopped);
+        assert_eq!(
+            exit.post_exit.map(|failure| failure.problem),
+            Some("The post-exit command ended with exit code 7.".to_owned())
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
