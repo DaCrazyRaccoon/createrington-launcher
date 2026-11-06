@@ -5,9 +5,20 @@ import { FinishedToast, type ToastAction } from "../components/finished-toast";
 import { backedUpText, backupProblemText, type BackupsMade } from "./backups";
 import { isFailure } from "./failure";
 import type { Finished } from "./mainAction";
+import { noticeOnDesktop, wantsNotice } from "./notices";
 
 const TOAST_MS = 6000;
 const UNKNOWN_FAILURE = "Something went wrong inside the launcher.";
+
+const NOTICED: Finished["purpose"][] = ["install", "update", "repair"];
+
+export interface UpdateNotice {
+  key: string;
+  title: string;
+  description: string;
+  sentence: string;
+  action?: ToastAction;
+}
 
 const TITLES: Record<Finished["purpose"], string> = {
   install: "Modpack installed",
@@ -50,6 +61,7 @@ export function showFinished(
   modpack: string,
   onPlay: () => void,
 ): void {
+  if (NOTICED.includes(finished.purpose) && !wantsNotice("finished")) return;
   const id = `finished-${++count}`;
   const title = TITLES[finished.purpose];
   const description = finished.version
@@ -80,6 +92,18 @@ export function showFinished(
   show(id, card);
 }
 
+function closing(id: string, action?: ToastAction): ToastAction | undefined {
+  return action
+    ? {
+        label: action.label,
+        onClick: () => {
+          forget(id);
+          action.onClick();
+        },
+      }
+    : undefined;
+}
+
 export function showSaved(
   title: string,
   description: string,
@@ -90,18 +114,28 @@ export function showSaved(
     createElement(FinishedToast, {
       title,
       description,
-      action: action
-        ? {
-            label: action.label,
-            onClick: () => {
-              forget(id);
-              action.onClick();
-            },
-          }
-        : undefined,
+      action: closing(id, action),
       onClose: () => forget(id),
     }),
   );
+}
+
+const announced = new Set<string>();
+
+export function showUpdate(update: UpdateNotice): void {
+  if (announced.has(update.key) || !wantsNotice("update")) return;
+  announced.add(update.key);
+  const id = `update-${++count}`;
+  show(id, () =>
+    createElement(FinishedToast, {
+      title: update.title,
+      description: update.description,
+      tone: "update",
+      action: closing(id, update.action),
+      onClose: () => forget(id),
+    }),
+  );
+  noticeOnDesktop("update", update.sentence).catch(() => undefined);
 }
 
 export function showBackedUp(made: BackupsMade, modpack: string): void {

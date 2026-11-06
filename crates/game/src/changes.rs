@@ -15,6 +15,7 @@ use crate::{
     jvm,
     jvm_settings::{JvmContext, JvmSettings, LauncherJvm},
     memory::{self, MemorySettings},
+    notices::LauncherUpdates,
     preferences::{InterfaceScale, InterfaceScaleSetting, ReduceMotion, StartPage, Theme},
     settings::{self, LauncherSettings, ParallelDownloadsSetting},
     sources::{ContentSite, SitesHidden},
@@ -106,9 +107,19 @@ pub struct LauncherChange {
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub content_updates_on_start: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
+    pub launcher_updates: Option<LauncherUpdates>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
     pub release_notes_shown: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
-    pub install_notifications: Option<bool>,
+    pub finished_notifications: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub update_notifications: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub crash_notifications: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub failure_notifications: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub desktop_notifications: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub system_window_frame: Option<bool>,
     /// The scale in percent, moved onto the nearest step within the range the launcher allows.
@@ -152,8 +163,13 @@ pub struct LauncherValues {
     pub default_site: ContentSite,
     pub update_releases: ReleaseLevel,
     pub content_updates_on_start: bool,
+    pub launcher_updates: LauncherUpdates,
     pub release_notes_shown: bool,
-    pub install_notifications: bool,
+    pub finished_notifications: bool,
+    pub update_notifications: bool,
+    pub crash_notifications: bool,
+    pub failure_notifications: bool,
+    pub desktop_notifications: bool,
     pub system_window_frame: bool,
     pub interface_scale: InterfaceScaleSetting,
     pub reduce_motion: ReduceMotion,
@@ -323,8 +339,13 @@ impl LauncherValues {
             default_site: launcher.default_site,
             update_releases: launcher.update_releases,
             content_updates_on_start: launcher.content_updates_on_start,
+            launcher_updates: launcher.launcher_updates,
             release_notes_shown: launcher.release_notes_shown,
-            install_notifications: launcher.install_notifications,
+            finished_notifications: launcher.finished_notifications,
+            update_notifications: launcher.update_notifications,
+            crash_notifications: launcher.crash_notifications,
+            failure_notifications: launcher.failure_notifications,
+            desktop_notifications: launcher.desktop_notifications,
             system_window_frame: launcher.system_window_frame,
             interface_scale: launcher.interface_scale.into(),
             reduce_motion: launcher.reduce_motion,
@@ -420,8 +441,24 @@ fn apply(
             &mut launcher.release_notes_shown,
         ),
         (
-            change.install_notifications,
-            &mut launcher.install_notifications,
+            change.finished_notifications,
+            &mut launcher.finished_notifications,
+        ),
+        (
+            change.update_notifications,
+            &mut launcher.update_notifications,
+        ),
+        (
+            change.crash_notifications,
+            &mut launcher.crash_notifications,
+        ),
+        (
+            change.failure_notifications,
+            &mut launcher.failure_notifications,
+        ),
+        (
+            change.desktop_notifications,
+            &mut launcher.desktop_notifications,
         ),
         (
             change.system_window_frame,
@@ -437,6 +474,9 @@ fn apply(
     }
     if let Some(level) = change.update_releases {
         launcher.update_releases = level;
+    }
+    if let Some(updates) = change.launcher_updates {
+        launcher.launcher_updates = updates;
     }
     if let Some(percent) = change.interface_scale {
         launcher.interface_scale = InterfaceScale::nearest(percent.into());
@@ -722,8 +762,13 @@ mod tests {
                 default_site: Some(ContentSite::Modrinth),
                 update_releases: Some(ReleaseLevel::Release),
                 content_updates_on_start: Some(true),
+                launcher_updates: Some(LauncherUpdates::Automatic),
                 release_notes_shown: Some(false),
-                install_notifications: Some(false),
+                finished_notifications: Some(false),
+                update_notifications: Some(false),
+                crash_notifications: Some(false),
+                failure_notifications: Some(false),
+                desktop_notifications: Some(false),
                 system_window_frame: Some(true),
                 interface_scale: Some(126),
                 reduce_motion: Some(ReduceMotion::Off),
@@ -738,6 +783,16 @@ mod tests {
         assert_eq!(stored.update_releases, ReleaseLevel::Release);
         assert!(stored.content_updates_on_start);
         assert_eq!(game.release_level().await, ReleaseLevel::Release);
+        assert_eq!(stored.launcher_updates, LauncherUpdates::Automatic);
+        assert_eq!(game.launcher_updates().await, LauncherUpdates::Automatic);
+        let notifications = game.notifications().await;
+        assert!(
+            !notifications.finished
+                && !notifications.updates
+                && !notifications.crashes
+                && !notifications.failures
+                && !notifications.desktop
+        );
         assert_eq!(
             stored.window_size,
             Some(WindowSize {
@@ -810,8 +865,13 @@ mod tests {
                 "defaultSite": "modrinth",
                 "updateReleases": "release",
                 "contentUpdatesOnStart": true,
+                "launcherUpdates": "automatic",
                 "releaseNotesShown": false,
-                "installNotifications": false,
+                "finishedNotifications": false,
+                "updateNotifications": false,
+                "crashNotifications": false,
+                "failureNotifications": false,
+                "desktopNotifications": false,
                 "systemWindowFrame": true,
                 "interfaceScale": 130,
                 "reduceMotion": "off",
@@ -864,8 +924,13 @@ mod tests {
                 default_site: Some(ContentSite::Curseforge),
                 update_releases: Some(ReleaseLevel::Alpha),
                 content_updates_on_start: Some(false),
+                launcher_updates: Some(LauncherUpdates::Ask),
                 release_notes_shown: Some(true),
-                install_notifications: Some(true),
+                finished_notifications: Some(true),
+                update_notifications: Some(true),
+                crash_notifications: Some(true),
+                failure_notifications: Some(true),
+                desktop_notifications: Some(true),
                 system_window_frame: Some(false),
                 interface_scale: Some(100),
                 reduce_motion: Some(ReduceMotion::System),

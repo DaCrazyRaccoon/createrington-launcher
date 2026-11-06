@@ -7,6 +7,7 @@ pub mod import;
 pub mod install;
 pub mod instances;
 pub mod launcher;
+pub mod notices;
 pub mod packs;
 pub mod presence;
 pub mod saves;

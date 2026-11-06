@@ -10,6 +10,7 @@ mod jvm;
 mod jvm_settings;
 mod logs;
 mod memory;
+mod notices;
 mod overrides;
 mod preferences;
 mod settings;
@@ -36,6 +37,7 @@ pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, LauncherJvm, OtherJava};
 pub use logs::LogsUsage;
 pub use memory::MemorySettings;
+pub use notices::{LauncherUpdates, Notice, Notifications};
 pub use overrides::{Overrides, OwnCount, OwnJava, OwnMemory, OwnSwitch, OwnText, OwnWindowSize};
 pub use preferences::{
     InterfaceScale, InterfaceScaleSetting, Opening, ReduceMotion, StartPage, Theme,

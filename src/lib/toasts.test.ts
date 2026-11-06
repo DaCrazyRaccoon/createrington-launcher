@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { toast } from "@createrington/ui";
-import { showFailure } from "./toasts";
+import { invoke } from "./invoke";
+import type { Finished } from "./mainAction";
+import { setWantedNotices } from "./notices";
+import { showFailure, showFinished, showUpdate } from "./toasts";
 
 vi.mock("@createrington/ui", () => ({
   toast: { custom: vi.fn(), dismiss: vi.fn() },
+}));
+
+vi.mock("./invoke", () => ({
+  invoke: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock("../components/failure-toast", () => ({
@@ -21,8 +28,63 @@ function shownMessage(): unknown {
   return element.props.message;
 }
 
+const EVERY_NOTICE = {
+  finished: true,
+  update: true,
+  crash: true,
+  failure: true,
+};
+
+function finished(purpose: Finished["purpose"]): Finished {
+  return { purpose, version: "1.0.0", replaced: [] };
+}
+
 beforeEach(() => {
   vi.mocked(toast.custom).mockReset();
+  vi.mocked(invoke).mockClear();
+  setWantedNotices(EVERY_NOTICE);
+});
+
+describe("showFinished", () => {
+  test("stays quiet for installs, updates and repairs once switched off", () => {
+    setWantedNotices({ ...EVERY_NOTICE, finished: false });
+    showFinished(finished("install"), "Createrington", () => undefined);
+    showFinished(finished("update"), "Createrington", () => undefined);
+    showFinished(finished("repair"), "Createrington", () => undefined);
+    expect(toast.custom).not.toHaveBeenCalled();
+  });
+
+  test("still confirms a removal with finished installs switched off", () => {
+    setWantedNotices({ ...EVERY_NOTICE, finished: false });
+    showFinished(finished("remove"), "Createrington", () => undefined);
+    expect(toast.custom).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("showUpdate", () => {
+  const notice = (key: string) => ({
+    key,
+    title: "Modpack update available",
+    description: "Createrington 1.4.0",
+    sentence: "Createrington 1.4.0 is available.",
+  });
+
+  test("announces an update once and asks for a desktop notification", () => {
+    showUpdate(notice("pack:a:1.4.0"));
+    showUpdate(notice("pack:a:1.4.0"));
+    expect(toast.custom).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith("notice_desktop", {
+      notice: "update",
+      body: "Createrington 1.4.0 is available.",
+    });
+  });
+
+  test("shows neither a toast nor a desktop notification once switched off", () => {
+    setWantedNotices({ ...EVERY_NOTICE, update: false });
+    showUpdate(notice("pack:b:1.4.0"));
+    expect(toast.custom).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  });
 });
 
 describe("showFailure", () => {

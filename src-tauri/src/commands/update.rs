@@ -4,6 +4,7 @@ use std::{
 };
 
 use launcher_core::config;
+use launcher_game::{Game, LauncherUpdates};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -15,6 +16,8 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 
 #[derive(Default)]
 pub struct PendingUpdate(Mutex<Option<Update>>);
+
+pub struct ShortcutStart(pub bool);
 
 #[derive(Default)]
 pub struct UpdateProgress(Mutex<Option<UpdateDownload>>);
@@ -33,6 +36,7 @@ pub struct UpdateOffer {
     version: String,
     required: bool,
     download_url: Option<String>,
+    automatic: bool,
 }
 
 async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
@@ -55,6 +59,15 @@ fn manual_download_url(update: &Update) -> Option<String> {
     }
     let url = update.download_url.to_string();
     Some(launcher_core::update::deb_next_to(&url).unwrap_or(url))
+}
+
+async fn installs_at_start(app: &AppHandle) -> bool {
+    !app.state::<ShortcutStart>().0
+        && app.state::<Game>().launcher_updates().await == LauncherUpdates::Automatic
+}
+
+fn installs_itself(installs_at_start: bool, required: bool, manual: bool, playing: bool) -> bool {
+    installs_at_start && !required && !manual && !playing
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -112,12 +125,24 @@ pub async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
             "version {version} is available at {url}, this build does not replace itself"
         ),
     }
+    let automatic = installs_itself(
+        installs_at_start(&app).await,
+        required,
+        download_url.is_some(),
+        app.state::<Game>().running().is_some(),
+    );
     *locked(&app.state::<PendingUpdate>().0) = Some(update);
     Some(UpdateOffer {
         version,
         required,
         download_url,
+        automatic,
     })
+}
+
+#[tauri::command]
+pub async fn update_at_start(app: AppHandle) -> bool {
+    config::update_source().is_some() && installs_at_start(&app).await
 }
 
 #[tauri::command]
@@ -161,6 +186,15 @@ mod tests {
     use super::*;
 
     const AUTOMATIC: fn(&&str) -> bool = |_| false;
+
+    #[test]
+    fn an_update_installs_itself_only_when_chosen_optional_replaceable_and_no_game_runs() {
+        assert!(installs_itself(true, false, false, false));
+        assert!(!installs_itself(false, false, false, false));
+        assert!(!installs_itself(true, true, false, false));
+        assert!(!installs_itself(true, false, true, false));
+        assert!(!installs_itself(true, false, false, true));
+    }
 
     #[test]
     fn second_install_is_refused_while_the_first_downloads() {

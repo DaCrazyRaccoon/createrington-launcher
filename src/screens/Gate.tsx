@@ -16,9 +16,9 @@ interface GateProps {
 }
 
 export function Gate({ info, update, loading, children }: GateProps) {
-  const { available, required } = update;
+  const { available, required, holding } = update;
   const idle = !available?.installing && !available?.error;
-  const offer = required || (loading && idle) ? null : available;
+  const offer = required || holding || (loading && idle) ? null : available;
 
   return (
     <div className="flex h-full flex-col">

@@ -7,6 +7,7 @@ import {
   TabsContent,
 } from "@createrington/ui";
 import {
+  Bell,
   Gamepad2,
   Hammer,
   HardDrive,
@@ -25,6 +26,7 @@ import { ContentRows } from "@/pages/settings/components/ContentRows";
 import { GameRows } from "@/pages/settings/components/GameRows";
 import { HooksRows } from "@/pages/settings/components/HooksRows";
 import { IntegrationsRows } from "@/pages/settings/components/IntegrationsRows";
+import { NotificationsRows } from "@/pages/settings/components/NotificationsRows";
 import { PreferencesRows } from "@/pages/settings/components/PreferencesRows";
 import { StorageRows } from "@/pages/settings/components/StorageRows";
 import { TroubleshootingRows } from "@/pages/settings/components/TroubleshootingRows";
@@ -41,6 +43,7 @@ export type SettingsSection =
   | "content"
   | "appearance"
   | "preferences"
+  | "notifications"
   | "integrations"
   | "storage"
   | "troubleshooting";
@@ -51,6 +54,11 @@ const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "content", label: "Content", icon: Package },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
+  {
+    id: "notifications",
+    label: "Updates and notifications",
+    icon: Bell,
+  },
   { id: "integrations", label: "Integrations", icon: Plug },
   { id: "storage", label: "Storage", icon: HardDrive },
   { id: "troubleshooting", label: "Troubleshooting", icon: Hammer },
@@ -194,6 +202,9 @@ export function SettingsDialog({
             </Section>
             <Section id="preferences" onClose={onClose}>
               <PreferencesRows form={form} />
+            </Section>
+            <Section id="notifications" onClose={onClose}>
+              <NotificationsRows form={form} />
             </Section>
             <Section id="integrations" onClose={onClose}>
               <IntegrationsRows form={form} />

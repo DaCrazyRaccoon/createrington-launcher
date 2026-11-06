@@ -19,7 +19,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::{presence::shown_modpack, usable_instance};
-use crate::window;
+use crate::{notify, window};
 
 const BACKING_UP_EVENT: &str = "backing-up";
 
@@ -162,6 +162,9 @@ pub async fn game_start(
             WhilePlaying::Minimised if stays_away => {}
             _ => window::show_main(&app),
         }
+    }
+    if matches!(&exit, Ok(exit) if exit.crashed) {
+        notify::crashed(&app, &instance.name).await;
     }
     Ok(exit?)
 }

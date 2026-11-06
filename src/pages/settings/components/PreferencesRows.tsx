@@ -45,8 +45,6 @@ const HIDEABLE: { field: ShownField; name: string; hint: string }[] = [
 ];
 
 const START_NAME = "Start page";
-const NOTES_NAME = "Release notes";
-const INSTALLS_NAME = "Finished installs";
 
 interface PreferencesRowsProps {
   form: SettingsForm;
@@ -93,30 +91,6 @@ export function PreferencesRows({
             />
           </SettingRow>
         ))}
-      </SettingsSection>
-      <SettingsSection title="Updates">
-        <SettingRow
-          name={NOTES_NAME}
-          hint="Open what changed after the launcher updates"
-        >
-          <Switch
-            checked={values.releaseNotesShown}
-            aria-label={NOTES_NAME}
-            onCheckedChange={(on) => change({ releaseNotesShown: on })}
-          />
-        </SettingRow>
-      </SettingsSection>
-      <SettingsSection title="Notifications">
-        <SettingRow
-          name={INSTALLS_NAME}
-          hint="A desktop notification when an install finishes while the launcher is minimised"
-        >
-          <Switch
-            checked={values.installNotifications}
-            aria-label={INSTALLS_NAME}
-            onCheckedChange={(on) => change({ installNotifications: on })}
-          />
-        </SettingRow>
       </SettingsSection>
     </>
   );

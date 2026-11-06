@@ -25,7 +25,7 @@ use crate::{
     adapters::{Keyring, ManagedSession},
     commands::{
         shortcuts::PendingLaunch,
-        update::{PendingUpdate, UpdateProgress},
+        update::{PendingUpdate, ShortcutStart, UpdateProgress},
     },
 };
 
@@ -62,6 +62,7 @@ pub fn run() {
     builder
         .manage(PendingUpdate::default())
         .manage(UpdateProgress::default())
+        .manage(ShortcutStart(launch.is_some()))
         .manage(PendingLaunch::new(launch))
         .setup(move |app| {
             let root = app.path().app_local_data_dir()?;
@@ -201,8 +202,10 @@ pub fn run() {
             commands::storage::unused_remove,
             commands::storage::logs_remove_old,
             commands::update::update_check,
+            commands::update::update_at_start,
             commands::update::update_install,
             commands::update::update_progress,
+            commands::notices::notice_desktop,
             commands::auth::auth_restore,
             commands::auth::auth_sign_in,
             commands::auth::auth_step,

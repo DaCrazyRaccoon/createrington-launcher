@@ -6,6 +6,7 @@ import {
   checkForUpdate,
   getUpdateProgress,
   installUpdate,
+  updatesAtStart,
   type UpdateDownload,
 } from "@/lib/update";
 
@@ -21,6 +22,7 @@ export interface LauncherUpdate {
   available: AvailableUpdate | null;
   required: boolean;
   checking: boolean;
+  holding: boolean;
   install: () => void;
   recheck: () => void;
 }
@@ -32,12 +34,40 @@ export function useLauncherUpdate(): LauncherUpdate {
   const [available, setAvailable] = useState<AvailableUpdate | null>(null);
   const [required, setRequired] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [atStart, setAtStart] = useState<boolean | null>(null);
+  const [startSettled, setStartSettled] = useState(false);
   const refused = useRef(false);
   const inFlight = useRef<Promise<void> | null>(null);
   const starting = useRef(false);
+  const firstCheck = useRef(true);
+
+  const begin = useCallback(() => {
+    if (starting.current) return;
+    starting.current = true;
+    setAvailable(
+      (now) => now && { ...now, installing: true, progress: null, error: null },
+    );
+    installUpdate().catch((error: unknown) => {
+      if (isFailure(error) && error.kind === "update-running") return;
+      starting.current = false;
+      setStartSettled(true);
+      setAvailable(
+        (now) =>
+          now && {
+            ...now,
+            installing: false,
+            progress: null,
+            error: isFailure(error) ? error.message : UNKNOWN_FAILURE,
+          },
+      );
+    });
+  }, []);
 
   const check = useCallback(() => {
     if (inFlight.current) return inFlight.current;
+    const first = firstCheck.current;
+    firstCheck.current = false;
+    let automatic = false;
     const run = checkForUpdate()
       .then((offer) => {
         const found: AvailableUpdate | null = offer
@@ -54,18 +84,30 @@ export function useLauncherUpdate(): LauncherUpdate {
           refused.current = true;
           setRequired(true);
         }
+        automatic = first && offer?.automatic === true;
+        if (automatic) begin();
       })
       .catch(() => setAvailable((now) => (now?.installing ? now : null)))
       .finally(() => {
         inFlight.current = null;
         setChecking(false);
+        if (!automatic) setStartSettled(true);
       });
     inFlight.current = run;
     return run;
-  }, []);
+  }, [begin]);
 
   useEffect(() => {
+    let live = true;
+    updatesAtStart()
+      .catch(() => false)
+      .then((waits) => {
+        if (live) setAtStart(waits);
+      });
     void check();
+    return () => {
+      live = false;
+    };
   }, [check]);
 
   useEffect(
@@ -101,30 +143,14 @@ export function useLauncherUpdate(): LauncherUpdate {
     available,
     required,
     checking,
+    holding: atStart !== false && !startSettled,
     install() {
       if (available?.downloadUrl) {
         openPage(available.downloadUrl);
         return;
       }
-      if (starting.current || available?.installing) return;
-      starting.current = true;
-      setAvailable(
-        (now) =>
-          now && { ...now, installing: true, progress: null, error: null },
-      );
-      installUpdate().catch((error: unknown) => {
-        if (isFailure(error) && error.kind === "update-running") return;
-        starting.current = false;
-        setAvailable(
-          (now) =>
-            now && {
-              ...now,
-              installing: false,
-              progress: null,
-              error: isFailure(error) ? error.message : UNKNOWN_FAILURE,
-            },
-        );
-      });
+      if (available?.installing) return;
+      begin();
     },
     recheck() {
       setChecking(true);

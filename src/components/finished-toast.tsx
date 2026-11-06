@@ -1,5 +1,5 @@
 import { Button } from "@createrington/ui";
-import { ToastCard } from "@/components/ui/toast-card";
+import { ToastCard, type ToastTone } from "@/components/ui/toast-card";
 
 export interface ToastAction {
   label: string;
@@ -11,6 +11,7 @@ interface FinishedToastProps {
   description: string;
   detail?: string;
   action?: ToastAction;
+  tone?: ToastTone;
   onClose: () => void;
 }
 
@@ -19,10 +20,11 @@ export function FinishedToast({
   description,
   detail,
   action,
+  tone = "success",
   onClose,
 }: FinishedToastProps) {
   return (
-    <ToastCard tone="success" onClose={onClose}>
+    <ToastCard tone={tone} onClose={onClose}>
       <div className="min-w-0 flex-1 leading-tight">
         <p className="keep-descenders font-semibold break-words">{title}</p>
         <p className="text-muted-foreground text-xs break-words">

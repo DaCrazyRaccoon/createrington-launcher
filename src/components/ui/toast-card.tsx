@@ -1,14 +1,20 @@
 import type { ReactNode } from "react";
 import { cn } from "@createrington/ui";
-import { CircleCheck, CircleX, type LucideIcon } from "lucide-react";
+import {
+  CircleArrowUp,
+  CircleCheck,
+  CircleX,
+  type LucideIcon,
+} from "lucide-react";
 import { CloseButton } from "@/components/ui/close-button";
 
 const TONES: Record<ToastTone, { icon: LucideIcon; className: string }> = {
   success: { icon: CircleCheck, className: "text-success" },
   destructive: { icon: CircleX, className: "text-destructive" },
+  update: { icon: CircleArrowUp, className: "text-primary" },
 };
 
-export type ToastTone = "success" | "destructive";
+export type ToastTone = "success" | "destructive" | "update";
 
 interface ToastCardProps {
   tone: ToastTone;
