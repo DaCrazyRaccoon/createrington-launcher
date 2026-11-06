@@ -7,6 +7,7 @@ import type { LauncherValues } from "./generated/LauncherValues";
 import type { OptionsChange } from "./generated/OptionsChange";
 import type { OtherJava } from "./generated/OtherJava";
 import { launcherWindowKey } from "./gameWindow";
+import { hooksKey } from "./hooks";
 
 export type { JavaInfo, JavaSetting, JvmSettings, OtherJava };
 
@@ -37,6 +38,7 @@ export function launcherKeyOf(launcher: LauncherValues): string {
     jvm.java.kind === "own" ? jvm.java.path : "",
     jvm.extraFlagsOn ? jvm.extraFlags : "",
     jvm.environmentOn ? jvm.environment : "",
+    hooksKey(launcher.hooks),
     launcherWindowKey(launcher),
   ].join("\n");
 }

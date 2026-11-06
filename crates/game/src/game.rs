@@ -22,6 +22,7 @@ use crate::{
     crash::{self, CrashCause},
     error::GameError,
     game_window::{DuringGame, GameWindow},
+    hooks::{self, Hook, HookContext, HookFailure, Hooks, Ran},
     java::JavaProbe,
     logs::{self, LogsUsage, OldLogs},
     memory::{self, MemorySettings},
@@ -123,6 +124,21 @@ pub struct GameExit {
     pub code: Option<i32>,
     /// Why it crashed, when its output says so.
     pub cause: Option<CrashCause>,
+    /// The post-exit command failed. The run of the game itself is as the other fields say.
+    pub post_exit: Option<HookFailure>,
+}
+
+impl GameExit {
+    /// The player stopped the run before the game had started.
+    fn stopped_early() -> Self {
+        Self {
+            crashed: false,
+            stopped: true,
+            code: None,
+            cause: None,
+            post_exit: None,
+        }
+    }
 }
 
 /// How much an instance has been played.
@@ -438,6 +454,7 @@ impl Game {
         .in_effect_mb();
         let jvm = self.jvm_for_launch(&launcher, &own, profile).await?;
         let window = GameWindow::of(&launcher, &own);
+        let hooks = Hooks::of(&launcher, &own);
         let folder = instance.folder();
         let log = self.log_of(instance);
         for needed in [folder, &profile.natives_dir] {
@@ -445,33 +462,70 @@ impl Game {
                 .await
                 .map_err(GameError::Folder)?;
         }
+        let context = HookContext {
+            name: instance.name.clone(),
+            id: instance.folder_name(),
+            dir: folder.to_path_buf(),
+            java: jvm.java.clone(),
+            java_args: java_args(memory_mb, &jvm.flags),
+        };
+        let variables = context.variables();
+        let run_hook = |hook: Hook| {
+            let words = hooks::words(hook, hooks.command(hook), &variables);
+            let (environment, variables, stop) = (&jvm.environment, &variables, &stop);
+            async move { hooks::run(hook, &words, folder, environment, variables, stop).await }
+        };
+        if run_hook(Hook::PreLaunch).await? == Ran::Stopped {
+            return Ok(GameExit::stopped_early());
+        }
         let version = profile
             .values
             .get("version_name")
             .map_or("", String::as_str);
+        let wrapper = hooks::words(Hook::Wrapper, &hooks.wrapper, &variables);
+        let through = match wrapper.is_empty() {
+            true => String::new(),
+            false => format!(" through {}", wrapper.join(" ")),
+        };
         let headline = match quick_play {
             Some(quick_play) => format!(
-                "Starting Minecraft {version} for {} with {memory_mb} MB {quick_play}{window} using {}",
+                "Starting Minecraft {version} for {} with {memory_mb} MB {quick_play}{window} using {}{through}",
                 player.name, jvm.note
             ),
             None => format!(
-                "Starting Minecraft {version} for {} with {memory_mb} MB{window} using {}",
+                "Starting Minecraft {version} for {} with {memory_mb} MB{window} using {}{through}",
                 player.name, jvm.note
             ),
         };
         let (output, errors) = open_log(&log, &headline).await;
 
-        let mut game = Command::new(&jvm.java)
+        let mut command = match wrapper.split_first() {
+            Some((program, rest)) => {
+                let mut command = Command::new(program);
+                command.args(rest).arg(&jvm.java);
+                command
+            }
+            None => Command::new(&jvm.java),
+        };
+        let mut game = command
             .args(arguments(
                 profile, &player, folder, memory_mb, &jvm.flags, quick_play, &window,
             ))
             .envs(jvm.environment.iter().map(|(name, value)| (name, value)))
+            .envs(variables.iter().map(|(name, value)| (*name, value)))
             .current_dir(folder)
             .stdin(Stdio::null())
             .stdout(output)
             .stderr(errors)
             .spawn()
-            .map_err(GameError::Start)?;
+            .map_err(|error| match wrapper.is_empty() {
+                true => GameError::Start(error),
+                false => GameError::Hook(HookFailure {
+                    hook: Hook::Wrapper,
+                    problem: format!("The wrapper command could not be started: {error}."),
+                    output: String::new(),
+                }),
+            })?;
         drop(player);
         log::info!("{headline}");
         self.note_played(instance).await;
@@ -521,24 +575,24 @@ impl Game {
             true => crash::cause(&log, &jvm.flags).await,
             false => None,
         };
-        let exit = GameExit {
-            crashed,
-            stopped,
-            code: status.code(),
-            cause,
-        };
-        if exit.crashed {
+        if crashed {
             log::warn!(
-                "Minecraft ended with code {:?}, known cause: {:?}",
-                exit.code,
-                exit.cause
+                "Minecraft ended with code {:?}, known cause: {cause:?}",
+                status.code()
             );
-        } else if exit.stopped {
+        } else if stopped {
             log::info!("Minecraft was stopped");
         } else {
             log::info!("Minecraft was closed");
         }
-        Ok(exit)
+        let post_exit = run_hook(Hook::PostExit).await.err();
+        Ok(GameExit {
+            crashed,
+            stopped,
+            code: status.code(),
+            cause,
+            post_exit,
+        })
     }
 
     /// Uploads the output of the last run of this instance and answers with the address it can be read at.
@@ -791,6 +845,23 @@ fn arguments(
     arguments
 }
 
+/// The memory and the player's flags as one line for a hook, a flag with a space in it quoted.
+fn java_args(memory_mb: u64, flags: &[String]) -> String {
+    let mut line = format!("-Xmx{memory_mb}M");
+    for flag in flags {
+        line.push(' ');
+        match flag.contains(char::is_whitespace) {
+            true => {
+                line.push('"');
+                line.push_str(flag);
+                line.push('"');
+            }
+            false => line.push_str(flag),
+        }
+    }
+    line
+}
+
 fn substitute(argument: &str, values: &HashMap<&str, &str>) -> String {
     let mut filled = String::with_capacity(argument.len());
     let mut rest = argument;
@@ -821,7 +892,9 @@ mod tests {
         changes::{LauncherChange, OptionsChange},
         game_window::WindowSize,
         jvm_settings::{JavaSetting, JvmContext},
-        testing::{game_in, instance_in, other_instance_in, scratch_dir},
+        testing::{
+            game_in, hook_script, instance_in, other_instance_in, scratch_dir, wrapper_script,
+        },
     };
 
     const TOKEN: &str = "secret-token";
@@ -1142,6 +1215,7 @@ mod tests {
                 stopped: false,
                 code: Some(0),
                 cause: None,
+                post_exit: None,
             }
         );
         assert!(!game.is_running(&instance.id));
@@ -1173,6 +1247,7 @@ mod tests {
                 stopped: false,
                 code: Some(3),
                 cause: None,
+                post_exit: None,
             }
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -1194,6 +1269,7 @@ mod tests {
                 stopped: false,
                 code: Some(1),
                 cause: Some(CrashCause::OutOfMemory),
+                post_exit: None,
             }
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -1957,5 +2033,134 @@ mod tests {
         assert_eq!(same.custom_mb, None);
         assert!(!instance_file.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    async fn set_launcher_hooks(game: &Game, pre_launch: &str, wrapper: &str, post_exit: &str) {
+        game.save_launcher_settings(LauncherChange {
+            pre_launch: Some(pre_launch.to_owned()),
+            pre_launch_on: Some(true),
+            wrapper: Some(wrapper.to_owned()),
+            wrapper_on: Some(true),
+            post_exit: Some(post_exit.to_owned()),
+            post_exit_on: Some(true),
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failing_pre_launch_command_cancels_the_launch_with_its_output() {
+        let (game, instance, profile, dir) = game("play-pre-launch").await;
+        let script = hook_script(&dir);
+        set_launcher_hooks(&game, &format!("\"{script}\" fail"), "", "").await;
+
+        let error = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap_err();
+
+        let GameError::Hook(failure) = error else {
+            panic!("{error}");
+        };
+        assert_eq!(failure.hook, Hook::PreLaunch);
+        assert_eq!(
+            failure.problem,
+            "The pre-launch command ended with exit code 7."
+        );
+        assert!(
+            failure.output.contains("for Createrington"),
+            "{}",
+            failure.output
+        );
+        assert!(failure.output.contains("something went wrong"));
+        assert!(!dir.join("logs").join(LOG).exists());
+        assert_eq!(game.last_played(&instance).await, None);
+        assert!(!game.is_running(&instance.id));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_game_starts_through_the_wrapper_and_a_failing_post_exit_command_is_reported() {
+        let (game, instance, profile, dir) = game("play-wrapper").await;
+        let script = hook_script(&dir);
+        let wrapper = wrapper_script(&dir);
+        set_launcher_hooks(
+            &game,
+            &format!("\"{script}\" ok"),
+            &format!("\"{wrapper}\""),
+            &format!("\"{script}\" fail"),
+        )
+        .await;
+
+        let exit = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+
+        assert!(!exit.crashed);
+        assert_eq!(exit.code, Some(0));
+        let post_exit = exit.post_exit.unwrap();
+        assert_eq!(post_exit.hook, Hook::PostExit);
+        assert_eq!(
+            post_exit.problem,
+            "The post-exit command ended with exit code 7."
+        );
+        let log = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+        assert!(log.contains(&format!(" through {wrapper}\n")), "{log}");
+        assert!(log.contains("wrapped for Createrington"), "{log}");
+        assert!(log.contains("game output"), "{log}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_wrapper_that_cannot_be_started_is_named_instead_of_the_game() {
+        let (game, instance, profile, dir) = game("play-wrapper-missing").await;
+        set_launcher_hooks(&game, "", "no-such-wrapper-anywhere", "").await;
+
+        let error = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap_err();
+
+        let GameError::Hook(failure) = error else {
+            panic!("{error}");
+        };
+        assert_eq!(failure.hook, Hook::Wrapper);
+        assert!(
+            failure
+                .problem
+                .starts_with("The wrapper command could not be started: "),
+            "{}",
+            failure.problem
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn stop_during_the_pre_launch_command_ends_the_run_before_the_game() {
+        let (game, instance, profile, dir) = game("play-pre-launch-stop").await;
+        let script = hook_script(&dir);
+        set_launcher_hooks(&game, &format!("\"{script}\" sleep"), "", "").await;
+        let playing = game.play(&instance, &profile, player("matej"), None, || {});
+        let stopping = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(game.stop(&instance.id));
+        };
+
+        let (exit, ()) = tokio::join!(playing, stopping);
+
+        assert_eq!(exit.unwrap(), GameExit::stopped_early());
+        assert!(!dir.join("logs").join(LOG).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_java_arguments_a_hook_sees_are_the_memory_and_the_flags() {
+        assert_eq!(java_args(6144, &[]), "-Xmx6144M");
+        assert_eq!(
+            java_args(2048, &["-XX:+UseZGC".to_owned(), "-Dname=a b".to_owned()]),
+            "-Xmx2048M -XX:+UseZGC \"-Dname=a b\""
+        );
     }
 }

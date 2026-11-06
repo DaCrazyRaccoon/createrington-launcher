@@ -3,6 +3,7 @@ import type { LauncherChange } from "./generated/LauncherChange";
 import type { LauncherValues } from "./generated/LauncherValues";
 import type { OptionsChange } from "./generated/OptionsChange";
 import type { Overrides } from "./generated/Overrides";
+import type { OwnText } from "./generated/OwnText";
 import type { Page } from "./generated/Page";
 import type { ReduceMotion } from "./generated/ReduceMotion";
 import type { StartPage } from "./generated/StartPage";
@@ -39,6 +40,17 @@ export function hiddenPages(
 ): HideablePage[] {
   if (!values) return [];
   return HIDEABLE.filter(([, key]) => !values[key]).map(([page]) => page);
+}
+
+const NONE = "None";
+
+export function textOwners(
+  entries: OwnText[],
+): { instance: OwnText["instance"]; value: string }[] {
+  return entries.map(({ instance, text }) => ({
+    instance,
+    value: text === "" ? NONE : text,
+  }));
 }
 
 export function getOverrides(): Promise<Overrides> {

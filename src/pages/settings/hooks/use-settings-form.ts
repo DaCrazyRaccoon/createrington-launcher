@@ -39,6 +39,12 @@ export type SettingsValues = {
   extraFlagsOn: boolean;
   environment: string;
   environmentOn: boolean;
+  preLaunch: string;
+  preLaunchOn: boolean;
+  wrapper: string;
+  wrapperOn: boolean;
+  postExit: string;
+  postExitOn: boolean;
   windowWidth: string;
   windowHeight: string;
   windowSizeOn: boolean;
@@ -77,6 +83,9 @@ const FIELDS: Partial<Record<GameFailureKind, keyof SettingsValues>> = {
   flag: "extraFlags",
   environment: "environment",
   java: "java",
+  "pre-launch": "preLaunch",
+  wrapper: "wrapper",
+  "post-exit": "postExit",
   "window-size": "windowWidth",
 };
 
@@ -105,6 +114,12 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     extraFlagsOn,
     environment,
     environmentOn,
+    preLaunch: stored.hooks.preLaunch,
+    preLaunchOn: stored.hooks.preLaunchOn,
+    wrapper: stored.hooks.wrapper,
+    wrapperOn: stored.hooks.wrapperOn,
+    postExit: stored.hooks.postExit,
+    postExitOn: stored.hooks.postExitOn,
     windowWidth: sizeFields(stored.windowSize).width,
     windowHeight: sizeFields(stored.windowSize).height,
     windowSizeOn: stored.windowSizeOn,

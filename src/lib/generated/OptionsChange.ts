@@ -22,6 +22,21 @@ export type OptionsChange = {
   environment?: string;
   environmentOn?: boolean;
   /**
+   * The instance's own command run before its game starts, refused when a quote is not closed.
+   */
+  preLaunch?: string;
+  preLaunchOn?: boolean;
+  /**
+   * The instance's own command its game is started through.
+   */
+  wrapper?: string;
+  wrapperOn?: boolean;
+  /**
+   * The instance's own command run once its game has ended.
+   */
+  postExit?: string;
+  postExitOn?: boolean;
+  /**
    * The size this instance's game window opens with, refused outside the range.
    */
   windowSize?: WindowSizeChoice;

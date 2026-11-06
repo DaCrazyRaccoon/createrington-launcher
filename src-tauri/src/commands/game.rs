@@ -39,6 +39,7 @@ pub async fn game_start(
         .map_err(|error| GameFailure {
             kind: GameFailureKind::Address,
             message: error.to_string(),
+            hook: None,
         })?;
     let instance = usable_instance(&instance, &instances).await?;
     if let Some(world) = &world {
@@ -48,6 +49,7 @@ pub async fn game_start(
             .map_err(|error| GameFailure {
                 kind: GameFailureKind::World,
                 message: error.to_string(),
+                hook: None,
             })?;
     }
     let quick_play = match (&server, &world) {
@@ -55,6 +57,7 @@ pub async fn game_start(
             return Err(GameFailure {
                 kind: GameFailureKind::World,
                 message: "The game starts on a server or in a world, not both.".to_owned(),
+                hook: None,
             })
         }
         (Some(server), None) => Some(QuickPlay::Server(server)),

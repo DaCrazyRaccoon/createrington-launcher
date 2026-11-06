@@ -13,6 +13,7 @@ import {
   Palette,
   Plug,
   SlidersHorizontal,
+  Terminal,
   type LucideIcon,
 } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
@@ -20,6 +21,7 @@ import { channelName, type LauncherInfo } from "@/lib/launcher";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { AppearanceRows } from "@/pages/settings/components/AppearanceRows";
 import { GameRows } from "@/pages/settings/components/GameRows";
+import { HooksRows } from "@/pages/settings/components/HooksRows";
 import { IntegrationsRows } from "@/pages/settings/components/IntegrationsRows";
 import { PreferencesRows } from "@/pages/settings/components/PreferencesRows";
 import { StorageRows } from "@/pages/settings/components/StorageRows";
@@ -33,6 +35,7 @@ import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
 export type SettingsSection =
   | "game"
+  | "hooks"
   | "appearance"
   | "preferences"
   | "integrations"
@@ -41,6 +44,7 @@ export type SettingsSection =
 
 const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "game", label: "Game", icon: Gamepad2 },
+  { id: "hooks", label: "Launch hooks", icon: Terminal },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
   { id: "integrations", label: "Integrations", icon: Plug },
@@ -164,6 +168,14 @@ export function SettingsDialog({
           >
             <Section id="game" onClose={onClose}>
               <GameRows
+                form={form}
+                overrides={overrides}
+                playing={playing}
+                onOpenOptions={onOpenOptions}
+              />
+            </Section>
+            <Section id="hooks" onClose={onClose}>
+              <HooksRows
                 form={form}
                 overrides={overrides}
                 playing={playing}

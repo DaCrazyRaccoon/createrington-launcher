@@ -35,6 +35,12 @@ export type OptionsValues = {
   extraFlags: string;
   environmentOwn: boolean;
   environment: string;
+  preLaunchOwn: boolean;
+  preLaunch: string;
+  wrapperOwn: boolean;
+  wrapper: string;
+  postExitOwn: boolean;
+  postExit: string;
   windowOwn: boolean;
   windowWidth: string;
   windowHeight: string;
@@ -43,7 +49,15 @@ export type OptionsValues = {
 };
 
 export type OverrideRow =
-  "memory" | "java" | "flags" | "environment" | "window" | "fullscreen";
+  | "memory"
+  | "java"
+  | "flags"
+  | "environment"
+  | "preLaunch"
+  | "wrapper"
+  | "postExit"
+  | "window"
+  | "fullscreen";
 
 export interface OptionsForm {
   stored: InstanceOptions | null;
@@ -58,6 +72,9 @@ const ROWS = {
   java: ["javaOwn", "java"],
   flags: ["flagsOwn", "extraFlags"],
   environment: ["environmentOwn", "environment"],
+  preLaunch: ["preLaunchOwn", "preLaunch"],
+  wrapper: ["wrapperOwn", "wrapper"],
+  postExit: ["postExitOwn", "postExit"],
   window: ["windowOwn", "windowWidth", "windowHeight"],
   fullscreen: ["fullscreenOwn", "fullscreen"],
 } as const satisfies Record<
@@ -79,6 +96,9 @@ const FIELDS: Partial<Record<GameFailureKind, keyof OptionsValues>> = {
   flag: "extraFlags",
   environment: "environment",
   java: "java",
+  "pre-launch": "preLaunch",
+  wrapper: "wrapper",
+  "post-exit": "postExit",
   "window-size": "windowWidth",
 };
 
@@ -105,6 +125,12 @@ function valuesOf(stored: InstanceOptions, launcherMb: number): OptionsValues {
     extraFlags,
     environmentOwn: environmentOn,
     environment,
+    preLaunchOwn: stored.hooks.preLaunchOn,
+    preLaunch: stored.hooks.preLaunch,
+    wrapperOwn: stored.hooks.wrapperOn,
+    wrapper: stored.hooks.wrapper,
+    postExitOwn: stored.hooks.postExitOn,
+    postExit: stored.hooks.postExit,
     windowOwn: stored.window.size !== null,
     windowWidth: sizeFields(stored.window.size).width,
     windowHeight: sizeFields(stored.window.size).height,
@@ -140,6 +166,12 @@ function changeOf(
     extraFlagsOn: touched("flagsOwn") ? full.flagsOwn : undefined,
     environment: changes.environment,
     environmentOn: touched("environmentOwn") ? full.environmentOwn : undefined,
+    preLaunch: changes.preLaunch,
+    preLaunchOn: touched("preLaunchOwn") ? full.preLaunchOwn : undefined,
+    wrapper: changes.wrapper,
+    wrapperOn: touched("wrapperOwn") ? full.wrapperOwn : undefined,
+    postExit: changes.postExit,
+    postExitOn: touched("postExitOwn") ? full.postExitOwn : undefined,
     windowSize: !touched("windowOwn", "windowWidth", "windowHeight")
       ? undefined
       : size

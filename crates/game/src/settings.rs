@@ -10,6 +10,7 @@ use tokio::fs;
 
 use crate::{
     game_window::{readable_size, WhilePlaying, WindowSize},
+    hooks::Hook,
     preferences::{readable, InterfaceScale, ReduceMotion, StartPage, Theme},
 };
 
@@ -40,6 +41,22 @@ pub(crate) struct LauncherSettings {
     pub environment: String,
     #[serde(skip_serializing_if = "is_off")]
     pub environment_on: bool,
+    /// The command run before the game of every instance without one of its own starts, as typed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pre_launch: String,
+    /// Whether the command is run. Off until the player turns it on.
+    #[serde(skip_serializing_if = "is_off")]
+    pub pre_launch_on: bool,
+    /// The command the game of every instance without one of its own is started through, as typed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub wrapper: String,
+    #[serde(skip_serializing_if = "is_off")]
+    pub wrapper_on: bool,
+    /// The command run once the game of every instance without one of its own has ended, as typed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub post_exit: String,
+    #[serde(skip_serializing_if = "is_off")]
+    pub post_exit_on: bool,
     /// The size the game window opens with for every instance without a size of its own, as typed.
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -195,6 +212,12 @@ impl Default for LauncherSettings {
             extra_jvm_flags_on: false,
             environment: String::new(),
             environment_on: false,
+            pre_launch: String::new(),
+            pre_launch_on: false,
+            wrapper: String::new(),
+            wrapper_on: false,
+            post_exit: String::new(),
+            post_exit_on: false,
             window_size: None,
             window_size_on: false,
             fullscreen: false,
@@ -218,6 +241,25 @@ impl Default for LauncherSettings {
             reduce_motion: ReduceMotion::default(),
             theme: Theme::default(),
             unknown: Map::new(),
+        }
+    }
+}
+
+impl LauncherSettings {
+    /// The command of `hook` as typed, whether it is on or not.
+    pub(crate) fn hook(&self, hook: Hook) -> &str {
+        match hook {
+            Hook::PreLaunch => &self.pre_launch,
+            Hook::Wrapper => &self.wrapper,
+            Hook::PostExit => &self.post_exit,
+        }
+    }
+
+    pub(crate) fn hook_on(&self, hook: Hook) -> bool {
+        match hook {
+            Hook::PreLaunch => self.pre_launch_on,
+            Hook::Wrapper => self.wrapper_on,
+            Hook::PostExit => self.post_exit_on,
         }
     }
 }
@@ -258,6 +300,22 @@ pub(crate) struct InstanceSettings {
     pub environment: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub environment_on: Option<bool>,
+    /// The command run before this instance's game starts, as typed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pre_launch: String,
+    /// Whether the game gets the instance's own pre-launch command, which may be none, instead of the launcher's. Unset, it does once there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pre_launch_on: Option<bool>,
+    /// The command this instance's game is started through, as typed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub wrapper: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wrapper_on: Option<bool>,
+    /// The command run once this instance's game has ended, as typed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub post_exit: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub post_exit_on: Option<bool>,
     /// The size this instance's game window opens with instead of the launcher's.
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -286,6 +344,12 @@ impl Default for InstanceSettings {
             extra_jvm_flags_on: None,
             environment: String::new(),
             environment_on: None,
+            pre_launch: String::new(),
+            pre_launch_on: None,
+            wrapper: String::new(),
+            wrapper_on: None,
+            post_exit: String::new(),
+            post_exit_on: None,
             window_size: None,
             fullscreen: None,
             memory_before_launcher_settings: None,
@@ -306,6 +370,43 @@ impl InstanceSettings {
         self.environment_on.unwrap_or(!self.environment.is_empty())
     }
 
+    /// The instance's own command of `hook` as typed, whether it is the one in effect or not.
+    pub(crate) fn hook(&self, hook: Hook) -> &str {
+        match hook {
+            Hook::PreLaunch => &self.pre_launch,
+            Hook::Wrapper => &self.wrapper,
+            Hook::PostExit => &self.post_exit,
+        }
+    }
+
+    /// Whether the game gets the instance's own command of `hook`, which may be none, instead of the launcher's.
+    pub(crate) fn hook_own(&self, hook: Hook) -> bool {
+        self.hook_switch(hook)
+            .unwrap_or(!self.hook(hook).is_empty())
+    }
+
+    pub(crate) fn hook_switch(&self, hook: Hook) -> Option<bool> {
+        match hook {
+            Hook::PreLaunch => self.pre_launch_on,
+            Hook::Wrapper => self.wrapper_on,
+            Hook::PostExit => self.post_exit_on,
+        }
+    }
+
+    pub(crate) fn set_hook(&mut self, hook: Hook, command: Option<String>, on: Option<bool>) {
+        let (text, switch) = match hook {
+            Hook::PreLaunch => (&mut self.pre_launch, &mut self.pre_launch_on),
+            Hook::Wrapper => (&mut self.wrapper, &mut self.wrapper_on),
+            Hook::PostExit => (&mut self.post_exit, &mut self.post_exit_on),
+        };
+        if let Some(command) = command {
+            *text = command;
+        }
+        if let Some(on) = on {
+            *switch = Some(on);
+        }
+    }
+
     /// Drops a choice the text alone says, so the file holds only what an older launcher would not read the same.
     pub(crate) fn tidy(&mut self) {
         if self.extra_jvm_flags_on == Some(!self.extra_jvm_flags.is_empty()) {
@@ -313,6 +414,19 @@ impl InstanceSettings {
         }
         if self.environment_on == Some(!self.environment.is_empty()) {
             self.environment_on = None;
+        }
+        for hook in Hook::ALL {
+            if self.hook_switch(hook) == Some(!self.hook(hook).is_empty()) {
+                self.set_hook_switch(hook, None);
+            }
+        }
+    }
+
+    fn set_hook_switch(&mut self, hook: Hook, on: Option<bool>) {
+        match hook {
+            Hook::PreLaunch => self.pre_launch_on = on,
+            Hook::Wrapper => self.wrapper_on = on,
+            Hook::PostExit => self.post_exit_on = on,
         }
     }
 }

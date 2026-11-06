@@ -4,6 +4,7 @@ use serde::Serialize;
 use crate::{
     game::{settings_of, Game},
     game_window::WindowSize,
+    hooks::Hook,
     java::JavaInfo,
     memory,
     settings::{self, InstanceSettings},
@@ -65,6 +66,9 @@ pub struct Overrides {
     pub java: Vec<OwnJava>,
     pub flags: Vec<OwnText>,
     pub environment: Vec<OwnText>,
+    pub pre_launch: Vec<OwnText>,
+    pub wrapper: Vec<OwnText>,
+    pub post_exit: Vec<OwnText>,
     pub window_size: Vec<OwnWindowSize>,
     pub fullscreen: Vec<OwnSwitch>,
 }
@@ -102,6 +106,18 @@ impl Game {
                     instance: instance.clone(),
                     text: own.environment.clone(),
                 });
+            }
+            for (hook, owners) in [
+                (Hook::PreLaunch, &mut overrides.pre_launch),
+                (Hook::Wrapper, &mut overrides.wrapper),
+                (Hook::PostExit, &mut overrides.post_exit),
+            ] {
+                if own.hook_own(hook) {
+                    owners.push(OwnText {
+                        instance: instance.clone(),
+                        text: own.hook(hook).to_owned(),
+                    });
+                }
             }
             if let Some(size) = own.window_size {
                 overrides.window_size.push(OwnWindowSize {
@@ -166,8 +182,61 @@ mod tests {
         assert!(overrides.java.is_empty());
         assert!(overrides.flags.is_empty());
         assert!(overrides.environment.is_empty());
+        assert!(overrides.pre_launch.is_empty());
+        assert!(overrides.wrapper.is_empty());
+        assert!(overrides.post_exit.is_empty());
         assert!(overrides.window_size.is_empty());
         assert!(overrides.fullscreen.is_empty());
+    }
+
+    #[tokio::test]
+    async fn instances_with_their_own_hook_commands_are_named_with_them() {
+        let dir = scratch_dir("overrides-hooks");
+        let game = game_in(&dir);
+        let first = instance_in(&dir).await;
+        let second = other_instance_in(&dir).await;
+        game.save_options(
+            &first,
+            NO_CONTEXT,
+            OptionsChange {
+                pre_launch: Some("sync.exe pull".into()),
+                pre_launch_on: Some(true),
+                post_exit_on: Some(true),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+        game.save_options(
+            &second,
+            NO_CONTEXT,
+            OptionsChange {
+                wrapper: Some("gamemoderun".into()),
+                wrapper_on: Some(false),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let overrides = game.overrides(&[first.clone(), second]).await;
+
+        assert_eq!(
+            overrides.pre_launch,
+            vec![OwnText {
+                instance: first.clone(),
+                text: "sync.exe pull".into(),
+            }]
+        );
+        assert_eq!(
+            overrides.post_exit,
+            vec![OwnText {
+                instance: first,
+                text: String::new(),
+            }]
+        );
+        assert!(overrides.wrapper.is_empty());
+        assert!(overrides.flags.is_empty());
     }
 
     #[tokio::test]

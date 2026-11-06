@@ -9,6 +9,7 @@ use crate::{
     game_window::{
         FullscreenChoice, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeChoice,
     },
+    hooks::{self, Hook, HookSettings, LauncherHooks},
     jvm,
     jvm_settings::{JvmContext, JvmSettings, LauncherJvm},
     memory::{self, MemorySettings},
@@ -37,6 +38,21 @@ pub struct LauncherChange {
     pub environment: Option<String>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub environment_on: Option<bool>,
+    /// The command run before the game of every instance without one of its own starts, refused when a quote is not closed.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub pre_launch: Option<String>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub pre_launch_on: Option<bool>,
+    /// The command the game of every instance without one of its own is started through.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub wrapper: Option<String>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub wrapper_on: Option<bool>,
+    /// The command run once the game of every instance without one of its own has ended.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub post_exit: Option<String>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub post_exit_on: Option<bool>,
     /// The size the game window opens with for every instance without one of its own, refused outside the range.
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub window_size: Option<WindowSize>,
@@ -92,6 +108,7 @@ pub struct LauncherValues {
     /// The launcher's memory setting and the range it can be moved in, with no instance's own.
     pub memory: MemorySettings,
     pub jvm: LauncherJvm,
+    pub hooks: LauncherHooks,
     /// The size as typed, kept while the switch is off.
     pub window_size: Option<WindowSize>,
     pub window_size_on: bool,
@@ -170,6 +187,21 @@ pub struct OptionsChange {
     pub environment: Option<String>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub environment_on: Option<bool>,
+    /// The instance's own command run before its game starts, refused when a quote is not closed.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub pre_launch: Option<String>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub pre_launch_on: Option<bool>,
+    /// The instance's own command its game is started through.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub wrapper: Option<String>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub wrapper_on: Option<bool>,
+    /// The instance's own command run once its game has ended.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub post_exit: Option<String>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub post_exit_on: Option<bool>,
     /// The size this instance's game window opens with, refused outside the range.
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub window_size: Option<WindowSizeChoice>,
@@ -185,7 +217,48 @@ pub struct InstanceOptions {
     pub content_management: bool,
     pub memory: MemorySettings,
     pub jvm: JvmSettings,
+    pub hooks: HookSettings,
     pub window: GameWindowSettings,
+}
+
+/// A change to one hook command: the text, the switch, or both.
+type HookChange<'a> = (Hook, Option<&'a String>, Option<bool>);
+
+impl LauncherChange {
+    fn hooks(&self) -> [HookChange<'_>; 3] {
+        [
+            (
+                Hook::PreLaunch,
+                self.pre_launch.as_ref(),
+                self.pre_launch_on,
+            ),
+            (Hook::Wrapper, self.wrapper.as_ref(), self.wrapper_on),
+            (Hook::PostExit, self.post_exit.as_ref(), self.post_exit_on),
+        ]
+    }
+}
+
+impl OptionsChange {
+    fn hooks(&self) -> [HookChange<'_>; 3] {
+        [
+            (
+                Hook::PreLaunch,
+                self.pre_launch.as_ref(),
+                self.pre_launch_on,
+            ),
+            (Hook::Wrapper, self.wrapper.as_ref(), self.wrapper_on),
+            (Hook::PostExit, self.post_exit.as_ref(), self.post_exit_on),
+        ]
+    }
+}
+
+fn check_hooks(changes: &[HookChange<'_>; 3]) -> Result<(), GameError> {
+    for (hook, command, _) in changes {
+        if let Some(command) = command {
+            hooks::check(*hook, command)?;
+        }
+    }
+    Ok(())
 }
 
 impl LauncherValues {
@@ -193,6 +266,7 @@ impl LauncherValues {
         Self {
             memory: memory::settings(launcher.memory_mb, None, total_mb),
             jvm,
+            hooks: LauncherHooks::of(launcher),
             window_size: launcher.window_size,
             window_size_on: launcher.window_size_on,
             fullscreen: launcher.fullscreen,
@@ -237,6 +311,15 @@ fn apply(
     if let Some(environment) = change.environment {
         launcher.environment = environment.trim().to_owned();
     }
+    for (typed, stored) in [
+        (&change.pre_launch, &mut launcher.pre_launch),
+        (&change.wrapper, &mut launcher.wrapper),
+        (&change.post_exit, &mut launcher.post_exit),
+    ] {
+        if let Some(command) = typed {
+            *stored = command.trim().to_owned();
+        }
+    }
     if let Some(size) = change.window_size {
         launcher.window_size = Some(size);
     }
@@ -246,6 +329,9 @@ fn apply(
     for (told, stored) in [
         (change.extra_flags_on, &mut launcher.extra_jvm_flags_on),
         (change.environment_on, &mut launcher.environment_on),
+        (change.pre_launch_on, &mut launcher.pre_launch_on),
+        (change.wrapper_on, &mut launcher.wrapper_on),
+        (change.post_exit_on, &mut launcher.post_exit_on),
         (change.window_size_on, &mut launcher.window_size_on),
         (change.fullscreen, &mut launcher.fullscreen),
         (change.back_after_game, &mut launcher.back_after_game),
@@ -353,6 +439,7 @@ impl Game {
                 memory::total_memory_mb(),
             ),
             jvm: self.jvm_settings(instance, &launcher, &own, context).await,
+            hooks: HookSettings::of(&launcher, &own),
             window: GameWindowSettings::of(&launcher, &own),
         }
     }
@@ -373,6 +460,7 @@ impl Game {
         if let Some(environment) = &change.environment {
             jvm::split_environment(environment)?;
         }
+        check_hooks(&change.hooks())?;
         if let Some(size) = &change.window_size {
             WindowSize::checked(size.width, size.height)?;
         }
@@ -411,6 +499,7 @@ impl Game {
         if let Some(environment) = &change.environment {
             jvm::split_environment(environment)?;
         }
+        check_hooks(&change.hooks())?;
         let window_size = change
             .window_size
             .map(WindowSizeChoice::checked)
@@ -422,6 +511,12 @@ impl Game {
         let mut own = stored.clone();
         own.extra_jvm_flags_on = Some(own.flags_own());
         own.environment_on = Some(own.environment_own());
+        for hook in Hook::ALL {
+            own.set_hook(hook, None, Some(own.hook_own(hook)));
+        }
+        for (hook, command, on) in change.hooks() {
+            own.set_hook(hook, command.map(|typed| typed.trim().to_owned()), on);
+        }
         if let Some(on) = change.content_management {
             own.content_management = on;
         }
@@ -462,6 +557,7 @@ impl Game {
             content_management: own.content_management,
             memory: memory::settings(launcher.memory_mb, own.custom_memory_mb, total_mb),
             jvm: self.jvm_settings(instance, &launcher, &own, context).await,
+            hooks: HookSettings::of(&launcher, &own),
             window: GameWindowSettings::of(&launcher, &own),
         })
     }
@@ -526,6 +622,12 @@ mod tests {
                 extra_flags_on: None,
                 environment: Some("A=1".into()),
                 environment_on: Some(true),
+                pre_launch: Some(" sync.exe pull \"$INST_DIR\" ".into()),
+                pre_launch_on: Some(true),
+                wrapper: Some("gamemoderun".into()),
+                wrapper_on: None,
+                post_exit: None,
+                post_exit_on: Some(true),
                 window_size: Some(WindowSize {
                     width: 1280,
                     height: 720,
@@ -569,6 +671,12 @@ mod tests {
         assert!(!stored.jvm.extra_flags_on);
         assert_eq!(stored.jvm.environment, "A=1");
         assert!(stored.jvm.environment_on);
+        assert_eq!(stored.hooks.pre_launch, "sync.exe pull \"$INST_DIR\"");
+        assert!(stored.hooks.pre_launch_on);
+        assert_eq!(stored.hooks.wrapper, "gamemoderun");
+        assert!(!stored.hooks.wrapper_on);
+        assert_eq!(stored.hooks.post_exit, "");
+        assert!(stored.hooks.post_exit_on);
         assert_eq!(
             stored.jvm.java,
             JavaSetting::Launcher {
@@ -596,6 +704,10 @@ mod tests {
                 "extraJvmFlags": "-XX:+UseZGC",
                 "environment": "A=1",
                 "environmentOn": true,
+                "preLaunch": "sync.exe pull \"$INST_DIR\"",
+                "preLaunchOn": true,
+                "wrapper": "gamemoderun",
+                "postExitOn": true,
                 "windowSize": { "width": 1280, "height": 720 },
                 "windowSizeOn": true,
                 "fullscreen": true,
@@ -626,6 +738,12 @@ mod tests {
                 extra_flags_on: Some(false),
                 environment: Some(String::new()),
                 environment_on: Some(false),
+                pre_launch: Some(String::new()),
+                pre_launch_on: Some(false),
+                wrapper: Some(String::new()),
+                wrapper_on: Some(false),
+                post_exit: Some(String::new()),
+                post_exit_on: Some(false),
                 window_size: None,
                 window_size_on: Some(false),
                 fullscreen: Some(false),
@@ -999,6 +1117,12 @@ mod tests {
                     extra_flags_on: Some(false),
                     environment: Some("MESA_GL_VERSION_OVERRIDE=4.5".into()),
                     environment_on: Some(false),
+                    pre_launch: Some(" sync.exe pull ".into()),
+                    pre_launch_on: Some(true),
+                    wrapper: Some("gamemoderun".into()),
+                    wrapper_on: Some(false),
+                    post_exit: None,
+                    post_exit_on: Some(true),
                     window_size: Some(WindowSizeChoice::Custom {
                         width: 1280,
                         height: 720,
@@ -1010,6 +1134,13 @@ mod tests {
             .unwrap();
 
         assert_eq!(game.options(&instance, NO_CONTEXT).await, saved);
+        assert_eq!(saved.hooks.pre_launch, "sync.exe pull");
+        assert!(saved.hooks.pre_launch_on);
+        assert_eq!(saved.hooks.wrapper, "gamemoderun");
+        assert!(!saved.hooks.wrapper_on);
+        assert_eq!(saved.hooks.post_exit, "");
+        assert!(saved.hooks.post_exit_on);
+        assert_eq!(saved.hooks.launcher_pre_launch, "");
         assert_eq!(
             saved.window.size,
             Some(WindowSize {
@@ -1038,6 +1169,10 @@ mod tests {
                 "extraJvmFlagsOn": false,
                 "environment": "MESA_GL_VERSION_OVERRIDE=4.5",
                 "environmentOn": false,
+                "preLaunch": "sync.exe pull",
+                "wrapper": "gamemoderun",
+                "wrapperOn": false,
+                "postExitOn": true,
                 "windowSize": { "width": 1280, "height": 720 },
                 "fullscreen": true
             })

@@ -13,6 +13,9 @@ export type Overrides = {
   java: Array<OwnJava>;
   flags: Array<OwnText>;
   environment: Array<OwnText>;
+  preLaunch: Array<OwnText>;
+  wrapper: Array<OwnText>;
+  postExit: Array<OwnText>;
   windowSize: Array<OwnWindowSize>;
   fullscreen: Array<OwnSwitch>;
 };
