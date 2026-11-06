@@ -182,6 +182,15 @@ impl ReleaseLevel {
         }
     }
 
+    /// The level's name as it travels: `release`, `beta` or `alpha`. Stable, for keys kept on disk.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Beta => "beta",
+            Self::Alpha => "alpha",
+        }
+    }
+
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }

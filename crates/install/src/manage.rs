@@ -670,7 +670,7 @@ impl<'a> ContentManager<'a> {
             return Ok(ContentUpdates::default());
         };
         let target = target_of(&game);
-        let target_key = format!("{}/{:?}", target_key(&target), level);
+        let target_key = format!("{}/{}", target_key(&target), level.name());
         let site = source.site();
         let entries = self.entries(record.as_ref(), &added).await?;
         let hashes: HashMap<String, Sha1> = record
