@@ -55,6 +55,7 @@ import {
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import {
   firstSite,
+  offeredSites,
   type ContentPreferences,
   type ReleaseLevel,
 } from "@/lib/settings";
@@ -462,7 +463,7 @@ function AddContentBody({
         instance={instance}
         blocked={blocked}
         noCurseforge={noCurseforge}
-        sites={content.sites}
+        sites={offeredSites(content, blockedSite)}
         releases={content.releases}
         add={add}
         importing={importing}

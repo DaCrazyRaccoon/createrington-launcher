@@ -20,7 +20,11 @@ import {
 } from "lucide-react";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
-import { firstSite, type ContentPreferences } from "@/lib/settings";
+import {
+  firstSite,
+  offeredSites,
+  type ContentPreferences,
+} from "@/lib/settings";
 import { openApplyPage } from "@/lib/launcher";
 import {
   fileVersion,
@@ -692,10 +696,11 @@ function AddInstanceBody({
   const [failed, setFailed] = useState<FeaturedFailure | null>(null);
   const noCurseforge = curseforge === "none";
   const blockedSite = noCurseforge ? "curseforge" : null;
+  const offered = offeredSites(content, blockedSite);
   const sites = SITES.filter((site) =>
     site.id === "createrington"
       ? content.createrington
-      : content.sites.includes(site.id),
+      : offered.includes(site.id),
   );
   const add = useAddInstance(
     onCreated,

@@ -63,13 +63,22 @@ export function contentPreferences(
   };
 }
 
+export function offeredSites(
+  content: ContentPreferences,
+  blocked: ContentSite | null,
+): ContentSite[] {
+  if (content.sites.some((site) => site !== blocked)) return content.sites;
+  return ALL_SITES.filter((site) => site !== blocked);
+}
+
 export function firstSite(
   content: ContentPreferences,
   blocked: ContentSite | null,
 ): ContentSite {
-  const open = content.sites.filter((site) => site !== blocked);
+  const offered = offeredSites(content, blocked);
+  const open = offered.filter((site) => site !== blocked);
   if (open.includes(content.defaultSite)) return content.defaultSite;
-  return open[0] ?? content.sites[0];
+  return open[0] ?? offered[0];
 }
 
 type ShownKey =

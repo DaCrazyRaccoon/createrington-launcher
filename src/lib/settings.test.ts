@@ -4,6 +4,7 @@ import {
   DEFAULT_CONTENT,
   firstSite,
   hiddenPages,
+  offeredSites,
   type ContentPreferences,
 } from "./settings";
 
@@ -72,7 +73,7 @@ describe("firstSite", () => {
     ).toBe("modrinth");
   });
 
-  test("falls back to the first open site, then to the first shown one", () => {
+  test("falls back to the first open site", () => {
     expect(
       firstSite(
         content(["curseforge", "modrinth"], "curseforge"),
@@ -82,9 +83,32 @@ describe("firstSite", () => {
     expect(firstSite(content(["modrinth"], "curseforge"), null)).toBe(
       "modrinth",
     );
+  });
+
+  test("a blocked site gives way to a hidden one rather than to nothing", () => {
     expect(firstSite(content(["curseforge"], "curseforge"), "curseforge")).toBe(
-      "curseforge",
+      "modrinth",
     );
+  });
+});
+
+describe("offeredSites", () => {
+  test("offers the shown sites while one of them is open", () => {
+    expect(
+      offeredSites({ ...DEFAULT_CONTENT, sites: ["curseforge"] }, null),
+    ).toEqual(["curseforge"]);
+    expect(
+      offeredSites(
+        { ...DEFAULT_CONTENT, sites: ["curseforge", "modrinth"] },
+        "curseforge",
+      ),
+    ).toEqual(["curseforge", "modrinth"]);
+  });
+
+  test("offers the other site when every shown one is blocked", () => {
+    expect(
+      offeredSites({ ...DEFAULT_CONTENT, sites: ["curseforge"] }, "curseforge"),
+    ).toEqual(["modrinth"]);
   });
 });
 
