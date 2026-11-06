@@ -9,6 +9,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use launcher_api::ReleaseLevel;
 use launcher_auth::SignedInPlayer;
 use launcher_install::{Instance, InstanceId, LaunchProfile, ParallelDownloads};
 use serde::Serialize;
@@ -388,6 +389,13 @@ impl Game {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
         launcher.parallel_downloads
+    }
+
+    /// The least finished files that count as updates and as a project's newest. Everything until chosen otherwise.
+    pub async fn release_level(&self) -> ReleaseLevel {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.update_releases
     }
 
     /// The size of the window's text and controls, as the window is built. 100 percent until chosen otherwise.

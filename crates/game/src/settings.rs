@@ -3,6 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use launcher_api::ReleaseLevel;
 use launcher_install::{InstanceId, ParallelDownloads};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -13,6 +14,7 @@ use crate::{
     game_window::{readable_size, WhilePlaying, WindowSize},
     hooks::Hook,
     preferences::{readable, InterfaceScale, ReduceMotion, StartPage, Theme},
+    sources::ContentSite,
 };
 
 const FORMAT: u32 = 1;
@@ -121,6 +123,27 @@ pub(crate) struct LauncherSettings {
     /// Whether the Add instance window offers the Createrington packs.
     #[serde(skip_serializing_if = "is_on")]
     pub createrington_packs_shown: bool,
+    /// Whether the Add content and Add instance windows offer CurseForge. Never off together with `modrinth_shown`.
+    #[serde(skip_serializing_if = "is_on")]
+    pub curseforge_shown: bool,
+    /// Whether the Add content and Add instance windows offer Modrinth.
+    #[serde(skip_serializing_if = "is_on")]
+    pub modrinth_shown: bool,
+    /// The site the Add content and Add instance windows open on.
+    #[serde(
+        skip_serializing_if = "ContentSite::is_default",
+        deserialize_with = "readable"
+    )]
+    pub default_site: ContentSite,
+    /// The least finished files that count as updates and as a project's newest. Everything until chosen otherwise.
+    #[serde(
+        skip_serializing_if = "ReleaseLevel::is_default",
+        deserialize_with = "readable"
+    )]
+    pub update_releases: ReleaseLevel,
+    /// Whether the open modpack's content is checked for updates as soon as the launcher opens it, instead of once its Contents page is opened. Off until the player turns it on.
+    #[serde(skip_serializing_if = "is_off")]
+    pub content_updates_on_start: bool,
     /// Whether the release notes open by themselves after an update.
     #[serde(skip_serializing_if = "is_on")]
     pub release_notes_shown: bool,
@@ -246,6 +269,11 @@ impl Default for LauncherSettings {
             screenshots_shown: true,
             schematics_shown: true,
             createrington_packs_shown: true,
+            curseforge_shown: true,
+            modrinth_shown: true,
+            default_site: ContentSite::default(),
+            update_releases: ReleaseLevel::default(),
+            content_updates_on_start: false,
             release_notes_shown: true,
             install_notifications: true,
             system_window_frame: false,
@@ -620,6 +648,10 @@ mod tests {
             servers_shown: false,
             schematics_shown: false,
             createrington_packs_shown: false,
+            curseforge_shown: false,
+            default_site: ContentSite::Modrinth,
+            update_releases: ReleaseLevel::Beta,
+            content_updates_on_start: true,
             release_notes_shown: false,
             install_notifications: false,
             system_window_frame: true,
@@ -639,6 +671,10 @@ mod tests {
                 "serversShown": false,
                 "schematicsShown": false,
                 "createringtonPacksShown": false,
+                "curseforgeShown": false,
+                "defaultSite": "modrinth",
+                "updateReleases": "beta",
+                "contentUpdatesOnStart": true,
                 "releaseNotesShown": false,
                 "installNotifications": false,
                 "systemWindowFrame": true,
@@ -651,7 +687,7 @@ mod tests {
 
         std::fs::write(
             &path,
-            br#"{"memoryMb":4096,"startPage":"servers","interfaceScale":137,"reduceMotion":2,"theme":"sepia"}"#,
+            br#"{"memoryMb":4096,"startPage":"servers","interfaceScale":137,"reduceMotion":2,"theme":"sepia","defaultSite":"createrington","updateReleases":"nightly"}"#,
         )
         .unwrap();
         let read: LauncherSettings = load(&path).await;
@@ -660,6 +696,8 @@ mod tests {
         assert_eq!(read.interface_scale.percent(), 140);
         assert_eq!(read.reduce_motion, ReduceMotion::System);
         assert_eq!(read.theme, Theme::Dark);
+        assert_eq!(read.default_site, ContentSite::Curseforge);
+        assert_eq!(read.update_releases, ReleaseLevel::Alpha);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

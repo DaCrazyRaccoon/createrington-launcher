@@ -151,6 +151,51 @@ impl ReleaseType {
     }
 }
 
+/// The least finished files that count as a project's newest: releases only, betas too, or alphas too. Travels as `release`, `beta` or `alpha`. Everything counts until chosen otherwise.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum ReleaseLevel {
+    Release,
+    Beta,
+    #[default]
+    Alpha,
+}
+
+impl ReleaseLevel {
+    /// Whether a file marked `release_type` counts at this level. A mark neither site names counts only when everything does.
+    pub fn admits(self, release_type: &ReleaseType) -> bool {
+        matches!(
+            (self, release_type),
+            (_, ReleaseType::Release)
+                | (Self::Beta | Self::Alpha, ReleaseType::Beta)
+                | (Self::Alpha, _)
+        )
+    }
+
+    /// The release types that count at this level, as the sites name them.
+    pub fn names(self) -> &'static [&'static str] {
+        match self {
+            Self::Release => &["release"],
+            Self::Beta => &["release", "beta"],
+            Self::Alpha => &["release", "beta", "alpha"],
+        }
+    }
+
+    /// The level's name as it travels: `release`, `beta` or `alpha`. Stable, for keys kept on disk.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Beta => "beta",
+            Self::Alpha => "alpha",
+        }
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Where a content file is downloaded from. `url` is `None` when no source serves it and the player has to download it in the browser.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]

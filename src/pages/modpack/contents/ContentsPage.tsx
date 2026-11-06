@@ -41,6 +41,7 @@ import {
   type PackFolder,
 } from "@/lib/contents";
 import type { CurseforgeAccess } from "@/lib/curseforge";
+import type { ContentPreferences } from "@/lib/settings";
 import {
   AddContentDialog,
   type DroppedFiles,
@@ -72,6 +73,7 @@ interface ContentsPageProps {
   action: Pick<MainAction, "contentLocked" | "joinContent">;
   managed: boolean;
   curseforge: CurseforgeAccess | null;
+  content: ContentPreferences;
   notice: ReactNode;
   onOpenSettings: () => void;
 }
@@ -256,6 +258,7 @@ export function ContentsPage({
   action,
   managed,
   curseforge,
+  content,
   notice,
   onOpenSettings,
 }: ContentsPageProps) {
@@ -536,6 +539,7 @@ export function ContentsPage({
         dragging={dragging}
         blocked={blocked}
         curseforge={curseforge}
+        content={content}
         contents={contents.items}
         track={actions.track}
         onInstallStart={action.joinContent}
@@ -561,6 +565,7 @@ export function ContentsPage({
         installing={shownDetail !== null && updating.has(rowKeyOf(shownDetail))}
         failure={actions.failure}
         refreshKey={contents.items}
+        releases={content.releases}
         onInstall={(item, file) =>
           update(item, {
             source: file.source,

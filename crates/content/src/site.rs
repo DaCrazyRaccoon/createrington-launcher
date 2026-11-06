@@ -1,6 +1,6 @@
 use launcher_api::{
     AppContent, ContentCategory, ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery,
-    ContentSearch, ContentTarget, Project, ProjectSource,
+    ContentSearch, ContentTarget, Project, ProjectSource, ReleaseLevel,
 };
 
 use crate::{
@@ -107,10 +107,11 @@ impl<A: AppContent> ContentSource for Site<'_, A> {
         &self,
         installed: &[InstalledContent],
         target: &ContentTarget,
+        level: ReleaseLevel,
     ) -> Result<Vec<NewestFile>, ContentError> {
         match self {
-            Self::Curseforge(site) => site.newest(installed, target).await,
-            Self::Modrinth(site) => site.newest(installed, target).await,
+            Self::Curseforge(site) => site.newest(installed, target, level).await,
+            Self::Modrinth(site) => site.newest(installed, target, level).await,
         }
     }
 

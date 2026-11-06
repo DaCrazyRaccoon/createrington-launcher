@@ -53,6 +53,12 @@ import {
   type PlannedDependency,
 } from "@/lib/contents";
 import type { CurseforgeAccess } from "@/lib/curseforge";
+import {
+  firstSite,
+  offeredSites,
+  type ContentPreferences,
+  type ReleaseLevel,
+} from "@/lib/settings";
 import { openPage as open } from "@/lib/links";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ContentIcon, PlannedFile, SiteDot } from "@/components/content-tiles";
@@ -83,6 +89,7 @@ interface AddContentDialogProps {
   dragging: boolean;
   blocked: boolean;
   curseforge: CurseforgeAccess | null;
+  content: ContentPreferences;
   contents: unknown;
   track: <T>(operation: Promise<T>) => Promise<T>;
   onInstallStart: () => void;
@@ -99,8 +106,6 @@ const KINDS: { id: ContentKind; label: string; noun: string }[] = [
 ];
 
 const IMPORT_TAB = "import";
-
-const SITES: ContentSite[] = ["curseforge", "modrinth"];
 
 const LOADING_ROWS = 8;
 const ROW = "grid-cols-[minmax(0,1fr)_5.5rem_8.5rem]";
@@ -419,6 +424,7 @@ function AddContentBody({
   dragging,
   blocked,
   curseforge,
+  content,
   contents,
   track,
   onInstallStart,
@@ -428,6 +434,7 @@ function AddContentBody({
   onOpenSettings,
 }: Omit<AddContentDialogProps, "open">) {
   const noCurseforge = curseforge === "none";
+  const blockedSite = noCurseforge ? "curseforge" : null;
   const importing = useContentImport(instance, track, onReload, onClose);
   const [importOpen, setImportOpen] = useState(dropped !== null);
   const handled = useRef<number | null>(null);
@@ -442,8 +449,8 @@ function AddContentBody({
   const add = useAddContent(
     instance,
     kind,
-    noCurseforge ? "modrinth" : "curseforge",
-    noCurseforge ? "curseforge" : null,
+    firstSite(content, blockedSite),
+    blockedSite,
     track,
     onInstallStart,
     onLostFailure,
@@ -456,6 +463,8 @@ function AddContentBody({
         instance={instance}
         blocked={blocked}
         noCurseforge={noCurseforge}
+        sites={offeredSites(content, blockedSite)}
+        releases={content.releases}
         add={add}
         importing={importing}
         importOpen={importOpen}
@@ -479,6 +488,8 @@ function AddContentSteps({
   instance,
   blocked,
   noCurseforge,
+  sites,
+  releases,
   add,
   importing,
   importOpen,
@@ -490,6 +501,8 @@ function AddContentSteps({
   instance: string;
   blocked: boolean;
   noCurseforge: boolean;
+  sites: ContentSite[];
+  releases: ReleaseLevel;
   add: AddContent;
   importing: ContentImport;
   importOpen: boolean;
@@ -595,6 +608,7 @@ function AddContentSteps({
         installing={add.installing === key || add.planning === key}
         failure={add.failure}
         refreshKey={add.installedNow}
+        releases={releases}
         onBack={() => setDetailOf(null)}
         onInstall={(file) => add.installFile(hit, file)}
         onDismissFailure={add.dismissFailure}
@@ -610,20 +624,22 @@ function AddContentSteps({
     <>
       {header}
       <div className="flex shrink-0 items-center gap-3 px-5 py-3">
-        <Tabs
-          value={add.site}
-          className="contents"
-          onValueChange={(next) => add.setSite(next as ContentSite)}
-        >
-          <TabsList aria-label="Site" className="h-8 p-0.5">
-            {SITES.map((id) => (
-              <SegmentTab key={id} value={id}>
-                <SiteDot site={id} />
-                {SITE_LABELS[id]}
-              </SegmentTab>
-            ))}
-          </TabsList>
-        </Tabs>
+        {sites.length > 1 && (
+          <Tabs
+            value={add.site}
+            className="contents"
+            onValueChange={(next) => add.setSite(next as ContentSite)}
+          >
+            <TabsList aria-label="Site" className="h-8 p-0.5">
+              {sites.map((id) => (
+                <SegmentTab key={id} value={id}>
+                  <SiteDot site={id} />
+                  {SITE_LABELS[id]}
+                </SegmentTab>
+              ))}
+            </TabsList>
+          </Tabs>
+        )}
         <SearchField
           autoFocus
           value={add.text}
@@ -709,6 +725,7 @@ export function AddContentDialog({
   dragging,
   blocked,
   curseforge,
+  content,
   contents,
   track,
   onInstallStart,
@@ -739,6 +756,7 @@ export function AddContentDialog({
             dragging={dragging}
             blocked={blocked}
             curseforge={curseforge}
+            content={content}
             contents={contents}
             track={track}
             onInstallStart={onInstallStart}

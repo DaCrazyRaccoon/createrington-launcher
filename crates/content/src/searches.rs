@@ -5,7 +5,7 @@ use std::{
 
 use launcher_api::{
     ContentCategory, ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery,
-    ContentSearch, ContentTarget, Project, ProjectSource,
+    ContentSearch, ContentTarget, Project, ProjectSource, ReleaseLevel,
 };
 
 use crate::{
@@ -236,8 +236,9 @@ impl<S: ContentSource> ContentSource for Remembering<'_, S> {
         &self,
         installed: &[InstalledContent],
         target: &ContentTarget,
+        level: ReleaseLevel,
     ) -> Result<Vec<NewestFile>, ContentError> {
-        self.site.newest(installed, target).await
+        self.site.newest(installed, target, level).await
     }
 
     async fn identify(&self, files: &[HashedFile]) -> Result<Vec<IdentifiedFile>, ContentError> {

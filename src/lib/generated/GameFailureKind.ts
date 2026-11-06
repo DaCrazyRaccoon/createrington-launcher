@@ -15,6 +15,7 @@ export type GameFailureKind =
   | "post-exit"
   | "hook"
   | "window-size"
+  | "sites-hidden"
   | "signed-out"
   | "folder"
   | "start"

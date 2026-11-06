@@ -8,7 +8,7 @@ use launcher_api::{
     ContentAge, ContentCategory, ContentDependency, ContentDownload, ContentEnvironment,
     ContentFile, ContentFiles, ContentKind, ContentLoader, ContentPage, ContentQuery,
     ContentSearch, ContentTarget, PackFileSource, Pagination, Project, ProjectHit, ProjectSource,
-    ReleaseType, CONTENT_CATEGORIES_MAX,
+    ReleaseLevel, ReleaseType, CONTENT_CATEGORIES_MAX,
 };
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -145,6 +145,7 @@ struct UpdateQuestion<'a> {
     loaders: Vec<&'a str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     game_versions: Vec<&'a str>,
+    version_types: &'static [&'static str],
 }
 
 #[derive(Serialize)]
@@ -1017,6 +1018,7 @@ impl ContentSource for Modrinth {
         &self,
         installed: &[InstalledContent],
         target: &ContentTarget,
+        level: ReleaseLevel,
     ) -> Result<Vec<NewestFile>, ContentError> {
         let mut newest = Vec::new();
         for mods in [true, false] {
@@ -1043,15 +1045,34 @@ impl ContentSource for Modrinth {
                     .as_deref()
                     .map(|version| vec![version])
                     .unwrap_or_default(),
+                version_types: level.names(),
             };
             let answer: HashMap<String, Version> =
                 self.post("/version_files/update", &question).await?;
+            let known: HashMap<String, Version> = if level == ReleaseLevel::Alpha {
+                HashMap::new()
+            } else {
+                let hashes = HashesQuestion {
+                    hashes: group.iter().map(|file| file.sha1.as_str()).collect(),
+                    algorithm: "sha1",
+                };
+                self.post("/version_files", &hashes).await?
+            };
             for file in group {
                 let Some(version) = answer.get(&file.sha1) else {
                     continue;
                 };
                 if version.id == file.file_id {
                     continue;
+                }
+                if let Some(installed) = known.get(&file.sha1) {
+                    if let (Some(newer), Some(older)) =
+                        (&version.date_published, &installed.date_published)
+                    {
+                        if newer <= older {
+                            continue;
+                        }
+                    }
                 }
                 let Some(primary) = primary_file(version) else {
                     continue;
@@ -2074,6 +2095,7 @@ mod tests {
                     installed("packVers", "aaaa", ContentKind::Resourcepack),
                 ],
                 &target,
+                ReleaseLevel::Alpha,
             )
             .await
             .unwrap();
@@ -2102,11 +2124,57 @@ mod tests {
             ["POST /version_files/update", "POST /version_files/update"]
         );
         assert!(modrinth(&site)
-            .newest(&[], &target)
+            .newest(&[], &target, ReleaseLevel::Release)
             .await
             .unwrap()
             .is_empty());
         assert_eq!(site.targets().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_file_above_the_level_is_not_offered_an_older_one_that_meets_it() {
+        let site = Site::open().await;
+        let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+        let mut newer_beta = versions[1].clone();
+        newer_beta["id"] = serde_json::json!("newBeta0");
+        newer_beta["date_published"] = serde_json::json!("2026-09-01T00:00:00Z");
+        site.page(
+            "/version_files/update",
+            &serde_json::json!({ "aaaa": versions[0], "bbbb": versions[0] }).to_string(),
+        );
+        site.page(
+            "/version_files",
+            &serde_json::json!({ "aaaa": newer_beta, "bbbb": versions[1] }).to_string(),
+        );
+        let installed = |file_id: &str, sha1: &str| InstalledContent {
+            project_id: "AANobbMI".into(),
+            file_id: file_id.into(),
+            sha1: sha1.into(),
+            kind: ContentKind::Mod,
+        };
+        let target = ContentTarget {
+            minecraft_version: Some("1.21.1".into()),
+            loader: Some(ContentLoader::Neoforge),
+        };
+
+        let newest = modrinth(&site)
+            .newest(
+                &[installed("newBeta0", "aaaa"), installed("jfHZ5pyN", "bbbb")],
+                &target,
+                ReleaseLevel::Release,
+            )
+            .await
+            .unwrap();
+
+        let offered: Vec<(&str, &str)> = newest
+            .iter()
+            .map(|file| (file.installed_id.as_str(), file.file_id.as_str()))
+            .collect();
+        assert_eq!(offered, [("jfHZ5pyN", "uMOpc5uV")]);
+        assert_eq!(
+            site.targets(),
+            ["POST /version_files/update", "POST /version_files"]
+        );
     }
 
     #[tokio::test]

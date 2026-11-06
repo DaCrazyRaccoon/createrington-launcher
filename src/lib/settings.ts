@@ -1,3 +1,4 @@
+import type { ContentSite } from "./generated/ContentSite";
 import type { InstanceOptions } from "./generated/InstanceOptions";
 import type { LauncherChange } from "./generated/LauncherChange";
 import type { LauncherValues } from "./generated/LauncherValues";
@@ -6,19 +7,79 @@ import type { Overrides } from "./generated/Overrides";
 import type { OwnText } from "./generated/OwnText";
 import type { Page } from "./generated/Page";
 import type { ReduceMotion } from "./generated/ReduceMotion";
+import type { ReleaseLevel } from "./generated/ReleaseLevel";
 import type { StartPage } from "./generated/StartPage";
 import { invokeFor } from "./instances";
 import { invoke } from "./invoke";
 
 export type {
+  ContentSite,
   InstanceOptions,
   LauncherChange,
   LauncherValues,
   OptionsChange,
   Overrides,
   ReduceMotion,
+  ReleaseLevel,
   StartPage,
 };
+
+type SiteKey = "curseforgeShown" | "modrinthShown";
+
+type ContentKey =
+  SiteKey | "createringtonPacksShown" | "defaultSite" | "updateReleases";
+
+export interface ContentPreferences {
+  sites: ContentSite[];
+  createrington: boolean;
+  defaultSite: ContentSite;
+  releases: ReleaseLevel;
+}
+
+const SITES: [ContentSite, SiteKey][] = [
+  ["curseforge", "curseforgeShown"],
+  ["modrinth", "modrinthShown"],
+];
+
+const ALL_SITES: ContentSite[] = SITES.map(([site]) => site);
+
+export const DEFAULT_CONTENT: ContentPreferences = {
+  sites: ALL_SITES,
+  createrington: true,
+  defaultSite: "curseforge",
+  releases: "alpha",
+};
+
+export function contentPreferences(
+  values: Pick<LauncherValues, ContentKey> | null,
+): ContentPreferences {
+  if (!values) return DEFAULT_CONTENT;
+  const sites = SITES.filter(([, key]) => values[key]).map(([site]) => site);
+  return {
+    sites: sites.length > 0 ? sites : ALL_SITES,
+    createrington: values.createringtonPacksShown,
+    defaultSite: values.defaultSite,
+    releases: values.updateReleases,
+  };
+}
+
+export function offeredSites(
+  content: ContentPreferences,
+  blocked: ContentSite | null,
+): ContentSite[] {
+  if (content.sites.some((site) => site !== blocked)) return content.sites;
+  return ALL_SITES.filter((site) => site !== blocked);
+}
+
+export function firstSite(
+  content: ContentPreferences,
+  blocked: ContentSite | null,
+): ContentSite {
+  const offered = offeredSites(content, blocked);
+  const open = offered.filter((site) => site !== blocked);
+  if (open.includes(content.defaultSite)) return content.defaultSite;
+  return open[0] ?? offered[0];
+}
 
 type ShownKey =
   "serversShown" | "savesShown" | "screenshotsShown" | "schematicsShown";

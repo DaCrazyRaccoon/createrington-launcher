@@ -2,7 +2,7 @@ use std::future::Future;
 
 use launcher_api::{
     ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLoader, ContentPage,
-    ContentQuery, ContentSearch, ContentTarget, Project, ProjectSource,
+    ContentQuery, ContentSearch, ContentTarget, Project, ProjectSource, ReleaseLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -241,11 +241,12 @@ pub trait ContentSource: Sync {
         file_id: &str,
     ) -> impl Future<Output = Result<Option<String>, ContentError>> + Send;
 
-    /// For each installed file whose project has a newer file that fits the target, that file, naming the installed file it answers for. A project the site does not know, or without a fitting file, is left out. As few requests as the site allows, never one per file.
+    /// For each installed file whose project has a newer file that fits the target and is finished enough for `level`, that file, naming the installed file it answers for. A project the site does not know, or without a fitting file, is left out. As few requests as the site allows, never one per file.
     fn newest(
         &self,
         installed: &[InstalledContent],
         target: &ContentTarget,
+        level: ReleaseLevel,
     ) -> impl Future<Output = Result<Vec<NewestFile>, ContentError>> + Send;
 
     /// Which project and file each of these files is, by its hashes. A file the site does not know, or that is not a mod, a resource pack or a shader, is left out. As few requests as the site allows, never one per file.

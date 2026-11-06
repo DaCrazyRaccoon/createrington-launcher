@@ -9,6 +9,7 @@ use crate::{
     hooks::{Hook, HookFailure, HookRefused},
     jvm::{EnvironmentRefused, FlagRefused},
     share::ShareError,
+    sources::SitesHidden,
 };
 
 /// Why the game did not start or could not be followed. The text is what the player reads.
@@ -30,6 +31,8 @@ pub enum GameError {
     Hook(#[from] HookFailure),
     #[error(transparent)]
     WindowSize(#[from] WindowSizeRefused),
+    #[error(transparent)]
+    SitesHidden(#[from] SitesHidden),
     #[error("Your sign-in has expired. Sign in again to play.")]
     SignedOut,
     #[error(transparent)]
@@ -72,6 +75,8 @@ pub enum GameFailureKind {
     Hook,
     /// A window size the player typed is outside the range.
     WindowSize,
+    /// The change would hide CurseForge and Modrinth both.
+    SitesHidden,
     SignedOut,
     Folder,
     Start,
@@ -108,6 +113,7 @@ impl GameError {
             },
             Self::Hook(_) => GameFailureKind::Hook,
             Self::WindowSize(_) => GameFailureKind::WindowSize,
+            Self::SitesHidden(_) => GameFailureKind::SitesHidden,
             Self::SignedOut => GameFailureKind::SignedOut,
             Self::Install(error) => GameFailureKind::Install(error.kind()),
             Self::Share(error) => error.kind(),

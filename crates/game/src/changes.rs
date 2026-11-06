@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use launcher_api::ReleaseLevel;
 use launcher_install::{Instance, ParallelDownloads};
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +17,7 @@ use crate::{
     memory::{self, MemorySettings},
     preferences::{InterfaceScale, InterfaceScaleSetting, ReduceMotion, StartPage, Theme},
     settings::{self, LauncherSettings, ParallelDownloadsSetting},
+    sources::{ContentSite, SitesHidden},
 };
 
 /// Launcher settings the player changed, saved together. A field left out keeps what is stored.
@@ -92,6 +94,17 @@ pub struct LauncherChange {
     pub schematics_shown: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub createrington_packs_shown: Option<bool>,
+    /// Refused when it would hide CurseForge and Modrinth both.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub curseforge_shown: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub modrinth_shown: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub default_site: Option<ContentSite>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub update_releases: Option<ReleaseLevel>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub content_updates_on_start: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub release_notes_shown: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
@@ -134,6 +147,11 @@ pub struct LauncherValues {
     pub screenshots_shown: bool,
     pub schematics_shown: bool,
     pub createrington_packs_shown: bool,
+    pub curseforge_shown: bool,
+    pub modrinth_shown: bool,
+    pub default_site: ContentSite,
+    pub update_releases: ReleaseLevel,
+    pub content_updates_on_start: bool,
     pub release_notes_shown: bool,
     pub install_notifications: bool,
     pub system_window_frame: bool,
@@ -300,6 +318,11 @@ impl LauncherValues {
             screenshots_shown: launcher.screenshots_shown,
             schematics_shown: launcher.schematics_shown,
             createrington_packs_shown: launcher.createrington_packs_shown,
+            curseforge_shown: launcher.curseforge_shown,
+            modrinth_shown: launcher.modrinth_shown,
+            default_site: launcher.default_site,
+            update_releases: launcher.update_releases,
+            content_updates_on_start: launcher.content_updates_on_start,
             release_notes_shown: launcher.release_notes_shown,
             install_notifications: launcher.install_notifications,
             system_window_frame: launcher.system_window_frame,
@@ -386,6 +409,12 @@ fn apply(
             change.createrington_packs_shown,
             &mut launcher.createrington_packs_shown,
         ),
+        (change.curseforge_shown, &mut launcher.curseforge_shown),
+        (change.modrinth_shown, &mut launcher.modrinth_shown),
+        (
+            change.content_updates_on_start,
+            &mut launcher.content_updates_on_start,
+        ),
         (
             change.release_notes_shown,
             &mut launcher.release_notes_shown,
@@ -402,6 +431,12 @@ fn apply(
         if let Some(shown) = shown {
             *stored = shown;
         }
+    }
+    if let Some(site) = change.default_site {
+        launcher.default_site = site;
+    }
+    if let Some(level) = change.update_releases {
+        launcher.update_releases = level;
     }
     if let Some(percent) = change.interface_scale {
         launcher.interface_scale = InterfaceScale::nearest(percent.into());
@@ -493,6 +528,9 @@ impl Game {
         let stored = self.launcher_settings_to_change().await?;
         let mut launcher = stored.clone();
         apply(&mut launcher, change, java_path, total_mb);
+        if !launcher.curseforge_shown && !launcher.modrinth_shown {
+            return Err(SitesHidden.into());
+        }
         if launcher != stored {
             settings::save(&self.settings, &launcher)
                 .await
@@ -597,6 +635,7 @@ impl Game {
 mod tests {
     use super::*;
     use crate::{
+        error::GameFailureKind,
         jvm_settings::JavaSetting,
         testing::{game_in, instance_in, other_instance_in, scratch_dir},
     };
@@ -678,6 +717,11 @@ mod tests {
                 screenshots_shown: Some(false),
                 schematics_shown: None,
                 createrington_packs_shown: Some(false),
+                curseforge_shown: Some(false),
+                modrinth_shown: None,
+                default_site: Some(ContentSite::Modrinth),
+                update_releases: Some(ReleaseLevel::Release),
+                content_updates_on_start: Some(true),
                 release_notes_shown: Some(false),
                 install_notifications: Some(false),
                 system_window_frame: Some(true),
@@ -689,6 +733,11 @@ mod tests {
             .unwrap();
 
         assert_eq!(stored.theme, Theme::System);
+        assert!(!stored.curseforge_shown && stored.modrinth_shown);
+        assert_eq!(stored.default_site, ContentSite::Modrinth);
+        assert_eq!(stored.update_releases, ReleaseLevel::Release);
+        assert!(stored.content_updates_on_start);
+        assert_eq!(game.release_level().await, ReleaseLevel::Release);
         assert_eq!(
             stored.window_size,
             Some(WindowSize {
@@ -757,6 +806,10 @@ mod tests {
                 "serversShown": false,
                 "screenshotsShown": false,
                 "createringtonPacksShown": false,
+                "curseforgeShown": false,
+                "defaultSite": "modrinth",
+                "updateReleases": "release",
+                "contentUpdatesOnStart": true,
                 "releaseNotesShown": false,
                 "installNotifications": false,
                 "systemWindowFrame": true,
@@ -765,6 +818,15 @@ mod tests {
                 "theme": "system"
             })
         );
+        let refused = game_in(&dir)
+            .save_launcher_settings(LauncherChange {
+                modrinth_shown: Some(false),
+                ..LauncherChange::default()
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(refused.kind(), GameFailureKind::SitesHidden);
+        assert!(game.launcher_settings().await.modrinth_shown);
 
         game_in(&dir)
             .save_launcher_settings(LauncherChange {
@@ -797,6 +859,11 @@ mod tests {
                 screenshots_shown: Some(true),
                 schematics_shown: Some(true),
                 createrington_packs_shown: Some(true),
+                curseforge_shown: Some(true),
+                modrinth_shown: Some(true),
+                default_site: Some(ContentSite::Curseforge),
+                update_releases: Some(ReleaseLevel::Alpha),
+                content_updates_on_start: Some(false),
                 release_notes_shown: Some(true),
                 install_notifications: Some(true),
                 system_window_frame: Some(false),

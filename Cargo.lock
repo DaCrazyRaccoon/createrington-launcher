@@ -2550,6 +2550,7 @@ dependencies = [
 name = "launcher-game"
 version = "0.4.9"
 dependencies = [
+ "launcher-api",
  "launcher-auth",
  "launcher-core",
  "launcher-install",
