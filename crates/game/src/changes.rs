@@ -720,7 +720,7 @@ mod tests {
                 curseforge_shown: Some(false),
                 modrinth_shown: None,
                 default_site: Some(ContentSite::Modrinth),
-                update_releases: Some(ReleaseLevel::Alpha),
+                update_releases: Some(ReleaseLevel::Release),
                 content_updates_on_start: Some(true),
                 release_notes_shown: Some(false),
                 install_notifications: Some(false),
@@ -735,9 +735,9 @@ mod tests {
         assert_eq!(stored.theme, Theme::System);
         assert!(!stored.curseforge_shown && stored.modrinth_shown);
         assert_eq!(stored.default_site, ContentSite::Modrinth);
-        assert_eq!(stored.update_releases, ReleaseLevel::Alpha);
+        assert_eq!(stored.update_releases, ReleaseLevel::Release);
         assert!(stored.content_updates_on_start);
-        assert_eq!(game.release_level().await, ReleaseLevel::Alpha);
+        assert_eq!(game.release_level().await, ReleaseLevel::Release);
         assert_eq!(
             stored.window_size,
             Some(WindowSize {
@@ -808,7 +808,7 @@ mod tests {
                 "createringtonPacksShown": false,
                 "curseforgeShown": false,
                 "defaultSite": "modrinth",
-                "updateReleases": "alpha",
+                "updateReleases": "release",
                 "contentUpdatesOnStart": true,
                 "releaseNotesShown": false,
                 "installNotifications": false,
@@ -862,7 +862,7 @@ mod tests {
                 curseforge_shown: Some(true),
                 modrinth_shown: Some(true),
                 default_site: Some(ContentSite::Curseforge),
-                update_releases: Some(ReleaseLevel::Release),
+                update_releases: Some(ReleaseLevel::Alpha),
                 content_updates_on_start: Some(false),
                 release_notes_shown: Some(true),
                 install_notifications: Some(true),

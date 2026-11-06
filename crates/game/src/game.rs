@@ -391,7 +391,7 @@ impl Game {
         launcher.parallel_downloads
     }
 
-    /// The least finished files that count as updates and as a project's newest. Releases only until chosen otherwise.
+    /// The least finished files that count as updates and as a project's newest. Everything until chosen otherwise.
     pub async fn release_level(&self) -> ReleaseLevel {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;

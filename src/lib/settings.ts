@@ -47,7 +47,7 @@ export const DEFAULT_CONTENT: ContentPreferences = {
   sites: ALL_SITES,
   createrington: true,
   defaultSite: "curseforge",
-  releases: "release",
+  releases: "alpha",
 };
 
 export function contentPreferences(

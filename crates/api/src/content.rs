@@ -151,14 +151,14 @@ impl ReleaseType {
     }
 }
 
-/// The least finished files that count as a project's newest: releases only, betas too, or alphas too. Travels as `release`, `beta` or `alpha`.
+/// The least finished files that count as a project's newest: releases only, betas too, or alphas too. Travels as `release`, `beta` or `alpha`. Everything counts until chosen otherwise.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum ReleaseLevel {
-    #[default]
     Release,
     Beta,
+    #[default]
     Alpha,
 }
 

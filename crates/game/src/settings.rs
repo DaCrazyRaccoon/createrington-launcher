@@ -135,7 +135,7 @@ pub(crate) struct LauncherSettings {
         deserialize_with = "readable"
     )]
     pub default_site: ContentSite,
-    /// The least finished files that count as updates and as a project's newest. Releases only until chosen otherwise.
+    /// The least finished files that count as updates and as a project's newest. Everything until chosen otherwise.
     #[serde(
         skip_serializing_if = "ReleaseLevel::is_default",
         deserialize_with = "readable"
@@ -697,7 +697,7 @@ mod tests {
         assert_eq!(read.reduce_motion, ReduceMotion::System);
         assert_eq!(read.theme, Theme::Dark);
         assert_eq!(read.default_site, ContentSite::Curseforge);
-        assert_eq!(read.update_releases, ReleaseLevel::Release);
+        assert_eq!(read.update_releases, ReleaseLevel::Alpha);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
