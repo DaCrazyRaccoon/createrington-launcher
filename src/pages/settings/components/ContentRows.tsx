@@ -89,7 +89,7 @@ export function ContentRows({ form: { stored, draft } }: ContentRowsProps) {
         </SettingRow>
         <SettingRow
           name={ON_START_NAME}
-          hint="Look for updates of the open modpack's content right away, not once its Contents page opens"
+          hint="Look for content updates as soon as a modpack opens"
         >
           <Switch
             checked={values.contentUpdatesOnStart}
