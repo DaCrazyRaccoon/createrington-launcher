@@ -62,7 +62,7 @@ import { ModpackPage } from "@/pages/modpack/ModpackPage";
 import { PageFrame } from "@/components/page-frame";
 import { ReleaseNotesDialog } from "@/components/release-notes-dialog";
 import { ServersPage } from "@/pages/servers/ServersPage";
-import type { SettingsSection } from "@/pages/settings/SettingsDialog";
+import type { SettingsSection } from "@/lib/settingsSearch";
 import { Sidebar } from "@/components/sidebar";
 import {
   StopGameDialog,

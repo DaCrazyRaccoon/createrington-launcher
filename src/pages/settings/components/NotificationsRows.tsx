@@ -1,5 +1,6 @@
 import { Switch } from "@createrington/ui";
 import type { LauncherUpdates } from "@/lib/settings";
+import { SETTINGS } from "@/lib/settingsSearch";
 import { Choices } from "@/pages/settings/components/Choices";
 import type {
   SettingsForm,
@@ -14,6 +15,8 @@ type NoticeField =
   | "crashNotifications"
   | "failureNotifications";
 
+const ROWS = SETTINGS.notifications;
+
 const LAUNCHER_UPDATES: { value: LauncherUpdates; label: string }[] = [
   { value: "ask", label: "Ask first" },
   { value: "automatic", label: "Automatic" },
@@ -21,39 +24,15 @@ const LAUNCHER_UPDATES: { value: LauncherUpdates; label: string }[] = [
 
 const NOTICES: {
   field: NoticeField;
-  name: string;
-  hint: string;
+  setting: "finished" | "updates" | "crashes" | "failures";
   desktopOnly: boolean;
 }[] = [
-  {
-    field: "finishedNotifications",
-    name: "Finished installs",
-    hint: "When an install, update or repair finishes",
-    desktopOnly: false,
-  },
-  {
-    field: "updateNotifications",
-    name: "Updates available",
-    hint: "When the launcher, a modpack or its content has a newer version",
-    desktopOnly: false,
-  },
-  {
-    field: "crashNotifications",
-    name: "Game crashes",
-    hint: "When the game crashes while the launcher is in the background",
-    desktopOnly: true,
-  },
-  {
-    field: "failureNotifications",
-    name: "Failed installs",
-    hint: "When an install, update or repair fails while the launcher is in the background",
-    desktopOnly: true,
-  },
+  { field: "finishedNotifications", setting: "finished", desktopOnly: false },
+  { field: "updateNotifications", setting: "updates", desktopOnly: false },
+  { field: "crashNotifications", setting: "crashes", desktopOnly: true },
+  { field: "failureNotifications", setting: "failures", desktopOnly: true },
 ];
 
-const UPDATES_NAME = "Launcher updates";
-const NOTES_NAME = "Release notes";
-const DESKTOP_NAME = "Desktop notifications";
 const DESKTOP_ONLY_HINT = "Shown only as a desktop notification";
 
 interface NotificationsRowsProps {
@@ -70,38 +49,32 @@ export function NotificationsRows({
   return (
     <>
       <SettingsSection title="Updates">
-        <SettingRow
-          name={UPDATES_NAME}
-          hint="Install a new version when the launcher starts, or offer it in the sidebar"
-        >
+        <SettingRow setting={ROWS.launcherUpdates}>
           <Choices
-            name={UPDATES_NAME}
+            name={ROWS.launcherUpdates.name}
             value={values.launcherUpdates}
             options={LAUNCHER_UPDATES}
             onChoose={(launcherUpdates) => change({ launcherUpdates })}
           />
         </SettingRow>
-        <SettingRow
-          name={NOTES_NAME}
-          hint="Open what changed after the launcher updates"
-        >
+        <SettingRow setting={ROWS.releaseNotes}>
           <Switch
             checked={values.releaseNotesShown}
-            aria-label={NOTES_NAME}
+            aria-label={ROWS.releaseNotes.name}
             onCheckedChange={(on) => change({ releaseNotesShown: on })}
           />
         </SettingRow>
       </SettingsSection>
       <SettingsSection title="Notifications">
-        {NOTICES.map(({ field, name, hint, desktopOnly }) => {
+        {NOTICES.map(({ field, setting, desktopOnly }) => {
           const unseen = desktopOnly && !values.desktopNotifications;
           return (
-            <SettingRow key={field} name={name} hint={hint}>
+            <SettingRow key={field} setting={ROWS[setting]}>
               <Hint text={DESKTOP_ONLY_HINT} side="top" when={() => unseen}>
                 <span className="inline-flex">
                   <Switch
                     checked={values[field]}
-                    aria-label={name}
+                    aria-label={ROWS[setting].name}
                     aria-disabled={unseen || undefined}
                     className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     onCheckedChange={(on) => {
@@ -115,13 +88,10 @@ export function NotificationsRows({
         })}
       </SettingsSection>
       <SettingsSection title="Desktop">
-        <SettingRow
-          name={DESKTOP_NAME}
-          hint="Show them outside the launcher while it is minimised or in the background"
-        >
+        <SettingRow setting={ROWS.desktop}>
           <Switch
             checked={values.desktopNotifications}
-            aria-label={DESKTOP_NAME}
+            aria-label={ROWS.desktop.name}
             onCheckedChange={(on) => change({ desktopNotifications: on })}
           />
         </SettingRow>

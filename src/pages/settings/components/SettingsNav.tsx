@@ -1,0 +1,92 @@
+import { useState } from "react";
+import type { LucideIcon } from "lucide-react";
+import {
+  searchesSettings,
+  searchSettings,
+  type Setting,
+  type SettingsSection,
+} from "@/lib/settingsSearch";
+import { Caption } from "@/components/ui/caption";
+import { Muted } from "@/components/ui/muted";
+import { NavItem } from "@/components/ui/nav-item";
+import { SearchField } from "@/components/ui/search-field";
+import { SideTab, SideTabsList } from "@/components/ui/tabs";
+
+export interface NavSection {
+  id: SettingsSection;
+  label: string;
+  icon: LucideIcon;
+}
+
+interface SettingsNavProps {
+  sections: NavSection[];
+  onFind: (section: SettingsSection, setting: Setting) => void;
+}
+
+export function SettingsNav({ sections, onFind }: SettingsNavProps) {
+  const [text, setText] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
+  const found = searchSettings(sections, text);
+
+  function pick(section: NavSection, setting: Setting) {
+    setPicked(setting.id);
+    onFind(section.id, setting);
+  }
+
+  return (
+    <>
+      <SearchField
+        value={text}
+        label="Search settings"
+        onChange={setText}
+        onSubmit={() => {
+          const first = found[0];
+          if (first) pick(first.section, first.settings[0]);
+        }}
+      />
+      <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {!searchesSettings(text) ? (
+          <SideTabsList>
+            {sections.map(({ id, label, icon: Icon }) => (
+              <SideTab key={id} value={id}>
+                <Icon />
+                {label}
+              </SideTab>
+            ))}
+          </SideTabsList>
+        ) : found.length === 0 ? (
+          <p className="px-2.5 py-2">
+            <Muted>No settings found</Muted>
+          </p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {found.map(({ section, settings }) => (
+              <div key={section.id} className="flex flex-col gap-0.5">
+                <Caption
+                  as="h3"
+                  className="flex h-7 items-center gap-2 px-2.5 [&_svg]:size-3.5"
+                >
+                  <section.icon />
+                  {section.label}
+                </Caption>
+                <ul className="flex flex-col gap-0.5">
+                  {settings.map((setting) => (
+                    <li key={setting.id}>
+                      <NavItem
+                        current={picked === setting.id}
+                        className="h-auto min-h-9 py-2 leading-snug"
+                        onClick={() => pick(section, setting)}
+                      >
+                        {setting.name}
+                      </NavItem>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

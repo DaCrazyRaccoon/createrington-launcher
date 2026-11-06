@@ -1,17 +1,17 @@
 import { Switch } from "@createrington/ui";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { OwnValues } from "@/pages/settings/components/OwnValues";
-import {
-  BACKUPS_HINT,
-  BACKUPS_NAME,
-  KEPT_HINT,
-  KEPT_NAME,
-  keptLabel,
-} from "@/lib/backups";
+import { keptLabel } from "@/lib/backups";
 import type { Overrides } from "@/lib/settings";
-import { SettingsSection, SettingText } from "@/components/ui/setting-rows";
+import { SETTINGS } from "@/lib/settingsSearch";
+import {
+  SettingBlock,
+  SettingsSection,
+  SettingText,
+} from "@/components/ui/setting-rows";
 import { ValueSlider } from "@/components/ui/value-slider";
 
+const ROWS = SETTINGS.game;
 const ON = "On";
 const OFF = "Off";
 
@@ -33,11 +33,14 @@ export function BackupRows({
 
   return (
     <SettingsSection title="Backups">
-      <div className="flex min-h-9 items-center justify-between gap-4">
+      <SettingBlock
+        setting={ROWS.backups}
+        className="flex min-h-9 items-center justify-between gap-4"
+      >
         <div>
-          <SettingText name={BACKUPS_NAME} hint={BACKUPS_HINT} />
+          <SettingText setting={ROWS.backups} />
           <OwnValues
-            name={BACKUPS_NAME}
+            name={ROWS.backups.name}
             owners={
               overrides?.backupsOnExit.map(({ instance, on }) => ({
                 instance,
@@ -49,15 +52,18 @@ export function BackupRows({
         </div>
         <Switch
           checked={values.backupsOnExit}
-          aria-label={BACKUPS_NAME}
+          aria-label={ROWS.backups.name}
           onCheckedChange={(on) => draft.change({ backupsOnExit: on })}
         />
-      </div>
-      <div className="flex min-h-9 items-center justify-between gap-4">
+      </SettingBlock>
+      <SettingBlock
+        setting={ROWS.backupsKept}
+        className="flex min-h-9 items-center justify-between gap-4"
+      >
         <div>
-          <SettingText name={KEPT_NAME} hint={KEPT_HINT} />
+          <SettingText setting={ROWS.backupsKept} />
           <OwnValues
-            name={KEPT_NAME}
+            name={ROWS.backupsKept.name}
             owners={
               overrides?.backupsKept.map(({ instance, count }) => ({
                 instance,
@@ -68,7 +74,7 @@ export function BackupRows({
           />
         </div>
         <ValueSlider
-          label={KEPT_NAME}
+          label={ROWS.backupsKept.name}
           value={values.backupsKept}
           min={stored.backupsKept.min}
           max={stored.backupsKept.max}
@@ -77,7 +83,7 @@ export function BackupRows({
           onMove={chooseKept}
           onChoose={chooseKept}
         />
-      </div>
+      </SettingBlock>
     </SettingsSection>
   );
 }

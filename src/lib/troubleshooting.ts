@@ -4,7 +4,7 @@ import { invoke } from "./invoke";
 export type { CacheUsage };
 
 export const WEBVIEW_LATER = "goes when the launcher starts next";
-const CACHE_HINT =
+export const CACHE_HINT =
   "What the content sites said about projects, the web cache of the window and leftover downloads";
 
 export function cacheHint(usage: CacheUsage | null): string {

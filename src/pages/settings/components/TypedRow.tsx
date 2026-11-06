@@ -7,12 +7,12 @@ import {
   OwnValues,
   type OwnValue,
 } from "@/pages/settings/components/OwnValues";
+import type { Setting } from "@/lib/settingsSearch";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
-import { SettingText } from "@/components/ui/setting-rows";
+import { SettingBlock, SettingText } from "@/components/ui/setting-rows";
 
 interface TypedRowProps {
-  name: string;
-  hint: string;
+  setting: Setting;
   example: string;
   text: "extraFlags" | "environment" | "preLaunch" | "wrapper" | "postExit";
   on:
@@ -29,8 +29,7 @@ interface TypedRowProps {
 }
 
 export function TypedRow({
-  name,
-  hint,
+  setting,
   example,
   text,
   on,
@@ -41,17 +40,18 @@ export function TypedRow({
   onOpenOptions,
 }: TypedRowProps) {
   const { draft } = form;
+  const { name } = setting;
   const problem = draft.refusal?.field === text ? draft.refusal.message : null;
   const shown = values[on];
   const [input, reveal] = useRevealFocus(shown);
 
   return (
-    <div className="flex flex-col gap-2">
+    <SettingBlock setting={setting} className="flex flex-col gap-2">
       <div className="flex min-h-9 items-center justify-between gap-4">
         <div>
           <SettingText
-            name={name}
-            hint={problem ?? hint}
+            setting={setting}
+            hint={problem ?? undefined}
             problem={problem !== null}
           />
           <OwnValues name={name} owners={owners} onOpen={onOpenOptions} />
@@ -78,6 +78,6 @@ export function TypedRow({
         disabled={disabled || !shown}
         onChange={(event) => draft.change({ [text]: event.target.value })}
       />
-    </div>
+    </SettingBlock>
   );
 }
