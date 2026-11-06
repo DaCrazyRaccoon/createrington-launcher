@@ -54,11 +54,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: "content", label: "Content", icon: Package },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
-  {
-    id: "notifications",
-    label: "Updates and notifications",
-    icon: Bell,
-  },
+  { id: "notifications", label: "Notifications", icon: Bell },
   { id: "integrations", label: "Integrations", icon: Plug },
   { id: "storage", label: "Storage", icon: HardDrive },
   { id: "troubleshooting", label: "Troubleshooting", icon: Hammer },
