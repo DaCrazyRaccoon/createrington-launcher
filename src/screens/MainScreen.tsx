@@ -37,6 +37,7 @@ import { useScreenshots } from "@/pages/modpack/screenshots/hooks/use-screenshot
 import { useServers } from "@/pages/servers/hooks/use-servers";
 import type { Session } from "@/hooks/use-session";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
+import { useUpdateNotices } from "@/screens/hooks/use-update-notices";
 import type { Profile } from "@/lib/auth";
 import { stopGame } from "@/lib/game";
 import { carryImport, type ImportStarted } from "@/lib/importing";
@@ -208,6 +209,23 @@ export function MainScreen({
     action.ready,
     settings.stored?.releaseNotesShown,
   );
+  useUpdateNotices({
+    stored: settings.stored,
+    launcher: update,
+    instance: instance.id,
+    modpack: modpack.name,
+    packUpdate:
+      action.checked && action.action === "update" && !action.busy
+        ? action.latest
+        : null,
+    contentUpdates: updates.size,
+    onContents: navigation.page === "contents",
+    onUpdatePack: () => {
+      const now = latest.current;
+      if (now && !now.busy && now.action === "update") now.run();
+    },
+    onOpenContents: () => navigation.go("contents"),
+  });
   const servers = useServers(
     navigation.page === "servers",
     action.playing,

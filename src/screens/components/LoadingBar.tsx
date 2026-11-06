@@ -1,16 +1,19 @@
 import { cn } from "@createrington/ui";
 import { loadingLine, loadingPercent, type LoadingStep } from "@/lib/loading";
 
+interface ProgressBarProps {
+  percent: number;
+  line: string;
+  hidden?: boolean;
+}
+
 interface LoadingBarProps {
   step: LoadingStep | null;
 }
 
-export function LoadingBar({ step }: LoadingBarProps) {
-  const percent = step ? loadingPercent(step) : 0;
-  const line = step ? loadingLine(step) : "";
-
+export function ProgressBar({ percent, line, hidden }: ProgressBarProps) {
   return (
-    <div className={cn("flex w-full flex-col gap-3", !step && "invisible")}>
+    <div className={cn("flex w-full flex-col gap-3", hidden && "invisible")}>
       <div
         role="progressbar"
         aria-valuemin={0}
@@ -26,5 +29,15 @@ export function LoadingBar({ step }: LoadingBarProps) {
       </div>
       <p className="text-muted-foreground min-h-5 text-[13px]">{line}</p>
     </div>
+  );
+}
+
+export function LoadingBar({ step }: LoadingBarProps) {
+  return (
+    <ProgressBar
+      percent={step ? loadingPercent(step) : 0}
+      line={step ? loadingLine(step) : ""}
+      hidden={!step}
+    />
   );
 }

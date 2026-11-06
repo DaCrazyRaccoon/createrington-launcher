@@ -4,4 +4,5 @@ export type UpdateOffer = {
   version: string;
   required: boolean;
   downloadUrl: string | null;
+  automatic: boolean;
 };

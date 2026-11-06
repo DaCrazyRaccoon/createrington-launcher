@@ -13,6 +13,7 @@ use crate::{
     backups::{readable_kept, BackupsKept},
     game_window::{readable_size, WhilePlaying, WindowSize},
     hooks::Hook,
+    notices::{LauncherUpdates, Notifications},
     preferences::{readable, InterfaceScale, ReduceMotion, StartPage, Theme},
     sources::ContentSite,
 };
@@ -144,12 +145,25 @@ pub(crate) struct LauncherSettings {
     /// Whether the open modpack's content is checked for updates as soon as the launcher opens it, instead of once its Contents page is opened. Off until the player turns it on.
     #[serde(skip_serializing_if = "is_off")]
     pub content_updates_on_start: bool,
+    #[serde(
+        skip_serializing_if = "LauncherUpdates::is_default",
+        deserialize_with = "readable"
+    )]
+    pub launcher_updates: LauncherUpdates,
     /// Whether the release notes open by themselves after an update.
     #[serde(skip_serializing_if = "is_on")]
     pub release_notes_shown: bool,
-    /// Whether a desktop notification says that an install finished while the window was minimised.
     #[serde(skip_serializing_if = "is_on")]
-    pub install_notifications: bool,
+    pub finished_notifications: bool,
+    #[serde(skip_serializing_if = "is_on")]
+    pub update_notifications: bool,
+    #[serde(skip_serializing_if = "is_on")]
+    pub crash_notifications: bool,
+    #[serde(skip_serializing_if = "is_on")]
+    pub failure_notifications: bool,
+    /// Whether a wanted notice also becomes a desktop notification while the window is in the background.
+    #[serde(skip_serializing_if = "is_on")]
+    pub desktop_notifications: bool,
     /// Whether the window wears the system's frame instead of the launcher's own title bar.
     #[serde(skip_serializing_if = "is_off")]
     pub system_window_frame: bool,
@@ -274,8 +288,13 @@ impl Default for LauncherSettings {
             default_site: ContentSite::default(),
             update_releases: ReleaseLevel::default(),
             content_updates_on_start: false,
+            launcher_updates: LauncherUpdates::default(),
             release_notes_shown: true,
-            install_notifications: true,
+            finished_notifications: true,
+            update_notifications: true,
+            crash_notifications: true,
+            failure_notifications: true,
+            desktop_notifications: true,
             system_window_frame: false,
             interface_scale: InterfaceScale::default(),
             reduce_motion: ReduceMotion::default(),
@@ -286,6 +305,16 @@ impl Default for LauncherSettings {
 }
 
 impl LauncherSettings {
+    pub(crate) fn notifications(&self) -> Notifications {
+        Notifications {
+            finished: self.finished_notifications,
+            updates: self.update_notifications,
+            crashes: self.crash_notifications,
+            failures: self.failure_notifications,
+            desktop: self.desktop_notifications,
+        }
+    }
+
     /// The command of `hook` as typed, whether it is on or not.
     pub(crate) fn hook(&self, hook: Hook) -> &str {
         match hook {
@@ -652,8 +681,10 @@ mod tests {
             default_site: ContentSite::Modrinth,
             update_releases: ReleaseLevel::Beta,
             content_updates_on_start: true,
+            launcher_updates: LauncherUpdates::Automatic,
             release_notes_shown: false,
-            install_notifications: false,
+            update_notifications: false,
+            desktop_notifications: false,
             system_window_frame: true,
             interface_scale: InterfaceScale::nearest(120.0),
             reduce_motion: ReduceMotion::On,
@@ -675,8 +706,10 @@ mod tests {
                 "defaultSite": "modrinth",
                 "updateReleases": "beta",
                 "contentUpdatesOnStart": true,
+                "launcherUpdates": "automatic",
                 "releaseNotesShown": false,
-                "installNotifications": false,
+                "updateNotifications": false,
+                "desktopNotifications": false,
                 "systemWindowFrame": true,
                 "interfaceScale": 120,
                 "reduceMotion": "on",
@@ -687,7 +720,7 @@ mod tests {
 
         std::fs::write(
             &path,
-            br#"{"memoryMb":4096,"startPage":"servers","interfaceScale":137,"reduceMotion":2,"theme":"sepia","defaultSite":"createrington","updateReleases":"nightly"}"#,
+            br#"{"memoryMb":4096,"startPage":"servers","interfaceScale":137,"reduceMotion":2,"theme":"sepia","defaultSite":"createrington","updateReleases":"nightly","launcherUpdates":"silent"}"#,
         )
         .unwrap();
         let read: LauncherSettings = load(&path).await;
@@ -698,6 +731,7 @@ mod tests {
         assert_eq!(read.theme, Theme::Dark);
         assert_eq!(read.default_site, ContentSite::Curseforge);
         assert_eq!(read.update_releases, ReleaseLevel::Alpha);
+        assert_eq!(read.launcher_updates, LauncherUpdates::Ask);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -19,7 +19,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::{presence::shown_modpack, usable_instance};
-use crate::window;
+use crate::{notify, window};
 
 const BACKING_UP_EVENT: &str = "backing-up";
 
@@ -153,6 +153,7 @@ pub async fn game_start(
     let ended_well = matches!(&exit, Ok(exit) if !exit.crashed);
     let back = game.during_game().await.back_after_game;
     let stays_away = ended_well && (quiet.unwrap_or(false) || !back);
+    let was_in_front = notify::in_front(&app);
     if put_away.load(Ordering::Relaxed) {
         match during.while_playing {
             WhilePlaying::Closed if ended_well && window::is_main_hidden(&app) => {
@@ -162,6 +163,9 @@ pub async fn game_start(
             WhilePlaying::Minimised if stays_away => {}
             _ => window::show_main(&app),
         }
+    }
+    if matches!(&exit, Ok(exit) if exit.crashed) {
+        notify::crashed(&app, &instance.name, was_in_front).await;
     }
     Ok(exit?)
 }

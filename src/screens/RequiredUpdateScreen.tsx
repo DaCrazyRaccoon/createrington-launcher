@@ -1,10 +1,7 @@
 import { Button } from "@createrington/ui";
-import type {
-  AvailableUpdate,
-  LauncherUpdate,
-} from "@/hooks/use-launcher-update";
+import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { LauncherInfo } from "@/lib/launcher";
-import { megabytes } from "@/lib/mainAction";
+import { updateProgressLine } from "@/lib/update";
 import { closeWindow } from "@/lib/window";
 import { Gate } from "@/screens/Gate";
 
@@ -21,21 +18,13 @@ interface RequiredUpdateScreenProps {
   update: LauncherUpdate;
 }
 
-function progressLine(available: AvailableUpdate): string {
-  const { progress } = available;
-  if (!progress) return "Starting the download";
-  if (progress.total === null) return `${megabytes(progress.downloaded)} MB`;
-  if (progress.downloaded >= progress.total) return "Installing the update";
-  return `${megabytes(progress.downloaded)} of ${megabytes(progress.total)} MB`;
-}
-
 export function RequiredUpdateScreen({
   info,
   update,
 }: RequiredUpdateScreenProps) {
   const { available, checking } = update;
   const detail = available?.installing
-    ? progressLine(available)
+    ? updateProgressLine(available.progress)
     : (available?.error ??
       (available?.downloadUrl
         ? MANUAL_HINT

@@ -30,6 +30,7 @@ use crate::{
     java::JavaProbe,
     logs::{self, LogsUsage, OldLogs},
     memory::{self, MemorySettings},
+    notices::{LauncherUpdates, Notifications},
     preferences::{InterfaceScale, Opening, Theme},
     settings::{self, InstanceSettings, LastView, LauncherSettings},
     share::LogShare,
@@ -412,11 +413,18 @@ impl Game {
         launcher.theme
     }
 
-    /// Whether the player wants a desktop notification when an install finishes while the window is minimised. On until chosen otherwise.
-    pub async fn install_notifications(&self) -> bool {
+    /// Which notices the player wants and whether they reach the desktop. All on until chosen otherwise.
+    pub async fn notifications(&self) -> Notifications {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.install_notifications
+        launcher.notifications()
+    }
+
+    /// Whether a new version of the launcher is offered or installed at start. Offered until chosen otherwise.
+    pub async fn launcher_updates(&self) -> LauncherUpdates {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.launcher_updates
     }
 
     /// What the launcher does with its window around a run of the game, as the player set it.

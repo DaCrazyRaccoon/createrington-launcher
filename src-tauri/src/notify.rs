@@ -1,4 +1,4 @@
-use launcher_game::Game;
+use launcher_game::{Game, Notice};
 use launcher_install::{InstallError, InstallFailureKind, InstallOutcome};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
@@ -24,6 +24,26 @@ fn refused(error: &InstallError) -> bool {
     )
 }
 
+pub fn in_front(app: &AppHandle) -> bool {
+    window::main(app)
+        .and_then(|window| window.is_focused().ok())
+        .unwrap_or(false)
+}
+
+pub async fn show(app: &AppHandle, notice: Notice, body: &str) {
+    send(app, notice, body, in_front(app)).await;
+}
+
+async fn send(app: &AppHandle, notice: Notice, body: &str, in_front: bool) {
+    if in_front || !app.state::<Game>().notifications().await.on_desktop(notice) {
+        return;
+    }
+    let shown = app.notification().builder().title(TITLE).body(body).show();
+    if let Err(error) = shown {
+        log::warn!("could not show the notification: {error}");
+    }
+}
+
 pub async fn install_done(
     app: &AppHandle,
     name: &str,
@@ -33,22 +53,20 @@ pub async fn install_done(
     if matches!(result, Err(error) if refused(error)) {
         return;
     }
-    if !app.state::<Game>().install_notifications().await {
-        return;
-    }
-    let minimised = window::main(app)
-        .and_then(|window| window.is_minimized().ok())
-        .unwrap_or(false);
-    if !minimised {
-        return;
-    }
-    let body = match (result, purpose) {
-        (Ok(_), _) => format!("{name} is ready to play."),
-        (Err(_), Purpose::Install) => format!("The install of {name} failed."),
-        (Err(_), Purpose::Repair) => format!("The repair of {name} failed."),
+    let (notice, body) = match (result, purpose) {
+        (Ok(_), _) => (Notice::Finished, format!("{name} is ready to play.")),
+        (Err(_), Purpose::Install) => (Notice::Failure, format!("The install of {name} failed.")),
+        (Err(_), Purpose::Repair) => (Notice::Failure, format!("The repair of {name} failed.")),
     };
-    let shown = app.notification().builder().title(TITLE).body(body).show();
-    if let Err(error) = shown {
-        log::warn!("could not show the notification: {error}");
-    }
+    show(app, notice, &body).await;
+}
+
+pub async fn crashed(app: &AppHandle, name: &str, was_in_front: bool) {
+    send(
+        app,
+        Notice::Crash,
+        &format!("{name} crashed."),
+        was_in_front,
+    )
+    .await;
 }

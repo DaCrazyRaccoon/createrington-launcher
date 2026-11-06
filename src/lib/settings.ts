@@ -1,6 +1,7 @@
 import type { ContentSite } from "./generated/ContentSite";
 import type { InstanceOptions } from "./generated/InstanceOptions";
 import type { LauncherChange } from "./generated/LauncherChange";
+import type { LauncherUpdates } from "./generated/LauncherUpdates";
 import type { LauncherValues } from "./generated/LauncherValues";
 import type { OptionsChange } from "./generated/OptionsChange";
 import type { Overrides } from "./generated/Overrides";
@@ -16,6 +17,7 @@ export type {
   ContentSite,
   InstanceOptions,
   LauncherChange,
+  LauncherUpdates,
   LauncherValues,
   OptionsChange,
   Overrides,

@@ -20,6 +20,7 @@ import {
   saveLauncherSettings,
   type ContentSite,
   type LauncherChange,
+  type LauncherUpdates,
   type LauncherValues,
   type ReduceMotion,
   type ReleaseLevel,
@@ -71,8 +72,13 @@ export type SettingsValues = {
   defaultSite: ContentSite;
   updateReleases: ReleaseLevel;
   contentUpdatesOnStart: boolean;
+  launcherUpdates: LauncherUpdates;
   releaseNotesShown: boolean;
-  installNotifications: boolean;
+  finishedNotifications: boolean;
+  updateNotifications: boolean;
+  crashNotifications: boolean;
+  failureNotifications: boolean;
+  desktopNotifications: boolean;
   systemWindowFrame: boolean;
   interfaceScale: number;
   reduceMotion: ReduceMotion;
@@ -154,8 +160,13 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     defaultSite: stored.defaultSite,
     updateReleases: stored.updateReleases,
     contentUpdatesOnStart: stored.contentUpdatesOnStart,
+    launcherUpdates: stored.launcherUpdates,
     releaseNotesShown: stored.releaseNotesShown,
-    installNotifications: stored.installNotifications,
+    finishedNotifications: stored.finishedNotifications,
+    updateNotifications: stored.updateNotifications,
+    crashNotifications: stored.crashNotifications,
+    failureNotifications: stored.failureNotifications,
+    desktopNotifications: stored.desktopNotifications,
     systemWindowFrame: stored.systemWindowFrame,
     interfaceScale: stored.interfaceScale.percent,
     reduceMotion: stored.reduceMotion,
