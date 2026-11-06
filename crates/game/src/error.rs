@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::{
     game_window::WindowSizeRefused,
+    hooks::{Hook, HookFailure, HookRefused},
     jvm::{EnvironmentRefused, FlagRefused},
     share::ShareError,
 };
@@ -22,6 +23,11 @@ pub enum GameError {
     Flag(#[from] FlagRefused),
     #[error(transparent)]
     Environment(#[from] EnvironmentRefused),
+    #[error(transparent)]
+    HookRefused(#[from] HookRefused),
+    /// The pre-launch command failed, so the game was not started, or the wrapper could not start it.
+    #[error(transparent)]
+    Hook(#[from] HookFailure),
     #[error(transparent)]
     WindowSize(#[from] WindowSizeRefused),
     #[error("Your sign-in has expired. Sign in again to play.")]
@@ -56,6 +62,14 @@ pub enum GameFailureKind {
     Flag,
     /// An environment variable the player typed is not `NAME=value`.
     Environment,
+    /// A pre-launch command the player typed cannot be split into words.
+    PreLaunch,
+    /// A wrapper command the player typed cannot be split into words.
+    Wrapper,
+    /// A post-exit command the player typed cannot be split into words.
+    PostExit,
+    /// A hook command did not run through. The failure says which and what it printed.
+    Hook,
     /// A window size the player typed is outside the range.
     WindowSize,
     SignedOut,
@@ -87,6 +101,12 @@ impl GameError {
             Self::Java(_) => GameFailureKind::Java,
             Self::Flag(_) => GameFailureKind::Flag,
             Self::Environment(_) => GameFailureKind::Environment,
+            Self::HookRefused(refused) => match refused.hook {
+                Hook::PreLaunch => GameFailureKind::PreLaunch,
+                Hook::Wrapper => GameFailureKind::Wrapper,
+                Hook::PostExit => GameFailureKind::PostExit,
+            },
+            Self::Hook(_) => GameFailureKind::Hook,
             Self::WindowSize(_) => GameFailureKind::WindowSize,
             Self::SignedOut => GameFailureKind::SignedOut,
             Self::Install(error) => GameFailureKind::Install(error.kind()),
@@ -107,13 +127,24 @@ impl GameError {
 pub struct GameFailure {
     pub kind: GameFailureKind,
     pub message: String,
+    /// The hook command that failed and what it printed, with the kind `Hook`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub hook: Option<HookFailure>,
 }
 
 impl From<GameError> for GameFailure {
     fn from(error: GameError) -> Self {
+        let kind = error.kind();
+        let message = error.to_string();
+        let hook = match error {
+            GameError::Hook(failure) => Some(failure),
+            _ => None,
+        };
         Self {
-            kind: error.kind(),
-            message: error.to_string(),
+            kind,
+            message,
+            hook,
         }
     }
 }
@@ -127,6 +158,7 @@ impl From<PlayerError> for GameFailure {
         Self {
             kind,
             message: error.to_string(),
+            hook: None,
         }
     }
 }
@@ -167,5 +199,29 @@ mod tests {
         let value = serde_json::to_value(GameFailure::from(GameError::AlreadyRunning)).unwrap();
         assert_eq!(value["kind"], "already-running");
         assert_eq!(value.as_object().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_failed_hook_travels_with_what_it_printed() {
+        let failure = GameFailure::from(GameError::Hook(HookFailure {
+            hook: Hook::PreLaunch,
+            problem: "The pre-launch command ended with exit code 1.".into(),
+            output: "fatal: not a git repository".into(),
+        }));
+        assert_eq!(failure.kind, GameFailureKind::Hook);
+        assert_eq!(
+            failure.message,
+            "The pre-launch command ended with exit code 1."
+        );
+        let value = serde_json::to_value(failure).unwrap();
+        assert_eq!(value["kind"], "hook");
+        assert_eq!(value["hook"]["hook"], "pre-launch");
+        assert_eq!(value["hook"]["output"], "fatal: not a git repository");
+        let value = serde_json::to_value(GameFailure::from(GameError::HookRefused(
+            crate::hooks::check(Hook::PostExit, "a \"b").unwrap_err(),
+        )))
+        .unwrap();
+        assert_eq!(value["kind"], "post-exit");
+        assert_eq!(value["message"], "A quote is not closed.");
     }
 }

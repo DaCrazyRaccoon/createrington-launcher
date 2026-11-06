@@ -187,6 +187,8 @@ export function useMainAction(
     if (started) setActivity(IDLE);
     if (error.kind === "signed-out") {
       refused.current({ kind: "session-expired", message: error.message });
+    } else if (error.kind === "hook" && error.hook) {
+      setOutcome({ kind: "hook", failure: error.hook });
     } else {
       setOutcome({
         kind: "failed",
@@ -340,6 +342,8 @@ export function useMainAction(
       setActivity(IDLE);
       if (exit.crashed) {
         setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
+      } else if (exit.postExit) {
+        setOutcome({ kind: "hook", failure: exit.postExit });
       }
     });
   }
@@ -501,6 +505,10 @@ export function useMainAction(
   }
 
   function retry() {
+    if (outcome?.kind === "hook") {
+      start({ ...startedWith.current, quiet: false });
+      return;
+    }
     if (outcome?.kind !== "failed") return;
     if (outcome.retry === "action") {
       start({ ...startedWith.current, quiet: false });

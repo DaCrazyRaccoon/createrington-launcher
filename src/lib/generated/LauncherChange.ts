@@ -29,6 +29,21 @@ export type LauncherChange = {
   environment?: string;
   environmentOn?: boolean;
   /**
+   * The command run before the game of every instance without one of its own starts, refused when a quote is not closed.
+   */
+  preLaunch?: string;
+  preLaunchOn?: boolean;
+  /**
+   * The command the game of every instance without one of its own is started through.
+   */
+  wrapper?: string;
+  wrapperOn?: boolean;
+  /**
+   * The command run once the game of every instance without one of its own has ended.
+   */
+  postExit?: string;
+  postExitOn?: boolean;
+  /**
    * The size the game window opens with for every instance without one of its own, refused outside the range.
    */
   windowSize?: WindowSize;

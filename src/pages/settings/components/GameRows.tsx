@@ -1,21 +1,17 @@
-import { Button, Input, Switch } from "@createrington/ui";
+import { Button } from "@createrington/ui";
 import { RotateCcw } from "lucide-react";
 import {
   isJvmDefault,
   type SettingsForm,
-  type SettingsValues,
 } from "@/pages/settings/hooks/use-settings-form";
-import {
-  OwnValues,
-  type OwnValue,
-} from "@/pages/settings/components/OwnValues";
+import { OwnValues } from "@/pages/settings/components/OwnValues";
+import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { WindowRows } from "@/pages/settings/components/WindowRows";
 import { javaName } from "@/lib/jvm";
 import { gigabytes } from "@/lib/memory";
-import type { Overrides } from "@/lib/settings";
+import { textOwners, type Overrides } from "@/lib/settings";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { JavaSelect } from "@/components/java-select";
-import { useRevealFocus } from "@/hooks/use-reveal-focus";
 import { MemorySlider } from "@/components/ui/memory-slider";
 import {
   SettingRow,
@@ -35,80 +31,12 @@ const ENVIRONMENT_NAME = "Environment variables";
 const ENVIRONMENT_HINT =
   "NAME=value pairs for every modpack without variables of its own";
 const ENVIRONMENT_EXAMPLE = "MESA_GL_VERSION_OVERRIDE=4.5";
-const NONE = "None";
 
 interface GameRowsProps {
   form: SettingsForm;
   overrides: Overrides | null;
   playing: boolean;
   onOpenOptions: (instance: string) => void;
-}
-
-interface TypedRowProps {
-  name: string;
-  hint: string;
-  example: string;
-  text: "extraFlags" | "environment";
-  on: "extraFlagsOn" | "environmentOn";
-  values: SettingsValues;
-  owners: OwnValue[] | null;
-  form: SettingsForm;
-  disabled: boolean;
-  onOpenOptions: (instance: string) => void;
-}
-
-function TypedRow({
-  name,
-  hint,
-  example,
-  text,
-  on,
-  values,
-  owners,
-  form,
-  disabled,
-  onOpenOptions,
-}: TypedRowProps) {
-  const { draft } = form;
-  const problem = draft.refusal?.field === text ? draft.refusal.message : null;
-  const shown = values[on];
-  const [input, reveal] = useRevealFocus(shown);
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex min-h-9 items-center justify-between gap-4">
-        <div>
-          <SettingText
-            name={name}
-            hint={problem ?? hint}
-            problem={problem !== null}
-          />
-          <OwnValues name={name} owners={owners} onOpen={onOpenOptions} />
-        </div>
-        <Switch
-          checked={shown}
-          disabled={disabled}
-          className="disabled:cursor-default"
-          aria-label={`${name} on`}
-          onCheckedChange={(next) => {
-            reveal(next);
-            draft.change({ [on]: next });
-          }}
-        />
-      </div>
-      <Input
-        ref={input}
-        aria-label={name}
-        aria-invalid={problem !== null || undefined}
-        className="h-8 font-mono text-xs md:text-xs"
-        placeholder={shown ? example : undefined}
-        spellCheck={false}
-        value={values[text]}
-        disabled={disabled || !shown}
-        onChange={(event) => draft.change({ [text]: event.target.value })}
-      />
-    </div>
-  );
 }
 
 export function GameRows({
@@ -138,13 +66,6 @@ export function GameRows({
     refusal ??
     javaOptions.find((java) => java.path === values.java)?.problem ??
     null;
-  const owners = (
-    entries: { instance: OwnValue["instance"]; text: string }[],
-  ) =>
-    entries.map(({ instance, text }) => ({
-      instance,
-      value: text === "" ? NONE : text,
-    }));
 
   return (
     <>
@@ -213,7 +134,7 @@ export function GameRows({
           text="extraFlags"
           on="extraFlagsOn"
           values={values}
-          owners={overrides ? owners(overrides.flags) : null}
+          owners={overrides ? textOwners(overrides.flags) : null}
           form={form}
           disabled={playing}
           onOpenOptions={onOpenOptions}
@@ -225,7 +146,7 @@ export function GameRows({
           text="environment"
           on="environmentOn"
           values={values}
-          owners={overrides ? owners(overrides.environment) : null}
+          owners={overrides ? textOwners(overrides.environment) : null}
           form={form}
           disabled={playing}
           onOpenOptions={onOpenOptions}

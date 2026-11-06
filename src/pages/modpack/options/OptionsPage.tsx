@@ -13,6 +13,7 @@ import {
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
+import { HooksRows } from "@/pages/modpack/options/components/HooksRows";
 import { JvmRows } from "@/pages/modpack/options/components/JvmRows";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
 import { WindowRows } from "@/pages/modpack/options/components/WindowRows";
@@ -112,6 +113,16 @@ export function OptionsPage({
             <SettingsSection title="Window">
               <WindowRows
                 settings={stored.window}
+                form={form}
+                disabled={action.playing}
+              />
+            </SettingsSection>
+          )}
+
+          {stored && values && (
+            <SettingsSection title="Launch hooks">
+              <HooksRows
+                settings={stored.hooks}
                 form={form}
                 disabled={action.playing}
               />

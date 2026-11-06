@@ -3,6 +3,7 @@ mod crash;
 mod error;
 mod game;
 mod game_window;
+mod hooks;
 mod java;
 mod jvm;
 mod jvm_settings;
@@ -24,6 +25,7 @@ pub use game_window::{
     DuringGame, FullscreenChoice, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeChoice,
     WindowSizeRefused,
 };
+pub use hooks::{Hook, HookFailure, HookRefused, HookSettings, LauncherHooks};
 pub use java::JavaInfo;
 pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, LauncherJvm, OtherJava};
@@ -64,5 +66,47 @@ pub(crate) mod testing {
     pub(crate) async fn other_instance_in(dir: &Path) -> Instance {
         let instances = Instances::new(dir, Channel::Staging);
         instances.list().await.unwrap().remove(0)
+    }
+
+    #[cfg(windows)]
+    const HOOK_SCRIPT: (&str, &str) = (
+        "hook.cmd",
+        "@echo off\r\necho hook ran in %CD% for %INST_NAME%\r\nif \"%~1\"==\"fail\" (echo something went wrong 1>&2 & exit /b 7)\r\nif \"%~1\"==\"sleep\" ping -n 10 127.0.0.1 >nul\r\nif \"%~1\"==\"linger\" start /b ping -n 10 127.0.0.1\r\nexit /b 0\r\n",
+    );
+    #[cfg(not(windows))]
+    const HOOK_SCRIPT: (&str, &str) = (
+        "hook.sh",
+        "#!/bin/sh\necho \"hook ran in $PWD for $INST_NAME\"\nif [ \"$1\" = fail ]; then echo something went wrong >&2; exit 7; fi\nif [ \"$1\" = sleep ]; then sleep 10; fi\nif [ \"$1\" = linger ]; then sleep 10 & fi\nexit 0\n",
+    );
+    #[cfg(windows)]
+    const WRAPPER_SCRIPT: (&str, &str) = (
+        "wrap.cmd",
+        "@echo off\r\necho wrapped for %INST_NAME%\r\ncall %*\r\nexit /b %errorlevel%\r\n",
+    );
+    #[cfg(not(windows))]
+    const WRAPPER_SCRIPT: (&str, &str) = (
+        "wrap.sh",
+        "#!/bin/sh\necho \"wrapped for $INST_NAME\"\nexec \"$@\"\n",
+    );
+
+    /// A script in `dir` that prints where it ran, fails with `fail`, waits with `sleep` and leaves a process behind with `linger`. Answers with its path.
+    pub(crate) fn hook_script(dir: &Path) -> String {
+        script(dir, HOOK_SCRIPT)
+    }
+
+    /// A script in `dir` that says it ran and then starts its arguments. Answers with its path.
+    pub(crate) fn wrapper_script(dir: &Path) -> String {
+        script(dir, WRAPPER_SCRIPT)
+    }
+
+    fn script(dir: &Path, (name, text): (&str, &str)) -> String {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        path.to_string_lossy().into_owned()
     }
 }

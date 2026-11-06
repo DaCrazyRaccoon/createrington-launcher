@@ -12,6 +12,7 @@ import type { MainAction } from "@/hooks/use-main-action";
 import type { Session } from "@/hooks/use-session";
 import { openContentFolder } from "@/lib/contents";
 import { crashText, refusedFlags } from "@/lib/crash";
+import { hookFailureText, hookFailureTitle } from "@/lib/hooks";
 import type { ManualFile } from "@/lib/install";
 import { flagsInEffect } from "@/lib/jvm";
 import { openPage } from "@/lib/links";
@@ -141,6 +142,26 @@ export function MainNotice({
           <Wrench />
           Repair
         </Button>
+      </Notice>
+    );
+  }
+  if (action.outcome?.kind === "hook") {
+    const { failure } = action.outcome;
+    return (
+      <Notice
+        title={hookFailureTitle(failure)}
+        text={hookFailureText(failure)}
+        detail={
+          failure.output !== "" && (
+            <pre className="bg-muted/40 border-border max-h-40 overflow-auto rounded-lg border px-3 py-2 font-mono text-xs break-all whitespace-pre-wrap">
+              {failure.output}
+            </pre>
+          )
+        }
+      >
+        {failure.hook !== "post-exit" && (
+          <RetryButton at={null} onClick={action.retry} />
+        )}
       </Notice>
     );
   }

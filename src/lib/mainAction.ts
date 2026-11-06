@@ -1,6 +1,7 @@
 import { isMember, type Membership, type Profile } from "./auth";
 import type { Crash } from "./crash";
 import type { CurseforgeAccess } from "./curseforge";
+import type { HookFailure } from "./hooks";
 import type {
   InstallStatus,
   ManualFile,
@@ -43,6 +44,7 @@ export interface Finished {
 
 export type Outcome =
   | ({ kind: "crashed" } & Crash)
+  | { kind: "hook"; failure: HookFailure }
   | {
       kind: "failed";
       message: string;
