@@ -117,3 +117,9 @@ pub fn minimize_main(app: &AppHandle) {
         let _ = window.minimize();
     }
 }
+
+pub fn hide_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        let _ = window.hide();
+    }
+}

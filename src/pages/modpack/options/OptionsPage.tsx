@@ -15,6 +15,7 @@ import { FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { JvmRows } from "@/pages/modpack/options/components/JvmRows";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
+import { WindowRows } from "@/pages/modpack/options/components/WindowRows";
 import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
 import { openInstanceFolder } from "@/lib/instances";
@@ -101,6 +102,16 @@ export function OptionsPage({
               </OverrideRow>
               <JvmRows
                 settings={stored.jvm}
+                form={form}
+                disabled={action.playing}
+              />
+            </SettingsSection>
+          )}
+
+          {stored && values && (
+            <SettingsSection title="Window">
+              <WindowRows
+                settings={stored.window}
                 form={form}
                 disabled={action.playing}
               />

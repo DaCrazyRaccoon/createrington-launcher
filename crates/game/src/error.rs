@@ -5,6 +5,7 @@ use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
 use crate::{
+    game_window::WindowSizeRefused,
     jvm::{EnvironmentRefused, FlagRefused},
     share::ShareError,
 };
@@ -21,6 +22,8 @@ pub enum GameError {
     Flag(#[from] FlagRefused),
     #[error(transparent)]
     Environment(#[from] EnvironmentRefused),
+    #[error(transparent)]
+    WindowSize(#[from] WindowSizeRefused),
     #[error("Your sign-in has expired. Sign in again to play.")]
     SignedOut,
     #[error(transparent)]
@@ -53,6 +56,8 @@ pub enum GameFailureKind {
     Flag,
     /// An environment variable the player typed is not `NAME=value`.
     Environment,
+    /// A window size the player typed is outside the range.
+    WindowSize,
     SignedOut,
     Folder,
     Start,
@@ -82,6 +87,7 @@ impl GameError {
             Self::Java(_) => GameFailureKind::Java,
             Self::Flag(_) => GameFailureKind::Flag,
             Self::Environment(_) => GameFailureKind::Environment,
+            Self::WindowSize(_) => GameFailureKind::WindowSize,
             Self::SignedOut => GameFailureKind::SignedOut,
             Self::Install(error) => GameFailureKind::Install(error.kind()),
             Self::Share(error) => error.kind(),

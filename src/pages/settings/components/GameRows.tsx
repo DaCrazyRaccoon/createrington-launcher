@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import { Button, Input, Switch } from "@createrington/ui";
 import { RotateCcw } from "lucide-react";
 import {
@@ -10,11 +9,13 @@ import {
   OwnValues,
   type OwnValue,
 } from "@/pages/settings/components/OwnValues";
+import { WindowRows } from "@/pages/settings/components/WindowRows";
 import { javaName } from "@/lib/jvm";
 import { gigabytes } from "@/lib/memory";
 import type { Overrides } from "@/lib/settings";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { JavaSelect } from "@/components/java-select";
+import { useRevealFocus } from "@/hooks/use-reveal-focus";
 import { MemorySlider } from "@/components/ui/memory-slider";
 import {
   SettingRow,
@@ -71,19 +72,7 @@ function TypedRow({
   const { draft } = form;
   const problem = draft.refusal?.field === text ? draft.refusal.message : null;
   const shown = values[on];
-  const input = useRef<HTMLInputElement>(null);
-  const focusing = useRef(false);
-
-  useEffect(() => {
-    const field = input.current;
-    if (!shown || !focusing.current || !field) return;
-    focusing.current = false;
-    const frame = requestAnimationFrame(() => {
-      field.focus();
-      field.setSelectionRange(field.value.length, field.value.length);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [shown]);
+  const [input, reveal] = useRevealFocus(shown);
 
   return (
     <div className="flex flex-col gap-2">
@@ -102,7 +91,7 @@ function TypedRow({
           className="disabled:cursor-default"
           aria-label={`${name} on`}
           onCheckedChange={(next) => {
-            focusing.current = next;
+            reveal(next);
             draft.change({ [on]: next });
           }}
         />
@@ -266,6 +255,12 @@ export function GameRows({
           </Button>
         </SettingRow>
       </SettingsSection>
+      <WindowRows
+        form={form}
+        overrides={overrides}
+        playing={playing}
+        onOpenOptions={onOpenOptions}
+      />
     </>
   );
 }

@@ -10,6 +10,7 @@ export type GameFailureKind =
   | "java"
   | "flag"
   | "environment"
+  | "window-size"
   | "signed-out"
   | "folder"
   | "start"

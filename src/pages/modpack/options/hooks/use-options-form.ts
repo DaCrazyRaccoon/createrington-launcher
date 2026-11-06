@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { isFailure } from "@/lib/failure";
 import type { GameFailure } from "@/lib/game";
+import {
+  parseSize,
+  sizeFields,
+  SIZE_NOT_WHOLE,
+  type WindowSize,
+} from "@/lib/gameWindow";
 import type { GameFailureKind } from "@/lib/generated/GameFailureKind";
 import { flagsOffChange, launcherKeyOf } from "@/lib/jvm";
 import {
@@ -29,9 +35,15 @@ export type OptionsValues = {
   extraFlags: string;
   environmentOwn: boolean;
   environment: string;
+  windowOwn: boolean;
+  windowWidth: string;
+  windowHeight: string;
+  fullscreenOwn: boolean;
+  fullscreen: boolean;
 };
 
-export type OverrideRow = "memory" | "java" | "flags" | "environment";
+export type OverrideRow =
+  "memory" | "java" | "flags" | "environment" | "window" | "fullscreen";
 
 export interface OptionsForm {
   stored: InstanceOptions | null;
@@ -46,9 +58,11 @@ const ROWS = {
   java: ["javaOwn", "java"],
   flags: ["flagsOwn", "extraFlags"],
   environment: ["environmentOwn", "environment"],
+  window: ["windowOwn", "windowWidth", "windowHeight"],
+  fullscreen: ["fullscreenOwn", "fullscreen"],
 } as const satisfies Record<
   OverrideRow,
-  readonly [keyof OptionsValues, keyof OptionsValues]
+  readonly [keyof OptionsValues, ...(keyof OptionsValues)[]]
 >;
 
 const NO_JAVA: Refusal<OptionsValues> = {
@@ -56,10 +70,16 @@ const NO_JAVA: Refusal<OptionsValues> = {
   message: "Choose a Java, or switch back to Launcher",
 };
 
+const SIZE_REFUSED: Refusal<OptionsValues> = {
+  field: "windowWidth",
+  message: SIZE_NOT_WHOLE,
+};
+
 const FIELDS: Partial<Record<GameFailureKind, keyof OptionsValues>> = {
   flag: "extraFlags",
   environment: "environment",
   java: "java",
+  "window-size": "windowWidth",
 };
 
 export function isJvmDefault(values: OptionsValues): boolean {
@@ -85,7 +105,16 @@ function valuesOf(stored: InstanceOptions, launcherMb: number): OptionsValues {
     extraFlags,
     environmentOwn: environmentOn,
     environment,
+    windowOwn: stored.window.size !== null,
+    windowWidth: sizeFields(stored.window.size).width,
+    windowHeight: sizeFields(stored.window.size).height,
+    fullscreenOwn: stored.window.fullscreen !== null,
+    fullscreen: stored.window.fullscreen ?? stored.window.launcherFullscreen,
   };
+}
+
+function ownSize(full: OptionsValues): WindowSize | null {
+  return full.windowOwn ? parseSize(full.windowWidth, full.windowHeight) : null;
 }
 
 function changeOf(
@@ -94,6 +123,7 @@ function changeOf(
 ): OptionsChange {
   const touched = (...fields: (keyof OptionsValues)[]) =>
     fields.some((field) => field in changes);
+  const size = ownSize(full);
   return {
     contentManagement: changes.contentManagement,
     memory: !touched("memoryOwn", "customMb")
@@ -110,6 +140,16 @@ function changeOf(
     extraFlagsOn: touched("flagsOwn") ? full.flagsOwn : undefined,
     environment: changes.environment,
     environmentOn: touched("environmentOwn") ? full.environmentOwn : undefined,
+    windowSize: !touched("windowOwn", "windowWidth", "windowHeight")
+      ? undefined
+      : size
+        ? { kind: "custom", ...size }
+        : { kind: "launcher" },
+    fullscreen: !touched("fullscreenOwn", "fullscreen")
+      ? undefined
+      : full.fullscreenOwn
+        ? { kind: "custom", on: full.fullscreen }
+        : { kind: "launcher" },
   };
 }
 
@@ -127,9 +167,7 @@ export function useOptionsForm(
   const [shown, setShown] = useState(instance);
   const request = useRef(0);
   const launcherMb = launcher?.memory.launcherMb ?? null;
-  const launcherKey = launcher
-    ? launcherKeyOf(launcher.memory.launcherMb, launcher.jvm)
-    : null;
+  const launcherKey = launcher ? launcherKeyOf(launcher) : null;
 
   if (instance !== shown) {
     setShown(instance);
@@ -163,6 +201,9 @@ export function useOptionsForm(
     if (full.javaOwn && full.java === null) {
       return Promise.reject(NO_JAVA);
     }
+    if (full.windowOwn && ownSize(full) === null) {
+      return Promise.reject(SIZE_REFUSED);
+    }
     return save(changeOf(changes, full)).catch((error: unknown) => {
       throw refusal<OptionsValues>(fieldOf(error), error);
     });
@@ -174,11 +215,12 @@ export function useOptionsForm(
     stored,
     draft,
     choose(row, own) {
-      const [ownField, valueField] = ROWS[row];
+      const [ownField, ...valueFields] = ROWS[row];
+      const dropped = Object.fromEntries(
+        valueFields.map((field) => [field, undefined]),
+      );
       draft.change(
-        own
-          ? { [ownField]: true }
-          : { [ownField]: false, [valueField]: undefined },
+        own ? { [ownField]: true } : { [ownField]: false, ...dropped },
       );
     },
     reset() {

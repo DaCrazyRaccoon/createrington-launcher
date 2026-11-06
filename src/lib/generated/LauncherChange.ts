@@ -3,6 +3,8 @@ import type { JavaChoice } from "./JavaChoice";
 import type { ReduceMotion } from "./ReduceMotion";
 import type { StartPage } from "./StartPage";
 import type { Theme } from "./Theme";
+import type { WhilePlaying } from "./WhilePlaying";
+import type { WindowSize } from "./WindowSize";
 
 /**
  * Launcher settings the player changed, saved together. A field left out keeps what is stored.
@@ -26,6 +28,14 @@ export type LauncherChange = {
    */
   environment?: string;
   environmentOn?: boolean;
+  /**
+   * The size the game window opens with for every instance without one of its own, refused outside the range.
+   */
+  windowSize?: WindowSize;
+  windowSizeOn?: boolean;
+  fullscreen?: boolean;
+  whilePlaying?: WhilePlaying;
+  backAfterGame?: boolean;
   discordPresence?: boolean;
   discordShowsModpack?: boolean;
   discordShowsServer?: boolean;

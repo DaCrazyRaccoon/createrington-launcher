@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     error::GameError,
     game::{save_own, Game},
+    game_window::{
+        FullscreenChoice, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeChoice,
+    },
     jvm,
     jvm_settings::{JvmContext, JvmSettings, LauncherJvm},
     memory::{self, MemorySettings},
@@ -34,6 +37,17 @@ pub struct LauncherChange {
     pub environment: Option<String>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub environment_on: Option<bool>,
+    /// The size the game window opens with for every instance without one of its own, refused outside the range.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub window_size: Option<WindowSize>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub window_size_on: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub fullscreen: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub while_playing: Option<WhilePlaying>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub back_after_game: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub discord_presence: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
@@ -78,6 +92,12 @@ pub struct LauncherValues {
     /// The launcher's memory setting and the range it can be moved in, with no instance's own.
     pub memory: MemorySettings,
     pub jvm: LauncherJvm,
+    /// The size as typed, kept while the switch is off.
+    pub window_size: Option<WindowSize>,
+    pub window_size_on: bool,
+    pub fullscreen: bool,
+    pub while_playing: WhilePlaying,
+    pub back_after_game: bool,
     pub discord_presence: bool,
     pub discord_shows_modpack: bool,
     pub discord_shows_server: bool,
@@ -150,6 +170,11 @@ pub struct OptionsChange {
     pub environment: Option<String>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub environment_on: Option<bool>,
+    /// The size this instance's game window opens with, refused outside the range.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub window_size: Option<WindowSizeChoice>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub fullscreen: Option<FullscreenChoice>,
 }
 
 /// The settings of an instance its Options page shows, as stored.
@@ -160,6 +185,7 @@ pub struct InstanceOptions {
     pub content_management: bool,
     pub memory: MemorySettings,
     pub jvm: JvmSettings,
+    pub window: GameWindowSettings,
 }
 
 impl LauncherValues {
@@ -167,6 +193,11 @@ impl LauncherValues {
         Self {
             memory: memory::settings(launcher.memory_mb, None, total_mb),
             jvm,
+            window_size: launcher.window_size,
+            window_size_on: launcher.window_size_on,
+            fullscreen: launcher.fullscreen,
+            while_playing: launcher.while_playing,
+            back_after_game: launcher.back_after_game,
             discord_presence: launcher.discord_presence,
             discord_shows_modpack: launcher.discord_shows_modpack,
             discord_shows_server: launcher.discord_shows_server,
@@ -206,9 +237,18 @@ fn apply(
     if let Some(environment) = change.environment {
         launcher.environment = environment.trim().to_owned();
     }
+    if let Some(size) = change.window_size {
+        launcher.window_size = Some(size);
+    }
+    if let Some(while_playing) = change.while_playing {
+        launcher.while_playing = while_playing;
+    }
     for (told, stored) in [
         (change.extra_flags_on, &mut launcher.extra_jvm_flags_on),
         (change.environment_on, &mut launcher.environment_on),
+        (change.window_size_on, &mut launcher.window_size_on),
+        (change.fullscreen, &mut launcher.fullscreen),
+        (change.back_after_game, &mut launcher.back_after_game),
         (change.discord_presence, &mut launcher.discord_presence),
         (
             change.discord_shows_modpack,
@@ -301,10 +341,19 @@ impl Game {
 
     /// The settings of this instance its Options page shows.
     pub async fn options(&self, instance: &Instance, context: JvmContext<'_>) -> InstanceOptions {
+        let (launcher, own) = {
+            let _saving = self.saving.lock().await;
+            self.settings(instance).await
+        };
         InstanceOptions {
-            content_management: self.content_management(instance).await,
-            memory: self.memory(instance).await,
-            jvm: self.jvm(instance, context).await,
+            content_management: own.content_management,
+            memory: memory::settings(
+                launcher.memory_mb,
+                own.custom_memory_mb,
+                memory::total_memory_mb(),
+            ),
+            jvm: self.jvm_settings(instance, &launcher, &own, context).await,
+            window: GameWindowSettings::of(&launcher, &own),
         }
     }
 
@@ -323,6 +372,9 @@ impl Game {
         }
         if let Some(environment) = &change.environment {
             jvm::split_environment(environment)?;
+        }
+        if let Some(size) = &change.window_size {
+            WindowSize::checked(size.width, size.height)?;
         }
 
         let total_mb = memory::total_memory_mb();
@@ -359,6 +411,10 @@ impl Game {
         if let Some(environment) = &change.environment {
             jvm::split_environment(environment)?;
         }
+        let window_size = change
+            .window_size
+            .map(WindowSizeChoice::checked)
+            .transpose()?;
 
         let total_mb = memory::total_memory_mb();
         let saving = self.saving.lock().await;
@@ -388,6 +444,12 @@ impl Game {
         if let Some(on) = change.environment_on {
             own.environment_on = Some(on);
         }
+        if let Some(size) = window_size {
+            own.window_size = size;
+        }
+        if let Some(choice) = change.fullscreen {
+            own.fullscreen = choice.own();
+        }
         own.tidy();
         if own != stored {
             save_own(instance, &own)
@@ -400,6 +462,7 @@ impl Game {
             content_management: own.content_management,
             memory: memory::settings(launcher.memory_mb, own.custom_memory_mb, total_mb),
             jvm: self.jvm_settings(instance, &launcher, &own, context).await,
+            window: GameWindowSettings::of(&launcher, &own),
         })
     }
 }
@@ -463,6 +526,14 @@ mod tests {
                 extra_flags_on: None,
                 environment: Some("A=1".into()),
                 environment_on: Some(true),
+                window_size: Some(WindowSize {
+                    width: 1280,
+                    height: 720,
+                }),
+                window_size_on: Some(true),
+                fullscreen: Some(true),
+                while_playing: Some(WhilePlaying::Open),
+                back_after_game: Some(false),
                 discord_presence: Some(false),
                 discord_shows_modpack: Some(false),
                 discord_shows_server: Some(true),
@@ -484,6 +555,16 @@ mod tests {
             .unwrap();
 
         assert_eq!(stored.theme, Theme::System);
+        assert_eq!(
+            stored.window_size,
+            Some(WindowSize {
+                width: 1280,
+                height: 720
+            })
+        );
+        assert!(stored.window_size_on && stored.fullscreen);
+        assert_eq!(stored.while_playing, WhilePlaying::Open);
+        assert!(!stored.back_after_game);
         assert_eq!(stored.jvm.extra_flags, "-XX:+UseZGC");
         assert!(!stored.jvm.extra_flags_on);
         assert_eq!(stored.jvm.environment, "A=1");
@@ -515,6 +596,11 @@ mod tests {
                 "extraJvmFlags": "-XX:+UseZGC",
                 "environment": "A=1",
                 "environmentOn": true,
+                "windowSize": { "width": 1280, "height": 720 },
+                "windowSizeOn": true,
+                "fullscreen": true,
+                "whilePlaying": "open",
+                "backAfterGame": false,
                 "discordPresence": false,
                 "discordShowsModpack": false,
                 "discordShowsServer": true,
@@ -540,6 +626,11 @@ mod tests {
                 extra_flags_on: Some(false),
                 environment: Some(String::new()),
                 environment_on: Some(false),
+                window_size: None,
+                window_size_on: Some(false),
+                fullscreen: Some(false),
+                while_playing: Some(WhilePlaying::Minimised),
+                back_after_game: Some(true),
                 discord_presence: Some(true),
                 discord_shows_modpack: Some(true),
                 discord_shows_server: Some(false),
@@ -561,8 +652,109 @@ mod tests {
             .unwrap();
         assert_eq!(
             std::fs::read_to_string(&settings_file).unwrap(),
-            "{\n  \"format\": 1\n}"
+            "{\n  \"format\": 1,\n  \"windowSize\": {\n    \"width\": 1280,\n    \"height\": 720\n  }\n}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
+        let dir = scratch_dir("save-options-window");
+        let game = game_in(&dir);
+        let instance = instance_in(&dir).await;
+        let instance_file = instance.folder().join("launcher.json");
+        let size = WindowSize {
+            width: 1280,
+            height: 720,
+        };
+        game.save_launcher_settings(LauncherChange {
+            window_size: Some(size),
+            fullscreen: Some(true),
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
+
+        let off = game.options(&instance, NO_CONTEXT).await.window;
+        assert_eq!(off.launcher_size, None);
+        assert!(off.launcher_fullscreen);
+        assert_eq!(off.size, None);
+        assert_eq!(off.fullscreen, None);
+
+        game.save_launcher_settings(LauncherChange {
+            window_size_on: Some(true),
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
+        let on = game.options(&instance, NO_CONTEXT).await.window;
+        assert_eq!(on.launcher_size, Some(size));
+
+        let own = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    window_size: Some(WindowSizeChoice::Custom {
+                        width: 1920,
+                        height: 1080,
+                    }),
+                    fullscreen: Some(FullscreenChoice::Custom { on: false }),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap()
+            .window;
+        assert_eq!(
+            own.size,
+            Some(WindowSize {
+                width: 1920,
+                height: 1080
+            })
+        );
+        assert_eq!(own.fullscreen, Some(false));
+        assert_eq!(
+            std::fs::read_to_string(&instance_file).unwrap(),
+            "{\n  \"format\": 1,\n  \"windowSize\": {\n    \"width\": 1920,\n    \"height\": 1080\n  },\n  \"fullscreen\": false\n}"
+        );
+
+        let refused = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    content_management: Some(true),
+                    window_size: Some(WindowSizeChoice::Custom {
+                        width: 100,
+                        height: 100,
+                    }),
+                    ..OptionsChange::default()
+                },
+            )
+            .await;
+        assert!(
+            matches!(refused, Err(GameError::WindowSize(_))),
+            "{refused:?}"
+        );
+        assert!(!game.options(&instance, NO_CONTEXT).await.content_management);
+
+        let back = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    window_size: Some(WindowSizeChoice::Launcher),
+                    fullscreen: Some(FullscreenChoice::Launcher),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap()
+            .window;
+        assert_eq!(back.size, None);
+        assert_eq!(back.fullscreen, None);
+        assert!(!instance_file.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -595,6 +787,16 @@ mod tests {
                 ..LauncherChange::default()
             })
             .await;
+        let size = game
+            .save_launcher_settings(LauncherChange {
+                discord_presence: Some(false),
+                window_size: Some(WindowSize {
+                    width: 1280,
+                    height: 20000,
+                }),
+                ..LauncherChange::default()
+            })
+            .await;
 
         assert!(matches!(flags, Err(GameError::Flag(_))), "{flags:?}");
         assert!(
@@ -602,6 +804,7 @@ mod tests {
             "{environment:?}"
         );
         assert!(matches!(java, Err(GameError::Java(_))), "{java:?}");
+        assert!(matches!(size, Err(GameError::WindowSize(_))), "{size:?}");
         assert!(!settings_file.exists());
         assert!(game.launcher_settings().await.discord_presence);
         let _ = std::fs::remove_dir_all(&dir);
@@ -796,12 +999,25 @@ mod tests {
                     extra_flags_on: Some(false),
                     environment: Some("MESA_GL_VERSION_OVERRIDE=4.5".into()),
                     environment_on: Some(false),
+                    window_size: Some(WindowSizeChoice::Custom {
+                        width: 1280,
+                        height: 720,
+                    }),
+                    fullscreen: Some(FullscreenChoice::Custom { on: true }),
                 },
             )
             .await
             .unwrap();
 
         assert_eq!(game.options(&instance, NO_CONTEXT).await, saved);
+        assert_eq!(
+            saved.window.size,
+            Some(WindowSize {
+                width: 1280,
+                height: 720
+            })
+        );
+        assert_eq!(saved.window.fullscreen, Some(true));
         assert!(saved.content_management);
         assert_eq!(saved.memory.custom_mb, Some(min_mb));
         assert_eq!(saved.jvm.extra_flags, "-XX:+UseStringDeduplication");
@@ -821,7 +1037,9 @@ mod tests {
                 "extraJvmFlags": "-XX:+UseStringDeduplication",
                 "extraJvmFlagsOn": false,
                 "environment": "MESA_GL_VERSION_OVERRIDE=4.5",
-                "environmentOn": false
+                "environmentOn": false,
+                "windowSize": { "width": 1280, "height": 720 },
+                "fullscreen": true
             })
         );
 
