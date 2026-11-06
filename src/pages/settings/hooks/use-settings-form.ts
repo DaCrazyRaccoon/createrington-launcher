@@ -143,7 +143,8 @@ function changeOf(
         windowHeight ?? stored.windowHeight,
       )
     : null;
-  if (sized && size === null) throw SIZE_REFUSED;
+  const on = changes.windowSizeOn ?? stored.windowSizeOn;
+  if (sized && size === null && on) throw SIZE_REFUSED;
   return {
     ...launcher,
     java:

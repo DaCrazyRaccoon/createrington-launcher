@@ -59,9 +59,11 @@ function SizeRow({ settings, form, disabled }: WindowRowsProps) {
         problem={problem !== null}
         widthRef={width}
         onChange={(side, value) =>
-          draft.change(
-            side === "width" ? { windowWidth: value } : { windowHeight: value },
-          )
+          draft.change({
+            windowWidth: side === "width" ? value : (values?.windowWidth ?? ""),
+            windowHeight:
+              side === "height" ? value : (values?.windowHeight ?? ""),
+          })
         }
       />
     </OverrideRow>
