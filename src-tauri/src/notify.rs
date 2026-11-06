@@ -24,14 +24,18 @@ fn refused(error: &InstallError) -> bool {
     )
 }
 
-fn in_front(app: &AppHandle) -> bool {
+pub fn in_front(app: &AppHandle) -> bool {
     window::main(app)
         .and_then(|window| window.is_focused().ok())
         .unwrap_or(false)
 }
 
 pub async fn show(app: &AppHandle, notice: Notice, body: &str) {
-    if !app.state::<Game>().notifications().await.on_desktop(notice) || in_front(app) {
+    send(app, notice, body, in_front(app)).await;
+}
+
+async fn send(app: &AppHandle, notice: Notice, body: &str, in_front: bool) {
+    if in_front || !app.state::<Game>().notifications().await.on_desktop(notice) {
         return;
     }
     let shown = app.notification().builder().title(TITLE).body(body).show();
@@ -57,6 +61,12 @@ pub async fn install_done(
     show(app, notice, &body).await;
 }
 
-pub async fn crashed(app: &AppHandle, name: &str) {
-    show(app, Notice::Crash, &format!("{name} crashed.")).await;
+pub async fn crashed(app: &AppHandle, name: &str, was_in_front: bool) {
+    send(
+        app,
+        Notice::Crash,
+        &format!("{name} crashed."),
+        was_in_front,
+    )
+    .await;
 }
