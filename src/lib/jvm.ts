@@ -6,6 +6,7 @@ import type { LauncherJvm } from "./generated/LauncherJvm";
 import type { LauncherValues } from "./generated/LauncherValues";
 import type { OptionsChange } from "./generated/OptionsChange";
 import type { OtherJava } from "./generated/OtherJava";
+import { backupsKey } from "./backups";
 import { launcherWindowKey } from "./gameWindow";
 import { hooksKey } from "./hooks";
 
@@ -40,5 +41,6 @@ export function launcherKeyOf(launcher: LauncherValues): string {
     jvm.environmentOn ? jvm.environment : "",
     hooksKey(launcher.hooks),
     launcherWindowKey(launcher),
+    backupsKey(launcher),
   ].join("\n");
 }

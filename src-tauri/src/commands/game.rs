@@ -8,17 +8,29 @@ use std::{
 
 use launcher_auth::Auth;
 use launcher_game::{
-    Game, GameError, GameExit, GameFailure, GameFailureKind, LogShare, Player, Playtime, QuickPlay,
-    WhilePlaying,
+    Around, BackupsMade, Game, GameError, GameExit, GameFailure, GameFailureKind, LogShare, Player,
+    Playtime, QuickPlay, WhilePlaying,
 };
 use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
 use launcher_presence::{Activity, Presence};
 use launcher_saves::Saves;
 use launcher_servers::ServerAddress;
-use tauri::{AppHandle, Manager, State};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::{presence::shown_modpack, usable_instance};
 use crate::window;
+
+const BACKING_UP_EVENT: &str = "backing-up";
+
+/// Told to the window once the game has ended and its worlds are about to be backed up, so it can say so until the run ends.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct BackingUp {
+    pub instance: InstanceId,
+    pub worlds: u32,
+}
 
 #[tauri::command]
 pub async fn game_start(
@@ -76,6 +88,41 @@ pub async fn game_start(
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
     let presence = app.state::<Presence>();
+    let after_exit = |before, ended_badly: bool| {
+        let (game, saves, instance, app) = (&game, &saves, &instance, &app);
+        async move {
+            let wanted = game.auto_backups(instance).await;
+            if !wanted.on {
+                return None;
+            }
+            let told = app.clone();
+            let id = instance.id.clone();
+            let starting = move |worlds: usize| {
+                let event = BackingUp {
+                    instance: id,
+                    worlds: u32::try_from(worlds).unwrap_or(u32::MAX),
+                };
+                if let Err(error) = told.emit(BACKING_UP_EVENT, event) {
+                    log::warn!("the window could not be told about the backup: {error}");
+                }
+            };
+            let kept = (!ended_badly).then_some(wanted.kept);
+            let made = saves.back_up_played(instance, before, kept, starting).await;
+            match made {
+                Ok(made) if made.backups.is_empty() && made.problem.is_none() => None,
+                Ok(made) => Some(BackupsMade {
+                    worlds: u32::try_from(made.backups.len()).unwrap_or(u32::MAX),
+                    failed: u32::try_from(made.failed.len()).unwrap_or(u32::MAX),
+                    problem: made.problem.map(|error| error.to_string()),
+                }),
+                Err(error) => Some(BackupsMade {
+                    worlds: 0,
+                    failed: 0,
+                    problem: Some(error.to_string()),
+                }),
+            }
+        }
+    };
     let during = game.during_game().await;
     let put_away = AtomicBool::new(false);
     let shown = Mutex::new(None);
@@ -93,8 +140,14 @@ pub async fn game_start(
         let playing = presence.play(Activity::playing(&modpack, server.as_deref()));
         *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
     };
+    let around = Around {
+        before: || saves.worlds_before(&instance),
+        after: after_exit,
+    };
     let exit = game
-        .play_when(&instance, &profile, player, quick_play, at_rest, on_window)
+        .play_when(
+            &instance, &profile, player, quick_play, at_rest, on_window, around,
+        )
         .await;
     drop(shown);
     let ended_well = matches!(&exit, Ok(exit) if !exit.crashed);

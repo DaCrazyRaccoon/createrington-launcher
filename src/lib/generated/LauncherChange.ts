@@ -51,6 +51,14 @@ export type LauncherChange = {
   fullscreen?: boolean;
   whilePlaying?: WhilePlaying;
   backAfterGame?: boolean;
+  /**
+   * Whether the worlds played are backed up once the game of every instance without a choice of its own has ended.
+   */
+  backupsOnExit?: boolean;
+  /**
+   * How many automatic backups of one world stay, moved into the range the launcher allows.
+   */
+  backupsKept?: number;
   discordPresence?: boolean;
   discordShowsModpack?: boolean;
   discordShowsServer?: boolean;

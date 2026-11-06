@@ -4,11 +4,12 @@ use launcher_install::{Instance, ParallelDownloads};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    backups::{
+        AutoBackupSettings, BackupsKept, BackupsKeptChoice, BackupsKeptSetting, SwitchChoice,
+    },
     error::GameError,
     game::{save_own, Game},
-    game_window::{
-        FullscreenChoice, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeChoice,
-    },
+    game_window::{GameWindowSettings, WhilePlaying, WindowSize, WindowSizeChoice},
     hooks::{self, Hook, HookSettings, LauncherHooks},
     jvm,
     jvm_settings::{JvmContext, JvmSettings, LauncherJvm},
@@ -64,6 +65,12 @@ pub struct LauncherChange {
     pub while_playing: Option<WhilePlaying>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub back_after_game: Option<bool>,
+    /// Whether the worlds played are backed up once the game of every instance without a choice of its own has ended.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub backups_on_exit: Option<bool>,
+    /// How many automatic backups of one world stay, moved into the range the launcher allows.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub backups_kept: Option<u32>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub discord_presence: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
@@ -115,6 +122,8 @@ pub struct LauncherValues {
     pub fullscreen: bool,
     pub while_playing: WhilePlaying,
     pub back_after_game: bool,
+    pub backups_on_exit: bool,
+    pub backups_kept: BackupsKeptSetting,
     pub discord_presence: bool,
     pub discord_shows_modpack: bool,
     pub discord_shows_server: bool,
@@ -206,7 +215,13 @@ pub struct OptionsChange {
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub window_size: Option<WindowSizeChoice>,
     #[cfg_attr(feature = "bindings", ts(optional))]
-    pub fullscreen: Option<FullscreenChoice>,
+    pub fullscreen: Option<SwitchChoice>,
+    /// Whether the worlds played in this instance are backed up once its game has ended.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub backups_on_exit: Option<SwitchChoice>,
+    /// How many automatic backups of one world of this instance stay, moved into the range the launcher allows.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub backups_kept: Option<BackupsKeptChoice>,
 }
 
 /// The settings of an instance its Options page shows, as stored.
@@ -219,6 +234,7 @@ pub struct InstanceOptions {
     pub jvm: JvmSettings,
     pub hooks: HookSettings,
     pub window: GameWindowSettings,
+    pub backups: AutoBackupSettings,
 }
 
 /// A change to one hook command: the text, the switch, or both.
@@ -272,6 +288,8 @@ impl LauncherValues {
             fullscreen: launcher.fullscreen,
             while_playing: launcher.while_playing,
             back_after_game: launcher.back_after_game,
+            backups_on_exit: launcher.backups_on_exit,
+            backups_kept: launcher.backups_kept.into(),
             discord_presence: launcher.discord_presence,
             discord_shows_modpack: launcher.discord_shows_modpack,
             discord_shows_server: launcher.discord_shows_server,
@@ -335,6 +353,7 @@ fn apply(
         (change.window_size_on, &mut launcher.window_size_on),
         (change.fullscreen, &mut launcher.fullscreen),
         (change.back_after_game, &mut launcher.back_after_game),
+        (change.backups_on_exit, &mut launcher.backups_on_exit),
         (change.discord_presence, &mut launcher.discord_presence),
         (
             change.discord_shows_modpack,
@@ -348,6 +367,9 @@ fn apply(
         if let Some(told) = told {
             *stored = told;
         }
+    }
+    if let Some(count) = change.backups_kept {
+        launcher.backups_kept = BackupsKept::nearest(count.into());
     }
     if let Some(count) = change.parallel_downloads {
         launcher.parallel_downloads = ParallelDownloads::nearest(count.into());
@@ -441,6 +463,7 @@ impl Game {
             jvm: self.jvm_settings(instance, &launcher, &own, context).await,
             hooks: HookSettings::of(&launcher, &own),
             window: GameWindowSettings::of(&launcher, &own),
+            backups: AutoBackupSettings::of(&launcher, &own),
         }
     }
 
@@ -545,6 +568,12 @@ impl Game {
         if let Some(choice) = change.fullscreen {
             own.fullscreen = choice.own();
         }
+        if let Some(choice) = change.backups_on_exit {
+            own.backups_on_exit = choice.own();
+        }
+        if let Some(choice) = change.backups_kept {
+            own.backups_kept = choice.own();
+        }
         own.tidy();
         if own != stored {
             save_own(instance, &own)
@@ -559,6 +588,7 @@ impl Game {
             jvm: self.jvm_settings(instance, &launcher, &own, context).await,
             hooks: HookSettings::of(&launcher, &own),
             window: GameWindowSettings::of(&launcher, &own),
+            backups: AutoBackupSettings::of(&launcher, &own),
         })
     }
 }
@@ -636,6 +666,8 @@ mod tests {
                 fullscreen: Some(true),
                 while_playing: Some(WhilePlaying::Open),
                 back_after_game: Some(false),
+                backups_on_exit: Some(true),
+                backups_kept: Some(50),
                 discord_presence: Some(false),
                 discord_shows_modpack: Some(false),
                 discord_shows_server: Some(true),
@@ -667,6 +699,8 @@ mod tests {
         assert!(stored.window_size_on && stored.fullscreen);
         assert_eq!(stored.while_playing, WhilePlaying::Open);
         assert!(!stored.back_after_game);
+        assert!(stored.backups_on_exit);
+        assert_eq!(stored.backups_kept.count, 20);
         assert_eq!(stored.jvm.extra_flags, "-XX:+UseZGC");
         assert!(!stored.jvm.extra_flags_on);
         assert_eq!(stored.jvm.environment, "A=1");
@@ -713,6 +747,8 @@ mod tests {
                 "fullscreen": true,
                 "whilePlaying": "open",
                 "backAfterGame": false,
+                "backupsOnExit": true,
+                "backupsKept": 20,
                 "discordPresence": false,
                 "discordShowsModpack": false,
                 "discordShowsServer": true,
@@ -749,6 +785,8 @@ mod tests {
                 fullscreen: Some(false),
                 while_playing: Some(WhilePlaying::Minimised),
                 back_after_game: Some(true),
+                backups_on_exit: Some(false),
+                backups_kept: Some(5),
                 discord_presence: Some(true),
                 discord_shows_modpack: Some(true),
                 discord_shows_server: Some(false),
@@ -817,7 +855,7 @@ mod tests {
                         width: 1920,
                         height: 1080,
                     }),
-                    fullscreen: Some(FullscreenChoice::Custom { on: false }),
+                    fullscreen: Some(SwitchChoice::Custom { on: false }),
                     ..OptionsChange::default()
                 },
             )
@@ -863,7 +901,7 @@ mod tests {
                 NO_CONTEXT,
                 OptionsChange {
                     window_size: Some(WindowSizeChoice::Launcher),
-                    fullscreen: Some(FullscreenChoice::Launcher),
+                    fullscreen: Some(SwitchChoice::Launcher),
                     ..OptionsChange::default()
                 },
             )
@@ -1127,13 +1165,19 @@ mod tests {
                         width: 1280,
                         height: 720,
                     }),
-                    fullscreen: Some(FullscreenChoice::Custom { on: true }),
+                    fullscreen: Some(SwitchChoice::Custom { on: true }),
+                    backups_on_exit: Some(SwitchChoice::Custom { on: true }),
+                    backups_kept: Some(BackupsKeptChoice::Custom { count: 0 }),
                 },
             )
             .await
             .unwrap();
 
         assert_eq!(game.options(&instance, NO_CONTEXT).await, saved);
+        assert_eq!(saved.backups.on, Some(true));
+        assert_eq!(saved.backups.kept, Some(1));
+        assert!(!saved.backups.launcher_on);
+        assert_eq!(saved.backups.launcher_kept.count, 5);
         assert_eq!(saved.hooks.pre_launch, "sync.exe pull");
         assert!(saved.hooks.pre_launch_on);
         assert_eq!(saved.hooks.wrapper, "gamemoderun");
@@ -1174,7 +1218,9 @@ mod tests {
                 "wrapperOn": false,
                 "postExitOn": true,
                 "windowSize": { "width": 1280, "height": 720 },
-                "fullscreen": true
+                "fullscreen": true,
+                "backupsOnExit": true,
+                "backupsKept": 1
             })
         );
 

@@ -34,6 +34,7 @@ const BACKUP: Backup = {
   name: "Rails 'n Sails base",
   madeAt: 0,
   bytes: 0,
+  automatic: false,
 };
 
 describe("isNewerVersion", () => {

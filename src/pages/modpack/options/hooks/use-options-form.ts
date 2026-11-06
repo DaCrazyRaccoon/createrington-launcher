@@ -46,6 +46,10 @@ export type OptionsValues = {
   windowHeight: string;
   fullscreenOwn: boolean;
   fullscreen: boolean;
+  backupsOwn: boolean;
+  backupsOnExit: boolean;
+  keptOwn: boolean;
+  backupsKept: number;
 };
 
 export type OverrideRow =
@@ -57,7 +61,9 @@ export type OverrideRow =
   | "wrapper"
   | "postExit"
   | "window"
-  | "fullscreen";
+  | "fullscreen"
+  | "backups"
+  | "kept";
 
 export interface OptionsForm {
   stored: InstanceOptions | null;
@@ -77,6 +83,8 @@ const ROWS = {
   postExit: ["postExitOwn", "postExit"],
   window: ["windowOwn", "windowWidth", "windowHeight"],
   fullscreen: ["fullscreenOwn", "fullscreen"],
+  backups: ["backupsOwn", "backupsOnExit"],
+  kept: ["keptOwn", "backupsKept"],
 } as const satisfies Record<
   OverrideRow,
   readonly [keyof OptionsValues, ...(keyof OptionsValues)[]]
@@ -136,6 +144,10 @@ function valuesOf(stored: InstanceOptions, launcherMb: number): OptionsValues {
     windowHeight: sizeFields(stored.window.size).height,
     fullscreenOwn: stored.window.fullscreen !== null,
     fullscreen: stored.window.fullscreen ?? stored.window.launcherFullscreen,
+    backupsOwn: stored.backups.on !== null,
+    backupsOnExit: stored.backups.on ?? stored.backups.launcherOn,
+    keptOwn: stored.backups.kept !== null,
+    backupsKept: stored.backups.kept ?? stored.backups.launcherKept.count,
   };
 }
 
@@ -181,6 +193,16 @@ function changeOf(
       ? undefined
       : full.fullscreenOwn
         ? { kind: "custom", on: full.fullscreen }
+        : { kind: "launcher" },
+    backupsOnExit: !touched("backupsOwn", "backupsOnExit")
+      ? undefined
+      : full.backupsOwn
+        ? { kind: "custom", on: full.backupsOnExit }
+        : { kind: "launcher" },
+    backupsKept: !touched("keptOwn", "backupsKept")
+      ? undefined
+      : full.keptOwn
+        ? { kind: "custom", count: full.backupsKept }
         : { kind: "launcher" },
   };
 }

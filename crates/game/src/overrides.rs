@@ -57,6 +57,15 @@ pub struct OwnSwitch {
     pub on: bool,
 }
 
+/// An instance with its own count instead of the launcher's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct OwnCount {
+    pub instance: Instance,
+    pub count: u32,
+}
+
 /// The instances that use their own value of a launcher setting, one list per setting.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -71,6 +80,8 @@ pub struct Overrides {
     pub post_exit: Vec<OwnText>,
     pub window_size: Vec<OwnWindowSize>,
     pub fullscreen: Vec<OwnSwitch>,
+    pub backups_on_exit: Vec<OwnSwitch>,
+    pub backups_kept: Vec<OwnCount>,
 }
 
 impl Game {
@@ -131,6 +142,18 @@ impl Game {
                     on,
                 });
             }
+            if let Some(on) = own.backups_on_exit {
+                overrides.backups_on_exit.push(OwnSwitch {
+                    instance: instance.clone(),
+                    on,
+                });
+            }
+            if let Some(kept) = own.backups_kept {
+                overrides.backups_kept.push(OwnCount {
+                    instance: instance.clone(),
+                    count: kept.count(),
+                });
+            }
         }
         overrides
     }
@@ -140,8 +163,9 @@ impl Game {
 mod tests {
     use super::*;
     use crate::{
+        backups::{BackupsKeptChoice, SwitchChoice},
         changes::{MemoryChoice, OptionsChange},
-        game_window::{FullscreenChoice, WindowSizeChoice},
+        game_window::WindowSizeChoice,
         testing::{game_in, instance_in, other_instance_in, scratch_dir},
         JvmContext,
     };
@@ -186,6 +210,54 @@ mod tests {
         assert!(overrides.wrapper.is_empty());
         assert!(overrides.post_exit.is_empty());
         assert!(overrides.window_size.is_empty());
+        assert!(overrides.fullscreen.is_empty());
+        assert!(overrides.backups_on_exit.is_empty());
+        assert!(overrides.backups_kept.is_empty());
+    }
+
+    #[tokio::test]
+    async fn instances_with_their_own_backup_choices_are_named_with_them() {
+        let dir = scratch_dir("overrides-backups");
+        let game = game_in(&dir);
+        let first = instance_in(&dir).await;
+        let second = other_instance_in(&dir).await;
+        game.save_options(
+            &first,
+            NO_CONTEXT,
+            OptionsChange {
+                backups_on_exit: Some(SwitchChoice::Custom { on: true }),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+        game.save_options(
+            &second,
+            NO_CONTEXT,
+            OptionsChange {
+                backups_kept: Some(BackupsKeptChoice::Custom { count: 3 }),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let overrides = game.overrides(&[first.clone(), second.clone()]).await;
+
+        assert_eq!(
+            overrides.backups_on_exit,
+            vec![OwnSwitch {
+                instance: first,
+                on: true,
+            }]
+        );
+        assert_eq!(
+            overrides.backups_kept,
+            vec![OwnCount {
+                instance: second,
+                count: 3,
+            }]
+        );
         assert!(overrides.fullscreen.is_empty());
     }
 
@@ -262,7 +334,7 @@ mod tests {
             &second,
             NO_CONTEXT,
             OptionsChange {
-                fullscreen: Some(FullscreenChoice::Custom { on: false }),
+                fullscreen: Some(SwitchChoice::Custom { on: false }),
                 ..OptionsChange::default()
             },
         )

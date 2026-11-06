@@ -212,7 +212,9 @@ function SidebarAction({
             collapsed && "px-0",
             banned && "opacity-60",
           )}
-          disabled={blocked || (action.busy && !action.playing)}
+          disabled={
+            blocked || (action.busy && !action.playing) || action.backingUp
+          }
           onClick={action.playing ? onStop : banned ? undefined : action.run}
         >
           {!collapsed && action.label}

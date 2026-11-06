@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 use tokio::fs;
 
 use crate::{
+    backups::{readable_kept, BackupsKept},
     game_window::{readable_size, WhilePlaying, WindowSize},
     hooks::Hook,
     preferences::{readable, InterfaceScale, ReduceMotion, StartPage, Theme},
@@ -77,6 +78,15 @@ pub(crate) struct LauncherSettings {
     /// Whether the window minimised for the game comes back once the game closes.
     #[serde(skip_serializing_if = "is_on")]
     pub back_after_game: bool,
+    /// Whether the worlds played are backed up once the game of every instance without a choice of its own has ended. Off until the player turns it on.
+    #[serde(skip_serializing_if = "is_off")]
+    pub backups_on_exit: bool,
+    /// How many automatic backups of one world stay, for every instance without a count of its own.
+    #[serde(
+        skip_serializing_if = "BackupsKept::is_default",
+        deserialize_with = "readable"
+    )]
+    pub backups_kept: BackupsKept,
     #[serde(skip_serializing_if = "is_on")]
     pub discord_presence: bool,
     /// Whether Discord is told the modpack's name and icon.
@@ -223,6 +233,8 @@ impl Default for LauncherSettings {
             fullscreen: false,
             while_playing: WhilePlaying::default(),
             back_after_game: true,
+            backups_on_exit: false,
+            backups_kept: BackupsKept::default(),
             discord_presence: true,
             discord_shows_modpack: true,
             discord_shows_server: false,
@@ -325,6 +337,15 @@ pub(crate) struct InstanceSettings {
     /// Whether this instance's game starts in fullscreen, instead of the launcher's choice.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fullscreen: Option<bool>,
+    /// Whether the worlds played in this instance are backed up once its game has ended, instead of the launcher's choice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backups_on_exit: Option<bool>,
+    /// How many automatic backups of one world of this instance stay, instead of the launcher's count.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "readable_kept"
+    )]
+    pub backups_kept: Option<BackupsKept>,
     #[serde(rename = "memoryMb", skip_serializing)]
     pub memory_before_launcher_settings: Option<u64>,
     #[serde(flatten)]
@@ -352,6 +373,8 @@ impl Default for InstanceSettings {
             post_exit_on: None,
             window_size: None,
             fullscreen: None,
+            backups_on_exit: None,
+            backups_kept: None,
             memory_before_launcher_settings: None,
             unknown: Map::new(),
         }
@@ -935,6 +958,62 @@ mod tests {
         let read: InstanceSettings = load(&instance).await;
         assert_eq!(read.window_size, None);
         assert_eq!(read.fullscreen, Some(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn backup_settings_are_stored_unless_the_default_and_a_count_is_read_within_the_range() {
+        let dir = scratch_dir("settings-backups");
+        let launcher = dir.join("settings.json");
+        let instance = dir.join("launcher.json");
+        let chosen = LauncherSettings {
+            backups_on_exit: true,
+            backups_kept: BackupsKept::nearest(3),
+            ..LauncherSettings::default()
+        };
+        save(&launcher, &chosen).await.unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(&launcher).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "format": 1,
+                "backupsOnExit": true,
+                "backupsKept": 3
+            })
+        );
+        assert_eq!(load::<LauncherSettings>(&launcher).await, chosen);
+
+        let own = InstanceSettings {
+            backups_on_exit: Some(false),
+            backups_kept: Some(BackupsKept::nearest(8)),
+            ..InstanceSettings::default()
+        };
+        save(&instance, &own).await.unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(&instance).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "format": 1,
+                "backupsOnExit": false,
+                "backupsKept": 8
+            })
+        );
+        assert_eq!(load::<InstanceSettings>(&instance).await, own);
+
+        std::fs::write(&launcher, br#"{"backupsOnExit":true,"backupsKept":999}"#).unwrap();
+        let read: LauncherSettings = load(&launcher).await;
+        assert!(read.backups_on_exit);
+        assert_eq!(read.backups_kept.count(), 20);
+        std::fs::write(&launcher, br#"{"backupsKept":"many"}"#).unwrap();
+        let read: LauncherSettings = load(&launcher).await;
+        assert_eq!(read.backups_kept.count(), 5);
+        std::fs::write(&instance, br#"{"backupsKept":"many","backupsOnExit":true}"#).unwrap();
+        let read: InstanceSettings = load(&instance).await;
+        assert_eq!(read.backups_kept, None);
+        assert_eq!(read.backups_on_exit, Some(true));
+        std::fs::write(&instance, br#"{"backupsKept":0}"#).unwrap();
+        let read: InstanceSettings = load(&instance).await;
+        assert_eq!(read.backups_kept, Some(BackupsKept::nearest(1)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

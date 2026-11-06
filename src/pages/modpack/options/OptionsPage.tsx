@@ -13,6 +13,7 @@ import {
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
+import { BackupRows } from "@/pages/modpack/options/components/BackupRows";
 import { HooksRows } from "@/pages/modpack/options/components/HooksRows";
 import { JvmRows } from "@/pages/modpack/options/components/JvmRows";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
@@ -116,6 +117,12 @@ export function OptionsPage({
                 form={form}
                 disabled={action.playing}
               />
+            </SettingsSection>
+          )}
+
+          {stored && values && (
+            <SettingsSection title="Backups">
+              <BackupRows settings={stored.backups} form={form} />
             </SettingsSection>
           )}
 
