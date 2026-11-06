@@ -1,5 +1,5 @@
 use std::{
-    fmt,
+    fmt, io,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, PoisonError},
@@ -9,7 +9,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
-    process::Command,
+    process::{Child, Command},
     sync::Notify,
     task::JoinHandle,
 };
@@ -23,6 +23,9 @@ use crate::{
 const OUTPUT_KEPT: usize = 4 * 1024;
 /// How long the output of a hook that has ended is still read: a process it left behind may hold the pipes open.
 const OUTPUT_WAIT: Duration = Duration::from_secs(2);
+/// How often a command whose file is still open for writing is tried again, and how long between the tries.
+const BUSY_TRIES: u32 = 10;
+const BUSY_PAUSE: Duration = Duration::from_millis(50);
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -260,6 +263,22 @@ pub(crate) fn fill(word: &str, variables: &[(&'static str, String)]) -> String {
     filled
 }
 
+/// Starts the command. A script a tool wrote a moment ago may still be open for writing, which Linux answers with a busy executable: that is tried again for half a second before it counts as a failure.
+async fn spawn(command: &mut Command) -> io::Result<Child> {
+    let mut tried = 0;
+    loop {
+        match command.spawn() {
+            Err(error)
+                if error.kind() == io::ErrorKind::ExecutableFileBusy && tried < BUSY_TRIES =>
+            {
+                tried += 1;
+                tokio::time::sleep(BUSY_PAUSE).await;
+            }
+            started => return started,
+        }
+    }
+}
+
 /// Runs the command of `hook` in `folder` with `variables` in its environment and waits for it. Its output is kept for the player when it fails. `stop` ends it early.
 pub(crate) async fn run(
     hook: Hook,
@@ -284,7 +303,7 @@ pub(crate) async fn run(
         .kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
-    let mut child = command.spawn().map_err(|error| HookFailure {
+    let mut child = spawn(&mut command).await.map_err(|error| HookFailure {
         hook,
         problem: format!("The {hook} command could not be started: {error}."),
         output: String::new(),
@@ -606,6 +625,29 @@ mod tests {
             "took {:?}",
             started.elapsed()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_script_still_open_for_writing_is_run_once_it_is_closed() {
+        let dir = scratch_dir("hooks-busy");
+        let script = hook_script(&dir);
+        let stop = Notify::new();
+        let words = vec![script.clone()];
+        let held = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&script)
+            .unwrap();
+        let running = run(Hook::PreLaunch, &words, &dir, &[], &[], &stop);
+        let releasing = async {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            drop(held);
+        };
+
+        let (ran, ()) = tokio::join!(running, releasing);
+
+        assert_eq!(ran, Ok(Ran::Done));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
