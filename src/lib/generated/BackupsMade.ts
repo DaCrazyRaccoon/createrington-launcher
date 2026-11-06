@@ -9,6 +9,10 @@ export type BackupsMade = {
    */
   worlds: number;
   /**
+   * How many were not. Zero with a `problem` when none could be tried.
+   */
+  failed: number;
+  /**
    * Why a world was not backed up, what the player reads. `None` when every world played was.
    */
   problem: string | null;

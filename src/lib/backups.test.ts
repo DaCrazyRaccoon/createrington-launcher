@@ -16,16 +16,25 @@ describe("labels", () => {
   });
 
   it("say what was backed up and what was not", () => {
-    expect(backedUpText({ worlds: 2, problem: null }, "Createrington")).toBe(
-      "2 worlds of Createrington",
+    expect(
+      backedUpText({ worlds: 2, failed: 0, problem: null }, "Createrington"),
+    ).toBe("2 worlds of Createrington");
+    const problem = "The backup could not be made.";
+    expect(
+      backupProblemText({ worlds: 0, failed: 0, problem }, "Createrington"),
+    ).toBe("Worlds of Createrington were not backed up. " + problem);
+    expect(
+      backupProblemText({ worlds: 0, failed: 1, problem }, "Createrington"),
+    ).toBe("1 world of Createrington was not backed up. " + problem);
+    expect(
+      backupProblemText({ worlds: 2, failed: 1, problem }, "Createrington"),
+    ).toBe(
+      "2 worlds of Createrington were backed up, 1 world was not. " + problem,
     );
     expect(
-      backupProblemText(
-        { worlds: 0, problem: "The backup could not be made." },
-        "Createrington",
-      ),
+      backupProblemText({ worlds: 1, failed: 2, problem }, "Createrington"),
     ).toBe(
-      "Worlds of Createrington were not backed up. The backup could not be made.",
+      "1 world of Createrington was backed up, 2 worlds were not. " + problem,
     );
   });
 });

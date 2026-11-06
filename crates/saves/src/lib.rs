@@ -116,7 +116,9 @@ pub struct BackedUp {
     pub backups: Vec<Backup>,
     /// The older automatic backups that went, by file name.
     pub removed: Vec<String>,
-    /// Why a world was not backed up, the first time it happened. The other worlds were still tried.
+    /// The worlds that were not backed up, by folder. The others were still tried.
+    pub failed: Vec<String>,
+    /// Why the first of them was not.
     pub problem: Option<SavesError>,
 }
 
@@ -345,6 +347,7 @@ impl Saves {
                     Err(error) => {
                         log::warn!("the world {folder} was not backed up: {error}");
                         made.problem.get_or_insert(error);
+                        made.failed.push(folder);
                         continue;
                     }
                 }
@@ -1214,7 +1217,7 @@ mod tests {
             .await
             .unwrap();
         assert!(nothing.backups.is_empty() && nothing.removed.is_empty());
-        assert!(nothing.problem.is_none());
+        assert!(nothing.failed.is_empty() && nothing.problem.is_none());
 
         let mut told = Vec::new();
         for round in 1..=3u64 {

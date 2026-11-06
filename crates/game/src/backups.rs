@@ -154,6 +154,8 @@ impl BackupsKeptChoice {
 pub struct BackupsMade {
     /// How many worlds were backed up.
     pub worlds: u32,
+    /// How many were not. Zero with a `problem` when none could be tried.
+    pub failed: u32,
     /// Why a world was not backed up, what the player reads. `None` when every world played was.
     pub problem: Option<String>,
 }

@@ -2251,6 +2251,7 @@ mod tests {
                             std::fs::write(marker, "ran").unwrap();
                             Some(BackupsMade {
                                 worlds: 2,
+                                failed: 0,
                                 problem: None,
                             })
                         }
@@ -2265,6 +2266,7 @@ mod tests {
             exit.backups,
             Some(BackupsMade {
                 worlds: 2,
+                failed: 0,
                 problem: None,
             })
         );

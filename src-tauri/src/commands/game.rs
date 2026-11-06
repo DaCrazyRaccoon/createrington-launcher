@@ -112,10 +112,12 @@ pub async fn game_start(
                 Ok(made) if made.backups.is_empty() && made.problem.is_none() => None,
                 Ok(made) => Some(BackupsMade {
                     worlds: u32::try_from(made.backups.len()).unwrap_or(u32::MAX),
+                    failed: u32::try_from(made.failed.len()).unwrap_or(u32::MAX),
                     problem: made.problem.map(|error| error.to_string()),
                 }),
                 Err(error) => Some(BackupsMade {
                     worlds: 0,
+                    failed: 0,
                     problem: Some(error.to_string()),
                 }),
             }

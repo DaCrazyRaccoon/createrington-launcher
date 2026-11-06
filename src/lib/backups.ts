@@ -26,8 +26,20 @@ export function backedUpText(made: BackupsMade, modpack: string): string {
   return `${worldsLabel(made.worlds)} of ${modpack}`;
 }
 
+function were(count: number): string {
+  return count === 1 ? "was" : "were";
+}
+
 export function backupProblemText(made: BackupsMade, modpack: string): string {
-  return `Worlds of ${modpack} were not backed up. ${made.problem ?? ""}`.trim();
+  const problem = made.problem ?? "";
+  if (made.worlds === 0 && made.failed === 0) {
+    return `Worlds of ${modpack} were not backed up. ${problem}`.trim();
+  }
+  const lost = `${worldsLabel(made.failed)} ${were(made.failed)} not`;
+  if (made.worlds === 0) {
+    return `${worldsLabel(made.failed)} of ${modpack} ${were(made.failed)} not backed up. ${problem}`.trim();
+  }
+  return `${worldsLabel(made.worlds)} of ${modpack} ${were(made.worlds)} backed up, ${lost}. ${problem}`.trim();
 }
 
 export function backupsKey(
