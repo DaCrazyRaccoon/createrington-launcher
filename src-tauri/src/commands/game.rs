@@ -8,7 +8,7 @@ use std::{
 
 use launcher_auth::Auth;
 use launcher_game::{
-    BackupsMade, Game, GameError, GameExit, GameFailure, GameFailureKind, LogShare, Player,
+    Around, BackupsMade, Game, GameError, GameExit, GameFailure, GameFailureKind, LogShare, Player,
     Playtime, QuickPlay, WhilePlaying,
 };
 use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
@@ -88,36 +88,37 @@ pub async fn game_start(
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
     let presence = app.state::<Presence>();
-    let before = saves.worlds_before(&instance).await;
-    let after_exit = || async {
-        let wanted = game.auto_backups(&instance).await;
-        if !wanted.on {
-            return None;
-        }
-        let told = app.clone();
-        let id = instance.id.clone();
-        let starting = move |worlds: usize| {
-            let event = BackingUp {
-                instance: id,
-                worlds: u32::try_from(worlds).unwrap_or(u32::MAX),
-            };
-            if let Err(error) = told.emit(BACKING_UP_EVENT, event) {
-                log::warn!("the window could not be told about the backup: {error}");
+    let after_exit = |before, ended_badly: bool| {
+        let (game, saves, instance, app) = (&game, &saves, &instance, &app);
+        async move {
+            let wanted = game.auto_backups(instance).await;
+            if !wanted.on {
+                return None;
             }
-        };
-        let made = saves
-            .back_up_played(&instance, before, wanted.kept, starting)
-            .await;
-        match made {
-            Ok(made) if made.backups.is_empty() && made.problem.is_none() => None,
-            Ok(made) => Some(BackupsMade {
-                worlds: u32::try_from(made.backups.len()).unwrap_or(u32::MAX),
-                problem: made.problem.map(|error| error.to_string()),
-            }),
-            Err(error) => Some(BackupsMade {
-                worlds: 0,
-                problem: Some(error.to_string()),
-            }),
+            let told = app.clone();
+            let id = instance.id.clone();
+            let starting = move |worlds: usize| {
+                let event = BackingUp {
+                    instance: id,
+                    worlds: u32::try_from(worlds).unwrap_or(u32::MAX),
+                };
+                if let Err(error) = told.emit(BACKING_UP_EVENT, event) {
+                    log::warn!("the window could not be told about the backup: {error}");
+                }
+            };
+            let kept = (!ended_badly).then_some(wanted.kept);
+            let made = saves.back_up_played(instance, before, kept, starting).await;
+            match made {
+                Ok(made) if made.backups.is_empty() && made.problem.is_none() => None,
+                Ok(made) => Some(BackupsMade {
+                    worlds: u32::try_from(made.backups.len()).unwrap_or(u32::MAX),
+                    problem: made.problem.map(|error| error.to_string()),
+                }),
+                Err(error) => Some(BackupsMade {
+                    worlds: 0,
+                    problem: Some(error.to_string()),
+                }),
+            }
         }
     };
     let during = game.during_game().await;
@@ -137,9 +138,13 @@ pub async fn game_start(
         let playing = presence.play(Activity::playing(&modpack, server.as_deref()));
         *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
     };
+    let around = Around {
+        before: || saves.worlds_before(&instance),
+        after: after_exit,
+    };
     let exit = game
         .play_when(
-            &instance, &profile, player, quick_play, at_rest, on_window, after_exit,
+            &instance, &profile, player, quick_play, at_rest, on_window, around,
         )
         .await;
     drop(shown);

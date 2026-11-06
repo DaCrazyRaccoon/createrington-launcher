@@ -315,12 +315,12 @@ impl Saves {
             .unwrap_or_default()
     }
 
-    /// Zips every world the game saved since `before`, as `<date>_<folder>.auto.zip`, and then removes the oldest automatic backups of that world beyond `kept`. The player's own backups stay. `starting` is told how many worlds there are to back up, before the first zip, and not at all when there is none. For once the game has ended: it does not ask whether the game runs.
+    /// Zips every world the game saved since `before`, as `<date>_<folder>.auto.zip`, and then removes the oldest automatic backups of that world beyond `kept`; with `None` every older backup stays, for a run whose last save may be damaged. The player's own backups always stay. `starting` is told how many worlds there are to back up, before the first zip, and not at all when there is none. For once the game has ended: it does not ask whether the game runs.
     pub async fn back_up_played(
         &self,
         instance: &Instance,
         before: WorldsBefore,
-        kept: u32,
+        kept: Option<u32>,
         starting: impl FnOnce(usize) + Send + 'static,
     ) -> Result<BackedUp, SavesError> {
         let _changing = self.change(instance, || false)?;
@@ -348,7 +348,9 @@ impl Saves {
                         continue;
                     }
                 }
-                made.removed.extend(prune(&backups, &folder, kept, &known));
+                if let Some(kept) = kept {
+                    made.removed.extend(prune(&backups, &folder, kept, &known));
+                }
             }
             Ok(made)
         })
@@ -1206,7 +1208,7 @@ mod tests {
 
         let before = saves.worlds_before(&instance).await;
         let nothing = saves
-            .back_up_played(&instance, before.clone(), 2, |_| {
+            .back_up_played(&instance, before.clone(), Some(2), |_| {
                 panic!("nothing to back up")
             })
             .await
@@ -1219,7 +1221,7 @@ mod tests {
             saved_at(1_000 + round);
             let (sender, receiver) = std::sync::mpsc::channel();
             let made = saves
-                .back_up_played(&instance, before.clone(), 2, move |count| {
+                .back_up_played(&instance, before.clone(), Some(2), move |count| {
                     sender.send(count).unwrap()
                 })
                 .await
@@ -1249,12 +1251,21 @@ mod tests {
             .all(|backup| backup.folder.as_deref() == Some("New World")));
         assert_eq!(listed.len(), 3);
 
+        saved_at(1_010);
+        let unpruned = saves
+            .back_up_played(&instance, before.clone(), None, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(unpruned.backups.len(), 1);
+        assert!(unpruned.removed.is_empty());
+        assert_eq!(saves.backups(&instance).await.unwrap().len(), 4);
+
         fs::write(untouched.join("region").join("r.0.0.mca"), b"new chunk").unwrap();
         fs::remove_dir_all(&played).unwrap();
         let new = world(&instance, "Fresh", "Fresh world");
         let _ = new;
         let made = saves
-            .back_up_played(&instance, before, 2, |_| {})
+            .back_up_played(&instance, before, Some(2), |_| {})
             .await
             .unwrap();
         let folders: Vec<Option<&str>> = made
@@ -1266,7 +1277,7 @@ mod tests {
 
         let held = saves.change(&instance, idle).unwrap();
         let busy = saves
-            .back_up_played(&instance, WorldsBefore::default(), 2, |_| {})
+            .back_up_played(&instance, WorldsBefore::default(), Some(2), |_| {})
             .await
             .unwrap_err();
         assert_eq!(busy.kind(), SavesFailureKind::Busy);
