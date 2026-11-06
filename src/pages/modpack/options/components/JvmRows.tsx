@@ -5,7 +5,6 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@createrington/ui";
@@ -15,16 +14,15 @@ import {
   type OptionsForm,
 } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
-import { chooseJavaFile, javaName, type JvmSettings } from "@/lib/jvm";
-import { showFailure } from "@/lib/toasts";
+import { javaName, type JvmSettings } from "@/lib/jvm";
+import { knownJavas, optionsWith } from "@/lib/javaOptions";
+import { JavaSelect } from "@/components/java-select";
 import { SettingRow } from "@/components/ui/setting-rows";
 
 const LAUNCHER = "launcher";
-const PICK = "pick";
 const JAVA_HINT = "The Java that starts the game";
 const LAUNCHER_JAVA = "Launcher's Java";
 const NOT_INSTALLED = "Installed with the modpack";
-const CHOOSE_JAVA = "Choose a Java";
 const FLAGS_HINT = "Added after the launcher's own flags";
 const FLAGS_EXAMPLE =
   "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
@@ -37,63 +35,27 @@ interface JvmRowsProps {
   disabled: boolean;
 }
 
-interface JavaOption {
-  path: string;
-  label: string;
-  problem: string | null;
-}
-
 function launcherJava(settings: JvmSettings): string {
   if (settings.java.kind !== "launcher") return LAUNCHER_JAVA;
   return settings.java.java ? javaName(settings.java.java) : NOT_INSTALLED;
-}
-
-function knownJavas(settings: JvmSettings): JavaOption[] {
-  const known: JavaOption[] = [];
-  const stored = settings.java.kind === "own" ? settings.java : null;
-  if (stored) {
-    known.push({
-      path: stored.path,
-      label: stored.java ? javaName(stored.java) : stored.path,
-      problem: stored.problem,
-    });
-  }
-  for (const other of settings.otherJavas) {
-    if (known.some((java) => java.path === other.path)) continue;
-    const name = other.java ? javaName(other.java) : other.path;
-    known.push({
-      path: other.path,
-      label: `${name} · ${other.instance}`,
-      problem: null,
-    });
-  }
-  return known;
 }
 
 function JavaRow({ settings, form, disabled }: JvmRowsProps) {
   const { draft } = form;
   const own = draft.values?.javaOwn === true;
   const chosen = draft.values?.java ?? null;
-  const known = knownJavas(settings);
-  const picked =
-    chosen === null || known.some((java) => java.path === chosen)
-      ? null
-      : { path: chosen, label: chosen, problem: null };
-  const options = picked ? [...known, picked] : known;
+  const options = optionsWith(
+    knownJavas(settings.java, settings.otherJavas),
+    chosen,
+  );
   const current = own
     ? (options.find((java) => java.path === chosen) ?? null)
     : null;
   const refusal =
     draft.refusal?.field === "java" ? draft.refusal.message : null;
-  const problem = refusal ?? current?.problem ?? null;
-
-  function pick() {
-    chooseJavaFile()
-      .then((path) => {
-        if (path) draft.change({ java: path });
-      })
-      .catch(showFailure);
-  }
+  const launcherProblem =
+    !own && settings.java.kind === "launcher" ? settings.java.problem : null;
+  const problem = refusal ?? current?.problem ?? launcherProblem;
 
   return (
     <OverrideRow
@@ -105,31 +67,15 @@ function JavaRow({ settings, form, disabled }: JvmRowsProps) {
       onChoose={(next) => form.choose("java", next)}
     >
       {own ? (
-        <Select
-          value={chosen ?? ""}
+        <JavaSelect
+          label="Java runtime"
+          options={options}
+          chosen={chosen}
           disabled={disabled}
-          onValueChange={(value) => {
-            if (value === PICK) pick();
-            else draft.change({ java: value });
-          }}
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label="Java runtime"
-            className="w-75 max-w-full"
-          >
-            <SelectValue placeholder={CHOOSE_JAVA} />
-          </SelectTrigger>
-          <SelectContent align="start">
-            {options.map((java) => (
-              <SelectItem key={java.path} value={java.path}>
-                {java.label}
-              </SelectItem>
-            ))}
-            {options.length > 0 && <SelectSeparator />}
-            <SelectItem value={PICK}>Choose a file</SelectItem>
-          </SelectContent>
-        </Select>
+          className="w-75 max-w-full"
+          align="start"
+          onChoose={(path) => draft.change({ java: path })}
+        />
       ) : (
         <Select value={LAUNCHER} disabled>
           <SelectTrigger
@@ -152,6 +98,7 @@ interface TypedRowProps {
   name: string;
   hint: string;
   example: string;
+  launcherValue: string;
   row: "flags" | "environment";
   text: "extraFlags" | "environment";
   own: "flagsOwn" | "environmentOwn";
@@ -163,6 +110,7 @@ function TypedRow({
   name,
   hint,
   example,
+  launcherValue,
   row,
   text,
   own,
@@ -205,7 +153,7 @@ function TypedRow({
         className="h-8 font-mono text-xs md:text-xs"
         placeholder={custom ? example : undefined}
         spellCheck={false}
-        value={custom ? (draft.values?.[text] ?? "") : ""}
+        value={custom ? (draft.values?.[text] ?? "") : launcherValue}
         disabled={disabled || !custom}
         onChange={(event) => draft.change({ [text]: event.target.value })}
       />
@@ -223,6 +171,7 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
         name="Java arguments"
         hint={FLAGS_HINT}
         example={FLAGS_EXAMPLE}
+        launcherValue={settings.launcherFlags}
         row="flags"
         text="extraFlags"
         own="flagsOwn"
@@ -233,6 +182,7 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
         name="Environment variables"
         hint={ENVIRONMENT_HINT}
         example={ENVIRONMENT_EXAMPLE}
+        launcherValue={settings.launcherEnvironment}
         row="environment"
         text="environment"
         own="environmentOwn"
@@ -241,7 +191,7 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
       />
       <SettingRow
         name="Reset"
-        hint="Back to the launcher's Java, no arguments and no variables"
+        hint="Back to the launcher's Java, arguments and variables"
       >
         <Button
           variant="outline"

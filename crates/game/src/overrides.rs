@@ -3,6 +3,7 @@ use serde::Serialize;
 
 use crate::{
     game::{settings_of, Game},
+    java::JavaInfo,
     memory,
     settings::{self, InstanceSettings},
 };
@@ -16,12 +17,35 @@ pub struct OwnMemory {
     pub memory_mb: u64,
 }
 
+/// An instance whose game starts with a Java of its own instead of the launcher's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct OwnJava {
+    pub instance: Instance,
+    pub path: String,
+    /// What the Java answered, `None` when it did not.
+    pub java: Option<JavaInfo>,
+}
+
+/// An instance whose game gets its own JVM flags or environment variables instead of the launcher's. `text` is empty when it gets none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct OwnText {
+    pub instance: Instance,
+    pub text: String,
+}
+
 /// The instances that use their own value of a launcher setting, one list per setting.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Overrides {
     pub memory: Vec<OwnMemory>,
+    pub java: Vec<OwnJava>,
+    pub flags: Vec<OwnText>,
+    pub environment: Vec<OwnText>,
 }
 
 impl Game {
@@ -37,6 +61,25 @@ impl Game {
                 overrides.memory.push(OwnMemory {
                     instance: instance.clone(),
                     memory_mb,
+                });
+            }
+            if let Some(path) = &own.java_path {
+                overrides.java.push(OwnJava {
+                    instance: instance.clone(),
+                    path: path.to_string_lossy().into_owned(),
+                    java: self.java.probe(path).await.ok(),
+                });
+            }
+            if own.flags_own() {
+                overrides.flags.push(OwnText {
+                    instance: instance.clone(),
+                    text: own.extra_jvm_flags.clone(),
+                });
+            }
+            if own.environment_own() {
+                overrides.environment.push(OwnText {
+                    instance: instance.clone(),
+                    text: own.environment.clone(),
                 });
             }
         }
@@ -86,6 +129,66 @@ mod tests {
                 memory_mb: 3 * 1024,
             }]
         );
+        assert!(overrides.java.is_empty());
+        assert!(overrides.flags.is_empty());
+        assert!(overrides.environment.is_empty());
+    }
+
+    #[tokio::test]
+    async fn instances_with_their_own_flags_or_variables_are_named_with_them() {
+        let dir = scratch_dir("overrides-jvm");
+        let game = game_in(&dir);
+        let first = instance_in(&dir).await;
+        let second = other_instance_in(&dir).await;
+        game.save_options(
+            &first,
+            NO_CONTEXT,
+            OptionsChange {
+                extra_flags: Some("-XX:+UseZGC".into()),
+                extra_flags_on: Some(true),
+                environment_on: Some(true),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+        game.save_options(
+            &second,
+            NO_CONTEXT,
+            OptionsChange {
+                extra_flags: Some("-Dfoo=bar".into()),
+                extra_flags_on: Some(false),
+                environment: Some("A=1".into()),
+                environment_on: Some(true),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let overrides = game.overrides(&[first.clone(), second.clone()]).await;
+
+        assert_eq!(
+            overrides.flags,
+            vec![OwnText {
+                instance: first.clone(),
+                text: "-XX:+UseZGC".into(),
+            }]
+        );
+        assert_eq!(
+            overrides.environment,
+            vec![
+                OwnText {
+                    instance: first,
+                    text: String::new(),
+                },
+                OwnText {
+                    instance: second,
+                    text: "A=1".into(),
+                }
+            ]
+        );
+        assert!(overrides.java.is_empty());
     }
 
     #[tokio::test]

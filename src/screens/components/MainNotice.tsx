@@ -13,6 +13,7 @@ import type { Session } from "@/hooks/use-session";
 import { openContentFolder } from "@/lib/contents";
 import { crashText, refusedFlags } from "@/lib/crash";
 import type { ManualFile } from "@/lib/install";
+import { flagsInEffect } from "@/lib/jvm";
 import { openPage } from "@/lib/links";
 import { openLogFolder } from "@/lib/logs";
 import { showFailure } from "@/lib/toasts";
@@ -32,6 +33,7 @@ interface MainNoticeProps {
   options: OptionsForm;
   session: Session;
   appReachable: boolean;
+  onTurnFlagsOff: () => void;
 }
 
 function ManualFiles({
@@ -90,6 +92,7 @@ export function MainNotice({
   options,
   session,
   appReachable,
+  onTurnFlagsOff,
 }: MainNoticeProps) {
   if (action.outcome?.kind === "crashed") {
     const sharing = share.state.status === "sharing";
@@ -103,8 +106,12 @@ export function MainNotice({
           <Button
             variant="outline"
             size="sm"
-            disabled={action.busy || options.stored?.jvm.extraFlagsOn === false}
-            onClick={options.turnFlagsOff}
+            disabled={
+              action.busy ||
+              !options.stored ||
+              flagsInEffect(options.stored.jvm) === ""
+            }
+            onClick={onTurnFlagsOff}
           >
             <ToggleLeft />
             Turn off arguments

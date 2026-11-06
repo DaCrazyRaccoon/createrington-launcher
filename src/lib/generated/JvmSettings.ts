@@ -9,15 +9,23 @@ export type JvmSettings = {
   java: JavaSetting;
   otherJavas: Array<OtherJava>;
   /**
-   * The player's own JVM flags as typed.
+   * The flags the launcher's settings pass to a game without flags of its own. Empty when they are off.
+   */
+  launcherFlags: string;
+  /**
+   * The environment variables of the launcher's settings, as `launcher_flags`.
+   */
+  launcherEnvironment: string;
+  /**
+   * The instance's own JVM flags as typed.
    */
   extraFlags: string;
   /**
-   * Whether the extra flags are passed to the game.
+   * Whether the game gets the instance's own flags instead of the launcher's.
    */
   extraFlagsOn: boolean;
   /**
-   * Environment variables for the game, `NAME=value` pairs as typed.
+   * The instance's own environment variables, `NAME=value` pairs as typed.
    */
   environment: string;
   environmentOn: boolean;

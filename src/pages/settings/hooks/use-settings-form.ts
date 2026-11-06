@@ -5,6 +5,9 @@ import {
   setCurseforgeKey,
   type KeyStatus,
 } from "@/lib/curseforge";
+import { isFailure } from "@/lib/failure";
+import type { GameFailure } from "@/lib/game";
+import type { GameFailureKind } from "@/lib/generated/GameFailureKind";
 import {
   getLauncherSettings,
   resetLauncherSettings,
@@ -19,6 +22,11 @@ import { refusal, useDraft, type Draft, type Store } from "@/hooks/use-draft";
 
 export type SettingsValues = {
   memoryMb: number;
+  java: string | null;
+  extraFlags: string;
+  extraFlagsOn: boolean;
+  environment: string;
+  environmentOn: boolean;
   discordPresence: boolean;
   discordShowsModpack: boolean;
   discordShowsServer: boolean;
@@ -42,14 +50,38 @@ export interface SettingsForm {
   stored: LauncherValues | null;
   keyStatus: KeyStatus | null;
   draft: Draft<SettingsValues>;
+  apply: (change: LauncherChange) => Promise<void>;
   reset: () => Promise<void>;
 }
 
 const SCOPE = "launcher";
 
+const FIELDS: Partial<Record<GameFailureKind, keyof SettingsValues>> = {
+  flag: "extraFlags",
+  environment: "environment",
+  java: "java",
+};
+
+export function isJvmDefault(values: SettingsValues): boolean {
+  return (
+    values.java === null &&
+    values.extraFlags === "" &&
+    values.extraFlagsOn &&
+    values.environment === "" &&
+    values.environmentOn
+  );
+}
+
 function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
+  const { java, extraFlags, extraFlagsOn, environment, environmentOn } =
+    stored.jvm;
   return {
     memoryMb: stored.memory.launcherMb,
+    java: java.kind === "own" ? java.path : null,
+    extraFlags,
+    extraFlagsOn,
+    environment,
+    environmentOn,
     discordPresence: stored.discordPresence,
     discordShowsModpack: stored.discordShowsModpack,
     discordShowsServer: stored.discordShowsServer,
@@ -68,6 +100,26 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     reduceMotion: stored.reduceMotion,
     theme: stored.theme,
   };
+}
+
+function changeOf(
+  changes: Partial<Omit<SettingsValues, "curseforgeKey">>,
+): LauncherChange {
+  const { java, ...launcher } = changes;
+  return {
+    ...launcher,
+    java:
+      java === undefined
+        ? undefined
+        : java === null
+          ? { kind: "launcher" }
+          : { kind: "own", path: java },
+  };
+}
+
+function fieldOf(error: unknown): keyof SettingsValues | null {
+  if (!isFailure<GameFailure>(error)) return null;
+  return FIELDS[error.kind] ?? null;
 }
 
 function storeKey(key: string): Promise<KeyStatus> {
@@ -98,6 +150,9 @@ export function useSettingsForm(): SettingsForm {
     };
   }, []);
 
+  const apply = (change: LauncherChange) =>
+    saveLauncherSettings(change).then(setStored);
+
   const store: Store<SettingsValues> = async (changes, settled) => {
     const { curseforgeKey, ...launcher } = changes;
     if (typeof curseforgeKey === "string") {
@@ -108,8 +163,9 @@ export function useSettingsForm(): SettingsForm {
       settled(["curseforgeKey"]);
     }
     if (Object.keys(launcher).length > 0) {
-      const change: LauncherChange = launcher;
-      setStored(await saveLauncherSettings(change));
+      await apply(changeOf(launcher)).catch((error: unknown) => {
+        throw refusal<SettingsValues>(fieldOf(error), error);
+      });
     }
   };
 
@@ -120,6 +176,7 @@ export function useSettingsForm(): SettingsForm {
     stored,
     keyStatus,
     draft,
+    apply,
     reset: async () => {
       const values = await resetLauncherSettings();
       draft.revert();

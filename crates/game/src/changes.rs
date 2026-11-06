@@ -7,7 +7,7 @@ use crate::{
     error::GameError,
     game::{save_own, Game},
     jvm,
-    jvm_settings::{JvmContext, JvmSettings},
+    jvm_settings::{JvmContext, JvmSettings, LauncherJvm},
     memory::{self, MemorySettings},
     preferences::{InterfaceScale, InterfaceScaleSetting, ReduceMotion, StartPage, Theme},
     settings::{self, LauncherSettings, ParallelDownloadsSetting},
@@ -21,6 +21,19 @@ pub struct LauncherChange {
     /// Memory for every instance without a setting of its own, rounded to a whole number of gigabytes within the machine.
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub memory_mb: Option<u64>,
+    /// The Java for every instance without one of its own: the launcher's, or a picked file checked before anything is saved.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub java: Option<JavaChoice>,
+    /// JVM flags for every instance without flags of its own, refused when one of them is the launcher's to set.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub extra_flags: Option<String>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub extra_flags_on: Option<bool>,
+    /// `NAME=value` pairs for every instance without variables of its own, refused when one is not well formed.
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub environment: Option<String>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub environment_on: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub discord_presence: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
@@ -58,12 +71,13 @@ pub struct LauncherChange {
 }
 
 /// The launcher settings the Settings window changes, as stored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherValues {
     /// The launcher's memory setting and the range it can be moved in, with no instance's own.
     pub memory: MemorySettings,
+    pub jvm: LauncherJvm,
     pub discord_presence: bool,
     pub discord_shows_modpack: bool,
     pub discord_shows_server: bool,
@@ -149,9 +163,10 @@ pub struct InstanceOptions {
 }
 
 impl LauncherValues {
-    fn of(launcher: &LauncherSettings, total_mb: Option<u64>) -> Self {
+    fn of(launcher: &LauncherSettings, jvm: LauncherJvm, total_mb: Option<u64>) -> Self {
         Self {
             memory: memory::settings(launcher.memory_mb, None, total_mb),
+            jvm,
             discord_presence: launcher.discord_presence,
             discord_shows_modpack: launcher.discord_shows_modpack,
             discord_shows_server: launcher.discord_shows_server,
@@ -172,11 +187,28 @@ impl LauncherValues {
     }
 }
 
-fn apply(launcher: &mut LauncherSettings, change: LauncherChange, total_mb: Option<u64>) {
+/// Applies `change` with its Java already checked: `java_path` is what the choice came to, when it made one.
+fn apply(
+    launcher: &mut LauncherSettings,
+    change: LauncherChange,
+    java_path: Option<Option<PathBuf>>,
+    total_mb: Option<u64>,
+) {
     if let Some(memory_mb) = change.memory_mb {
         launcher.memory_mb = Some(memory::settings(Some(memory_mb), None, total_mb).launcher_mb);
     }
+    if let Some(path) = java_path {
+        launcher.java_path = path;
+    }
+    if let Some(flags) = change.extra_flags {
+        launcher.extra_jvm_flags = flags.trim().to_owned();
+    }
+    if let Some(environment) = change.environment {
+        launcher.environment = environment.trim().to_owned();
+    }
     for (told, stored) in [
+        (change.extra_flags_on, &mut launcher.extra_jvm_flags_on),
+        (change.environment_on, &mut launcher.environment_on),
         (change.discord_presence, &mut launcher.discord_presence),
         (
             change.discord_shows_modpack,
@@ -237,21 +269,34 @@ fn apply(launcher: &mut LauncherSettings, change: LauncherChange, total_mb: Opti
 impl Game {
     /// The launcher settings the Settings window shows.
     pub async fn launcher_settings(&self) -> LauncherValues {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
-        LauncherValues::of(&launcher, memory::total_memory_mb())
+        let launcher: LauncherSettings = {
+            let _saving = self.saving.lock().await;
+            settings::load(&self.settings).await
+        };
+        self.launcher_values(&launcher, memory::total_memory_mb())
+            .await
     }
 
     /// Forgets every launcher setting: the file goes, so the defaults serve from now on. Answers with them. The settings of the instances stay, and so does everything outside the file: accounts and keys.
     pub async fn reset_launcher_settings(&self) -> Result<LauncherValues, GameError> {
-        let _saving = self.saving.lock().await;
-        settings::remove(&self.settings)
-            .await
-            .map_err(GameError::Settings)?;
-        Ok(LauncherValues::of(
-            &LauncherSettings::default(),
-            memory::total_memory_mb(),
-        ))
+        {
+            let _saving = self.saving.lock().await;
+            settings::remove(&self.settings)
+                .await
+                .map_err(GameError::Settings)?;
+        }
+        Ok(self
+            .launcher_values(&LauncherSettings::default(), memory::total_memory_mb())
+            .await)
+    }
+
+    async fn launcher_values(
+        &self,
+        launcher: &LauncherSettings,
+        total_mb: Option<u64>,
+    ) -> LauncherValues {
+        let jvm = self.launcher_jvm(launcher).await;
+        LauncherValues::of(launcher, jvm, total_mb)
     }
 
     /// The settings of this instance its Options page shows.
@@ -263,22 +308,35 @@ impl Game {
         }
     }
 
-    /// Stores every change to the launcher's settings in one write and answers with what is stored.
+    /// Checks every change to the launcher's settings, then stores them all in one write: a change that is refused leaves the file as it was. Answers with what is stored.
     pub async fn save_launcher_settings(
         &self,
         change: LauncherChange,
     ) -> Result<LauncherValues, GameError> {
+        let java_path = match &change.java {
+            None => None,
+            Some(JavaChoice::Launcher) => Some(None),
+            Some(JavaChoice::Own { path }) => Some(Some(self.usable_java(path, None).await?)),
+        };
+        if let Some(flags) = &change.extra_flags {
+            jvm::check_flags(&jvm::split_flags(flags)?)?;
+        }
+        if let Some(environment) = &change.environment {
+            jvm::split_environment(environment)?;
+        }
+
         let total_mb = memory::total_memory_mb();
-        let _saving = self.saving.lock().await;
+        let saving = self.saving.lock().await;
         let stored = self.launcher_settings_to_change().await?;
         let mut launcher = stored.clone();
-        apply(&mut launcher, change, total_mb);
+        apply(&mut launcher, change, java_path, total_mb);
         if launcher != stored {
             settings::save(&self.settings, &launcher)
                 .await
                 .map_err(GameError::Settings)?;
         }
-        Ok(LauncherValues::of(&launcher, total_mb))
+        drop(saving);
+        Ok(self.launcher_values(&launcher, total_mb).await)
     }
 
     /// Checks every change to the settings of this instance, then stores them all in one write: a change that is refused leaves the file as it was. Answers with what is stored.
@@ -306,6 +364,8 @@ impl Game {
         let saving = self.saving.lock().await;
         let (launcher, stored) = self.settings_to_change(instance).await?;
         let mut own = stored.clone();
+        own.extra_jvm_flags_on = Some(own.flags_own());
+        own.environment_on = Some(own.environment_own());
         if let Some(on) = change.content_management {
             own.content_management = on;
         }
@@ -320,14 +380,15 @@ impl Game {
             own.extra_jvm_flags = flags.trim().to_owned();
         }
         if let Some(on) = change.extra_flags_on {
-            own.extra_jvm_flags_on = on;
+            own.extra_jvm_flags_on = Some(on);
         }
         if let Some(environment) = change.environment {
             own.environment = environment.trim().to_owned();
         }
         if let Some(on) = change.environment_on {
-            own.environment_on = on;
+            own.environment_on = Some(on);
         }
+        own.tidy();
         if own != stored {
             save_own(instance, &own)
                 .await
@@ -338,7 +399,7 @@ impl Game {
         Ok(InstanceOptions {
             content_management: own.content_management,
             memory: memory::settings(launcher.memory_mb, own.custom_memory_mb, total_mb),
-            jvm: self.jvm_settings(instance, &own, context).await,
+            jvm: self.jvm_settings(instance, &launcher, &own, context).await,
         })
     }
 }
@@ -346,7 +407,10 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{game_in, instance_in, other_instance_in, scratch_dir};
+    use crate::{
+        jvm_settings::JavaSetting,
+        testing::{game_in, instance_in, other_instance_in, scratch_dir},
+    };
 
     const NO_CONTEXT: JvmContext<'static> = JvmContext {
         profile: None,
@@ -394,6 +458,11 @@ mod tests {
         let stored = game
             .save_launcher_settings(LauncherChange {
                 memory_mb: None,
+                java: None,
+                extra_flags: Some(" -XX:+UseZGC ".into()),
+                extra_flags_on: Some(false),
+                environment: Some("A=1".into()),
+                environment_on: None,
                 discord_presence: Some(false),
                 discord_shows_modpack: Some(false),
                 discord_shows_server: Some(true),
@@ -415,6 +484,17 @@ mod tests {
             .unwrap();
 
         assert_eq!(stored.theme, Theme::System);
+        assert_eq!(stored.jvm.extra_flags, "-XX:+UseZGC");
+        assert!(!stored.jvm.extra_flags_on);
+        assert_eq!(stored.jvm.environment, "A=1");
+        assert!(stored.jvm.environment_on);
+        assert_eq!(
+            stored.jvm.java,
+            JavaSetting::Launcher {
+                java: None,
+                problem: None
+            }
+        );
         assert!(!stored.discord_presence);
         assert!(!stored.discord_shows_modpack && stored.discord_shows_server);
         assert_eq!(stored.parallel_downloads.count, 32);
@@ -432,6 +512,9 @@ mod tests {
             written,
             serde_json::json!({
                 "format": 1,
+                "extraJvmFlags": "-XX:+UseZGC",
+                "extraJvmFlagsOn": false,
+                "environment": "A=1",
                 "discordPresence": false,
                 "discordShowsModpack": false,
                 "discordShowsServer": true,
@@ -452,6 +535,11 @@ mod tests {
         game_in(&dir)
             .save_launcher_settings(LauncherChange {
                 memory_mb: None,
+                java: Some(JavaChoice::Launcher),
+                extra_flags: Some(String::new()),
+                extra_flags_on: Some(true),
+                environment: Some(String::new()),
+                environment_on: Some(true),
                 discord_presence: Some(true),
                 discord_shows_modpack: Some(true),
                 discord_shows_server: Some(false),
@@ -475,6 +563,124 @@ mod tests {
             std::fs::read_to_string(&settings_file).unwrap(),
             "{\n  \"format\": 1\n}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_refused_launcher_change_stores_none_of_the_others() {
+        let dir = scratch_dir("save-launcher-refused");
+        let game = game_in(&dir);
+        let settings_file = dir.join("settings.json");
+
+        let flags = game
+            .save_launcher_settings(LauncherChange {
+                discord_presence: Some(false),
+                extra_flags: Some("-Xmx4G".into()),
+                ..LauncherChange::default()
+            })
+            .await;
+        let environment = game
+            .save_launcher_settings(LauncherChange {
+                discord_presence: Some(false),
+                environment: Some("not a pair".into()),
+                ..LauncherChange::default()
+            })
+            .await;
+        let java = game
+            .save_launcher_settings(LauncherChange {
+                discord_presence: Some(false),
+                java: Some(JavaChoice::Own {
+                    path: dir.join("missing").join("javaw.exe"),
+                }),
+                ..LauncherChange::default()
+            })
+            .await;
+
+        assert!(matches!(flags, Err(GameError::Flag(_))), "{flags:?}");
+        assert!(
+            matches!(environment, Err(GameError::Environment(_))),
+            "{environment:?}"
+        );
+        assert!(matches!(java, Err(GameError::Java(_))), "{java:?}");
+        assert!(!settings_file.exists());
+        assert!(game.launcher_settings().await.discord_presence);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn an_instance_takes_the_launchers_flags_unless_it_has_its_own_which_may_be_none() {
+        let dir = scratch_dir("save-options-launcher-flags");
+        let game = game_in(&dir);
+        let instance = instance_in(&dir).await;
+        let instance_file = instance.folder().join("launcher.json");
+        game.save_launcher_settings(LauncherChange {
+            extra_flags: Some("-XX:+UseZGC".into()),
+            environment: Some("A=1".into()),
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
+
+        let untouched = game.options(&instance, NO_CONTEXT).await.jvm;
+        assert_eq!(untouched.launcher_flags, "-XX:+UseZGC");
+        assert_eq!(untouched.launcher_environment, "A=1");
+        assert!(!untouched.extra_flags_on && !untouched.environment_on);
+
+        let own = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    extra_flags: Some("-Dfoo=bar".into()),
+                    extra_flags_on: Some(true),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap()
+            .jvm;
+        assert!(own.extra_flags_on);
+        assert_eq!(own.extra_flags, "-Dfoo=bar");
+        assert_eq!(
+            std::fs::read_to_string(&instance_file).unwrap(),
+            "{\n  \"format\": 1,\n  \"extraJvmFlags\": \"-Dfoo=bar\"\n}"
+        );
+
+        let none = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    extra_flags: Some(String::new()),
+                    environment_on: Some(true),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap()
+            .jvm;
+        assert!(none.extra_flags_on && none.environment_on);
+        assert_eq!(none.extra_flags, "");
+        assert_eq!(
+            std::fs::read_to_string(&instance_file).unwrap(),
+            "{\n  \"format\": 1,\n  \"extraJvmFlagsOn\": true,\n  \"environmentOn\": true\n}"
+        );
+
+        let back = game
+            .save_options(
+                &instance,
+                NO_CONTEXT,
+                OptionsChange {
+                    extra_flags_on: Some(false),
+                    environment_on: Some(false),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap()
+            .jvm;
+        assert!(!back.extra_flags_on && !back.environment_on);
+        assert!(!instance_file.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
