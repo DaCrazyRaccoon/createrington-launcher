@@ -466,13 +466,6 @@ export function MainScreen({
       options={options}
       session={session}
       appReachable={profile.appReachable}
-      onTurnFlagsOff={() => {
-        if (options.stored?.jvm.extraFlagsOn === false) {
-          settings.apply({ extraFlagsOn: false }).catch(showFailure);
-        } else {
-          options.turnFlagsOff();
-        }
-      }}
     />
   );
 

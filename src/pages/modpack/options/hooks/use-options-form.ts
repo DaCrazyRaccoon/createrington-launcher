@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { isFailure } from "@/lib/failure";
 import type { GameFailure } from "@/lib/game";
 import type { GameFailureKind } from "@/lib/generated/GameFailureKind";
+import { flagsOffChange } from "@/lib/jvm";
 import {
   getOptions,
   saveOptions,
@@ -188,7 +189,8 @@ export function useOptionsForm(
       });
     },
     turnFlagsOff() {
-      save({ extraFlagsOn: false }).catch(showFailure);
+      if (!stored) return;
+      save(flagsOffChange(stored.jvm)).catch(showFailure);
     },
   };
 }

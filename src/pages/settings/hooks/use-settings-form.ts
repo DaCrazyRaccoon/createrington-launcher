@@ -50,7 +50,6 @@ export interface SettingsForm {
   stored: LauncherValues | null;
   keyStatus: KeyStatus | null;
   draft: Draft<SettingsValues>;
-  apply: (change: LauncherChange) => Promise<void>;
   reset: () => Promise<void>;
 }
 
@@ -150,9 +149,6 @@ export function useSettingsForm(): SettingsForm {
     };
   }, []);
 
-  const apply = (change: LauncherChange) =>
-    saveLauncherSettings(change).then(setStored);
-
   const store: Store<SettingsValues> = async (changes, settled) => {
     const { curseforgeKey, ...launcher } = changes;
     if (typeof curseforgeKey === "string") {
@@ -163,9 +159,12 @@ export function useSettingsForm(): SettingsForm {
       settled(["curseforgeKey"]);
     }
     if (Object.keys(launcher).length > 0) {
-      await apply(changeOf(launcher)).catch((error: unknown) => {
-        throw refusal<SettingsValues>(fieldOf(error), error);
-      });
+      const saved = await saveLauncherSettings(changeOf(launcher)).catch(
+        (error: unknown) => {
+          throw refusal<SettingsValues>(fieldOf(error), error);
+        },
+      );
+      setStored(saved);
     }
   };
 
@@ -176,7 +175,6 @@ export function useSettingsForm(): SettingsForm {
     stored,
     keyStatus,
     draft,
-    apply,
     reset: async () => {
       const values = await resetLauncherSettings();
       draft.revert();

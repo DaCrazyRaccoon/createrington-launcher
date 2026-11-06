@@ -33,7 +33,6 @@ interface MainNoticeProps {
   options: OptionsForm;
   session: Session;
   appReachable: boolean;
-  onTurnFlagsOff: () => void;
 }
 
 function ManualFiles({
@@ -92,7 +91,6 @@ export function MainNotice({
   options,
   session,
   appReachable,
-  onTurnFlagsOff,
 }: MainNoticeProps) {
   if (action.outcome?.kind === "crashed") {
     const sharing = share.state.status === "sharing";
@@ -111,7 +109,7 @@ export function MainNotice({
               !options.stored ||
               flagsInEffect(options.stored.jvm) === ""
             }
-            onClick={onTurnFlagsOff}
+            onClick={options.turnFlagsOff}
           >
             <ToggleLeft />
             Turn off arguments
