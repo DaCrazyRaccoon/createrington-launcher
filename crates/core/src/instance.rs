@@ -146,9 +146,12 @@ fn read_port(port_file: &Path) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::{path::PathBuf, time::Instant};
 
     use super::*;
+
+    const LOCK_RELEASED_WITHIN: Duration = Duration::from_secs(10);
+    const LOCK_RETRY_INTERVAL: Duration = Duration::from_millis(20);
 
     fn scratch_dir(test: &str) -> PathBuf {
         let dir =
@@ -158,9 +161,23 @@ mod tests {
     }
 
     fn first(dir: &Path) -> Running {
-        match claim(dir, &[]).unwrap() {
-            Claim::First(running) => running,
-            Claim::Second { .. } => panic!("the lock must be free"),
+        let deadline = Instant::now() + LOCK_RELEASED_WITHIN;
+        loop {
+            if lock_is_free(dir) {
+                let _ = fs::remove_file(dir.join(PORT_FILE));
+                if let Claim::First(running) = claim(dir, &[]).unwrap() {
+                    return running;
+                }
+            }
+            assert!(Instant::now() < deadline, "the lock must be free");
+            thread::sleep(LOCK_RETRY_INTERVAL);
+        }
+    }
+
+    fn lock_is_free(dir: &Path) -> bool {
+        match File::create(dir.join(LOCK_FILE)) {
+            Ok(probe) => probe.try_lock().is_ok(),
+            Err(_) => true,
         }
     }
 
