@@ -24,7 +24,7 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
   const latest = useRef(input);
   const { stored, launcher, instance, modpack, packUpdate } = input;
   const { contentUpdates, onContents } = input;
-  const ready = stored !== null;
+  const ready = stored !== null && !launcher.holding;
   const offer = launcher.required ? null : launcher.available;
   const version = offer?.version ?? null;
   const offered = offer !== null && !offer.installing && offer.error === null;
