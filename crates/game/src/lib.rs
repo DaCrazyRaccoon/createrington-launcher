@@ -71,12 +71,12 @@ pub(crate) mod testing {
     #[cfg(windows)]
     const HOOK_SCRIPT: (&str, &str) = (
         "hook.cmd",
-        "@echo off\r\necho hook ran in %CD% for %INST_NAME%\r\nif \"%~1\"==\"fail\" (echo something went wrong 1>&2 & exit /b 7)\r\nif \"%~1\"==\"sleep\" ping -n 10 127.0.0.1 >nul\r\nexit /b 0\r\n",
+        "@echo off\r\necho hook ran in %CD% for %INST_NAME%\r\nif \"%~1\"==\"fail\" (echo something went wrong 1>&2 & exit /b 7)\r\nif \"%~1\"==\"sleep\" ping -n 10 127.0.0.1 >nul\r\nif \"%~1\"==\"linger\" start /b ping -n 10 127.0.0.1\r\nexit /b 0\r\n",
     );
     #[cfg(not(windows))]
     const HOOK_SCRIPT: (&str, &str) = (
         "hook.sh",
-        "#!/bin/sh\necho \"hook ran in $PWD for $INST_NAME\"\nif [ \"$1\" = fail ]; then echo something went wrong >&2; exit 7; fi\nif [ \"$1\" = sleep ]; then sleep 10; fi\nexit 0\n",
+        "#!/bin/sh\necho \"hook ran in $PWD for $INST_NAME\"\nif [ \"$1\" = fail ]; then echo something went wrong >&2; exit 7; fi\nif [ \"$1\" = sleep ]; then sleep 10; fi\nif [ \"$1\" = linger ]; then sleep 10 & fi\nexit 0\n",
     );
     #[cfg(windows)]
     const WRAPPER_SCRIPT: (&str, &str) = (
@@ -89,7 +89,7 @@ pub(crate) mod testing {
         "#!/bin/sh\necho \"wrapped for $INST_NAME\"\nexec \"$@\"\n",
     );
 
-    /// A script in `dir` that prints where it ran, fails with `fail` and waits with `sleep`. Answers with its path.
+    /// A script in `dir` that prints where it ran, fails with `fail`, waits with `sleep` and leaves a process behind with `linger`. Answers with its path.
     pub(crate) fn hook_script(dir: &Path) -> String {
         script(dir, HOOK_SCRIPT)
     }

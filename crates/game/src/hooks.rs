@@ -2,10 +2,17 @@ use std::{
     fmt,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
-use tokio::{process::Command, sync::Notify};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt},
+    process::Command,
+    sync::Notify,
+    task::JoinHandle,
+};
 
 use crate::{
     jvm,
@@ -14,6 +21,8 @@ use crate::{
 
 /// How much of what a hook printed is kept for the player, from the end.
 const OUTPUT_KEPT: usize = 4 * 1024;
+/// How long the output of a hook that has ended is still read: a process it left behind may hold the pipes open.
+const OUTPUT_WAIT: Duration = Duration::from_secs(2);
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -275,29 +284,50 @@ pub(crate) async fn run(
         .kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
-    let child = command.spawn().map_err(|error| HookFailure {
+    let mut child = command.spawn().map_err(|error| HookFailure {
         hook,
         problem: format!("The {hook} command could not be started: {error}."),
         output: String::new(),
     })?;
     log::info!("running the {hook} command: {}", words.join(" "));
-    let output = tokio::select! {
-        output = child.wait_with_output() => output,
+    let printed = Printed::default();
+    let mut readers = [
+        child.stdout.take().map(|out| printed.read(out)),
+        child.stderr.take().map(|err| printed.read(err)),
+    ];
+    let status = tokio::select! {
+        status = child.wait() => status,
         _ = stop.notified() => {
             log::info!("the {hook} command was stopped");
+            abandon(&readers);
             return Ok(Ran::Stopped);
         }
     };
-    let output = output.map_err(|error| HookFailure {
-        hook,
-        problem: format!("The launcher lost track of the {hook} command: {error}."),
-        output: String::new(),
-    })?;
-    if output.status.success() {
+    let status = match status {
+        Ok(status) => status,
+        Err(error) => {
+            abandon(&readers);
+            return Err(HookFailure {
+                hook,
+                problem: format!("The launcher lost track of the {hook} command: {error}."),
+                output: String::new(),
+            });
+        }
+    };
+    let read_out = async {
+        for reader in readers.iter_mut().flatten() {
+            let _ = reader.await;
+        }
+    };
+    if tokio::time::timeout(OUTPUT_WAIT, read_out).await.is_err() {
+        log::warn!("the {hook} command left a process behind that still holds its output");
+        abandon(&readers);
+    }
+    if status.success() {
         return Ok(Ran::Done);
     }
-    let printed = tail(&[output.stdout, output.stderr].concat());
-    let problem = match output.status.code() {
+    let printed = printed.tail();
+    let problem = match status.code() {
         Some(code) => format!("The {hook} command ended with exit code {code}."),
         None => format!("The {hook} command was ended from outside."),
     };
@@ -307,6 +337,44 @@ pub(crate) async fn run(
         problem,
         output: printed,
     })
+}
+
+fn abandon(readers: &[Option<JoinHandle<()>>; 2]) {
+    for reader in readers.iter().flatten() {
+        reader.abort();
+    }
+}
+
+/// What a hook has printed so far on both of its streams, the end of it.
+#[derive(Debug, Clone, Default)]
+struct Printed(Arc<Mutex<Vec<u8>>>);
+
+impl Printed {
+    fn read(&self, mut stream: impl AsyncRead + Unpin + Send + 'static) -> JoinHandle<()> {
+        let printed = self.clone();
+        tokio::spawn(async move {
+            let mut chunk = [0; 4096];
+            loop {
+                match stream.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(length) => printed.keep(&chunk[..length]),
+                }
+            }
+        })
+    }
+
+    fn keep(&self, chunk: &[u8]) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.extend_from_slice(chunk);
+        if kept.len() > 2 * OUTPUT_KEPT {
+            let over = kept.len() - OUTPUT_KEPT;
+            kept.drain(..over);
+        }
+    }
+
+    fn tail(&self) -> String {
+        tail(&self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
 }
 
 fn tail(printed: &[u8]) -> String {
@@ -518,6 +586,25 @@ mod tests {
         assert_eq!(
             run(Hook::Wrapper, &[], &dir, &[], &variables, &stop).await,
             Ok(Ran::Done)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_command_that_leaves_a_process_behind_does_not_hold_the_launch() {
+        let dir = scratch_dir("hooks-linger");
+        let script = hook_script(&dir);
+        let stop = Notify::new();
+        let words = vec![script, "linger".to_owned()];
+        let started = std::time::Instant::now();
+
+        let ran = run(Hook::PreLaunch, &words, &dir, &[], &[], &stop).await;
+
+        assert_eq!(ran, Ok(Ran::Done));
+        assert!(
+            started.elapsed() < Duration::from_secs(6),
+            "took {:?}",
+            started.elapsed()
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
