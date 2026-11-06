@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { isFailure } from "@/lib/failure";
 import type { GameFailure } from "@/lib/game";
 import type { GameFailureKind } from "@/lib/generated/GameFailureKind";
-import { flagsOffChange } from "@/lib/jvm";
+import { flagsOffChange, launcherKeyOf } from "@/lib/jvm";
 import {
   getOptions,
   saveOptions,
@@ -127,6 +127,9 @@ export function useOptionsForm(
   const [shown, setShown] = useState(instance);
   const request = useRef(0);
   const launcherMb = launcher?.memory.launcherMb ?? null;
+  const launcherKey = launcher
+    ? launcherKeyOf(launcher.memory.launcherMb, launcher.jvm)
+    : null;
 
   if (instance !== shown) {
     setShown(instance);
@@ -142,7 +145,7 @@ export function useOptionsForm(
       .catch(() => {
         if (current === request.current) setStored(null);
       });
-  }, [instance, removals, launcher]);
+  }, [instance, removals, launcherKey]);
 
   function save(change: OptionsChange): Promise<void> {
     const current = request.current;

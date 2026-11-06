@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type { JavaInfo } from "./generated/JavaInfo";
 import type { JavaSetting } from "./generated/JavaSetting";
 import type { JvmSettings } from "./generated/JvmSettings";
+import type { LauncherJvm } from "./generated/LauncherJvm";
 import type { OptionsChange } from "./generated/OptionsChange";
 import type { OtherJava } from "./generated/OtherJava";
 
@@ -25,4 +26,13 @@ export function flagsOffChange(jvm: JvmSettings): OptionsChange {
   return jvm.launcherFlags === ""
     ? { extraFlagsOn: false }
     : { extraFlags: "", extraFlagsOn: true };
+}
+
+export function launcherKeyOf(memoryMb: number, jvm: LauncherJvm): string {
+  return [
+    memoryMb,
+    jvm.java.kind === "own" ? jvm.java.path : "",
+    jvm.extraFlagsOn ? jvm.extraFlags : "",
+    jvm.environmentOn ? jvm.environment : "",
+  ].join("\n");
 }
