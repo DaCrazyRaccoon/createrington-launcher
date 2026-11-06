@@ -99,7 +99,7 @@ pub async fn game_start(
     let stays_away = ended_well && (quiet.unwrap_or(false) || !back);
     if put_away.load(Ordering::Relaxed) {
         match during.while_playing {
-            WhilePlaying::Closed if ended_well => {
+            WhilePlaying::Closed if ended_well && window::is_main_hidden(&app) => {
                 log::info!("the launcher closes with the game");
                 app.exit(0);
             }

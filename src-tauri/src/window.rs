@@ -123,3 +123,9 @@ pub fn hide_main(app: &AppHandle) {
         let _ = window.hide();
     }
 }
+
+pub fn is_main_hidden(app: &AppHandle) -> bool {
+    main(app)
+        .and_then(|window| window.is_visible().ok())
+        .is_some_and(|visible| !visible)
+}
