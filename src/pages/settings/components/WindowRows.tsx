@@ -100,9 +100,10 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
         problem={problem !== null}
         widthRef={width}
         onChange={(side, value) =>
-          draft.change(
-            side === "width" ? { windowWidth: value } : { windowHeight: value },
-          )
+          draft.change({
+            windowWidth: side === "width" ? value : values.windowWidth,
+            windowHeight: side === "height" ? value : values.windowHeight,
+          })
         }
       />
     </div>
@@ -153,6 +154,7 @@ export function WindowRows(props: WindowRowsProps) {
         >
           <Select
             value={values.whilePlaying}
+            disabled={playing}
             onValueChange={(next) =>
               change({ whilePlaying: next as WhilePlaying })
             }
