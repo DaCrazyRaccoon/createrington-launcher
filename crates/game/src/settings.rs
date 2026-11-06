@@ -23,6 +23,20 @@ pub(crate) struct LauncherSettings {
     pub format: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
+    /// A Java the player picked for every instance without one of its own, instead of the launcher's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_path: Option<PathBuf>,
+    /// JVM flags for every instance without flags of its own, as typed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub extra_jvm_flags: String,
+    /// Whether the flags are passed to the game. Off until the player turns it on.
+    #[serde(skip_serializing_if = "is_off")]
+    pub extra_jvm_flags_on: bool,
+    /// Environment variables for every instance without variables of its own, `NAME=value` pairs as typed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub environment: String,
+    #[serde(skip_serializing_if = "is_off")]
+    pub environment_on: bool,
     #[serde(skip_serializing_if = "is_on")]
     pub discord_presence: bool,
     /// Whether Discord is told the modpack's name and icon.
@@ -153,6 +167,11 @@ impl Default for LauncherSettings {
         Self {
             format: FORMAT,
             memory_mb: None,
+            java_path: None,
+            extra_jvm_flags: String::new(),
+            extra_jvm_flags_on: false,
+            environment: String::new(),
+            environment_on: false,
             discord_presence: true,
             discord_shows_modpack: true,
             discord_shows_server: false,
@@ -203,14 +222,14 @@ pub(crate) struct InstanceSettings {
     /// The player's own JVM flags as typed, checked when they were saved.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub extra_jvm_flags: String,
-    /// Whether the player's flags are passed to the game. Off keeps them for later.
-    #[serde(skip_serializing_if = "is_on")]
-    pub extra_jvm_flags_on: bool,
+    /// Whether the game gets the instance's own flags instead of the launcher's. Unset, it does once there are some: a file of an older launcher never says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_jvm_flags_on: Option<bool>,
     /// Environment variables for the game as typed, `NAME=value` pairs, checked when they were saved.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub environment: String,
-    #[serde(skip_serializing_if = "is_on")]
-    pub environment_on: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment_on: Option<bool>,
     #[serde(rename = "memoryMb", skip_serializing)]
     pub memory_before_launcher_settings: Option<u64>,
     #[serde(flatten)]
@@ -227,11 +246,34 @@ impl Default for InstanceSettings {
             played_seconds: 0,
             java_path: None,
             extra_jvm_flags: String::new(),
-            extra_jvm_flags_on: true,
+            extra_jvm_flags_on: None,
             environment: String::new(),
-            environment_on: true,
+            environment_on: None,
             memory_before_launcher_settings: None,
             unknown: Map::new(),
+        }
+    }
+}
+
+impl InstanceSettings {
+    /// Whether the game gets the instance's own flags, which may be none, instead of the launcher's.
+    pub(crate) fn flags_own(&self) -> bool {
+        self.extra_jvm_flags_on
+            .unwrap_or(!self.extra_jvm_flags.is_empty())
+    }
+
+    /// Whether the game gets the instance's own environment variables instead of the launcher's.
+    pub(crate) fn environment_own(&self) -> bool {
+        self.environment_on.unwrap_or(!self.environment.is_empty())
+    }
+
+    /// Drops a choice the text alone says, so the file holds only what an older launcher would not read the same.
+    pub(crate) fn tidy(&mut self) {
+        if self.extra_jvm_flags_on == Some(!self.extra_jvm_flags.is_empty()) {
+            self.extra_jvm_flags_on = None;
+        }
+        if self.environment_on == Some(!self.environment.is_empty()) {
+            self.environment_on = None;
         }
     }
 }
@@ -579,9 +621,9 @@ mod tests {
         let chosen = InstanceSettings {
             java_path: Some(PathBuf::from("C:\\Java\\bin\\javaw.exe")),
             extra_jvm_flags: "-XX:+UseStringDeduplication".into(),
-            extra_jvm_flags_on: false,
+            extra_jvm_flags_on: Some(false),
             environment: "MESA_GL_VERSION_OVERRIDE=4.5".into(),
-            environment_on: false,
+            environment_on: Some(false),
             ..InstanceSettings::default()
         };
         save(&path, &chosen).await.unwrap();
@@ -612,9 +654,67 @@ mod tests {
         .unwrap();
         let read: InstanceSettings = load(&path).await;
         assert_eq!(read.unknown["garbageCollector"], "zgc");
-        assert!(read.extra_jvm_flags_on);
-        assert!(read.environment_on);
+        assert_eq!(read.extra_jvm_flags_on, None);
+        assert!(!read.flags_own());
+        assert!(!read.environment_own());
         assert_eq!(read.custom_memory_mb, Some(6144));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn own_flags_follow_the_text_unless_the_file_says_and_a_choice_the_text_says_is_not_written() {
+        let typed = |text: &str, on: Option<bool>| InstanceSettings {
+            extra_jvm_flags: text.to_owned(),
+            extra_jvm_flags_on: on,
+            environment: text.to_owned(),
+            environment_on: on,
+            ..InstanceSettings::default()
+        };
+        assert!(!typed("", None).flags_own());
+        assert!(typed("-XX:+UseZGC", None).flags_own());
+        assert!(typed("", Some(true)).flags_own());
+        assert!(!typed("-XX:+UseZGC", Some(false)).flags_own());
+        assert!(typed("A=1", None).environment_own());
+        assert!(!typed("A=1", Some(false)).environment_own());
+
+        let mut said = typed("-XX:+UseZGC", Some(true));
+        said.tidy();
+        assert_eq!(said, typed("-XX:+UseZGC", None));
+        let mut none = typed("", Some(true));
+        none.tidy();
+        assert_eq!(none, typed("", Some(true)));
+        let mut off = typed("-XX:+UseZGC", Some(false));
+        off.tidy();
+        assert_eq!(off, typed("-XX:+UseZGC", Some(false)));
+        let mut empty = typed("", Some(false));
+        empty.tidy();
+        assert_eq!(empty, typed("", None));
+    }
+
+    #[tokio::test]
+    async fn launcher_jvm_settings_are_stored_unless_the_default() {
+        let dir = scratch_dir("settings-launcher-jvm");
+        let path = dir.join("settings.json");
+        let chosen = LauncherSettings {
+            java_path: Some(PathBuf::from("C:\\Java\\bin\\javaw.exe")),
+            extra_jvm_flags: "-XX:+UseZGC".into(),
+            environment: "A=1".into(),
+            environment_on: true,
+            ..LauncherSettings::default()
+        };
+        save(&path, &chosen).await.unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "format": 1,
+                "javaPath": "C:\\Java\\bin\\javaw.exe",
+                "extraJvmFlags": "-XX:+UseZGC",
+                "environment": "A=1",
+                "environmentOn": true
+            })
+        );
+        assert_eq!(load::<LauncherSettings>(&path).await, chosen);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

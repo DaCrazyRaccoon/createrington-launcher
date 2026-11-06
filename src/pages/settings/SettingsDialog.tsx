@@ -17,11 +17,10 @@ import {
 } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
-import { gigabytes } from "@/lib/memory";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { AppearanceRows } from "@/pages/settings/components/AppearanceRows";
+import { GameRows } from "@/pages/settings/components/GameRows";
 import { IntegrationsRows } from "@/pages/settings/components/IntegrationsRows";
-import { OwnValues } from "@/pages/settings/components/OwnValues";
 import { PreferencesRows } from "@/pages/settings/components/PreferencesRows";
 import { StorageRows } from "@/pages/settings/components/StorageRows";
 import { TroubleshootingRows } from "@/pages/settings/components/TroubleshootingRows";
@@ -30,8 +29,6 @@ import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SaveBar } from "@/components/save-bar";
 import { CloseButton } from "@/components/ui/close-button";
 import { DialogContent } from "@/components/ui/dialog";
-import { MemorySlider } from "@/components/ui/memory-slider";
-import { SettingText } from "@/components/ui/setting-rows";
 import { SideTab, SideTabsList } from "@/components/ui/tabs";
 
 export type SettingsSection =
@@ -119,9 +116,8 @@ export function SettingsDialog({
   onOpenOptions,
   onClose,
 }: SettingsDialogProps) {
-  const { stored, draft } = form;
+  const { draft } = form;
   const overrides = useOverrides(open);
-  const chooseMemory = (memoryMb: number) => draft.change({ memoryMb });
 
   return (
     <Dialog
@@ -167,34 +163,12 @@ export function SettingsDialog({
             data-bar={draft.changed || draft.saving ? "shown" : "hidden"}
           >
             <Section id="game" onClose={onClose}>
-              {stored && draft.values && (
-                <div className="flex min-h-9 items-center justify-between gap-4">
-                  <div>
-                    <SettingText
-                      name="Memory allocation"
-                      hint="How much memory Minecraft may use"
-                    />
-                    <OwnValues
-                      name="Memory allocation"
-                      owners={
-                        overrides?.memory.map(({ instance, memoryMb }) => ({
-                          instance,
-                          value: gigabytes(memoryMb),
-                        })) ?? null
-                      }
-                      onOpen={onOpenOptions}
-                    />
-                  </div>
-                  <MemorySlider
-                    label="Memory allocation"
-                    memoryMb={draft.values.memoryMb}
-                    range={stored.memory}
-                    disabled={playing}
-                    onMove={chooseMemory}
-                    onChoose={chooseMemory}
-                  />
-                </div>
-              )}
+              <GameRows
+                form={form}
+                overrides={overrides}
+                playing={playing}
+                onOpenOptions={onOpenOptions}
+              />
             </Section>
             <Section id="appearance" onClose={onClose}>
               <AppearanceRows form={form} />

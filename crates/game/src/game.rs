@@ -428,7 +428,7 @@ impl Game {
             memory::total_memory_mb(),
         )
         .in_effect_mb();
-        let jvm = self.jvm_for_launch(&own, profile).await?;
+        let jvm = self.jvm_for_launch(&launcher, &own, profile).await?;
         let folder = instance.folder();
         let log = self.log_of(instance);
         for needed in [folder, &profile.natives_dir] {
@@ -802,7 +802,7 @@ mod tests {
     use super::*;
     use crate::{
         changes::{LauncherChange, OptionsChange},
-        jvm_settings::JvmContext,
+        jvm_settings::{JavaSetting, JvmContext},
         testing::{game_in, instance_in, other_instance_in, scratch_dir},
     };
 
@@ -1289,6 +1289,112 @@ mod tests {
             .unwrap();
         assert!(!again.stopped);
         assert!(!again.crashed);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn game_starts_with_the_launchers_flags_and_variables_unless_the_instance_has_its_own() {
+        let (game, instance, profile, dir) = game("play-launcher-jvm").await;
+        let read_log = || std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+        game.save_launcher_settings(LauncherChange {
+            extra_flags: Some("-XX:+UseZGC".into()),
+            extra_flags_on: Some(true),
+            environment: Some("LAUNCHER_VAR=1".into()),
+            environment_on: Some(true),
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
+
+        game.play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+        let headline = read_log();
+        assert!(headline.contains("flags: -XX:+UseZGC"), "{headline}");
+        assert!(headline.contains("environment: LAUNCHER_VAR"), "{headline}");
+
+        game.save_options(
+            &instance,
+            JvmContext {
+                profile: None,
+                others: &[],
+            },
+            OptionsChange {
+                extra_flags: Some("-Dfoo=bar".into()),
+                extra_flags_on: Some(true),
+                environment_on: Some(true),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+        game.play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+        let headline = read_log();
+        assert!(headline.contains("flags: -Dfoo=bar"), "{headline}");
+        assert!(!headline.contains("UseZGC"), "{headline}");
+        assert!(!headline.contains("environment:"), "{headline}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_java_picked_in_settings_that_cannot_start_the_game_yields_to_the_launchers_own() {
+        let (game, instance, profile, dir) = game("play-launcher-java").await;
+        let not_java = dir.join("not-java.txt");
+        std::fs::write(&not_java, b"not a program").unwrap();
+        let settings_file = dir.join("settings.json");
+        std::fs::write(
+            &settings_file,
+            format!(
+                r#"{{"javaPath":{}}}"#,
+                serde_json::to_string(&not_java).unwrap()
+            ),
+        )
+        .unwrap();
+
+        let exit = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+        assert!(!exit.crashed);
+        let headline = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+        assert!(
+            headline.contains(&format!("using {}", profile.java.display())),
+            "{headline}"
+        );
+        let shown = game
+            .jvm(
+                &instance,
+                JvmContext {
+                    profile: Some(&profile),
+                    others: &[],
+                },
+            )
+            .await;
+        match shown.java {
+            JavaSetting::Launcher { problem, .. } => {
+                let problem = problem.unwrap();
+                assert!(
+                    problem.contains("instead of the one picked in Settings"),
+                    "{problem}"
+                );
+            }
+            own => panic!("{own:?}"),
+        }
+
+        std::fs::write(
+            instance.folder().join("launcher.json"),
+            format!(
+                r#"{{"javaPath":{}}}"#,
+                serde_json::to_string(&not_java).unwrap()
+            ),
+        )
+        .unwrap();
+        let refused = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await;
+        assert!(matches!(refused, Err(GameError::Java(_))), "{refused:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

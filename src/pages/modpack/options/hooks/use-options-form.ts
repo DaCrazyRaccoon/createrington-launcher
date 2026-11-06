@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { isFailure } from "@/lib/failure";
 import type { GameFailure } from "@/lib/game";
 import type { GameFailureKind } from "@/lib/generated/GameFailureKind";
+import { flagsOffChange, launcherKeyOf } from "@/lib/jvm";
 import {
   getOptions,
   saveOptions,
   type InstanceOptions,
+  type LauncherValues,
   type OptionsChange,
 } from "@/lib/settings";
 import { showFailure } from "@/lib/toasts";
@@ -79,9 +81,9 @@ function valuesOf(stored: InstanceOptions, launcherMb: number): OptionsValues {
     customMb: stored.memory.customMb ?? launcherMb,
     javaOwn: java.kind === "own",
     java: java.kind === "own" ? java.path : null,
-    flagsOwn: extraFlagsOn && extraFlags !== "",
+    flagsOwn: extraFlagsOn,
     extraFlags,
-    environmentOwn: environmentOn && environment !== "",
+    environmentOwn: environmentOn,
     environment,
   };
 }
@@ -119,11 +121,15 @@ function fieldOf(error: unknown): keyof OptionsValues | null {
 export function useOptionsForm(
   instance: string,
   removals: number,
-  launcherMb: number | null,
+  launcher: LauncherValues | null,
 ): OptionsForm {
   const [stored, setStored] = useState<InstanceOptions | null>(null);
   const [shown, setShown] = useState(instance);
   const request = useRef(0);
+  const launcherMb = launcher?.memory.launcherMb ?? null;
+  const launcherKey = launcher
+    ? launcherKeyOf(launcher.memory.launcherMb, launcher.jvm)
+    : null;
 
   if (instance !== shown) {
     setShown(instance);
@@ -139,7 +145,7 @@ export function useOptionsForm(
       .catch(() => {
         if (current === request.current) setStored(null);
       });
-  }, [instance, removals]);
+  }, [instance, removals, launcherKey]);
 
   function save(change: OptionsChange): Promise<void> {
     const current = request.current;
@@ -186,7 +192,8 @@ export function useOptionsForm(
       });
     },
     turnFlagsOff() {
-      save({ extraFlagsOn: false }).catch(showFailure);
+      if (!stored) return;
+      save(flagsOffChange(stored.jvm)).catch(showFailure);
     },
   };
 }

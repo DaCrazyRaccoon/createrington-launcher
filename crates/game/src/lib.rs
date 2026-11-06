@@ -21,10 +21,10 @@ pub use error::{GameError, GameFailure, GameFailureKind};
 pub use game::{Game, GameExit, Player, Playtime, QuickPlay, WindowSettings};
 pub use java::JavaInfo;
 pub use jvm::{EnvironmentRefused, FlagRefused};
-pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, OtherJava};
+pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, LauncherJvm, OtherJava};
 pub use logs::LogsUsage;
 pub use memory::MemorySettings;
-pub use overrides::{Overrides, OwnMemory};
+pub use overrides::{Overrides, OwnJava, OwnMemory, OwnText};
 pub use preferences::{
     InterfaceScale, InterfaceScaleSetting, Opening, ReduceMotion, StartPage, Theme,
 };

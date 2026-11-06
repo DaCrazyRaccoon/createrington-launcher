@@ -60,7 +60,7 @@ export function OwnValues({ name, owners, onOpen }: OwnValuesProps) {
                   className="size-6 rounded-md"
                 />
                 <span className="min-w-0 flex-1 truncate">{instance.name}</span>
-                <span className="text-muted-foreground tabular-nums">
+                <span className="text-muted-foreground max-w-[55%] truncate tabular-nums">
                   {value}
                 </span>
                 <ArrowRight className="text-muted-foreground" />

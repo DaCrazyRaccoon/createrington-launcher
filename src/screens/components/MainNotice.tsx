@@ -13,6 +13,7 @@ import type { Session } from "@/hooks/use-session";
 import { openContentFolder } from "@/lib/contents";
 import { crashText, refusedFlags } from "@/lib/crash";
 import type { ManualFile } from "@/lib/install";
+import { flagsInEffect } from "@/lib/jvm";
 import { openPage } from "@/lib/links";
 import { openLogFolder } from "@/lib/logs";
 import { showFailure } from "@/lib/toasts";
@@ -103,7 +104,11 @@ export function MainNotice({
           <Button
             variant="outline"
             size="sm"
-            disabled={action.busy || options.stored?.jvm.extraFlagsOn === false}
+            disabled={
+              action.busy ||
+              !options.stored ||
+              flagsInEffect(options.stored.jvm) === ""
+            }
             onClick={options.turnFlagsOff}
           >
             <ToggleLeft />

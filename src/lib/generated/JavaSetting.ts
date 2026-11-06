@@ -5,7 +5,7 @@ import type { JavaInfo } from "./JavaInfo";
  * The Java the game of an instance starts with.
  */
 export type JavaSetting =
-  | { kind: "launcher"; java: JavaInfo | null }
+  | { kind: "launcher"; java: JavaInfo | null; problem: string | null }
   | {
       kind: "own";
       path: string;

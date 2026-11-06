@@ -154,11 +154,7 @@ export function MainScreen({
     onInstanceDescribed,
   );
   const settings = useSettingsForm();
-  const options = useOptionsForm(
-    instance.id,
-    action.removals,
-    settings.stored?.memory.launcherMb ?? null,
-  );
+  const options = useOptionsForm(instance.id, action.removals, settings.stored);
   const sidebar = useSidebar();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
