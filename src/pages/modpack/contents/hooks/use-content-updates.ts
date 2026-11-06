@@ -14,7 +14,8 @@ const NONE_BY_PATH: ContentUpdatesByPath = new Map();
 
 export function useContentUpdates(
   instance: string,
-  active: boolean,
+  managed: boolean,
+  wanted: boolean,
   contents: Contents,
   eager: boolean,
 ): ContentUpdatesByPath {
@@ -27,7 +28,8 @@ export function useContentUpdates(
   }
 
   const { items, twins } = contents;
-  const ready = active && (eager || (!contents.loading && !contents.failed));
+  const ready =
+    managed && wanted && (eager || (!contents.loading && !contents.failed));
   const paths = useMemo(
     () => items.map((item) => pathKey(item.path)).join("\n"),
     [items],
@@ -60,5 +62,5 @@ export function useContentUpdates(
     [answered, twins],
   );
 
-  return active ? byPath : NONE_BY_PATH;
+  return managed ? byPath : NONE_BY_PATH;
 }

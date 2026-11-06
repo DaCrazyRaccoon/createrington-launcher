@@ -190,8 +190,8 @@ export function MainScreen({
   const updatesOnStart = settings.stored?.contentUpdatesOnStart === true;
   const updates = useContentUpdates(
     instance.id,
-    (navigation.page === "contents" || updatesOnStart) &&
-      options.stored?.contentManagement === true,
+    options.stored?.contentManagement === true,
+    navigation.page === "contents" || updatesOnStart,
     contents,
     updatesOnStart,
   );
