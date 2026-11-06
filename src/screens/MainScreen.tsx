@@ -3,6 +3,7 @@ import {
   Suspense,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -45,7 +46,7 @@ import { setLastView } from "@/lib/library";
 import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
 import { pictureOf } from "@/lib/modpack";
 import { chooseMotion } from "@/lib/motion";
-import { hiddenPages } from "@/lib/settings";
+import { contentPreferences, hiddenPages } from "@/lib/settings";
 import { chooseFrame } from "@/lib/frame";
 import { chooseTheme } from "@/lib/theme";
 import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
@@ -186,11 +187,17 @@ export function MainScreen({
     navigation.page === "contents",
     action,
   );
+  const updatesOnStart = settings.stored?.contentUpdatesOnStart === true;
   const updates = useContentUpdates(
     instance.id,
-    navigation.page === "contents" &&
+    (navigation.page === "contents" || updatesOnStart) &&
       options.stored?.contentManagement === true,
     contents,
+    updatesOnStart,
+  );
+  const content = useMemo(
+    () => contentPreferences(settings.stored),
+    [settings.stored],
   );
   const contentActions = useContentActions(
     instance.id,
@@ -490,6 +497,7 @@ export function MainScreen({
           profile={profile}
           version={info?.version ?? null}
           hidden={hidden}
+          contentUpdates={updates.size}
           onToggle={sidebar.toggle}
           onOpenInstance={(id) => openInstance(id, "open")}
           onStop={() => setStopping({ id: instance.id, name: modpack.name })}
@@ -515,9 +523,7 @@ export function MainScreen({
               library={library}
               membership={profile.membership}
               curseforge={curseforge}
-              createringtonPacksShown={
-                settings.stored?.createringtonPacksShown ?? true
-              }
+              content={content}
               notice={notice}
               onOpen={(id) => openInstance(id, "open")}
               onRun={(id) => openInstance(id, "run")}
@@ -561,6 +567,7 @@ export function MainScreen({
                 library.playing !== null && library.playing !== instance.id
               }
               curseforge={curseforge}
+              content={content}
               packSiteUnavailable={
                 instance.origin.source === "curseforge" && curseforge === "none"
               }

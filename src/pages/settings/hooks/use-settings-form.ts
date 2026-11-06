@@ -18,9 +18,11 @@ import {
   getLauncherSettings,
   resetLauncherSettings,
   saveLauncherSettings,
+  type ContentSite,
   type LauncherChange,
   type LauncherValues,
   type ReduceMotion,
+  type ReleaseLevel,
   type StartPage,
 } from "@/lib/settings";
 import type { Theme } from "@/lib/theme";
@@ -64,6 +66,11 @@ export type SettingsValues = {
   screenshotsShown: boolean;
   schematicsShown: boolean;
   createringtonPacksShown: boolean;
+  curseforgeShown: boolean;
+  modrinthShown: boolean;
+  defaultSite: ContentSite;
+  updateReleases: ReleaseLevel;
+  contentUpdatesOnStart: boolean;
   releaseNotesShown: boolean;
   installNotifications: boolean;
   systemWindowFrame: boolean;
@@ -89,6 +96,7 @@ const FIELDS: Partial<Record<GameFailureKind, keyof SettingsValues>> = {
   wrapper: "wrapper",
   "post-exit": "postExit",
   "window-size": "windowWidth",
+  "sites-hidden": "curseforgeShown",
 };
 
 const SIZE_REFUSED: Refusal<SettingsValues> = {
@@ -141,6 +149,11 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     screenshotsShown: stored.screenshotsShown,
     schematicsShown: stored.schematicsShown,
     createringtonPacksShown: stored.createringtonPacksShown,
+    curseforgeShown: stored.curseforgeShown,
+    modrinthShown: stored.modrinthShown,
+    defaultSite: stored.defaultSite,
+    updateReleases: stored.updateReleases,
+    contentUpdatesOnStart: stored.contentUpdatesOnStart,
     releaseNotesShown: stored.releaseNotesShown,
     installNotifications: stored.installNotifications,
     systemWindowFrame: stored.systemWindowFrame,

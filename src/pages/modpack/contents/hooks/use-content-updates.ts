@@ -16,6 +16,7 @@ export function useContentUpdates(
   instance: string,
   active: boolean,
   contents: Contents,
+  eager: boolean,
 ): ContentUpdatesByPath {
   const [answered, setAnswered] = useState(NONE);
   const [listed, setListed] = useState(instance);
@@ -26,7 +27,7 @@ export function useContentUpdates(
   }
 
   const { items, twins } = contents;
-  const ready = active && !contents.loading && !contents.failed;
+  const ready = active && (eager || (!contents.loading && !contents.failed));
   const paths = useMemo(
     () => items.map((item) => pathKey(item.path)).join("\n"),
     [items],

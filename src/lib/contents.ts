@@ -15,6 +15,7 @@ import type { ContentKind } from "./generated/ContentKind";
 import type { ContentPlan } from "./generated/ContentPlan";
 import type { ContentRow } from "./generated/ContentRow";
 import type { ContentRows } from "./generated/ContentRows";
+import type { ContentSite } from "./generated/ContentSite";
 import type { ContentSort } from "./generated/ContentSort";
 import type { ContentTarget } from "./generated/ContentTarget";
 import type { ContentUpdateRow } from "./generated/ContentUpdateRow";
@@ -24,6 +25,7 @@ import type { PackFolder } from "./generated/PackFolder";
 import type { Project } from "./generated/Project";
 import type { ProjectDetails } from "./generated/ProjectDetails";
 import type { ProjectSource } from "./generated/ProjectSource";
+import type { ReleaseLevel } from "./generated/ReleaseLevel";
 import type { ReleaseType } from "./generated/ReleaseType";
 import type { RemovePlan } from "./generated/RemovePlan";
 import { invokeFor, invokeInTurn } from "./instances";
@@ -59,7 +61,7 @@ export type {
   RemovePlan,
 };
 
-export type ContentSite = "curseforge" | "modrinth";
+export type { ContentSite };
 
 export function siteNamed(source: ProjectSource): ContentSite | null {
   return source === "curseforge" || source === "modrinth" ? source : null;
@@ -297,6 +299,16 @@ export function releaseTypeLabel(type: ReleaseType): string {
   return (
     RELEASE_TYPE_LABELS[type] ?? type.charAt(0).toUpperCase() + type.slice(1)
   );
+}
+
+const ADMITTED: Record<ReleaseLevel, ReleaseType[]> = {
+  release: ["release"],
+  beta: ["release", "beta"],
+  alpha: ["release", "beta", "alpha"],
+};
+
+export function admits(level: ReleaseLevel, type: ReleaseType): boolean {
+  return level === "alpha" || ADMITTED[level].includes(type);
 }
 
 export function formatDate(iso: string | null): string | null {

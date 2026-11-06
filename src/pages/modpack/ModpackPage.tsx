@@ -13,6 +13,7 @@ import type { Schematics } from "@/pages/modpack/schematics/hooks/use-schematics
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { Modpack } from "@/lib/modpack";
+import type { ContentPreferences } from "@/lib/settings";
 import { ContentsPage } from "@/pages/modpack/contents/ContentsPage";
 import { OptionsPage } from "@/pages/modpack/options/OptionsPage";
 import { OverviewPage } from "@/pages/modpack/overview/OverviewPage";
@@ -41,6 +42,7 @@ interface ModpackPageProps {
   saves: Saves;
   gameElsewhere: boolean;
   curseforge: CurseforgeAccess | null;
+  content: ContentPreferences;
   packSiteUnavailable: boolean;
   notice: ReactNode;
   onOpenKeySettings: () => void;
@@ -76,6 +78,7 @@ export function ModpackPage({
   saves,
   gameElsewhere,
   curseforge,
+  content,
   packSiteUnavailable,
   notice,
   onOpenKeySettings,
@@ -122,6 +125,7 @@ export function ModpackPage({
         action={action}
         managed={options.stored?.contentManagement === true}
         curseforge={curseforge}
+        content={content}
         notice={notice}
         onOpenSettings={onOpenKeySettings}
       />

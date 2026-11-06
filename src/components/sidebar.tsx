@@ -68,6 +68,7 @@ interface SidebarProps {
   profile: Profile;
   version: string | null;
   hidden: Page[];
+  contentUpdates: number;
   onToggle: () => void;
   onOpenInstance: (id: string) => void;
   onStop: () => void;
@@ -78,6 +79,10 @@ interface SidebarProps {
 
 const PLAYING_HINT = "The game is running";
 const NEWER_NOTE = "Update available";
+
+function updatesNote(count: number): string {
+  return count === 1 ? "1 update available" : `${count} updates available`;
+}
 
 function actionIcon(action: MainAction) {
   if (action.playing) return <Square />;
@@ -236,6 +241,7 @@ export function Sidebar({
   profile,
   version,
   hidden,
+  contentUpdates,
   onToggle,
   onOpenInstance,
   onStop,
@@ -358,7 +364,13 @@ export function Sidebar({
         >
           {SECTIONS.filter((section) => !hidden.includes(section.page)).map(
             (section) => {
-              const newer = section.page === "versions" && action.behind;
+              const note =
+                section.page === "versions" && action.behind
+                  ? NEWER_NOTE
+                  : section.page === "contents" && contentUpdates > 0
+                    ? updatesNote(contentUpdates)
+                    : undefined;
+              const newer = note !== undefined;
               return (
                 <SidebarItem
                   key={section.page}
@@ -371,7 +383,7 @@ export function Sidebar({
                     )
                   }
                   label={section.label}
-                  note={newer ? NEWER_NOTE : undefined}
+                  note={note}
                   current={navigation.page === section.page}
                   collapsed={collapsed}
                   trailing={

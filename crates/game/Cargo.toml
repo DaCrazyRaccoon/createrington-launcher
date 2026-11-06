@@ -7,12 +7,14 @@ publish.workspace = true
 [features]
 bindings = [
   "dep:ts-rs",
+  "launcher-api/bindings",
   "launcher-auth/bindings",
   "launcher-core/bindings",
   "launcher-install/bindings",
 ]
 
 [dependencies]
+launcher-api = { path = "../api" }
 launcher-auth = { path = "../auth" }
 launcher-core = { path = "../core" }
 launcher-install = { path = "../install" }

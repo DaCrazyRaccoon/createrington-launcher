@@ -2,7 +2,7 @@ use std::{collections::HashMap, io, path::PathBuf};
 
 use launcher_api::{
     ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
-    ContentTarget, PackFolder, Pagination, Project, ProjectHit, ProjectSource,
+    ContentTarget, PackFolder, Pagination, Project, ProjectHit, ProjectSource, ReleaseLevel,
 };
 use launcher_content::{ContentSource, InstalledContent, NewestFile, ProjectDetails};
 use serde::Serialize;
@@ -657,11 +657,12 @@ impl<'a> ContentManager<'a> {
         })
     }
 
-    /// For every entry whose project lives on `source`'s site, the newer file when there is one: from the cache first, asked of the site for entries the cache has never answered for or, with `refresh`, answered more than a day ago. A site that does not answer leaves the cached answers and marks them stale.
+    /// For every entry whose project lives on `source`'s site, the newer file finished enough for `level` when there is one: from the cache first, asked of the site for entries the cache has never answered for at this level or, with `refresh`, answered more than a day ago. A site that does not answer leaves the cached answers and marks them stale.
     pub async fn content_updates(
         self,
         source: &impl ContentSource,
         refresh: bool,
+        level: ReleaseLevel,
     ) -> Result<ContentUpdates, InstallError> {
         let cache = &self.installer.shared.cache;
         let (record, added) = self.record_and_added().await?;
@@ -669,7 +670,7 @@ impl<'a> ContentManager<'a> {
             return Ok(ContentUpdates::default());
         };
         let target = target_of(&game);
-        let target_key = target_key(&target);
+        let target_key = format!("{}/{:?}", target_key(&target), level);
         let site = source.site();
         let entries = self.entries(record.as_ref(), &added).await?;
         let hashes: HashMap<String, Sha1> = record
@@ -761,7 +762,7 @@ impl<'a> ContentManager<'a> {
             }
         }
         if !wanted.is_empty() {
-            match source.newest(&wanted, &target).await {
+            match source.newest(&wanted, &target, level).await {
                 Ok(newest) => {
                     let mut by_installed: HashMap<(String, String), NewestFile> = newest
                         .into_iter()

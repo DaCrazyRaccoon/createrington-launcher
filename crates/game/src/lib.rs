@@ -14,6 +14,7 @@ mod overrides;
 mod preferences;
 mod settings;
 mod share;
+mod sources;
 mod window;
 
 pub use backups::{
@@ -41,6 +42,7 @@ pub use preferences::{
 };
 pub use settings::{LastView, ParallelDownloadsSetting};
 pub use share::{LogShare, ShareError};
+pub use sources::{ContentSite, SitesHidden};
 
 #[cfg(test)]
 pub(crate) mod testing {

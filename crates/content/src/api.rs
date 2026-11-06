@@ -7,7 +7,7 @@ use std::{
 use launcher_api::{
     ContentCategory, ContentDependency, ContentDownload, ContentFile, ContentFiles, ContentKind,
     ContentLoader, ContentPage, ContentQuery, ContentSearch, ContentSort, ContentTarget,
-    LatestFile, PackFileSource, Project, ProjectHit, ProjectSource, ReleaseType,
+    LatestFile, PackFileSource, Project, ProjectHit, ProjectSource, ReleaseLevel, ReleaseType,
     CONTENT_CATEGORIES_MAX, CONTENT_FINGERPRINTS_MAX,
 };
 use reqwest::{
@@ -988,13 +988,14 @@ impl ContentSource for CurseforgeApi {
         &self,
         installed: &[InstalledContent],
         target: &ContentTarget,
+        level: ReleaseLevel,
     ) -> Result<Vec<NewestFile>, ContentError> {
         let ids: Vec<&str> = installed
             .iter()
             .map(|file| file.project_id.as_str())
             .collect();
         let projects = self.projects(&ids).await?;
-        Ok(newest_of(&projects, installed, target))
+        Ok(newest_of(&projects, installed, target, level))
     }
 
     /// CurseForge answers every fingerprint at once with the file behind each; the projects come in one more request. A match is taken only when the file's SHA-1 is the one CurseForge publishes.
@@ -1724,7 +1725,11 @@ mod tests {
         };
 
         let newest = api
-            .newest(&[installed("6600000"), installed("6641610")], &target())
+            .newest(
+                &[installed("6600000"), installed("6641610")],
+                &target(),
+                ReleaseLevel::Release,
+            )
             .await
             .unwrap();
 

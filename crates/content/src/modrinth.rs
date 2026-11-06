@@ -8,7 +8,7 @@ use launcher_api::{
     ContentAge, ContentCategory, ContentDependency, ContentDownload, ContentEnvironment,
     ContentFile, ContentFiles, ContentKind, ContentLoader, ContentPage, ContentQuery,
     ContentSearch, ContentTarget, PackFileSource, Pagination, Project, ProjectHit, ProjectSource,
-    ReleaseType, CONTENT_CATEGORIES_MAX,
+    ReleaseLevel, ReleaseType, CONTENT_CATEGORIES_MAX,
 };
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -145,6 +145,7 @@ struct UpdateQuestion<'a> {
     loaders: Vec<&'a str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     game_versions: Vec<&'a str>,
+    version_types: &'static [&'static str],
 }
 
 #[derive(Serialize)]
@@ -1017,6 +1018,7 @@ impl ContentSource for Modrinth {
         &self,
         installed: &[InstalledContent],
         target: &ContentTarget,
+        level: ReleaseLevel,
     ) -> Result<Vec<NewestFile>, ContentError> {
         let mut newest = Vec::new();
         for mods in [true, false] {
@@ -1043,6 +1045,7 @@ impl ContentSource for Modrinth {
                     .as_deref()
                     .map(|version| vec![version])
                     .unwrap_or_default(),
+                version_types: level.names(),
             };
             let answer: HashMap<String, Version> =
                 self.post("/version_files/update", &question).await?;
@@ -2074,6 +2077,7 @@ mod tests {
                     installed("packVers", "aaaa", ContentKind::Resourcepack),
                 ],
                 &target,
+                ReleaseLevel::Beta,
             )
             .await
             .unwrap();
@@ -2102,7 +2106,7 @@ mod tests {
             ["POST /version_files/update", "POST /version_files/update"]
         );
         assert!(modrinth(&site)
-            .newest(&[], &target)
+            .newest(&[], &target, ReleaseLevel::Release)
             .await
             .unwrap()
             .is_empty());

@@ -39,6 +39,7 @@ import {
   type ProjectLinks,
   type ReleaseType,
 } from "@/lib/contents";
+import type { ReleaseLevel } from "@/lib/settings";
 import { openPage } from "@/lib/links";
 import { formatOf, linkUrl, pictureUrl } from "@/lib/richText";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
@@ -85,6 +86,7 @@ interface ContentDetailProps {
   wording?: DetailWording;
   versionLine?: (file: ContentFile) => string;
   fits?: (file: ContentFile) => boolean;
+  releases?: ReleaseLevel;
   leadStat?: (newest: ContentFile) => DetailStat;
   onBack?: () => void;
   onInstall: (file: ContentFile) => void;
@@ -752,6 +754,7 @@ export function ContentDetail({
   wording = CONTENT_WORDING,
   versionLine = fileNameOf,
   fits = always,
+  releases = "alpha",
   leadStat,
   onBack,
   onInstall,
@@ -763,6 +766,7 @@ export function ContentDetail({
     project.id,
     refreshKey,
     fits,
+    releases,
   );
   const elsewhere =
     detail.versions !== null && detail.installed === null ? held : null;

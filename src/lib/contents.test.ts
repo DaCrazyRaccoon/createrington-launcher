@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   activeFilters,
+  admits,
   categoryGroups,
   contentKey,
   detailProjectOf,
@@ -301,5 +302,20 @@ describe("isReplaceable", () => {
     };
     expect(isReplaceable(shipped)).toBe(true);
     expect(isReplaceable(item("mods/own.jar"))).toBe(true);
+  });
+});
+
+describe("admits", () => {
+  test("a level admits the files finished enough for it", () => {
+    expect(admits("release", "release")).toBe(true);
+    expect(admits("release", "beta")).toBe(false);
+    expect(admits("beta", "beta")).toBe(true);
+    expect(admits("beta", "alpha")).toBe(false);
+    expect(admits("alpha", "alpha")).toBe(true);
+  });
+
+  test("a mark neither site names counts only when everything does", () => {
+    expect(admits("beta", "nightly")).toBe(false);
+    expect(admits("alpha", "nightly")).toBe(true);
   });
 });

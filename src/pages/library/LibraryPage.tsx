@@ -6,6 +6,7 @@ import type { Library, LibraryEntry } from "@/pages/library/hooks/use-library";
 import { useLibraryView } from "@/pages/library/hooks/use-library-view";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
+import type { ContentPreferences } from "@/lib/settings";
 import type { ImportStarted } from "@/lib/importing";
 import { openInstanceFolder, type Instance } from "@/lib/instances";
 import { openApplyPage } from "@/lib/launcher";
@@ -41,7 +42,7 @@ interface LibraryPageProps {
   library: Library;
   membership: Membership;
   curseforge: CurseforgeAccess | null;
-  createringtonPacksShown: boolean;
+  content: ContentPreferences;
   notice: ReactNode;
   onOpen: (id: string) => void;
   onRun: (id: string) => void;
@@ -77,7 +78,7 @@ export function LibraryPage({
   library,
   membership,
   curseforge,
-  createringtonPacksShown,
+  content,
   notice,
   onOpen,
   onRun,
@@ -279,7 +280,7 @@ export function LibraryPage({
         featuredFailed={library.featuredFailed}
         membership={membership}
         curseforge={curseforge}
-        createringtonPacksShown={createringtonPacksShown}
+        content={content}
         onInstallPack={onInstallPack}
         onCreated={created}
         onImported={imported}

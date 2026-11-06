@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
+import { firstSite, type ContentPreferences } from "@/lib/settings";
 import { openApplyPage } from "@/lib/launcher";
 import {
   fileVersion,
@@ -92,7 +93,7 @@ interface AddInstanceDialogProps {
   featuredFailed: boolean;
   membership: Membership;
   curseforge: CurseforgeAccess | null;
-  createringtonPacksShown: boolean;
+  content: ContentPreferences;
   onInstallPack: (pack: FeaturedPack) => Promise<void>;
   onCreated: (instance: Instance) => Promise<void>;
   onImported: (started: ImportStarted) => Promise<void>;
@@ -422,20 +423,22 @@ function ModpacksTab({
   return (
     <>
       <div className="flex shrink-0 items-center gap-3 px-5 pt-3">
-        <Tabs
-          value={add.packSite}
-          className="contents"
-          onValueChange={(next) => add.setPackSite(next as PackSite)}
-        >
-          <TabsList aria-label="Site" className="h-8 p-0.5">
-            {sites.map((site) => (
-              <SegmentTab key={site.id} value={site.id}>
-                <PackSiteDot site={site.id} />
-                {site.label}
-              </SegmentTab>
-            ))}
-          </TabsList>
-        </Tabs>
+        {sites.length > 1 && (
+          <Tabs
+            value={add.packSite}
+            className="contents"
+            onValueChange={(next) => add.setPackSite(next as PackSite)}
+          >
+            <TabsList aria-label="Site" className="h-8 p-0.5">
+              {sites.map((site) => (
+                <SegmentTab key={site.id} value={site.id}>
+                  <PackSiteDot site={site.id} />
+                  {site.label}
+                </SegmentTab>
+              ))}
+            </TabsList>
+          </Tabs>
+        )}
         <div className="flex-1" />
         <div
           className={cn("flex items-center gap-3", !searching && "invisible")}
@@ -676,7 +679,7 @@ function AddInstanceBody({
   featuredFailed,
   membership,
   curseforge,
-  createringtonPacksShown,
+  content,
   onInstallPack,
   onCreated,
   onImported,
@@ -688,13 +691,16 @@ function AddInstanceBody({
   const [creating, setCreating] = useState<string | null>(null);
   const [failed, setFailed] = useState<FeaturedFailure | null>(null);
   const noCurseforge = curseforge === "none";
-  const sites = createringtonPacksShown
-    ? SITES
-    : SITES.filter((site) => site.id !== "createrington");
+  const blockedSite = noCurseforge ? "curseforge" : null;
+  const sites = SITES.filter((site) =>
+    site.id === "createrington"
+      ? content.createrington
+      : content.sites.includes(site.id),
+  );
   const add = useAddInstance(
     onCreated,
-    noCurseforge ? "modrinth" : "curseforge",
-    noCurseforge ? "curseforge" : null,
+    firstSite(content, blockedSite),
+    blockedSite,
   );
   const file = usePackFile(tab === "import", onCreated);
   const importing = useImport(tab === "import", onImported);
@@ -788,7 +794,7 @@ export function AddInstanceDialog({
   featuredFailed,
   membership,
   curseforge,
-  createringtonPacksShown,
+  content,
   onInstallPack,
   onCreated,
   onImported,
@@ -810,7 +816,7 @@ export function AddInstanceDialog({
       >
         {open && (
           <AddInstanceBody
-            createringtonPacksShown={createringtonPacksShown}
+            content={content}
             featured={featured}
             featuredFailed={featuredFailed}
             membership={membership}

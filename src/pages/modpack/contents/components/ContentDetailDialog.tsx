@@ -6,6 +6,7 @@ import {
   type ContentFile,
   type ContentRow,
 } from "@/lib/contents";
+import type { ReleaseLevel } from "@/lib/settings";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
 import { DialogContent } from "@/components/ui/dialog";
@@ -18,6 +19,7 @@ interface ContentDetailDialogProps {
   installing: boolean;
   failure: string | null;
   refreshKey: unknown;
+  releases: ReleaseLevel;
   onInstall: (item: ContentRow, file: ContentFile) => void;
   onDismissFailure: () => void;
   onClose: () => void;
@@ -31,6 +33,7 @@ export function ContentDetailDialog({
   installing,
   failure,
   refreshKey,
+  releases,
   onInstall,
   onDismissFailure,
   onClose,
@@ -63,6 +66,7 @@ export function ContentDetailDialog({
             installing={installing}
             failure={failure}
             refreshKey={refreshKey}
+            releases={releases}
             onInstall={(file) => onInstall(shown, file)}
             onDismissFailure={onDismissFailure}
           />

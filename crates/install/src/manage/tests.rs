@@ -289,6 +289,7 @@ impl ContentSource for FakeContent {
         &self,
         installed: &[InstalledContent],
         _target: &ContentTarget,
+        _level: ReleaseLevel,
     ) -> Result<Vec<NewestFile>, ContentError> {
         self.note(format!("newest {}", installed.len()));
         if self.down {
@@ -428,7 +429,7 @@ async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pac
     assert!(matches!(
         installer
             .adding()
-            .content_plan_newest(&modrinth, "sodium")
+            .content_plan_newest(&modrinth, "sodium", ReleaseLevel::Release)
             .await,
         Err(InstallError::NoLoader)
     ));
@@ -479,7 +480,7 @@ async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pac
     assert_eq!(versions.target.minecraft_version.as_deref(), Some("1.21.1"));
     let updates = installer
         .manage()
-        .content_updates(&modrinth, false)
+        .content_updates(&modrinth, false, ReleaseLevel::Release)
         .await
         .unwrap();
     assert!(updates.updates.is_empty());
@@ -1051,19 +1052,19 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
 
     let plan = installer
         .adding()
-        .content_plan_newest(&modrinth, "sodium")
+        .content_plan_newest(&modrinth, "sodium", ReleaseLevel::Release)
         .await
         .unwrap();
     assert_eq!(plan.file.id, "sodium-v2", "the newest file is planned");
     assert_eq!(plan.project.id, "sodium");
     let unfit = installer
         .adding()
-        .content_plan_newest(&modrinth, "nofile")
+        .content_plan_newest(&modrinth, "nofile", ReleaseLevel::Release)
         .await;
     assert!(matches!(unfit, Err(InstallError::ContentUnfit(name)) if name == "Project nofile"));
     let missing = installer
         .adding()
-        .content_plan_newest(&modrinth, "none")
+        .content_plan_newest(&modrinth, "none", ReleaseLevel::Release)
         .await;
     assert!(matches!(
         missing,
@@ -1907,7 +1908,7 @@ async fn a_site_that_does_not_answer_the_update_check_marks_the_answer_stale_ins
 
     let updates = installer
         .manage()
-        .content_updates(&down, false)
+        .content_updates(&down, false, ReleaseLevel::Release)
         .await
         .unwrap();
     assert!(updates.updates.is_empty());
@@ -1929,7 +1930,7 @@ async fn a_site_that_does_not_answer_the_update_check_marks_the_answer_stale_ins
         );
     let updates = installer
         .manage()
-        .content_updates(&curseforge, false)
+        .content_updates(&curseforge, false, ReleaseLevel::Release)
         .await
         .unwrap();
     assert!(
@@ -1981,7 +1982,7 @@ async fn two_installed_files_of_one_project_each_get_their_own_answer() {
 
     let updates = installer
         .manage()
-        .content_updates(&curseforge, false)
+        .content_updates(&curseforge, false, ReleaseLevel::Release)
         .await
         .unwrap();
 
@@ -2019,7 +2020,7 @@ async fn two_installed_files_of_one_project_each_get_their_own_answer() {
     );
     let again = installer
         .manage()
-        .content_updates(&curseforge, false)
+        .content_updates(&curseforge, false, ReleaseLevel::Release)
         .await
         .unwrap();
     assert_eq!(again.updates.len(), 2);
@@ -2140,7 +2141,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
         );
     let updates = installer
         .manage()
-        .content_updates(&newer_still, false)
+        .content_updates(&newer_still, false, ReleaseLevel::Release)
         .await
         .unwrap();
     assert!(!updates.stale);
@@ -2150,7 +2151,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
     assert_eq!(newer_still.asked(), ["newest 4"]);
     let again = installer
         .manage()
-        .content_updates(&newer_still, false)
+        .content_updates(&newer_still, false, ReleaseLevel::Release)
         .await
         .unwrap();
     assert_eq!(again, updates);
@@ -2162,7 +2163,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
         .await;
     let aged = installer
         .manage()
-        .content_updates(&newer_still, false)
+        .content_updates(&newer_still, false, ReleaseLevel::Release)
         .await
         .unwrap();
     assert!(aged.stale);
@@ -2170,7 +2171,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
     assert_eq!(newer_still.asked().len(), 1);
     let refreshed = installer
         .manage()
-        .content_updates(&newer_still, true)
+        .content_updates(&newer_still, true, ReleaseLevel::Release)
         .await
         .unwrap();
     assert!(!refreshed.stale);
@@ -2415,7 +2416,7 @@ async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curse
     );
     let updates = installer
         .manage()
-        .content_updates(&curseforge, false)
+        .content_updates(&curseforge, false, ReleaseLevel::Release)
         .await
         .unwrap();
     let newer: Vec<(String, String)> = updates
@@ -2936,7 +2937,7 @@ async fn live_switch_off_and_add() {
     println!("installed: {installed:?}");
     let updates = installer
         .manage()
-        .content_updates(&modrinth, true)
+        .content_updates(&modrinth, true, ReleaseLevel::Release)
         .await
         .unwrap();
     println!("updates: {updates:?}");

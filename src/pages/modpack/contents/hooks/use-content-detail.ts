@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { admits } from "@/lib/contents";
 import type {
   ContentFile,
   ContentVersions,
@@ -6,6 +7,7 @@ import type {
   ProjectDetails,
   ProjectSource,
 } from "@/lib/contents";
+import type { ReleaseLevel } from "@/lib/settings";
 import { isFailure } from "@/lib/failure";
 import {
   useVersionChangelog,
@@ -50,6 +52,7 @@ export function useContentDetail(
   projectId: string,
   refreshKey: unknown,
   fits: (file: ContentFile) => boolean,
+  releases: ReleaseLevel,
 ): ContentDetail {
   const [details, setDetails] = useState<ProjectDetails | null>(null);
   const [detailsFailure, setDetailsFailure] = useState<string | null>(null);
@@ -125,7 +128,10 @@ export function useContentDetail(
     versionsLoading: shown === null && versionsFailure?.key !== versionsKey,
     versionsFailure:
       versionsFailure?.key === versionsKey ? versionsFailure.message : null,
-    newest: first?.files.find(fits) ?? null,
+    newest:
+      first?.files.find(
+        (file) => fits(file) && admits(releases, file.releaseType),
+      ) ?? null,
     installed: (shown ?? first)?.installed ?? null,
     changelog: changelog.changelog,
     setTab,
