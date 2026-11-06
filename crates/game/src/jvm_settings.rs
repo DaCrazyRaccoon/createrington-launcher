@@ -84,7 +84,7 @@ pub struct LauncherJvm {
     /// The launcher's own Java, with nothing known about it, or the one picked in Settings.
     pub java: JavaSetting,
     pub extra_flags: String,
-    /// Whether the flags are passed to the game. Off keeps them for later.
+    /// Whether the flags are passed to the game. Off until the player turns it on.
     pub extra_flags_on: bool,
     pub environment: String,
     pub environment_on: bool,
@@ -427,7 +427,9 @@ mod tests {
     fn the_instances_own_flags_and_environment_come_before_the_launchers() {
         let launcher = LauncherSettings {
             extra_jvm_flags: "-XX:+UseZGC".into(),
+            extra_jvm_flags_on: true,
             environment: "A=1".into(),
+            environment_on: true,
             ..LauncherSettings::default()
         };
         let untouched = InstanceSettings::default();

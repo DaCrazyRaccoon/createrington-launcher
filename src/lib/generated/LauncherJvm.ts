@@ -11,7 +11,7 @@ export type LauncherJvm = {
   java: JavaSetting;
   extraFlags: string;
   /**
-   * Whether the flags are passed to the game. Off keeps them for later.
+   * Whether the flags are passed to the game. Off until the player turns it on.
    */
   extraFlagsOn: boolean;
   environment: string;

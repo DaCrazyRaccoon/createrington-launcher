@@ -66,9 +66,9 @@ export function isJvmDefault(values: SettingsValues): boolean {
   return (
     values.java === null &&
     values.extraFlags === "" &&
-    values.extraFlagsOn &&
+    !values.extraFlagsOn &&
     values.environment === "" &&
-    values.environmentOn
+    !values.environmentOn
   );
 }
 

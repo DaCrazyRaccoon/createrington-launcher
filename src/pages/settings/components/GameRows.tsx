@@ -1,4 +1,5 @@
-import { Button, cn, Input, Switch } from "@createrington/ui";
+import { useEffect, useRef } from "react";
+import { Button, Input, Switch } from "@createrington/ui";
 import { RotateCcw } from "lucide-react";
 import {
   isJvmDefault,
@@ -70,6 +71,19 @@ function TypedRow({
   const { draft } = form;
   const problem = draft.refusal?.field === text ? draft.refusal.message : null;
   const shown = values[on];
+  const input = useRef<HTMLInputElement>(null);
+  const focusing = useRef(false);
+
+  useEffect(() => {
+    const field = input.current;
+    if (!shown || !focusing.current || !field) return;
+    focusing.current = false;
+    const frame = requestAnimationFrame(() => {
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [shown]);
 
   return (
     <div className="flex flex-col gap-2">
@@ -87,20 +101,21 @@ function TypedRow({
           disabled={disabled}
           className="disabled:cursor-default"
           aria-label={`${name} on`}
-          onCheckedChange={(next) => draft.change({ [on]: next })}
+          onCheckedChange={(next) => {
+            focusing.current = next;
+            draft.change({ [on]: next });
+          }}
         />
       </div>
       <Input
+        ref={input}
         aria-label={name}
         aria-invalid={problem !== null || undefined}
-        className={cn(
-          "h-8 font-mono text-xs md:text-xs",
-          !shown && "opacity-50",
-        )}
-        placeholder={example}
+        className="h-8 font-mono text-xs md:text-xs"
+        placeholder={shown ? example : undefined}
         spellCheck={false}
         value={values[text]}
-        disabled={disabled}
+        disabled={disabled || !shown}
         onChange={(event) => draft.change({ [text]: event.target.value })}
       />
     </div>
@@ -240,9 +255,9 @@ export function GameRows({
               draft.change({
                 java: null,
                 extraFlags: "",
-                extraFlagsOn: true,
+                extraFlagsOn: false,
                 environment: "",
-                environmentOn: true,
+                environmentOn: false,
               })
             }
           >

@@ -1298,7 +1298,9 @@ mod tests {
         let read_log = || std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
         game.save_launcher_settings(LauncherChange {
             extra_flags: Some("-XX:+UseZGC".into()),
+            extra_flags_on: Some(true),
             environment: Some("LAUNCHER_VAR=1".into()),
+            environment_on: Some(true),
             ..LauncherChange::default()
         })
         .await

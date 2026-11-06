@@ -29,12 +29,13 @@ pub(crate) struct LauncherSettings {
     /// JVM flags for every instance without flags of its own, as typed.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub extra_jvm_flags: String,
-    #[serde(skip_serializing_if = "is_on")]
+    /// Whether the flags are passed to the game. Off until the player turns it on.
+    #[serde(skip_serializing_if = "is_off")]
     pub extra_jvm_flags_on: bool,
     /// Environment variables for every instance without variables of its own, `NAME=value` pairs as typed.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub environment: String,
-    #[serde(skip_serializing_if = "is_on")]
+    #[serde(skip_serializing_if = "is_off")]
     pub environment_on: bool,
     #[serde(skip_serializing_if = "is_on")]
     pub discord_presence: bool,
@@ -168,9 +169,9 @@ impl Default for LauncherSettings {
             memory_mb: None,
             java_path: None,
             extra_jvm_flags: String::new(),
-            extra_jvm_flags_on: true,
+            extra_jvm_flags_on: false,
             environment: String::new(),
-            environment_on: true,
+            environment_on: false,
             discord_presence: true,
             discord_shows_modpack: true,
             discord_shows_server: false,
@@ -697,8 +698,8 @@ mod tests {
         let chosen = LauncherSettings {
             java_path: Some(PathBuf::from("C:\\Java\\bin\\javaw.exe")),
             extra_jvm_flags: "-XX:+UseZGC".into(),
-            extra_jvm_flags_on: false,
             environment: "A=1".into(),
+            environment_on: true,
             ..LauncherSettings::default()
         };
         save(&path, &chosen).await.unwrap();
@@ -709,8 +710,8 @@ mod tests {
                 "format": 1,
                 "javaPath": "C:\\Java\\bin\\javaw.exe",
                 "extraJvmFlags": "-XX:+UseZGC",
-                "extraJvmFlagsOn": false,
-                "environment": "A=1"
+                "environment": "A=1",
+                "environmentOn": true
             })
         );
         assert_eq!(load::<LauncherSettings>(&path).await, chosen);

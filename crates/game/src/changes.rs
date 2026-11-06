@@ -460,9 +460,9 @@ mod tests {
                 memory_mb: None,
                 java: None,
                 extra_flags: Some(" -XX:+UseZGC ".into()),
-                extra_flags_on: Some(false),
+                extra_flags_on: None,
                 environment: Some("A=1".into()),
-                environment_on: None,
+                environment_on: Some(true),
                 discord_presence: Some(false),
                 discord_shows_modpack: Some(false),
                 discord_shows_server: Some(true),
@@ -513,8 +513,8 @@ mod tests {
             serde_json::json!({
                 "format": 1,
                 "extraJvmFlags": "-XX:+UseZGC",
-                "extraJvmFlagsOn": false,
                 "environment": "A=1",
+                "environmentOn": true,
                 "discordPresence": false,
                 "discordShowsModpack": false,
                 "discordShowsServer": true,
@@ -537,9 +537,9 @@ mod tests {
                 memory_mb: None,
                 java: Some(JavaChoice::Launcher),
                 extra_flags: Some(String::new()),
-                extra_flags_on: Some(true),
+                extra_flags_on: Some(false),
                 environment: Some(String::new()),
-                environment_on: Some(true),
+                environment_on: Some(false),
                 discord_presence: Some(true),
                 discord_shows_modpack: Some(true),
                 discord_shows_server: Some(false),
@@ -615,7 +615,9 @@ mod tests {
         let instance_file = instance.folder().join("launcher.json");
         game.save_launcher_settings(LauncherChange {
             extra_flags: Some("-XX:+UseZGC".into()),
+            extra_flags_on: Some(true),
             environment: Some("A=1".into()),
+            environment_on: Some(true),
             ..LauncherChange::default()
         })
         .await
