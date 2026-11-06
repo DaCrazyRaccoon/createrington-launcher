@@ -6,6 +6,8 @@ import type { ParallelDownloadsSetting } from "./ParallelDownloadsSetting";
 import type { ReduceMotion } from "./ReduceMotion";
 import type { StartPage } from "./StartPage";
 import type { Theme } from "./Theme";
+import type { WhilePlaying } from "./WhilePlaying";
+import type { WindowSize } from "./WindowSize";
 
 /**
  * The launcher settings the Settings window changes, as stored.
@@ -16,6 +18,14 @@ export type LauncherValues = {
    */
   memory: MemorySettings;
   jvm: LauncherJvm;
+  /**
+   * The size as typed, kept while the switch is off.
+   */
+  windowSize: WindowSize | null;
+  windowSizeOn: boolean;
+  fullscreen: boolean;
+  whilePlaying: WhilePlaying;
+  backAfterGame: boolean;
   discordPresence: boolean;
   discordShowsModpack: boolean;
   discordShowsServer: boolean;

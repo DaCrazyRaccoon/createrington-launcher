@@ -21,6 +21,7 @@ use tokio::{
 use crate::{
     crash::{self, CrashCause},
     error::GameError,
+    game_window::{DuringGame, GameWindow},
     java::JavaProbe,
     logs::{self, LogsUsage, OldLogs},
     memory::{self, MemorySettings},
@@ -382,6 +383,13 @@ impl Game {
         launcher.install_notifications
     }
 
+    /// What the launcher does with its window around a run of the game, as the player set it.
+    pub async fn during_game(&self) -> DuringGame {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        DuringGame::of(&launcher)
+    }
+
     /// What the window needs before it is built, read from the settings in one go.
     pub async fn window_settings(&self) -> WindowSettings {
         let _saving = self.saving.lock().await;
@@ -429,6 +437,7 @@ impl Game {
         )
         .in_effect_mb();
         let jvm = self.jvm_for_launch(&launcher, &own, profile).await?;
+        let window = GameWindow::of(&launcher, &own);
         let folder = instance.folder();
         let log = self.log_of(instance);
         for needed in [folder, &profile.natives_dir] {
@@ -442,11 +451,11 @@ impl Game {
             .map_or("", String::as_str);
         let headline = match quick_play {
             Some(quick_play) => format!(
-                "Starting Minecraft {version} for {} with {memory_mb} MB {quick_play} using {}",
+                "Starting Minecraft {version} for {} with {memory_mb} MB {quick_play}{window} using {}",
                 player.name, jvm.note
             ),
             None => format!(
-                "Starting Minecraft {version} for {} with {memory_mb} MB using {}",
+                "Starting Minecraft {version} for {} with {memory_mb} MB{window} using {}",
                 player.name, jvm.note
             ),
         };
@@ -454,7 +463,7 @@ impl Game {
 
         let mut game = Command::new(&jvm.java)
             .args(arguments(
-                profile, &player, folder, memory_mb, &jvm.flags, quick_play,
+                profile, &player, folder, memory_mb, &jvm.flags, quick_play, &window,
             ))
             .envs(jvm.environment.iter().map(|(name, value)| (name, value)))
             .current_dir(folder)
@@ -735,7 +744,10 @@ fn arguments(
     memory_mb: u64,
     jvm_flags: &[String],
     quick_play: Option<QuickPlay<'_>>,
+    window: &GameWindow,
 ) -> Vec<String> {
+    let width = window.size.map(|size| size.width.to_string());
+    let height = window.size.map(|size| size.height.to_string());
     let mut values: HashMap<&str, &str> = profile
         .values
         .iter()
@@ -763,6 +775,10 @@ fn arguments(
         values.insert(quick_play.placeholder(), quick_play.target());
         arguments
     });
+    if let (Some(width), Some(height)) = (&width, &height) {
+        values.insert("resolution_width", width);
+        values.insert("resolution_height", height);
+    }
 
     let fill = |argument: &String| substitute(argument, &values);
     let mut arguments: Vec<String> = profile.jvm_arguments.iter().map(fill).collect();
@@ -771,6 +787,7 @@ fn arguments(
     arguments.push(profile.main_class.clone());
     arguments.extend(profile.game_arguments.iter().map(fill));
     arguments.extend(joining.into_iter().flatten().map(fill));
+    arguments.extend(window.arguments(profile).iter().map(fill));
     arguments
 }
 
@@ -802,6 +819,7 @@ mod tests {
     use super::*;
     use crate::{
         changes::{LauncherChange, OptionsChange},
+        game_window::WindowSize,
         jvm_settings::{JavaSetting, JvmContext},
         testing::{game_in, instance_in, other_instance_in, scratch_dir},
     };
@@ -915,7 +933,15 @@ mod tests {
         let instance = Path::new("instances").join("staging");
 
         let flags = ["-XX:+UseZGC".to_owned(), "-Dfoo=bar".to_owned()];
-        let arguments = arguments(&profile, &player("matej"), &instance, 6144, &flags, None);
+        let arguments = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            &flags,
+            None,
+            &GameWindow::GAMES_OWN,
+        );
 
         assert_eq!(
             arguments,
@@ -949,6 +975,53 @@ mod tests {
     }
 
     #[test]
+    fn the_window_is_asked_for_after_the_games_own_arguments_with_the_size_filled_in() {
+        let mut profile = profile(PathBuf::from("java"), PathBuf::from("natives"));
+        profile.feature_arguments.insert(
+            "has_custom_resolution".to_owned(),
+            vec![
+                "--width".to_owned(),
+                "${resolution_width}".to_owned(),
+                "--height".to_owned(),
+                "${resolution_height}".to_owned(),
+            ],
+        );
+        let instance = Path::new("instances").join("staging");
+        let window = GameWindow {
+            size: Some(WindowSize {
+                width: 1280,
+                height: 720,
+            }),
+            fullscreen: true,
+        };
+
+        let sized = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            &[],
+            Some(QuickPlay::Server("mc.createrington.com")),
+            &window,
+        );
+        let games_own = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            &[],
+            Some(QuickPlay::Server("mc.createrington.com")),
+            &GameWindow::GAMES_OWN,
+        );
+
+        assert_eq!(sized[..games_own.len()], games_own[..]);
+        assert_eq!(
+            sized[games_own.len()..],
+            ["--width", "1280", "--height", "720", "--fullscreen"]
+        );
+    }
+
+    #[test]
     fn a_server_is_joined_through_the_quick_play_arguments_of_the_version() {
         let mut profile = profile(PathBuf::from("java"), PathBuf::from("natives"));
         let instance = Path::new("instances").join("staging");
@@ -960,8 +1033,17 @@ mod tests {
             6144,
             &[],
             Some(QuickPlay::Server("mc.createrington.com")),
+            &GameWindow::GAMES_OWN,
         );
-        let title_screen = arguments(&profile, &player("matej"), &instance, 6144, &[], None);
+        let title_screen = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            &[],
+            None,
+            &GameWindow::GAMES_OWN,
+        );
         assert_eq!(
             joining[title_screen.len()..],
             ["--quickPlayMultiplayer", "mc.createrington.com"]
@@ -976,6 +1058,7 @@ mod tests {
             6144,
             &[],
             Some(QuickPlay::Server("mc.createrington.com")),
+            &GameWindow::GAMES_OWN,
         );
         assert_eq!(too_old, title_screen);
     }
@@ -999,8 +1082,17 @@ mod tests {
             6144,
             &[],
             Some(QuickPlay::World("New World (1)")),
+            &GameWindow::GAMES_OWN,
         );
-        let title_screen = arguments(&profile, &player("matej"), &instance, 6144, &[], None);
+        let title_screen = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            &[],
+            None,
+            &GameWindow::GAMES_OWN,
+        );
         assert_eq!(
             opening[title_screen.len()..],
             ["--quickPlaySingleplayer", "New World (1)"]

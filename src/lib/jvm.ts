@@ -3,8 +3,10 @@ import type { JavaInfo } from "./generated/JavaInfo";
 import type { JavaSetting } from "./generated/JavaSetting";
 import type { JvmSettings } from "./generated/JvmSettings";
 import type { LauncherJvm } from "./generated/LauncherJvm";
+import type { LauncherValues } from "./generated/LauncherValues";
 import type { OptionsChange } from "./generated/OptionsChange";
 import type { OtherJava } from "./generated/OtherJava";
+import { launcherWindowKey } from "./gameWindow";
 
 export type { JavaInfo, JavaSetting, JvmSettings, OtherJava };
 
@@ -28,11 +30,13 @@ export function flagsOffChange(jvm: JvmSettings): OptionsChange {
     : { extraFlags: "", extraFlagsOn: true };
 }
 
-export function launcherKeyOf(memoryMb: number, jvm: LauncherJvm): string {
+export function launcherKeyOf(launcher: LauncherValues): string {
+  const jvm: LauncherJvm = launcher.jvm;
   return [
-    memoryMb,
+    launcher.memory.launcherMb,
     jvm.java.kind === "own" ? jvm.java.path : "",
     jvm.extraFlagsOn ? jvm.extraFlags : "",
     jvm.environmentOn ? jvm.environment : "",
+    launcherWindowKey(launcher),
   ].join("\n");
 }

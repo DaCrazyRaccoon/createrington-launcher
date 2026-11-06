@@ -9,6 +9,7 @@ use std::{
 use launcher_auth::Auth;
 use launcher_game::{
     Game, GameError, GameExit, GameFailure, GameFailureKind, LogShare, Player, Playtime, QuickPlay,
+    WhilePlaying,
 };
 use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
 use launcher_presence::{Activity, Presence};
@@ -72,11 +73,19 @@ pub async fn game_start(
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
     let presence = app.state::<Presence>();
-    let minimized = AtomicBool::new(false);
+    let during = game.during_game().await;
+    let put_away = AtomicBool::new(false);
     let shown = Mutex::new(None);
     let on_window = || {
-        window::minimize_main(&app);
-        minimized.store(true, Ordering::Relaxed);
+        match during.while_playing {
+            WhilePlaying::Open => {}
+            WhilePlaying::Minimised => window::minimize_main(&app),
+            WhilePlaying::Closed => window::hide_main(&app),
+        }
+        put_away.store(
+            during.while_playing != WhilePlaying::Open,
+            Ordering::Relaxed,
+        );
         let modpack = shown_modpack(&instance);
         let playing = presence.play(Activity::playing(&modpack, server.as_deref()));
         *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
@@ -86,8 +95,17 @@ pub async fn game_start(
         .await;
     drop(shown);
     let ended_well = matches!(&exit, Ok(exit) if !exit.crashed);
-    if minimized.load(Ordering::Relaxed) && !(quiet.unwrap_or(false) && ended_well) {
-        window::show_main(&app);
+    let back = game.during_game().await.back_after_game;
+    let stays_away = ended_well && (quiet.unwrap_or(false) || !back);
+    if put_away.load(Ordering::Relaxed) {
+        match during.while_playing {
+            WhilePlaying::Closed if ended_well && window::is_main_hidden(&app) => {
+                log::info!("the launcher closes with the game");
+                app.exit(0);
+            }
+            WhilePlaying::Minimised if stays_away => {}
+            _ => window::show_main(&app),
+        }
     }
     Ok(exit?)
 }

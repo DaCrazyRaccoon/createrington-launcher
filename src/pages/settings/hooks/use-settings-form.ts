@@ -7,6 +7,12 @@ import {
 } from "@/lib/curseforge";
 import { isFailure } from "@/lib/failure";
 import type { GameFailure } from "@/lib/game";
+import {
+  parseSize,
+  sizeFields,
+  SIZE_NOT_WHOLE,
+  type WhilePlaying,
+} from "@/lib/gameWindow";
 import type { GameFailureKind } from "@/lib/generated/GameFailureKind";
 import {
   getLauncherSettings,
@@ -18,7 +24,13 @@ import {
   type StartPage,
 } from "@/lib/settings";
 import type { Theme } from "@/lib/theme";
-import { refusal, useDraft, type Draft, type Store } from "@/hooks/use-draft";
+import {
+  refusal,
+  useDraft,
+  type Draft,
+  type Refusal,
+  type Store,
+} from "@/hooks/use-draft";
 
 export type SettingsValues = {
   memoryMb: number;
@@ -27,6 +39,12 @@ export type SettingsValues = {
   extraFlagsOn: boolean;
   environment: string;
   environmentOn: boolean;
+  windowWidth: string;
+  windowHeight: string;
+  windowSizeOn: boolean;
+  fullscreen: boolean;
+  whilePlaying: WhilePlaying;
+  backAfterGame: boolean;
   discordPresence: boolean;
   discordShowsModpack: boolean;
   discordShowsServer: boolean;
@@ -59,6 +77,12 @@ const FIELDS: Partial<Record<GameFailureKind, keyof SettingsValues>> = {
   flag: "extraFlags",
   environment: "environment",
   java: "java",
+  "window-size": "windowWidth",
+};
+
+const SIZE_REFUSED: Refusal<SettingsValues> = {
+  field: "windowWidth",
+  message: SIZE_NOT_WHOLE,
 };
 
 export function isJvmDefault(values: SettingsValues): boolean {
@@ -81,6 +105,12 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     extraFlagsOn,
     environment,
     environmentOn,
+    windowWidth: sizeFields(stored.windowSize).width,
+    windowHeight: sizeFields(stored.windowSize).height,
+    windowSizeOn: stored.windowSizeOn,
+    fullscreen: stored.fullscreen,
+    whilePlaying: stored.whilePlaying,
+    backAfterGame: stored.backAfterGame,
     discordPresence: stored.discordPresence,
     discordShowsModpack: stored.discordShowsModpack,
     discordShowsServer: stored.discordShowsServer,
@@ -103,8 +133,18 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
 
 function changeOf(
   changes: Partial<Omit<SettingsValues, "curseforgeKey">>,
+  stored: SettingsValues,
 ): LauncherChange {
-  const { java, ...launcher } = changes;
+  const { java, windowWidth, windowHeight, ...launcher } = changes;
+  const sized = windowWidth !== undefined || windowHeight !== undefined;
+  const size = sized
+    ? parseSize(
+        windowWidth ?? stored.windowWidth,
+        windowHeight ?? stored.windowHeight,
+      )
+    : null;
+  const on = changes.windowSizeOn ?? stored.windowSizeOn;
+  if (sized && size === null && on) throw SIZE_REFUSED;
   return {
     ...launcher,
     java:
@@ -113,6 +153,7 @@ function changeOf(
         : java === null
           ? { kind: "launcher" }
           : { kind: "own", path: java },
+    windowSize: size ?? undefined,
   };
 }
 
@@ -149,8 +190,13 @@ export function useSettingsForm(): SettingsForm {
     };
   }, []);
 
+  const values = stored && keyStatus ? valuesOf(stored, keyStatus) : null;
+
   const store: Store<SettingsValues> = async (changes, settled) => {
+    if (!values) return;
     const { curseforgeKey, ...launcher } = changes;
+    const change =
+      Object.keys(launcher).length > 0 && changeOf(launcher, values);
     if (typeof curseforgeKey === "string") {
       const status = await storeKey(curseforgeKey).catch((error: unknown) => {
         throw refusal<SettingsValues>("curseforgeKey", error);
@@ -158,8 +204,8 @@ export function useSettingsForm(): SettingsForm {
       setKeyStatus(status);
       settled(["curseforgeKey"]);
     }
-    if (Object.keys(launcher).length > 0) {
-      const saved = await saveLauncherSettings(changeOf(launcher)).catch(
+    if (change) {
+      const saved = await saveLauncherSettings(change).catch(
         (error: unknown) => {
           throw refusal<SettingsValues>(fieldOf(error), error);
         },
@@ -168,7 +214,6 @@ export function useSettingsForm(): SettingsForm {
     }
   };
 
-  const values = stored && keyStatus ? valuesOf(stored, keyStatus) : null;
   const draft = useDraft(values, SCOPE, store);
 
   return {

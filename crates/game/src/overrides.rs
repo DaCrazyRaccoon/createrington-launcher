@@ -3,6 +3,7 @@ use serde::Serialize;
 
 use crate::{
     game::{settings_of, Game},
+    game_window::WindowSize,
     java::JavaInfo,
     memory,
     settings::{self, InstanceSettings},
@@ -37,6 +38,24 @@ pub struct OwnText {
     pub text: String,
 }
 
+/// An instance whose game window opens with a size of its own instead of the launcher's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct OwnWindowSize {
+    pub instance: Instance,
+    pub size: WindowSize,
+}
+
+/// An instance with its own choice of a switch instead of the launcher's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct OwnSwitch {
+    pub instance: Instance,
+    pub on: bool,
+}
+
 /// The instances that use their own value of a launcher setting, one list per setting.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -46,6 +65,8 @@ pub struct Overrides {
     pub java: Vec<OwnJava>,
     pub flags: Vec<OwnText>,
     pub environment: Vec<OwnText>,
+    pub window_size: Vec<OwnWindowSize>,
+    pub fullscreen: Vec<OwnSwitch>,
 }
 
 impl Game {
@@ -82,6 +103,18 @@ impl Game {
                     text: own.environment.clone(),
                 });
             }
+            if let Some(size) = own.window_size {
+                overrides.window_size.push(OwnWindowSize {
+                    instance: instance.clone(),
+                    size,
+                });
+            }
+            if let Some(on) = own.fullscreen {
+                overrides.fullscreen.push(OwnSwitch {
+                    instance: instance.clone(),
+                    on,
+                });
+            }
         }
         overrides
     }
@@ -92,6 +125,7 @@ mod tests {
     use super::*;
     use crate::{
         changes::{MemoryChoice, OptionsChange},
+        game_window::{FullscreenChoice, WindowSizeChoice},
         testing::{game_in, instance_in, other_instance_in, scratch_dir},
         JvmContext,
     };
@@ -132,6 +166,60 @@ mod tests {
         assert!(overrides.java.is_empty());
         assert!(overrides.flags.is_empty());
         assert!(overrides.environment.is_empty());
+        assert!(overrides.window_size.is_empty());
+        assert!(overrides.fullscreen.is_empty());
+    }
+
+    #[tokio::test]
+    async fn instances_with_their_own_window_are_named_with_it() {
+        let dir = scratch_dir("overrides-window");
+        let game = game_in(&dir);
+        let first = instance_in(&dir).await;
+        let second = other_instance_in(&dir).await;
+        game.save_options(
+            &first,
+            NO_CONTEXT,
+            OptionsChange {
+                window_size: Some(WindowSizeChoice::Custom {
+                    width: 1280,
+                    height: 720,
+                }),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+        game.save_options(
+            &second,
+            NO_CONTEXT,
+            OptionsChange {
+                fullscreen: Some(FullscreenChoice::Custom { on: false }),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let overrides = game.overrides(&[first.clone(), second.clone()]).await;
+
+        assert_eq!(
+            overrides.window_size,
+            vec![OwnWindowSize {
+                instance: first,
+                size: WindowSize {
+                    width: 1280,
+                    height: 720
+                },
+            }]
+        );
+        assert_eq!(
+            overrides.fullscreen,
+            vec![OwnSwitch {
+                instance: second,
+                on: false,
+            }]
+        );
+        assert!(overrides.memory.is_empty());
     }
 
     #[tokio::test]

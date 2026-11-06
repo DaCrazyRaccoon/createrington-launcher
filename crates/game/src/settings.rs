@@ -8,7 +8,10 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::fs;
 
-use crate::preferences::{readable, InterfaceScale, ReduceMotion, StartPage, Theme};
+use crate::{
+    game_window::{readable_size, WhilePlaying, WindowSize},
+    preferences::{readable, InterfaceScale, ReduceMotion, StartPage, Theme},
+};
 
 const FORMAT: u32 = 1;
 
@@ -37,6 +40,26 @@ pub(crate) struct LauncherSettings {
     pub environment: String,
     #[serde(skip_serializing_if = "is_off")]
     pub environment_on: bool,
+    /// The size the game window opens with for every instance without a size of its own, as typed.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "readable_size"
+    )]
+    pub window_size: Option<WindowSize>,
+    /// Whether the size is asked of the game. Off until the player turns it on: the game decides.
+    #[serde(skip_serializing_if = "is_off")]
+    pub window_size_on: bool,
+    /// Whether the game of every instance without a choice of its own starts in fullscreen.
+    #[serde(skip_serializing_if = "is_off")]
+    pub fullscreen: bool,
+    #[serde(
+        skip_serializing_if = "WhilePlaying::is_default",
+        deserialize_with = "readable"
+    )]
+    pub while_playing: WhilePlaying,
+    /// Whether the window minimised for the game comes back once the game closes.
+    #[serde(skip_serializing_if = "is_on")]
+    pub back_after_game: bool,
     #[serde(skip_serializing_if = "is_on")]
     pub discord_presence: bool,
     /// Whether Discord is told the modpack's name and icon.
@@ -172,6 +195,11 @@ impl Default for LauncherSettings {
             extra_jvm_flags_on: false,
             environment: String::new(),
             environment_on: false,
+            window_size: None,
+            window_size_on: false,
+            fullscreen: false,
+            while_playing: WhilePlaying::default(),
+            back_after_game: true,
             discord_presence: true,
             discord_shows_modpack: true,
             discord_shows_server: false,
@@ -230,6 +258,15 @@ pub(crate) struct InstanceSettings {
     pub environment: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub environment_on: Option<bool>,
+    /// The size this instance's game window opens with instead of the launcher's.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "readable_size"
+    )]
+    pub window_size: Option<WindowSize>,
+    /// Whether this instance's game starts in fullscreen, instead of the launcher's choice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fullscreen: Option<bool>,
     #[serde(rename = "memoryMb", skip_serializing)]
     pub memory_before_launcher_settings: Option<u64>,
     #[serde(flatten)]
@@ -249,6 +286,8 @@ impl Default for InstanceSettings {
             extra_jvm_flags_on: None,
             environment: String::new(),
             environment_on: None,
+            window_size: None,
+            fullscreen: None,
             memory_before_launcher_settings: None,
             unknown: Map::new(),
         }
@@ -715,6 +754,73 @@ mod tests {
             })
         );
         assert_eq!(load::<LauncherSettings>(&path).await, chosen);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn game_window_settings_are_stored_unless_the_default_and_a_size_out_of_range_is_dropped()
+    {
+        let dir = scratch_dir("settings-game-window");
+        let launcher = dir.join("settings.json");
+        let instance = dir.join("launcher.json");
+        let size = WindowSize {
+            width: 1280,
+            height: 720,
+        };
+        let chosen = LauncherSettings {
+            window_size: Some(size),
+            window_size_on: true,
+            fullscreen: true,
+            while_playing: WhilePlaying::Closed,
+            back_after_game: false,
+            ..LauncherSettings::default()
+        };
+        save(&launcher, &chosen).await.unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(&launcher).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "format": 1,
+                "windowSize": { "width": 1280, "height": 720 },
+                "windowSizeOn": true,
+                "fullscreen": true,
+                "whilePlaying": "closed",
+                "backAfterGame": false
+            })
+        );
+        assert_eq!(load::<LauncherSettings>(&launcher).await, chosen);
+
+        let own = InstanceSettings {
+            window_size: Some(size),
+            fullscreen: Some(false),
+            ..InstanceSettings::default()
+        };
+        save(&instance, &own).await.unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(&instance).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "format": 1,
+                "windowSize": { "width": 1280, "height": 720 },
+                "fullscreen": false
+            })
+        );
+        assert_eq!(load::<InstanceSettings>(&instance).await, own);
+
+        std::fs::write(
+            &launcher,
+            br#"{"windowSize":{"width":40,"height":720},"windowSizeOn":true,"whilePlaying":"gone"}"#,
+        )
+        .unwrap();
+        let read: LauncherSettings = load(&launcher).await;
+        assert_eq!(read.window_size, None);
+        assert!(read.window_size_on);
+        assert_eq!(read.while_playing, WhilePlaying::Minimised);
+        assert!(read.back_after_game);
+        std::fs::write(&instance, br#"{"windowSize":"big","fullscreen":true}"#).unwrap();
+        let read: InstanceSettings = load(&instance).await;
+        assert_eq!(read.window_size, None);
+        assert_eq!(read.fullscreen, Some(true));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

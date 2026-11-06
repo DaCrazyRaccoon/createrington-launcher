@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import {
   Button,
   Input,
@@ -16,6 +15,7 @@ import {
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
 import { javaName, type JvmSettings } from "@/lib/jvm";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
+import { useRevealFocus } from "@/hooks/use-reveal-focus";
 import { JavaSelect } from "@/components/java-select";
 import { SettingRow } from "@/components/ui/setting-rows";
 
@@ -120,19 +120,7 @@ function TypedRow({
   const { draft } = form;
   const problem = draft.refusal?.field === text ? draft.refusal.message : null;
   const custom = draft.values?.[own] === true;
-  const input = useRef<HTMLInputElement>(null);
-  const focusing = useRef(false);
-
-  useEffect(() => {
-    const field = input.current;
-    if (!custom || !focusing.current || !field) return;
-    focusing.current = false;
-    const frame = requestAnimationFrame(() => {
-      field.focus();
-      field.setSelectionRange(field.value.length, field.value.length);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [custom]);
+  const [input, reveal] = useRevealFocus(custom);
 
   return (
     <OverrideRow
@@ -142,7 +130,7 @@ function TypedRow({
       own={custom}
       disabled={disabled}
       onChoose={(next) => {
-        focusing.current = next;
+        reveal(next);
         form.choose(row, next);
       }}
     >
