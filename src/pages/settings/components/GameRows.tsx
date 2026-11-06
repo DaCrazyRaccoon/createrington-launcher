@@ -4,6 +4,7 @@ import {
   isJvmDefault,
   type SettingsForm,
 } from "@/pages/settings/hooks/use-settings-form";
+import { BackupRows } from "@/pages/settings/components/BackupRows";
 import { OwnValues } from "@/pages/settings/components/OwnValues";
 import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { WindowRows } from "@/pages/settings/components/WindowRows";
@@ -180,6 +181,11 @@ export function GameRows({
         form={form}
         overrides={overrides}
         playing={playing}
+        onOpenOptions={onOpenOptions}
+      />
+      <BackupRows
+        form={form}
+        overrides={overrides}
         onOpenOptions={onOpenOptions}
       />
     </>

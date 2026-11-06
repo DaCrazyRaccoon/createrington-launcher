@@ -207,24 +207,6 @@ impl WindowSizeChoice {
     }
 }
 
-/// Where the game of an instance takes its fullscreen choice from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum FullscreenChoice {
-    Launcher,
-    Custom { on: bool },
-}
-
-impl FullscreenChoice {
-    pub(crate) fn own(self) -> Option<bool> {
-        match self {
-            Self::Launcher => None,
-            Self::Custom { on } => Some(on),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -360,7 +342,5 @@ mod tests {
             .checked(),
             Err(WindowSizeRefused)
         );
-        assert_eq!(FullscreenChoice::Launcher.own(), None);
-        assert_eq!(FullscreenChoice::Custom { on: true }.own(), Some(true));
     }
 }

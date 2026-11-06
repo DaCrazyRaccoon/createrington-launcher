@@ -94,6 +94,8 @@ const PLAYING_HINT = "The game is running";
 const BUSY_HINT = "The launcher is busy";
 const CHANGING_HINT = "A world is being changed";
 const NO_WORLD_HINT = "This zip holds no world";
+const AUTOMATIC_HINT =
+  "Made by the launcher when the game closed. Only the last few of these are kept";
 const LOADING_ROWS = 4;
 const COPIED_FOR_MS = 2000;
 
@@ -584,8 +586,17 @@ export function SavesPage({
         <WorldIcon url={world?.iconUrl ?? null} />
         <div className="flex min-w-0 flex-col gap-0.5">
           <CutOffName name={name} />
-          <span className="text-muted-foreground truncate text-xs">
-            {backup.file}
+          <span className="flex h-5 min-w-0 items-center gap-1.5">
+            {backup.automatic && (
+              <Hint text={AUTOMATIC_HINT} side="bottom">
+                <Pill tabIndex={0} tone="neutral">
+                  Automatic
+                </Pill>
+              </Hint>
+            )}
+            <span className="text-muted-foreground min-w-0 truncate text-xs">
+              {backup.file}
+            </span>
           </span>
         </div>
         <TwoLines

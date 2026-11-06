@@ -20,6 +20,9 @@ pub use level::NbtError;
 pub const SAVES_DIR: &str = "saves";
 /// The folder of an instance the game writes its own world backups to, and the launcher too.
 pub const BACKUPS_DIR: &str = "backups";
+const ZIP: &str = ".zip";
+/// What a backup the launcher made by itself ends with, so it is told apart from one the player made.
+const AUTO_SUFFIX: &str = ".auto.zip";
 const ICON: &str = "icon.png";
 const STATS_DIR: &str = "stats";
 const MAX_ICON_BYTES: u64 = 4 * 1024 * 1024;
@@ -91,6 +94,30 @@ pub struct Backup {
     /// When the zip was written, in seconds since 1970.
     pub made_at: u64,
     pub bytes: u64,
+    /// Made by the launcher once the game had ended. Only these are removed to keep the last few.
+    pub automatic: bool,
+}
+
+/// The worlds of an instance as they were when its game started: when each was last saved. Tells after the game which were played.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorldsBefore {
+    saved: HashMap<String, Option<SystemTime>>,
+}
+
+impl WorldsBefore {
+    fn played(&self, folder: &str, saved: Option<SystemTime>) -> bool {
+        self.saved.get(folder) != Some(&saved)
+    }
+}
+
+/// What backing up the worlds played came to.
+#[derive(Debug, Default)]
+pub struct BackedUp {
+    pub backups: Vec<Backup>,
+    /// The older automatic backups that went, by file name.
+    pub removed: Vec<String>,
+    /// Why a world was not backed up, the first time it happened. The other worlds were still tried.
+    pub problem: Option<SavesError>,
 }
 
 /// How a backup comes back.
@@ -215,7 +242,7 @@ impl Saves {
     pub async fn backups(&self, instance: &Instance) -> Result<Vec<Backup>, SavesError> {
         let folder = Self::backups_folder(instance);
         let known = Arc::clone(&self.known_backups);
-        blocking(move || backups(&folder, &known)).await
+        blocking(move || backups_in(&folder, &known)).await
     }
 
     /// The world's `icon.png`, the picture the game shows in its world list.
@@ -252,7 +279,7 @@ impl Saves {
         instance: &Instance,
         file: &str,
     ) -> Result<PathBuf, SavesError> {
-        if !files::is_plain_name(file) || !file.to_ascii_lowercase().ends_with(".zip") {
+        if !files::is_plain_name(file) || !is_zip(file) {
             return Err(SavesError::UnknownBackup);
         }
         let path = Self::backups_folder(instance).join(file);
@@ -275,15 +302,55 @@ impl Saves {
         let folder = folder.to_owned();
         blocking(move || {
             fs::create_dir_all(&backups).map_err(SavesError::BackUp)?;
-            let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
-            let file = format!(
-                "{}.zip",
-                files::free_name(&backups, &format!("{stamp}_{folder}"), ".zip")
-            );
-            let path = backups.join(&file);
-            files::zip_world(&world, &folder, &path).map_err(SavesError::BackUp)?;
-            log::info!("backed up the world {folder} as {file}");
-            backup_of(&path, file).ok_or_else(|| SavesError::BackUp(io::ErrorKind::NotFound.into()))
+            zip_into(&backups, &world, &folder, &stamp_now(), ZIP)
+        })
+        .await
+    }
+
+    /// When each world of the instance was last saved, taken before its game starts. A missing saves folder holds no worlds.
+    pub async fn worlds_before(&self, instance: &Instance) -> WorldsBefore {
+        let folder = Self::folder(instance);
+        blocking(move || Ok(worlds_before(&folder)))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Zips every world the game saved since `before`, as `<date>_<folder>.auto.zip`, and then removes the oldest automatic backups of that world beyond `kept`. The player's own backups stay. `starting` is told how many worlds there are to back up, before the first zip, and not at all when there is none. For once the game has ended: it does not ask whether the game runs.
+    pub async fn back_up_played(
+        &self,
+        instance: &Instance,
+        before: WorldsBefore,
+        kept: u32,
+        starting: impl FnOnce(usize) + Send + 'static,
+    ) -> Result<BackedUp, SavesError> {
+        let _changing = self.change(instance, || false)?;
+        let saves = Self::folder(instance);
+        let backups = Self::backups_folder(instance);
+        let known = Arc::clone(&self.known_backups);
+        blocking(move || {
+            let played: Vec<(String, PathBuf)> = world_folders(&saves)?
+                .into_iter()
+                .filter(|(folder, path)| before.played(folder, saved_at(path)))
+                .collect();
+            if played.is_empty() {
+                return Ok(BackedUp::default());
+            }
+            starting(played.len());
+            fs::create_dir_all(&backups).map_err(SavesError::BackUp)?;
+            let stamp = stamp_now();
+            let mut made = BackedUp::default();
+            for (folder, world) in played {
+                match zip_into(&backups, &world, &folder, &stamp, AUTO_SUFFIX) {
+                    Ok(backup) => made.backups.push(backup),
+                    Err(error) => {
+                        log::warn!("the world {folder} was not backed up: {error}");
+                        made.problem.get_or_insert(error);
+                        continue;
+                    }
+                }
+                made.removed.extend(prune(&backups, &folder, kept, &known));
+            }
+            Ok(made)
         })
         .await
     }
@@ -299,7 +366,7 @@ impl Saves {
         let zip = self.backup_file(instance, file).await?;
         let _changing = self.change(instance, game_running)?;
         let saves = Self::folder(instance);
-        let stem = file[..file.len() - ".zip".len()].to_owned();
+        let stem = file[..file.len() - ZIP.len()].to_owned();
         blocking(move || {
             let layout = files::backup_layout(&zip)
                 .map_err(SavesError::BadBackup)?
@@ -444,6 +511,86 @@ fn discard(path: &Path) -> Result<(), SavesError> {
     .map_err(SavesError::Restore)
 }
 
+fn is_zip(file: &str) -> bool {
+    file.to_ascii_lowercase().ends_with(ZIP)
+}
+
+fn is_automatic(file: &str) -> bool {
+    file.to_ascii_lowercase().ends_with(AUTO_SUFFIX)
+}
+
+fn stamp_now() -> String {
+    chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string()
+}
+
+/// When the world was last saved: the game writes `level.dat` on every save. `None` for a world without one.
+fn saved_at(world: &Path) -> Option<SystemTime> {
+    fs::metadata(world.join(files::LEVEL_DAT))
+        .and_then(|metadata| metadata.modified())
+        .ok()
+}
+
+fn worlds_before(saves: &Path) -> WorldsBefore {
+    let saved = world_folders(saves)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(folder, path)| {
+            let saved = saved_at(&path);
+            (folder, saved)
+        })
+        .collect();
+    WorldsBefore { saved }
+}
+
+/// Zips the world into the backups folder as `<stamp>_<folder><suffix>`, a name nothing has yet, and answers the backup.
+fn zip_into(
+    backups: &Path,
+    world: &Path,
+    folder: &str,
+    stamp: &str,
+    suffix: &str,
+) -> Result<Backup, SavesError> {
+    let file = format!(
+        "{}{suffix}",
+        files::free_name(backups, &format!("{stamp}_{folder}"), suffix)
+    );
+    let path = backups.join(&file);
+    files::zip_world(world, folder, &path).map_err(SavesError::BackUp)?;
+    log::info!("backed up the world {folder} as {file}");
+    backup_of(&path, file).ok_or_else(|| SavesError::BackUp(io::ErrorKind::NotFound.into()))
+}
+
+/// Deletes the automatic backups of the world beyond the newest `kept`. Answers the names of the ones that went.
+fn prune(
+    backups: &Path,
+    folder: &str,
+    kept: u32,
+    known: &Mutex<HashMap<PathBuf, KnownBackup>>,
+) -> Vec<String> {
+    let listed = match backups_in(backups, known) {
+        Ok(listed) => listed,
+        Err(error) => {
+            log::warn!("the older backups of {folder} stay: {error}");
+            return Vec::new();
+        }
+    };
+    listed
+        .into_iter()
+        .filter(|backup| backup.automatic && backup.folder.as_deref() == Some(folder))
+        .skip(kept as usize)
+        .filter_map(|backup| match fs::remove_file(backups.join(&backup.file)) {
+            Ok(()) => {
+                log::info!("removed the automatic backup {}", backup.file);
+                Some(backup.file)
+            }
+            Err(error) => {
+                log::warn!("the automatic backup {} stays: {error}", backup.file);
+                None
+            }
+        })
+        .collect()
+}
+
 fn list(saves: &Path, game_running: bool) -> Result<Vec<World>, SavesError> {
     let mut worlds: Vec<World> = world_folders(saves)?
         .into_iter()
@@ -567,7 +714,7 @@ fn sizes(
     Ok(measured)
 }
 
-fn backups(
+fn backups_in(
     folder: &Path,
     known: &Mutex<HashMap<PathBuf, KnownBackup>>,
 ) -> Result<Vec<Backup>, SavesError> {
@@ -582,8 +729,8 @@ fn backups(
         .flatten()
         .filter_map(|entry| {
             let file = entry.file_name().into_string().ok()?;
-            let zip = file.to_ascii_lowercase().ends_with(".zip");
-            if !zip || !files::is_plain_name(&file) || !entry.file_type().ok()?.is_file() {
+            if !is_zip(&file) || !files::is_plain_name(&file) || !entry.file_type().ok()?.is_file()
+            {
                 return None;
             }
             let path = entry.path();
@@ -627,13 +774,14 @@ fn backup_of(path: &Path, file: String) -> Option<Backup> {
         layout
             .folder
             .clone()
-            .unwrap_or_else(|| file[..file.len() - ".zip".len()].to_owned())
+            .unwrap_or_else(|| file[..file.len() - ZIP.len()].to_owned())
     });
     Some(Backup {
         name: layout.and_then(|layout| layout.level.name),
         folder,
         made_at: modified_at(&metadata),
         bytes: metadata.len(),
+        automatic: is_automatic(&file),
         file,
     })
 }
@@ -1033,6 +1181,96 @@ mod tests {
         saves.delete_backup(&instance, &backup.file).await.unwrap();
         assert!(!saves.is_changing(&instance.id));
         assert!(saves.backups(&instance).await.unwrap().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_worlds_the_game_saved_are_backed_up_and_only_the_last_few_automatic_ones_stay() {
+        let dir = scratch("auto-backups");
+        let instance = instance_in(&dir).await;
+        let played = world(&instance, "New World", "Base");
+        let untouched = world(&instance, "Other", "Other world");
+        let saves = Saves::new();
+        let level = played.join(files::LEVEL_DAT);
+        let saved_at = |seconds: u64| {
+            fs::File::options()
+                .write(true)
+                .open(&level)
+                .unwrap()
+                .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+                .unwrap();
+        };
+        saved_at(1_000);
+        let manual = saves.back_up(&instance, "New World", idle).await.unwrap();
+        assert!(!manual.automatic);
+
+        let before = saves.worlds_before(&instance).await;
+        let nothing = saves
+            .back_up_played(&instance, before.clone(), 2, |_| {
+                panic!("nothing to back up")
+            })
+            .await
+            .unwrap();
+        assert!(nothing.backups.is_empty() && nothing.removed.is_empty());
+        assert!(nothing.problem.is_none());
+
+        let mut told = Vec::new();
+        for round in 1..=3u64 {
+            saved_at(1_000 + round);
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let made = saves
+                .back_up_played(&instance, before.clone(), 2, move |count| {
+                    sender.send(count).unwrap()
+                })
+                .await
+                .unwrap();
+            told.push(receiver.recv().unwrap());
+            assert_eq!(made.backups.len(), 1, "round {round}");
+            let backup = &made.backups[0];
+            assert!(backup.automatic);
+            assert!(
+                backup.file.contains("_New World") && backup.file.ends_with(".auto.zip"),
+                "{}",
+                backup.file
+            );
+            assert_eq!(backup.folder.as_deref(), Some("New World"));
+            assert_eq!(made.removed.len(), usize::from(round == 3));
+            assert!(made.problem.is_none());
+            assert!(!saves.is_changing(&instance.id));
+        }
+        assert_eq!(told, [1, 1, 1]);
+
+        let listed = saves.backups(&instance).await.unwrap();
+        let automatic: Vec<&Backup> = listed.iter().filter(|backup| backup.automatic).collect();
+        assert_eq!(automatic.len(), 2, "{listed:?}");
+        assert!(listed.iter().any(|backup| backup.file == manual.file));
+        assert!(listed
+            .iter()
+            .all(|backup| backup.folder.as_deref() == Some("New World")));
+        assert_eq!(listed.len(), 3);
+
+        fs::write(untouched.join("region").join("r.0.0.mca"), b"new chunk").unwrap();
+        fs::remove_dir_all(&played).unwrap();
+        let new = world(&instance, "Fresh", "Fresh world");
+        let _ = new;
+        let made = saves
+            .back_up_played(&instance, before, 2, |_| {})
+            .await
+            .unwrap();
+        let folders: Vec<Option<&str>> = made
+            .backups
+            .iter()
+            .map(|backup| backup.folder.as_deref())
+            .collect();
+        assert_eq!(folders, [Some("Fresh")], "{made:?}");
+
+        let held = saves.change(&instance, idle).unwrap();
+        let busy = saves
+            .back_up_played(&instance, WorldsBefore::default(), 2, |_| {})
+            .await
+            .unwrap_err();
+        assert_eq!(busy.kind(), SavesFailureKind::Busy);
+        drop(held);
         let _ = fs::remove_dir_all(&dir);
     }
 

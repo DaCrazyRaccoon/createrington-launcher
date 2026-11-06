@@ -1,6 +1,8 @@
 use std::{
     collections::{HashMap, HashSet},
-    fmt, io,
+    fmt,
+    future::Future,
+    io,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -19,6 +21,7 @@ use tokio::{
 };
 
 use crate::{
+    backups::{AutoBackups, BackupsMade},
     crash::{self, CrashCause},
     error::GameError,
     game_window::{DuringGame, GameWindow},
@@ -126,6 +129,8 @@ pub struct GameExit {
     pub cause: Option<CrashCause>,
     /// The post-exit command failed. The run of the game itself is as the other fields say.
     pub post_exit: Option<HookFailure>,
+    /// The worlds played were backed up once the game had ended. `None` when none was, or when the backups are off.
+    pub backups: Option<BackupsMade>,
 }
 
 impl GameExit {
@@ -137,6 +142,7 @@ impl GameExit {
             code: None,
             cause: None,
             post_exit: None,
+            backups: None,
         }
     }
 }
@@ -406,6 +412,13 @@ impl Game {
         DuringGame::of(&launcher)
     }
 
+    /// Whether the worlds played in this instance are backed up once its game has ended, and how many backups of a world stay.
+    pub async fn auto_backups(&self, instance: &Instance) -> AutoBackups {
+        let _saving = self.saving.lock().await;
+        let (launcher, own) = self.settings(instance).await;
+        AutoBackups::of(&launcher, &own)
+    }
+
     /// What the window needs before it is built, read from the settings in one go.
     pub async fn window_settings(&self) -> WindowSettings {
         let _saving = self.saving.lock().await;
@@ -426,12 +439,21 @@ impl Game {
         quick_play: Option<QuickPlay<'_>>,
         on_window: impl FnOnce(),
     ) -> Result<GameExit, GameError> {
-        self.play_when(instance, profile, player, quick_play, || Ok(()), on_window)
-            .await
+        self.play_when(
+            instance,
+            profile,
+            player,
+            quick_play,
+            || Ok(()),
+            on_window,
+            || async { None },
+        )
+        .await
     }
 
-    /// Starts the game as `play` does, once `allowed` lets it. `allowed` is asked after the game counts as running, so whatever it asks about and that checks `is_any_running` before it starts cannot start next to this game.
-    pub async fn play_when(
+    /// Starts the game as `play` does, once `allowed` lets it. `allowed` is asked after the game counts as running, so whatever it asks about and that checks `is_any_running` before it starts cannot start next to this game. `after_exit` runs once the game has ended and before the post-exit command, while the game still counts as running; what it answers goes on the exit.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn play_when<After: Future<Output = Option<BackupsMade>>>(
         &self,
         instance: &Instance,
         profile: &LaunchProfile,
@@ -439,6 +461,7 @@ impl Game {
         quick_play: Option<QuickPlay<'_>>,
         allowed: impl FnOnce() -> Result<(), GameError>,
         on_window: impl FnOnce(),
+        after_exit: impl FnOnce() -> After,
     ) -> Result<GameExit, GameError> {
         let (_playing, stop) = self.claim(&instance.id).ok_or(GameError::AlreadyRunning)?;
         allowed()?;
@@ -588,6 +611,14 @@ impl Game {
         } else {
             log::info!("Minecraft was closed");
         }
+        let after = after_exit();
+        tokio::pin!(after);
+        let backups = loop {
+            tokio::select! {
+                made = &mut after => break made,
+                _ = stop.notified() => {}
+            }
+        };
         let post_exit = run_hook(Hook::PostExit).await.err();
         Ok(GameExit {
             crashed,
@@ -595,6 +626,7 @@ impl Game {
             code: status.code(),
             cause,
             post_exit,
+            backups,
         })
     }
 
@@ -1219,6 +1251,7 @@ mod tests {
                 code: Some(0),
                 cause: None,
                 post_exit: None,
+                backups: None,
             }
         );
         assert!(!game.is_running(&instance.id));
@@ -1251,6 +1284,7 @@ mod tests {
                 code: Some(3),
                 cause: None,
                 post_exit: None,
+                backups: None,
             }
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -1273,6 +1307,7 @@ mod tests {
                 code: Some(1),
                 cause: Some(CrashCause::OutOfMemory),
                 post_exit: None,
+                backups: None,
             }
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -1598,6 +1633,7 @@ mod tests {
                     Err(GameError::from(InstallError::Repairing))
                 },
                 || {},
+                || async { None },
             )
             .await;
 
@@ -2155,6 +2191,51 @@ mod tests {
 
         assert_eq!(exit.unwrap(), GameExit::stopped_early());
         assert!(!dir.join("logs").join(LOG).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn what_runs_after_the_exit_comes_before_the_post_exit_command_and_outlasts_a_stop() {
+        let (game, instance, profile, dir) = game("play-after-exit").await;
+        let script = hook_script(&dir);
+        set_launcher_hooks(&game, "", "", &format!("\"{script}\" fail")).await;
+        let marker = dir.join("after-exit");
+
+        let exit = game
+            .play_when(
+                &instance,
+                &profile,
+                player("matej"),
+                None,
+                || Ok(()),
+                || {},
+                || async {
+                    assert!(game.is_running(&instance.id));
+                    assert!(game.stop(&instance.id));
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    std::fs::write(&marker, "ran").unwrap();
+                    Some(BackupsMade {
+                        worlds: 2,
+                        problem: None,
+                    })
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(!exit.crashed && !exit.stopped);
+        assert_eq!(
+            exit.backups,
+            Some(BackupsMade {
+                worlds: 2,
+                problem: None,
+            })
+        );
+        assert!(marker.is_file());
+        assert_eq!(
+            exit.post_exit.map(|failure| failure.problem),
+            Some("The post-exit command ended with exit code 7.".to_owned())
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1,3 +1,4 @@
+mod backups;
 mod changes;
 mod crash;
 mod error;
@@ -15,6 +16,10 @@ mod settings;
 mod share;
 mod window;
 
+pub use backups::{
+    AutoBackupSettings, AutoBackups, BackupsKept, BackupsKeptChoice, BackupsKeptSetting,
+    BackupsMade, SwitchChoice,
+};
 pub use changes::{
     InstanceOptions, JavaChoice, LauncherChange, LauncherValues, MemoryChoice, OptionsChange,
 };
@@ -22,8 +27,7 @@ pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind};
 pub use game::{Game, GameExit, Player, Playtime, QuickPlay, WindowSettings};
 pub use game_window::{
-    DuringGame, FullscreenChoice, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeChoice,
-    WindowSizeRefused,
+    DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeChoice, WindowSizeRefused,
 };
 pub use hooks::{Hook, HookFailure, HookRefused, HookSettings, LauncherHooks};
 pub use java::JavaInfo;
@@ -31,7 +35,7 @@ pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, LauncherJvm, OtherJava};
 pub use logs::LogsUsage;
 pub use memory::MemorySettings;
-pub use overrides::{Overrides, OwnJava, OwnMemory, OwnSwitch, OwnText, OwnWindowSize};
+pub use overrides::{Overrides, OwnCount, OwnJava, OwnMemory, OwnSwitch, OwnText, OwnWindowSize};
 pub use preferences::{
     InterfaceScale, InterfaceScaleSetting, Opening, ReduceMotion, StartPage, Theme,
 };

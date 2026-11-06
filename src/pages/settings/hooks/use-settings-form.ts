@@ -51,6 +51,8 @@ export type SettingsValues = {
   fullscreen: boolean;
   whilePlaying: WhilePlaying;
   backAfterGame: boolean;
+  backupsOnExit: boolean;
+  backupsKept: number;
   discordPresence: boolean;
   discordShowsModpack: boolean;
   discordShowsServer: boolean;
@@ -126,6 +128,8 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     fullscreen: stored.fullscreen,
     whilePlaying: stored.whilePlaying,
     backAfterGame: stored.backAfterGame,
+    backupsOnExit: stored.backupsOnExit,
+    backupsKept: stored.backupsKept.count,
     discordPresence: stored.discordPresence,
     discordShowsModpack: stored.discordShowsModpack,
     discordShowsServer: stored.discordShowsServer,

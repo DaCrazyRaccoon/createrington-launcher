@@ -51,7 +51,7 @@ import { chooseTheme } from "@/lib/theme";
 import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
 import type { LaunchRequest } from "@/lib/shortcuts";
 import { onCloseRequested, showWindow } from "@/lib/window";
-import { showFailure, showFinished } from "@/lib/toasts";
+import { showBackedUp, showFailure, showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
 import { LibraryPage } from "@/pages/library/LibraryPage";
@@ -151,6 +151,7 @@ export function MainScreen({
         const now = latest.current;
         if (now && !now.busy) now.run();
       }),
+    (made) => showBackedUp(made, modpack.name),
     onInstanceDescribed,
   );
   const settings = useSettingsForm();

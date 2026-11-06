@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { toast } from "@createrington/ui";
 import { FailureToast } from "../components/failure-toast";
 import { FinishedToast, type ToastAction } from "../components/finished-toast";
+import { backedUpText, backupProblemText, type BackupsMade } from "./backups";
 import { isFailure } from "./failure";
 import type { Finished } from "./mainAction";
 
@@ -98,6 +99,24 @@ export function showSaved(
             },
           }
         : undefined,
+      onClose: () => forget(id),
+    }),
+  );
+}
+
+export function showBackedUp(made: BackupsMade, modpack: string): void {
+  const id = `backups-${++count}`;
+  if (made.problem !== null) {
+    const message = backupProblemText(made, modpack);
+    show(id, () =>
+      createElement(FailureToast, { message, onClose: () => forget(id) }),
+    );
+    return;
+  }
+  show(id, () =>
+    createElement(FinishedToast, {
+      title: "Worlds backed up",
+      description: backedUpText(made, modpack),
       onClose: () => forget(id),
     }),
   );
