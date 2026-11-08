@@ -78,9 +78,9 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
             })
           }
         />
-        <Hint text="Revert" side="top">
+        <Hint text="Reset" side="top">
           <IconButton
-            label="Revert"
+            label="Reset"
             className="size-8"
             disabled={playing || !own}
             onClick={() =>
