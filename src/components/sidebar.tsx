@@ -44,7 +44,6 @@ import { InstanceMenu } from "@/components/instance-menu";
 import { PlayerHead } from "@/components/player-head";
 import { StatusDot } from "@/components/status-dot";
 import { NavItem } from "@/components/ui/nav-item";
-import { Pill } from "@/components/ui/pill";
 import { Row } from "@/components/ui/row";
 import { StillImage } from "@/components/ui/still-image";
 
@@ -84,7 +83,6 @@ interface SidebarProps {
 const PLAYING_HINT = "The game is running";
 const SWITCH_WAITS = "Wait for the downloads to finish";
 const NEWER_NOTE = "Update available";
-const OFFLINE = "Offline";
 
 function updatesNote(count: number): string {
   return count === 1 ? "1 update available" : `${count} updates available`;
@@ -471,14 +469,8 @@ export function Sidebar({
               />
             }
             label={profile.name}
-            note={collapsed && profile.offline ? OFFLINE : undefined}
             collapsed={collapsed}
-            trailing={
-              <>
-                {profile.offline && <Pill tone="neutral">{OFFLINE}</Pill>}
-                <ChevronsUpDown className="mr-1 size-4 shrink-0" />
-              </>
-            }
+            trailing={<ChevronsUpDown className="mr-1 size-4 shrink-0" />}
           />
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="min-w-52">
