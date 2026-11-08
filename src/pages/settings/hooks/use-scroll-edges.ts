@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useState, type RefCallback } from "react";
 
 export interface ScrollEdges {
   above: boolean;
@@ -9,14 +9,12 @@ const NONE: ScrollEdges = { above: false, below: false };
 const SLACK_PX = 1;
 
 export function useScrollEdges<T extends HTMLElement>(): [
-  RefObject<T | null>,
+  RefCallback<T>,
   ScrollEdges,
 ] {
-  const area = useRef<T>(null);
   const [edges, setEdges] = useState<ScrollEdges>(NONE);
 
-  useLayoutEffect(() => {
-    const element = area.current;
+  const area = useCallback((element: T | null) => {
     if (!element) return;
     const measure = () => {
       const above = element.scrollTop > SLACK_PX;
@@ -30,13 +28,13 @@ export function useScrollEdges<T extends HTMLElement>(): [
     measure();
     const resized = new ResizeObserver(measure);
     resized.observe(element);
-    for (const child of element.children) resized.observe(child);
+    if (element.firstElementChild) resized.observe(element.firstElementChild);
     element.addEventListener("scroll", measure, { passive: true });
     return () => {
       resized.disconnect();
       element.removeEventListener("scroll", measure);
     };
-  });
+  }, []);
 
   return [area, edges];
 }
