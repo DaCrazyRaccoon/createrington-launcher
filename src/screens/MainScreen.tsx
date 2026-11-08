@@ -12,19 +12,19 @@ import { isSection, useNavigation, type Page } from "@/hooks/use-navigation";
 import { usePresencePage } from "@/screens/hooks/use-presence-page";
 import type { Session } from "@/hooks/use-session";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
-import { useAppearance } from "@/screens/main/hooks/use-appearance";
-import { useDraftGuard } from "@/screens/main/hooks/use-draft-guard";
-import { useGamePages } from "@/screens/main/hooks/use-game-pages";
-import { useInstanceAction } from "@/screens/main/hooks/use-instance-action";
-import { useInstanceOpening } from "@/screens/main/hooks/use-instance-opening";
-import { useMainNotices } from "@/screens/main/hooks/use-main-notices";
-import { usePackPages } from "@/screens/main/hooks/use-pack-pages";
+import { useAppearance } from "@/screens/hooks/use-appearance";
+import { useDraftGuard } from "@/screens/hooks/use-draft-guard";
+import { useGamePages } from "@/screens/hooks/use-game-pages";
+import { useInstanceAction } from "@/screens/hooks/use-instance-action";
+import { useInstanceOpening } from "@/screens/hooks/use-instance-opening";
+import { useMainNotices } from "@/screens/hooks/use-main-notices";
+import { usePackPages } from "@/screens/hooks/use-pack-pages";
 import {
   usePendingRequests,
   type PendingJoin,
   type PendingRun,
-} from "@/screens/main/hooks/use-pending-requests";
-import { useViewSync } from "@/screens/main/hooks/use-view-sync";
+} from "@/screens/hooks/use-pending-requests";
+import { useViewSync } from "@/screens/hooks/use-view-sync";
 import { samePlayer, type Profile } from "@/lib/auth";
 import { stopGame } from "@/lib/game";
 import type { Instance } from "@/lib/instances";
