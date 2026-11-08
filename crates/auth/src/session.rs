@@ -37,7 +37,6 @@ use crate::{
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
-/// A kept token is used at start only while it lasts this long, so the session it gives does not run out at once.
 const KEPT_MARGIN: Duration = Duration::from_secs(10 * 60);
 const RENEWAL_HOLD: Duration = Duration::from_secs(30);
 const RENEWAL_HOLD_CAP: Duration = Duration::from_secs(5 * 60);
@@ -187,9 +186,7 @@ impl fmt::Debug for SignedInPlayer {
     }
 }
 
-/// The sign-in state of every account on this machine. Holds the app's access token in memory only. Every token of the
-/// sign-in chain is also kept in the keyring with its expiry and used until it runs out, so a start asks only for what ran
-/// out, and the game can start while Microsoft cannot be reached.
+/// The sign-in state of every account on this machine, with each account's sign-in tokens kept in the keyring until they run out.
 pub struct Auth {
     client_id: Option<String>,
     http: Client,
@@ -515,8 +512,6 @@ impl Auth {
         }
     }
 
-    /// Microsoft could not be reached: the account stays signed in with its stored profile and
-    /// verdict, and with its stored Minecraft token while that lasts. The app is asked as usual.
     async fn go_offline(&self, uuid: &str, error: AuthError) -> Result<Option<Profile>, AuthError> {
         let Some(account) = self.roster().list.find(uuid).cloned() else {
             return Err(error);
@@ -618,10 +613,6 @@ impl Auth {
         self.settle(uuid, session).await.map(Some)
     }
 
-    /// The account's Minecraft session from the tokens kept in the keyring, asking only for those
-    /// that ran out: the profile with a Minecraft token that lasts, a new Minecraft token with an
-    /// XSTS token that lasts, a new XSTS token with an Xbox Live token that lasts. A kept token the
-    /// service refuses is dropped and the next one is tried. `None` when Microsoft has to be asked.
     async fn kept_session(
         &self,
         uuid: &str,
@@ -689,7 +680,6 @@ impl Auth {
         Ok(None)
     }
 
-    /// The token kept in this entry while it lasts long enough to start with.
     async fn kept(&self, store: &Arc<dyn TokenStore>) -> Option<Kept> {
         let entry = match self.with_store(store, |store| store.load()).await {
             Ok(entry) => entry?,
@@ -1546,7 +1536,6 @@ fn owned_by(profile: &Profile, uuid: &str) -> bool {
     plain_uuid(&profile.uuid) == plain_uuid(uuid)
 }
 
-/// The service refused the token itself, so the token is dropped and the one before it in the chain is tried.
 fn is_refusal(error: &AuthError) -> bool {
     matches!(
         error,

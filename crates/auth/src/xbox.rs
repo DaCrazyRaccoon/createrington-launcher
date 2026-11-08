@@ -36,7 +36,6 @@ struct TokenResponse {
 }
 
 impl TokenResponse {
-    /// Counted between the two times Xbox Live gave, so a wrong clock on either side does not shorten or stretch it.
     fn lifetime(&self) -> Duration {
         let parse = |time: &Option<String>| {
             chrono::DateTime::parse_from_rfc3339(time.as_deref()?)

@@ -42,8 +42,6 @@ pub struct KeyringStore {
     form: Form,
 }
 
-/// How an entry holds its text. Windows keeps a password as UTF-16, which halves the room of an
-/// entry, so the long tokens of the sign-in chain are kept as their UTF-8 bytes.
 #[derive(Clone, Copy)]
 enum Form {
     Password,

@@ -2,9 +2,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-/// No token of the chain lasts longer than this; a longer one in the keyring was not written by this launcher.
 const LONGEST_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-/// How far the clock may have gone back since a token was kept before the token is no longer trusted.
 const CLOCK_SLACK: Duration = Duration::from_secs(5 * 60);
 
 /// A token of the sign-in chain as the keyring keeps it between runs.
