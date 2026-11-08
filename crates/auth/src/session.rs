@@ -23,7 +23,7 @@ use tokio::sync::{watch, Mutex, RwLock};
 use crate::{
     accounts::{Account, AccountStore, Accounts},
     app::{self, Admitted, AppAccess, AppAnswer},
-    error::{AuthError, PlayerError, StoreError},
+    error::{AuthError, PlayerError, StoreError, XstsError},
     kept::{self, Kept},
     loopback::Loopback,
     membership::{plain_uuid, Membership, MembershipStore},
@@ -1553,7 +1553,7 @@ fn is_refusal(error: &AuthError) -> bool {
         AuthError::Service {
             status: 401 | 403,
             ..
-        }
+        } | AuthError::Xsts(XstsError::Other(_))
     )
 }
 
@@ -2774,6 +2774,59 @@ mod tests {
             vault.minecraft_token_of("abc").unwrap().0,
             "minecraft-token-2"
         );
+    }
+
+    #[tokio::test]
+    async fn kept_xbox_token_xsts_refuses_with_an_unknown_code_falls_back_to_microsoft() {
+        let unknown = r#"{"Identity":"0","XErr":2148916230,"Message":""}"#;
+        let (server, asked) = app_answering(vec![
+            (401, unknown),
+            (200, MICROSOFT_TOKENS),
+            (200, XBOX_TOKEN),
+            (200, XBOX_TOKEN),
+            (200, MINECRAFT_LOGIN),
+            (200, MINECRAFT_PROFILE),
+        ])
+        .await;
+        let vault = after_last_run(Duration::ZERO);
+        MemoryVault::put(&vault.xbox, "xbox-user-token", None, 24 * HOUR);
+        let auth = cold_start(&server, vault.clone());
+
+        let profile = auth.restore().await.unwrap().unwrap();
+
+        assert_eq!(profile.uuid, "abc");
+        assert_eq!(
+            paths(&asked),
+            [
+                "post /xsts/authorize",
+                "post /token",
+                "post /user/authenticate",
+                "post /xsts/authorize",
+                "post /authentication/login_with_xbox",
+                "get /minecraft/profile"
+            ]
+        );
+        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token-2"));
+        assert_eq!(auth.accounts().active.as_deref(), Some("abc"));
+    }
+
+    #[tokio::test]
+    async fn kept_xbox_token_of_an_account_xbox_turns_away_signs_it_out() {
+        let child = r#"{"Identity":"0","XErr":2148916238,"Message":""}"#;
+        let (server, asked) = app_answering(vec![(401, child)]).await;
+        let vault = after_last_run(Duration::ZERO);
+        MemoryVault::put(&vault.xbox, "xbox-user-token", None, 24 * HOUR);
+        let auth = cold_start(&server, vault.clone());
+
+        let restored = auth.restore().await;
+
+        assert!(
+            matches!(restored, Err(AuthError::Xsts(XstsError::ChildAccount))),
+            "{restored:?}"
+        );
+        assert_eq!(paths(&asked), ["post /xsts/authorize"]);
+        assert_eq!(vault.token_of("abc"), None);
+        assert_eq!(vault.xbox("abc").load().unwrap(), None);
     }
 
     #[tokio::test]
