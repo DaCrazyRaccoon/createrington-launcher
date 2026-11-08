@@ -12,7 +12,6 @@ const CONTENT_PX = 300;
 
 let observers = 0;
 let disconnects = 0;
-let latest: ScrollEdges | null = null;
 
 class FakeResizeObserver {
   constructor() {
@@ -26,10 +25,13 @@ class FakeResizeObserver {
 
 function Probe({ count }: { count: number }) {
   const [ref, edges] = useScrollEdges<HTMLDivElement>();
-  latest = edges;
   return createElement(
     "div",
-    { ref },
+    {
+      ref,
+      "data-above": String(edges.above),
+      "data-below": String(edges.below),
+    },
     createElement("div", null, String(count)),
   );
 }
@@ -42,6 +44,13 @@ describe("useScrollEdges", () => {
     const element = host.firstElementChild;
     if (!(element instanceof HTMLElement)) throw new Error("nothing rendered");
     return element;
+  }
+
+  function edges(): ScrollEdges {
+    return {
+      above: area().dataset.above === "true",
+      below: area().dataset.below === "true",
+    };
   }
 
   function scrollTo(top: number) {
@@ -69,11 +78,11 @@ describe("useScrollEdges", () => {
 
   test("shows only the edge that has something scrolled past it", () => {
     scrollTo(0);
-    expect(latest).toEqual({ above: false, below: true });
+    expect(edges()).toEqual({ above: false, below: true });
     scrollTo(100);
-    expect(latest).toEqual({ above: true, below: true });
+    expect(edges()).toEqual({ above: true, below: true });
     scrollTo(CONTENT_PX - VIEW_PX);
-    expect(latest).toEqual({ above: true, below: false });
+    expect(edges()).toEqual({ above: true, below: false });
   });
 
   test("keeps one observer across renders", () => {
