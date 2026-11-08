@@ -6,27 +6,28 @@ import {
   SelectValue,
   Switch,
 } from "@createrington/ui";
+import { RotateCcw } from "lucide-react";
 import type {
   SettingsForm,
   SettingsValues,
 } from "@/pages/settings/hooks/use-settings-form";
-import { OwnValues } from "@/pages/settings/components/OwnValues";
+import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import {
   GAMES_OWN_SIZE,
+  isGamesOwnSize,
+  parseSize,
+  SIZE_HINT,
+  SIZE_HINT_FULLSCREEN,
   sizeText,
   WHILE_PLAYING,
   type WhilePlaying,
 } from "@/lib/gameWindow";
 import type { Overrides } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
-import { useRevealFocus } from "@/hooks/use-reveal-focus";
 import { WindowSizeFields } from "@/components/window-size-fields";
-import {
-  SettingBlock,
-  SettingRow,
-  SettingsSection,
-  SettingText,
-} from "@/components/ui/setting-rows";
+import { Hint } from "@/components/ui/hint";
+import { IconButton } from "@/components/ui/icon-button";
+import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.game;
 const ON = "On";
@@ -47,64 +48,53 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
     refusal?.field === "windowWidth" || refusal?.field === "windowHeight"
       ? refusal.message
       : null;
-  const shown = values?.windowSizeOn === true;
-  const [width, reveal] = useRevealFocus(shown);
   if (!values) return null;
-
-  const turn = (on: boolean) => {
-    reveal(on);
-    const filled =
-      on && values.windowWidth === "" && values.windowHeight === ""
-        ? {
-            windowWidth: String(GAMES_OWN_SIZE.width),
-            windowHeight: String(GAMES_OWN_SIZE.height),
-          }
-        : {};
-    draft.change({ windowSizeOn: on, ...filled });
-  };
+  const size = parseSize(values.windowWidth, values.windowHeight);
+  const own = size === null || !isGamesOwnSize(size);
 
   return (
-    <SettingBlock setting={ROWS.windowSize} className="flex flex-col gap-2">
-      <div className="flex min-h-9 items-center justify-between gap-4">
-        <div>
-          <SettingText
-            setting={ROWS.windowSize}
-            hint={problem ?? undefined}
-            problem={problem !== null}
-          />
-          <OwnValues
-            name={ROWS.windowSize.name}
-            owners={
-              overrides?.windowSize.map(({ instance, size }) => ({
-                instance,
-                value: sizeText(size),
-              })) ?? null
-            }
-            onOpen={onOpenOptions}
-          />
-        </div>
-        <Switch
-          checked={shown}
+    <OverriddenRow
+      setting={ROWS.windowSize}
+      hint={problem ?? (values.fullscreen ? SIZE_HINT_FULLSCREEN : SIZE_HINT)}
+      problem={problem !== null}
+      owners={
+        overrides?.windowSize.map(({ instance, size }) => ({
+          instance,
+          value: sizeText(size),
+        })) ?? null
+      }
+      onOpenOptions={onOpenOptions}
+    >
+      <div className="flex items-center gap-2">
+        <WindowSizeFields
+          width={values.windowWidth}
+          height={values.windowHeight}
           disabled={playing}
-          className="disabled:cursor-default"
-          aria-label={`${ROWS.windowSize.name} on`}
-          onCheckedChange={turn}
+          problem={problem !== null}
+          onChange={(side, value) =>
+            draft.change({
+              windowWidth: side === "width" ? value : values.windowWidth,
+              windowHeight: side === "height" ? value : values.windowHeight,
+            })
+          }
         />
+        <Hint text="Revert" side="top">
+          <IconButton
+            label="Revert"
+            className="size-8"
+            disabled={playing || !own}
+            onClick={() =>
+              draft.change({
+                windowWidth: String(GAMES_OWN_SIZE.width),
+                windowHeight: String(GAMES_OWN_SIZE.height),
+              })
+            }
+          >
+            <RotateCcw />
+          </IconButton>
+        </Hint>
       </div>
-      <WindowSizeFields
-        width={values.windowWidth}
-        height={values.windowHeight}
-        disabled={playing || !shown}
-        problem={problem !== null}
-        widthRef={width}
-        onChange={(side, value) =>
-          draft.change({
-            windowWidth: side === "width" ? value : values.windowWidth,
-            windowHeight: side === "height" ? value : values.windowHeight,
-          })
-        }
-      />
-    </SettingBlock>
+    </OverriddenRow>
   );
 }
 
@@ -119,31 +109,25 @@ export function WindowRows(props: WindowRowsProps) {
     <>
       <SettingsSection title="Window">
         <SizeRow {...props} />
-        <SettingBlock
+        <OverriddenRow
           setting={ROWS.fullscreen}
-          className="flex min-h-9 items-center justify-between gap-4"
-        >
-          <div>
-            <SettingText setting={ROWS.fullscreen} />
-            <OwnValues
-              name={ROWS.fullscreen.name}
-              owners={
-                overrides?.fullscreen.map(({ instance, on }) => ({
-                  instance,
-                  value: on ? ON : OFF,
-                })) ?? null
-              }
-              onOpen={onOpenOptions}
+          owners={
+            overrides?.fullscreen.map(({ instance, on }) => ({
+              instance,
+              value: on ? ON : OFF,
+            })) ?? null
+          }
+          onOpenOptions={onOpenOptions}
+          control={
+            <Switch
+              checked={values.fullscreen}
+              disabled={playing}
+              className="disabled:cursor-default"
+              aria-label={ROWS.fullscreen.name}
+              onCheckedChange={(on) => change({ fullscreen: on })}
             />
-          </div>
-          <Switch
-            checked={values.fullscreen}
-            disabled={playing}
-            className="disabled:cursor-default"
-            aria-label={ROWS.fullscreen.name}
-            onCheckedChange={(on) => change({ fullscreen: on })}
-          />
-        </SettingBlock>
+          }
+        />
       </SettingsSection>
       <SettingsSection title="While playing">
         <SettingRow setting={ROWS.whilePlaying}>

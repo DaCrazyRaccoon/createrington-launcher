@@ -1,5 +1,6 @@
 import { BACKUPS_HINT, BACKUPS_NAME, KEPT_HINT, KEPT_NAME } from "./backups";
 import { searchQueryOf, SITE_LABELS } from "./contents";
+import { SIZE_HINT } from "./gameWindow";
 import { HOOK_ROWS, HOOK_VARIABLES, type Hook } from "./hooks";
 import { CACHE_HINT } from "./troubleshooting";
 
@@ -74,7 +75,7 @@ export const SETTINGS = {
     },
     windowSize: {
       name: "Window size",
-      hint: "Width and height the game opens with",
+      hint: SIZE_HINT,
       words: ["resolution", "game window"],
     },
     fullscreen: {
@@ -125,9 +126,9 @@ export const SETTINGS = {
       words: ["startup", "automatic", "content updates"],
     },
     site: {
-      name: "Default site",
-      hint: "The site Add content and Add instance open on",
-      words: [SITE_LABELS.curseforge, SITE_LABELS.modrinth],
+      name: "Default source",
+      hint: "The source Add content and Add instance open on",
+      words: [SITE_LABELS.curseforge, SITE_LABELS.modrinth, "site", "platform"],
     },
     createrington: {
       name: "Createrington",
@@ -158,7 +159,7 @@ export const SETTINGS = {
     },
     motion: {
       name: "Reduce motion",
-      hint: "Fades and slides of pages, dialogs and the save bar",
+      hint: "Animations and transitions in the launcher",
       words: ["animations", "accessibility"],
     },
     frame: {

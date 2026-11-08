@@ -1,11 +1,10 @@
-import { Button } from "@createrington/ui";
 import { RotateCcw } from "lucide-react";
 import {
   isJvmDefault,
   type SettingsForm,
 } from "@/pages/settings/hooks/use-settings-form";
 import { BackupRows } from "@/pages/settings/components/BackupRows";
-import { OwnValues } from "@/pages/settings/components/OwnValues";
+import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { WindowRows } from "@/pages/settings/components/WindowRows";
 import { javaName } from "@/lib/jvm";
@@ -16,10 +15,9 @@ import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { JavaSelect } from "@/components/java-select";
 import { MemorySlider } from "@/components/ui/memory-slider";
 import {
-  SettingBlock,
+  SettingAction,
   SettingRow,
   SettingsSection,
-  SettingText,
 } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.game;
@@ -66,66 +64,52 @@ export function GameRows({
   return (
     <>
       <SettingsSection title="Memory">
-        <SettingBlock
+        <OverriddenRow
           setting={ROWS.memory}
-          className="flex min-h-9 items-center justify-between gap-4"
-        >
-          <div>
-            <SettingText setting={ROWS.memory} />
-            <OwnValues
-              name={ROWS.memory.name}
-              owners={
-                overrides?.memory.map(({ instance, memoryMb }) => ({
-                  instance,
-                  value: gigabytes(memoryMb),
-                })) ?? null
-              }
-              onOpen={onOpenOptions}
+          owners={
+            overrides?.memory.map(({ instance, memoryMb }) => ({
+              instance,
+              value: gigabytes(memoryMb),
+            })) ?? null
+          }
+          onOpenOptions={onOpenOptions}
+          control={
+            <MemorySlider
+              label={ROWS.memory.name}
+              memoryMb={values.memoryMb}
+              range={stored.memory}
+              disabled={playing}
+              onMove={chooseMemory}
+              onChoose={chooseMemory}
             />
-          </div>
-          <MemorySlider
-            label={ROWS.memory.name}
-            memoryMb={values.memoryMb}
-            range={stored.memory}
-            disabled={playing}
-            onMove={chooseMemory}
-            onChoose={chooseMemory}
-          />
-        </SettingBlock>
+          }
+        />
       </SettingsSection>
       <SettingsSection title="Java">
-        <SettingBlock
+        <OverriddenRow
           setting={ROWS.java}
-          className="flex min-h-9 items-center justify-between gap-4"
-        >
-          <div>
-            <SettingText
-              setting={ROWS.java}
-              hint={javaProblem ?? undefined}
-              problem={javaProblem !== null}
+          hint={javaProblem ?? undefined}
+          problem={javaProblem !== null}
+          owners={
+            overrides?.java.map(({ instance, path, java }) => ({
+              instance,
+              value: java ? javaName(java) : path,
+            })) ?? null
+          }
+          onOpenOptions={onOpenOptions}
+          control={
+            <JavaSelect
+              label={ROWS.java.name}
+              options={javaOptions}
+              chosen={values.java}
+              launcherLabel={LAUNCHER_JAVA}
+              disabled={playing}
+              className="max-w-60"
+              align="end"
+              onChoose={(path) => draft.change({ java: path })}
             />
-            <OwnValues
-              name={ROWS.java.name}
-              owners={
-                overrides?.java.map(({ instance, path, java }) => ({
-                  instance,
-                  value: java ? javaName(java) : path,
-                })) ?? null
-              }
-              onOpen={onOpenOptions}
-            />
-          </div>
-          <JavaSelect
-            label={ROWS.java.name}
-            options={javaOptions}
-            chosen={values.java}
-            launcherLabel={LAUNCHER_JAVA}
-            disabled={playing}
-            className="max-w-60"
-            align="end"
-            onChoose={(path) => draft.change({ java: path })}
-          />
-        </SettingBlock>
+          }
+        />
         <TypedRow
           setting={ROWS.flags}
           example={FLAGS_EXAMPLE}
@@ -149,11 +133,8 @@ export function GameRows({
           onOpenOptions={onOpenOptions}
         />
         <SettingRow setting={ROWS.reset}>
-          <Button
-            variant="outline"
+          <SettingAction
             tone="destructive"
-            size="sm"
-            className="mb-1"
             disabled={playing || isJvmDefault(values)}
             onClick={() =>
               draft.change({
@@ -166,8 +147,8 @@ export function GameRows({
             }
           >
             <RotateCcw />
-            Reset to defaults
-          </Button>
+            Reset
+          </SettingAction>
         </SettingRow>
       </SettingsSection>
       <WindowRows

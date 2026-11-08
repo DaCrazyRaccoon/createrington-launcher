@@ -1,14 +1,10 @@
 import { Switch } from "@createrington/ui";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
-import { OwnValues } from "@/pages/settings/components/OwnValues";
+import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { keptLabel } from "@/lib/backups";
 import type { Overrides } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
-import {
-  SettingBlock,
-  SettingsSection,
-  SettingText,
-} from "@/components/ui/setting-rows";
+import { SettingsSection } from "@/components/ui/setting-rows";
 import { ValueSlider } from "@/components/ui/value-slider";
 
 const ROWS = SETTINGS.game;
@@ -33,57 +29,45 @@ export function BackupRows({
 
   return (
     <SettingsSection title="Backups">
-      <SettingBlock
+      <OverriddenRow
         setting={ROWS.backups}
-        className="flex min-h-9 items-center justify-between gap-4"
-      >
-        <div>
-          <SettingText setting={ROWS.backups} />
-          <OwnValues
-            name={ROWS.backups.name}
-            owners={
-              overrides?.backupsOnExit.map(({ instance, on }) => ({
-                instance,
-                value: on ? ON : OFF,
-              })) ?? null
-            }
-            onOpen={onOpenOptions}
+        owners={
+          overrides?.backupsOnExit.map(({ instance, on }) => ({
+            instance,
+            value: on ? ON : OFF,
+          })) ?? null
+        }
+        onOpenOptions={onOpenOptions}
+        control={
+          <Switch
+            checked={values.backupsOnExit}
+            aria-label={ROWS.backups.name}
+            onCheckedChange={(on) => draft.change({ backupsOnExit: on })}
           />
-        </div>
-        <Switch
-          checked={values.backupsOnExit}
-          aria-label={ROWS.backups.name}
-          onCheckedChange={(on) => draft.change({ backupsOnExit: on })}
-        />
-      </SettingBlock>
-      <SettingBlock
+        }
+      />
+      <OverriddenRow
         setting={ROWS.backupsKept}
-        className="flex min-h-9 items-center justify-between gap-4"
-      >
-        <div>
-          <SettingText setting={ROWS.backupsKept} />
-          <OwnValues
-            name={ROWS.backupsKept.name}
-            owners={
-              overrides?.backupsKept.map(({ instance, count }) => ({
-                instance,
-                value: keptLabel(count),
-              })) ?? null
-            }
-            onOpen={onOpenOptions}
+        owners={
+          overrides?.backupsKept.map(({ instance, count }) => ({
+            instance,
+            value: keptLabel(count),
+          })) ?? null
+        }
+        onOpenOptions={onOpenOptions}
+        control={
+          <ValueSlider
+            label={ROWS.backupsKept.name}
+            value={values.backupsKept}
+            min={stored.backupsKept.min}
+            max={stored.backupsKept.max}
+            step={1}
+            show={String}
+            onMove={chooseKept}
+            onChoose={chooseKept}
           />
-        </div>
-        <ValueSlider
-          label={ROWS.backupsKept.name}
-          value={values.backupsKept}
-          min={stored.backupsKept.min}
-          max={stored.backupsKept.max}
-          step={1}
-          show={String}
-          onMove={chooseKept}
-          onChoose={chooseKept}
-        />
-      </SettingBlock>
+        }
+      />
     </SettingsSection>
   );
 }

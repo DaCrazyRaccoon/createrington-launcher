@@ -3,6 +3,8 @@ import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
 import {
   GAMES_OWN_SIZE,
+  SIZE_HINT,
+  SIZE_HINT_FULLSCREEN,
   sizeFields,
   type GameWindowSettings,
 } from "@/lib/gameWindow";
@@ -10,7 +12,6 @@ import { useRevealFocus } from "@/hooks/use-reveal-focus";
 import { WindowSizeFields } from "@/components/window-size-fields";
 
 const SIZE_NAME = "Window size";
-const SIZE_HINT = "Width and height the game opens with";
 const FULLSCREEN_NAME = "Fullscreen";
 
 interface WindowRowsProps {
@@ -28,13 +29,17 @@ function SizeRow({ settings, form, disabled }: WindowRowsProps) {
     refusal?.field === "windowWidth" || refusal?.field === "windowHeight"
       ? refusal.message
       : null;
-  const launcher = sizeFields(settings.launcherSize);
+  const launcher = sizeFields(settings.launcherSize ?? GAMES_OWN_SIZE);
   const values = draft.values;
+  const fullscreen =
+    values?.fullscreenOwn === true
+      ? values.fullscreen
+      : settings.launcherFullscreen;
 
   return (
     <OverrideRow
       name={SIZE_NAME}
-      hint={problem ?? SIZE_HINT}
+      hint={problem ?? (fullscreen ? SIZE_HINT_FULLSCREEN : SIZE_HINT)}
       problem={problem !== null}
       own={own}
       disabled={disabled}

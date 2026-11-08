@@ -46,9 +46,7 @@ export function HooksRows({
       </SettingsSection>
       <SettingsSection title={ROWS.variables.name}>
         <SettingBlock setting={ROWS.variables} className="flex flex-col gap-3">
-          <p className="text-muted-foreground max-w-[60ch] text-xs">
-            {ROWS.variables.hint}
-          </p>
+          <p className="text-muted-foreground text-xs">{ROWS.variables.hint}</p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
             {HOOK_VARIABLES.map(({ name, meaning }) => (
               <Fragment key={name}>
