@@ -39,6 +39,7 @@ export function AccountRows({
   )
     ? accounts
     : [profile, ...accounts];
+  const handsOver = downloading && listed.length > 1;
 
   return (
     <SettingsSection title="Signed in">
@@ -81,15 +82,25 @@ export function AccountRows({
                       </Button>
                     </Hint>
                   )}
-                  <Button
-                    variant="outline"
-                    tone="destructive"
-                    size="sm"
-                    onClick={() => onSignOut(account.uuid)}
+                  <Hint
+                    text={SWITCH_WAITS}
+                    side="top"
+                    when={() => active && handsOver}
                   >
-                    <LogOut />
-                    Sign out
-                  </Button>
+                    <Button
+                      variant="outline"
+                      tone="destructive"
+                      size="sm"
+                      aria-disabled={active && handsOver}
+                      className="aria-disabled:cursor-default aria-disabled:opacity-50"
+                      onClick={() => {
+                        if (!(active && handsOver)) onSignOut(account.uuid);
+                      }}
+                    >
+                      <LogOut />
+                      Sign out
+                    </Button>
+                  </Hint>
                 </div>
               </ListRow>
             );

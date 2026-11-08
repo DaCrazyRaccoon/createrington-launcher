@@ -260,6 +260,7 @@ export function Sidebar({
   const others = accounts.filter(
     (account) => !samePlayer(account.uuid, profile.uuid),
   );
+  const handsOver = downloading && others.length > 0;
   const modpackName = useRef<HTMLSpanElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const inLibrary = navigation.inLibrary;
@@ -497,10 +498,19 @@ export function Sidebar({
             </Hint>
           ))}
           {others.length > 0 && <DropdownMenuSeparator />}
-          <DropdownMenuItem onSelect={onSignOut}>
-            <LogOut />
-            Sign out
-          </DropdownMenuItem>
+          <Hint text={SWITCH_WAITS} side="right" when={() => handsOver}>
+            <DropdownMenuItem
+              aria-disabled={handsOver}
+              className="aria-disabled:cursor-default aria-disabled:opacity-50"
+              onSelect={(event) => {
+                if (handsOver) event.preventDefault();
+                else onSignOut();
+              }}
+            >
+              <LogOut />
+              Sign out
+            </DropdownMenuItem>
+          </Hint>
           {version && (
             <>
               <DropdownMenuSeparator />

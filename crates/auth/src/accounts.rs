@@ -54,6 +54,15 @@ impl Accounts {
         self.accounts.iter().find(|account| account.uuid == uuid)
     }
 
+    /// Whether signing out of the account, the active one when `None`, makes another account the active one.
+    pub fn hands_over(&self, uuid: Option<&str>) -> bool {
+        let active = match uuid {
+            Some(uuid) => self.is_active(uuid),
+            None => self.active.is_some(),
+        };
+        active && self.accounts.len() > 1
+    }
+
     pub(crate) fn active_account(&self) -> Option<&Account> {
         self.find(self.active.as_deref()?)
     }
@@ -225,6 +234,16 @@ mod tests {
             Some("a")
         );
         assert_eq!(accounts.accounts, [account("a")]);
+    }
+
+    #[test]
+    fn only_signing_out_of_the_active_account_with_others_left_hands_over() {
+        let accounts = listing(&["a", "b"], "a");
+        assert!(accounts.hands_over(None));
+        assert!(accounts.hands_over(Some("A")));
+        assert!(!accounts.hands_over(Some("b")));
+        assert!(!listing(&["a"], "a").hands_over(None));
+        assert!(!Accounts::default().hands_over(None));
     }
 
     #[test]

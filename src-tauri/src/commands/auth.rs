@@ -32,7 +32,11 @@ pub fn auth_cancel_sign_in(auth: State<'_, Auth>) {
 pub async fn auth_sign_out(
     account: Option<String>,
     auth: State<'_, Auth>,
+    installers: State<'_, Installers>,
 ) -> Result<Option<Profile>, AuthFailure> {
+    if auth.accounts().hands_over(account.as_deref()) && !installers.running().is_empty() {
+        return Err(AuthError::Downloading.into());
+    }
     Ok(auth.sign_out(account.as_deref()).await?)
 }
 
