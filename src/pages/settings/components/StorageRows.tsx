@@ -105,9 +105,6 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
           />
         </SettingBlock>
       </SettingsSection>
-      <SettingsSection title="Downloads">
-        <ParallelDownloadsRow form={form} />
-      </SettingsSection>
       <SettingsSection title="Free up space">
         <SettingRow setting={ROWS.unused}>
           <div className="flex shrink-0 items-center gap-3">
@@ -150,13 +147,16 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
           </div>
         </SettingRow>
       </SettingsSection>
+      <SettingsSection>
+        <ParallelDownloadsRow form={form} />
+      </SettingsSection>
       <AlertDialog open={confirmingUnused} onOpenChange={setConfirmingUnused}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove unused game files?</AlertDialogTitle>
             <AlertDialogDescription>
-              No modpack runs on these anymore. A modpack that needs one again
-              downloads it.
+              No instance runs on these anymore. An instance that needs one
+              again downloads it.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {unused && (

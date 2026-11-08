@@ -10,7 +10,7 @@ const BACKING_UP_EVENT = "backing-up";
 
 export const BACKUPS_NAME = "Back up worlds when the game closes";
 export const BACKUPS_HINT =
-  "Zips every world you played into the modpack's backups folder";
+  "Zips every world you played into the instance's backups folder";
 export const KEPT_NAME = "Keep the last";
 export const KEPT_HINT = "Older automatic backups of a world are deleted";
 

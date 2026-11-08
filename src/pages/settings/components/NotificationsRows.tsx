@@ -1,7 +1,5 @@
 import { Switch } from "@createrington/ui";
-import type { LauncherUpdates } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
-import { Choices } from "@/pages/settings/components/Choices";
 import type {
   SettingsForm,
   SettingsValues,
@@ -17,20 +15,15 @@ type NoticeField =
 
 const ROWS = SETTINGS.notifications;
 
-const LAUNCHER_UPDATES: { value: LauncherUpdates; label: string }[] = [
-  { value: "ask", label: "Ask first" },
-  { value: "automatic", label: "Automatic" },
-];
-
 const NOTICES: {
   field: NoticeField;
-  setting: "finished" | "updates" | "crashes" | "failures";
+  setting: "finished" | "failures" | "updates" | "crashes";
   desktopOnly: boolean;
 }[] = [
   { field: "finishedNotifications", setting: "finished", desktopOnly: false },
+  { field: "failureNotifications", setting: "failures", desktopOnly: true },
   { field: "updateNotifications", setting: "updates", desktopOnly: false },
   { field: "crashNotifications", setting: "crashes", desktopOnly: true },
-  { field: "failureNotifications", setting: "failures", desktopOnly: true },
 ];
 
 const DESKTOP_ONLY_HINT = "Shown only as a desktop notification";
@@ -48,24 +41,16 @@ export function NotificationsRows({
 
   return (
     <>
-      <SettingsSection title="Updates">
-        <SettingRow setting={ROWS.launcherUpdates}>
-          <Choices
-            name={ROWS.launcherUpdates.name}
-            value={values.launcherUpdates}
-            options={LAUNCHER_UPDATES}
-            onChoose={(launcherUpdates) => change({ launcherUpdates })}
-          />
-        </SettingRow>
-        <SettingRow setting={ROWS.releaseNotes}>
+      <SettingsSection>
+        <SettingRow setting={ROWS.desktop}>
           <Switch
-            checked={values.releaseNotesShown}
-            aria-label={ROWS.releaseNotes.name}
-            onCheckedChange={(on) => change({ releaseNotesShown: on })}
+            checked={values.desktopNotifications}
+            aria-label={ROWS.desktop.name}
+            onCheckedChange={(on) => change({ desktopNotifications: on })}
           />
         </SettingRow>
       </SettingsSection>
-      <SettingsSection title="Notifications">
+      <SettingsSection>
         {NOTICES.map(({ field, setting, desktopOnly }) => {
           const unseen = desktopOnly && !values.desktopNotifications;
           return (
@@ -86,15 +71,6 @@ export function NotificationsRows({
             </SettingRow>
           );
         })}
-      </SettingsSection>
-      <SettingsSection title="Desktop">
-        <SettingRow setting={ROWS.desktop}>
-          <Switch
-            checked={values.desktopNotifications}
-            aria-label={ROWS.desktop.name}
-            onCheckedChange={(on) => change({ desktopNotifications: on })}
-          />
-        </SettingRow>
       </SettingsSection>
     </>
   );

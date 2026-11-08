@@ -11,6 +11,7 @@ import {
   Gamepad2,
   Hammer,
   HardDrive,
+  Info,
   Package,
   Palette,
   Plug,
@@ -38,24 +39,44 @@ import {
 } from "@/pages/settings/components/SettingsNav";
 import { StorageRows } from "@/pages/settings/components/StorageRows";
 import { TroubleshootingRows } from "@/pages/settings/components/TroubleshootingRows";
+import { ScrollFade } from "@/pages/settings/components/ScrollFade";
 import { useFoundSetting } from "@/pages/settings/hooks/use-found-setting";
 import { useOverrides } from "@/pages/settings/hooks/use-overrides";
+import { useScrollEdges } from "@/pages/settings/hooks/use-scroll-edges";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SaveBar } from "@/components/save-bar";
 import { CloseButton } from "@/components/ui/close-button";
 import { DialogContent } from "@/components/ui/dialog";
+import { Note } from "@/components/ui/note";
+
+const INSTANCES = "Instances";
+const LAUNCHER = "Launcher";
+const MAINTENANCE = "Maintenance";
+const GAME_PLAYING =
+  "Settings that apply when the game starts can change once it closes";
+const HOOKS_PLAYING = "Launch hooks can change once the game closes";
 
 const SECTIONS: NavSection[] = [
   { id: "account", label: "Account", icon: UserRound },
-  { id: "game", label: "Minecraft", icon: Gamepad2 },
-  { id: "hooks", label: "Launch hooks", icon: Terminal },
-  { id: "content", label: "Content", icon: Package },
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
-  { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "integrations", label: "Integrations", icon: Plug },
-  { id: "storage", label: "Storage", icon: HardDrive },
-  { id: "troubleshooting", label: "Troubleshooting", icon: Hammer },
+  { id: "game", label: "Minecraft", icon: Gamepad2, group: INSTANCES },
+  { id: "hooks", label: "Launch hooks", icon: Terminal, group: INSTANCES },
+  { id: "content", label: "Content", icon: Package, group: INSTANCES },
+  { id: "appearance", label: "Appearance", icon: Palette, group: LAUNCHER },
+  {
+    id: "preferences",
+    label: "Preferences",
+    icon: SlidersHorizontal,
+    group: LAUNCHER,
+  },
+  { id: "notifications", label: "Notifications", icon: Bell, group: LAUNCHER },
+  { id: "integrations", label: "Integrations", icon: Plug, group: LAUNCHER },
+  { id: "storage", label: "Storage", icon: HardDrive, group: MAINTENANCE },
+  {
+    id: "troubleshooting",
+    label: "Troubleshooting",
+    icon: Hammer,
+    group: MAINTENANCE,
+  },
 ];
 
 interface SettingsDialogProps {
@@ -76,26 +97,37 @@ interface SettingsDialogProps {
 
 function Section({
   id,
+  notice,
   onClose,
   children,
 }: {
   id: SettingsSection;
+  notice?: string | false;
   onClose: () => void;
   children: ReactNode;
 }) {
   const label = SECTIONS.find((section) => section.id === id)?.label;
+  const [area, edges] = useScrollEdges<HTMLDivElement>();
 
   return (
-    <TabsContent value={id} className="min-h-0 overflow-y-auto" tabIndex={-1}>
-      <div className="bg-background sticky top-0 z-10 px-7 pt-5">
+    <TabsContent value={id} className="flex min-h-0 flex-col" tabIndex={-1}>
+      <div className="relative z-10 shrink-0 px-7 pt-5">
         <div className="flex h-8 items-center justify-between gap-4">
           <h2 className="text-base font-semibold">{label}</h2>
           <CloseButton label="Close" onClick={onClose} />
         </div>
-        <div className="from-background pointer-events-none absolute inset-x-0 top-full h-8 bg-linear-to-b to-transparent" />
+        <ScrollFade side="under" colour="from-background" shown={edges.above} />
       </div>
-      <div className="flex flex-col gap-5 px-7 pt-8 pb-5 group-data-[bar=shown]/bar:pb-22">
-        {children}
+      <div ref={area} className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex flex-col gap-5 px-7 pt-8 pb-5 group-data-[bar=shown]/bar:pb-22">
+          {notice && (
+            <Note tone="neutral" role="status">
+              <Info className="text-muted-foreground size-4 shrink-0" />
+              {notice}
+            </Note>
+          )}
+          {children}
+        </div>
       </div>
     </TabsContent>
   );
@@ -108,8 +140,7 @@ function AboutFooter({ info }: { info: LauncherInfo }) {
       : `v${info.version} · ${channelName(info.channel)}`;
 
   return (
-    <div className="relative -mx-2 -mt-3 -mb-2 flex shrink-0 items-center gap-2 px-3.5 py-3.5">
-      <div className="from-sidebar pointer-events-none absolute inset-x-0 bottom-full h-8 bg-linear-to-t to-transparent" />
+    <div className="-mx-2 -mt-3 -mb-2 flex shrink-0 items-center gap-2 px-3.5 py-3.5">
       <img src={icon} alt="" draggable={false} className="size-6 shrink-0" />
       <div className="min-w-0 text-xs leading-snug break-words">
         <p className="font-medium">Createrington Launcher</p>
@@ -191,7 +222,11 @@ export function SettingsDialog({
                 onSignOut={onSignOut}
               />
             </Section>
-            <Section id="game" onClose={onClose}>
+            <Section
+              id="game"
+              notice={playing && GAME_PLAYING}
+              onClose={onClose}
+            >
               <GameRows
                 form={form}
                 overrides={overrides}
@@ -199,7 +234,11 @@ export function SettingsDialog({
                 onOpenOptions={onOpenOptions}
               />
             </Section>
-            <Section id="hooks" onClose={onClose}>
+            <Section
+              id="hooks"
+              notice={playing && HOOKS_PLAYING}
+              onClose={onClose}
+            >
               <HooksRows
                 form={form}
                 overrides={overrides}
@@ -226,7 +265,7 @@ export function SettingsDialog({
               <StorageRows form={form} open={open} busy={busy} />
             </Section>
             <Section id="troubleshooting" onClose={onClose}>
-              <TroubleshootingRows form={form} open={open} busy={busy} />
+              <TroubleshootingRows form={form} busy={busy} />
             </Section>
             <SaveBar
               draft={draft}

@@ -6,8 +6,9 @@ import {
   SelectValue,
   Switch,
 } from "@createrington/ui";
-import type { StartPage } from "@/lib/settings";
+import type { LauncherUpdates, StartPage } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
+import { Choices } from "@/pages/settings/components/Choices";
 import type {
   SettingsForm,
   SettingsValues,
@@ -22,6 +23,11 @@ const ROWS = SETTINGS.preferences;
 const START_PAGES: { value: StartPage; label: string }[] = [
   { value: "lastOpened", label: "Last opened" },
   { value: "library", label: "Library" },
+];
+
+const LAUNCHER_UPDATES: { value: LauncherUpdates; label: string }[] = [
+  { value: "ask", label: "Ask first" },
+  { value: "automatic", label: "Automatic" },
 ];
 
 const HIDEABLE: {
@@ -47,7 +53,7 @@ export function PreferencesRows({
 
   return (
     <>
-      <SettingsSection title="Start">
+      <SettingsSection>
         <SettingRow setting={ROWS.startPage}>
           <Select
             value={values.startPage}
@@ -68,6 +74,23 @@ export function PreferencesRows({
               ))}
             </SelectContent>
           </Select>
+        </SettingRow>
+      </SettingsSection>
+      <SettingsSection title="Updates">
+        <SettingRow setting={ROWS.launcherUpdates}>
+          <Choices
+            name={ROWS.launcherUpdates.name}
+            value={values.launcherUpdates}
+            options={LAUNCHER_UPDATES}
+            onChoose={(launcherUpdates) => change({ launcherUpdates })}
+          />
+        </SettingRow>
+        <SettingRow setting={ROWS.releaseNotes}>
+          <Switch
+            checked={values.releaseNotesShown}
+            aria-label={ROWS.releaseNotes.name}
+            onCheckedChange={(on) => change({ releaseNotesShown: on })}
+          />
         </SettingRow>
       </SettingsSection>
       <SettingsSection title="Sidebar">

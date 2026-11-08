@@ -58,7 +58,7 @@ export const HOOK_KEYS = {
 >;
 
 export const HOOK_VARIABLES: { name: string; meaning: string }[] = [
-  { name: "$INST_NAME", meaning: "The modpack's name" },
+  { name: "$INST_NAME", meaning: "The instance's name" },
   { name: "$INST_ID", meaning: "The name of its folder" },
   {
     name: "$INST_DIR",
