@@ -11,32 +11,25 @@ import {
 import {
   Check,
   Copy,
-  Eraser,
   FolderOpen,
   RefreshCw,
   RotateCcw,
   Share2,
 } from "lucide-react";
-import { formatSize } from "@/lib/contents";
 import { openLogFolder } from "@/lib/logs";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { showFailure, showSaved } from "@/lib/toasts";
 import {
-  cacheHint,
   getDiagnostics,
   openDataFolder,
   removeJava,
   shareLauncherLog,
-  WEBVIEW_LATER,
 } from "@/lib/troubleshooting";
 import { BusyButton } from "@/pages/settings/components/BusyButton";
-import { ClearCacheDialog } from "@/pages/settings/components/ClearCacheDialog";
-import { useCache } from "@/pages/settings/hooks/use-cache";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { useShare } from "@/hooks/use-share";
 import { LogShareResult } from "@/components/log-share-result";
 import { AlertDialogContent } from "@/components/ui/dialog";
-import { Muted } from "@/components/ui/muted";
 import {
   SettingAction,
   SettingRow,
@@ -49,7 +42,6 @@ const COPIED_FOR_MS = 2000;
 
 interface TroubleshootingRowsProps {
   form: SettingsForm;
-  open: boolean;
   busy: boolean;
 }
 
@@ -78,33 +70,19 @@ function CopyDiagnosticsButton() {
   );
 }
 
-export function TroubleshootingRows({
-  form,
-  open,
-  busy,
-}: TroubleshootingRowsProps) {
-  const cache = useCache(open);
+export function TroubleshootingRows({ form, busy }: TroubleshootingRowsProps) {
   const share = useShare(shareLauncherLog);
-  const [confirmingClear, setConfirmingClear] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [removingJava, setRemovingJava] = useState(false);
   const [resetting, setResetting] = useState(false);
-  const usage = cache.usage;
-
-  function clearCache() {
-    cache
-      .clear()
-      .then(() => showSaved("Cache cleared", `The web cache ${WEBVIEW_LATER}`))
-      .catch(showFailure);
-  }
 
   function reinstallJava() {
     setRemovingJava(true);
     removeJava()
       .then(() =>
         showSaved(
-          "Java removed",
-          "It is downloaded again the next time a modpack starts or installs",
+          "Java will be reinstalled",
+          "It is downloaded again the next time an instance starts or installs",
         ),
       )
       .catch(showFailure)
@@ -141,21 +119,6 @@ export function TroubleshootingRows({
           </SettingAction>
         </SettingRow>
       </SettingsSection>
-      <SettingsSection title="Cache">
-        <SettingRow setting={ROWS.clearCache} hint={cacheHint(usage)}>
-          <div className="flex shrink-0 items-center gap-3">
-            {usage && <Muted>{formatSize(usage.total)}</Muted>}
-            <BusyButton
-              busy={busy}
-              working={cache.clearing}
-              onClick={() => setConfirmingClear(true)}
-            >
-              <Eraser />
-              Clear
-            </BusyButton>
-          </div>
-        </SettingRow>
-      </SettingsSection>
       <SettingsSection title="Bug report">
         <SettingRow setting={ROWS.diagnostics}>
           <CopyDiagnosticsButton />
@@ -171,7 +134,7 @@ export function TroubleshootingRows({
         </SettingRow>
         <LogShareResult state={share.state} />
       </SettingsSection>
-      <SettingsSection title="Java">
+      <SettingsSection title="Reset">
         <SettingRow setting={ROWS.reinstallJava}>
           <BusyButton
             busy={busy}
@@ -182,8 +145,6 @@ export function TroubleshootingRows({
             Reinstall
           </BusyButton>
         </SettingRow>
-      </SettingsSection>
-      <SettingsSection title="Reset">
         <SettingRow setting={ROWS.reset}>
           <SettingAction
             tone="destructive"
@@ -195,19 +156,13 @@ export function TroubleshootingRows({
           </SettingAction>
         </SettingRow>
       </SettingsSection>
-      <ClearCacheDialog
-        open={confirmingClear}
-        usage={usage}
-        onOpenChange={setConfirmingClear}
-        onClear={clearCache}
-      />
       <AlertDialog open={confirmingReset} onOpenChange={setConfirmingReset}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Reset all settings?</AlertDialogTitle>
             <AlertDialogDescription>
-              Every setting goes back to its default. A modpack's own options
-              and your credentials stay.
+              Every setting goes back to its default. Each instance's own
+              options, your accounts and your CurseForge key stay.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

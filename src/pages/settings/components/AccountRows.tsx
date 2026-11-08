@@ -42,7 +42,7 @@ export function AccountRows({
   const handsOver = downloading && listed.length > 1;
 
   return (
-    <SettingsSection title="Signed in">
+    <SettingsSection>
       <SettingBlock setting={ROWS.accounts} className="flex flex-col gap-3">
         <SettingText setting={ROWS.accounts} />
         <ul className="border-border border-t">

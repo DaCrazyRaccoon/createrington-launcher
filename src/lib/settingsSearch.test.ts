@@ -28,7 +28,14 @@ describe("searchSettings", () => {
 
   test("groups rows under their section in the order they are shown", () => {
     expect(names("discord")).toEqual([
-      ["integrations", ["Rich Presence", "Modpack", "Server"]],
+      [
+        "integrations",
+        [
+          "Rich Presence",
+          "Show the instance on Discord",
+          "Show the server on Discord",
+        ],
+      ],
     ]);
   });
 
@@ -39,7 +46,7 @@ describe("searchSettings", () => {
   });
 
   test("needs every typed word somewhere in the row", () => {
-    expect(names("reset settings")).toEqual([
+    expect(names("reset all")).toEqual([
       ["troubleshooting", ["Reset all settings"]],
     ]);
   });

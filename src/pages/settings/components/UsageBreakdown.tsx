@@ -194,7 +194,7 @@ export function UsageBreakdown(props: UsageBreakdownProps) {
     key: "modpacks",
     colour: MODPACKS_COLOUR,
     icon: null,
-    name: "Modpacks",
+    name: "Instances",
     size: sumOf(modpacks),
     folder: null,
   };
@@ -238,7 +238,7 @@ export function UsageBreakdown(props: UsageBreakdownProps) {
             <Swatch colour={MODPACKS_COLOUR} />
             <PartIcon icon={Boxes} />
             <span className="flex min-w-0 flex-1 items-center gap-1.5">
-              <span className="truncate">Modpacks</span>
+              <span className="truncate">Instances</span>
               {instances && <Count>{instances.length}</Count>}
             </span>
             <Size bytes={allModpacks.size} failed={failed} />

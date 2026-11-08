@@ -19,8 +19,8 @@ interface OwnValuesProps {
 
 function countOf(owners: number): string {
   return owners === 1
-    ? "1 modpack uses its own value"
-    : `${owners} modpacks use their own value`;
+    ? "1 instance uses its own value"
+    : `${owners} instances use their own value`;
 }
 
 export function OwnValues({ name, owners, onOpen }: OwnValuesProps) {
@@ -40,7 +40,7 @@ export function OwnValues({ name, owners, onOpen }: OwnValuesProps) {
             </button>
           </PopoverTrigger>
           <PopoverContent
-            aria-label={`Modpacks with their own ${name.toLowerCase()}`}
+            aria-label={`Instances with their own ${name.toLowerCase()}`}
             align="start"
             sideOffset={6}
             collisionPadding={8}

@@ -24,7 +24,7 @@ const ROWS = SETTINGS.content;
 const RELEASES: { value: ReleaseLevel; label: string }[] = [
   { value: "release", label: "Releases only" },
   { value: "beta", label: "Releases and betas" },
-  { value: "alpha", label: "Everything" },
+  { value: "alpha", label: "Releases, betas and alphas" },
 ];
 
 const SITES: { value: ContentSite; label: string }[] = [
@@ -62,7 +62,7 @@ export function ContentRows({ form: { stored, draft } }: ContentRowsProps) {
             <SelectTrigger
               size="sm"
               aria-label={ROWS.releases.name}
-              className="w-44"
+              className="w-60"
             >
               <SelectValue />
             </SelectTrigger>
@@ -83,7 +83,7 @@ export function ContentRows({ form: { stored, draft } }: ContentRowsProps) {
           />
         </SettingRow>
       </SettingsSection>
-      <SettingsSection title="Adding content">
+      <SettingsSection title="Sources">
         <SettingRow setting={ROWS.site}>
           <Choices
             name={ROWS.site.name}
@@ -92,8 +92,6 @@ export function ContentRows({ form: { stored, draft } }: ContentRowsProps) {
             onChoose={(defaultSite) => change({ defaultSite })}
           />
         </SettingRow>
-      </SettingsSection>
-      <SettingsSection title="Sources">
         <SettingRow setting={ROWS.createrington}>
           <Switch
             checked={values.createringtonPacksShown}

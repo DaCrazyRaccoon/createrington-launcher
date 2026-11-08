@@ -43,7 +43,7 @@ export const SETTINGS = {
   account: settingsOf("account", {
     accounts: {
       name: "Microsoft accounts",
-      hint: "Modpacks, settings and playtime are shared by every account on this computer",
+      hint: "Instances, settings and playtime are shared by every account on this computer",
       words: ["sign out", "log out", "switch", "add", "Minecraft", "profile"],
     },
   }),
@@ -55,21 +55,21 @@ export const SETTINGS = {
     },
     java: {
       name: "Java runtime",
-      hint: "Starts every modpack without a Java of its own",
+      hint: "Used by every instance that has no Java of its own",
       words: ["JDK", "JRE", "version", "path"],
     },
     flags: {
       name: "Java arguments",
-      hint: "Passed to every modpack without arguments of its own",
+      hint: "Used by every instance that has no arguments of its own",
       words: ["flags", "JVM", "options"],
     },
     environment: {
       name: "Environment variables",
-      hint: "NAME=value pairs for every modpack without variables of its own",
+      hint: "NAME=value pairs for every instance that has no variables of its own",
       words: ["env"],
     },
     reset: {
-      name: "Reset",
+      name: "Reset Java settings",
       hint: "Back to the launcher's Java, no arguments and no variables",
       words: ["defaults", "Java"],
     },
@@ -110,24 +110,24 @@ export const SETTINGS = {
     "post-exit": hookText("post-exit"),
     variables: {
       name: "Variables",
-      hint: "Commands run in the modpack's folder, without a shell: a program and its arguments. They can use these variables, which they also get in their environment.",
+      hint: "Commands run in the instance's folder, without a shell: a program and its arguments. They can use these variables, which they also get in their environment.",
       words: [...HOOK_VARIABLES.map(({ name }) => name), ...HOOK_WORDS],
     },
   }),
   content: settingsOf("content", {
     releases: {
-      name: "Updates offered",
+      name: "Content updates",
       hint: "Which files count as a newer version of a mod, resource pack or shader",
-      words: ["beta", "alpha", "release", "channel", "content updates"],
+      words: ["beta", "alpha", "release", "channel", "offered"],
     },
     onStart: {
-      name: "Check when the launcher opens",
-      hint: "Look for content updates as soon as a modpack opens",
-      words: ["startup", "automatic", "content updates"],
+      name: "Check for updates when an instance opens",
+      hint: "Otherwise content updates are looked for on the Contents page only",
+      words: ["startup", "automatic", "content updates", "launcher opens"],
     },
     site: {
       name: "Default source",
-      hint: "The source Add content and Add instance open on",
+      hint: "Where Add content and Add instance open",
       words: [SITE_LABELS.curseforge, SITE_LABELS.modrinth, "site", "platform"],
     },
     createrington: {
@@ -164,7 +164,7 @@ export const SETTINGS = {
     },
     frame: {
       name: "System window frame",
-      hint: "The frame of Windows or Linux instead of the launcher's own bar; Back, Forward and Downloads stay in a row under it",
+      hint: "Use the title bar of Windows or Linux instead of the launcher's own",
       words: ["title bar", "decorations", "native"],
     },
   }),
@@ -174,28 +174,6 @@ export const SETTINGS = {
       hint: "What the launcher shows when it opens",
       words: ["startup", "home", "library", "last opened"],
     },
-    servers: {
-      name: "Servers",
-      hint: "Your servers and who is online",
-      words: SIDEBAR_WORDS,
-    },
-    saves: {
-      name: "Saves",
-      hint: "Worlds and backups of the open modpack",
-      words: SIDEBAR_WORDS,
-    },
-    screenshots: {
-      name: "Screenshots",
-      hint: "Screenshots and videos of the open modpack",
-      words: SIDEBAR_WORDS,
-    },
-    schematics: {
-      name: "Schematics",
-      hint: "Shown only for modpacks that have schematics",
-      words: SIDEBAR_WORDS,
-    },
-  }),
-  notifications: settingsOf("notifications", {
     launcherUpdates: {
       name: "Launcher updates",
       hint: "Install a new version when the launcher starts, or offer it in the sidebar",
@@ -206,19 +184,36 @@ export const SETTINGS = {
       hint: "Open what changed after the launcher updates",
       words: ["changelog", "what's new"],
     },
+    servers: {
+      name: "Servers",
+      hint: "Your servers and who is online",
+      words: SIDEBAR_WORDS,
+    },
+    saves: {
+      name: "Saves",
+      hint: "Worlds and backups of the open instance",
+      words: SIDEBAR_WORDS,
+    },
+    screenshots: {
+      name: "Screenshots",
+      hint: "Screenshots and videos of the open instance",
+      words: SIDEBAR_WORDS,
+    },
+    schematics: {
+      name: "Schematics",
+      hint: "Shown only for instances that have schematics",
+      words: SIDEBAR_WORDS,
+    },
+  }),
+  notifications: settingsOf("notifications", {
+    desktop: {
+      name: "Desktop notifications",
+      hint: "Show notifications outside the launcher while it is minimised or in the background",
+      words: ["system", "toast"],
+    },
     finished: {
       name: "Finished installs",
       hint: "When an install, update or repair finishes",
-      words: NOTICE_WORDS,
-    },
-    updates: {
-      name: "Updates available",
-      hint: "When the launcher, a modpack or its content has a newer version",
-      words: NOTICE_WORDS,
-    },
-    crashes: {
-      name: "Game crashes",
-      hint: "When the game crashes while the launcher is in the background",
       words: NOTICE_WORDS,
     },
     failures: {
@@ -226,10 +221,15 @@ export const SETTINGS = {
       hint: "When an install, update or repair fails while the launcher is in the background",
       words: ["errors", ...NOTICE_WORDS],
     },
-    desktop: {
-      name: "Desktop notifications",
-      hint: "Show them outside the launcher while it is minimised or in the background",
-      words: ["system", "toast"],
+    updates: {
+      name: "Updates available",
+      hint: "When the launcher, an instance or its content has a newer version",
+      words: NOTICE_WORDS,
+    },
+    crashes: {
+      name: "Game crashes",
+      hint: "When the game crashes while the launcher is in the background",
+      words: NOTICE_WORDS,
     },
   }),
   integrations: settingsOf("integrations", {
@@ -239,25 +239,25 @@ export const SETTINGS = {
       words: ["status", "activity"],
     },
     modpack: {
-      name: "Modpack",
-      hint: "The modpack's name and icon",
-      words: ["Discord", "Rich Presence"],
+      name: "Show the instance on Discord",
+      hint: "Its name and icon",
+      words: ["Rich Presence", "modpack"],
     },
     server: {
-      name: "Server",
+      name: "Show the server on Discord",
       hint: "The address of the server the launcher started the game on",
-      words: ["Discord", "Rich Presence", "IP"],
+      words: ["Rich Presence", "IP"],
     },
     curseforgeKey: {
-      name: "API key",
-      hint: "Asks CurseForge directly for content",
-      words: [SITE_LABELS.curseforge, "token"],
+      name: "CurseForge API key",
+      hint: "Optional, to ask CurseForge directly",
+      words: ["token"],
     },
   }),
   storage: settingsOf("storage", {
     usage: {
       name: "Usage",
-      hint: "How much space modpacks, Minecraft, Java, logs and the cache take",
+      hint: "How much space instances, Minecraft, Java, logs and the cache take",
       words: ["disk", "size"],
     },
     parallelDownloads: {
@@ -267,12 +267,12 @@ export const SETTINGS = {
     },
     unused: {
       name: "Unused game files",
-      hint: "Minecraft versions, mod loaders and Java runtimes no modpack runs on anymore. A modpack that needs one again downloads it",
+      hint: "Minecraft versions, mod loaders and Java runtimes no instance runs on anymore. An instance that needs one again downloads it",
       words: ["free up space", "clean", "remove"],
     },
     oldLogs: {
       name: "Old logs",
-      hint: "The launcher's earlier logs and the game's archived logs inside each modpack's folder. The latest ones stay",
+      hint: "The launcher's earlier logs and the game's archived logs inside each instance's folder. The latest ones stay",
       words: ["free up space", "clean", "delete"],
     },
     cache: {
@@ -289,17 +289,12 @@ export const SETTINGS = {
     },
     dataFolder: {
       name: "Data folder",
-      hint: "Everything the launcher keeps: modpacks, Java, settings and the cache",
+      hint: "Everything the launcher keeps: instances, Java, settings and the cache",
       words: ["files", "location", "directory", "open"],
-    },
-    clearCache: {
-      name: "Clear cache",
-      hint: CACHE_HINT,
-      words: ["clean"],
     },
     diagnostics: {
       name: "Diagnostic info",
-      hint: "Launcher version, channel, operating system, Java and the number of modpacks, as text to paste",
+      hint: "Launcher version, channel, operating system, Java and the number of instances, as text to paste",
       words: ["bug report", "copy", "system"],
     },
     launcherLog: {
@@ -309,12 +304,12 @@ export const SETTINGS = {
     },
     reinstallJava: {
       name: "Reinstall Java",
-      hint: "Removes the Java the launcher installed for itself. It is downloaded again the next time a modpack starts or installs",
+      hint: "Removes the Java the launcher installed for itself. It is downloaded again the next time an instance starts or installs",
       words: ["runtime", "repair"],
     },
     reset: {
       name: "Reset all settings",
-      hint: "Puts every setting back to its default. A modpack's own options and your credentials stay",
+      hint: "Puts every setting back to its default. Each instance's own options, your accounts and your CurseForge key stay",
       words: ["defaults", "factory"],
     },
   }),

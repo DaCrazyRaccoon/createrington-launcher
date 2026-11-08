@@ -4,7 +4,6 @@ import { SETTINGS } from "@/lib/settingsSearch";
 import { SettingBlock, SettingText } from "@/components/ui/setting-rows";
 
 const SETTING = SETTINGS.integrations.curseforgeKey;
-const LABEL = "CurseForge API key";
 const REFUSED = "CurseForge refused this key";
 const MASK = "••••••••••••••••";
 
@@ -38,7 +37,7 @@ export function CurseforgeKeyRow({
           type="password"
           autoComplete="off"
           spellCheck={false}
-          aria-label={LABEL}
+          aria-label={SETTING.name}
           aria-invalid={refusal !== null || undefined}
           placeholder="Paste your key"
           value={held ? MASK : (typed ?? "")}

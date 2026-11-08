@@ -16,6 +16,12 @@ export interface NavSection {
   id: SettingsSection;
   label: string;
   icon: LucideIcon;
+  group?: string;
+}
+
+interface NavGroup {
+  title?: string;
+  sections: NavSection[];
 }
 
 interface SettingsNavProps {
@@ -23,10 +29,21 @@ interface SettingsNavProps {
   onFind: (section: SettingsSection, setting: Setting) => void;
 }
 
+function groupsOf(sections: NavSection[]): NavGroup[] {
+  const groups: NavGroup[] = [];
+  for (const section of sections) {
+    const last = groups[groups.length - 1];
+    if (last && last.title === section.group) last.sections.push(section);
+    else groups.push({ title: section.group, sections: [section] });
+  }
+  return groups;
+}
+
 export function SettingsNav({ sections, onFind }: SettingsNavProps) {
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const found = searchSettings(sections, text);
+  const groups = groupsOf(sections);
 
   function pick(section: NavSection, setting: Setting) {
     setPicked(setting.id);
@@ -46,14 +63,25 @@ export function SettingsNav({ sections, onFind }: SettingsNavProps) {
       />
       <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {!searchesSettings(text) ? (
-          <SideTabsList>
-            {sections.map(({ id, label, icon: Icon }) => (
-              <SideTab key={id} value={id}>
-                <Icon />
-                {label}
-              </SideTab>
+          <div className="flex flex-col gap-3">
+            {groups.map(({ title, sections: listed }) => (
+              <div key={title ?? ""} className="flex flex-col gap-0.5">
+                {title && (
+                  <Caption as="h3" className="flex h-7 items-center px-2.5">
+                    {title}
+                  </Caption>
+                )}
+                <SideTabsList aria-label={title ?? "Settings"}>
+                  {listed.map(({ id, label, icon: Icon }) => (
+                    <SideTab key={id} value={id}>
+                      <Icon />
+                      {label}
+                    </SideTab>
+                  ))}
+                </SideTabsList>
+              </div>
             ))}
-          </SideTabsList>
+          </div>
         ) : found.length === 0 ? (
           <p className="px-2.5 py-2">
             <Muted>No settings found</Muted>

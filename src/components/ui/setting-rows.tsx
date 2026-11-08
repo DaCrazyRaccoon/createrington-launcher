@@ -18,14 +18,14 @@ export function SettingAction({
 }
 
 interface SettingsSectionProps {
-  title: string;
+  title?: string;
   children: ReactNode;
 }
 
 export function SettingsSection({ title, children }: SettingsSectionProps) {
   return (
     <section className="border-border flex flex-col gap-3 border-t pt-4 first-of-type:border-t-0 first-of-type:pt-0">
-      <Caption as="h2">{title}</Caption>
+      {title && <Caption as="h2">{title}</Caption>}
       {children}
     </section>
   );

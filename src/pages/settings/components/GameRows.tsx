@@ -63,7 +63,7 @@ export function GameRows({
 
   return (
     <>
-      <SettingsSection title="Memory">
+      <SettingsSection>
         <OverriddenRow
           setting={ROWS.memory}
           owners={

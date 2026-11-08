@@ -33,7 +33,7 @@ export function AppearanceRows({
 
   return (
     <>
-      <SettingsSection title="Display">
+      <SettingsSection>
         <SettingRow setting={ROWS.theme} stacked>
           <ThemeCards
             name={ROWS.theme.name}
@@ -61,8 +61,6 @@ export function AppearanceRows({
             onChoose={(reduceMotion) => change({ reduceMotion })}
           />
         </SettingRow>
-      </SettingsSection>
-      <SettingsSection title="Window">
         <SettingRow setting={ROWS.frame}>
           <Switch
             checked={values.systemWindowFrame}

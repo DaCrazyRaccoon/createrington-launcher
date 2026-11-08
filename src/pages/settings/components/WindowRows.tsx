@@ -32,6 +32,7 @@ import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 const ROWS = SETTINGS.game;
 const ON = "On";
 const OFF = "Off";
+const ONLY_MINIMISED = "Only when the launcher is minimised while playing";
 
 interface WindowRowsProps {
   form: SettingsForm;
@@ -104,6 +105,7 @@ export function WindowRows(props: WindowRowsProps) {
   const values = draft.values;
   if (!values) return null;
   const change = (patch: Partial<SettingsValues>) => draft.change(patch);
+  const minimised = values.whilePlaying === "minimised";
 
   return (
     <>
@@ -155,13 +157,19 @@ export function WindowRows(props: WindowRowsProps) {
           </Select>
         </SettingRow>
         <SettingRow setting={ROWS.afterGame}>
-          <Switch
-            checked={values.backAfterGame}
-            disabled={values.whilePlaying !== "minimised"}
-            className="disabled:cursor-default"
-            aria-label={ROWS.afterGame.name}
-            onCheckedChange={(on) => change({ backAfterGame: on })}
-          />
+          <Hint text={ONLY_MINIMISED} side="top" when={() => !minimised}>
+            <span className="inline-flex">
+              <Switch
+                checked={values.backAfterGame}
+                aria-disabled={!minimised || undefined}
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                aria-label={ROWS.afterGame.name}
+                onCheckedChange={(on) => {
+                  if (minimised) change({ backAfterGame: on });
+                }}
+              />
+            </span>
+          </Hint>
         </SettingRow>
       </SettingsSection>
     </>

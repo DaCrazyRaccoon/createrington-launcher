@@ -16,8 +16,6 @@ import { AlertDialogContent } from "@/components/ui/dialog";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.integrations;
-const MODPACK_LABEL = "Show the modpack on Discord";
-const SERVER_LABEL = "Show the server on Discord";
 
 interface IntegrationsRowsProps {
   form: SettingsForm;
@@ -46,7 +44,7 @@ export function IntegrationsRows({ form }: IntegrationsRowsProps) {
             checked={values?.discordShowsModpack ?? false}
             disabled={!presence}
             className="disabled:cursor-default"
-            aria-label={MODPACK_LABEL}
+            aria-label={ROWS.modpack.name}
             onCheckedChange={(on) => draft.change({ discordShowsModpack: on })}
           />
         </SettingRow>
@@ -55,7 +53,7 @@ export function IntegrationsRows({ form }: IntegrationsRowsProps) {
             checked={values?.discordShowsServer ?? false}
             disabled={!presence}
             className="disabled:cursor-default"
-            aria-label={SERVER_LABEL}
+            aria-label={ROWS.server.name}
             onCheckedChange={(on) =>
               on
                 ? setConfirmingServer(true)
@@ -64,13 +62,13 @@ export function IntegrationsRows({ form }: IntegrationsRowsProps) {
           />
         </SettingRow>
       </SettingsSection>
-      <SettingsSection title="CurseForge">
+      <SettingsSection>
         <CurseforgeKeyRow form={form} />
       </SettingsSection>
       <AlertDialog open={confirmingServer} onOpenChange={setConfirmingServer}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{SERVER_LABEL}?</AlertDialogTitle>
+            <AlertDialogTitle>{ROWS.server.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               The address of every server you join from the launcher goes on
               your Discord profile, where anyone who can see your activity reads
