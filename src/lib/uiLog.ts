@@ -4,18 +4,10 @@ import type { UiLevel } from "./generated/UiLevel";
 import type { UiReport } from "./generated/UiReport";
 import type { UiSource } from "./generated/UiSource";
 
-export type { UiLevel, UiSource };
-
 const REPEAT_QUIET_MS = 60_000;
 const BUDGET_WINDOW_MS = 60_000;
 const REPORTS_PER_WINDOW = 20;
 const MAX_MESSAGE_CHARS = 8_000;
-const CHUNK_FAILURES = [
-  "Failed to fetch dynamically imported module",
-  "error loading dynamically imported module",
-  "Importing a module script failed",
-  "Unable to preload CSS",
-];
 
 export class ReportGate {
   private readonly lastSent = new Map<string, number>();
@@ -53,16 +45,6 @@ export function describeError(error: unknown): string {
   }
 }
 
-export function isChunkFailure(error: unknown): boolean {
-  const text =
-    error instanceof Error
-      ? error.message
-      : typeof error === "string"
-        ? error
-        : "";
-  return CHUNK_FAILURES.some((failure) => text.includes(failure));
-}
-
 export function commandFailureText(command: string, error: unknown): string {
   const kind = isFailure(error) ? error.kind : describeError(error);
   return `${command} failed: ${kind}`;
@@ -96,8 +78,7 @@ export function logError(
   context = "",
 ): void {
   if (!firstReport(error)) return;
-  const caught = isChunkFailure(error) ? "chunk" : source;
-  logFromUi(level, caught, `${describeError(error)}${context}`);
+  logFromUi(level, source, `${describeError(error)}${context}`);
 }
 
 export function logCommandFailure(command: string, error: unknown): void {

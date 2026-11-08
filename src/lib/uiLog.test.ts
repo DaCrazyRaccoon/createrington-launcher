@@ -14,7 +14,6 @@ const {
   ReportGate,
   commandFailureText,
   describeError,
-  isChunkFailure,
   loadChunk,
   logCommandFailure,
   logError,
@@ -84,22 +83,6 @@ describe("commandFailureText", () => {
     expect(commandFailureText("nope", "command nope not found")).toBe(
       "nope failed: command nope not found",
     );
-  });
-});
-
-describe("isChunkFailure", () => {
-  test("knows the ways a part of the window fails to load", () => {
-    expect(
-      isChunkFailure(
-        new TypeError(
-          "Failed to fetch dynamically imported module: tauri://localhost/assets/a.js",
-        ),
-      ),
-    ).toBe(true);
-    expect(isChunkFailure(new Error("Unable to preload CSS for a.css"))).toBe(
-      true,
-    );
-    expect(isChunkFailure(new Error("x is undefined"))).toBe(false);
   });
 });
 
