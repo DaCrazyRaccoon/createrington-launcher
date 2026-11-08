@@ -1,45 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState } from "react";
 import {
-  Button,
-  cn,
   Dialog,
   DialogDescription,
   DialogTitle,
-  Input,
-  Skeleton,
   Tabs,
-  TabsList,
 } from "@createrington/ui";
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  ExternalLink,
-  LoaderCircle,
-} from "lucide-react";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
-import {
-  firstSite,
-  offeredSites,
-  type ContentPreferences,
-} from "@/lib/settings";
-import { openApplyPage } from "@/lib/launcher";
-import {
-  fileVersion,
-  formatCount,
-  LOADER_LABELS,
-  projectKey,
-  SITE_LABELS,
-  type ContentFile,
-} from "@/lib/contents";
-import { LOADER_KINDS } from "@/lib/custom";
+import { firstSite, type ContentPreferences } from "@/lib/settings";
+import { fileVersion, projectKey, type ContentFile } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
 import type { ImportStarted } from "@/lib/importing";
-import type { LoaderKind } from "@/lib/install";
 import type { Instance } from "@/lib/instances";
-import { gameLine } from "@/lib/library";
 import {
   detailsOfPacks,
   packFits,
@@ -48,46 +20,25 @@ import {
 } from "@/lib/modpacks";
 import type { FeaturedPack } from "@/lib/packs";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { ContentIcon, SiteDot } from "@/components/content-tiles";
-import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
-import {
-  DialogBottom as Footer,
-  DialogContent,
-  DialogNotice,
-  DialogTop as Header,
-} from "@/components/ui/dialog";
-import { Muted } from "@/components/ui/muted";
-import { EmptyState } from "@/components/ui/empty-state";
-import { ListRow } from "@/components/ui/list-row";
-import { Notice } from "@/components/ui/notice";
-import { SearchField } from "@/components/ui/search-field";
-import {
-  SegmentTab,
-  UnderlineTab,
-  UnderlineTabsList,
-} from "@/components/ui/tabs";
+import { DialogContent, DialogTop as Header } from "@/components/ui/dialog";
+import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import {
   ContentDetail,
   type DetailWording,
 } from "@/pages/modpack/contents/components/ContentDetail";
-import {
-  Choice,
-  Field,
-  FiltersButton,
-  SortMenu,
-} from "@/pages/modpack/contents/components/SearchFilters";
+import { CustomTab } from "@/pages/library/components/CustomTab";
 import { ImportPickStep } from "@/pages/library/components/ImportPickStep";
 import { ImportTab } from "@/pages/library/components/ImportTab";
+import {
+  ModpacksTab,
+  type FeaturedFailure,
+} from "@/pages/library/components/ModpacksTab";
 import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
 import {
   useAddInstance,
   type AddInstance,
-  type PackSite,
 } from "@/pages/library/hooks/use-add-instance";
-import {
-  useCustomInstance,
-  type CustomInstance,
-} from "@/pages/library/hooks/use-custom-instance";
+import { useCustomInstance } from "@/pages/library/hooks/use-custom-instance";
 import { useImport } from "@/pages/library/hooks/use-import";
 import { usePackFile } from "@/pages/library/hooks/use-pack-file";
 
@@ -107,28 +58,10 @@ interface AddInstanceDialogProps {
 
 type AddTab = "modpacks" | "import" | "custom";
 
-interface FeaturedFailure {
-  slug: string;
-  message: string;
-}
-
 const TABS: { id: AddTab; label: string }[] = [
   { id: "modpacks", label: "Modpacks" },
   { id: "import", label: "Import" },
   { id: "custom", label: "Custom" },
-];
-
-const NO_LOADER = "none";
-
-const LOADERS: { id: string; label: string }[] = [
-  { id: NO_LOADER, label: "None" },
-  ...LOADER_KINDS.map((kind) => ({ id: kind, label: LOADER_LABELS[kind] })),
-];
-
-const SITES: { id: PackSite; label: string }[] = [
-  { id: "curseforge", label: SITE_LABELS.curseforge },
-  { id: "modrinth", label: SITE_LABELS.modrinth },
-  { id: "createrington", label: "Createrington" },
 ];
 
 const PACK_WORDING: DetailWording = {
@@ -138,216 +71,7 @@ const PACK_WORDING: DetailWording = {
   unfit: "Not supported",
 };
 
-const LOADING_ROWS = 7;
-const ROW = "grid-cols-[minmax(0,1fr)_7.5rem_8.5rem]";
-const NOTE =
-  "NeoForge, Forge, Fabric and Quilt modpacks, Minecraft 1.19 and newer";
-const UNAVAILABLE = "The Createrington modpacks cannot be loaded right now";
-const MEMBERS_ONLY = "The Createrington modpacks are for members.";
-const BANNED = "This player is banned from Createrington.";
 const INSTALL_FAILED = "The modpack could not be installed.";
-const VERSIONS_FAILED = "The versions could not be loaded.";
-
-function siteLabel(site: PackSite): string {
-  return SITES.find((known) => known.id === site)?.label ?? "";
-}
-
-function PackSiteDot({ site }: { site: PackSite }) {
-  if (site === "createrington") {
-    return (
-      <span
-        aria-hidden="true"
-        className="bg-primary size-2 shrink-0 rounded-full"
-      />
-    );
-  }
-  return <SiteDot site={site} />;
-}
-
-function InLibrary() {
-  return (
-    <Muted>
-      <Check className="text-success size-3.5" />
-      In library
-    </Muted>
-  );
-}
-
-function Installing() {
-  return (
-    <Muted>
-      <LoaderCircle className="size-3.5 animate-spin" />
-      Installing
-    </Muted>
-  );
-}
-
-function PackRow({
-  iconUrl,
-  name,
-  author,
-  summary,
-  middle,
-  action,
-  onOpen,
-}: {
-  iconUrl: string | null;
-  name: string;
-  author: string | null;
-  summary: ReactNode;
-  middle: ReactNode;
-  action: ReactNode;
-  onOpen?: () => void;
-}) {
-  return (
-    <ListRow
-      label={`Open the detail of ${name}`}
-      className={ROW}
-      onOpen={onOpen}
-    >
-      <div className="flex min-w-0 items-center gap-3 pr-3 pl-5">
-        <ContentIcon
-          key={iconUrl ?? ""}
-          sources={[iconUrl]}
-          className="size-9"
-        />
-        <div className="flex min-w-0 flex-col">
-          <span className="flex min-w-0 items-center gap-2 leading-[18px]">
-            <span className="truncate font-medium">{name}</span>
-            {author && (
-              <span className="text-muted-foreground shrink-0 text-xs">
-                {author}
-              </span>
-            )}
-          </span>
-          <span className="text-muted-foreground h-4 truncate text-xs leading-4">
-            {summary}
-          </span>
-        </div>
-      </div>
-      <div className="text-muted-foreground flex items-center justify-end gap-1 pr-3 text-[13px] whitespace-nowrap tabular-nums">
-        {middle}
-      </div>
-      <div className="flex justify-end pr-5">{action}</div>
-    </ListRow>
-  );
-}
-
-function LoadingRows() {
-  return (
-    <>
-      {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <ListRow key={index} className={ROW}>
-          <div className="flex items-center gap-3 pr-3 pl-5">
-            <Skeleton className="size-9 rounded-md" />
-            <div className="flex flex-col gap-1.5">
-              <Skeleton className="h-3.5 w-40" />
-              <Skeleton className="h-3 w-64" />
-            </div>
-          </div>
-          <div className="flex justify-end pr-3">
-            <Skeleton className="h-3.5 w-10" />
-          </div>
-          <div className="flex justify-end pr-5">
-            <Skeleton className="h-8 w-17" />
-          </div>
-        </ListRow>
-      ))}
-    </>
-  );
-}
-
-function MembersOnly({ membership }: { membership: Membership }) {
-  return (
-    <EmptyState
-      action={
-        membership === "not-a-member" && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="mb-1"
-            onClick={() => openApplyPage().catch(() => undefined)}
-          >
-            Apply to join
-            <ExternalLink />
-          </Button>
-        )
-      }
-    >
-      {membership === "banned" ? BANNED : MEMBERS_ONLY}
-    </EmptyState>
-  );
-}
-
-function FeaturedRows({
-  featured,
-  failed,
-  membership,
-  search,
-  creating,
-  failure,
-  onInstall,
-}: {
-  featured: FeaturedEntry[] | null;
-  failed: boolean;
-  membership: Membership;
-  search: string;
-  creating: string | null;
-  failure: { slug: string; message: string } | null;
-  onInstall: (pack: FeaturedPack) => void;
-}) {
-  if (membership === "not-a-member" || membership === "banned") {
-    return <MembersOnly membership={membership} />;
-  }
-  if (failed) {
-    return <EmptyState>{UNAVAILABLE}</EmptyState>;
-  }
-  if (featured === null) return <LoadingRows />;
-  const wanted = search.trim().toLocaleLowerCase();
-  const shown = featured.filter(
-    (pack) => wanted === "" || pack.name.toLocaleLowerCase().includes(wanted),
-  );
-  if (shown.length === 0) {
-    return <EmptyState>Nothing matches.</EmptyState>;
-  }
-  return (
-    <>
-      {shown.map((pack) => (
-        <PackRow
-          key={pack.slug}
-          iconUrl={pack.iconUrl}
-          name={pack.name}
-          author={null}
-          summary={
-            failure?.slug === pack.slug ? (
-              <span className="text-destructive">{failure.message}</span>
-            ) : (
-              pack.summary
-            )
-          }
-          middle={gameLine(pack.game)}
-          action={
-            pack.instance ? (
-              <InLibrary />
-            ) : creating === pack.slug ? (
-              <Installing />
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label={`Install ${pack.name}`}
-                disabled={creating !== null}
-                onClick={() => onInstall(pack)}
-              >
-                Install
-              </Button>
-            )
-          }
-        />
-      ))}
-    </>
-  );
-}
 
 function PackDetail({
   hit,
@@ -384,300 +108,6 @@ function PackDetail({
   );
 }
 
-function ModpacksTab({
-  add,
-  sites,
-  featured,
-  featuredFailed,
-  membership,
-  noCurseforge,
-  creating,
-  failed,
-  onInstallPack,
-  onOpen,
-  onOpenSettings,
-}: {
-  add: AddInstance;
-  sites: typeof SITES;
-  featured: FeaturedEntry[] | null;
-  featuredFailed: boolean;
-  membership: Membership;
-  noCurseforge: boolean;
-  creating: string | null;
-  failed: FeaturedFailure | null;
-  onInstallPack: (pack: FeaturedPack) => void;
-  onOpen: (hit: PackHit) => void;
-  onOpenSettings: () => void;
-}) {
-  const list = useRef<HTMLDivElement>(null);
-  const resultsKey = add.resultsKey;
-
-  useEffect(() => {
-    list.current?.scrollTo({ top: 0 });
-  }, [resultsKey]);
-
-  const unavailable = noCurseforge && add.packSite === "curseforge";
-  const searching = add.packSite !== "createrington" && !unavailable;
-  const pagination = add.results?.pagination ?? null;
-  const isFirst = add.page === 0;
-  const isLast =
-    !searching || pagination === null || add.page >= pagination.totalPages - 1;
-  const label = siteLabel(add.packSite);
-
-  return (
-    <>
-      <div className="flex shrink-0 items-center gap-3 px-5 pt-3">
-        {sites.length > 1 && (
-          <Tabs
-            value={add.packSite}
-            className="contents"
-            onValueChange={(next) => add.setPackSite(next as PackSite)}
-          >
-            <TabsList aria-label="Site" className="h-8 p-0.5">
-              {sites.map((site) => (
-                <SegmentTab key={site.id} value={site.id}>
-                  <PackSiteDot site={site.id} />
-                  {site.label}
-                </SegmentTab>
-              ))}
-            </TabsList>
-          </Tabs>
-        )}
-        <div className="flex-1" />
-        <div
-          className={cn("flex items-center gap-3", !searching && "invisible")}
-        >
-          <SortMenu add={add} />
-          <FiltersButton add={add} />
-        </div>
-      </div>
-      <div className="shrink-0 px-5 py-3">
-        <SearchField
-          autoFocus
-          value={add.text}
-          label={`Search modpacks on ${label}`}
-          placeholder={`Search modpacks on ${label}`}
-          disabled={unavailable}
-          onChange={add.setText}
-          onSubmit={add.submit}
-        />
-      </div>
-      <div
-        ref={list}
-        className="border-border min-h-0 flex-1 overflow-y-auto border-t"
-      >
-        {unavailable ? (
-          <div className="flex justify-center px-4 py-8">
-            <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
-          </div>
-        ) : !searching ? (
-          <FeaturedRows
-            featured={featured}
-            failed={featuredFailed}
-            membership={membership}
-            search={add.text}
-            creating={creating}
-            failure={failed}
-            onInstall={onInstallPack}
-          />
-        ) : add.failure ? (
-          <div className="flex h-full items-center justify-center p-6">
-            <Notice title={add.failure}>
-              <Button variant="outline" size="sm" onClick={add.dismissFailure}>
-                Dismiss
-              </Button>
-            </Notice>
-          </div>
-        ) : add.results === null ? (
-          <LoadingRows />
-        ) : add.results.projects.length === 0 ? (
-          <EmptyState>Nothing matches.</EmptyState>
-        ) : (
-          <div className={cn(add.loading && "opacity-60")}>
-            {add.results.projects.map((hit) => {
-              const key = projectKey(hit);
-              const failure =
-                add.installFailure?.key === key ? add.installFailure : null;
-              return (
-                <PackRow
-                  key={key}
-                  iconUrl={hit.iconUrl}
-                  name={hit.name}
-                  author={hit.author}
-                  summary={
-                    failure ? (
-                      <span className="text-destructive">
-                        {failure.message}
-                      </span>
-                    ) : (
-                      hit.summary
-                    )
-                  }
-                  middle={
-                    <>
-                      <Download className="size-3.5 shrink-0" />
-                      {formatCount(hit.downloads)}
-                    </>
-                  }
-                  action={
-                    add.installing === key ? (
-                      <Installing />
-                    ) : hit.instance ? (
-                      <InLibrary />
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        aria-label={`Install ${hit.name}`}
-                        disabled={add.installing !== null || add.loading}
-                        onClick={() => add.install(hit)}
-                      >
-                        Install
-                      </Button>
-                    )
-                  }
-                  onOpen={() => onOpen(hit)}
-                />
-              );
-            })}
-          </div>
-        )}
-      </div>
-      <Footer>
-        <p className="text-muted-foreground mr-auto text-xs">
-          {searching ? NOTE : ""}
-        </p>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isFirst || !searching || add.loading}
-          onClick={() => add.goTo(add.page - 1)}
-        >
-          <ChevronLeft />
-          Previous
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isLast || add.loading}
-          onClick={() => add.goTo(add.page + 1)}
-        >
-          Next
-          <ChevronRight />
-        </Button>
-      </Footer>
-    </>
-  );
-}
-
-function loaderVersionPlaceholder(custom: CustomInstance): string {
-  if (custom.loader === null) return "None";
-  if (custom.loaderVersions === null && !custom.loaderVersionsFailed) {
-    return "Loading";
-  }
-  return "Not available";
-}
-
-function CustomTab({
-  custom,
-  onClose,
-}: {
-  custom: CustomInstance;
-  onClose: () => void;
-}) {
-  const versions = (custom.minecraftVersions ?? []).map((id) => ({
-    id,
-    label: id,
-  }));
-  const loaderVersions = (custom.loaderVersions ?? []).map((loader) => ({
-    id: loader.version,
-    label: loader.version,
-  }));
-  const versionsFailed =
-    custom.minecraftVersionsFailed || custom.loaderVersionsFailed;
-  const notice = custom.failure ?? (versionsFailed ? VERSIONS_FAILED : null);
-  return (
-    <>
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
-        <Field label="Name">
-          <Input
-            autoFocus
-            value={custom.name}
-            placeholder={custom.gameName}
-            aria-label="Name"
-            className="h-8"
-            onChange={(event) => custom.setName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") custom.create();
-            }}
-          />
-        </Field>
-        <div className="grid grid-cols-3 gap-x-6 gap-y-4">
-          <Choice
-            label="Minecraft version"
-            value={custom.minecraftVersion ?? ""}
-            options={versions}
-            placeholder={
-              custom.minecraftVersionsFailed ? "Not available" : "Loading"
-            }
-            disabled={custom.minecraftVersions === null}
-            onChange={custom.setMinecraftVersion}
-          />
-          <Choice
-            label="Loader"
-            value={custom.loader ?? NO_LOADER}
-            options={LOADERS}
-            onChange={(next) =>
-              custom.setLoader(next === NO_LOADER ? null : (next as LoaderKind))
-            }
-          />
-          <Choice
-            label="Loader version"
-            value={custom.loaderVersion ?? ""}
-            options={loaderVersions}
-            placeholder={loaderVersionPlaceholder(custom)}
-            disabled={custom.loader === null || loaderVersions.length === 0}
-            onChange={custom.setLoaderVersion}
-          />
-        </div>
-      </div>
-      {notice && (
-        <DialogNotice>
-          <Notice title={notice}>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={
-                custom.failure ? custom.dismissFailure : custom.retryVersions
-              }
-            >
-              {custom.failure ? "Dismiss" : "Retry"}
-            </Button>
-          </Notice>
-        </DialogNotice>
-      )}
-      <Footer>
-        <span className="flex-1" />
-        <Button variant="outline" size="sm" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          size="sm"
-          className="w-17"
-          disabled={!custom.ready}
-          onClick={custom.create}
-        >
-          {custom.creating ? (
-            <LoaderCircle className="animate-spin" />
-          ) : (
-            "Create"
-          )}
-        </Button>
-      </Footer>
-    </>
-  );
-}
-
 function AddInstanceBody({
   featured,
   featuredFailed,
@@ -696,12 +126,6 @@ function AddInstanceBody({
   const [failed, setFailed] = useState<FeaturedFailure | null>(null);
   const noCurseforge = curseforge === "none";
   const blockedSite = noCurseforge ? "curseforge" : null;
-  const offered = offeredSites(content, blockedSite);
-  const sites = SITES.filter((site) =>
-    site.id === "createrington"
-      ? content.createrington
-      : offered.includes(site.id),
-  );
   const add = useAddInstance(
     onCreated,
     firstSite(content, blockedSite),
@@ -767,7 +191,8 @@ function AddInstanceBody({
       {tab === "modpacks" ? (
         <ModpacksTab
           add={add}
-          sites={sites}
+          content={content}
+          blockedSite={blockedSite}
           featured={featured}
           featuredFailed={featuredFailed}
           membership={membership}
