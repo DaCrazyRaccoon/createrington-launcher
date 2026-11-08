@@ -62,6 +62,7 @@ struct Roster {
     list: Accounts,
     previous: Option<String>,
     ran_out: Vec<Account>,
+    held: HashMap<String, Renewal>,
 }
 
 enum Current {
@@ -730,7 +731,7 @@ impl Auth {
                 let _steps = Steps(&self.step);
                 let renewed = self.renew_account(&uuid).await;
                 if renewed.is_err() {
-                    self.hold_renewals().await;
+                    self.hold_renewals(&uuid).await;
                 }
                 renewed
             }
@@ -749,9 +750,12 @@ impl Auth {
         }
     }
 
-    async fn hold_renewals(&self) {
-        if let Some(session) = self.session.write().await.as_mut() {
-            hold_renewal(&mut session.renewal);
+    async fn hold_renewals(&self, uuid: &str) {
+        let uuid = plain_uuid(uuid);
+        let mut session = self.session.write().await;
+        match session.as_mut().filter(|session| session.owner() == uuid) {
+            Some(session) => hold_renewal(&mut session.renewal),
+            None => hold_renewal(self.roster().held.entry(uuid).or_default()),
         }
     }
 
@@ -763,7 +767,14 @@ impl Auth {
                     Membership::NotAMember | Membership::Banned
                 ) && !session.renewal.is_held()
             }
-            None => self.active_uuid().is_some(),
+            None => {
+                let roster = self.roster();
+                roster
+                    .list
+                    .active
+                    .as_ref()
+                    .is_some_and(|active| !roster.held.get(active).is_some_and(Renewal::is_held))
+            }
         }
     }
 
@@ -1139,6 +1150,7 @@ impl Auth {
                 let profile = session.profile.clone();
                 let changed = {
                     let mut roster = self.roster();
+                    roster.held.remove(&plain_uuid(uuid));
                     let account = Account::from(&profile);
                     let changed = roster.list.find(uuid) != Some(&account);
                     if roster.list.find(uuid).is_some() {
@@ -1202,6 +1214,7 @@ impl Auth {
         let (was_active, next) = {
             let mut roster = self.roster();
             let was_active = roster.list.is_active(&uuid) || roster.list.active.is_none();
+            roster.held.remove(&uuid);
             let previous = roster.previous.clone();
             let next = roster.list.remove(&uuid, previous.as_deref()).cloned();
             if was_active || previous.as_deref() == Some(uuid.as_str()) {
@@ -2930,6 +2943,35 @@ mod tests {
         assert_eq!(answer.unwrap_err().code(), Some(ErrorCode::NotAMember));
         assert_eq!(remembered.of("def"), Some(Membership::NotAMember));
         assert_eq!(remembered.of("abc"), None);
+    }
+
+    #[tokio::test]
+    async fn failed_renewal_of_the_account_switched_to_is_held_like_any_other() {
+        let (server, asked) = app_answering(vec![(503, ""), (503, "")]).await;
+        let vault = MemoryVault::default();
+        vault.give_microsoft("def", MemoryStore::holding("alex-refresh-token"));
+        let (auth, _) = two_accounts(&server, vault, MemoryMembership::default()).await;
+        auth.switch("def").await.unwrap();
+
+        for _ in 0..3 {
+            let error = auth.latest_pack("createrington").await.unwrap_err();
+            assert!(matches!(error, ApiError::NoSession), "{error}");
+        }
+
+        assert_eq!(
+            asked.lock().unwrap().len(),
+            1,
+            "the chain is not run again while the hold lasts"
+        );
+        assert!(auth.parked().contains_key("abc"));
+        assert!(
+            auth.parked()["abc"].renewal.held_until.is_none(),
+            "the account left is not held for it"
+        );
+
+        auth.roster().held.get_mut("def").unwrap().held_until = Some(Instant::now());
+        auth.latest_pack("createrington").await.unwrap_err();
+        assert_eq!(asked.lock().unwrap().len(), 2, "the hold has passed");
     }
 
     #[tokio::test]
