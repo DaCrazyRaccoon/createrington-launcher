@@ -38,7 +38,7 @@ import { useServers } from "@/pages/servers/hooks/use-servers";
 import type { Session } from "@/hooks/use-session";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
 import { useUpdateNotices } from "@/screens/hooks/use-update-notices";
-import type { Profile } from "@/lib/auth";
+import { samePlayer, type Profile } from "@/lib/auth";
 import { stopGame } from "@/lib/game";
 import { carryImport, type ImportStarted } from "@/lib/importing";
 import { onInstanceGone, type Instance } from "@/lib/instances";
@@ -68,6 +68,7 @@ import {
   StopGameDialog,
   type StopTarget,
 } from "@/screens/components/StopGameDialog";
+import { AddAccountDialog } from "@/screens/components/AddAccountDialog";
 import { TitleBar } from "@/components/title-bar";
 
 export interface PendingJoin {
@@ -282,6 +283,16 @@ export function MainScreen({
   function stays(): boolean {
     if (settingsOpen && settings.draft.holds()) return true;
     return navigation.page === "options" && options.draft.holds();
+  }
+
+  const downloading = downloads.active.length > 0;
+
+  function signOutOf(account: string) {
+    const last = session.accounts.every((each) =>
+      samePlayer(each.uuid, account),
+    );
+    if (last && stays()) return;
+    session.signOut(account);
   }
 
   const guarded: Navigation = {
@@ -513,15 +524,16 @@ export function MainScreen({
           navigation={guarded}
           update={update}
           profile={profile}
+          accounts={session.accounts}
+          downloading={downloading}
           version={info?.version ?? null}
           hidden={hidden}
           contentUpdates={updates.size}
           onToggle={sidebar.toggle}
           onOpenInstance={(id) => openInstance(id, "open")}
           onStop={() => setStopping({ id: instance.id, name: modpack.name })}
-          onSignOut={() => {
-            if (!stays()) session.signOut();
-          }}
+          onSwitch={session.switchTo}
+          onSignOut={() => signOutOf(profile.uuid)}
           onOpenSettings={() => openSettings()}
           onReleaseNotes={
             releaseNotes.notes.length > 0 ? releaseNotes.show : undefined
@@ -607,14 +619,19 @@ export function MainScreen({
             section={settingsSection}
             info={info}
             form={settings}
+            profile={profile}
+            session={session}
             playing={action.playing}
-            busy={library.playing !== null || downloads.active.length > 0}
+            busy={library.playing !== null || downloading}
+            downloading={downloading}
             onSectionChange={setSettingsSection}
             onOpenOptions={openOptionsOf}
+            onSignOut={signOutOf}
             onClose={closeSettings}
           />
         </Suspense>
       )}
+      <AddAccountDialog open={session.adding} onCancel={session.cancelAdding} />
       <ReleaseNotesDialog view={releaseNotes} />
       <StopGameDialog
         target={stopping}

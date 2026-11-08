@@ -48,6 +48,10 @@ pub enum AuthError {
         "This version of the launcher is no longer supported. Update the launcher to continue."
     )]
     UpdateRequired,
+    #[error("That account is no longer signed in on this computer.")]
+    UnknownAccount,
+    #[error("Wait for the downloads to finish before switching accounts.")]
+    Downloading,
 }
 
 /// What an `AuthError` is to the window, which branches on it. Travels in kebab-case, `NotOwned` as `not-owned`.
@@ -79,6 +83,8 @@ pub enum AuthFailureKind {
     MultiplayerDisabled,
     MultiplayerBanned,
     UpdateRequired,
+    UnknownAccount,
+    Downloading,
 }
 
 impl AuthError {
@@ -110,6 +116,8 @@ impl AuthError {
             Self::MultiplayerDisabled => Kind::MultiplayerDisabled,
             Self::MultiplayerBanned => Kind::MultiplayerBanned,
             Self::UpdateRequired => Kind::UpdateRequired,
+            Self::UnknownAccount => Kind::UnknownAccount,
+            Self::Downloading => Kind::Downloading,
         }
     }
 

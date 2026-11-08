@@ -39,6 +39,13 @@ function hookText(hook: Hook): SettingText {
 }
 
 export const SETTINGS = {
+  account: settingsOf("account", {
+    accounts: {
+      name: "Microsoft accounts",
+      hint: "Modpacks, settings and playtime are shared by every account on this computer",
+      words: ["sign out", "log out", "switch", "add", "Minecraft", "profile"],
+    },
+  }),
   game: settingsOf("game", {
     memory: {
       name: "Memory allocation",

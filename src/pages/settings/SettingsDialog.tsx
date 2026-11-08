@@ -16,11 +16,15 @@ import {
   Plug,
   SlidersHorizontal,
   Terminal,
+  UserRound,
 } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
+import type { Session } from "@/hooks/use-session";
+import type { Profile } from "@/lib/auth";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
 import type { SettingsSection } from "@/lib/settingsSearch";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
+import { AccountRows } from "@/pages/settings/components/AccountRows";
 import { AppearanceRows } from "@/pages/settings/components/AppearanceRows";
 import { ContentRows } from "@/pages/settings/components/ContentRows";
 import { GameRows } from "@/pages/settings/components/GameRows";
@@ -42,6 +46,7 @@ import { CloseButton } from "@/components/ui/close-button";
 import { DialogContent } from "@/components/ui/dialog";
 
 const SECTIONS: NavSection[] = [
+  { id: "account", label: "Account", icon: UserRound },
   { id: "game", label: "Game", icon: Gamepad2 },
   { id: "hooks", label: "Launch hooks", icon: Terminal },
   { id: "content", label: "Content", icon: Package },
@@ -58,10 +63,14 @@ interface SettingsDialogProps {
   section: SettingsSection;
   info: LauncherInfo | null;
   form: SettingsForm;
+  profile: Profile;
+  session: Session;
   playing: boolean;
   busy: boolean;
+  downloading: boolean;
   onSectionChange: (section: SettingsSection) => void;
   onOpenOptions: (instance: string) => void;
+  onSignOut: (account: string) => void;
   onClose: () => void;
 }
 
@@ -115,10 +124,14 @@ export function SettingsDialog({
   section,
   info,
   form,
+  profile,
+  session,
   playing,
   busy,
+  downloading,
   onSectionChange,
   onOpenOptions,
+  onSignOut,
   onClose,
 }: SettingsDialogProps) {
   const { draft } = form;
@@ -167,6 +180,17 @@ export function SettingsDialog({
             className="group/bar relative flex min-w-0 flex-1 flex-col"
             data-bar={draft.changed || draft.saving ? "shown" : "hidden"}
           >
+            <Section id="account" onClose={onClose}>
+              <AccountRows
+                profile={profile}
+                accounts={session.accounts}
+                downloading={downloading}
+                adding={session.adding}
+                onSwitch={session.switchTo}
+                onAdd={session.addAccount}
+                onSignOut={onSignOut}
+              />
+            </Section>
             <Section id="game" onClose={onClose}>
               <GameRows
                 form={form}

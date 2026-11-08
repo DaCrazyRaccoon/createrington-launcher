@@ -8,7 +8,7 @@ mod window;
 
 use std::{convert::Infallible, sync::Arc};
 
-use launcher_auth::{Auth, Build, KeyringStore, MembershipFile};
+use launcher_auth::{AccountsFile, Auth, Build, KeyringStore, KeyringVault, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
 use launcher_core::{config, launch::LaunchRequest};
 use launcher_game::{Game, LogShare, WindowSettings};
@@ -30,6 +30,7 @@ use crate::{
 };
 
 const MEMBERSHIP_FILE: &str = "membership.json";
+const ACCOUNTS_FILE: &str = "accounts.json";
 const SHORTCUT_ICONS: &str = "shortcuts";
 
 pub fn run() {
@@ -71,8 +72,8 @@ pub fn run() {
                 config::msa_client_id(),
                 config::api_base_url(),
                 &build,
-                KeyringStore::microsoft(config::channel()),
-                KeyringStore::app(config::channel()),
+                KeyringVault::new(config::channel()),
+                AccountsFile::at(layout.data().join(ACCOUNTS_FILE)),
                 MembershipFile::at(layout.data().join(MEMBERSHIP_FILE)),
             )?;
             tauri::async_runtime::spawn(plugins::forward_membership(
@@ -211,6 +212,9 @@ pub fn run() {
             commands::auth::auth_step,
             commands::auth::auth_cancel_sign_in,
             commands::auth::auth_sign_out,
+            commands::auth::auth_switch,
+            commands::auth::auth_accounts,
+            commands::auth::auth_ran_out,
             commands::curseforge::curseforge_key_status,
             commands::curseforge::curseforge_access,
             commands::curseforge::curseforge_key_set,

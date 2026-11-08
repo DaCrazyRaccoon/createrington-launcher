@@ -87,12 +87,12 @@ impl MembershipFile {
     }
 }
 
-fn write_whole(path: &Path, remembered: &Remembered) -> io::Result<()> {
+pub(crate) fn write_whole(path: &Path, value: &impl Serialize) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
     let part = path.with_extension(format!("json.{}.part", std::process::id()));
-    fs::write(&part, serde_json::to_vec_pretty(remembered)?)?;
+    fs::write(&part, serde_json::to_vec_pretty(value)?)?;
     if let Err(error) = fs::rename(&part, path) {
         let _ = fs::remove_file(&part);
         return Err(error);
