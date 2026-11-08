@@ -53,7 +53,7 @@ const INSTANCES = "Instances";
 const LAUNCHER = "Launcher";
 const MAINTENANCE = "Maintenance";
 const GAME_PLAYING =
-  "Memory, Java and the game window can change once the game closes";
+  "Settings that apply when the game starts can change once it closes";
 const HOOKS_PLAYING = "Launch hooks can change once the game closes";
 
 const SECTIONS: NavSection[] = [
