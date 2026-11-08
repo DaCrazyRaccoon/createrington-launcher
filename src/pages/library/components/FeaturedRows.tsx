@@ -13,6 +13,11 @@ import {
 } from "@/pages/library/components/PackRow";
 import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
 
+export interface FeaturedFailure {
+  slug: string;
+  message: string;
+}
+
 const UNAVAILABLE = "The Createrington modpacks cannot be loaded right now";
 const MEMBERS_ONLY = "The Createrington modpacks are for members.";
 const BANNED = "This player is banned from Createrington.";
@@ -53,7 +58,7 @@ export function FeaturedRows({
   membership: Membership;
   search: string;
   creating: string | null;
-  failure: { slug: string; message: string } | null;
+  failure: FeaturedFailure | null;
   onInstall: (pack: FeaturedPack) => void;
 }) {
   if (membership === "not-a-member" || membership === "banned") {

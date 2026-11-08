@@ -29,10 +29,8 @@ import {
 import { CustomTab } from "@/pages/library/components/CustomTab";
 import { ImportPickStep } from "@/pages/library/components/ImportPickStep";
 import { ImportTab } from "@/pages/library/components/ImportTab";
-import {
-  ModpacksTab,
-  type FeaturedFailure,
-} from "@/pages/library/components/ModpacksTab";
+import type { FeaturedFailure } from "@/pages/library/components/FeaturedRows";
+import { ModpacksTab } from "@/pages/library/components/ModpacksTab";
 import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
 import {
   useAddInstance,
@@ -192,7 +190,6 @@ function AddInstanceBody({
         <ModpacksTab
           add={add}
           content={content}
-          blockedSite={blockedSite}
           featured={featured}
           featuredFailed={featuredFailed}
           membership={membership}

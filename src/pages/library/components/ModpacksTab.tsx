@@ -21,7 +21,10 @@ import {
   FiltersButton,
   SortMenu,
 } from "@/pages/modpack/contents/components/SearchFilters";
-import { FeaturedRows } from "@/pages/library/components/FeaturedRows";
+import {
+  FeaturedRows,
+  type FeaturedFailure,
+} from "@/pages/library/components/FeaturedRows";
 import {
   InLibrary,
   Installing,
@@ -33,11 +36,6 @@ import type {
   AddInstance,
   PackSite,
 } from "@/pages/library/hooks/use-add-instance";
-
-export interface FeaturedFailure {
-  slug: string;
-  message: string;
-}
 
 const SITES: { id: PackSite; label: string }[] = [
   { id: "curseforge", label: SITE_LABELS.curseforge },
@@ -67,7 +65,6 @@ function PackSiteDot({ site }: { site: PackSite }) {
 export function ModpacksTab({
   add,
   content,
-  blockedSite,
   featured,
   featuredFailed,
   membership,
@@ -80,7 +77,6 @@ export function ModpacksTab({
 }: {
   add: AddInstance;
   content: ContentPreferences;
-  blockedSite: ContentSite | null;
   featured: FeaturedEntry[] | null;
   featuredFailed: boolean;
   membership: Membership;
@@ -93,6 +89,7 @@ export function ModpacksTab({
 }) {
   const list = useRef<HTMLDivElement>(null);
   const resultsKey = add.resultsKey;
+  const blockedSite: ContentSite | null = noCurseforge ? "curseforge" : null;
   const offered = offeredSites(content, blockedSite);
   const sites = SITES.filter((site) =>
     site.id === "createrington"
