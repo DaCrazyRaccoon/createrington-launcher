@@ -28,7 +28,6 @@ import {
   Settings,
   SlidersHorizontal,
   Square,
-  UserPlus,
   type LucideIcon,
 } from "lucide-react";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
@@ -76,7 +75,6 @@ interface SidebarProps {
   onOpenInstance: (id: string) => void;
   onStop: () => void;
   onSwitch: (account: string) => void;
-  onAddAccount: () => void;
   onSignOut: () => void;
   onOpenSettings: () => void;
   onReleaseNotes?: () => void;
@@ -254,7 +252,6 @@ export function Sidebar({
   onOpenInstance,
   onStop,
   onSwitch,
-  onAddAccount,
   onSignOut,
   onOpenSettings,
   onReleaseNotes,
@@ -500,19 +497,6 @@ export function Sidebar({
             </Hint>
           ))}
           {others.length > 0 && <DropdownMenuSeparator />}
-          <Hint text={SWITCH_WAITS} side="right" when={() => downloading}>
-            <DropdownMenuItem
-              aria-disabled={downloading}
-              className="aria-disabled:cursor-default aria-disabled:opacity-50"
-              onSelect={(event) => {
-                if (downloading) event.preventDefault();
-                else onAddAccount();
-              }}
-            >
-              <UserPlus />
-              Add an account
-            </DropdownMenuItem>
-          </Hint>
           <DropdownMenuItem onSelect={onSignOut}>
             <LogOut />
             Sign out

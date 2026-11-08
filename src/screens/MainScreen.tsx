@@ -533,7 +533,6 @@ export function MainScreen({
           onOpenInstance={(id) => openInstance(id, "open")}
           onStop={() => setStopping({ id: instance.id, name: modpack.name })}
           onSwitch={session.switchTo}
-          onAddAccount={session.addAccount}
           onSignOut={() => signOutOf(profile.uuid)}
           onOpenSettings={() => openSettings()}
           onReleaseNotes={
