@@ -183,7 +183,7 @@ impl Game {
             (Some(path), _) => {
                 let java = self.java.probe(path).await.map_err(|problem| {
                     GameError::Java(format!(
-                        "The Java picked for this modpack cannot start it. {problem} Pick another in Options."
+                        "The Java picked for this instance cannot start it. {problem} Pick another in Options."
                     ))
                 })?;
                 if let Some(problem) = mismatch(&java, Some(profile)) {

@@ -140,7 +140,7 @@ export function ManualDownloadDialog({
                 </Button>
               }
             >
-              Move it to the {folder} folder of this modpack
+              Move it to the {folder} folder of this instance
             </Step>
             {replaced && (
               <Step number={3}>

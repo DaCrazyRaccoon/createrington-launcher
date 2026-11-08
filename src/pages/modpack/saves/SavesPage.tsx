@@ -181,7 +181,7 @@ function chipsOf(world: WorldRow, minecraft: string | null): Chip[] {
         ? {
             text: world.version,
             tone: "primary",
-            hint: `Made in a newer Minecraft than this modpack's ${minecraft}. It may not load.`,
+            hint: `Made in a newer Minecraft than this instance's ${minecraft}. It may not load.`,
           }
         : { text: world.version, tone: "neutral" },
     );

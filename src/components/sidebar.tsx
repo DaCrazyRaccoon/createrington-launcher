@@ -370,7 +370,7 @@ export function Sidebar({
 
       {!inLibrary && (
         <nav
-          aria-label="Sections of this modpack"
+          aria-label="Sections of this instance"
           className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
         >
           {SECTIONS.filter((section) => !hidden.includes(section.page)).map(

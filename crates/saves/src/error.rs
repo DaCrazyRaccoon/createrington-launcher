@@ -20,7 +20,7 @@ pub enum SavesError {
     Level(#[source] NbtError),
     #[error("The game is running. Close it before changing a world.")]
     GameRunning,
-    #[error("Another world of this modpack is still being changed.")]
+    #[error("Another world of this instance is still being changed.")]
     Busy,
     #[error("A world name needs 1 to {MAX_NAME_CHARS} characters.")]
     Name,

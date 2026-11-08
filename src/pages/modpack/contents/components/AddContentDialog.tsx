@@ -336,7 +336,7 @@ function DependencyRow({
           {icon}
           <span className="flex min-w-0 flex-col">
             {title}
-            {line("no file fits this modpack")}
+            {line("no file fits this instance")}
           </span>
           <Muted>Not available</Muted>
         </div>
@@ -532,7 +532,7 @@ function AddContentSteps({
       <DialogDescription className="sr-only">
         {importOpen
           ? "Add mods, resource packs and shaders from files on this computer"
-          : `Search ${SITE_LABELS[add.site]} and install content into the modpack`}
+          : `Search ${SITE_LABELS[add.site]} and install content into the instance`}
       </DialogDescription>
       <Tabs
         value={importOpen ? IMPORT_TAB : add.kind}

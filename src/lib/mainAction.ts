@@ -75,7 +75,7 @@ const STEP_LABELS: Record<Step, string> = {
 };
 
 const WAITING_LABELS: Record<Waiting, string> = {
-  modpack: "Waiting for another modpack to finish",
+  modpack: "Waiting for another instance to finish",
   launcher: "Waiting for another launcher to finish",
 };
 
