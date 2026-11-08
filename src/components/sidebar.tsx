@@ -28,13 +28,14 @@ import {
   Settings,
   SlidersHorizontal,
   Square,
+  UserPlus,
   type LucideIcon,
 } from "lucide-react";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Navigation, Page } from "@/hooks/use-navigation";
 import type { Library } from "@/pages/library/hooks/use-library";
-import type { Profile } from "@/lib/auth";
+import { samePlayer, type Account, type Profile } from "@/lib/auth";
 import { isCutOff } from "@/lib/cutOff";
 import { statusTone } from "@/lib/library";
 import { BANNED_HINT, percent } from "@/lib/mainAction";
@@ -66,18 +67,23 @@ interface SidebarProps {
   navigation: Navigation;
   update: LauncherUpdate;
   profile: Profile;
+  accounts: Account[];
+  downloading: boolean;
   version: string | null;
   hidden: Page[];
   contentUpdates: number;
   onToggle: () => void;
   onOpenInstance: (id: string) => void;
   onStop: () => void;
+  onSwitch: (account: string) => void;
+  onAddAccount: () => void;
   onSignOut: () => void;
   onOpenSettings: () => void;
   onReleaseNotes?: () => void;
 }
 
 const PLAYING_HINT = "The game is running";
+const SWITCH_WAITS = "Wait for the downloads to finish";
 const NEWER_NOTE = "Update available";
 
 function updatesNote(count: number): string {
@@ -239,17 +245,24 @@ export function Sidebar({
   navigation,
   update,
   profile,
+  accounts,
+  downloading,
   version,
   hidden,
   contentUpdates,
   onToggle,
   onOpenInstance,
   onStop,
+  onSwitch,
+  onAddAccount,
   onSignOut,
   onOpenSettings,
   onReleaseNotes,
 }: SidebarProps) {
   const offer = update.available;
+  const others = accounts.filter(
+    (account) => !samePlayer(account.uuid, profile.uuid),
+  );
   const modpackName = useRef<HTMLSpanElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const inLibrary = navigation.inLibrary;
@@ -462,7 +475,44 @@ export function Sidebar({
             trailing={<ChevronsUpDown className="mr-1 size-4 shrink-0" />}
           />
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="start" className="min-w-44">
+        <DropdownMenuContent side="top" align="start" className="min-w-52">
+          {others.map((account) => (
+            <Hint
+              key={account.uuid}
+              text={SWITCH_WAITS}
+              side="right"
+              when={() => downloading}
+            >
+              <DropdownMenuItem
+                aria-disabled={downloading}
+                className="aria-disabled:cursor-default aria-disabled:opacity-50"
+                onSelect={(event) => {
+                  if (downloading) event.preventDefault();
+                  else onSwitch(account.uuid);
+                }}
+              >
+                <PlayerHead
+                  skinUrl={account.skinUrl}
+                  className="size-4 rounded-[2px]"
+                />
+                <span className="truncate">{account.name}</span>
+              </DropdownMenuItem>
+            </Hint>
+          ))}
+          {others.length > 0 && <DropdownMenuSeparator />}
+          <Hint text={SWITCH_WAITS} side="right" when={() => downloading}>
+            <DropdownMenuItem
+              aria-disabled={downloading}
+              className="aria-disabled:cursor-default aria-disabled:opacity-50"
+              onSelect={(event) => {
+                if (downloading) event.preventDefault();
+                else onAddAccount();
+              }}
+            >
+              <UserPlus />
+              Add an account
+            </DropdownMenuItem>
+          </Hint>
           <DropdownMenuItem onSelect={onSignOut}>
             <LogOut />
             Sign out

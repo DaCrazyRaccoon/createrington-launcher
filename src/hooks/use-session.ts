@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelSignIn,
+  getAccounts,
   isTurnedAway,
   onMembershipChange,
   restoreSession,
+  samePlayer,
   signIn,
   signOut,
+  switchAccount,
+  takeRanOut,
+  type Account,
   type AuthFailure,
   type Profile,
 } from "@/lib/auth";
 import { isFailure } from "@/lib/failure";
 import { forgetPacks } from "@/lib/packs";
+import { showFailure } from "@/lib/toasts";
 
 export type SessionView =
   | { status: "loading" }
@@ -20,21 +26,29 @@ export type SessionView =
 
 export interface Session {
   view: SessionView;
+  accounts: Account[];
+  adding: boolean;
   retrying: boolean;
   restore: () => void;
   retryApp: () => void;
   signIn: () => void;
   cancelSignIn: () => void;
-  signOut: () => void;
+  signOut: (account?: string) => void;
+  switchTo: (account: string) => void;
+  addAccount: () => void;
+  cancelAdding: () => void;
   refuse: (error: AuthFailure) => void;
 }
 
 const QUIET_FAILURES: AuthFailure["kind"][] = ["cancelled", "in-progress"];
 const RECHECK_AFTER_MS = 60_000;
 
+function isQuiet(error: unknown): boolean {
+  return isFailure<AuthFailure>(error) && QUIET_FAILURES.includes(error.kind);
+}
+
 function signedOut(error: unknown): SessionView {
-  const visible =
-    isFailure<AuthFailure>(error) && !QUIET_FAILURES.includes(error.kind);
+  const visible = isFailure<AuthFailure>(error) && !isQuiet(error);
   return { status: "signed-out", error: visible ? error : null };
 }
 
@@ -46,21 +60,79 @@ function restoredView(): Promise<SessionView> {
     .catch(signedOut);
 }
 
+function sayRanOut() {
+  void takeRanOut()
+    .then((accounts) =>
+      accounts.forEach((account) =>
+        showFailure({
+          kind: "session-expired",
+          message: `The sign-in of ${account.name} has expired. Add the account again to play as it.`,
+        }),
+      ),
+    )
+    .catch(() => undefined);
+}
+
 export function useSession(): Session {
   const [view, setView] = useState<SessionView>({ status: "loading" });
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [adding, setAdding] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const rechecked = useRef(0);
+  const turn = useRef(0);
+
+  const reloadAccounts = useCallback(() => {
+    void getAccounts()
+      .then((listed) => setAccounts(listed.accounts))
+      .catch(() => undefined);
+  }, []);
+
+  const settle = useCallback(
+    (asked: number, next: SessionView) => {
+      if (asked !== turn.current) return;
+      setView(next);
+      reloadAccounts();
+      sayRanOut();
+    },
+    [reloadAccounts],
+  );
+
+  const restoreNow = useCallback(() => {
+    const asked = ++turn.current;
+    return restoredView().then((next) => settle(asked, next));
+  }, [settle]);
+
+  const renewAfterSwitch = useCallback(
+    (shown: Profile) => {
+      const asked = ++turn.current;
+      forgetPacks();
+      setView({ status: "signed-in", profile: shown });
+      reloadAccounts();
+      restoreSession()
+        .then((profile) => {
+          if (profile && !samePlayer(profile.uuid, shown.uuid)) forgetPacks();
+          settle(
+            asked,
+            profile ? { status: "signed-in", profile } : signedOut(null),
+          );
+        })
+        .catch((error: unknown) => {
+          if (asked !== turn.current) return;
+          showFailure(error);
+          reloadAccounts();
+        });
+    },
+    [reloadAccounts, settle],
+  );
 
   useEffect(() => {
-    void restoredView().then(setView);
-  }, []);
+    void restoreNow();
+  }, [restoreNow]);
 
   const retryApp = useCallback(() => {
     setRetrying(true);
-    void restoredView()
-      .then(setView)
-      .finally(() => setRetrying(false));
-  }, []);
+    void restoreNow().finally(() => setRetrying(false));
+  }, [restoreNow]);
 
   const turnedAway =
     view.status === "signed-in" && isTurnedAway(view.profile.membership);
@@ -90,30 +162,69 @@ export function useSession(): Session {
 
   return {
     view,
+    accounts,
+    adding,
     retrying,
     restore() {
       setView({ status: "loading" });
-      void restoredView().then(setView);
+      void restoreNow();
     },
     retryApp,
     signIn() {
+      const asked = ++turn.current;
       setView({ status: "waiting" });
       signIn()
-        .then((profile) => setView({ status: "signed-in", profile }))
-        .catch((error: unknown) => setView(signedOut(error)));
+        .then((profile) => settle(asked, { status: "signed-in", profile }))
+        .catch((error: unknown) => settle(asked, signedOut(error)));
     },
     cancelSignIn() {
       cancelSignIn().catch(() => setView(signedOut(null)));
     },
-    signOut() {
-      forgetPacks();
-      signOut()
-        .then(() => setView(signedOut(null)))
-        .catch((error: unknown) => setView(signedOut(error)));
+    signOut(account) {
+      const active =
+        view.status === "signed-in" &&
+        (account === undefined || samePlayer(account, view.profile.uuid));
+      if (active) forgetPacks();
+      signOut(account)
+        .then((next) => {
+          if (!active) return reloadAccounts();
+          if (next) return renewAfterSwitch(next);
+          settle(++turn.current, signedOut(null));
+        })
+        .catch((error: unknown) => {
+          if (active) settle(++turn.current, signedOut(error));
+          else showFailure(error);
+        });
+    },
+    switchTo(account) {
+      switchAccount(account).then(renewAfterSwitch).catch(showFailure);
+    },
+    addAccount() {
+      setAdding(true);
+      signIn()
+        .then((profile) => {
+          ++turn.current;
+          forgetPacks();
+          setView({ status: "signed-in", profile });
+          reloadAccounts();
+        })
+        .catch((error: unknown) => {
+          if (!isQuiet(error)) showFailure(error);
+        })
+        .finally(() => setAdding(false));
+    },
+    cancelAdding() {
+      cancelSignIn().catch(() => undefined);
     },
     refuse(error) {
       forgetPacks();
-      setView({ status: "signed-out", error });
+      const asked = ++turn.current;
+      void restoredView().then((next) =>
+        settle(
+          asked,
+          next.status === "signed-in" ? next : { status: "signed-out", error },
+        ),
+      );
     },
   };
 }

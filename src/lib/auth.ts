@@ -1,11 +1,13 @@
 import { listen } from "@tauri-apps/api/event";
+import type { Account } from "./generated/Account";
+import type { Accounts } from "./generated/Accounts";
 import type { Membership } from "./generated/Membership";
 import type { Profile } from "./generated/Profile";
 import type { SignInStep } from "./generated/SignInStep";
 import { invoke } from "./invoke";
 
 export type { AuthFailure } from "./generated/AuthFailure";
-export type { Membership, Profile, SignInStep };
+export type { Account, Accounts, Membership, Profile, SignInStep };
 
 const MEMBERSHIP_EVENT = "membership";
 
@@ -33,8 +35,25 @@ export function cancelSignIn(): Promise<void> {
   return invoke<void>("auth_cancel_sign_in");
 }
 
-export function signOut(): Promise<void> {
-  return invoke<void>("auth_sign_out");
+export function signOut(account?: string): Promise<Profile | null> {
+  return invoke<Profile | null>("auth_sign_out", { account: account ?? null });
+}
+
+export function switchAccount(account: string): Promise<Profile> {
+  return invoke<Profile>("auth_switch", { account });
+}
+
+export function getAccounts(): Promise<Accounts> {
+  return invoke<Accounts>("auth_accounts");
+}
+
+export function takeRanOut(): Promise<Account[]> {
+  return invoke<Account[]>("auth_ran_out");
+}
+
+export function samePlayer(uuid: string, other: string): boolean {
+  const plain = (id: string) => id.replace(/-/g, "").toLowerCase();
+  return plain(uuid) === plain(other);
 }
 
 export function onMembershipChange(
