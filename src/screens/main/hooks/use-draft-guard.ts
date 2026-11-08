@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef } from "react";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Navigation, Page } from "@/hooks/use-navigation";
 import { onCloseRequested } from "@/lib/window";
@@ -6,7 +6,6 @@ import { onCloseRequested } from "@/lib/window";
 interface DraftGuardInput {
   navigation: Navigation;
   action: MainAction;
-  latestRef: RefObject<MainAction | null>;
   stays: () => boolean;
   hidden: Page[];
 }
@@ -14,7 +13,6 @@ interface DraftGuardInput {
 export function useDraftGuard({
   navigation,
   action,
-  latestRef,
   stays,
   hidden,
 }: DraftGuardInput) {
@@ -41,7 +39,6 @@ export function useDraftGuard({
   };
 
   useEffect(() => {
-    latestRef.current = action;
     staying.current = stays;
   });
 

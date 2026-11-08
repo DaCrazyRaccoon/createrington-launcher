@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useOptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { useCurseforgeAccess } from "@/hooks/use-curseforge-access";
 import { useDarkTheme } from "@/hooks/use-dark-theme";
@@ -208,10 +208,12 @@ export function MainScreen({
     stopGame(id).catch(() => undefined);
   }
 
+  useEffect(() => {
+    latest.current = action;
+  });
   const { guarded, sidebarAction } = useDraftGuard({
     navigation,
     action,
-    latestRef: latest,
     stays,
     hidden,
   });
