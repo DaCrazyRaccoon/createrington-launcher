@@ -207,7 +207,7 @@ export function OptionsPage({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {modpack.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This deletes the game folder of the modpack for good: its mods,
+              This deletes the game folder of the instance for good: its mods,
               your worlds, settings, screenshots and maps. Java and Minecraft
               stay installed.
             </AlertDialogDescription>
