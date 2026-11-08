@@ -67,7 +67,7 @@ const SHELF_TITLES: Record<ShelfId, string> = {
 
 const EMPTY: Record<LibraryFilter, string> = {
   all: "The library is empty",
-  updates: "Every modpack is up to date",
+  updates: "Every instance is up to date",
 };
 
 const NO_MATCH = "Nothing in the library matches the search";
@@ -242,7 +242,7 @@ export function LibraryPage({
       </PagePanel>
       <ContextMenu
         at={menuEntry && menu?.open ? menu.at : null}
-        label={menuEntry?.name ?? "Modpack"}
+        label={menuEntry?.name ?? "Instance"}
         onClose={() => setMenu((shown) => shown && { ...shown, open: false })}
       >
         {menuEntry && (

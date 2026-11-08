@@ -49,7 +49,7 @@ pub enum GameError {
     Settings(#[source] io::Error),
     #[error("Could not read the stored settings, so nothing was changed.")]
     UnreadableSettings(#[source] io::Error),
-    #[error("A world of this modpack is still being changed. Play once it is done.")]
+    #[error("A world of this instance is still being changed. Play once it is done.")]
     WorldInUse,
 }
 

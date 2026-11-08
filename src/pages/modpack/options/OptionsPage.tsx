@@ -42,7 +42,7 @@ interface OptionsPageProps {
   gameElsewhere: boolean;
 }
 
-const PLAYING_HINT = "Another modpack is being played";
+const PLAYING_HINT = "Another instance is being played";
 
 export function OptionsPage({
   instance,
@@ -91,7 +91,7 @@ export function OptionsPage({
             <SettingsSection title="Game">
               <OverrideRow
                 name="Memory allocation"
-                hint="How much memory Minecraft may use in this modpack"
+                hint="How much memory Minecraft may use in this instance"
                 own={values.memoryOwn}
                 disabled={action.playing}
                 onChoose={(own) => form.choose("memory", own)}
@@ -182,7 +182,7 @@ export function OptionsPage({
           <SettingsSection title="Remove">
             <SettingRow
               name="Remove"
-              hint="Deletes the modpack with your worlds and settings"
+              hint="Deletes the instance with your worlds and settings"
             >
               <SettingAction
                 tone="destructive"

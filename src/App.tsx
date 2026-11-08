@@ -19,7 +19,7 @@ import { showWindow } from "@/lib/window";
 
 const SHORTCUT_GONE = {
   kind: "unknown-instance",
-  message: "That modpack is no longer installed.",
+  message: "That instance is no longer installed.",
 };
 
 function App() {

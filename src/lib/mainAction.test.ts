@@ -230,7 +230,7 @@ describe("statusProgress", () => {
 
   test("a run that waits says whose install it waits for", () => {
     expect(statusProgress(status("modpack"))).toEqual({
-      label: "Waiting for another modpack to finish",
+      label: "Waiting for another instance to finish",
       done: 0,
       total: 0,
       filesDone: 0,

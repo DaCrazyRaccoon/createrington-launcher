@@ -86,7 +86,7 @@ const SettingsDialog = lazy(() =>
 
 const ANOTHER_GAME = {
   kind: "game-running",
-  message: "Another modpack is being played.",
+  message: "Another instance is being played.",
 };
 
 export interface PendingRun {

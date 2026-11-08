@@ -105,8 +105,8 @@ const UNKNOWN_FAILURES: Record<Retry, string> = {
   action: "The game could not be started.",
   release: "The release could not be installed.",
   repair: "The game files could not be checked.",
-  remove: "The modpack could not be removed.",
-  check: "The modpack could not be checked.",
+  remove: "The instance could not be removed.",
+  check: "The instance could not be checked.",
 };
 
 export function useMainAction(

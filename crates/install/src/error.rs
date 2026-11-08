@@ -83,7 +83,7 @@ pub enum InstallError {
     /// Not a member and no key of their own: nothing asks CurseForge for this player.
     #[error("CurseForge needs an API key. Add yours in Settings.")]
     CurseforgeUnavailable,
-    #[error("Createrington cannot be reached right now, and the modpack is not ready to play yet. Try again in a moment.")]
+    #[error("Createrington cannot be reached right now, and the instance is not ready to play yet. Try again in a moment.")]
     AppUnavailable,
     #[error("Createrington answered with an error. Try again in a moment.")]
     App(#[source] ApiError),
@@ -111,7 +111,7 @@ pub enum InstallError {
     GameRunning,
     #[error("A repair is checking the game files. Start the game once it is done.")]
     Repairing,
-    #[error("The modpack could not be removed completely. Close programs that use its game folder and try again.")]
+    #[error("The instance could not be removed completely. Close programs that use its game folder and try again.")]
     Remove(#[source] io::Error),
     /// The install stopped before these files, which their authors do not let a launcher download: the player fetches them from their pages into the folders named, and installs again.
     #[error("The modpack needs files this launcher cannot download by itself: {}.", manual_names(.0))]
@@ -123,13 +123,13 @@ pub enum InstallError {
         "This was installed by a newer version of the launcher. Update the launcher to continue."
     )]
     NewerLauncher,
-    #[error("This modpack is no longer on this computer.")]
+    #[error("This instance is no longer on this computer.")]
     UnknownInstance,
     #[error(
         "This version of the launcher is no longer supported. Update the launcher to continue."
     )]
     UpdateRequired,
-    #[error("There is no such file in this modpack.")]
+    #[error("There is no such file in this instance.")]
     ContentMissing,
     #[error("A file with this name is already in the folder.")]
     ContentConflict,
@@ -141,7 +141,7 @@ pub enum InstallError {
     /// The player added the same project from the other site.
     #[error("{name} is already added from {}.", site_name(.site))]
     ContentAddedFrom { name: String, site: ProjectSource },
-    #[error("No file of {0} fits this modpack's Minecraft version and loader.")]
+    #[error("No file of {0} fits this instance's Minecraft version and loader.")]
     ContentUnfit(String),
     #[error("This instance has no mod loader, so it cannot take mods.")]
     NoLoader,

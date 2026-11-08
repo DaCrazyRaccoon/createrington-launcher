@@ -10,7 +10,7 @@ pub enum ServersError {
     Store(#[from] rusqlite::Error),
     #[error("The launcher could not prepare to ask about players.")]
     Client(#[source] reqwest::Error),
-    #[error("The server list of the modpack could not be read.")]
+    #[error("The server list of the instance could not be read.")]
     List(#[from] ListError),
     #[error(transparent)]
     Address(#[from] InvalidAddress),
