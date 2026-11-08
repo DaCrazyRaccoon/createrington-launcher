@@ -1,43 +1,9 @@
-import { mat4, type vec3 } from "gl-matrix";
+import type { vec3 } from "gl-matrix";
 import { BlockState, Identifier, type BlockPos } from "deepslate/core";
 import type { NbtCompound } from "deepslate/nbt";
-import {
-  BlockDefinition,
-  BlockModel,
-  Mesh,
-  type Resources,
-} from "deepslate/render";
-import {
-  copycatBoxes,
-  copycatStateName,
-  copycatTag,
-  installCopycats,
-  isCopycat,
-  TRANSLUCENT_COPYCAT,
-} from "./copycats";
-import {
-  installParts,
-  meshPieces,
-  partsTag,
-  swapTextures,
-  textureSwaps,
-  variantTransform,
-  type MeshResources,
-} from "./parts";
-import {
-  boundsOf,
-  castRay,
-  centerOf,
-  farOf,
-  FIELD_OF_VIEW,
-  fitCamera,
-  MIN_FAR,
-  vec3Transform,
-  viewMatrix,
-  type Camera,
-  type Pick,
-  type Ray,
-} from "./schematicCamera";
+import { Mesh } from "deepslate/render";
+import { meshBytes, type SchematicView } from "../schematics";
+import type { Look } from "../theme";
 import {
   ALL_SHOWN,
   appearTimes,
@@ -57,16 +23,24 @@ import {
   type AnimationKind,
   type Standing,
   type Timeline,
-} from "./schematicAnimation";
+} from "./animation";
 import {
-  SunlitRenderer,
-  type BlockFinish,
-  type MaterialAt,
-  type OpaqueAt,
-  type Water,
-} from "./schematicLighting";
-import { atlasBytes, meshBytes, type SchematicView } from "./schematics";
-import type { Look } from "./theme";
+  boundsOf,
+  castRay,
+  centerOf,
+  farOf,
+  fitCamera,
+  viewMatrix,
+  type Camera,
+  type Pick,
+  type Ray,
+} from "./camera";
+import { copycatStateName, copycatTag, installCopycats } from "./copycats";
+import type { BlockFinish, MaterialAt, OpaqueAt, Water } from "./lighting";
+import { atlasOf, resourcesOf } from "./materials";
+import { installParts, partsTag, swapTextures, textureSwaps } from "./parts";
+import { blockShapes, WHOLE_BLOCK } from "./shapes";
+import { BACKDROP, FLOOR_LINE, floorMesh, SceneRenderer } from "./stage";
 import type { Box, Solids } from "./walking";
 
 installCopycats();
@@ -116,34 +90,14 @@ interface Chunk {
   blocks: Placed[];
 }
 
-interface ModelElements {
-  elements?: { from: number[]; to: number[] }[];
-}
-
-const NEAR = 0.1;
 const CHUNK = 8;
 const FRAME_BUDGET_MS = 8;
-const NO_COLLISION =
-  /(^|_)(grass|fern|torch|rail|sign|banner|button|lever|pressure_plate|wire|tripwire|hook|vine|vines|kelp|seagrass|water|lava|bush|lily_pad|roots|sprouts|fungus|mushroom|wart|leaf_litter|cobweb|ladder|scaffolding|tulip|orchid|dandelion|poppy|bluet|allium|lilac|peony|cornflower|daisy|lily_of_the_valley|torchflower|pitcher_plant|sunflower|bamboo|sugar_cane|wheat|carrots|potatoes|beetroots|cocoa|stem|flower|pickle|fire|portal|light|structure_void|barrier|air)$/;
 const FLOOR_REACH = 1_000_000;
 const FLOOR: Box = {
   min: [-FLOOR_REACH, -1, -FLOOR_REACH],
   max: [FLOOR_REACH, 0, FLOOR_REACH],
 };
-const WHOLE_BLOCK: Box = { min: [0, 0, 0], max: [1, 1, 1] };
-type Rgb = [number, number, number];
-const FLOOR_LINE: Record<Look, Rgb> = {
-  dark: [0.28, 0.28, 0.32],
-  oled: [0.28, 0.28, 0.32],
-  light: [0.76, 0.76, 0.79],
-};
-const BACKDROP: Record<Look, Rgb> = {
-  dark: [15 / 255, 15 / 255, 19 / 255],
-  oled: [0, 0, 0],
-  light: [244 / 255, 244 / 255, 246 / 255],
-};
 const PICK_REACH = 1000;
-const FLOOR_MARGIN = 32;
 const DRY = 0;
 const WET = 1;
 const SOAKED = 2;
@@ -152,171 +106,8 @@ const WATER_TEXTURES = [
   "minecraft:block/water_flow",
 ];
 
-class SceneRenderer extends SunlitRenderer {
-  aspect?: number;
-  far?: number;
-
-  protected getPerspective(): mat4 {
-    const projection = mat4.create();
-    mat4.perspective(
-      projection,
-      FIELD_OF_VIEW,
-      this.aspect ?? 1,
-      NEAR,
-      this.far ?? MIN_FAR,
-    );
-    return projection;
-  }
-}
-
-async function atlasOf(key: string): Promise<ImageData> {
-  const image = await createImageBitmap(
-    new Blob([await atlasBytes(key)], { type: "image/png" }),
-  );
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width = image.width;
-    canvas.height = image.height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("no 2d context for the texture atlas");
-    context.drawImage(image, 0, 0);
-    return context.getImageData(0, 0, canvas.width, canvas.height);
-  } finally {
-    image.close();
-  }
-}
-
-function resourcesOf(
-  view: SchematicView,
-  atlas: ImageData,
-  meshData: ArrayBuffer | null,
-): MeshResources {
-  const definitions = new Map<string, BlockDefinition>();
-  for (const [id, json] of Object.entries(view.blockstates)) {
-    definitions.set(id, BlockDefinition.fromJson(json));
-  }
-  const models = new Map<string, BlockModel>();
-  for (const [id, json] of Object.entries(view.models)) {
-    models.set(id, BlockModel.fromJson(json));
-  }
-  const modelOf = (id: Identifier) => models.get(id.toString()) ?? null;
-  for (const model of models.values())
-    model.flatten({ getBlockModel: modelOf });
-  const opaque = new Set(view.opaque);
-  const translucent = new Set(view.translucent);
-  const missingTile = 16 / atlas.width;
-  const meshes = meshPieces(view.meshes, meshData);
-  return {
-    getBlockDefinition: (id) => definitions.get(id.toString()) ?? null,
-    getBlockModel: modelOf,
-    getTextureAtlas: () => atlas,
-    getTextureUV: (id) =>
-      view.textures[id.toString()] ?? [0, 0, missingTile, missingTile],
-    getPixelSize: () => 1 / atlas.width,
-    getBlockFlags: (id) => ({
-      opaque: opaque.has(id.toString()),
-      semi_transparent:
-        translucent.has(id.toString()) || id.path.endsWith(TRANSLUCENT_COPYCAT),
-    }),
-    getBlockProperties: () => null,
-    getDefaultBlockProperties: () => null,
-    getMeshModel: (id) => meshes.get(id),
-  };
-}
-
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
-function floorMesh(
-  gl: WebGLRenderingContext,
-  mesh: Mesh,
-  width: number,
-  length: number,
-  line: Rgb,
-): Mesh {
-  mesh.clear();
-  const margin = Math.max(FLOOR_MARGIN, Math.max(width, length));
-  for (let x = -margin; x <= width + margin; x++) {
-    mesh.addLine(x, 0, -margin, x, 0, length + margin, line);
-  }
-  for (let z = -margin; z <= length + margin; z++) {
-    mesh.addLine(-margin, 0, z, width + margin, 0, z, line);
-  }
-  return mesh.rebuild(gl, { pos: true, color: true });
-}
-
-function insideBlock({ min, max }: Box): Box | null {
-  const low = min.map((value) => Math.max(0, value)) as Box["min"];
-  const high = max.map((value) => Math.min(1, value)) as Box["max"];
-  const thin = [0, 1, 2].some((axis) => high[axis] - low[axis] < 1 / 32);
-  return thin ? null : { min: low, max: high };
-}
-
-function elementBox(from: number[], to: number[], transform: mat4): Box | null {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (const corner of [from, to]) {
-    for (const other of [from, to]) {
-      for (const third of [from, to]) {
-        const point = [corner[0] / 16, other[1] / 16, third[2] / 16] as [
-          number,
-          number,
-          number,
-        ];
-        const turned = vec3Transform(point, transform);
-        for (let axis = 0; axis < 3; axis++) {
-          min[axis] = Math.min(min[axis], turned[axis]);
-          max[axis] = Math.max(max[axis], turned[axis]);
-        }
-      }
-    }
-  }
-  const thin = [0, 1, 2].some((axis) => max[axis] - min[axis] < 1 / 32);
-  return thin ? null : { min, max };
-}
-
-function blockShapes(
-  block: SchematicView["palette"][number],
-  resources: Resources,
-): Box[] {
-  if (isCopycat(block)) return copycatBoxes(block, resources);
-  const id = Identifier.parse(block.name);
-  if (NO_COLLISION.test(id.path)) return [];
-  const definition = resources.getBlockDefinition(id);
-  if (!definition) return [WHOLE_BLOCK];
-  let variants;
-  try {
-    variants = definition.getModelVariants(block.properties);
-  } catch {
-    return [WHOLE_BLOCK];
-  }
-  const boxes: Box[] = [];
-  let described = false;
-  for (const variant of variants) {
-    const model = resources.getBlockModel(Identifier.parse(variant.model));
-    const elements = (model as ModelElements | null)?.elements;
-    if (!elements) continue;
-    described = true;
-    const transform = variantTransform(variant.x ?? 0, variant.y ?? 0);
-    for (const element of elements) {
-      const box = elementBox(element.from, element.to, transform);
-      if (box) boxes.push(box);
-    }
-  }
-  for (const part of block.parts) {
-    const model = resources.getBlockModel(Identifier.parse(part.model));
-    const elements = (model as ModelElements | null)?.elements;
-    if (!elements) continue;
-    described = true;
-    const transform = new Float32Array(part.transform) as mat4;
-    for (const element of elements) {
-      const box = elementBox(element.from, element.to, transform);
-      const inside = box && insideBlock(box);
-      if (inside) boxes.push(inside);
-    }
-  }
-  return described ? boxes : [WHOLE_BLOCK];
 }
 
 export async function createScene(

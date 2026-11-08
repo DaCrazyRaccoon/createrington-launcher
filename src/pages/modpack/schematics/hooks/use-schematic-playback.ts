@@ -5,8 +5,8 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { playbackLabel, type AnimationKind } from "@/lib/schematicAnimation";
-import type { Scene } from "@/lib/schematicScene";
+import { playbackLabel, type AnimationKind } from "@/lib/schematic/animation";
+import type { Scene } from "@/lib/schematic/scene";
 
 export const SPEEDS = [0.5, 1, 2, 4];
 

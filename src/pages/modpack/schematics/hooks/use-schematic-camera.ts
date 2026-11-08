@@ -14,7 +14,7 @@ import {
   type Camera,
   type Flight,
   type Orbit,
-} from "@/lib/schematicCamera";
+} from "@/lib/schematic/camera";
 import {
   EYE_HEIGHT,
   GRAVITY,
@@ -27,7 +27,7 @@ import {
   WALK_SPEED,
   type Body,
   type Solids,
-} from "@/lib/walking";
+} from "@/lib/schematic/walking";
 
 export type CameraMode = "orbit" | "flight" | "walk";
 

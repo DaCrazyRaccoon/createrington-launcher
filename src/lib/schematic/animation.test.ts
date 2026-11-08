@@ -15,7 +15,7 @@ import {
   sunAt,
   timelineOf,
   type AnimatedBlock,
-} from "./schematicAnimation";
+} from "./animation";
 
 const SIZE: [number, number, number] = [4, 3, 4];
 

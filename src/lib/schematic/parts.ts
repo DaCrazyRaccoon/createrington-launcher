@@ -10,9 +10,9 @@ import {
   Vertex,
   type Resources,
 } from "deepslate/render";
-import type { MeshGroup } from "./generated/MeshGroup";
-import type { PaletteBlock } from "./generated/PaletteBlock";
-import type { Part } from "./generated/Part";
+import type { MeshGroup } from "../generated/MeshGroup";
+import type { PaletteBlock } from "../generated/PaletteBlock";
+import type { Part } from "../generated/Part";
 
 export interface MeshPiece {
   texture: string;
