@@ -28,6 +28,7 @@ use crate::{
     membership::{plain_uuid, Membership, MembershipStore},
     microsoft,
     minecraft::{self, MinecraftToken, Profile},
+    offline,
     pkce::{self, Pkce},
     store::{TokenStore, Vault},
     xbox,
@@ -184,7 +185,8 @@ impl fmt::Debug for SignedInPlayer {
     }
 }
 
-/// The sign-in state of every account on this machine. Holds the Minecraft tokens and the app's access token in memory only.
+/// The sign-in state of every account on this machine. Holds the app's access token in memory only, and each account's last
+/// Minecraft token also in the keyring, so the game can start while Microsoft cannot be reached.
 pub struct Auth {
     client_id: Option<String>,
     http: Client,
@@ -297,6 +299,7 @@ impl Auth {
                 .await
                 .unwrap_or(Membership::Unknown),
             app_reachable: true,
+            offline: false,
         }
     }
 
@@ -475,6 +478,7 @@ impl Auth {
     /// Signs the active account in silently with its stored refresh tokens. When its sign-in has
     /// run out, it leaves the list and the next account takes over. `None` means the sign-in
     /// screen: no account is left. Calling it again while signed in without an app session asks the app once more.
+    /// While Microsoft cannot be reached the account stays signed in offline, and calling it again tries Microsoft once more.
     pub async fn restore(&self) -> Result<Option<Profile>, AuthError> {
         let result = self.run_restore().await;
         match &result {
@@ -502,9 +506,75 @@ impl Auth {
                 Err(error) if error.invalidates_stored_token() && self.active_uuid().is_some() => {
                     log_failure("session restore", &error);
                 }
+                Err(error) if error.is_unreachable() => return self.go_offline(&uuid, error).await,
                 Err(error) => return Err(error),
             }
         }
+    }
+
+    /// Microsoft could not be reached: the account stays signed in with its stored profile and
+    /// verdict, and with its stored Minecraft token while that lasts. The app is asked as usual.
+    async fn go_offline(&self, uuid: &str, error: AuthError) -> Result<Option<Profile>, AuthError> {
+        let Some(account) = self.roster().list.find(uuid).cloned() else {
+            return Err(error);
+        };
+        log::warn!(
+            "Microsoft could not be reached, {} stays signed in offline: {}",
+            account.name,
+            error.detail()
+        );
+        let kept = self
+            .session
+            .read()
+            .await
+            .as_ref()
+            .filter(|session| session.owner() == account.uuid && session.profile.offline)
+            .filter(|session| session.app.as_ref().is_some_and(AppAccess::is_valid))
+            .map(|session| session.profile.clone());
+        if let Some(profile) = kept {
+            return Ok(Some(profile));
+        }
+
+        let stored = self
+            .with_store(&self.vault.minecraft(uuid), |store| store.load())
+            .await
+            .unwrap_or_else(|error| {
+                log::warn!(
+                    "the stored Minecraft token could not be read: {}",
+                    error.detail()
+                );
+                None
+            });
+        let (access_token, left) = stored
+            .as_deref()
+            .and_then(offline::read)
+            .unwrap_or_default();
+        if left.is_zero() {
+            log::info!(
+                "there is no stored Minecraft token that still lasts, Play waits for Microsoft"
+            );
+        }
+        let mut profile = self.remembered_profile(&account).await;
+        profile.offline = true;
+        let expires_at = Instant::now() + left;
+        let session = match self
+            .open_session(access_token.clone(), expires_at, profile.clone())
+            .await
+        {
+            Ok(session) => session,
+            Err(error) => {
+                log::warn!("the app could not be asked offline: {}", error.detail());
+                profile.app_reachable = false;
+                Session {
+                    profile,
+                    access_token,
+                    expires_at,
+                    app: None,
+                    renewal: Renewal::after(false),
+                }
+            }
+        };
+        self.settle(uuid, Ok(session)).await.map(Some)
     }
 
     async fn renew_account(&self, uuid: &str) -> Result<Option<Profile>, AuthError> {
@@ -674,10 +744,16 @@ impl Auth {
             }
         }
         let session = self.session.read().await;
-        let session = session
-            .as_ref()
-            .filter(|session| session.is_valid())
-            .ok_or(PlayerError::SignedOut)?;
+        let session = session.as_ref().ok_or(PlayerError::SignedOut)?;
+        match (session.is_valid(), session.profile.offline) {
+            (true, false) => {}
+            (true, true) => log::info!(
+                "the game starts offline as {} with the stored Minecraft token",
+                session.profile.name
+            ),
+            (false, true) => return Err(PlayerError::Renewal(AuthError::OfflineTooLong)),
+            (false, false) => return Err(PlayerError::SignedOut),
+        }
         Ok(SignedInPlayer {
             profile: session.profile.clone(),
             access_token: session.access_token.clone(),
@@ -950,19 +1026,48 @@ impl Auth {
     async fn admit(
         &self,
         minecraft: MinecraftToken,
+        profile: Profile,
+    ) -> Result<Session, AuthError> {
+        self.keep_for_offline(&profile, &minecraft).await;
+        let expires_at = Instant::now() + minecraft.lifetime;
+        self.open_session(minecraft.access_token, expires_at, profile)
+            .await
+    }
+
+    async fn open_session(
+        &self,
+        access_token: String,
+        expires_at: Instant,
         mut profile: Profile,
     ) -> Result<Session, AuthError> {
         self.reach(SignInStep::Membership);
-        let admitted = self.join_app(&minecraft.access_token, &profile).await?;
+        let admitted = self.join_app(&access_token, &profile).await?;
         profile.membership = admitted.membership;
         profile.app_reachable = admitted.reachable;
         Ok(Session {
             profile,
-            access_token: minecraft.access_token,
-            expires_at: Instant::now() + minecraft.lifetime,
+            access_token,
+            expires_at,
             app: admitted.access,
             renewal: Renewal::after(admitted.reachable),
         })
+    }
+
+    async fn keep_for_offline(&self, profile: &Profile, minecraft: &MinecraftToken) {
+        let Some(entry) = offline::entry(&minecraft.access_token, minecraft.lifetime) else {
+            return;
+        };
+        let store = self.vault.minecraft(&profile.uuid);
+        if let Err(error) = self
+            .with_store(&store, move |store| store.save(&entry))
+            .await
+        {
+            log::warn!(
+                "the Minecraft token of {} could not be kept for an offline start: {}",
+                profile.name,
+                error.detail()
+            );
+        }
     }
 
     /// Asks the app once more for the session it did not give, whatever hold the last failed
@@ -971,7 +1076,10 @@ impl Auth {
     async fn resume(&self) -> Result<Option<Profile>, AuthError> {
         let (minecraft_token, profile) = {
             let mut session = self.session.write().await;
-            let Some(session) = session.as_mut().filter(|session| session.is_valid()) else {
+            let Some(session) = session
+                .as_mut()
+                .filter(|session| session.is_valid() && !session.profile.offline)
+            else {
                 return Ok(None);
             };
             if session.app.is_some() {
@@ -1243,6 +1351,8 @@ impl Auth {
         self.persist().await;
         self.with_store(&self.vault.app(&uuid), |store| store.clear())
             .await?;
+        self.with_store(&self.vault.minecraft(&uuid), |store| store.clear())
+            .await?;
         self.with_store(&self.vault.microsoft(&uuid), |store| store.clear())
             .await
     }
@@ -1470,6 +1580,7 @@ mod tests {
     struct MemoryVault {
         microsoft: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
         app: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
+        minecraft: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
         earlier_microsoft: MemoryStore,
         earlier_app: MemoryStore,
     }
@@ -1519,6 +1630,10 @@ mod tests {
         fn app_token_of(&self, uuid: &str) -> Option<String> {
             Self::entry(&self.app, uuid).load().unwrap()
         }
+
+        fn minecraft_token_of(&self, uuid: &str) -> Option<(String, Duration)> {
+            offline::read(&Self::entry(&self.minecraft, uuid).load().unwrap()?)
+        }
     }
 
     impl Vault for MemoryVault {
@@ -1528,6 +1643,10 @@ mod tests {
 
         fn app(&self, uuid: &str) -> Arc<dyn TokenStore> {
             Self::entry(&self.app, uuid)
+        }
+
+        fn minecraft(&self, uuid: &str) -> Arc<dyn TokenStore> {
+            Self::entry(&self.minecraft, uuid)
         }
 
         fn earlier_microsoft(&self) -> Arc<dyn TokenStore> {
@@ -1649,6 +1768,7 @@ mod tests {
             skin_url: None,
             membership: Membership::Member,
             app_reachable: true,
+            offline: false,
         }
     }
 
@@ -2186,6 +2306,128 @@ mod tests {
         assert_eq!(*changes.borrow_and_update(), None);
     }
 
+    async fn refusing() -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        format!("http://{address}")
+    }
+
+    fn after_last_run(lasts: Duration) -> MemoryVault {
+        let vault = MemoryVault::default();
+        vault.give_microsoft("abc", MemoryStore::holding("refresh-token"));
+        let entry = offline::entry("stored-minecraft-token", lasts).unwrap();
+        vault.minecraft("abc").save(&entry).unwrap();
+        vault
+    }
+
+    fn cold_start(microsoft: &str, vault: MemoryVault) -> Auth {
+        let mut auth = Auth::new(
+            Some("client"),
+            UNREACHABLE_APP,
+            &build(),
+            vault,
+            MemoryAccounts::listing(&[steve()]),
+            MemoryMembership::holding("abc", Membership::Member),
+        )
+        .unwrap();
+        auth.services = Services::at(microsoft);
+        auth
+    }
+
+    #[tokio::test]
+    async fn cold_start_while_microsoft_refuses_connections_plays_on_the_stored_token() {
+        let vault = after_last_run(Duration::from_secs(3600));
+        let auth = cold_start(&refusing().await, vault.clone());
+
+        let profile = auth.restore().await.unwrap();
+
+        assert_eq!(
+            profile,
+            Some(Profile {
+                offline: true,
+                ..steve_offline(Membership::Member)
+            })
+        );
+        let player = auth.player().await.unwrap();
+        assert_eq!(player.access_token, "stored-minecraft-token");
+        assert_eq!(player.profile.name, "Steve");
+        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));
+        assert_eq!(auth.accounts().active.as_deref(), Some("abc"));
+        assert_eq!(auth.membership().await, Some(Membership::Member));
+        assert_eq!(auth.step(), None);
+    }
+
+    #[tokio::test]
+    async fn cold_start_more_than_a_day_after_the_last_run_stays_signed_in_but_cannot_play() {
+        let (server, asked) = app_answering(vec![(503, ""), (503, "")]).await;
+        let vault = after_last_run(Duration::ZERO);
+        let auth = cold_start(&server, vault.clone());
+
+        let profile = auth.restore().await.unwrap().unwrap();
+        assert!(profile.offline);
+
+        let error = auth.player().await.unwrap_err();
+        assert!(
+            matches!(error, PlayerError::Renewal(AuthError::OfflineTooLong)),
+            "{error}"
+        );
+        assert_eq!(asked.lock().unwrap().len(), 2, "Play asks Microsoft again");
+        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));
+        assert_eq!(
+            auth.profile().await.map(|profile| profile.offline),
+            Some(true)
+        );
+    }
+
+    #[tokio::test]
+    async fn microsoft_refusing_the_stored_sign_in_signs_out_even_with_a_stored_token() {
+        let dead_grant = r#"{"error":"invalid_grant","error_description":"expired"}"#;
+        let (server, _) = app_answering(vec![(400, dead_grant)]).await;
+        let vault = after_last_run(Duration::from_secs(3600));
+        let auth = cold_start(&server, vault.clone());
+
+        assert_eq!(auth.restore().await.unwrap(), None);
+
+        assert_eq!(auth.profile().await, None);
+        assert_eq!(vault.token_of("abc"), None);
+        assert_eq!(vault.minecraft_token_of("abc"), None);
+        assert!(auth.player().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn offline_session_goes_back_online_once_microsoft_answers() {
+        let vault = after_last_run(Duration::from_secs(3600));
+        let mut auth = cold_start(&refusing().await, vault.clone());
+        assert!(auth.restore().await.unwrap().unwrap().offline);
+        assert!(
+            auth.restore().await.unwrap().unwrap().offline,
+            "a second restore while Microsoft is down stays offline"
+        );
+
+        let (server, asked) = app_answering(vec![
+            (200, MICROSOFT_TOKENS),
+            (200, XBOX_TOKEN),
+            (200, XBOX_TOKEN),
+            (200, MINECRAFT_LOGIN),
+            (200, MINECRAFT_PROFILE),
+        ])
+        .await;
+        auth.services = Services::at(&server);
+        let profile = auth.restore().await.unwrap().unwrap();
+
+        assert!(!profile.offline);
+        assert_eq!(asked.lock().unwrap().len(), 5);
+        assert_eq!(
+            auth.access_token().await.as_deref(),
+            Some("minecraft-token-2")
+        );
+        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token-2"));
+        let (kept, lasts) = vault.minecraft_token_of("abc").unwrap();
+        assert_eq!(kept, "minecraft-token-2");
+        assert!(lasts > Duration::from_secs(23 * 60 * 60));
+    }
+
     #[tokio::test]
     async fn failed_renewal_of_the_minecraft_session_is_not_tried_again_at_once() {
         let (server, asked) = app_answering(vec![(503, ""), (503, "")]).await;
@@ -2244,24 +2486,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn renewal_that_fails_keeps_the_player_signed_in_and_names_what_failed() {
+    async fn renewal_microsoft_cannot_answer_keeps_the_player_signed_in_offline_and_says_why() {
         let (server, asked) = app_answering(vec![(503, "")]).await;
         let store = MemoryStore::holding("refresh-token");
         let app_store = MemoryStore::holding("abc:app-refresh-token");
-        let auth = left_open_overnight(&server, store, app_store).await;
+        let auth = left_open_overnight(&server, store.clone(), app_store).await;
 
         let error = auth.player().await.unwrap_err();
 
         assert!(
-            matches!(
-                error,
-                PlayerError::Renewal(AuthError::Service { status: 503, .. })
-            ),
+            matches!(error, PlayerError::Renewal(AuthError::OfflineTooLong)),
             "{error:?}"
         );
         assert_eq!(asked.lock().unwrap().len(), 1);
-        assert_eq!(auth.profile().await, Some(steve()));
+        assert_eq!(
+            auth.profile().await,
+            Some(Profile {
+                offline: true,
+                ..steve_offline(Membership::Member)
+            })
+        );
         assert_eq!(auth.access_token().await, None);
+        assert_eq!(store.token().as_deref(), Some("refresh-token"));
     }
 
     #[tokio::test]
@@ -2833,6 +3079,7 @@ mod tests {
             skin_url: Some("https://textures.minecraft.net/texture/alex".into()),
             membership: Membership::Member,
             app_reachable: true,
+            offline: false,
         }
     }
 
@@ -3230,7 +3477,10 @@ mod tests {
 
         let renewal = auth.restore().await;
 
-        assert!(matches!(renewal, Err(AuthError::Network(_))), "{renewal:?}");
+        assert!(
+            matches!(&renewal, Ok(Some(profile)) if profile.offline),
+            "{renewal:?}"
+        );
         assert_eq!(vault.earlier_microsoft.token(), None);
         assert_eq!(vault.earlier_app.token(), None);
         assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));

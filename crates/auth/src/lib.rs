@@ -5,6 +5,7 @@ mod loopback;
 mod membership;
 mod microsoft;
 mod minecraft;
+mod offline;
 mod pkce;
 mod session;
 mod store;

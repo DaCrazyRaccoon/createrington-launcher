@@ -30,6 +30,8 @@ pub struct Profile {
     pub membership: Membership,
     /// False when the app could not be asked the last time, so the player runs on the remembered verdict.
     pub app_reachable: bool,
+    /// True when Microsoft could not be reached the last time, so the player runs on the stored profile and on the stored Minecraft token while it lasts.
+    pub offline: bool,
 }
 
 pub struct MinecraftToken {
@@ -87,6 +89,7 @@ impl From<ProfileResponse> for Profile {
             skin_url,
             membership: Membership::Unknown,
             app_reachable: false,
+            offline: false,
         }
     }
 }
@@ -232,13 +235,21 @@ mod tests {
             skin_url: None,
             membership: Membership::NotAMember,
             app_reachable: true,
+            offline: false,
         };
         let value = serde_json::to_value(profile).unwrap();
         let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
         keys.sort();
         assert_eq!(
             keys,
-            ["appReachable", "membership", "name", "skinUrl", "uuid"]
+            [
+                "appReachable",
+                "membership",
+                "name",
+                "offline",
+                "skinUrl",
+                "uuid"
+            ]
         );
         assert_eq!(value["membership"], "not-a-member");
     }

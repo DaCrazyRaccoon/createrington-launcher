@@ -7,6 +7,7 @@ use crate::{error::StoreError, membership::plain_uuid};
 const SERVICE: &str = "com.createrington.launcher";
 const MICROSOFT_ACCOUNT: &str = "microsoft-refresh-token";
 const APP_ACCOUNT: &str = "app-refresh-token";
+const MINECRAFT_ACCOUNT: &str = "minecraft-access-token";
 const CURSEFORGE_KEY_ACCOUNT: &str = "curseforge-api-key";
 
 /// Where one refresh token lives between runs.
@@ -16,10 +17,12 @@ pub trait TokenStore: Send + Sync + 'static {
     fn clear(&self) -> Result<(), StoreError>;
 }
 
-/// Where the refresh tokens of every signed-in account live between runs: one entry per token and account, keyed by the Minecraft UUID.
+/// Where the tokens of every signed-in account live between runs: one entry per token and account, keyed by the Minecraft UUID.
 pub trait Vault: Send + Sync + 'static {
     fn microsoft(&self, uuid: &str) -> Arc<dyn TokenStore>;
     fn app(&self, uuid: &str) -> Arc<dyn TokenStore>;
+    /// The account's last Minecraft access token with its expiry, for a start while Microsoft cannot be reached.
+    fn minecraft(&self, uuid: &str) -> Arc<dyn TokenStore>;
     /// The single Microsoft entry of a launcher from before several accounts, moved into the account's own entry at the first start.
     fn earlier_microsoft(&self) -> Arc<dyn TokenStore>;
     /// The single app entry of a launcher from before several accounts.
@@ -46,7 +49,7 @@ impl KeyringStore {
     }
 }
 
-/// The accounts' refresh tokens in the OS keyring. Each channel keeps its own, so a tester build never signs a player build out.
+/// The accounts' tokens in the OS keyring. Each channel keeps its own, so a tester build never signs a player build out.
 pub struct KeyringVault {
     service: String,
 }
@@ -73,6 +76,10 @@ impl Vault for KeyringVault {
 
     fn app(&self, uuid: &str) -> Arc<dyn TokenStore> {
         self.store(account_entry(APP_ACCOUNT, uuid))
+    }
+
+    fn minecraft(&self, uuid: &str) -> Arc<dyn TokenStore> {
+        self.store(account_entry(MINECRAFT_ACCOUNT, uuid))
     }
 
     fn earlier_microsoft(&self) -> Arc<dyn TokenStore> {
@@ -190,5 +197,9 @@ mod tests {
             "microsoft-refresh-token:0123456789abcdef0123456789abcdef"
         );
         assert_eq!(account_entry(APP_ACCOUNT, "ffff"), "app-refresh-token:ffff");
+        assert_eq!(
+            account_entry(MINECRAFT_ACCOUNT, "ffff"),
+            "minecraft-access-token:ffff"
+        );
     }
 }
