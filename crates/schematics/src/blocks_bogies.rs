@@ -475,7 +475,8 @@ pub(crate) fn parts(block: &str, style: Option<&str>, forwards: bool) -> Option<
             return Some(Err(*standard));
         }
         RENDERERS
-            .iter()
+            .into_iter()
+            .flatten()
             .find(|renderer| renderer.style == style && renderer.size == *size)
             .map(Ok)
     };
@@ -534,7 +535,8 @@ mod tests {
                 _ => Size::Large,
             };
             let Some(renderer) = RENDERERS
-                .iter()
+                .into_iter()
+                .flatten()
                 .find(|renderer| renderer.style == style && renderer.size == size)
             else {
                 assert!(
