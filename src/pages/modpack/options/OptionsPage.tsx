@@ -7,7 +7,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Button,
   Switch,
 } from "@createrington/ui";
 import { AlertDialogContent } from "@/components/ui/dialog";
@@ -27,7 +26,11 @@ import { LogShareResult } from "@/components/log-share-result";
 import { SaveBar } from "@/components/save-bar";
 import { Hint } from "@/components/ui/hint";
 import { MemorySlider } from "@/components/ui/memory-slider";
-import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
+import {
+  SettingAction,
+  SettingRow,
+  SettingsSection,
+} from "@/components/ui/setting-rows";
 
 interface OptionsPageProps {
   instance: string;
@@ -141,48 +144,37 @@ export function OptionsPage({
               name="Game folder"
               hint="Worlds, screenshots, resource packs and shaders"
             >
-              <Button
-                variant="outline"
-                size="sm"
-                className="mb-1"
+              <SettingAction
                 onClick={() => openInstanceFolder(instance).catch(showFailure)}
               >
                 <FolderOpen />
-                Open folder
-              </Button>
+                Open
+              </SettingAction>
             </SettingRow>
             <SettingRow
               name="Repair"
               hint="Checks every game file and downloads the damaged ones again"
             >
               <Hint text={PLAYING_HINT} side="top" when={() => repairBlocked}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mb-1 aria-disabled:opacity-50"
+                <SettingAction
+                  className="aria-disabled:opacity-50"
                   disabled={action.busy}
                   aria-disabled={repairBlocked || undefined}
                   onClick={repairBlocked ? undefined : action.repair}
                 >
                   <Wrench />
                   Repair
-                </Button>
+                </SettingAction>
               </Hint>
             </SettingRow>
             <SettingRow
               name="Game log"
               hint="Uploads the log of your last game to mclo.gs, where anyone with the link can read it"
             >
-              <Button
-                variant="outline"
-                size="sm"
-                className="mb-1"
-                disabled={sharing}
-                onClick={share.share}
-              >
+              <SettingAction disabled={sharing} onClick={share.share}>
                 <Share2 />
-                {sharing ? "Sharing" : "Share log"}
-              </Button>
+                {sharing ? "Sharing" : "Share"}
+              </SettingAction>
             </SettingRow>
             <LogShareResult state={share.state} />
           </SettingsSection>
@@ -192,17 +184,14 @@ export function OptionsPage({
               name="Remove"
               hint="Deletes the modpack with your worlds and settings"
             >
-              <Button
-                variant="outline"
+              <SettingAction
                 tone="destructive"
-                size="sm"
-                className="mb-1"
                 disabled={action.busy}
                 onClick={() => setConfirmingRemoval(true)}
               >
                 <Trash2 />
                 Remove
-              </Button>
+              </SettingAction>
             </SettingRow>
           </SettingsSection>
         </div>

@@ -7,7 +7,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Button,
 } from "@createrington/ui";
 import { Eraser, Trash2 } from "lucide-react";
 import { sizeLabel } from "@/lib/saves";
@@ -30,6 +29,7 @@ import { useStorage } from "@/pages/settings/hooks/use-storage";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { Muted } from "@/components/ui/muted";
 import {
+  SettingAction,
   SettingBlock,
   SettingRow,
   SettingsSection,
@@ -126,16 +126,13 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
         <SettingRow setting={ROWS.oldLogs}>
           <div className="flex shrink-0 items-center gap-3">
             <Aside bytes={oldLogs} />
-            <Button
-              variant="outline"
-              size="sm"
-              className="mb-1"
+            <SettingAction
               disabled={deletingLogs || oldLogs === null || oldLogs === 0}
               onClick={deleteOldLogs}
             >
               <Trash2 />
               Delete
-            </Button>
+            </SettingAction>
           </div>
         </SettingRow>
         <SettingRow setting={ROWS.cache} hint={cacheHint(cache.usage)}>

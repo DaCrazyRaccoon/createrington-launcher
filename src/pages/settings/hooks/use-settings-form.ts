@@ -8,6 +8,8 @@ import {
 import { isFailure } from "@/lib/failure";
 import type { GameFailure } from "@/lib/game";
 import {
+  GAMES_OWN_SIZE,
+  isGamesOwnSize,
   parseSize,
   sizeFields,
   SIZE_NOT_WHOLE,
@@ -50,7 +52,6 @@ export type SettingsValues = {
   postExitOn: boolean;
   windowWidth: string;
   windowHeight: string;
-  windowSizeOn: boolean;
   fullscreen: boolean;
   whilePlaying: WhilePlaying;
   backAfterGame: boolean;
@@ -123,6 +124,9 @@ export function isJvmDefault(values: SettingsValues): boolean {
 function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
   const { java, extraFlags, extraFlagsOn, environment, environmentOn } =
     stored.jvm;
+  const size = sizeFields(
+    (stored.windowSizeOn && stored.windowSize) || GAMES_OWN_SIZE,
+  );
   return {
     memoryMb: stored.memory.launcherMb,
     java: java.kind === "own" ? java.path : null,
@@ -136,9 +140,8 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     wrapperOn: stored.hooks.wrapperOn,
     postExit: stored.hooks.postExit,
     postExitOn: stored.hooks.postExitOn,
-    windowWidth: sizeFields(stored.windowSize).width,
-    windowHeight: sizeFields(stored.windowSize).height,
-    windowSizeOn: stored.windowSizeOn,
+    windowWidth: size.width,
+    windowHeight: size.height,
     fullscreen: stored.fullscreen,
     whilePlaying: stored.whilePlaying,
     backAfterGame: stored.backAfterGame,
@@ -186,8 +189,7 @@ function changeOf(
         windowHeight ?? stored.windowHeight,
       )
     : null;
-  const on = changes.windowSizeOn ?? stored.windowSizeOn;
-  if (sized && size === null && on) throw SIZE_REFUSED;
+  if (sized && size === null) throw SIZE_REFUSED;
   return {
     ...launcher,
     java:
@@ -197,6 +199,7 @@ function changeOf(
           ? { kind: "launcher" }
           : { kind: "own", path: java },
     windowSize: size ?? undefined,
+    windowSizeOn: size ? !isGamesOwnSize(size) : undefined,
   };
 }
 

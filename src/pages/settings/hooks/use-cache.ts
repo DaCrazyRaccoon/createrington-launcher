@@ -11,8 +11,10 @@ export interface Cache {
   clear: () => Promise<void>;
 }
 
+let last: CacheUsage | null = null;
+
 export function useCache(open: boolean): Cache {
-  const [usage, setUsage] = useState<CacheUsage | null>(null);
+  const [usage, setUsage] = useState<CacheUsage | null>(last);
   const [clearing, setClearing] = useState(false);
 
   useEffect(() => {
@@ -20,6 +22,7 @@ export function useCache(open: boolean): Cache {
     let live = true;
     getCacheUsage()
       .then((loaded) => {
+        last = loaded;
         if (live) setUsage(loaded);
       })
       .catch(() => undefined);
@@ -31,7 +34,10 @@ export function useCache(open: boolean): Cache {
   function clear() {
     setClearing(true);
     return clearCache()
-      .then(setUsage)
+      .then((cleared) => {
+        last = cleared;
+        setUsage(cleared);
+      })
       .finally(() => setClearing(false));
   }
 

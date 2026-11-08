@@ -16,6 +16,15 @@ export const WHILE_PLAYING: { value: WhilePlaying; label: string }[] = [
 export const SIZE_NOT_WHOLE =
   "The width and height are whole numbers of pixels.";
 
+export const SIZE_HINT = "Width and height the game opens with";
+export const SIZE_HINT_FULLSCREEN = "Width and height after leaving fullscreen";
+
+export function isGamesOwnSize(size: WindowSize): boolean {
+  return (
+    size.width === GAMES_OWN_SIZE.width && size.height === GAMES_OWN_SIZE.height
+  );
+}
+
 export function sizeText(size: WindowSize): string {
   return `${size.width} × ${size.height}`;
 }

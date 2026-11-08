@@ -1,7 +1,21 @@
-import type { ReactNode } from "react";
-import { cn } from "@createrington/ui";
+import type { ComponentProps, ReactNode } from "react";
+import { Button, cn } from "@createrington/ui";
 import type { Setting } from "@/lib/settingsSearch";
 import { Caption } from "@/components/ui/caption";
+
+export function SettingAction({
+  className,
+  ...props
+}: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className={cn("mb-1 w-28", className)}
+      {...props}
+    />
+  );
+}
 
 interface SettingsSectionProps {
   title: string;
@@ -37,7 +51,7 @@ export function SettingText({
       {hint && (
         <p
           className={cn(
-            "max-w-[46ch] text-xs",
+            "text-xs",
             problem ? "text-destructive" : "text-muted-foreground",
           )}
         >

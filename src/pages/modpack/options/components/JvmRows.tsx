@@ -1,5 +1,4 @@
 import {
-  Button,
   Select,
   SelectContent,
   SelectItem,
@@ -16,7 +15,7 @@ import { TypedRow } from "@/pages/modpack/options/components/TypedRow";
 import { javaName, type JvmSettings } from "@/lib/jvm";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { JavaSelect } from "@/components/java-select";
-import { SettingRow } from "@/components/ui/setting-rows";
+import { SettingAction, SettingRow } from "@/components/ui/setting-rows";
 
 const LAUNCHER = "launcher";
 const JAVA_HINT = "The Java that starts the game";
@@ -125,17 +124,14 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
         name="Reset"
         hint="Back to the launcher's Java, arguments and variables"
       >
-        <Button
-          variant="outline"
+        <SettingAction
           tone="destructive"
-          size="sm"
-          className="mb-1"
           disabled={disabled || !values || isJvmDefault(values)}
           onClick={form.reset}
         >
           <RotateCcw />
-          Reset to defaults
-        </Button>
+          Reset
+        </SettingAction>
       </SettingRow>
     </>
   );

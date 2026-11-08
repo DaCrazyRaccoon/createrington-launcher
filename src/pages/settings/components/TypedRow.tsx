@@ -3,13 +3,10 @@ import type {
   SettingsForm,
   SettingsValues,
 } from "@/pages/settings/hooks/use-settings-form";
-import {
-  OwnValues,
-  type OwnValue,
-} from "@/pages/settings/components/OwnValues";
+import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
+import type { OwnValue } from "@/pages/settings/components/OwnValues";
 import type { Setting } from "@/lib/settingsSearch";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
-import { SettingBlock, SettingText } from "@/components/ui/setting-rows";
 
 interface TypedRowProps {
   setting: Setting;
@@ -46,16 +43,13 @@ export function TypedRow({
   const [input, reveal] = useRevealFocus(shown);
 
   return (
-    <SettingBlock setting={setting} className="flex flex-col gap-2">
-      <div className="flex min-h-9 items-center justify-between gap-4">
-        <div>
-          <SettingText
-            setting={setting}
-            hint={problem ?? undefined}
-            problem={problem !== null}
-          />
-          <OwnValues name={name} owners={owners} onOpen={onOpenOptions} />
-        </div>
+    <OverriddenRow
+      setting={setting}
+      hint={problem ?? undefined}
+      problem={problem !== null}
+      owners={owners}
+      onOpenOptions={onOpenOptions}
+      control={
         <Switch
           checked={shown}
           disabled={disabled}
@@ -66,7 +60,8 @@ export function TypedRow({
             draft.change({ [on]: next });
           }}
         />
-      </div>
+      }
+    >
       <Input
         ref={input}
         aria-label={name}
@@ -78,6 +73,6 @@ export function TypedRow({
         disabled={disabled || !shown}
         onChange={(event) => draft.change({ [text]: event.target.value })}
       />
-    </SettingBlock>
+    </OverriddenRow>
   );
 }

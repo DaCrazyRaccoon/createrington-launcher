@@ -47,7 +47,7 @@ import { DialogContent } from "@/components/ui/dialog";
 
 const SECTIONS: NavSection[] = [
   { id: "account", label: "Account", icon: UserRound },
-  { id: "game", label: "Game", icon: Gamepad2 },
+  { id: "game", label: "Minecraft", icon: Gamepad2 },
   { id: "hooks", label: "Launch hooks", icon: Terminal },
   { id: "content", label: "Content", icon: Package },
   { id: "appearance", label: "Appearance", icon: Palette },
@@ -94,7 +94,7 @@ function Section({
         </div>
         <div className="from-background pointer-events-none absolute inset-x-0 top-full h-8 bg-linear-to-b to-transparent" />
       </div>
-      <div className="flex flex-col gap-5 px-7 pt-5 pb-5 group-data-[bar=shown]/bar:pb-22">
+      <div className="flex flex-col gap-5 px-7 pt-8 pb-5 group-data-[bar=shown]/bar:pb-22">
         {children}
       </div>
     </TabsContent>

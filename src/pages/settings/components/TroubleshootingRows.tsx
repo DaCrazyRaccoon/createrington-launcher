@@ -7,7 +7,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Button,
 } from "@createrington/ui";
 import {
   Check,
@@ -38,7 +37,11 @@ import { useShare } from "@/hooks/use-share";
 import { LogShareResult } from "@/components/log-share-result";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { Muted } from "@/components/ui/muted";
-import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
+import {
+  SettingAction,
+  SettingRow,
+  SettingsSection,
+} from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.troubleshooting;
 
@@ -68,10 +71,10 @@ function CopyDiagnosticsButton() {
   }
 
   return (
-    <Button variant="outline" size="sm" className="mb-1" onClick={copy}>
+    <SettingAction onClick={copy}>
       {copied ? <Check /> : <Copy />}
       {copied ? "Copied" : "Copy"}
-    </Button>
+    </SettingAction>
   );
 }
 
@@ -126,26 +129,16 @@ export function TroubleshootingRows({
     <>
       <SettingsSection title="Folders">
         <SettingRow setting={ROWS.logFolder}>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mb-1"
-            onClick={() => openLogFolder().catch(showFailure)}
-          >
+          <SettingAction onClick={() => openLogFolder().catch(showFailure)}>
             <FolderOpen />
             Open
-          </Button>
+          </SettingAction>
         </SettingRow>
         <SettingRow setting={ROWS.dataFolder}>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mb-1"
-            onClick={() => openDataFolder().catch(showFailure)}
-          >
+          <SettingAction onClick={() => openDataFolder().catch(showFailure)}>
             <FolderOpen />
             Open
-          </Button>
+          </SettingAction>
         </SettingRow>
       </SettingsSection>
       <SettingsSection title="Cache">
@@ -168,16 +161,13 @@ export function TroubleshootingRows({
           <CopyDiagnosticsButton />
         </SettingRow>
         <SettingRow setting={ROWS.launcherLog}>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mb-1"
+          <SettingAction
             disabled={share.state.status === "sharing"}
             onClick={share.share}
           >
             <Share2 />
             {share.state.status === "sharing" ? "Sharing" : "Share"}
-          </Button>
+          </SettingAction>
         </SettingRow>
         <LogShareResult state={share.state} />
       </SettingsSection>
@@ -195,17 +185,14 @@ export function TroubleshootingRows({
       </SettingsSection>
       <SettingsSection title="Reset">
         <SettingRow setting={ROWS.reset}>
-          <Button
-            variant="outline"
+          <SettingAction
             tone="destructive"
-            size="sm"
-            className="mb-1"
             disabled={resetting || !form.stored}
             onClick={() => setConfirmingReset(true)}
           >
             <RotateCcw />
             Reset
-          </Button>
+          </SettingAction>
         </SettingRow>
       </SettingsSection>
       <ClearCacheDialog
