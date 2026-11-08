@@ -13,6 +13,8 @@ import { detailOf } from "@/lib/downloads";
 import { percent, progressFigures } from "@/lib/mainAction";
 import { DownloadIcon, StatusBadge } from "@/components/download-tiles";
 import { Hint } from "@/components/ui/hint";
+import { IconButton } from "@/components/ui/icon-button";
+import { Row } from "@/components/ui/row";
 
 interface DownloadsProps {
   downloads: DownloadsView;
@@ -65,14 +67,11 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
     <Popover open={open} onOpenChange={setOpen}>
       <Hint text="Downloads" side="bottom" when={() => !open}>
         <PopoverTrigger asChild>
-          <button
+          <IconButton
             ref={trigger}
-            type="button"
-            aria-label={progress ? `Downloads, ${done}%` : "Downloads"}
-            className={cn(
-              "text-muted-foreground hover:text-foreground flex h-7 items-center rounded-md px-[7px] hover:bg-white/8 [&_svg]:size-3.5",
-              open && "bg-secondary text-foreground hover:bg-secondary",
-            )}
+            label={progress ? `Downloads, ${done}%` : "Downloads"}
+            selected={open}
+            className="h-7 px-[7px] [&_svg]:size-3.5"
           >
             <span
               aria-hidden
@@ -91,7 +90,7 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
               </span>
             </span>
             <Download />
-          </button>
+          </IconButton>
         </PopoverTrigger>
       </Hint>
       <PopoverContent
@@ -172,14 +171,13 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
           )}
         </ul>
         <div aria-hidden className="bg-border -mx-2 h-px" />
-        <button
-          type="button"
-          className="flex h-8 w-full items-center justify-center gap-1 rounded-md text-[13px] font-medium hover:bg-white/8 [&_svg]:size-3.5"
+        <Row
+          className="h-8 w-full justify-center gap-1 text-[13px] font-medium [&_svg]:size-3.5"
           onClick={showAll}
         >
           Show all downloads
           <ChevronRight className="text-muted-foreground" />
-        </button>
+        </Row>
       </PopoverContent>
     </Popover>
   );

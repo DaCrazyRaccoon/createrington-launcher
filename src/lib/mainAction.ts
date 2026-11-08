@@ -1,6 +1,7 @@
 import { isMember, type Membership, type Profile } from "./auth";
 import type { Crash } from "./crash";
 import type { CurseforgeAccess } from "./curseforge";
+import type { HookFailure } from "./hooks";
 import type {
   InstallStatus,
   ManualFile,
@@ -25,7 +26,7 @@ export type Activity =
       joined: boolean;
       watchedMs: number;
     }
-  | { status: "playing"; joined: boolean };
+  | { status: "playing"; joined: boolean; backingUp: boolean };
 
 export type Retry = "action" | "release" | "repair" | "remove" | "check";
 
@@ -43,6 +44,7 @@ export interface Finished {
 
 export type Outcome =
   | ({ kind: "crashed" } & Crash)
+  | { kind: "hook"; failure: HookFailure }
   | {
       kind: "failed";
       message: string;
@@ -73,7 +75,7 @@ const STEP_LABELS: Record<Step, string> = {
 };
 
 const WAITING_LABELS: Record<Waiting, string> = {
-  modpack: "Waiting for another modpack to finish",
+  modpack: "Waiting for another instance to finish",
   launcher: "Waiting for another launcher to finish",
 };
 
@@ -98,6 +100,7 @@ const DOOR_LABELS: Record<Exclude<Door, null>, string> = {
 };
 
 export const BANNED_HINT = "This player is banned from Createrington";
+const BACKING_UP = "Backing up";
 
 const BYTES_PER_MB = 1_000_000;
 const PLAY_CHECK_GRACE_MS = 1000;
@@ -153,14 +156,18 @@ export function buttonLabel(
   door: Door = null,
 ) {
   if (activity.status === "installing") return busyLabel(activity);
-  if (activity.status === "playing") return "Stop";
+  if (activity.status === "playing") {
+    return activity.backingUp ? BACKING_UP : "Stop";
+  }
   if (door) return DOOR_LABELS[door];
   return ACTION_LABELS[actionOf(pack)];
 }
 
 export function summary(activity: Activity, pack: PackState | null): string {
   if (activity.status === "installing") return busyLabel(activity);
-  if (activity.status === "playing") return "Running";
+  if (activity.status === "playing") {
+    return activity.backingUp ? BACKING_UP : "Running";
+  }
   if (!pack) return "";
   if (pack.action === "install") return "Not installed";
   if (pack.action === "update") return "Update ready";

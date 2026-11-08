@@ -7,235 +7,219 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Button,
-  Label,
-  RadioGroup,
-  RadioGroupItem,
   Switch,
 } from "@createrington/ui";
 import { AlertDialogContent } from "@/components/ui/dialog";
-import { ArrowRight, FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
-import type { ContentManagement } from "@/pages/modpack/hooks/use-content-management";
-import type { Jvm } from "@/pages/modpack/options/hooks/use-jvm";
+import { FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
+import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
+import { BackupRows } from "@/pages/modpack/options/components/BackupRows";
+import { HooksRows } from "@/pages/modpack/options/components/HooksRows";
 import { JvmRows } from "@/pages/modpack/options/components/JvmRows";
+import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
+import { WindowRows } from "@/pages/modpack/options/components/WindowRows";
 import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
-import type { Memory } from "@/hooks/use-memory";
 import { openInstanceFolder } from "@/lib/instances";
-import { gigabytes } from "@/lib/memory";
 import type { Modpack } from "@/lib/modpack";
 import { showFailure } from "@/lib/toasts";
 import { LogShareResult } from "@/components/log-share-result";
+import { SaveBar } from "@/components/save-bar";
 import { Hint } from "@/components/ui/hint";
 import { MemorySlider } from "@/components/ui/memory-slider";
 import {
+  SettingAction,
   SettingRow,
   SettingsSection,
-  SettingText,
 } from "@/components/ui/setting-rows";
 
 interface OptionsPageProps {
   instance: string;
   modpack: Modpack;
   action: MainAction;
-  management: ContentManagement;
-  memory: Memory;
-  jvm: Jvm;
+  form: OptionsForm;
+  launcherMb: number | null;
   share: LogShare;
   gameElsewhere: boolean;
-  onOpenSettings: () => void;
 }
 
-const PLAYING_HINT = "Another modpack is being played";
+const PLAYING_HINT = "Another instance is being played";
 
 export function OptionsPage({
   instance,
   modpack,
   action,
-  management,
-  memory,
-  jvm,
+  form,
+  launcherMb: launcherSetting,
   share,
   gameElsewhere,
-  onOpenSettings,
 }: OptionsPageProps) {
   const repairBlocked = gameElsewhere && !action.busy;
-  const settings = memory.settings;
-  const custom = settings?.customMb ?? null;
+  const { stored, draft } = form;
+  const launcherMb = launcherSetting ?? stored?.memory.launcherMb ?? 0;
+  const values = draft.values;
   const sharing = share.state.status === "sharing";
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
+  const chooseCustom = (customMb: number) => draft.change({ customMb });
 
   return (
-    <section
-      aria-label="Options"
-      className="bg-card border-border relative min-h-0 flex-1 overflow-y-auto border-t"
+    <div
+      className="group/bar relative flex min-h-0 flex-1 flex-col"
+      data-bar={draft.changed || draft.saving ? "shown" : "hidden"}
     >
-      <div className="flex max-w-175 flex-col gap-5 px-6 py-5">
-        <SettingsSection title="Contents">
-          <SettingRow
-            name="Content management"
-            hint="Add, update, switch off and delete content"
-          >
-            <Switch
-              checked={management.on === true}
-              disabled={management.on === null}
-              aria-label="Content management"
-              onCheckedChange={management.turn}
-            />
-          </SettingRow>
-        </SettingsSection>
-
-        {settings && (
-          <SettingsSection title="Game">
-            <SettingText
-              name="Memory allocation"
-              hint="How much memory Minecraft may use in this modpack"
-            />
-            <RadioGroup
-              aria-label="Memory allocation"
-              className="flex flex-col gap-0.5"
-              value={custom === null ? "launcher" : "custom"}
-              disabled={action.playing}
-              onValueChange={(value) =>
-                memory.chooseCustom(
-                  value === "custom" ? settings.launcherMb : null,
-                )
-              }
+      <section
+        aria-label="Options"
+        className="bg-card border-border relative min-h-0 flex-1 overflow-y-auto border-t"
+      >
+        <div className="flex max-w-175 flex-col gap-5 px-6 pt-5 pb-5 group-data-[bar=shown]/bar:pb-22">
+          <SettingsSection title="Contents">
+            <SettingRow
+              name="Content management"
+              hint="Add, update, switch off and delete content"
             >
-              <div className="flex min-h-9 items-center gap-2.5">
-                <RadioGroupItem id="memory-launcher" value="launcher" />
-                <Label
-                  htmlFor="memory-launcher"
-                  className="gap-2.5 font-normal"
-                >
-                  Createrington settings
-                  <span className="text-muted-foreground tabular-nums">
-                    {gigabytes(settings.launcherMb)}
-                  </span>
-                </Label>
-                <button
-                  type="button"
-                  className="text-muted-foreground hover:text-foreground ml-auto flex items-center gap-1 rounded-sm text-[12.5px] [&_svg]:size-3.5"
-                  onClick={onOpenSettings}
-                >
-                  Change in Settings
-                  <ArrowRight />
-                </button>
-              </div>
-              <div className="flex min-h-9 items-center gap-2.5">
-                <RadioGroupItem id="memory-custom" value="custom" />
-                <Label htmlFor="memory-custom" className="font-normal">
-                  Custom RAM allocation
-                </Label>
+              <Switch
+                checked={values?.contentManagement === true}
+                disabled={!values}
+                aria-label="Content management"
+                onCheckedChange={(on) =>
+                  draft.change({ contentManagement: on })
+                }
+              />
+            </SettingRow>
+          </SettingsSection>
+
+          {stored && values && (
+            <SettingsSection title="Game">
+              <OverrideRow
+                name="Memory allocation"
+                hint="How much memory Minecraft may use in this instance"
+                own={values.memoryOwn}
+                disabled={action.playing}
+                onChoose={(own) => form.choose("memory", own)}
+              >
                 <MemorySlider
-                  label="Custom RAM allocation"
-                  className="ml-auto"
-                  memoryMb={custom ?? settings.launcherMb}
-                  range={settings}
-                  disabled={custom === null || action.playing}
-                  onMove={memory.moveCustom}
-                  onChoose={memory.chooseCustom}
+                  label="Memory allocation"
+                  memoryMb={values.memoryOwn ? values.customMb : launcherMb}
+                  range={stored.memory}
+                  disabled={!values.memoryOwn || action.playing}
+                  onMove={chooseCustom}
+                  onChoose={chooseCustom}
                 />
-              </div>
-            </RadioGroup>
-            {jvm.settings && (
+              </OverrideRow>
               <JvmRows
-                jvm={jvm}
-                settings={jvm.settings}
+                settings={stored.jvm}
+                form={form}
                 disabled={action.playing}
               />
-            )}
-          </SettingsSection>
-        )}
+            </SettingsSection>
+          )}
 
-        <SettingsSection title="Files">
-          <SettingRow
-            name="Game folder"
-            hint="Worlds, screenshots, resource packs and shaders"
-          >
-            <Button
-              variant="outline"
-              size="sm"
-              className="mb-1"
-              onClick={() => openInstanceFolder(instance).catch(showFailure)}
+          {stored && values && (
+            <SettingsSection title="Window">
+              <WindowRows
+                settings={stored.window}
+                form={form}
+                disabled={action.playing}
+              />
+            </SettingsSection>
+          )}
+
+          {stored && values && (
+            <SettingsSection title="Backups">
+              <BackupRows settings={stored.backups} form={form} />
+            </SettingsSection>
+          )}
+
+          {stored && values && (
+            <SettingsSection title="Launch hooks">
+              <HooksRows
+                settings={stored.hooks}
+                form={form}
+                disabled={action.playing}
+              />
+            </SettingsSection>
+          )}
+
+          <SettingsSection title="Files">
+            <SettingRow
+              name="Game folder"
+              hint="Worlds, screenshots, resource packs and shaders"
             >
-              <FolderOpen />
-              Open folder
-            </Button>
-          </SettingRow>
-          <SettingRow
-            name="Repair"
-            hint="Checks every game file and downloads the damaged ones again"
-          >
-            <Hint text={PLAYING_HINT} side="top" when={() => repairBlocked}>
-              <Button
-                variant="outline"
-                size="sm"
-                className="mb-1 aria-disabled:opacity-50"
-                disabled={action.busy}
-                aria-disabled={repairBlocked || undefined}
-                onClick={repairBlocked ? undefined : action.repair}
+              <SettingAction
+                onClick={() => openInstanceFolder(instance).catch(showFailure)}
               >
-                <Wrench />
-                Repair
-              </Button>
-            </Hint>
-          </SettingRow>
-          <SettingRow
-            name="Game log"
-            hint="Uploads the log of your last game to mclo.gs, where anyone with the link can read it"
-          >
-            <Button
-              variant="outline"
-              size="sm"
-              className="mb-1"
-              disabled={sharing}
-              onClick={share.share}
+                <FolderOpen />
+                Open
+              </SettingAction>
+            </SettingRow>
+            <SettingRow
+              name="Repair"
+              hint="Checks every game file and downloads the damaged ones again"
             >
-              <Share2 />
-              {sharing ? "Sharing" : "Share log"}
-            </Button>
-          </SettingRow>
-          <LogShareResult state={share.state} />
-        </SettingsSection>
+              <Hint text={PLAYING_HINT} side="top" when={() => repairBlocked}>
+                <SettingAction
+                  className="aria-disabled:opacity-50"
+                  disabled={action.busy}
+                  aria-disabled={repairBlocked || undefined}
+                  onClick={repairBlocked ? undefined : action.repair}
+                >
+                  <Wrench />
+                  Repair
+                </SettingAction>
+              </Hint>
+            </SettingRow>
+            <SettingRow
+              name="Game log"
+              hint="Uploads the log of your last game to mclo.gs, where anyone with the link can read it"
+            >
+              <SettingAction disabled={sharing} onClick={share.share}>
+                <Share2 />
+                {sharing ? "Sharing" : "Share"}
+              </SettingAction>
+            </SettingRow>
+            <LogShareResult state={share.state} />
+          </SettingsSection>
 
-        <SettingsSection title="Remove">
-          <SettingRow
-            name="Remove"
-            hint="Deletes the modpack with your worlds and settings"
-          >
-            <Button
-              variant="outline"
-              size="sm"
-              className="mb-1"
-              disabled={action.busy}
-              onClick={() => setConfirmingRemoval(true)}
+          <SettingsSection title="Remove">
+            <SettingRow
+              name="Remove"
+              hint="Deletes the instance with your worlds and settings"
             >
-              <Trash2 />
-              Remove
-            </Button>
-          </SettingRow>
-        </SettingsSection>
-      </div>
+              <SettingAction
+                tone="destructive"
+                disabled={action.busy}
+                onClick={() => setConfirmingRemoval(true)}
+              >
+                <Trash2 />
+                Remove
+              </SettingAction>
+            </SettingRow>
+          </SettingsSection>
+        </div>
+      </section>
+      <SaveBar
+        draft={draft}
+        fade="from-card"
+        className="left-6 w-[min(calc(100%-3rem),40.75rem)]"
+      />
 
       <AlertDialog open={confirmingRemoval} onOpenChange={setConfirmingRemoval}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {modpack.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This deletes the game folder of the modpack for good: its mods,
+              This deletes the game folder of the instance for good: its mods,
               your worlds, settings, screenshots and maps. Java and Minecraft
               stay installed.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={action.remove}>
+            <AlertDialogAction tone="destructive" onClick={action.remove}>
               Remove
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+    </div>
   );
 }

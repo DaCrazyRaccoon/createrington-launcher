@@ -38,6 +38,7 @@ import {
 } from "@/lib/viewerKeys";
 import type { Solids } from "@/lib/walking";
 import { Hint } from "@/components/ui/hint";
+import { useThemeLook } from "@/hooks/use-theme-look";
 import { SegmentTab } from "@/components/ui/tabs";
 import { KeysPopover } from "@/pages/modpack/schematics/components/KeysPopover";
 import { PlaybackBar } from "@/pages/modpack/schematics/components/PlaybackBar";
@@ -57,7 +58,7 @@ interface SchematicCanvasProps {
   label: string;
   highlighted: string | null;
   onHighlight: (name: string | null) => void;
-  onOpenScreenshots: () => void;
+  onOpenScreenshots?: () => void;
 }
 
 interface LastDraw {
@@ -101,7 +102,7 @@ const TOOLS: IconTab<Tool>[] = [
 ];
 
 const ICON_TAB =
-  "w-7 px-0 not-aria-selected:hover:text-foreground aria-selected:bg-white/10 aria-selected:text-primary aria-selected:shadow-sm";
+  "w-7 px-0 not-aria-selected:hover:text-foreground not-aria-selected:hover:bg-hover aria-selected:bg-selected aria-selected:text-primary aria-selected:shadow-sm";
 const MIDDLE_BUTTON = 1;
 const RIGHT_BUTTON = 2;
 
@@ -119,9 +120,8 @@ const HELD_HINTS: Record<CameraMode, string> = {
   walk: "W A S D to walk, Esc to let go",
 };
 const VIEW_GROUP =
-  "bg-background/85 absolute top-2 right-2 flex h-8 items-center rounded-lg p-0.5 ring-1 ring-white/8";
-const RECORDING_BUTTON =
-  "aria-pressed:bg-destructive/15 aria-pressed:text-destructive";
+  "bg-background/85 ring-edge absolute top-2 right-2 flex h-8 items-center rounded-lg p-0.5 ring-1";
+const RECORDING = "bg-destructive/15 text-destructive";
 export function SchematicCanvas({
   instance,
   name,
@@ -148,6 +148,8 @@ export function SchematicCanvas({
   const [heldDrag, setHeldDrag] = useState(false);
   const [broken, setBroken] = useState(false);
   const litRef = useRef(lit);
+  const theme = useThemeLook();
+  const themeRef = useRef(theme);
   const fitted = useRef(false);
   const highlightRef = useRef(highlighted);
   const recordingRef = useRef(false);
@@ -232,6 +234,7 @@ export function SchematicCanvas({
           return;
         }
         made.setLit(litRef.current);
+        made.setLook(themeRef.current);
         made.setHighlight(highlightRef.current);
         scene.current = made;
         center.current = centerOf(bounds);
@@ -256,6 +259,12 @@ export function SchematicCanvas({
       scene.current = null;
     };
   }, [view, fit, redraw, resume]);
+
+  useEffect(() => {
+    themeRef.current = theme;
+    scene.current?.setLook(theme);
+    redraw();
+  }, [theme, redraw]);
 
   function toggleSun() {
     const next = !lit;
@@ -311,10 +320,14 @@ export function SchematicCanvas({
         setShot(true);
         window.clearTimeout(shotTimer.current);
         shotTimer.current = window.setTimeout(() => setShot(false), SHOT_MS);
-        showSaved(SAVED_TITLE, file, {
-          label: SHOW_LABEL,
-          onClick: onOpenScreenshots,
-        });
+        showSaved(
+          SAVED_TITLE,
+          file,
+          onOpenScreenshots && {
+            label: SHOW_LABEL,
+            onClick: onOpenScreenshots,
+          },
+        );
       },
       showFailure,
     );
@@ -393,7 +406,7 @@ export function SchematicCanvas({
       : HINTS[rig.mode];
 
   return (
-    <div className="bg-background relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-md ring-1 ring-white/8">
+    <div className="bg-background relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-md ring-1 ring-edge">
       <canvas
         ref={canvas}
         aria-label={label}
@@ -415,7 +428,7 @@ export function SchematicCanvas({
         onContextMenu={(event) => event.preventDefault()}
       />
       {looked && view && (
-        <div className="bg-background/85 pointer-events-none absolute top-2 left-1/2 flex h-8 max-w-[calc(100%-26rem)] -translate-x-1/2 items-center gap-2 rounded-lg px-3 text-xs ring-1 ring-white/8">
+        <div className="bg-background/85 pointer-events-none absolute top-2 left-1/2 flex h-8 max-w-[calc(100%-26rem)] -translate-x-1/2 items-center gap-2 rounded-lg px-3 text-xs ring-1 ring-edge">
           <span className="min-w-0 truncate font-medium">
             {blockName(looked.name, view.names)}
           </span>
@@ -441,7 +454,7 @@ export function SchematicCanvas({
         >
           <TabsList
             aria-label="How to move"
-            className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
+            className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"
           >
             {MODES.map(({ id, label: mode, key, icon: Icon }) => (
               <Hint key={id} text={mode} keys={key} side="bottom">
@@ -464,7 +477,7 @@ export function SchematicCanvas({
         >
           <TabsList
             aria-label="What a click does"
-            className="bg-background/85 h-8 p-0.5 ring-1 ring-white/8"
+            className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"
           >
             {TOOLS.map(({ id, label: use, key, icon: Icon }) => (
               <Hint key={id} text={use} keys={key} side="bottom">
@@ -485,8 +498,8 @@ export function SchematicCanvas({
       <div className={VIEW_GROUP}>
         <Hint text="Lighting" keys="L" side="bottom">
           <ViewerButton
-            aria-label="Lighting"
-            aria-pressed={lit}
+            label="Lighting"
+            pressed={lit}
             disabled={!ready}
             onClick={toggleSun}
           >
@@ -494,11 +507,7 @@ export function SchematicCanvas({
           </ViewerButton>
         </Hint>
         <Hint text="Capture" keys="C" side="bottom">
-          <ViewerButton
-            aria-label="Capture"
-            disabled={!ready}
-            onClick={capture}
-          >
+          <ViewerButton label="Capture" disabled={!ready} onClick={capture}>
             {shot ? <Check className="text-success" /> : <CameraIcon />}
           </ViewerButton>
         </Hint>
@@ -507,9 +516,9 @@ export function SchematicCanvas({
           side="bottom"
         >
           <ViewerButton
-            aria-label={recorder.recording ? "Stop recording" : "Record"}
-            aria-pressed={recorder.recording}
-            className={RECORDING_BUTTON}
+            label={recorder.recording ? "Stop recording" : "Record"}
+            pressed={recorder.recording}
+            className={recorder.recording ? RECORDING : undefined}
             disabled={!ready}
             onClick={recorder.toggle}
           >
@@ -517,11 +526,7 @@ export function SchematicCanvas({
           </ViewerButton>
         </Hint>
         <Hint text="Reset" keys="R" side="bottom">
-          <ViewerButton
-            aria-label="Reset"
-            disabled={!ready}
-            onClick={rig.reset}
-          >
+          <ViewerButton label="Reset" disabled={!ready} onClick={rig.reset}>
             <RotateCcw />
           </ViewerButton>
         </Hint>

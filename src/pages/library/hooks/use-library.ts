@@ -83,6 +83,7 @@ export function useLibrary(
   shown: boolean,
 ): Library {
   const membership = profile.membership;
+  const player = profile.uuid;
   const offered = !isTurnedAway(membership);
   const [instances, setInstances] = useState<Instance[] | null>(null);
   const [offers, setOffers] = useState<PackOffer[] | null>(null);
@@ -150,7 +151,7 @@ export function useLibrary(
     return () => {
       stale = true;
     };
-  }, [shown, asked, offered]);
+  }, [shown, asked, offered, player]);
 
   useEffect(() => {
     let stopped = false;

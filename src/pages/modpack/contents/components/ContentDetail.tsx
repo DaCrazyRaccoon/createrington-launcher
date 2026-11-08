@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  Badge,
   Button,
   cn,
   Dialog,
@@ -26,8 +25,8 @@ import {
   formatCount,
   formatDate,
   formatSize,
-  releaseTypeClasses,
   releaseTypeLabel,
+  releaseTypeTone,
   siteLabel,
   targetLabel,
   type ContentFile,
@@ -40,21 +39,28 @@ import {
   type ProjectLinks,
   type ReleaseType,
 } from "@/lib/contents";
+import type { ReleaseLevel } from "@/lib/settings";
 import { openPage } from "@/lib/links";
 import { formatOf, linkUrl, pictureUrl } from "@/lib/richText";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { isWebLink } from "@/lib/webLink";
+import { ContentIcon, SitePill } from "@/components/content-tiles";
+import { RichText } from "@/components/rich-text";
+import { Caption } from "@/components/ui/caption";
 import {
   DialogBottom,
+  DialogContent,
+  DialogNotice,
   DialogTop,
-  Muted,
-} from "@/pages/modpack/contents/components/content-dialog";
-import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
-import { ContentIcon, SitePill } from "@/components/content-tiles";
-import { DialogContent } from "@/components/ui/dialog";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+} from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { InfoCard } from "@/components/ui/info-card";
+import { ListRow } from "@/components/ui/list-row";
+import { Muted } from "@/components/ui/muted";
 import { Notice } from "@/components/ui/notice";
-import { RichText } from "@/components/rich-text";
+import { Pill } from "@/components/ui/pill";
+import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
 
 export interface DetailWording {
   installed: (version: string | null) => string;
@@ -80,6 +86,7 @@ interface ContentDetailProps {
   wording?: DetailWording;
   versionLine?: (file: ContentFile) => string;
   fits?: (file: ContentFile) => boolean;
+  releases?: ReleaseLevel;
   leadStat?: (newest: ContentFile) => DetailStat;
   onBack?: () => void;
   onInstall: (file: ContentFile) => void;
@@ -101,7 +108,7 @@ const KIND_LABELS: Record<ContentKind, string> = {
 const CONTENT_WORDING: DetailWording = {
   installed: (version) => (version ? `Installed ${version}` : "Installed"),
   update: "Update",
-  nothing: "No file fits this modpack.",
+  nothing: "No file fits this instance.",
   unfit: "Not available",
 };
 
@@ -126,20 +133,10 @@ const LINKS: { key: keyof ProjectLinks; label: string }[] = [
 ];
 
 const LOADING_ROWS = 6;
-const VERSION_ROW =
-  "grid h-14 grid-cols-[minmax(0,1fr)_auto_5.75rem] items-center gap-3 px-5";
+const VERSION_ROW = "grid-cols-[minmax(0,1fr)_auto_5.75rem] gap-3 px-5";
 
 function TypePill({ type }: { type: ReleaseType }) {
-  return (
-    <span
-      className={cn(
-        "shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium",
-        releaseTypeClasses(type),
-      )}
-    >
-      {releaseTypeLabel(type)}
-    </span>
-  );
+  return <Pill tone={releaseTypeTone(type)}>{releaseTypeLabel(type)}</Pill>;
 }
 
 function Installed({ children }: { children: string }) {
@@ -169,13 +166,13 @@ function FailureStrip({
 }) {
   if (!failure) return null;
   return (
-    <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+    <DialogNotice>
       <Notice title={failure}>
         <Button variant="outline" size="sm" onClick={onDismiss}>
           Dismiss
         </Button>
       </Notice>
-    </div>
+    </DialogNotice>
   );
 }
 
@@ -304,7 +301,7 @@ function Overview({
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-        <div className="border-border bg-muted/40 flex items-start gap-3.5 rounded-lg border p-3.5">
+        <InfoCard className="flex items-start gap-3.5 p-3.5">
           <ContentIcon
             key={project.iconUrl ?? ""}
             sources={[project.iconUrl]}
@@ -343,14 +340,14 @@ function Overview({
               onInstall={onInstall}
             />
           </div>
-        </div>
+        </InfoCard>
         {details ? (
           <div className="flex flex-wrap gap-x-8 gap-y-2 px-0.5">
             {[...lead, ...statsOf(details)].map((stat) => (
               <div key={stat.label} className="flex flex-col gap-0.5">
-                <span className="text-muted-foreground text-[11px] leading-3.5 font-semibold tracking-wider uppercase">
+                <Caption as="span" className="text-[11px] leading-3.5">
                   {stat.label}
-                </span>
+                </Caption>
                 <span className="text-sm leading-5 tabular-nums">
                   {stat.value}
                 </span>
@@ -370,13 +367,9 @@ function Overview({
         {details && details.categories.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {details.categories.map((category) => (
-              <Badge
-                key={category}
-                variant="outline"
-                className="text-foreground/85 font-medium"
-              >
+              <Pill key={category} tone="neutral">
                 {category}
-              </Badge>
+              </Pill>
             ))}
           </div>
         )}
@@ -507,7 +500,7 @@ function PictureDialog({
         {several && (
           <>
             <Button
-              variant="secondary"
+              tone="secondary"
               size="icon-sm"
               aria-label="Previous picture"
               className="absolute top-1/2 left-2 -translate-y-1/2"
@@ -516,7 +509,7 @@ function PictureDialog({
               <ChevronLeft />
             </Button>
             <Button
-              variant="secondary"
+              tone="secondary"
               size="icon-sm"
               aria-label="Next picture"
               className="absolute top-1/2 right-2 -translate-y-1/2"
@@ -563,7 +556,7 @@ function VersionRow({
     parts.push(`${formatCount(file.downloads)} downloads`);
   }
   return (
-    <div className={cn(VERSION_ROW, "border-border/60 border-b")}>
+    <ListRow className={VERSION_ROW}>
       <div className="flex min-w-0 flex-col justify-center gap-0.5">
         <span className="flex min-w-0 items-center gap-2 leading-[18px]">
           <span className="truncate font-medium">{version}</span>
@@ -607,7 +600,7 @@ function VersionRow({
           </Button>
         )}
       </div>
-    </div>
+    </ListRow>
   );
 }
 
@@ -615,10 +608,7 @@ function LoadingVersions() {
   return (
     <>
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <div
-          key={index}
-          className={cn(VERSION_ROW, "border-border/60 border-b")}
-        >
+        <ListRow key={index} className={VERSION_ROW}>
           <div className="flex flex-col gap-1.5">
             <Skeleton className="h-3.5 w-32" />
             <Skeleton className="h-3 w-64" />
@@ -627,7 +617,7 @@ function LoadingVersions() {
           <div className="flex justify-end">
             <Skeleton className="h-8 w-17" />
           </div>
-        </div>
+        </ListRow>
       ))}
     </>
   );
@@ -679,9 +669,7 @@ function Versions({
         ) : versions === null ? (
           <LoadingVersions />
         ) : versions.files.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            {wording.nothing}
-          </p>
+          <EmptyState>{wording.nothing}</EmptyState>
         ) : (
           versions.files.map((file) => (
             <VersionRow
@@ -766,6 +754,7 @@ export function ContentDetail({
   wording = CONTENT_WORDING,
   versionLine = fileNameOf,
   fits = always,
+  releases = "alpha",
   leadStat,
   onBack,
   onInstall,
@@ -777,6 +766,7 @@ export function ContentDetail({
     project.id,
     refreshKey,
     fits,
+    releases,
   );
   const elsewhere =
     detail.versions !== null && detail.installed === null ? held : null;

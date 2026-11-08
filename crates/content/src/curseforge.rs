@@ -3,7 +3,7 @@ use std::{collections::HashMap, future::Future, sync::Arc};
 use launcher_api::{
     ApiError, AppContent, ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLoader,
     ContentPage, ContentQuery, ContentSearch, ContentTarget, ErrorCode, LatestFile, Project,
-    ProjectSource,
+    ProjectSource, ReleaseLevel,
 };
 
 use crate::{
@@ -221,13 +221,14 @@ impl<A: AppContent> Curseforge<A> {
         &self,
         installed: &[InstalledContent],
         target: &ContentTarget,
+        level: ReleaseLevel,
     ) -> Result<Vec<NewestFile>, ContentError> {
         let ids: Vec<&str> = installed
             .iter()
             .map(|file| file.project_id.as_str())
             .collect();
         let projects = self.app_projects(&ids).await?;
-        Ok(newest_of(&projects, installed, target))
+        Ok(newest_of(&projects, installed, target, level))
     }
 
     /// The app answers every fingerprint at once, with the project and the file behind each.
@@ -307,11 +308,12 @@ fn next_loaded(target: &ContentTarget) -> Option<ContentTarget> {
     })
 }
 
-/// The newest file by ID among the project's `latest_files` that fits the target, for content of this kind. A mod fits by the target's own loader first, like `files` asks: a file for the next loader it loads is taken only when the project lists none for its own. `None` when the project lists nothing fitting, as a Modrinth project never lists anything.
+/// The newest file by ID among the project's `latest_files` that fits the target and is finished enough for `level`, for content of this kind. A mod fits by the target's own loader first, like `files` asks: a file for the next loader it loads is taken only when the project lists none for its own. `None` when the project lists nothing fitting, as a Modrinth project never lists anything.
 pub fn latest_fitting<'a>(
     project: &'a Project,
     kind: &ContentKind,
     target: &ContentTarget,
+    level: ReleaseLevel,
 ) -> Option<&'a LatestFile> {
     let loaders: Vec<Option<ContentLoader>> = match &target.loader {
         Some(loader) if *kind == ContentKind::Mod => loader.loads().into_iter().map(Some).collect(),
@@ -328,6 +330,7 @@ pub fn latest_fitting<'a>(
                     .is_none_or(|version| latest.game_version == *version)
             })
             .filter(|latest| loader.is_none() || latest.loader == *loader)
+            .filter(|latest| level.admits(&latest.release_type))
             .filter_map(|latest| Some((id_of(&latest.file_id)?, latest)))
             .max_by_key(|(id, _)| *id)
             .map(|(_, latest)| latest)
@@ -335,11 +338,12 @@ pub fn latest_fitting<'a>(
     loaders.iter().find_map(newest_for)
 }
 
-/// For each installed file whose project lists a newer file that fits the target, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one.
+/// For each installed file whose project lists a newer file that fits the target and the level, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one.
 pub(crate) fn newest_of(
     projects: &[Project],
     installed: &[InstalledContent],
     target: &ContentTarget,
+    level: ReleaseLevel,
 ) -> Vec<NewestFile> {
     let by_id: HashMap<&str, &Project> = projects
         .iter()
@@ -350,7 +354,7 @@ pub(crate) fn newest_of(
         let Some(project) = by_id.get(file.project_id.as_str()) else {
             continue;
         };
-        let Some(latest) = latest_fitting(project, &file.kind, target) else {
+        let Some(latest) = latest_fitting(project, &file.kind, target, level) else {
             continue;
         };
         let Some(id) = id_of(&latest.file_id) else {
@@ -535,10 +539,11 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
         &self,
         installed: &[InstalledContent],
         target: &ContentTarget,
+        level: ReleaseLevel,
     ) -> Result<Vec<NewestFile>, ContentError> {
         self.first(
-            |site| async move { site.newest(installed, target).await },
-            self.app_newest(installed, target),
+            |site| async move { site.newest(installed, target, level).await },
+            self.app_newest(installed, target, level),
         )
         .await
     }
@@ -926,11 +931,14 @@ mod tests {
     #[tokio::test]
     async fn the_newest_file_comes_from_what_the_app_lists_next_to_the_project() {
         let mut create = project("328085");
+        let mut beta = latest("99", "1.21.1", Some(ContentLoader::Neoforge));
+        beta.release_type = ReleaseType::Beta;
         create.latest_files = vec![
             latest("90", "1.21.1", Some(ContentLoader::Forge)),
             latest("88", "1.21.1", Some(ContentLoader::Neoforge)),
             latest("95", "1.20.1", Some(ContentLoader::Neoforge)),
             latest("100", "1.21.1", None),
+            beta,
         ];
         let mut faithful = project("1");
         faithful.kind = ContentKind::Resourcepack;
@@ -962,6 +970,15 @@ mod tests {
                     installed("9", "1", ContentKind::Mod),
                 ],
                 &target,
+                ReleaseLevel::Release,
+            )
+            .await
+            .unwrap();
+        let with_betas = curseforge
+            .newest(
+                &[installed("328085", "88", ContentKind::Mod)],
+                &target,
+                ReleaseLevel::Beta,
             )
             .await
             .unwrap();
@@ -985,7 +1002,12 @@ mod tests {
                 },
             ]
         );
-        assert_eq!(*app.asked.lock().unwrap(), ["projects [328085, 1, 2, 9]"]);
+        assert_eq!(with_betas.len(), 1);
+        assert_eq!(with_betas[0].file_id, "99");
+        assert_eq!(
+            *app.asked.lock().unwrap(),
+            ["projects [328085, 1, 2, 9]", "projects [328085]"]
+        );
     }
 
     #[tokio::test]
@@ -1313,7 +1335,11 @@ mod tests {
             kind: ContentKind::Mod,
         };
         let newest = curseforge
-            .newest(&[installed("7"), installed("8")], &target)
+            .newest(
+                &[installed("7"), installed("8")],
+                &target,
+                ReleaseLevel::Release,
+            )
             .await
             .unwrap();
 

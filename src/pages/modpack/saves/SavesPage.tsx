@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Badge,
   Button,
   cn,
   DropdownMenu,
@@ -26,7 +25,6 @@ import {
   Sprout,
   SquareArrowOutUpRight,
   Trash2,
-  X,
 } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
 import { useToday } from "@/hooks/use-today";
@@ -54,9 +52,15 @@ import { createShortcut } from "@/lib/shortcuts";
 import { showFailure, showShortcutMade } from "@/lib/toasts";
 import { trackWidths } from "@/lib/trackWidths";
 import { whenLabel } from "@/lib/when";
+import { ClearButton } from "@/components/ui/clear-button";
 import { DataTableScroller } from "@/components/ui/data-table";
+import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
+import { ListRow } from "@/components/ui/list-row";
+import { PagePanel } from "@/components/ui/page-panel";
+import { Pill, type PillTone } from "@/components/ui/pill";
 import { SearchField } from "@/components/ui/search-field";
+import { Count } from "@/components/ui/count";
 import { StillImage } from "@/components/ui/still-image";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { TitledPage } from "@/components/page-frame";
@@ -82,7 +86,7 @@ interface SavesPageProps {
 
 interface Chip {
   text: string;
-  className: string;
+  tone: PillTone;
   hint?: string;
 }
 
@@ -90,6 +94,7 @@ const PLAYING_HINT = "The game is running";
 const BUSY_HINT = "The launcher is busy";
 const CHANGING_HINT = "A world is being changed";
 const NO_WORLD_HINT = "This zip holds no world";
+const AUTOMATIC_HINT = "Made by the launcher when the game closed";
 const LOADING_ROWS = 4;
 const COPIED_FOR_MS = 2000;
 
@@ -99,14 +104,11 @@ const WORK_LINES: Record<SaveWork, string> = {
   restoring: "Restoring",
 };
 
-const CHIP =
-  "inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11px] font-medium tabular-nums";
-const PLAIN_CHIP = "bg-secondary text-muted-foreground";
 const TABS_SLOT =
   "order-2 h-10 basis-full justify-start @min-[760px]:order-none @min-[760px]:ml-7 @min-[760px]:h-13 @min-[760px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[760px]:order-none @min-[760px]:ml-0 @min-[760px]:flex-none";
-const ROW = "border-border grid h-20 items-center border-b";
+const ROW = "h-20";
 const ROW_PADDING = 24;
 const ROW_GAP = 12;
 const COLUMNS = [
@@ -133,7 +135,7 @@ function WorldIcon({ url }: { url: string | null }) {
       src={url}
       alt=""
       draggable={false}
-      className="size-14 rounded-md object-cover ring-1 ring-white/8"
+      className="ring-edge size-14 rounded-md object-cover ring-1"
       onError={() => setFailed(url)}
     />
   ) : (
@@ -169,7 +171,7 @@ function chipsOf(world: WorldRow, minecraft: string | null): Chip[] {
   if (world.damaged) {
     chips.push({
       text: "Unreadable",
-      className: "bg-destructive/15 text-destructive",
+      tone: "destructive",
       hint: "Its level.dat could not be read",
     });
   }
@@ -178,21 +180,18 @@ function chipsOf(world: WorldRow, minecraft: string | null): Chip[] {
       isNewerVersion(world.version, minecraft)
         ? {
             text: world.version,
-            className: "bg-primary/15 text-primary",
-            hint: `Made in a newer Minecraft than this modpack's ${minecraft}. It may not load.`,
+            tone: "primary",
+            hint: `Made in a newer Minecraft than this instance's ${minecraft}. It may not load.`,
           }
-        : { text: world.version, className: PLAIN_CHIP },
+        : { text: world.version, tone: "neutral" },
     );
   }
   if (world.hardcore) {
-    chips.push({
-      text: "Hardcore",
-      className: "bg-destructive/15 text-destructive",
-    });
+    chips.push({ text: "Hardcore", tone: "destructive" });
   } else if (world.mode) {
-    chips.push({ text: MODE_LABELS[world.mode], className: PLAIN_CHIP });
+    chips.push({ text: MODE_LABELS[world.mode], tone: "neutral" });
   }
-  if (world.cheats) chips.push({ text: "Cheats", className: PLAIN_CHIP });
+  if (world.cheats) chips.push({ text: "Cheats", tone: "neutral" });
   return chips;
 }
 
@@ -202,14 +201,14 @@ function Chips({ chips }: { chips: Chip[] }) {
       {chips.map((chip) =>
         chip.hint ? (
           <Hint key={chip.text} text={chip.hint} side="bottom">
-            <span tabIndex={0} className={cn(CHIP, chip.className)}>
+            <Pill tabIndex={0} tone={chip.tone}>
               {chip.text}
-            </span>
+            </Pill>
           </Hint>
         ) : (
-          <span key={chip.text} className={cn(CHIP, chip.className)}>
+          <Pill key={chip.text} tone={chip.tone}>
             {chip.text}
-          </span>
+          </Pill>
         ),
       )}
     </div>
@@ -300,7 +299,7 @@ function RowMenu({ name, children }: { name: string; children: ReactNode }) {
 
 function LoadingRow() {
   return (
-    <div className={ROW} style={ROW_STYLE}>
+    <ListRow className={ROW} style={ROW_STYLE}>
       <Skeleton className="size-14 rounded-md" />
       <div className="flex flex-col gap-2">
         <Skeleton className="h-4 w-40" />
@@ -309,16 +308,7 @@ function LoadingRow() {
       <Skeleton className="h-3.5 w-24" />
       <Skeleton className="h-3.5 w-16" />
       <div />
-    </div>
-  );
-}
-
-function Message({ title, text }: { title: string; text: string }) {
-  return (
-    <div className="text-muted-foreground flex flex-col items-center gap-1 px-4 py-8 text-center">
-      <p className="text-foreground font-medium">{title}</p>
-      <p>{text}</p>
-    </div>
+    </ListRow>
   );
 }
 
@@ -439,7 +429,8 @@ export function SavesPage({
     const size = sizes?.[world.folder];
     const played = playedLine(world.playedSeconds);
     return (
-      <li
+      <ListRow
+        as="li"
         key={world.folder}
         data-row-key={world.folder}
         className={ROW}
@@ -483,13 +474,10 @@ export function SavesPage({
         <div className="flex items-center justify-end gap-1">
           {world.inGame ? (
             <span className="flex w-24 justify-center">
-              <Badge
-                variant="outline"
-                className="border-success/30 bg-success/10 text-success gap-1.5"
-              >
+              <Pill tone="success">
                 <span className="bg-success size-1.5 rounded-full" />
                 In game
-              </Badge>
+              </Pill>
             </span>
           ) : (
             <RowButton
@@ -574,7 +562,7 @@ export function SavesPage({
             </DropdownMenuItem>
           </RowMenu>
         </div>
-      </li>
+      </ListRow>
     );
   }
 
@@ -587,7 +575,8 @@ export function SavesPage({
     const reason =
       backup.folder === null ? NO_WORLD_HINT : (changeReason ?? null);
     return (
-      <li
+      <ListRow
+        as="li"
         key={backup.file}
         data-row-key={backup.file}
         className={ROW}
@@ -596,8 +585,17 @@ export function SavesPage({
         <WorldIcon url={world?.iconUrl ?? null} />
         <div className="flex min-w-0 flex-col gap-0.5">
           <CutOffName name={name} />
-          <span className="text-muted-foreground truncate text-xs">
-            {backup.file}
+          <span className="flex h-5 min-w-0 items-center gap-1.5">
+            {backup.automatic && (
+              <Hint text={AUTOMATIC_HINT} side="bottom">
+                <Pill tabIndex={0} tone="neutral">
+                  Automatic
+                </Pill>
+              </Hint>
+            )}
+            <span className="text-muted-foreground min-w-0 truncate text-xs">
+              {backup.file}
+            </span>
           </span>
         </div>
         <TwoLines
@@ -643,7 +641,7 @@ export function SavesPage({
             </DropdownMenuItem>
           </RowMenu>
         </div>
-      </li>
+      </ListRow>
     );
   }
 
@@ -661,19 +659,11 @@ export function SavesPage({
             <UnderlineTabsList className={TABS_SLOT}>
               <UnderlineTab value="worlds">
                 Worlds
-                {worlds !== null && (
-                  <span className="text-muted-foreground font-normal tabular-nums">
-                    ({worlds.length})
-                  </span>
-                )}
+                {worlds !== null && <Count>{worlds.length}</Count>}
               </UnderlineTab>
               <UnderlineTab value="backups">
                 Backups
-                {backups !== null && (
-                  <span className="text-muted-foreground font-normal tabular-nums">
-                    ({backups.length})
-                  </span>
-                )}
+                {backups !== null && <Count>{backups.length}</Count>}
               </UnderlineTab>
             </UnderlineTabsList>
             <div className="hidden flex-1 @min-[760px]:block" />
@@ -681,16 +671,10 @@ export function SavesPage({
               {!onWorlds && backupsOf && (
                 <span className="bg-secondary inline-flex h-8 max-w-56 min-w-0 shrink items-center gap-1 rounded-md pr-1 pl-2.5 text-[13px]">
                   <span className="truncate">Backups of {backupsOf.name}</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Show every backup"
-                    className="text-muted-foreground hover:text-foreground hover:bg-transparent dark:hover:bg-transparent"
+                  <ClearButton
+                    label="Show every backup"
                     onClick={() => setBackupsOf(null)}
-                  >
-                    <X />
-                  </Button>
+                  />
                 </span>
               )}
               <SearchField
@@ -730,62 +714,43 @@ export function SavesPage({
         }
         notice={notice}
       >
-        <section aria-label="Saves" className="relative flex min-h-0 flex-1">
-          <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
-            <DataTableScroller ref={scroller}>
-              {saves.failed ? (
-                <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
-                  <p>The worlds could not be read.</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mb-1"
-                    onClick={saves.retry}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              ) : loading ? (
-                <div
-                  className="@container"
-                  style={{ minWidth: TRACKS.minWidth }}
-                >
-                  {Array.from({ length: LOADING_ROWS }, (_, index) => (
-                    <LoadingRow key={index} />
-                  ))}
-                </div>
-              ) : total === 0 && onWorlds ? (
-                <Message
-                  title="No worlds yet"
-                  text="Create one in the game under Singleplayer. It shows up here the next time you open this page."
-                />
-              ) : total === 0 ? (
-                <Message
-                  title="No backups yet"
-                  text="Back up a world from its menu, or with Make Backup in the game's Edit World screen."
-                />
-              ) : rows.length === 0 && !onWorlds && backupsOf && !search ? (
-                <Message
-                  title={`No backups of ${backupsOf.name} yet`}
-                  text="Back it up from its menu on the Worlds tab."
-                />
-              ) : rows.length === 0 ? (
-                <p className="text-muted-foreground px-4 py-8 text-center">
-                  Nothing matches.
-                </p>
-              ) : (
-                <ul
-                  className="@container"
-                  style={{ minWidth: TRACKS.minWidth }}
-                >
-                  {onWorlds
-                    ? shownWorlds.map(worldItem)
-                    : shownBackups.map(backupItem)}
-                </ul>
-              )}
-            </DataTableScroller>
-          </div>
-        </section>
+        <PagePanel label="Saves">
+          <DataTableScroller ref={scroller}>
+            {saves.failed ? (
+              <ErrorState onRetry={saves.retry}>
+                The worlds could not be read.
+              </ErrorState>
+            ) : loading ? (
+              <div className="@container" style={{ minWidth: TRACKS.minWidth }}>
+                {Array.from({ length: LOADING_ROWS }, (_, index) => (
+                  <LoadingRow key={index} />
+                ))}
+              </div>
+            ) : total === 0 && onWorlds ? (
+              <EmptyState title="No worlds yet">
+                Create one in the game under Singleplayer. It shows up here the
+                next time you open this page.
+              </EmptyState>
+            ) : total === 0 ? (
+              <EmptyState title="No backups yet">
+                Back up a world from its menu, or with Make Backup in the game's
+                Edit World screen.
+              </EmptyState>
+            ) : rows.length === 0 && !onWorlds && backupsOf && !search ? (
+              <EmptyState title={`No backups of ${backupsOf.name} yet`}>
+                Back it up from its menu on the Worlds tab.
+              </EmptyState>
+            ) : rows.length === 0 ? (
+              <EmptyState>Nothing matches.</EmptyState>
+            ) : (
+              <ul className="@container" style={{ minWidth: TRACKS.minWidth }}>
+                {onWorlds
+                  ? shownWorlds.map(worldItem)
+                  : shownBackups.map(backupItem)}
+              </ul>
+            )}
+          </DataTableScroller>
+        </PagePanel>
       </TitledPage>
       <RenameWorldDialog
         world={renaming}

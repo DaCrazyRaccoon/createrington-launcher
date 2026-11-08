@@ -4,7 +4,10 @@ use std::{
     time::Duration,
 };
 
-use launcher_api::{ContentFile, ContentPage, ContentTarget, PackFolder, Project, ProjectSource};
+use launcher_api::{
+    ContentFile, ContentPage, ContentTarget, PackFolder, Project, ProjectSource, ReleaseLevel,
+    CONTENT_MAX_PAGE_SIZE,
+};
 use launcher_content::{latest_fitting, ContentSource, HashedFile};
 use serde::Serialize;
 use tokio::fs;
@@ -153,11 +156,12 @@ impl<'a> ContentAdding<'a> {
         Self { installer }
     }
 
-    /// The plan for the newest file of the project with this ID that fits this modpack, as `content_plan` makes it. `ContentUnfit` when the site lists none.
+    /// The plan for the newest file of the project with this ID that fits this modpack and is finished enough for `level`, as `content_plan` makes it. A project whose first page of fitting files holds none that finished gives its newest fitting file: the level narrows updates, not whether a project can be installed. `ContentUnfit` when the site lists nothing fitting.
     pub async fn content_plan_newest(
         self,
         source: &impl ContentSource,
         project_id: &str,
+        level: ReleaseLevel,
     ) -> Result<ContentPlan, InstallError> {
         let project = source
             .projects(&[project_id])
@@ -171,13 +175,18 @@ impl<'a> ContentAdding<'a> {
             .await?
             .ok_or(InstallError::NotInstalled)?;
         let target = target_for(&game, &project.kind)?;
-        let page = ContentPage { page: 0, limit: 1 };
-        let file = source
-            .files(project_id, &target, page)
-            .await?
-            .files
+        let page = ContentPage {
+            page: 0,
+            limit: CONTENT_MAX_PAGE_SIZE,
+        };
+        let files = source.files(project_id, &target, page).await?.files;
+        let admitted = files
+            .iter()
+            .position(|file| level.admits(&file.release_type))
+            .unwrap_or_default();
+        let file = files
             .into_iter()
-            .next()
+            .nth(admitted)
             .ok_or_else(|| InstallError::ContentUnfit(project.name.clone()))?;
         self.plan_of(source, file, project).await
     }
@@ -684,7 +693,7 @@ async fn latest_fitting_files(
         if present.path_of(project).is_some() {
             continue;
         }
-        if let Some(latest) = latest_fitting(project, &project.kind, target) {
+        if let Some(latest) = latest_fitting(project, &project.kind, target, ReleaseLevel::Alpha) {
             listed.push((id, latest.file_id.as_str()));
         }
     }

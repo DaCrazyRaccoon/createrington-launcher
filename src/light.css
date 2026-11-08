@@ -1,0 +1,53 @@
+:root:not(.dark),
+.light {
+  color-scheme: light;
+  --background: oklch(0.968 0.003 285.885);
+  --foreground: oklch(0.21 0.01 285.885);
+  --card: oklch(0.995 0.001 285.885);
+  --card-foreground: oklch(0.21 0.01 285.885);
+  --popover: oklch(0.995 0.001 285.885);
+  --popover-foreground: oklch(0.21 0.01 285.885);
+  --primary: oklch(0.8 0.175 84);
+  --primary-foreground: oklch(0.21 0.01 285.885);
+  --secondary: oklch(0.905 0.006 285.885);
+  --secondary-foreground: oklch(0.21 0.01 285.885);
+  --muted: oklch(0.925 0.005 285.885);
+  --muted-foreground: oklch(0.5 0.012 285.885);
+  --accent: oklch(0.91 0.006 285.885);
+  --accent-foreground: oklch(0.21 0.01 285.885);
+  --destructive: oklch(0.577 0.215 27.325);
+  --success: oklch(0.56 0.15 149.579);
+  --border: oklch(0.21 0.01 285.885 / 14%);
+  --input: oklch(0.21 0.01 285.885 / 24%);
+  --ring: oklch(0.6 0.012 285.885);
+  --sidebar: oklch(0.995 0.001 285.885);
+  --sidebar-foreground: oklch(0.21 0.01 285.885);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0.002 285.885);
+  --sidebar-accent: oklch(0.91 0.006 285.885);
+  --sidebar-accent-foreground: oklch(0.21 0.01 285.885);
+  --sidebar-border: oklch(0.21 0.01 285.885 / 14%);
+  --sidebar-ring: oklch(0.6 0.012 285.885);
+  --discord: oklch(0.577 0.209 273.854);
+  --discord-foreground: oklch(0.45 0.16 274);
+  --hover: oklch(0.21 0.01 285.885 / 5%);
+  --selected: oklch(0.21 0.01 285.885 / 9%);
+  --edge: oklch(0.21 0.01 285.885 / 10%);
+  --focus: oklch(0.4 0.01 285.885);
+}
+
+:root:not(.dark) .mc-btn--outline:not(.dark *) {
+  --mc-face: var(--card);
+  --mc-ring: oklch(1 0 0 / 0.7);
+  --mc-base: oklch(from var(--background) calc(l - 0.16) c h);
+}
+
+:root:not(.dark) .mc-btn--secondary:not(.dark *) {
+  --mc-base: oklch(from var(--secondary) calc(l - 0.16) c h);
+}
+
+:root:not(.dark) .mc-btn--outline:not(:disabled, .dark *):hover,
+:root:not(.dark)
+  .mc-btn--block.mc-btn--secondary:not(:disabled, .dark *):hover {
+  filter: brightness(0.96);
+}

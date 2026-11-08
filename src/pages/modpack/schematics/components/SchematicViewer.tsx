@@ -33,6 +33,7 @@ import {
 import { showFailure, showSaved } from "@/lib/toasts";
 import { CloseButton } from "@/components/ui/close-button";
 import { AlertDialogContent } from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
 import { MaterialsList } from "@/pages/modpack/schematics/components/MaterialsList";
 import { SaveSchematicDialog } from "@/pages/modpack/schematics/components/SaveSchematicDialog";
 import { SchematicCanvas } from "@/pages/modpack/schematics/components/SchematicCanvas";
@@ -51,7 +52,7 @@ interface SchematicViewerProps {
   onDelete: () => Promise<boolean>;
   onReveal: () => void;
   onSaved: (file: string) => void;
-  onOpenScreenshots: () => void;
+  onOpenScreenshots?: () => void;
 }
 
 interface OfFile<T> {
@@ -66,10 +67,16 @@ interface Keys {
   layered: boolean;
 }
 
+interface Discarding {
+  open: boolean;
+  what: string;
+  then: (() => void) | null;
+}
+
 const NO_SWAPS: Swaps = {};
+const NOT_DISCARDING: Discarding = { open: false, what: "", then: null };
 const FOCUSABLE = "button:not([disabled]), [role=slider]";
-const STEP_BUTTON =
-  "text-muted-foreground hover:text-foreground grid w-10 shrink-0 place-items-center rounded-md transition-colors hover:bg-white/8 disabled:pointer-events-none disabled:opacity-30 [&_svg]:size-7";
+const STEP_BUTTON = "w-10 [&_svg]:size-7";
 
 function keepTabInside(dialog: HTMLElement, event: KeyboardEvent) {
   const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
@@ -129,7 +136,7 @@ export function SchematicViewer({
   const [counted, setCounted] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
   const [writing, setWriting] = useState(false);
-  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
+  const [discarding, setDiscarding] = useState(NOT_DISCARDING);
   const [deleting, setDeleting] = useState({ open: false, name: "" });
   const swaps = edits.file === schematic.file ? edits.value : NO_SWAPS;
   const picking = pick?.file === schematic.file ? pick.value : null;
@@ -178,15 +185,20 @@ export function SchematicViewer({
   const hasNext = position < count;
   const label = `Schematic ${schematic.name}`;
   const meta = sizeLine(schematic);
-  const guarded = (go: () => void) =>
-    swapCount > 0 ? setLeaving({ go }) : go();
+  const askDiscard = (then: (() => void) | null) =>
+    setDiscarding({
+      open: true,
+      what: `${modifiedLabel(swaps)} in ${schematic.name}`,
+      then,
+    });
+  const guarded = (go: () => void) => (swapCount > 0 ? askDiscard(go) : go());
 
   useEffect(() => {
     keys.current = {
       previous: hasPrevious ? () => guarded(() => onStep(position - 2)) : null,
       next: hasNext ? () => guarded(() => onStep(position)) : null,
       close: () => guarded(onClose),
-      layered: picking !== null || saving || leaving !== null || deleting.open,
+      layered: picking !== null || saving || discarding.open || deleting.open,
     };
   });
 
@@ -288,8 +300,9 @@ export function SchematicViewer({
             </span>
             <Button
               variant="outline"
+              tone="destructive"
               size="sm"
-              onClick={() => setSwaps(NO_SWAPS)}
+              onClick={() => askDiscard(null)}
             >
               Discard
             </Button>
@@ -311,8 +324,8 @@ export function SchematicViewer({
         </Button>
         <Button
           variant="outline"
+          tone="destructive"
           size="sm"
-          className="text-destructive hover:text-destructive"
           aria-disabled={busy || undefined}
           onClick={() => {
             if (!busy) setDeleting({ open: true, name: schematic.name });
@@ -329,15 +342,14 @@ export function SchematicViewer({
         />
       </div>
       <div className="flex min-h-0 flex-1 items-stretch gap-2 pr-4 pb-4 pl-2">
-        <button
-          type="button"
-          aria-label="Previous schematic"
+        <IconButton
+          label="Previous schematic"
           className={STEP_BUTTON}
           disabled={!hasPrevious}
           onClick={() => guarded(() => onStep(position - 2))}
         >
           <ChevronLeft />
-        </button>
+        </IconButton>
         <SchematicCanvas
           key={`${instance}/${schematic.file}`}
           instance={instance}
@@ -349,15 +361,14 @@ export function SchematicViewer({
           onHighlight={setHighlighted}
           onOpenScreenshots={onOpenScreenshots}
         />
-        <button
-          type="button"
-          aria-label="Next schematic"
+        <IconButton
+          label="Next schematic"
           className={STEP_BUTTON}
           disabled={!hasNext}
           onClick={() => guarded(() => onStep(position))}
         >
           <ChevronRight />
-        </button>
+        </IconButton>
         <MaterialsList
           view={view}
           cleared={cleared}
@@ -404,27 +415,26 @@ export function SchematicViewer({
         onSave={(name) => void save(name)}
       />
       <AlertDialog
-        open={leaving !== null}
+        open={discarding.open}
         onOpenChange={(open) => {
-          if (!open) setLeaving(null);
+          if (!open) setDiscarding({ ...discarding, open: false });
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Discard the changes?</AlertDialogTitle>
             <AlertDialogDescription>
-              {modifiedLabel(swaps)} in {schematic.name}, not saved yet.
+              {discarding.what}, not saved yet.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep editing</AlertDialogCancel>
             <AlertDialogAction
-              variant="destructive"
+              tone="destructive"
               onClick={() => {
-                const go = leaving?.go;
-                setLeaving(null);
+                setDiscarding({ ...discarding, open: false });
                 setSwaps(NO_SWAPS);
-                go?.();
+                discarding.then?.();
               }}
             >
               Discard
@@ -448,7 +458,7 @@ export function SchematicViewer({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              variant="destructive"
+              tone="destructive"
               onClick={() => {
                 setDeleting({ ...deleting, open: false });
                 void remove();

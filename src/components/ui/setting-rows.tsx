@@ -1,36 +1,57 @@
-import type { ReactNode } from "react";
-import { cn } from "@createrington/ui";
+import type { ComponentProps, ReactNode } from "react";
+import { Button, cn } from "@createrington/ui";
+import type { Setting } from "@/lib/settingsSearch";
+import { Caption } from "@/components/ui/caption";
+
+export function SettingAction({
+  className,
+  ...props
+}: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className={cn("mb-1 w-28", className)}
+      {...props}
+    />
+  );
+}
 
 interface SettingsSectionProps {
-  title: string;
+  title?: string;
   children: ReactNode;
 }
 
 export function SettingsSection({ title, children }: SettingsSectionProps) {
   return (
-    <section className="border-border flex flex-col gap-3 border-t pt-4 first:border-t-0 first:pt-0">
-      <h2 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
-        {title}
-      </h2>
+    <section className="border-border flex flex-col gap-3 border-t pt-4 first-of-type:border-t-0 first-of-type:pt-0">
+      {title && <Caption as="h2">{title}</Caption>}
       {children}
     </section>
   );
 }
 
-interface SettingTextProps {
-  name: string;
+type Named =
+  { setting: Setting; name?: never } | { name: string; setting?: never };
+
+type SettingTextProps = Named & {
   hint?: string;
   problem?: boolean;
-}
+};
 
-export function SettingText({ name, hint, problem }: SettingTextProps) {
+export function SettingText({
+  setting,
+  name,
+  hint = setting?.hint,
+  problem,
+}: SettingTextProps) {
   return (
     <div>
-      <p className="font-medium">{name}</p>
+      <p className="font-medium">{name ?? setting?.name}</p>
       {hint && (
         <p
           className={cn(
-            "max-w-[46ch] text-xs",
+            "text-xs",
             problem ? "text-destructive" : "text-muted-foreground",
           )}
         >
@@ -41,14 +62,39 @@ export function SettingText({ name, hint, problem }: SettingTextProps) {
   );
 }
 
-interface SettingRowProps extends SettingTextProps {
+interface SettingBlockProps {
+  setting: Setting;
+  className?: string;
   children: ReactNode;
 }
 
-export function SettingRow({ name, hint, children }: SettingRowProps) {
+export function SettingBlock({
+  setting,
+  className,
+  children,
+}: SettingBlockProps) {
   return (
-    <div className="flex min-h-9 items-center justify-between gap-4">
-      <SettingText name={name} hint={hint} />
+    <div data-setting={setting.id} className={cn("rounded-md", className)}>
+      {children}
+    </div>
+  );
+}
+
+type SettingRowProps = SettingTextProps & {
+  stacked?: boolean;
+  children: ReactNode;
+};
+
+export function SettingRow({ stacked, children, ...text }: SettingRowProps) {
+  return (
+    <div
+      data-setting={text.setting?.id}
+      className={cn(
+        "flex min-h-9 rounded-md",
+        stacked ? "flex-col gap-2.5" : "items-center justify-between gap-4",
+      )}
+    >
+      <SettingText {...text} />
       {children}
     </div>
   );

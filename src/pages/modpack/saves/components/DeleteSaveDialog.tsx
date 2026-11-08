@@ -40,7 +40,7 @@ export function DeleteSaveDialog({ deletion, onClose }: DeleteSaveDialogProps) {
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            tone="destructive"
             onClick={() => shown?.confirm()}
           >
             Delete

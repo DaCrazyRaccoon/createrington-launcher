@@ -1,0 +1,72 @@
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@createrington/ui";
+import type { JavaOption } from "@/lib/javaOptions";
+import { chooseJavaFile } from "@/lib/jvm";
+import { showFailure } from "@/lib/toasts";
+
+const LAUNCHER = "launcher";
+const PICK = "pick";
+const CHOOSE_JAVA = "Choose a Java";
+
+interface JavaSelectProps {
+  label: string;
+  options: JavaOption[];
+  chosen: string | null;
+  launcherLabel?: string;
+  disabled: boolean;
+  className?: string;
+  align: "start" | "end";
+  onChoose: (path: string | null) => void;
+}
+
+export function JavaSelect({
+  label,
+  options,
+  chosen,
+  launcherLabel,
+  disabled,
+  className,
+  align,
+  onChoose,
+}: JavaSelectProps) {
+  function pick() {
+    chooseJavaFile()
+      .then((path) => {
+        if (path) onChoose(path);
+      })
+      .catch(showFailure);
+  }
+
+  return (
+    <Select
+      value={chosen ?? (launcherLabel ? LAUNCHER : "")}
+      disabled={disabled}
+      onValueChange={(value) => {
+        if (value === PICK) pick();
+        else onChoose(value === LAUNCHER ? null : value);
+      }}
+    >
+      <SelectTrigger size="sm" aria-label={label} className={className}>
+        <SelectValue placeholder={CHOOSE_JAVA} />
+      </SelectTrigger>
+      <SelectContent align={align}>
+        {launcherLabel && (
+          <SelectItem value={LAUNCHER}>{launcherLabel}</SelectItem>
+        )}
+        {options.map((java) => (
+          <SelectItem key={java.path} value={java.path}>
+            {java.label}
+          </SelectItem>
+        ))}
+        {(launcherLabel || options.length > 0) && <SelectSeparator />}
+        <SelectItem value={PICK}>Choose a file</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}

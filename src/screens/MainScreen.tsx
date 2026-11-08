@@ -1,18 +1,31 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
-import { useContentManagement } from "@/pages/modpack/hooks/use-content-management";
-import { useJvm } from "@/pages/modpack/options/hooks/use-jvm";
+import { useOptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { useContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
 import { useContents } from "@/pages/modpack/contents/hooks/use-contents";
 import { useCurseforgeAccess } from "@/hooks/use-curseforge-access";
+import { useDarkTheme } from "@/hooks/use-dark-theme";
 import { useDownloads } from "@/hooks/use-downloads";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { useLibrary } from "@/pages/library/hooks/use-library";
 import { useLogShare } from "@/hooks/use-log-share";
 import { useMainAction, type MainAction } from "@/hooks/use-main-action";
-import { useMemory } from "@/hooks/use-memory";
 import { useModpack } from "@/screens/hooks/use-modpack";
-import { isSection, useNavigation } from "@/hooks/use-navigation";
+import { useSettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import {
+  isSection,
+  useNavigation,
+  type Navigation,
+  type Page,
+} from "@/hooks/use-navigation";
 import { usePresencePage } from "@/screens/hooks/use-presence-page";
 import { useReleaseNotes } from "@/hooks/use-release-notes";
 import { usePackVersions } from "@/pages/modpack/versions/hooks/use-pack-versions";
@@ -24,17 +37,23 @@ import { useScreenshots } from "@/pages/modpack/screenshots/hooks/use-screenshot
 import { useServers } from "@/pages/servers/hooks/use-servers";
 import type { Session } from "@/hooks/use-session";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
-import type { Profile } from "@/lib/auth";
+import { useUpdateNotices } from "@/screens/hooks/use-update-notices";
+import { samePlayer, type Profile } from "@/lib/auth";
 import { stopGame } from "@/lib/game";
 import { carryImport, type ImportStarted } from "@/lib/importing";
 import { onInstanceGone, type Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import { setLastView } from "@/lib/library";
 import { asksSite, runsOn, type OpenIntent } from "@/lib/mainAction";
+import { pictureOf } from "@/lib/modpack";
+import { chooseMotion } from "@/lib/motion";
+import { contentPreferences, hiddenPages } from "@/lib/settings";
+import { chooseFrame } from "@/lib/frame";
+import { chooseTheme } from "@/lib/theme";
 import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
 import type { LaunchRequest } from "@/lib/shortcuts";
-import { showWindow } from "@/lib/window";
-import { showFailure, showFinished } from "@/lib/toasts";
+import { onCloseRequested, showWindow } from "@/lib/window";
+import { showBackedUp, showFailure, showFinished } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
 import { LibraryPage } from "@/pages/library/LibraryPage";
@@ -43,12 +62,13 @@ import { ModpackPage } from "@/pages/modpack/ModpackPage";
 import { PageFrame } from "@/components/page-frame";
 import { ReleaseNotesDialog } from "@/components/release-notes-dialog";
 import { ServersPage } from "@/pages/servers/ServersPage";
-import { SettingsPage, type SettingsTab } from "@/pages/settings/SettingsPage";
+import type { SettingsSection } from "@/lib/settingsSearch";
 import { Sidebar } from "@/components/sidebar";
 import {
   StopGameDialog,
   type StopTarget,
 } from "@/screens/components/StopGameDialog";
+import { AddAccountDialog } from "@/screens/components/AddAccountDialog";
 import { TitleBar } from "@/components/title-bar";
 
 export interface PendingJoin {
@@ -58,9 +78,15 @@ export interface PendingJoin {
 
 type QuietStage = "starting" | "installing" | "playing";
 
+const SettingsDialog = lazy(() =>
+  import("@/pages/settings/SettingsDialog").then((module) => ({
+    default: module.SettingsDialog,
+  })),
+);
+
 const ANOTHER_GAME = {
   kind: "game-running",
-  message: "Another modpack is being played.",
+  message: "Another instance is being played.",
 };
 
 export interface PendingRun {
@@ -109,6 +135,7 @@ export function MainScreen({
 }: MainScreenProps) {
   const modpack = useModpack(instance);
   const latest = useRef<MainAction | null>(null);
+  const staying = useRef<() => boolean>(() => false);
   const quietLaunch = useRef<QuietStage | null>(null);
   const navigation = useNavigation(startsInLibrary);
   const curseforge = useCurseforgeAccess(profile.membership);
@@ -127,13 +154,22 @@ export function MainScreen({
         const now = latest.current;
         if (now && !now.busy) now.run();
       }),
+    (made) => showBackedUp(made, modpack.name),
     onInstanceDescribed,
   );
-  const memory = useMemory(instance.id, action.removals);
-  const jvm = useJvm(instance.id, action.removals);
-  const management = useContentManagement(instance.id, action.removals);
+  const settings = useSettingsForm();
+  const options = useOptionsForm(instance.id, action.removals, settings.stored);
   const sidebar = useSidebar();
-  usePresencePage(instance, navigation.page, navigation.inLibrary);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSection>("game");
+  if (settingsOpen && !settingsLoaded) setSettingsLoaded(true);
+  usePresencePage(
+    instance,
+    settingsOpen ? "settings" : navigation.page,
+    navigation.inLibrary,
+  );
   const sitePack =
     instance.origin.source === "modrinth" ||
     instance.origin.source === "curseforge";
@@ -153,17 +189,44 @@ export function MainScreen({
     navigation.page === "contents",
     action,
   );
+  const updatesOnStart = settings.stored?.contentUpdatesOnStart === true;
   const updates = useContentUpdates(
     instance.id,
-    navigation.page === "contents" && management.on === true,
+    options.stored?.contentManagement === true,
+    navigation.page === "contents" || updatesOnStart,
     contents,
+    updatesOnStart,
+  );
+  const content = useMemo(
+    () => contentPreferences(settings.stored),
+    [settings.stored],
   );
   const contentActions = useContentActions(
     instance.id,
     contents,
     action.joinContent,
   );
-  const releaseNotes = useReleaseNotes(action.ready);
+  const releaseNotes = useReleaseNotes(
+    action.ready,
+    settings.stored?.releaseNotesShown,
+  );
+  useUpdateNotices({
+    stored: settings.stored,
+    launcher: update,
+    instance: instance.id,
+    modpack: modpack.name,
+    packUpdate:
+      action.checked && action.action === "update" && !action.busy
+        ? action.latest
+        : null,
+    contentUpdates: updates.size,
+    onContents: navigation.page === "contents",
+    onUpdatePack: () => {
+      const now = latest.current;
+      if (now && !now.busy && now.action === "update") now.run();
+    },
+    onOpenContents: () => navigation.go("contents"),
+  });
   const servers = useServers(
     navigation.page === "servers",
     action.playing,
@@ -198,17 +261,83 @@ export function MainScreen({
   const inLibrary = navigation.inLibrary;
   const go = navigation.go;
   const [stopping, setStopping] = useState<StopTarget | null>(null);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("game");
+  const hidden: Page[] = [
+    ...hiddenPages(settings.stored),
+    ...(schematicsShown ? [] : (["schematics"] as const)),
+  ];
+  const pageHidden = hidden.includes(navigation.page);
+  const reduceMotion = settings.stored?.reduceMotion;
+  const theme = settings.stored?.theme;
+  const systemFrame = settings.stored?.systemWindowFrame;
+  const dark = useDarkTheme();
 
-  function openSettings(tab: SettingsTab) {
-    setSettingsTab(tab);
-    navigation.go("settings");
+  function openSettings(section?: SettingsSection) {
+    if (section) setSettingsSection(section);
+    setSettingsOpen(true);
   }
+
+  function closeSettings() {
+    if (!settings.draft.holds()) setSettingsOpen(false);
+  }
+
+  function stays(): boolean {
+    if (settingsOpen && settings.draft.holds()) return true;
+    return navigation.page === "options" && options.draft.holds();
+  }
+
+  const downloading = downloads.active.length > 0;
+
+  function signOutOf(account: string) {
+    const last = session.accounts.every((each) =>
+      samePlayer(each.uuid, account),
+    );
+    if (last && stays()) return;
+    session.signOut(account);
+  }
+
+  const guarded: Navigation = {
+    ...navigation,
+    go(page) {
+      if (hidden.includes(page)) return;
+      if (page === navigation.page || !stays()) navigation.go(page);
+    },
+    back() {
+      if (!stays()) navigation.back();
+    },
+    forward() {
+      if (!stays()) navigation.forward();
+    },
+  };
+  const sidebarAction: MainAction = {
+    ...action,
+    run() {
+      if (!stays()) action.run();
+    },
+  };
   if (stopping && library.playing !== stopping.id) setStopping(null);
 
   useEffect(() => {
     latest.current = action;
+    staying.current = stays;
   });
+
+  useEffect(() => onCloseRequested(() => staying.current()), []);
+
+  useEffect(() => {
+    if (reduceMotion) chooseMotion(reduceMotion);
+  }, [reduceMotion]);
+
+  useEffect(() => {
+    if (theme) chooseTheme(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (systemFrame !== undefined) chooseFrame(systemFrame);
+  }, [systemFrame]);
+
+  useEffect(() => {
+    if (pageHidden) go(inLibrary ? "library" : "overview");
+  }, [pageHidden, inLibrary, go]);
 
   useEffect(
     () =>
@@ -238,6 +367,7 @@ export function MainScreen({
   }, [runHere, runsNow, onRan]);
 
   function openInstance(id: string, intent: OpenIntent): Promise<void> {
+    if (stays()) return Promise.resolve();
     if (id !== instance.id) {
       return onOpenElsewhere(id, intent).then((opened) => {
         if (opened) navigation.go("overview");
@@ -247,6 +377,22 @@ export function MainScreen({
     navigation.go("overview");
     if (!action.busy && runsOn(intent, action.action)) action.run();
     return Promise.resolve();
+  }
+
+  function openOptionsOf(id: string) {
+    if (settings.draft.holds()) return;
+    setSettingsOpen(false);
+    if (id === instance.id) {
+      navigation.go("options");
+      return;
+    }
+    if (navigation.page === "options" && options.draft.holds()) return;
+    onOpenElsewhere(id, "open")
+      .then((opened) => {
+        if (opened) navigation.go("options");
+        else library.refresh();
+      })
+      .catch(showFailure);
   }
 
   function installPack(pack: FeaturedPack) {
@@ -354,7 +500,7 @@ export function MainScreen({
       instance={instance.id}
       action={action}
       share={logShare}
-      jvm={jvm}
+      options={options}
       session={session}
       appReachable={profile.appReachable}
     />
@@ -362,10 +508,10 @@ export function MainScreen({
 
   return (
     <div className="bg-background text-foreground flex h-full flex-col">
-      <TitleBar navigation={navigation}>
+      <TitleBar navigation={guarded}>
         <Downloads
           downloads={downloads}
-          onShowAll={() => navigation.go("downloads")}
+          onShowAll={() => guarded.go("downloads")}
         />
       </TitleBar>
       <div className="flex min-h-0 flex-1">
@@ -373,23 +519,28 @@ export function MainScreen({
           collapsed={sidebar.collapsed}
           instance={instance.id}
           modpack={modpack}
-          action={action}
+          action={sidebarAction}
           library={library}
-          navigation={navigation}
+          navigation={guarded}
           update={update}
           profile={profile}
+          accounts={session.accounts}
+          downloading={downloading}
           version={info?.version ?? null}
-          schematics={schematicsShown}
+          hidden={hidden}
+          contentUpdates={updates.size}
           onToggle={sidebar.toggle}
           onOpenInstance={(id) => openInstance(id, "open")}
           onStop={() => setStopping({ id: instance.id, name: modpack.name })}
-          onSignOut={session.signOut}
+          onSwitch={session.switchTo}
+          onSignOut={() => signOutOf(profile.uuid)}
+          onOpenSettings={() => openSettings()}
           onReleaseNotes={
             releaseNotes.notes.length > 0 ? releaseNotes.show : undefined
           }
         />
         <PageFrame
-          picture={modpack.picture}
+          picture={pictureOf(modpack, dark)}
           dimmed={navigation.page !== "overview"}
           view={
             isSection(navigation.page)
@@ -402,6 +553,7 @@ export function MainScreen({
               library={library}
               membership={profile.membership}
               curseforge={curseforge}
+              content={content}
               notice={notice}
               onOpen={(id) => openInstance(id, "open")}
               onRun={(id) => openInstance(id, "run")}
@@ -409,16 +561,7 @@ export function MainScreen({
               onInstallPack={installPack}
               onCreated={(created) => openInstance(created.id, "install")}
               onImported={imported}
-              onOpenSettings={() => openSettings("launcher")}
-            />
-          ) : navigation.page === "settings" ? (
-            <SettingsPage
-              info={info}
-              memory={memory}
-              playing={action.playing}
-              tab={settingsTab}
-              notice={notice}
-              onTabChange={setSettingsTab}
+              onOpenSettings={() => openSettings("integrations")}
             />
           ) : navigation.page === "downloads" ? (
             <DownloadsPage downloads={downloads} notice={notice} />
@@ -444,9 +587,8 @@ export function MainScreen({
               contents={contents}
               updates={updates}
               contentActions={contentActions}
-              management={management}
-              memory={memory}
-              jvm={jvm}
+              options={options}
+              launcherMb={settings.stored?.memory.launcherMb ?? null}
               share={logShare}
               screenshots={screenshots}
               schematics={schematics}
@@ -455,17 +597,41 @@ export function MainScreen({
                 library.playing !== null && library.playing !== instance.id
               }
               curseforge={curseforge}
+              content={content}
               packSiteUnavailable={
                 instance.origin.source === "curseforge" && curseforge === "none"
               }
               notice={notice}
-              onOpenSettings={() => openSettings("game")}
-              onOpenKeySettings={() => openSettings("launcher")}
-              onOpenScreenshots={() => navigation.go("screenshots")}
+              onOpenKeySettings={() => openSettings("integrations")}
+              onOpenScreenshots={
+                hidden.includes("screenshots")
+                  ? undefined
+                  : () => guarded.go("screenshots")
+              }
             />
           )}
         </PageFrame>
       </div>
+      {settingsLoaded && (
+        <Suspense fallback={null}>
+          <SettingsDialog
+            open={settingsOpen}
+            section={settingsSection}
+            info={info}
+            form={settings}
+            profile={profile}
+            session={session}
+            playing={action.playing}
+            busy={library.playing !== null || downloading}
+            downloading={downloading}
+            onSectionChange={setSettingsSection}
+            onOpenOptions={openOptionsOf}
+            onSignOut={signOutOf}
+            onClose={closeSettings}
+          />
+        </Suspense>
+      )}
+      <AddAccountDialog open={session.adding} onCancel={session.cancelAdding} />
       <ReleaseNotesDialog view={releaseNotes} />
       <StopGameDialog
         target={stopping}

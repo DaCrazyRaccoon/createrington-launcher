@@ -110,18 +110,18 @@ pub async fn content_switch(
 pub async fn content_updates(
     instance: InstanceId,
     refresh: bool,
-    auth: State<'_, Auth>,
-    instances: State<'_, Instances>,
-    installers: State<'_, Installers>,
-    modrinth: State<'_, Arc<Modrinth>>,
-    key: State<'_, Arc<CurseforgeKey>>,
+    app: AppHandle,
 ) -> Result<ContentUpdateRows, InstallFailure> {
-    let installer = installers.of(&instances.find(&instance).await?);
-    let curseforge = Curseforge::with_key(auth.inner(), key.inner().clone());
+    let instance = app.state::<Instances>().find(&instance).await?;
+    let installer = app.state::<Installers>().of(&instance);
+    let key = app.state::<Arc<CurseforgeKey>>().inner().clone();
+    let curseforge = Curseforge::with_key(app.state::<Auth>().inner(), key);
+    let level = app.state::<Game>().release_level().await;
+    let modrinth = app.state::<Arc<Modrinth>>().inner().clone();
     let manager = installer.manage();
     let (from_curseforge, from_modrinth) = tokio::join!(
-        manager.content_updates(&curseforge, refresh),
-        manager.content_updates(modrinth.inner().as_ref(), refresh),
+        manager.content_updates(&curseforge, refresh, level),
+        manager.content_updates(modrinth.as_ref(), refresh, level),
     );
     let mut rows = ContentUpdateRows::default();
     let answers = [
@@ -201,9 +201,10 @@ pub async fn content_plan_newest(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
+    let level = app.state::<Game>().release_level().await;
     let mut plan = installer
         .adding()
-        .content_plan_newest(&site, &project_id)
+        .content_plan_newest(&site, &project_id, level)
         .await?;
     plan.look_elsewhere(app.state::<Arc<Modrinth>>().inner().as_ref())
         .await;

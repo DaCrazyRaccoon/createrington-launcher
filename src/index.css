@@ -1,12 +1,18 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "@createrington/ui/styles/theme.css";
+@import "./light.css";
+@import "./oled.css";
 @import "sonner/dist/styles.css";
 
 @source "../node_modules/@createrington/ui/dist";
 
 :root {
   --title-bar-height: 2.25rem;
+}
+
+:root[data-system-frame="true"] {
+  --title-bar-height: 2rem;
 }
 
 html,
@@ -31,12 +37,20 @@ body {
     var(--animate-pulse);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-slot="skeleton"] {
-    animation:
-      skeleton-in 0s 200ms both,
-      var(--animate-pulse);
-  }
+@custom-variant motion-reduce (&:where([data-reduce-motion], [data-reduce-motion] *));
+
+[data-reduce-motion] [data-slot="skeleton"] {
+  animation:
+    skeleton-in 0s 200ms both,
+    var(--animate-pulse);
+}
+
+[data-reduce-motion] *:not([data-slot="skeleton"], .animate-spin),
+[data-reduce-motion] *::before,
+[data-reduce-motion] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
 }
 
 @keyframes skeleton-in {

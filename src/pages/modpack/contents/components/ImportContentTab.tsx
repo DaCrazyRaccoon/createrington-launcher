@@ -7,16 +7,15 @@ import {
   type ImportFile,
 } from "@/lib/contentImport";
 import { ContentIcon, SitePill } from "@/components/content-tiles";
+import { DialogBottom as Footer, DialogNotice } from "@/components/ui/dialog";
 import { Hint } from "@/components/ui/hint";
+import { ListRow } from "@/components/ui/list-row";
+import { Muted } from "@/components/ui/muted";
 import { Notice } from "@/components/ui/notice";
-import {
-  DialogBottom as Footer,
-  Muted,
-} from "@/pages/modpack/contents/components/content-dialog";
+import { Pill } from "@/components/ui/pill";
 import type { ContentImport } from "@/pages/modpack/contents/hooks/use-content-import";
 
-const ROW =
-  "grid h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border/60 pr-5 pl-5";
+const ROW = "grid-cols-[minmax(0,1fr)_auto] gap-3 px-5";
 
 const FOLDER_LABELS: Record<PackFolder, string> = {
   mods: "Mod",
@@ -72,7 +71,7 @@ function Verdict({ file }: { file: ImportFile }) {
 function FileRow({ file }: { file: ImportFile }) {
   const project = file.project;
   return (
-    <div className={ROW}>
+    <ListRow className={ROW}>
       <div
         className={cn(
           "flex min-w-0 items-center gap-3",
@@ -88,14 +87,12 @@ function FileRow({ file }: { file: ImportFile }) {
           <span className="truncate leading-[18px] font-medium">
             {file.title}
           </span>
-          <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground flex h-5 min-w-0 items-center gap-1.5 text-xs">
             {project ? (
               <SitePill site={project.source} />
             ) : (
               !NOT_CONTENT.has(file.verdict) && (
-                <span className="border-primary/30 bg-primary/15 text-primary shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium">
-                  Custom
-                </span>
+                <Pill tone="primary">Custom</Pill>
               )
             )}
             <span className="truncate">
@@ -107,7 +104,7 @@ function FileRow({ file }: { file: ImportFile }) {
         </div>
       </div>
       <Verdict file={file} />
-    </div>
+    </ListRow>
   );
 }
 
@@ -200,7 +197,7 @@ export function ImportContentTab({
         </div>
       )}
       {importing.failure && (
-        <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+        <DialogNotice>
           <Notice title={importing.failure}>
             <Button
               variant="outline"
@@ -210,7 +207,7 @@ export function ImportContentTab({
               Dismiss
             </Button>
           </Notice>
-        </div>
+        </DialogNotice>
       )}
       <Footer>
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">

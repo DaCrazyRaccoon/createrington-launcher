@@ -18,14 +18,14 @@ export interface PackItem {
 export function PackTile({ item }: { item: PackItem }) {
   return (
     <div
-      className="group/art relative flex min-w-0 items-center gap-3 rounded-md p-2 transition-colors hover:bg-white/4"
+      className="group/art relative flex min-w-0 items-center gap-3 rounded-md p-2 transition-colors hover:bg-hover"
       onContextMenu={item.onMenu}
     >
       {item.onOpen && (
         <button
           type="button"
           aria-label={`Open ${item.name}`}
-          className="focus-visible:outline-ring absolute inset-0 z-10 rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2"
+          className="focus-ring-inset absolute inset-0 z-10 rounded-md"
           onClick={item.onOpen}
         />
       )}

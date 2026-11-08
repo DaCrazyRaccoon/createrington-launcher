@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthFailure, Membership } from "@/lib/auth";
+import { onBackingUp, type BackupsMade } from "@/lib/backups";
 import { isFailure, retryAtOf } from "@/lib/failure";
 import { isGameRunning, startGame, type GameFailure } from "@/lib/game";
 import {
@@ -55,6 +56,7 @@ export interface MainAction {
   working: boolean;
   cancellable: boolean;
   playing: boolean;
+  backingUp: boolean;
   contentLocked: boolean;
   removals: number;
   outcome: Outcome | null;
@@ -103,8 +105,8 @@ const UNKNOWN_FAILURES: Record<Retry, string> = {
   action: "The game could not be started.",
   release: "The release could not be installed.",
   repair: "The game files could not be checked.",
-  remove: "The modpack could not be removed.",
-  check: "The modpack could not be checked.",
+  remove: "The instance could not be removed.",
+  check: "The instance could not be checked.",
 };
 
 export function useMainAction(
@@ -115,6 +117,7 @@ export function useMainAction(
   onRefused: (error: AuthFailure) => void,
   onGone: () => Promise<void>,
   onFinished: (finished: Finished) => void,
+  onBackedUp: (made: BackupsMade) => void,
   onDescribed: () => void,
 ): MainAction {
   const [pack, setPack] = useState<PackState | null>(null);
@@ -129,6 +132,7 @@ export function useMainAction(
   const refused = useRef(onRefused);
   const gone = useRef(onGone);
   const finished = useRef(onFinished);
+  const backedUp = useRef(onBackedUp);
   const described = useRef(onDescribed);
   const startedWith = useRef<Start>(NOTHING_STARTED);
 
@@ -143,6 +147,7 @@ export function useMainAction(
     refused.current = onRefused;
     gone.current = onGone;
     finished.current = onFinished;
+    backedUp.current = onBackedUp;
     described.current = onDescribed;
   });
 
@@ -177,7 +182,7 @@ export function useMainAction(
       return;
     }
     if (error.kind === "already-running" && started) {
-      setActivity({ status: "playing", joined: true });
+      setActivity({ status: "playing", joined: true, backingUp: false });
       return;
     }
     if (error.kind === "cancelled" && started) {
@@ -187,6 +192,8 @@ export function useMainAction(
     if (started) setActivity(IDLE);
     if (error.kind === "signed-out") {
       refused.current({ kind: "session-expired", message: error.message });
+    } else if (error.kind === "hook" && error.hook) {
+      setOutcome({ kind: "hook", failure: error.hook });
     } else {
       setOutcome({
         kind: "failed",
@@ -242,7 +249,9 @@ export function useMainAction(
           watchedMs: 0,
         });
       }
-      if (running) setActivity({ status: "playing", joined: true });
+      if (running) {
+        setActivity({ status: "playing", joined: true, backingUp: false });
+      }
       setLookedAt(instance);
     });
     return () => {
@@ -317,6 +326,16 @@ export function useMainAction(
     return () => clearInterval(timer);
   }, [instance, installing, joinedInstall, check, settle]);
 
+  const playing = activity.status === "playing";
+  useEffect(() => {
+    if (!playing) return;
+    return onBackingUp(instance, () =>
+      setActivity((now) =>
+        now.status === "playing" ? { ...now, backingUp: true } : now,
+      ),
+    );
+  }, [instance, playing]);
+
   const joinedGame = activity.status === "playing" && activity.joined;
   useEffect(() => {
     if (!joinedGame) return;
@@ -335,11 +354,15 @@ export function useMainAction(
     world: string | null = null,
     quiet = false,
   ) {
-    setActivity({ status: "playing", joined: false });
+    setActivity({ status: "playing", joined: false, backingUp: false });
+    const report = backedUp.current;
     return startGame(instance, server, world, quiet).then((exit) => {
       setActivity(IDLE);
+      if (exit.backups) report(exit.backups);
       if (exit.crashed) {
         setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
+      } else if (exit.postExit) {
+        setOutcome({ kind: "hook", failure: exit.postExit });
       }
     });
   }
@@ -367,7 +390,7 @@ export function useMainAction(
       action === "play"
         ? check().then((state) =>
             state !== null && state.action === "play"
-              ? startInstall(instance)
+              ? startInstall(instance, false)
               : null,
           )
         : startInstall(instance);
@@ -501,6 +524,10 @@ export function useMainAction(
   }
 
   function retry() {
+    if (outcome?.kind === "hook") {
+      start({ ...startedWith.current, quiet: false });
+      return;
+    }
     if (outcome?.kind !== "failed") return;
     if (outcome.retry === "action") {
       start({ ...startedWith.current, quiet: false });
@@ -530,6 +557,7 @@ export function useMainAction(
     working: isWorking(activity),
     cancellable: canCancel(activity),
     playing: activity.status === "playing",
+    backingUp: activity.status === "playing" && activity.backingUp,
     contentLocked: locksContent(activity),
     removals,
     outcome,

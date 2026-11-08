@@ -6,6 +6,7 @@ import {
 } from "@/screens/MainScreen";
 import { RequiredUpdateScreen } from "@/screens/RequiredUpdateScreen";
 import { SignInScreen } from "@/screens/SignInScreen";
+import { UpdatingScreen } from "@/screens/UpdatingScreen";
 import { useInstances } from "@/hooks/use-instances";
 import { useLaunchRequest } from "@/hooks/use-launch-request";
 import { useLauncherInfo } from "@/hooks/use-launcher-info";
@@ -18,7 +19,7 @@ import { showWindow } from "@/lib/window";
 
 const SHORTCUT_GONE = {
   kind: "unknown-instance",
-  message: "That modpack is no longer installed.",
+  message: "That instance is no longer installed.",
 };
 
 function App() {
@@ -60,11 +61,17 @@ function App() {
     return <RequiredUpdateScreen info={info} update={update} />;
   }
   if (instances.failed) throw new Error("the instances could not be listed");
+  const updating =
+    update.holding && update.available?.installing ? update.available : null;
 
   return (
     <>
-      {!(profile && mainReady) && (
-        <SignInScreen session={session} info={info} update={update} />
+      {updating ? (
+        <UpdatingScreen info={info} update={update} available={updating} />
+      ) : (
+        (!(profile && mainReady) || update.holding) && (
+          <SignInScreen session={session} info={info} update={update} />
+        )
       )}
       {profile && instances.picked && (
         <MainScreen

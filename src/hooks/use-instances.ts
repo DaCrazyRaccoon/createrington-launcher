@@ -5,7 +5,7 @@ import {
   refreshed,
   type Instance,
 } from "@/lib/instances";
-import { getLastView, shownAfter, startView } from "@/lib/library";
+import { getOpening, shownAfter, startView } from "@/lib/library";
 
 export interface Instances {
   picked: Instance | null;
@@ -23,9 +23,9 @@ export function useInstances(wanted: boolean): Instances {
 
   const start = useCallback(
     () =>
-      Promise.all([listInstances(), getLastView()])
-        .then(([instances, last]) => {
-          const view = startView(instances, last);
+      Promise.all([listInstances(), getOpening()])
+        .then(([instances, opening]) => {
+          const view = startView(instances, opening);
           setStartsInLibrary(view?.library ?? true);
           setPicked(view?.instance ?? null);
           setFailed(view === null);

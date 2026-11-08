@@ -6,6 +6,9 @@ import { nameMatches } from "@/lib/library";
 import { sizeLine, type SchematicRow } from "@/lib/schematics";
 import { tileColumns } from "@/lib/trackWidths";
 import { DataTableScroller } from "@/components/ui/data-table";
+import { EmptyState, ErrorState } from "@/components/ui/empty-state";
+import { PagePanel } from "@/components/ui/page-panel";
+import { PictureTile } from "@/components/ui/picture-tile";
 import { SearchField } from "@/components/ui/search-field";
 import { StillImage } from "@/components/ui/still-image";
 import { TitledPage } from "@/components/page-frame";
@@ -20,7 +23,7 @@ interface SchematicsPageProps {
   instance: string;
   schematics: Schematics;
   notice: ReactNode;
-  onOpenScreenshots: () => void;
+  onOpenScreenshots?: () => void;
 }
 
 interface Viewing {
@@ -63,16 +66,13 @@ function Tile({
   }, [waiting, key]);
 
   return (
-    <button
+    <PictureTile
       ref={tile}
-      type="button"
-      aria-label={`Open the schematic ${schematic.name}`}
-      className="group flex w-full min-w-0 flex-col gap-1.5 text-left"
-      disabled={schematic.damaged}
-      onClick={onOpen}
-    >
-      <span className="bg-background relative block aspect-video w-full overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent ring-1 ring-white/8 transition-[outline-color] group-hover:outline-white/35 group-focus-visible:outline-white/35 group-disabled:outline-transparent">
-        {thumbnail ? (
+      label={`Open the schematic ${schematic.name}`}
+      name={schematic.name}
+      caption={sizeLine(schematic) ?? DAMAGED}
+      picture={
+        thumbnail ? (
           <StillImage
             src={thumbnail}
             alt=""
@@ -86,17 +86,11 @@ function Tile({
           <span className="text-muted-foreground absolute inset-0 grid place-items-center">
             <DraftingCompass className="size-6" />
           </span>
-        )}
-      </span>
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate text-[13.5px] leading-[18px] font-medium">
-          {schematic.name}
-        </span>
-        <span className="text-muted-foreground group-hover:text-foreground group-disabled:text-muted-foreground truncate text-xs tabular-nums transition-colors">
-          {sizeLine(schematic) ?? DAMAGED}
-        </span>
-      </span>
-    </button>
+        )
+      }
+      disabled={schematic.damaged}
+      onClick={onOpen}
+    />
   );
 }
 
@@ -186,68 +180,48 @@ export function SchematicsPage({
         }
         notice={notice}
       >
-        <section
-          aria-label="Schematics"
-          className="relative flex min-h-0 flex-1"
-        >
-          <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
-            <DataTableScroller>
-              {schematics.failed ? (
-                <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
-                  <p>The schematics could not be read.</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mb-1"
-                    onClick={schematics.retry}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              ) : loading ? (
-                <div className={GRID} style={TILE_COLUMNS}>
-                  {Array.from({ length: LOADING_TILES }, (_, index) => (
-                    <LoadingTile key={index} />
-                  ))}
-                </div>
-              ) : rows !== null && rows.length === 0 ? (
-                <div className="text-muted-foreground flex flex-col items-center gap-1 px-4 py-8 text-center">
-                  <p className="text-foreground font-medium">
-                    No schematics yet
-                  </p>
-                  <p>
-                    Save one in the game with Create's Schematic and Quill, or
-                    add a .nbt file with Add.
-                  </p>
-                </div>
-              ) : listed.length === 0 ? (
-                <p className="text-muted-foreground px-6 py-8 text-center">
-                  No schematic matches the search
-                </p>
-              ) : (
-                <ul className={GRID} style={TILE_COLUMNS}>
-                  {listed.map((schematic) => (
-                    <li key={schematic.file} className="min-w-0">
-                      <Tile
-                        schematic={schematic}
-                        thumbnail={thumbnailOf(schematic)}
-                        thumbnailKey={thumbnailKey(instance, schematic)}
-                        onBroken={thumbnails.markBroken}
-                        onOpen={() =>
-                          view(
-                            openable.findIndex(
-                              (row) => row.file === schematic.file,
-                            ),
-                          )
-                        }
-                      />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </DataTableScroller>
-          </div>
-        </section>
+        <PagePanel label="Schematics">
+          <DataTableScroller>
+            {schematics.failed ? (
+              <ErrorState onRetry={schematics.retry}>
+                The schematics could not be read.
+              </ErrorState>
+            ) : loading ? (
+              <div className={GRID} style={TILE_COLUMNS}>
+                {Array.from({ length: LOADING_TILES }, (_, index) => (
+                  <LoadingTile key={index} />
+                ))}
+              </div>
+            ) : rows !== null && rows.length === 0 ? (
+              <EmptyState title="No schematics yet">
+                Save one in the game with Create's Schematic and Quill, or add a
+                .nbt file with Add.
+              </EmptyState>
+            ) : listed.length === 0 ? (
+              <EmptyState>No schematic matches the search</EmptyState>
+            ) : (
+              <ul className={GRID} style={TILE_COLUMNS}>
+                {listed.map((schematic) => (
+                  <li key={schematic.file} className="min-w-0">
+                    <Tile
+                      schematic={schematic}
+                      thumbnail={thumbnailOf(schematic)}
+                      thumbnailKey={thumbnailKey(instance, schematic)}
+                      onBroken={thumbnails.markBroken}
+                      onOpen={() =>
+                        view(
+                          openable.findIndex(
+                            (row) => row.file === schematic.file,
+                          ),
+                        )
+                      }
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </DataTableScroller>
+        </PagePanel>
       </TitledPage>
       {shown !== null && (
         <SchematicViewer

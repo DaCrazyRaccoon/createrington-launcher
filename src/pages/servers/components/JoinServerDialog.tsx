@@ -26,12 +26,13 @@ interface JoinServerDialogProps {
 const COPY: Record<ServerPick, { title: string; description: string }> = {
   join: {
     title: "Join",
-    description: "This server is in several modpacks. Choose the one to start.",
+    description:
+      "This server is in several instances. Choose the one to start.",
   },
   shortcut: {
     title: "Shortcut to",
     description:
-      "This server is in several modpacks. Choose the one the shortcut starts.",
+      "This server is in several instances. Choose the one the shortcut starts.",
   },
 };
 

@@ -213,6 +213,16 @@ impl ProjectCache {
         })
     }
 
+    /// Forgets everything, so the app and the sites are asked anew. The file stays open and keeps its shape.
+    pub async fn clear(&self) -> Result<(), CacheError> {
+        self.blocking(|connection| {
+            connection.execute_batch(RESET)?;
+            connection.execute_batch(SCHEMA)?;
+            connection.execute_batch("VACUUM")
+        })
+        .await
+    }
+
     /// Keeps what the app just said about these projects, in place of what it said before.
     pub async fn remember(&self, projects: Vec<Project>) -> Result<(), CacheError> {
         if projects.is_empty() {

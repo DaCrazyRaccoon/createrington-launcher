@@ -7,6 +7,9 @@ import { takenAt, type ScreenshotRow } from "@/lib/screenshots";
 import { tileColumns } from "@/lib/trackWidths";
 import { whenLabel } from "@/lib/when";
 import { DataTableScroller } from "@/components/ui/data-table";
+import { EmptyState, ErrorState } from "@/components/ui/empty-state";
+import { PagePanel } from "@/components/ui/page-panel";
+import { PictureTile } from "@/components/ui/picture-tile";
 import { StillImage } from "@/components/ui/still-image";
 import { TitledPage } from "@/components/page-frame";
 import { ScreenshotViewer } from "@/pages/modpack/screenshots/components/ScreenshotViewer";
@@ -36,13 +39,10 @@ function Tile({
   onOpen: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={`Screenshot from ${label}`}
-      className="group flex w-full min-w-0 flex-col gap-1.5 text-left"
-      onClick={onOpen}
-    >
-      <span className="bg-background relative block aspect-video w-full overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent ring-1 ring-white/8 transition-[outline-color] group-hover:outline-white/35 group-focus-visible:outline-white/35">
+    <PictureTile
+      label={`Screenshot from ${label}`}
+      caption={label}
+      picture={
         <StillImage
           src={screenshot.thumbnailUrl}
           alt=""
@@ -50,11 +50,9 @@ function Tile({
           loading="lazy"
           className="absolute inset-0 size-full object-cover"
         />
-      </span>
-      <span className="text-muted-foreground group-hover:text-foreground text-xs tabular-nums transition-colors">
-        {label}
-      </span>
-    </button>
+      }
+      onClick={onOpen}
+    />
   );
 }
 
@@ -115,56 +113,38 @@ export function ScreenshotsPage({
         }
         notice={notice}
       >
-        <section
-          aria-label="Screenshots"
-          className="relative flex min-h-0 flex-1"
-        >
-          <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
-            <DataTableScroller>
-              {screenshots.failed ? (
-                <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
-                  <p>The screenshots could not be read.</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mb-1"
-                    onClick={screenshots.retry}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              ) : loading ? (
-                <div className={GRID} style={TILE_COLUMNS}>
-                  {Array.from({ length: LOADING_TILES }, (_, index) => (
-                    <LoadingTile key={index} />
-                  ))}
-                </div>
-              ) : rows !== null && rows.length === 0 ? (
-                <div className="text-muted-foreground flex flex-col items-center gap-1 px-4 py-8 text-center">
-                  <p className="text-foreground font-medium">
-                    No screenshots yet
-                  </p>
-                  <p>
-                    Press F2 in the game to take one. It shows up here the next
-                    time you open this page.
-                  </p>
-                </div>
-              ) : (
-                <ul className={GRID} style={TILE_COLUMNS}>
-                  {rows?.map((screenshot, index) => (
-                    <li key={screenshot.name} className="min-w-0">
-                      <Tile
-                        screenshot={screenshot}
-                        label={labelOf(screenshot)}
-                        onOpen={() => view(index)}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </DataTableScroller>
-          </div>
-        </section>
+        <PagePanel label="Screenshots">
+          <DataTableScroller>
+            {screenshots.failed ? (
+              <ErrorState onRetry={screenshots.retry}>
+                The screenshots could not be read.
+              </ErrorState>
+            ) : loading ? (
+              <div className={GRID} style={TILE_COLUMNS}>
+                {Array.from({ length: LOADING_TILES }, (_, index) => (
+                  <LoadingTile key={index} />
+                ))}
+              </div>
+            ) : rows !== null && rows.length === 0 ? (
+              <EmptyState title="No screenshots yet">
+                Press F2 in the game to take one. It shows up here the next time
+                you open this page.
+              </EmptyState>
+            ) : (
+              <ul className={GRID} style={TILE_COLUMNS}>
+                {rows?.map((screenshot, index) => (
+                  <li key={screenshot.name} className="min-w-0">
+                    <Tile
+                      screenshot={screenshot}
+                      label={labelOf(screenshot)}
+                      onOpen={() => view(index)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </DataTableScroller>
+        </PagePanel>
       </TitledPage>
       {shown !== null && rows !== null && (
         <ScreenshotViewer

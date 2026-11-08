@@ -1,10 +1,8 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Badge,
   Button,
   cn,
   DropdownMenuItem,
-  Input,
   Skeleton,
   Tabs,
 } from "@createrington/ui";
@@ -12,11 +10,9 @@ import {
   Copy,
   Play,
   RefreshCw,
-  Search,
   Server,
   SquareArrowOutUpRight,
   Star,
-  X,
 } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Servers } from "@/pages/servers/hooks/use-servers";
@@ -42,8 +38,14 @@ import { trackWidths } from "@/lib/trackWidths";
 import { ContentIcon } from "@/components/content-tiles";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
+import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
+import { ListRow } from "@/components/ui/list-row";
+import { PagePanel } from "@/components/ui/page-panel";
+import { Pill, type PillTone } from "@/components/ui/pill";
+import { SearchField } from "@/components/ui/search-field";
 import { StillImage } from "@/components/ui/still-image";
+import { Count } from "@/components/ui/count";
 import {
   JoinServerDialog,
   type ServerPick,
@@ -73,10 +75,10 @@ const STATE_LABELS: Record<ServerState, string> = {
   unknown: "Checking",
 };
 
-const STATE_CLASSES: Record<ServerState, string> = {
-  online: "border-success/30 bg-success/10 text-success",
-  offline: "border-input text-muted-foreground bg-white/6",
-  unknown: "border-input text-muted-foreground bg-white/6",
+const STATE_TONES: Record<ServerState, PillTone> = {
+  online: "success",
+  offline: "neutral",
+  unknown: "neutral",
 };
 
 const BUSY_HINT = "The launcher is busy";
@@ -87,7 +89,7 @@ const TABS_SLOT =
   "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
-const ROW = "group border-border grid h-22 items-center border-b";
+const ROW = "group h-22";
 const ROW_PADDING = 24;
 const ROW_GAP = 14;
 const COLUMNS = [
@@ -156,13 +158,13 @@ function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
 function ModpackChip({ instance }: { instance: Instance }) {
   const modpack = modpackOf(instance);
   return (
-    <span className="bg-secondary text-muted-foreground inline-flex h-5 max-w-56 min-w-0 items-center gap-1.5 rounded-full pr-2 pl-1 text-[11px] font-medium">
+    <Pill tone="neutral" className="max-w-56 min-w-0 shrink pl-1">
       <ContentIcon
         sources={[modpack.icon, modpack.fallbackIcon]}
         className="size-3.5 rounded-xs"
       />
       <span className="truncate">{instance.name}</span>
-    </span>
+    </Pill>
   );
 }
 
@@ -207,15 +209,12 @@ function StatusCell({ row }: { row: ServerRow }) {
   const line = playersLine(status);
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <Badge
-        variant="outline"
-        className={cn(
-          "w-[68px] shrink-0 justify-center",
-          STATE_CLASSES[status.state],
-        )}
+      <Pill
+        tone={STATE_TONES[status.state]}
+        className="w-[68px] justify-center"
       >
         {STATE_LABELS[status.state]}
-      </Badge>
+      </Pill>
       <div className="flex h-[18px] min-w-0 items-center gap-1.5">
         {shown.length > 0 && (
           <span className="flex shrink-0 items-center -space-x-1.5">
@@ -266,7 +265,7 @@ function JoinButton({
 
 function LoadingRow() {
   return (
-    <div className={ROW} style={ROW_STYLE}>
+    <ListRow className={ROW} style={ROW_STYLE}>
       <Skeleton className="size-14 rounded-md" />
       <div className="flex flex-col gap-2">
         <Skeleton className="h-4 w-40" />
@@ -275,7 +274,7 @@ function LoadingRow() {
       </div>
       <Skeleton className="h-5 w-[68px] rounded-full" />
       <div />
-    </div>
+    </ListRow>
   );
 }
 
@@ -295,7 +294,6 @@ export function ServersPage({
     open: boolean;
   } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
   const rows = servers.rows;
   const loading = rows === null && !servers.failed;
   const known = useMemo(
@@ -363,42 +361,19 @@ export function ServersPage({
               {TABS.map(({ id, label }, index) => (
                 <UnderlineTab key={id} value={id}>
                   {label}
-                  {rows !== null && (
-                    <span className="text-muted-foreground font-normal tabular-nums">
-                      ({counts[index]})
-                    </span>
-                  )}
+                  {rows !== null && <Count>{counts[index]}</Count>}
                 </UnderlineTab>
               ))}
             </UnderlineTabsList>
             <div className="hidden flex-1 @min-[830px]:block" />
             <div className={TOOLS_SLOT}>
-              <div className="relative flex-1">
-                <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-                <Input
-                  ref={searchInput}
-                  value={search}
-                  placeholder="Search"
-                  aria-label="Search the servers"
-                  className="h-8 w-full pr-8 pl-8 @min-[830px]:w-55"
-                  onChange={(event) => changeSearch(event.target.value)}
-                />
-                {search && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Clear search"
-                    className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
-                    onClick={() => {
-                      changeSearch("");
-                      searchInput.current?.focus();
-                    }}
-                  >
-                    <X />
-                  </Button>
-                )}
-              </div>
+              <SearchField
+                value={search}
+                label="Search the servers"
+                className="flex-1"
+                inputClassName="@min-[830px]:w-55"
+                onChange={changeSearch}
+              />
               <Hint text="Refresh" side="bottom">
                 <Button
                   variant="outline"
@@ -417,74 +392,54 @@ export function ServersPage({
         }
         notice={notice}
       >
-        <section aria-label="Servers" className="relative flex min-h-0 flex-1">
-          <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
-            <DataTableScroller ref={scroller}>
-              {servers.failed ? (
-                <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
-                  <p>The servers could not be read.</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mb-1"
-                    onClick={servers.retry}
+        <PagePanel label="Servers">
+          <DataTableScroller ref={scroller}>
+            {servers.failed ? (
+              <ErrorState onRetry={servers.retry}>
+                The servers could not be read.
+              </ErrorState>
+            ) : loading ? (
+              <div className="@container" style={{ minWidth: TRACKS.minWidth }}>
+                {Array.from({ length: LOADING_ROWS }, (_, index) => (
+                  <LoadingRow key={index} />
+                ))}
+              </div>
+            ) : rows !== null && rows.length === 0 ? (
+              <EmptyState title="No servers yet">
+                A server you add in the game shows up here the next time you
+                open this page.
+              </EmptyState>
+            ) : shown.length === 0 ? (
+              <EmptyState>Nothing matches.</EmptyState>
+            ) : (
+              <ul className="@container" style={{ minWidth: TRACKS.minWidth }}>
+                {shown.map((row) => (
+                  <ListRow
+                    as="li"
+                    key={row.key}
+                    data-row-key={row.key}
+                    className={ROW}
+                    style={ROW_STYLE}
+                    onContextMenu={(event) =>
+                      setMenu({ row, at: menuPointOf(event), open: true })
+                    }
                   >
-                    Try again
-                  </Button>
-                </div>
-              ) : loading ? (
-                <div
-                  className="@container"
-                  style={{ minWidth: TRACKS.minWidth }}
-                >
-                  {Array.from({ length: LOADING_ROWS }, (_, index) => (
-                    <LoadingRow key={index} />
-                  ))}
-                </div>
-              ) : rows !== null && rows.length === 0 ? (
-                <div className="text-muted-foreground flex flex-col items-center gap-1 px-4 py-8 text-center">
-                  <p className="text-foreground font-medium">No servers yet</p>
-                  <p>
-                    A server you add in the game shows up here the next time you
-                    open this page.
-                  </p>
-                </div>
-              ) : shown.length === 0 ? (
-                <p className="text-muted-foreground px-4 py-8 text-center">
-                  Nothing matches.
-                </p>
-              ) : (
-                <ul
-                  className="@container"
-                  style={{ minWidth: TRACKS.minWidth }}
-                >
-                  {shown.map((row) => (
-                    <li
-                      key={row.key}
-                      data-row-key={row.key}
-                      className={ROW}
-                      style={ROW_STYLE}
-                      onContextMenu={(event) =>
-                        setMenu({ row, at: menuPointOf(event), open: true })
-                      }
-                    >
-                      <ServerIcon
-                        row={row}
-                        onStar={() => servers.star(row.key)}
-                      />
-                      <Details row={row} instances={instancesOf(row)} />
-                      <StatusCell row={row} />
-                      <JoinButton
-                        reason={reason}
-                        onJoin={() => pickFor(row, "join")}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </DataTableScroller>
-          </div>
-        </section>
+                    <ServerIcon
+                      row={row}
+                      onStar={() => servers.star(row.key)}
+                    />
+                    <Details row={row} instances={instancesOf(row)} />
+                    <StatusCell row={row} />
+                    <JoinButton
+                      reason={reason}
+                      onJoin={() => pickFor(row, "join")}
+                    />
+                  </ListRow>
+                ))}
+              </ul>
+            )}
+          </DataTableScroller>
+        </PagePanel>
       </TitledPage>
       <ContextMenu
         at={menu?.open ? menu.at : null}

@@ -1,12 +1,10 @@
 import type { ReactNode } from "react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
-import type { ContentManagement } from "@/pages/modpack/hooks/use-content-management";
-import type { Jvm } from "@/pages/modpack/options/hooks/use-jvm";
+import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
-import type { Memory } from "@/hooks/use-memory";
 import type { ModpackSection } from "@/hooks/use-navigation";
 import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-versions";
 import type { Releases } from "@/pages/modpack/versions/hooks/use-releases";
@@ -15,6 +13,7 @@ import type { Schematics } from "@/pages/modpack/schematics/hooks/use-schematics
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { Modpack } from "@/lib/modpack";
+import type { ContentPreferences } from "@/lib/settings";
 import { ContentsPage } from "@/pages/modpack/contents/ContentsPage";
 import { OptionsPage } from "@/pages/modpack/options/OptionsPage";
 import { OverviewPage } from "@/pages/modpack/overview/OverviewPage";
@@ -35,20 +34,19 @@ interface ModpackPageProps {
   contents: Contents;
   updates: ContentUpdatesByPath;
   contentActions: ContentActions;
-  management: ContentManagement;
-  memory: Memory;
-  jvm: Jvm;
+  options: OptionsForm;
+  launcherMb: number | null;
   share: LogShare;
   screenshots: Screenshots;
   schematics: Schematics;
   saves: Saves;
   gameElsewhere: boolean;
   curseforge: CurseforgeAccess | null;
+  content: ContentPreferences;
   packSiteUnavailable: boolean;
   notice: ReactNode;
-  onOpenSettings: () => void;
   onOpenKeySettings: () => void;
-  onOpenScreenshots: () => void;
+  onOpenScreenshots?: () => void;
 }
 
 const TITLES: Record<
@@ -72,18 +70,17 @@ export function ModpackPage({
   contents,
   updates,
   contentActions,
-  management,
-  memory,
-  jvm,
+  options,
+  launcherMb,
   share,
   screenshots,
   schematics,
   saves,
   gameElsewhere,
   curseforge,
+  content,
   packSiteUnavailable,
   notice,
-  onOpenSettings,
   onOpenKeySettings,
   onOpenScreenshots,
 }: ModpackPageProps) {
@@ -126,8 +123,9 @@ export function ModpackPage({
         updates={updates}
         actions={contentActions}
         action={action}
-        managed={management.on === true}
+        managed={options.stored?.contentManagement === true}
         curseforge={curseforge}
+        content={content}
         notice={notice}
         onOpenSettings={onOpenKeySettings}
       />
@@ -164,12 +162,10 @@ export function ModpackPage({
           instance={instance}
           modpack={modpack}
           action={action}
-          management={management}
-          memory={memory}
-          jvm={jvm}
+          form={options}
+          launcherMb={launcherMb}
           share={share}
           gameElsewhere={gameElsewhere}
-          onOpenSettings={onOpenSettings}
         />
       )}
     </TitledPage>

@@ -41,6 +41,7 @@ export function RunMenuItem({
   const { disabled } = runBlocked(entry, gameRunning);
   return (
     <DropdownMenuItem
+      variant={entry.playing ? "destructive" : "default"}
       disabled={disabled}
       onSelect={entry.playing ? onStop : onRun}
     >
@@ -66,9 +67,8 @@ export function RunButton({
       when={() => blocked || banned}
     >
       <Button
-        variant={
-          entry.playing ? "destructive" : labelled ? "default" : "outline"
-        }
+        variant={entry.playing || labelled ? "default" : "outline"}
+        tone={entry.playing ? "destructive" : undefined}
         size={labelled ? "default" : "icon-sm"}
         aria-label={labelled ? undefined : `${entry.label} ${entry.name}`}
         aria-disabled={disabled || undefined}

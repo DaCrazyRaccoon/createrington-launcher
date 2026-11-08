@@ -12,7 +12,7 @@ pub enum ShortcutError {
     Place(&'static str),
     #[error("This server address cannot be joined.")]
     Server,
-    #[error("This world is no longer in the modpack.")]
+    #[error("This world is no longer in the instance.")]
     World,
     #[error("A shortcut joins a server or opens a world, not both.")]
     ServerAndWorld,

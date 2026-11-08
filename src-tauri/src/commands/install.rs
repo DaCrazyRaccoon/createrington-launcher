@@ -6,10 +6,12 @@ use launcher_install::{
 use tauri::{AppHandle, State};
 
 use super::{all_at_rest, instance_at_rest, tidy_shared};
+use crate::notify::{self, Purpose};
 
 #[tauri::command]
 pub async fn install_start(
     instance: InstanceId,
+    notify: bool,
     app: AppHandle,
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
@@ -17,11 +19,15 @@ pub async fn install_start(
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
-    let outcome = installers
+    let result = installers
         .of(&instance)
         .modpack()
         .install(auth.inner())
-        .await?;
+        .await;
+    if notify {
+        notify::install_done(&app, &instance.name, Purpose::Install, &result).await;
+    }
+    let outcome = result?;
     tidy_shared(&app);
     Ok(outcome)
 }
@@ -38,10 +44,12 @@ pub async fn install_release(
 ) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
     let installer = installers.of(&instance);
-    let outcome = installer
+    let result = installer
         .modpack()
         .install_release(auth.inner(), &version)
-        .await?;
+        .await;
+    notify::install_done(&app, &instance.name, Purpose::Install, &result).await;
+    let outcome = result?;
     tidy_shared(&app);
     Ok(outcome)
 }
@@ -56,11 +64,13 @@ pub async fn install_newest(
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
     let instance = instance_at_rest(&instance, &instances, &game).await?;
-    let outcome = installers
+    let result = installers
         .of(&instance)
         .modpack()
         .install_newest(auth.inner())
-        .await?;
+        .await;
+    notify::install_done(&app, &instance.name, Purpose::Install, &result).await;
+    let outcome = result?;
     tidy_shared(&app);
     Ok(outcome)
 }
@@ -68,6 +78,7 @@ pub async fn install_newest(
 #[tauri::command]
 pub async fn install_repair(
     instance: InstanceId,
+    app: AppHandle,
     auth: State<'_, Auth>,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
@@ -78,11 +89,13 @@ pub async fn install_repair(
         true => Err(InstallError::GameRunning),
         false => Ok(()),
     };
-    Ok(installers
+    let result = installers
         .of(&instance)
         .modpack()
         .repair_when(auth.inner(), no_game)
-        .await?)
+        .await;
+    notify::install_done(&app, &instance.name, Purpose::Repair, &result).await;
+    Ok(result?)
 }
 
 #[tauri::command]

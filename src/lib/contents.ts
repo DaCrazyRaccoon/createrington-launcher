@@ -15,6 +15,7 @@ import type { ContentKind } from "./generated/ContentKind";
 import type { ContentPlan } from "./generated/ContentPlan";
 import type { ContentRow } from "./generated/ContentRow";
 import type { ContentRows } from "./generated/ContentRows";
+import type { ContentSite } from "./generated/ContentSite";
 import type { ContentSort } from "./generated/ContentSort";
 import type { ContentTarget } from "./generated/ContentTarget";
 import type { ContentUpdateRow } from "./generated/ContentUpdateRow";
@@ -24,6 +25,7 @@ import type { PackFolder } from "./generated/PackFolder";
 import type { Project } from "./generated/Project";
 import type { ProjectDetails } from "./generated/ProjectDetails";
 import type { ProjectSource } from "./generated/ProjectSource";
+import type { ReleaseLevel } from "./generated/ReleaseLevel";
 import type { ReleaseType } from "./generated/ReleaseType";
 import type { RemovePlan } from "./generated/RemovePlan";
 import { invokeFor, invokeInTurn } from "./instances";
@@ -59,7 +61,7 @@ export type {
   RemovePlan,
 };
 
-export type ContentSite = "curseforge" | "modrinth";
+export type { ContentSite };
 
 export function siteNamed(source: ProjectSource): ContentSite | null {
   return source === "curseforge" || source === "modrinth" ? source : null;
@@ -281,22 +283,48 @@ export const RELEASE_TYPE_LABELS: Record<string, string> = {
   alpha: "Alpha",
 };
 
-const RELEASE_TYPE_CLASSES: Record<string, string> = {
-  release: "border-success/30 bg-success/10 text-success",
-  beta: "border-primary/30 bg-primary/15 text-primary",
-  alpha: "border-destructive/30 bg-destructive/12 text-destructive",
-};
-const OTHER_RELEASE_TYPE_CLASSES =
-  "border-border bg-muted text-muted-foreground";
+export type ReleaseTypeTone = "success" | "primary" | "destructive" | "neutral";
 
-export function releaseTypeClasses(type: ReleaseType): string {
-  return RELEASE_TYPE_CLASSES[type] ?? OTHER_RELEASE_TYPE_CLASSES;
+const RELEASE_TYPE_TONES: Record<string, ReleaseTypeTone> = {
+  release: "success",
+  beta: "primary",
+  alpha: "destructive",
+};
+
+export function releaseTypeTone(type: ReleaseType): ReleaseTypeTone {
+  return RELEASE_TYPE_TONES[type] ?? "neutral";
 }
 
 export function releaseTypeLabel(type: ReleaseType): string {
   return (
     RELEASE_TYPE_LABELS[type] ?? type.charAt(0).toUpperCase() + type.slice(1)
   );
+}
+
+const ADMITTED: Record<ReleaseLevel, ReleaseType[]> = {
+  release: ["release"],
+  beta: ["release", "beta"],
+  alpha: ["release", "beta", "alpha"],
+};
+
+export function admits(level: ReleaseLevel, type: ReleaseType): boolean {
+  return level === "alpha" || ADMITTED[level].includes(type);
+}
+
+export function newestOf(
+  files: ContentFile[],
+  installed: string | null,
+  fits: (file: ContentFile) => boolean,
+  releases: ReleaseLevel,
+): ContentFile | null {
+  const installedAt = files.findIndex((file) => file.id === installed);
+  const ahead = installedAt >= 0 ? files.slice(0, installedAt) : files;
+  const newer = ahead.find(
+    (file) => fits(file) && admits(releases, file.releaseType),
+  );
+  if (newer) return newer;
+  if (installedAt >= 0) return files[installedAt];
+  return files.find(fits) ?? null;
 }
 
 export function formatDate(iso: string | null): string | null {

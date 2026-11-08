@@ -66,6 +66,7 @@ import {
   type Water,
 } from "./schematicLighting";
 import { atlasBytes, meshBytes, type SchematicView } from "./schematics";
+import type { Look } from "./theme";
 import type { Box, Solids } from "./walking";
 
 installCopycats();
@@ -97,6 +98,8 @@ export interface Scene {
   /** How long the animation runs at 1x, in seconds. */
   duration: (kind: AnimationKind) => number;
   setLit: (lit: boolean) => void;
+  /** Colours the floor grid and the backdrop of an opaque frame for the look of the theme. */
+  setLook: (look: Look) => void;
   solids: Solids;
   dispose: () => void;
 }
@@ -128,8 +131,17 @@ const FLOOR: Box = {
   max: [FLOOR_REACH, 0, FLOOR_REACH],
 };
 const WHOLE_BLOCK: Box = { min: [0, 0, 0], max: [1, 1, 1] };
-const FLOOR_LINE: [number, number, number] = [0.28, 0.28, 0.32];
-const BACKDROP: [number, number, number] = [15 / 255, 15 / 255, 19 / 255];
+type Rgb = [number, number, number];
+const FLOOR_LINE: Record<Look, Rgb> = {
+  dark: [0.28, 0.28, 0.32],
+  oled: [0.28, 0.28, 0.32],
+  light: [0.76, 0.76, 0.79],
+};
+const BACKDROP: Record<Look, Rgb> = {
+  dark: [15 / 255, 15 / 255, 19 / 255],
+  oled: [0, 0, 0],
+  light: [244 / 255, 244 / 255, 246 / 255],
+};
 const PICK_REACH = 1000;
 const FLOOR_MARGIN = 32;
 const DRY = 0;
@@ -218,16 +230,18 @@ function nextFrame(): Promise<void> {
 
 function floorMesh(
   gl: WebGLRenderingContext,
+  mesh: Mesh,
   width: number,
   length: number,
+  line: Rgb,
 ): Mesh {
-  const mesh = new Mesh();
+  mesh.clear();
   const margin = Math.max(FLOOR_MARGIN, Math.max(width, length));
   for (let x = -margin; x <= width + margin; x++) {
-    mesh.addLine(x, 0, -margin, x, 0, length + margin, FLOOR_LINE);
+    mesh.addLine(x, 0, -margin, x, 0, length + margin, line);
   }
   for (let z = -margin; z <= length + margin; z++) {
-    mesh.addLine(-margin, 0, z, width + margin, 0, z, FLOOR_LINE);
+    mesh.addLine(-margin, 0, z, width + margin, 0, z, line);
   }
   return mesh.rebuild(gl, { pos: true, color: true });
 }
@@ -492,11 +506,9 @@ export async function createScene(
       loose: () => loose,
     },
   );
-  (renderer as unknown as { gridMesh: Mesh }).gridMesh = floorMesh(
-    gl,
-    width,
-    length,
-  );
+  let theme: Look = "dark";
+  const grid = floorMesh(gl, new Mesh(), width, length, FLOOR_LINE[theme]);
+  (renderer as unknown as { gridMesh: Mesh }).gridMesh = grid;
   renderer.useFastMeshes(chunks.map((chunk) => chunk.pos));
   let disposed = false;
   const queue = new Set<Chunk>();
@@ -535,7 +547,7 @@ export async function createScene(
       renderer.aspect = drawWidth / Math.max(1, drawHeight);
       renderer.far = farOf(camera);
       renderer.setViewport(0, 0, drawWidth, drawHeight);
-      if (opaque) gl.clearColor(...BACKDROP, 1);
+      if (opaque) gl.clearColor(...BACKDROP[theme], 1);
       else gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const view = viewMatrix(camera, center);
@@ -606,6 +618,11 @@ export async function createScene(
     },
     setHighlight(name) {
       renderer.highlight = name === null ? -1 : materials.indexOf(name);
+    },
+    setLook(look) {
+      if (look === theme || disposed) return;
+      theme = look;
+      floorMesh(gl, grid, width, length, FLOOR_LINE[theme]);
     },
     solids,
     dispose() {

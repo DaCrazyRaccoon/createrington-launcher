@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
 import { cn, TabsList, TabsTrigger } from "@createrington/ui";
+import { NAV_ITEM } from "@/components/ui/nav-item";
 
 const POINTER_FOCUS =
   "[:root:not([data-keyboard])_&]:focus-visible:ring-0 [:root:not([data-keyboard])_&]:focus-visible:outline-none";
@@ -37,6 +38,38 @@ export function UnderlineTab({
     <TabsTrigger
       className={cn(
         "hover:text-foreground data-[state=active]:border-primary h-full gap-1.5 rounded-none border-b-2 border-transparent px-0.5 pt-0.5 pb-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none",
+        POINTER_FOCUS,
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function SideTabsList({
+  className,
+  ...props
+}: ComponentProps<typeof TabsList>) {
+  return (
+    <TabsList
+      className={cn(
+        "h-auto w-full flex-col items-stretch gap-0.5 rounded-none bg-transparent p-0",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function SideTab({
+  className,
+  ...props
+}: ComponentProps<typeof TabsTrigger>) {
+  return (
+    <TabsTrigger
+      className={cn(
+        NAV_ITEM,
+        "flex-none justify-start data-[state=active]:bg-selected data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:hover:bg-selected",
         POINTER_FOCUS,
         className,
       )}

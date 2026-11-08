@@ -6,13 +6,15 @@ import {
   ToggleLeft,
   Wrench,
 } from "lucide-react";
-import type { Jvm } from "@/pages/modpack/options/hooks/use-jvm";
+import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Session } from "@/hooks/use-session";
 import { openContentFolder } from "@/lib/contents";
 import { crashText, refusedFlags } from "@/lib/crash";
+import { hookFailureText, hookFailureTitle } from "@/lib/hooks";
 import type { ManualFile } from "@/lib/install";
+import { flagsInEffect } from "@/lib/jvm";
 import { openPage } from "@/lib/links";
 import { openLogFolder } from "@/lib/logs";
 import { showFailure } from "@/lib/toasts";
@@ -29,7 +31,7 @@ interface MainNoticeProps {
   instance: string;
   action: MainAction;
   share: LogShare;
-  jvm: Jvm;
+  options: OptionsForm;
   session: Session;
   appReachable: boolean;
 }
@@ -87,7 +89,7 @@ export function MainNotice({
   instance,
   action,
   share,
-  jvm,
+  options,
   session,
   appReachable,
 }: MainNoticeProps) {
@@ -103,8 +105,12 @@ export function MainNotice({
           <Button
             variant="outline"
             size="sm"
-            disabled={action.busy || jvm.settings?.extraFlagsOn === false}
-            onClick={() => jvm.flags.turn(false)}
+            disabled={
+              action.busy ||
+              !options.stored ||
+              flagsInEffect(options.stored.jvm) === ""
+            }
+            onClick={options.turnFlagsOff}
           >
             <ToggleLeft />
             Turn off arguments
@@ -136,6 +142,26 @@ export function MainNotice({
           <Wrench />
           Repair
         </Button>
+      </Notice>
+    );
+  }
+  if (action.outcome?.kind === "hook") {
+    const { failure } = action.outcome;
+    return (
+      <Notice
+        title={hookFailureTitle(failure)}
+        text={hookFailureText(failure)}
+        detail={
+          failure.output !== "" && (
+            <pre className="bg-muted/40 border-border max-h-40 overflow-auto rounded-lg border px-3 py-2 font-mono text-xs break-all whitespace-pre-wrap">
+              {failure.output}
+            </pre>
+          )
+        }
+      >
+        {failure.hook !== "post-exit" && (
+          <RetryButton at={null} onClick={action.retry} />
+        )}
       </Notice>
     );
   }

@@ -5,7 +5,6 @@ import {
   cn,
   Dialog,
   DialogDescription,
-  DialogHeader,
   DialogTitle,
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -43,7 +42,9 @@ import {
   type Narrowing,
 } from "@/lib/contents";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { DialogContent } from "@/components/ui/dialog";
+import { DialogContent, DialogTop } from "@/components/ui/dialog";
+import { FilterButton } from "@/components/ui/filter-button";
+import { RowLabel } from "@/components/ui/row";
 
 const SORTS: { id: ContentSort; label: string }[] = [
   { id: "relevance", label: "Relevance" },
@@ -96,23 +97,16 @@ const PACK_LOADERS: { id: string; label: string }[] = [
   { id: "quilt", label: LOADER_LABELS.quilt },
 ];
 
-const CONTROL =
-  "border-input dark:bg-input/30 dark:hover:bg-input/50 dark:data-[state=open]:bg-input/50 flex h-8 shrink-0 items-center gap-[7px] rounded-md border pr-[9px] pl-2.5 text-[13px] whitespace-nowrap shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:shrink-0";
-
 export function SortMenu({ add }: { add: Narrowable }) {
   const label = SORTS.find((sort) => sort.id === add.sort)?.label ?? "";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Sort by ${label}`}
-          className={cn(CONTROL, "w-33")}
-        >
-          <ArrowDownWideNarrow className="text-muted-foreground size-[15px]" />
+        <FilterButton aria-label={`Sort by ${label}`} className="w-33">
+          <ArrowDownWideNarrow />
           <span className="flex-1 text-left">{label}</span>
-          <ChevronDown className="text-muted-foreground size-3.5" />
-        </button>
+          <ChevronDown className="size-3.5" />
+        </FilterButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-45">
         {SORTS.map((sort) => (
@@ -209,14 +203,13 @@ function Categories({
             const checked = draft.categories.includes(category.id);
             const disabled = full && !checked;
             return (
-              <label
+              <RowLabel
                 key={category.id}
+                disabled={disabled}
                 className={cn(
-                  "flex h-7.5 items-center gap-2.5 rounded-sm pr-1.5 text-[13px]",
+                  "h-7.5 gap-2.5 rounded-sm pr-1.5 text-[13px]",
                   category.parentId ? "pl-8" : "pl-1.5",
-                  disabled
-                    ? "text-muted-foreground"
-                    : "hover:bg-accent/50 cursor-pointer",
+                  disabled && "text-muted-foreground",
                 )}
               >
                 <Checkbox
@@ -225,7 +218,7 @@ function Categories({
                   onCheckedChange={() => onToggle(category.id)}
                 />
                 <span className="truncate">{category.name}</span>
-              </label>
+              </RowLabel>
             );
           })}
         </div>
@@ -281,13 +274,13 @@ function FiltersDialog({
         className="flex flex-col gap-0 p-0 text-sm sm:max-w-160"
         onInteractOutside={keepOpenOnTitleBar}
       >
-        <DialogHeader className="border-border gap-1 border-b py-4 pr-12 pl-5">
+        <DialogTop stacked className="gap-1">
           <DialogTitle className="text-base">Filters</DialogTitle>
           <DialogDescription className="text-[13px]">
             {KIND_NAMES[add.kind]} on {SITE_LABELS[add.site]}
             {target}
           </DialogDescription>
-        </DialogHeader>
+        </DialogTop>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 pt-4 pb-5">
           {modpacks && (
             <div className="grid grid-cols-2 gap-x-6 gap-y-4">
@@ -401,16 +394,15 @@ export function FiltersButton({ add }: { add: Narrowable }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        type="button"
+      <FilterButton
         aria-label={`Filters, ${add.filterCount} active`}
-        className={cn(CONTROL, "w-27")}
+        className="w-27"
         onClick={() => {
           if (add.categoriesFailed) add.retryCategories();
           setOpen(true);
         }}
       >
-        <SlidersHorizontal className="text-muted-foreground size-[15px]" />
+        <SlidersHorizontal />
         <span className="flex-1 text-left">Filters</span>
         <span
           aria-hidden="true"
@@ -423,7 +415,7 @@ export function FiltersButton({ add }: { add: Narrowable }) {
         >
           {add.filterCount}
         </span>
-      </button>
+      </FilterButton>
       <FiltersDialog add={add} open={open} onClose={() => setOpen(false)} />
     </>
   );

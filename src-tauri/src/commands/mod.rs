@@ -6,8 +6,8 @@ pub mod game;
 pub mod import;
 pub mod install;
 pub mod instances;
-pub mod jvm;
 pub mod launcher;
+pub mod notices;
 pub mod packs;
 pub mod presence;
 pub mod saves;
@@ -16,6 +16,8 @@ pub mod screenshots;
 pub mod servers;
 pub mod settings;
 pub mod shortcuts;
+pub mod storage;
+pub mod troubleshooting;
 pub mod update;
 
 use std::sync::Arc;

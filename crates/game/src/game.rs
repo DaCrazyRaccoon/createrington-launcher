@@ -1,12 +1,15 @@
 use std::{
-    collections::HashMap,
-    fmt, io,
+    collections::{HashMap, HashSet},
+    fmt,
+    future::Future,
+    io,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use launcher_api::ReleaseLevel;
 use launcher_auth::SignedInPlayer;
 use launcher_install::{Instance, InstanceId, LaunchProfile, ParallelDownloads};
 use serde::Serialize;
@@ -19,10 +22,16 @@ use tokio::{
 };
 
 use crate::{
+    backups::{AutoBackups, BackupsMade},
     crash::{self, CrashCause},
     error::GameError,
+    game_window::{DuringGame, GameWindow},
+    hooks::{self, Hook, HookContext, HookFailure, Hooks, Ran},
     java::JavaProbe,
+    logs::{self, LogsUsage, OldLogs},
     memory::{self, MemorySettings},
+    notices::{LauncherUpdates, Notifications},
+    preferences::{InterfaceScale, Opening, Theme},
     settings::{self, InstanceSettings, LastView, LauncherSettings},
     share::LogShare,
     window,
@@ -32,6 +41,8 @@ const SETTINGS_FILE: &str = "launcher.json";
 const LOG_PREFIX: &str = "game-";
 const LOG_SUFFIX: &str = "log";
 const PREVIOUS_LOG_SUFFIX: &str = "previous.log";
+/// The launcher's own log, as the log plugin of the window names it.
+const LAUNCHER_LOG: &str = "launcher.log";
 const LAUNCHER_NAME: &str = "createrington-launcher";
 const USER_TYPE: &str = "msa";
 const WINDOW_POLL: Duration = Duration::from_millis(500);
@@ -118,6 +129,30 @@ pub struct GameExit {
     pub code: Option<i32>,
     /// Why it crashed, when its output says so.
     pub cause: Option<CrashCause>,
+    /// The post-exit command failed. The run of the game itself is as the other fields say.
+    pub post_exit: Option<HookFailure>,
+    /// The worlds played were backed up once the game had ended. `None` when none was, or when the backups are off.
+    pub backups: Option<BackupsMade>,
+}
+
+impl GameExit {
+    /// The player stopped the run before the game had started.
+    fn stopped_early() -> Self {
+        Self {
+            crashed: false,
+            stopped: true,
+            code: None,
+            cause: None,
+            post_exit: None,
+            backups: None,
+        }
+    }
+}
+
+/// Steps the launcher runs around the game process, as `play_when` takes them: `before` once the pre-launch command has run and just before the game starts, `after` once the game has ended and before the post-exit command, with what `before` answered and whether the game crashed or was stopped. What `after` answers goes on the exit.
+pub struct Around<Before, After> {
+    pub before: Before,
+    pub after: After,
 }
 
 /// How much an instance has been played.
@@ -129,6 +164,14 @@ pub struct Playtime {
     pub last_played_at: Option<u64>,
     /// How long it has been played in all, in seconds, from the window of each run to its end.
     pub played_seconds: u64,
+}
+
+/// What the window needs before it is built: its scale, its colours and whose frame it wears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowSettings {
+    pub interface_scale: InterfaceScale,
+    pub theme: Theme,
+    pub system_window_frame: bool,
 }
 
 /// Starts the game of an instance and follows it until it ends. One game runs at a time, whichever instance it belongs to.
@@ -228,11 +271,11 @@ impl Game {
         true
     }
 
-    /// What the window showed when the launcher last closed: the Library until an instance was opened.
-    pub async fn last_view(&self) -> LastView {
+    /// What the window opens on: what it showed when the launcher last closed (the Library until an instance was opened), with the Library in front when the player starts there.
+    pub async fn opening(&self) -> Opening {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.last_view
+        Opening::of(launcher.last_view, launcher.start_page)
     }
 
     /// Stores what the window shows now, for the next start.
@@ -259,28 +302,6 @@ impl Game {
         )
     }
 
-    /// Stores how much memory the game may use in every instance without a setting of its own. The answer holds what was stored, a whole number of gigabytes within the machine, next to the setting of `instance`.
-    pub async fn set_launcher_memory(
-        &self,
-        instance: &Instance,
-        memory_mb: u64,
-    ) -> Result<MemorySettings, GameError> {
-        let _saving = self.saving.lock().await;
-        let (mut launcher, own) = self.settings_to_change(instance).await?;
-        let wanted = memory::settings(
-            Some(memory_mb),
-            own.custom_memory_mb,
-            memory::total_memory_mb(),
-        );
-        if launcher.memory_mb != Some(wanted.launcher_mb) {
-            launcher.memory_mb = Some(wanted.launcher_mb);
-            settings::save(&self.settings, &launcher)
-                .await
-                .map_err(GameError::Settings)?;
-        }
-        Ok(wanted)
-    }
-
     /// Gives this instance a memory setting of its own. `None` takes it away, so the launcher's applies again.
     pub async fn set_custom_memory(
         &self,
@@ -304,23 +325,6 @@ impl Game {
         let _saving = self.saving.lock().await;
         let (_, own) = self.settings(instance).await;
         own.content_management
-    }
-
-    /// Turns content management of this instance on or off and answers with what is stored.
-    pub async fn set_content_management(
-        &self,
-        instance: &Instance,
-        on: bool,
-    ) -> Result<bool, GameError> {
-        let _saving = self.saving.lock().await;
-        let (_, mut own) = self.settings_to_change(instance).await?;
-        if own.content_management != on {
-            own.content_management = on;
-            save_own(instance, &own)
-                .await
-                .map_err(GameError::Settings)?;
-        }
-        Ok(on)
     }
 
     /// When the game of this instance was last started, in seconds since 1970. `None` until it has been.
@@ -381,26 +385,6 @@ impl Game {
         }
     }
 
-    /// Whether Discord shows what the player plays. On until it is turned off.
-    pub async fn discord_presence(&self) -> bool {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.discord_presence
-    }
-
-    /// Turns the Discord presence on or off and answers with what is stored.
-    pub async fn set_discord_presence(&self, on: bool) -> Result<bool, GameError> {
-        let _saving = self.saving.lock().await;
-        let mut launcher = self.launcher_settings_to_change().await?;
-        if launcher.discord_presence != on {
-            launcher.discord_presence = on;
-            settings::save(&self.settings, &launcher)
-                .await
-                .map_err(GameError::Settings)?;
-        }
-        Ok(on)
-    }
-
     /// How many files download at once. The default until chosen otherwise.
     pub async fn parallel_downloads(&self) -> ParallelDownloads {
         let _saving = self.saving.lock().await;
@@ -408,20 +392,64 @@ impl Game {
         launcher.parallel_downloads
     }
 
-    /// Chooses how many files download at once and answers with what is stored.
-    pub async fn set_parallel_downloads(
-        &self,
-        count: ParallelDownloads,
-    ) -> Result<ParallelDownloads, GameError> {
+    /// The least finished files that count as updates and as a project's newest. Everything until chosen otherwise.
+    pub async fn release_level(&self) -> ReleaseLevel {
         let _saving = self.saving.lock().await;
-        let mut launcher = self.launcher_settings_to_change().await?;
-        if launcher.parallel_downloads != count {
-            launcher.parallel_downloads = count;
-            settings::save(&self.settings, &launcher)
-                .await
-                .map_err(GameError::Settings)?;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.update_releases
+    }
+
+    /// The size of the window's text and controls, as the window is built. 100 percent until chosen otherwise.
+    pub async fn interface_scale(&self) -> InterfaceScale {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.interface_scale
+    }
+
+    /// The colours of the window. Dark until chosen otherwise.
+    pub async fn theme(&self) -> Theme {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.theme
+    }
+
+    /// Which notices the player wants and whether they reach the desktop. All on until chosen otherwise.
+    pub async fn notifications(&self) -> Notifications {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.notifications()
+    }
+
+    /// Whether a new version of the launcher is offered or installed at start. Offered until chosen otherwise.
+    pub async fn launcher_updates(&self) -> LauncherUpdates {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.launcher_updates
+    }
+
+    /// What the launcher does with its window around a run of the game, as the player set it.
+    pub async fn during_game(&self) -> DuringGame {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        DuringGame::of(&launcher)
+    }
+
+    /// Whether the worlds played in this instance are backed up once its game has ended, and how many backups of a world stay.
+    pub async fn auto_backups(&self, instance: &Instance) -> AutoBackups {
+        let _saving = self.saving.lock().await;
+        let (launcher, own) = self.settings(instance).await;
+        AutoBackups::of(&launcher, &own)
+    }
+
+    /// What the window needs before it is built, read from the settings in one go.
+    pub async fn window_settings(&self) -> WindowSettings {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        WindowSettings {
+            interface_scale: launcher.interface_scale,
+            theme: launcher.theme,
+            system_window_frame: launcher.system_window_frame,
         }
-        Ok(count)
     }
 
     /// Starts the game of this instance and returns when it has ended. With `quick_play`, the game joins that server or opens that world instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.
@@ -433,12 +461,24 @@ impl Game {
         quick_play: Option<QuickPlay<'_>>,
         on_window: impl FnOnce(),
     ) -> Result<GameExit, GameError> {
-        self.play_when(instance, profile, player, quick_play, || Ok(()), on_window)
-            .await
+        self.play_when(
+            instance,
+            profile,
+            player,
+            quick_play,
+            || Ok(()),
+            on_window,
+            Around {
+                before: || async {},
+                after: |(), _| async { None },
+            },
+        )
+        .await
     }
 
-    /// Starts the game as `play` does, once `allowed` lets it. `allowed` is asked after the game counts as running, so whatever it asks about and that checks `is_any_running` before it starts cannot start next to this game.
-    pub async fn play_when(
+    /// Starts the game as `play` does, once `allowed` lets it. `allowed` is asked after the game counts as running, so whatever it asks about and that checks `is_any_running` before it starts cannot start next to this game. The steps of `around` run while the game still counts as running: `before` once the pre-launch command has run, `after` once the game has ended and before the post-exit command.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn play_when<Noted, Before, After>(
         &self,
         instance: &Instance,
         profile: &LaunchProfile,
@@ -446,7 +486,12 @@ impl Game {
         quick_play: Option<QuickPlay<'_>>,
         allowed: impl FnOnce() -> Result<(), GameError>,
         on_window: impl FnOnce(),
-    ) -> Result<GameExit, GameError> {
+        around: Around<impl FnOnce() -> Before, impl FnOnce(Noted, bool) -> After>,
+    ) -> Result<GameExit, GameError>
+    where
+        Before: Future<Output = Noted>,
+        After: Future<Output = Option<BackupsMade>>,
+    {
         let (_playing, stop) = self.claim(&instance.id).ok_or(GameError::AlreadyRunning)?;
         allowed()?;
         let (launcher, own) = {
@@ -459,7 +504,9 @@ impl Game {
             memory::total_memory_mb(),
         )
         .in_effect_mb();
-        let jvm = self.jvm_for_launch(&own, profile).await?;
+        let jvm = self.jvm_for_launch(&launcher, &own, profile).await?;
+        let window = GameWindow::of(&launcher, &own);
+        let hooks = Hooks::of(&launcher, &own);
         let folder = instance.folder();
         let log = self.log_of(instance);
         for needed in [folder, &profile.natives_dir] {
@@ -467,33 +514,71 @@ impl Game {
                 .await
                 .map_err(GameError::Folder)?;
         }
+        let context = HookContext {
+            name: instance.name.clone(),
+            id: instance.folder_name(),
+            dir: folder.to_path_buf(),
+            java: jvm.java.clone(),
+            java_args: java_args(memory_mb, &jvm.flags),
+        };
+        let variables = context.variables();
+        let run_hook = |hook: Hook| {
+            let words = hooks::words(hook, hooks.command(hook), &variables);
+            let (environment, variables, stop) = (&jvm.environment, &variables, &stop);
+            async move { hooks::run(hook, &words, folder, environment, variables, stop).await }
+        };
+        if run_hook(Hook::PreLaunch).await? == Ran::Stopped {
+            return Ok(GameExit::stopped_early());
+        }
+        let noted = (around.before)().await;
         let version = profile
             .values
             .get("version_name")
             .map_or("", String::as_str);
+        let wrapper = hooks::words(Hook::Wrapper, &hooks.wrapper, &variables);
+        let through = match wrapper.is_empty() {
+            true => String::new(),
+            false => format!(" through {}", wrapper.join(" ")),
+        };
         let headline = match quick_play {
             Some(quick_play) => format!(
-                "Starting Minecraft {version} for {} with {memory_mb} MB {quick_play} using {}",
+                "Starting Minecraft {version} for {} with {memory_mb} MB {quick_play}{window} using {}{through}",
                 player.name, jvm.note
             ),
             None => format!(
-                "Starting Minecraft {version} for {} with {memory_mb} MB using {}",
+                "Starting Minecraft {version} for {} with {memory_mb} MB{window} using {}{through}",
                 player.name, jvm.note
             ),
         };
         let (output, errors) = open_log(&log, &headline).await;
 
-        let mut game = Command::new(&jvm.java)
+        let mut command = match wrapper.split_first() {
+            Some((program, rest)) => {
+                let mut command = Command::new(program);
+                command.args(rest).arg(&jvm.java);
+                command
+            }
+            None => Command::new(&jvm.java),
+        };
+        let mut game = command
             .args(arguments(
-                profile, &player, folder, memory_mb, &jvm.flags, quick_play,
+                profile, &player, folder, memory_mb, &jvm.flags, quick_play, &window,
             ))
             .envs(jvm.environment.iter().map(|(name, value)| (name, value)))
+            .envs(variables.iter().map(|(name, value)| (*name, value)))
             .current_dir(folder)
             .stdin(Stdio::null())
             .stdout(output)
             .stderr(errors)
             .spawn()
-            .map_err(GameError::Start)?;
+            .map_err(|error| match wrapper.is_empty() {
+                true => GameError::Start(error),
+                false => GameError::Hook(HookFailure {
+                    hook: Hook::Wrapper,
+                    problem: format!("The wrapper command could not be started: {error}."),
+                    output: String::new(),
+                }),
+            })?;
         drop(player);
         log::info!("{headline}");
         self.note_played(instance).await;
@@ -509,7 +594,10 @@ impl Game {
         let status = loop {
             tokio::select! {
                 status = game.wait() => break status.map_err(GameError::Wait)?,
-                _ = stop.notified(), if !stopped => {
+                _ = stop.notified() => {
+                    if stopped {
+                        continue;
+                    }
                     on_window = None;
                     match game.start_kill() {
                         Ok(()) => stopped = true,
@@ -543,24 +631,33 @@ impl Game {
             true => crash::cause(&log, &jvm.flags).await,
             false => None,
         };
-        let exit = GameExit {
-            crashed,
-            stopped,
-            code: status.code(),
-            cause,
-        };
-        if exit.crashed {
+        if crashed {
             log::warn!(
-                "Minecraft ended with code {:?}, known cause: {:?}",
-                exit.code,
-                exit.cause
+                "Minecraft ended with code {:?}, known cause: {cause:?}",
+                status.code()
             );
-        } else if exit.stopped {
+        } else if stopped {
             log::info!("Minecraft was stopped");
         } else {
             log::info!("Minecraft was closed");
         }
-        Ok(exit)
+        let after = (around.after)(noted, crashed || stopped);
+        tokio::pin!(after);
+        let backups = loop {
+            tokio::select! {
+                made = &mut after => break made,
+                _ = stop.notified() => {}
+            }
+        };
+        let post_exit = run_hook(Hook::PostExit).await.err();
+        Ok(GameExit {
+            crashed,
+            stopped,
+            code: status.code(),
+            cause,
+            post_exit,
+            backups,
+        })
     }
 
     /// Uploads the output of the last run of this instance and answers with the address it can be read at.
@@ -572,6 +669,11 @@ impl Game {
         Ok(share.share(&self.log_of(instance)).await?)
     }
 
+    /// Uploads the launcher's own log, as `share_log` does a game's, and answers with the address it can be read at.
+    pub async fn share_launcher_log(&self, share: &LogShare) -> Result<String, GameError> {
+        Ok(share.share(&self.logs.join(LAUNCHER_LOG)).await?)
+    }
+
     /// Deletes the output the game of this instance left behind. For an instance that is gone.
     pub async fn remove_logs(&self, instance: &Instance) {
         let log = self.log_of(instance);
@@ -579,6 +681,41 @@ impl Game {
             if let Err(error) = settings::remove(&file).await {
                 log::warn!("could not remove {}: {error}", file.display());
             }
+        }
+    }
+
+    /// What the log folder holds, with what `remove_old_logs` would free.
+    pub async fn logs_usage(&self, instances: &[Instance]) -> LogsUsage {
+        let old = self.old_logs(instances);
+        tokio::task::spawn_blocking(move || logs::usage(&old))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Deletes the earlier logs: the launcher's rotated ones, the output of the games before the last and of modpacks that are gone, and the game's own archived logs in each modpack whose game is not running. Answers the bytes freed.
+    pub async fn remove_old_logs(&self, instances: &[Instance]) -> u64 {
+        let old = self.old_logs(instances);
+        tokio::task::spawn_blocking(move || logs::remove(&old))
+            .await
+            .unwrap_or_default()
+    }
+
+    fn old_logs(&self, instances: &[Instance]) -> OldLogs {
+        let mut kept = HashSet::from([self.logs.join(LAUNCHER_LOG)]);
+        let mut archives = Vec::new();
+        for instance in instances {
+            let log = self.log_of(instance);
+            if self.is_running(&instance.id) {
+                kept.insert(log.with_extension(PREVIOUS_LOG_SUFFIX));
+            } else {
+                archives.push(instance.folder().join(logs::GAME_LOGS_DIR));
+            }
+            kept.insert(log);
+        }
+        OldLogs {
+            folder: self.logs.clone(),
+            kept,
+            archives,
         }
     }
 
@@ -630,7 +767,7 @@ impl Game {
         Ok((launcher, own))
     }
 
-    async fn launcher_settings_to_change(&self) -> Result<LauncherSettings, GameError> {
+    pub(crate) async fn launcher_settings_to_change(&self) -> Result<LauncherSettings, GameError> {
         settings::load_to_change(&self.settings)
             .await
             .map_err(GameError::UnreadableSettings)
@@ -726,7 +863,10 @@ fn arguments(
     memory_mb: u64,
     jvm_flags: &[String],
     quick_play: Option<QuickPlay<'_>>,
+    window: &GameWindow,
 ) -> Vec<String> {
+    let width = window.size.map(|size| size.width.to_string());
+    let height = window.size.map(|size| size.height.to_string());
     let mut values: HashMap<&str, &str> = profile
         .values
         .iter()
@@ -754,6 +894,10 @@ fn arguments(
         values.insert(quick_play.placeholder(), quick_play.target());
         arguments
     });
+    if let (Some(width), Some(height)) = (&width, &height) {
+        values.insert("resolution_width", width);
+        values.insert("resolution_height", height);
+    }
 
     let fill = |argument: &String| substitute(argument, &values);
     let mut arguments: Vec<String> = profile.jvm_arguments.iter().map(fill).collect();
@@ -762,7 +906,25 @@ fn arguments(
     arguments.push(profile.main_class.clone());
     arguments.extend(profile.game_arguments.iter().map(fill));
     arguments.extend(joining.into_iter().flatten().map(fill));
+    arguments.extend(window.arguments(profile).iter().map(fill));
     arguments
+}
+
+/// The memory and the player's flags as one line for a hook, a flag with a space in it quoted.
+fn java_args(memory_mb: u64, flags: &[String]) -> String {
+    let mut line = format!("-Xmx{memory_mb}M");
+    for flag in flags {
+        line.push(' ');
+        match flag.contains(char::is_whitespace) {
+            true => {
+                line.push('"');
+                line.push_str(flag);
+                line.push('"');
+            }
+            false => line.push_str(flag),
+        }
+    }
+    line
 }
 
 fn substitute(argument: &str, values: &HashMap<&str, &str>) -> String {
@@ -788,11 +950,17 @@ fn substitute(argument: &str, values: &HashMap<&str, &str>) -> String {
 mod tests {
     use std::{collections::BTreeMap, sync::OnceLock};
 
-    use launcher_core::config::Channel;
-    use launcher_install::{InstallError, Instances};
+    use launcher_install::InstallError;
 
     use super::*;
-    use crate::testing::scratch_dir;
+    use crate::{
+        changes::{LauncherChange, OptionsChange},
+        game_window::WindowSize,
+        jvm_settings::{JavaSetting, JvmContext},
+        testing::{
+            game_in, hook_script, instance_in, other_instance_in, scratch_dir, wrapper_script,
+        },
+    };
 
     const TOKEN: &str = "secret-token";
 
@@ -886,20 +1054,15 @@ mod tests {
         (game, instance, profile, dir)
     }
 
-    fn game_in(dir: &Path) -> Game {
-        Game::new(dir.join("settings.json"), dir.join("logs"))
-    }
-
-    async fn instance_in(dir: &Path) -> Instance {
-        let instances = Instances::new(dir, Channel::Dev);
-        instances.list().await.unwrap().remove(0)
-    }
-
     const OTHER_LOG: &str = "game-Createrington (2).log";
 
-    async fn other_instance_in(dir: &Path) -> Instance {
-        let instances = Instances::new(dir, Channel::Staging);
-        instances.list().await.unwrap().remove(0)
+    async fn set_launcher_memory(game: &Game, memory_mb: u64) -> Result<(), GameError> {
+        game.save_launcher_settings(LauncherChange {
+            memory_mb: Some(memory_mb),
+            ..LauncherChange::default()
+        })
+        .await
+        .map(|_| ())
     }
 
     #[test]
@@ -908,7 +1071,15 @@ mod tests {
         let instance = Path::new("instances").join("staging");
 
         let flags = ["-XX:+UseZGC".to_owned(), "-Dfoo=bar".to_owned()];
-        let arguments = arguments(&profile, &player("matej"), &instance, 6144, &flags, None);
+        let arguments = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            &flags,
+            None,
+            &GameWindow::GAMES_OWN,
+        );
 
         assert_eq!(
             arguments,
@@ -942,6 +1113,53 @@ mod tests {
     }
 
     #[test]
+    fn the_window_is_asked_for_after_the_games_own_arguments_with_the_size_filled_in() {
+        let mut profile = profile(PathBuf::from("java"), PathBuf::from("natives"));
+        profile.feature_arguments.insert(
+            "has_custom_resolution".to_owned(),
+            vec![
+                "--width".to_owned(),
+                "${resolution_width}".to_owned(),
+                "--height".to_owned(),
+                "${resolution_height}".to_owned(),
+            ],
+        );
+        let instance = Path::new("instances").join("staging");
+        let window = GameWindow {
+            size: Some(WindowSize {
+                width: 1280,
+                height: 720,
+            }),
+            fullscreen: true,
+        };
+
+        let sized = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            &[],
+            Some(QuickPlay::Server("mc.createrington.com")),
+            &window,
+        );
+        let games_own = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            &[],
+            Some(QuickPlay::Server("mc.createrington.com")),
+            &GameWindow::GAMES_OWN,
+        );
+
+        assert_eq!(sized[..games_own.len()], games_own[..]);
+        assert_eq!(
+            sized[games_own.len()..],
+            ["--width", "1280", "--height", "720", "--fullscreen"]
+        );
+    }
+
+    #[test]
     fn a_server_is_joined_through_the_quick_play_arguments_of_the_version() {
         let mut profile = profile(PathBuf::from("java"), PathBuf::from("natives"));
         let instance = Path::new("instances").join("staging");
@@ -953,8 +1171,17 @@ mod tests {
             6144,
             &[],
             Some(QuickPlay::Server("mc.createrington.com")),
+            &GameWindow::GAMES_OWN,
         );
-        let title_screen = arguments(&profile, &player("matej"), &instance, 6144, &[], None);
+        let title_screen = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            &[],
+            None,
+            &GameWindow::GAMES_OWN,
+        );
         assert_eq!(
             joining[title_screen.len()..],
             ["--quickPlayMultiplayer", "mc.createrington.com"]
@@ -969,6 +1196,7 @@ mod tests {
             6144,
             &[],
             Some(QuickPlay::Server("mc.createrington.com")),
+            &GameWindow::GAMES_OWN,
         );
         assert_eq!(too_old, title_screen);
     }
@@ -992,8 +1220,17 @@ mod tests {
             6144,
             &[],
             Some(QuickPlay::World("New World (1)")),
+            &GameWindow::GAMES_OWN,
         );
-        let title_screen = arguments(&profile, &player("matej"), &instance, 6144, &[], None);
+        let title_screen = arguments(
+            &profile,
+            &player("matej"),
+            &instance,
+            6144,
+            &[],
+            None,
+            &GameWindow::GAMES_OWN,
+        );
         assert_eq!(
             opening[title_screen.len()..],
             ["--quickPlaySingleplayer", "New World (1)"]
@@ -1043,6 +1280,8 @@ mod tests {
                 stopped: false,
                 code: Some(0),
                 cause: None,
+                post_exit: None,
+                backups: None,
             }
         );
         assert!(!game.is_running(&instance.id));
@@ -1074,6 +1313,8 @@ mod tests {
                 stopped: false,
                 code: Some(3),
                 cause: None,
+                post_exit: None,
+                backups: None,
             }
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -1095,6 +1336,8 @@ mod tests {
                 stopped: false,
                 code: Some(1),
                 cause: Some(CrashCause::OutOfMemory),
+                post_exit: None,
+                backups: None,
             }
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -1286,6 +1529,112 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn game_starts_with_the_launchers_flags_and_variables_unless_the_instance_has_its_own() {
+        let (game, instance, profile, dir) = game("play-launcher-jvm").await;
+        let read_log = || std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+        game.save_launcher_settings(LauncherChange {
+            extra_flags: Some("-XX:+UseZGC".into()),
+            extra_flags_on: Some(true),
+            environment: Some("LAUNCHER_VAR=1".into()),
+            environment_on: Some(true),
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
+
+        game.play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+        let headline = read_log();
+        assert!(headline.contains("flags: -XX:+UseZGC"), "{headline}");
+        assert!(headline.contains("environment: LAUNCHER_VAR"), "{headline}");
+
+        game.save_options(
+            &instance,
+            JvmContext {
+                profile: None,
+                others: &[],
+            },
+            OptionsChange {
+                extra_flags: Some("-Dfoo=bar".into()),
+                extra_flags_on: Some(true),
+                environment_on: Some(true),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+        game.play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+        let headline = read_log();
+        assert!(headline.contains("flags: -Dfoo=bar"), "{headline}");
+        assert!(!headline.contains("UseZGC"), "{headline}");
+        assert!(!headline.contains("environment:"), "{headline}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_java_picked_in_settings_that_cannot_start_the_game_yields_to_the_launchers_own() {
+        let (game, instance, profile, dir) = game("play-launcher-java").await;
+        let not_java = dir.join("not-java.txt");
+        std::fs::write(&not_java, b"not a program").unwrap();
+        let settings_file = dir.join("settings.json");
+        std::fs::write(
+            &settings_file,
+            format!(
+                r#"{{"javaPath":{}}}"#,
+                serde_json::to_string(&not_java).unwrap()
+            ),
+        )
+        .unwrap();
+
+        let exit = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+        assert!(!exit.crashed);
+        let headline = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+        assert!(
+            headline.contains(&format!("using {}", profile.java.display())),
+            "{headline}"
+        );
+        let shown = game
+            .jvm(
+                &instance,
+                JvmContext {
+                    profile: Some(&profile),
+                    others: &[],
+                },
+            )
+            .await;
+        match shown.java {
+            JavaSetting::Launcher { problem, .. } => {
+                let problem = problem.unwrap();
+                assert!(
+                    problem.contains("instead of the one picked in Settings"),
+                    "{problem}"
+                );
+            }
+            own => panic!("{own:?}"),
+        }
+
+        std::fs::write(
+            instance.folder().join("launcher.json"),
+            format!(
+                r#"{{"javaPath":{}}}"#,
+                serde_json::to_string(&not_java).unwrap()
+            ),
+        )
+        .unwrap();
+        let refused = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await;
+        assert!(matches!(refused, Err(GameError::Java(_))), "{refused:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn java_that_is_missing_is_reported() {
         let (game, instance, mut profile, dir) = game("play-missing").await;
         profile.java = dir.join("no-such-java");
@@ -1314,6 +1663,10 @@ mod tests {
                     Err(GameError::from(InstallError::Repairing))
                 },
                 || {},
+                Around {
+                    before: || async {},
+                    after: |(), _| async { None },
+                },
             )
             .await;
 
@@ -1327,33 +1680,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn launchers_memory_is_stored_outside_the_instance() {
-        let (game, instance, _profile, dir) = game("play-memory").await;
-        let default = game.memory(&instance).await;
-        assert!(default.launcher_mb >= default.min_mb && default.launcher_mb <= default.max_mb);
-        assert_eq!(default.custom_mb, None);
-        assert!(!dir.join("settings.json").exists());
-
-        let stored = game
-            .set_launcher_memory(&instance, default.min_mb + 100)
-            .await
-            .unwrap();
-
-        assert_eq!(stored.launcher_mb, default.min_mb);
-        assert_eq!(stored.in_effect_mb(), default.min_mb);
-        assert_eq!(game.memory(&instance).await, stored);
-        assert!(dir.join("settings.json").is_file());
-        assert!(!instance.folder().join("launcher.json").exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[tokio::test]
     async fn instance_keeps_its_own_memory_until_it_is_taken_away() {
         let (game, instance, _profile, dir) = game("play-memory-custom").await;
         let launcher_mb = game.memory(&instance).await.min_mb;
-        game.set_launcher_memory(&instance, launcher_mb)
-            .await
-            .unwrap();
+        set_launcher_memory(&game, launcher_mb).await.unwrap();
         let instance_file = instance.folder().join("launcher.json");
 
         let custom = game
@@ -1385,99 +1715,16 @@ mod tests {
         assert!(!instance.folder().join("launcher.json").exists());
 
         let stored = game.memory(&instance).await.min_mb;
-        game.set_launcher_memory(&instance, stored).await.unwrap();
+        set_launcher_memory(&game, stored).await.unwrap();
         std::fs::write(
             dir.join("settings.json"),
             format!(r#"{{"memoryMb":{stored},"somethingNewer":true}}"#),
         )
         .unwrap();
-        game.set_launcher_memory(&instance, stored).await.unwrap();
+        set_launcher_memory(&game, stored).await.unwrap();
 
         let untouched = std::fs::read_to_string(dir.join("settings.json")).unwrap();
         assert!(untouched.contains("somethingNewer"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[tokio::test]
-    async fn content_management_is_off_until_it_is_turned_on_and_stays_with_the_instance() {
-        let (game, instance, _profile, dir) = game("play-content-management").await;
-        let instance_file = instance.folder().join("launcher.json");
-        assert!(!game.content_management(&instance).await);
-        assert!(!instance_file.exists());
-
-        assert!(game.set_content_management(&instance, true).await.unwrap());
-
-        assert!(game.content_management(&instance).await);
-        assert_eq!(
-            std::fs::read_to_string(&instance_file).unwrap(),
-            "{\n  \"format\": 1,\n  \"contentManagement\": true\n}"
-        );
-        assert!(
-            !game
-                .content_management(&other_instance_in(&dir).await)
-                .await
-        );
-        assert!(!game_in(&dir)
-            .set_content_management(&instance, false)
-            .await
-            .unwrap());
-        assert!(!game.content_management(&instance).await);
-        assert!(!instance_file.exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[tokio::test]
-    async fn discord_presence_is_on_until_it_is_turned_off() {
-        let dir = scratch_dir("play-discord-presence");
-        let game = game_in(&dir);
-        let settings_file = dir.join("settings.json");
-        assert!(game.discord_presence().await);
-        assert!(!settings_file.exists());
-
-        assert!(!game.set_discord_presence(false).await.unwrap());
-
-        assert!(!game.discord_presence().await);
-        assert_eq!(
-            std::fs::read_to_string(&settings_file).unwrap(),
-            "{\n  \"format\": 1,\n  \"discordPresence\": false\n}"
-        );
-        assert!(game_in(&dir).set_discord_presence(true).await.unwrap());
-        assert!(game.discord_presence().await);
-        assert_eq!(
-            std::fs::read_to_string(&settings_file).unwrap(),
-            "{\n  \"format\": 1\n}"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[tokio::test]
-    async fn parallel_downloads_are_the_default_until_chosen() {
-        let dir = scratch_dir("play-parallel-downloads");
-        let game = game_in(&dir);
-        let settings_file = dir.join("settings.json");
-        assert_eq!(game.parallel_downloads().await.count(), 16);
-        assert!(!settings_file.exists());
-
-        let chosen = game
-            .set_parallel_downloads(ParallelDownloads::nearest(32))
-            .await
-            .unwrap();
-
-        assert_eq!(chosen.count(), 32);
-        assert_eq!(game.parallel_downloads().await, chosen);
-        assert_eq!(
-            std::fs::read_to_string(&settings_file).unwrap(),
-            "{\n  \"format\": 1,\n  \"parallelDownloads\": 32\n}"
-        );
-        game_in(&dir)
-            .set_parallel_downloads(ParallelDownloads::default())
-            .await
-            .unwrap();
-        assert_eq!(game.parallel_downloads().await.count(), 16);
-        assert_eq!(
-            std::fs::read_to_string(&settings_file).unwrap(),
-            "{\n  \"format\": 1\n}"
-        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1653,20 +1900,33 @@ mod tests {
         let min_mb = game.memory(&instance).await.min_mb;
 
         let refused = [
-            game.set_discord_presence(false).await.map(|_| ()),
+            game.save_launcher_settings(LauncherChange {
+                discord_presence: Some(false),
+                ..LauncherChange::default()
+            })
+            .await
+            .map(|_| ()),
             game.set_last_view(LastView::Instance {
                 id: instance.id.clone(),
             })
             .await,
-            game.set_launcher_memory(&instance, min_mb)
-                .await
-                .map(|_| ()),
+            set_launcher_memory(&game, min_mb).await,
             game.set_custom_memory(&instance, Some(min_mb))
                 .await
                 .map(|_| ()),
-            game.set_content_management(&instance, true)
-                .await
-                .map(|_| ()),
+            game.save_options(
+                &instance,
+                JvmContext {
+                    profile: None,
+                    others: &[],
+                },
+                OptionsChange {
+                    content_management: Some(true),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .map(|_| ()),
         ];
 
         for outcome in refused {
@@ -1678,8 +1938,8 @@ mod tests {
         assert!(launcher_file.is_dir());
         assert!(instance_file.is_dir());
         assert!(!part_files_in(&dir));
-        assert!(game.discord_presence().await);
-        assert_eq!(game.last_view().await, LastView::Library);
+        assert!(game.launcher_settings().await.discord_presence);
+        assert_eq!(game.opening().await.last, LastView::Library);
         assert!(!game.content_management(&instance).await);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1699,7 +1959,11 @@ mod tests {
             .open(&launcher_file)
             .unwrap();
 
-        let refused = game.set_discord_presence(false).await;
+        let presence_off = || LauncherChange {
+            discord_presence: Some(false),
+            ..LauncherChange::default()
+        };
+        let refused = game.save_launcher_settings(presence_off()).await;
         let refused_too = game.set_custom_memory(&instance, Some(2048)).await;
 
         assert!(matches!(refused, Err(GameError::UnreadableSettings(_))));
@@ -1709,7 +1973,13 @@ mod tests {
         assert!(!instance.folder().join("launcher.json").exists());
         assert!(!part_files_in(&dir));
 
-        assert!(!game.set_discord_presence(false).await.unwrap());
+        assert!(
+            !game
+                .save_launcher_settings(presence_off())
+                .await
+                .unwrap()
+                .discord_presence
+        );
         let written: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&launcher_file).unwrap()).unwrap();
         assert_eq!(written["memoryMb"], 4096);
@@ -1816,7 +2086,7 @@ mod tests {
     #[tokio::test]
     async fn memory_of_a_second_instance_stays_its_own_when_the_launcher_has_another() {
         let (game, instance, _profile, dir) = game("play-memory-second").await;
-        game.set_launcher_memory(&instance, 2048).await.unwrap();
+        set_launcher_memory(&game, 2048).await.unwrap();
         let instance_file = instance.folder().join("launcher.json");
         std::fs::write(&instance_file, br#"{"memoryMb":3072}"#).unwrap();
 
@@ -1835,5 +2105,281 @@ mod tests {
         assert_eq!(same.custom_mb, None);
         assert!(!instance_file.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    async fn set_launcher_hooks(game: &Game, pre_launch: &str, wrapper: &str, post_exit: &str) {
+        game.save_launcher_settings(LauncherChange {
+            pre_launch: Some(pre_launch.to_owned()),
+            pre_launch_on: Some(true),
+            wrapper: Some(wrapper.to_owned()),
+            wrapper_on: Some(true),
+            post_exit: Some(post_exit.to_owned()),
+            post_exit_on: Some(true),
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failing_pre_launch_command_cancels_the_launch_with_its_output() {
+        let (game, instance, profile, dir) = game("play-pre-launch").await;
+        let script = hook_script(&dir);
+        set_launcher_hooks(&game, &format!("\"{script}\" fail"), "", "").await;
+
+        let error = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap_err();
+
+        let GameError::Hook(failure) = error else {
+            panic!("{error}");
+        };
+        assert_eq!(failure.hook, Hook::PreLaunch);
+        assert_eq!(
+            failure.problem,
+            "The pre-launch command ended with exit code 7."
+        );
+        assert!(
+            failure.output.contains("for Createrington"),
+            "{}",
+            failure.output
+        );
+        assert!(failure.output.contains("something went wrong"));
+        assert!(!dir.join("logs").join(LOG).exists());
+        assert_eq!(game.last_played(&instance).await, None);
+        assert!(!game.is_running(&instance.id));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_game_starts_through_the_wrapper_and_a_failing_post_exit_command_is_reported() {
+        let (game, instance, profile, dir) = game("play-wrapper").await;
+        let script = hook_script(&dir);
+        let wrapper = wrapper_script(&dir);
+        set_launcher_hooks(
+            &game,
+            &format!("\"{script}\" ok"),
+            &format!("\"{wrapper}\""),
+            &format!("\"{script}\" fail"),
+        )
+        .await;
+
+        let exit = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap();
+
+        assert!(!exit.crashed);
+        assert_eq!(exit.code, Some(0));
+        let post_exit = exit.post_exit.unwrap();
+        assert_eq!(post_exit.hook, Hook::PostExit);
+        assert_eq!(
+            post_exit.problem,
+            "The post-exit command ended with exit code 7."
+        );
+        let log = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+        assert!(log.contains(&format!(" through {wrapper}\n")), "{log}");
+        assert!(log.contains("wrapped for Createrington"), "{log}");
+        assert!(log.contains("game output"), "{log}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_wrapper_that_cannot_be_started_is_named_instead_of_the_game() {
+        let (game, instance, profile, dir) = game("play-wrapper-missing").await;
+        set_launcher_hooks(&game, "", "no-such-wrapper-anywhere", "").await;
+
+        let error = game
+            .play(&instance, &profile, player("matej"), None, || {})
+            .await
+            .unwrap_err();
+
+        let GameError::Hook(failure) = error else {
+            panic!("{error}");
+        };
+        assert_eq!(failure.hook, Hook::Wrapper);
+        assert!(
+            failure
+                .problem
+                .starts_with("The wrapper command could not be started: "),
+            "{}",
+            failure.problem
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn stop_during_the_pre_launch_command_ends_the_run_before_the_game() {
+        let (game, instance, profile, dir) = game("play-pre-launch-stop").await;
+        let script = hook_script(&dir);
+        set_launcher_hooks(&game, &format!("\"{script}\" sleep"), "", "").await;
+        let playing = game.play(&instance, &profile, player("matej"), None, || {});
+        let stopping = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(game.stop(&instance.id));
+        };
+
+        let (exit, ()) = tokio::join!(playing, stopping);
+
+        assert_eq!(exit.unwrap(), GameExit::stopped_early());
+        assert!(!dir.join("logs").join(LOG).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_steps_around_the_game_run_after_the_pre_launch_command_and_before_the_post_exit_one(
+    ) {
+        let (game, instance, profile, dir) = game("play-around").await;
+        let script = hook_script(&dir);
+        let pre_launch = dir.join("pre-launch");
+        set_launcher_hooks(
+            &game,
+            &format!("\"{script}\" touch \"{}\"", pre_launch.display()),
+            "",
+            &format!("\"{script}\" fail"),
+        )
+        .await;
+        let marker = dir.join("after-exit");
+
+        let exit = game
+            .play_when(
+                &instance,
+                &profile,
+                player("matej"),
+                None,
+                || Ok(()),
+                || {},
+                Around {
+                    before: || async {
+                        assert!(game.is_running(&instance.id));
+                        assert!(pre_launch.is_file());
+                        7
+                    },
+                    after: |noted: u32, ended_badly: bool| {
+                        let (game, instance, marker) = (&game, &instance, &marker);
+                        async move {
+                            assert_eq!(noted, 7);
+                            assert!(!ended_badly);
+                            assert!(game.is_running(&instance.id));
+                            assert!(game.stop(&instance.id));
+                            tokio::time::sleep(Duration::from_millis(300)).await;
+                            std::fs::write(marker, "ran").unwrap();
+                            Some(BackupsMade {
+                                worlds: 2,
+                                failed: 0,
+                                problem: None,
+                            })
+                        }
+                    },
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(!exit.crashed && !exit.stopped);
+        assert_eq!(
+            exit.backups,
+            Some(BackupsMade {
+                worlds: 2,
+                failed: 0,
+                problem: None,
+            })
+        );
+        assert!(marker.is_file());
+        assert_eq!(
+            exit.post_exit.map(|failure| failure.problem),
+            Some("The post-exit command ended with exit code 7.".to_owned())
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_step_after_a_crashed_or_stopped_game_is_told_so() {
+        let (game, instance, profile, dir) = game("play-around-crash").await;
+        let told = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let around = || Around {
+            before: || async {},
+            after: {
+                let told = Arc::clone(&told);
+                move |(), ended_badly| async move {
+                    told.lock().unwrap().push(ended_badly);
+                    None
+                }
+            },
+        };
+
+        game.play_when(
+            &instance,
+            &profile,
+            player("crasher"),
+            None,
+            || Ok(()),
+            || {},
+            around(),
+        )
+        .await
+        .unwrap();
+        let playing = game.play_when(
+            &instance,
+            &profile,
+            player("sleeper"),
+            None,
+            || Ok(()),
+            || {},
+            around(),
+        );
+        let stopping = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(game.stop(&instance.id));
+        };
+        let (stopped, ()) = tokio::join!(playing, stopping);
+        assert!(stopped.unwrap().stopped);
+        game.play_when(
+            &instance,
+            &profile,
+            player("matej"),
+            None,
+            || Ok(()),
+            || {},
+            around(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(*told.lock().unwrap(), [true, true, false]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_post_exit_command_runs_after_a_game_stopped_twice() {
+        let (game, instance, profile, dir) = game("play-stop-twice").await;
+        let script = hook_script(&dir);
+        set_launcher_hooks(&game, "", "", &format!("\"{script}\" fail")).await;
+        let playing = game.play(&instance, &profile, player("sleeper"), None, || {});
+        let stopping = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(game.stop(&instance.id));
+            assert!(game.stop(&instance.id));
+        };
+
+        let (exit, ()) = tokio::join!(playing, stopping);
+
+        let exit = exit.unwrap();
+        assert!(exit.stopped);
+        assert_eq!(
+            exit.post_exit.map(|failure| failure.problem),
+            Some("The post-exit command ended with exit code 7.".to_owned())
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_java_arguments_a_hook_sees_are_the_memory_and_the_flags() {
+        assert_eq!(java_args(6144, &[]), "-Xmx6144M");
+        assert_eq!(
+            java_args(2048, &["-XX:+UseZGC".to_owned(), "-Dname=a b".to_owned()]),
+            "-Xmx2048M -XX:+UseZGC \"-Dname=a b\""
+        );
     }
 }

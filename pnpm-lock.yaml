@@ -12,8 +12,8 @@ importers:
   .:
     dependencies:
       '@createrington/ui':
-        specifier: ^0.11.2
-        version: 0.11.2(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        specifier: ^0.14.2
+        version: 0.14.2(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@tauri-apps/api':
         specifier: ^2
         version: 2.12.0
@@ -196,8 +196,8 @@ packages:
     resolution: {integrity: sha512-0GEz8qJWokkUVYQYRukmkSHIFNoBH8QTreeHrAFbvz1XFYc3Y+puhMs8PQ5x8GNugiC2l5jvDBXKLbBIByeSBw==}
     hasBin: true
 
-  '@createrington/ui@0.11.2':
-    resolution: {integrity: sha512-b6uaFO8/5bApzrO1m8mr3gqtNnnCw+zACv9hYSX1qKrgVtxRv4MnVG8YBb1x2bh6NNB99N+EukM3OBm5Cy7N0w==, tarball: https://gitea.matejhoz.com/api/packages/Createrington/npm/%40createrington%2Fui/-/0.11.2/ui-0.11.2.tgz}
+  '@createrington/ui@0.14.2':
+    resolution: {integrity: sha512-FAVoW3+j9jT0nrMnlLGSFJ5JyAnOPTknP8TIY57r7vmDW+xy7i6U+qJrEQ6UibjMrtOUgvsew1oL39vbvv7tFg==, tarball: https://gitea.matejhoz.com/api/packages/Createrington/npm/%40createrington%2Fui/-/0.14.2/ui-0.14.2.tgz}
     engines: {node: '>=20'}
     peerDependencies:
       react: '>=18'
@@ -2802,7 +2802,7 @@ snapshots:
     dependencies:
       css-tree: 3.2.1
 
-  '@createrington/ui@0.11.2(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@createrington/ui@0.14.2(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@radix-ui/react-accordion': 1.2.21(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@radix-ui/react-alert-dialog': 1.1.24(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)

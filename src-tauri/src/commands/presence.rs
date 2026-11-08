@@ -1,7 +1,17 @@
-use launcher_game::{Game, GameFailure};
+use launcher_game::LauncherValues;
 use launcher_install::{InstallFailure, Instance, InstanceId, Instances};
-use launcher_presence::{Activity, Modpack, Page, Presence};
+use launcher_presence::{Activity, Detail, Modpack, Page, Presence, Setting};
 use tauri::State;
+
+pub(crate) fn presence_setting(values: &LauncherValues) -> Setting {
+    Setting {
+        on: values.discord_presence,
+        detail: Detail {
+            modpack: values.discord_shows_modpack,
+            server: values.discord_shows_server,
+        },
+    }
+}
 
 pub(super) fn shown_modpack(instance: &Instance) -> Modpack {
     Modpack {
@@ -31,18 +41,4 @@ pub async fn presence_page(
 #[tauri::command]
 pub fn presence_leave(presence: State<'_, Presence>) {
     presence.leave();
-}
-
-#[tauri::command]
-pub async fn discord_presence_get(game: State<'_, Game>) -> Result<bool, GameFailure> {
-    Ok(game.discord_presence().await)
-}
-
-#[tauri::command]
-pub async fn discord_presence_set(
-    on: bool,
-    game: State<'_, Game>,
-    presence: State<'_, Presence>,
-) -> Result<bool, GameFailure> {
-    Ok(presence.switch_with(game.set_discord_presence(on)).await?)
 }

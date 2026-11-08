@@ -14,9 +14,10 @@ use std::{
 
 use tokio::{sync::watch, time::Instant};
 
-pub use activity::{Activity, Modpack, Page};
+pub use activity::{Activity, Detail, Modpack, Page};
 pub use error::PresenceError;
 
+use activity::Payload;
 use ipc::Connection;
 
 const SPACING: Duration = Duration::from_secs(4);
@@ -29,17 +30,26 @@ pub struct Presence {
     switching: tokio::sync::Mutex<()>,
 }
 
+/// The player's setting for the presence: whether Discord shows anything, and what of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Setting {
+    pub on: bool,
+    pub detail: Detail,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Wanted {
-    on: bool,
+    setting: Setting,
     page: Option<Activity>,
     game: Option<(u64, Activity)>,
 }
 
 impl Wanted {
-    fn shown(&self) -> Option<&Activity> {
+    fn shown(&self) -> Option<Payload> {
         let game = self.game.as_ref().map(|(_, activity)| activity);
-        game.or(self.page.as_ref()).filter(|_| self.on)
+        game.or(self.page.as_ref())
+            .filter(|_| self.setting.on)
+            .map(|activity| activity.render(self.setting.detail))
     }
 }
 
@@ -125,15 +135,25 @@ impl Presence {
         }
     }
 
-    /// Switches the presence on or off as `deciding` answers, which reads or stores the player's setting. Callers take turns from before the setting is touched until the switch is thrown, so the presence never ends up the other way round than the setting. While off, Discord shows nothing and what should be shown is kept. A decision that fails changes nothing.
+    /// Switches the presence on or off, and what it shows, as `deciding` answers, which reads or stores the player's setting. Callers take turns from before the setting is touched until the switch is thrown, so the presence never ends up the other way round than the setting. While off, Discord shows nothing and what should be shown is kept. A decision that fails changes nothing.
     pub async fn switch_with<E>(
         &self,
-        deciding: impl Future<Output = Result<bool, E>>,
-    ) -> Result<bool, E> {
+        deciding: impl Future<Output = Result<Setting, E>>,
+    ) -> Result<Setting, E> {
+        self.switch_after(deciding, |setting| *setting).await
+    }
+
+    /// Switches as `switch_with` does, for a decision that answers with more than the setting: `setting` reads it from the answer.
+    pub async fn switch_after<T, E>(
+        &self,
+        deciding: impl Future<Output = Result<T, E>>,
+        setting: impl FnOnce(&T) -> Setting,
+    ) -> Result<T, E> {
         let _switching = self.switching.lock().await;
-        let on = deciding.await?;
-        self.wanted.send_modify(|wanted| wanted.on = on);
-        Ok(on)
+        let answer = deciding.await?;
+        let decided = setting(&answer);
+        self.wanted.send_modify(|wanted| wanted.setting = decided);
+        Ok(answer)
     }
 }
 
@@ -143,7 +163,7 @@ struct Shown {
     pace: Pace,
     started: SystemTime,
     connection: Option<Connection>,
-    activity: Option<Activity>,
+    activity: Option<Payload>,
     not_before: Option<Instant>,
     failure: Option<String>,
 }
@@ -167,7 +187,6 @@ impl Shown {
             let wanted = changes
                 .borrow_and_update()
                 .shown()
-                .cloned()
                 .map(|activity| activity.since(self.started));
             if wanted == self.activity {
                 if changes.changed().await.is_err() {
@@ -190,7 +209,7 @@ impl Shown {
         }
     }
 
-    async fn show(&mut self, activity: Activity) {
+    async fn show(&mut self, activity: Payload) {
         let connected = self.connection.is_some();
         let mut sent = self.send(&activity).await;
         if connected && sent.as_ref().is_err_and(PresenceError::is_lost_connection) {
@@ -210,7 +229,7 @@ impl Shown {
         }
     }
 
-    async fn send(&mut self, activity: &Activity) -> Result<(), PresenceError> {
+    async fn send(&mut self, activity: &Payload) -> Result<(), PresenceError> {
         let connection = match &mut self.connection {
             Some(connection) => connection,
             vacant => {
@@ -463,11 +482,18 @@ mod tests {
         presence
     }
 
+    fn setting(on: bool) -> Setting {
+        Setting {
+            on,
+            detail: Detail::default(),
+        }
+    }
+
     async fn switch(presence: &Presence, on: bool) {
         let switched = presence
-            .switch_with(async { Ok::<_, Infallible>(on) })
+            .switch_with(async { Ok::<_, Infallible>(setting(on)) })
             .await;
-        assert_eq!(switched, Ok(on));
+        assert_eq!(switched, Ok(setting(on)));
     }
 
     async fn until(what: &str, condition: impl Fn() -> bool) {
@@ -497,11 +523,16 @@ mod tests {
     }
 
     fn playing() -> Activity {
-        Activity::playing(&modpack())
+        Activity::playing(&modpack(), Some("play.createrington.com"))
     }
 
     fn shows(activity: Activity) -> Value {
-        json!({ "pid": std::process::id(), "activity": activity.since(started()) })
+        shows_with(activity, Detail::default())
+    }
+
+    fn shows_with(activity: Activity, detail: Detail) -> Value {
+        let shown = activity.render(detail).since(started());
+        json!({ "pid": std::process::id(), "activity": shown })
     }
 
     fn clears() -> Value {
@@ -673,10 +704,13 @@ mod tests {
         switch(&presence, true).await;
         presence.browse(browsing(Page::Overview));
         until("the page", || discord.told_times() == 1).await;
-        let other = Activity::playing(&Modpack {
-            name: "Another pack".into(),
-            icon_url: None,
-        });
+        let other = Activity::playing(
+            &Modpack {
+                name: "Another pack".into(),
+                icon_url: None,
+            },
+            None,
+        );
 
         let first = presence.play(playing());
         until("the first game", || discord.told_times() == 2).await;
@@ -795,24 +829,66 @@ mod tests {
         let (presence, _showing) = Presence::through(None, Vec::new(), QUICK, started());
         let slow = presence.switch_with(async {
             tokio::time::sleep(Duration::from_millis(80)).await;
-            Ok::<_, Infallible>(true)
+            Ok::<_, Infallible>(setting(true))
         });
-        let quick = presence.switch_with(async { Ok::<_, Infallible>(false) });
+        let quick = presence.switch_with(async { Ok::<_, Infallible>(setting(false)) });
 
         let (first, second) = tokio::join!(slow, quick);
 
-        assert_eq!((first, second), (Ok(true), Ok(false)));
-        assert!(!presence.wanted.borrow().on);
+        assert_eq!((first, second), (Ok(setting(true)), Ok(setting(false))));
+        assert!(!presence.wanted.borrow().setting.on);
 
         switch(&presence, true).await;
         let failed = presence
-            .switch_with(async { Err::<bool, _>("unreadable") })
+            .switch_with(async { Err::<Setting, _>("unreadable") })
             .await;
         assert_eq!(failed, Err("unreadable"));
-        assert!(presence.wanted.borrow().on);
+        assert!(presence.wanted.borrow().setting.on);
     }
 
-    /// Shows "Playing" with both images on the Discord running on this machine for half a minute and prints what Discord stored. Needs `DISCORD_CLIENT_ID` in the environment: `pnpm exec infisical run --env=dev -- cargo test -p launcher-presence -- --ignored --nocapture`. `PRESENCE_LIVE_ACTIVITY` (JSON) sends another activity instead, to find out which field Discord hides.
+    #[tokio::test]
+    async fn a_detail_kept_back_is_taken_off_what_is_shown_already() {
+        let discord = discord("detail", Mood::Well);
+        let presence = presence_through(discord.pipe.clone(), QUICK);
+        switch(&presence, true).await;
+        let _game = presence.play(playing());
+        until("the game", || discord.told_times() == 1).await;
+
+        let kept_back = Detail {
+            modpack: false,
+            server: false,
+        };
+        let switched = presence
+            .switch_with(async {
+                Ok::<_, Infallible>(Setting {
+                    on: true,
+                    detail: kept_back,
+                })
+            })
+            .await;
+        assert!(switched.is_ok());
+        until("the game without its details", || discord.told_times() == 2).await;
+        switch(&presence, true).await;
+        until("the game with its details again", || {
+            discord.told_times() == 3
+        })
+        .await;
+
+        assert_eq!(
+            discord.told(),
+            [vec![
+                shows(playing()),
+                shows_with(playing(), kept_back),
+                shows(playing())
+            ]]
+        );
+        let bare = &discord.told()[0][1]["activity"];
+        assert_eq!(bare["state"], "Playing");
+        assert_eq!(bare.get("details"), None);
+        assert_eq!(bare["assets"]["large_image"], "launcher");
+    }
+
+    /// Shows "Playing on" a server with both images on the Discord running on this machine for half a minute and prints what Discord stored. Needs `DISCORD_CLIENT_ID` in the environment: `pnpm exec infisical run --env=dev -- cargo test -p launcher-presence -- --ignored --nocapture`. `PRESENCE_LIVE_ACTIVITY` (JSON) sends another activity instead, to find out which field Discord hides.
     #[tokio::test]
     #[ignore = "talks to the real Discord: DISCORD_CLIENT_ID set, Discord running"]
     async fn the_real_discord_shows_the_activity() {
@@ -823,9 +899,12 @@ mod tests {
         };
         let activity = match std::env::var("PRESENCE_LIVE_ACTIVITY") {
             Ok(json) => serde_json::from_str(&json).unwrap(),
-            Err(_) => {
-                serde_json::to_value(Activity::playing(&pack).since(SystemTime::now())).unwrap()
-            }
+            Err(_) => serde_json::to_value(
+                Activity::playing(&pack, Some("play.createrington.com"))
+                    .render(Detail::default())
+                    .since(SystemTime::now()),
+            )
+            .unwrap(),
         };
         let mut connection = Connection::open(&pipes::candidates(), &client_id)
             .await

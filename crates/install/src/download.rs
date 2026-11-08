@@ -28,7 +28,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// A body that brings fewer bytes than this over one window is a trickle, and its attempt is cut. Low enough for a slow line shared by every worker.
 const LEAST_PACE: u64 = 1024;
 const PACE_WINDOW: Duration = Duration::from_secs(60);
-const PART_SUFFIX: &str = ".part";
+pub(crate) const PART_SUFFIX: &str = ".part";
 const MOVE_ATTEMPTS: u32 = 5;
 const MOVE_WAIT: Duration = Duration::from_millis(200);
 const REDIRECT_LIMIT: usize = 5;

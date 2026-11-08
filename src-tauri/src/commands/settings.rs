@@ -1,85 +1,155 @@
-use launcher_game::{Game, GameFailure, LastView, MemorySettings, ParallelDownloadsSetting};
-use launcher_install::{Installers, InstanceId, Instances, ParallelDownloads};
-use tauri::State;
+use launcher_game::{
+    Game, GameFailure, InstanceOptions, InterfaceScale, JvmContext, LastView, LauncherChange,
+    LauncherValues, Opening, OptionsChange, Overrides,
+};
+use launcher_install::{
+    Installers, Instance, InstanceId, Instances, LaunchProfile, ParallelDownloads,
+};
+use launcher_presence::Presence;
+use tauri::{State, WebviewWindow};
 
-use super::usable_instance;
+use super::{presence::presence_setting, usable_instance};
+use crate::window;
 
-#[tauri::command]
-pub async fn memory_get(
-    instance: InstanceId,
-    instances: State<'_, Instances>,
-    game: State<'_, Game>,
-) -> Result<MemorySettings, GameFailure> {
-    let instance = usable_instance(&instance, &instances).await?;
-    Ok(game.memory(&instance).await)
+struct Context {
+    profile: Option<LaunchProfile>,
+    others: Vec<Instance>,
+}
+
+impl Context {
+    async fn of(instance: &Instance, instances: &Instances, installers: &Installers) -> Self {
+        let profile = installers.of(instance).profile().await.ok();
+        let others = instances.list().await.unwrap_or_default();
+        Self { profile, others }
+    }
+
+    fn as_ref(&self) -> JvmContext<'_> {
+        JvmContext {
+            profile: self.profile.as_ref(),
+            others: &self.others,
+        }
+    }
 }
 
 #[tauri::command]
-pub async fn memory_set_launcher(
-    instance: InstanceId,
-    memory_mb: u64,
-    instances: State<'_, Instances>,
-    game: State<'_, Game>,
-) -> Result<MemorySettings, GameFailure> {
-    let instance = usable_instance(&instance, &instances).await?;
-    Ok(game.set_launcher_memory(&instance, memory_mb).await?)
+pub async fn launcher_settings_get(game: State<'_, Game>) -> Result<LauncherValues, GameFailure> {
+    Ok(game.launcher_settings().await)
 }
 
 #[tauri::command]
-pub async fn memory_set_custom(
-    instance: InstanceId,
-    memory_mb: Option<u64>,
-    instances: State<'_, Instances>,
+pub async fn launcher_settings_save(
+    change: LauncherChange,
+    window: WebviewWindow,
     game: State<'_, Game>,
-) -> Result<MemorySettings, GameFailure> {
-    let instance = usable_instance(&instance, &instances).await?;
-    Ok(game.set_custom_memory(&instance, memory_mb).await?)
-}
-
-#[tauri::command]
-pub async fn content_management_get(
-    instance: InstanceId,
-    instances: State<'_, Instances>,
-    game: State<'_, Game>,
-) -> Result<bool, GameFailure> {
-    let instance = usable_instance(&instance, &instances).await?;
-    Ok(game.content_management(&instance).await)
-}
-
-#[tauri::command]
-pub async fn content_management_set(
-    instance: InstanceId,
-    on: bool,
-    instances: State<'_, Instances>,
-    game: State<'_, Game>,
-) -> Result<bool, GameFailure> {
-    let instance = usable_instance(&instance, &instances).await?;
-    Ok(game.set_content_management(&instance, on).await?)
-}
-
-#[tauri::command]
-pub async fn parallel_downloads_get(
-    game: State<'_, Game>,
-) -> Result<ParallelDownloadsSetting, GameFailure> {
-    Ok(game.parallel_downloads().await.into())
-}
-
-#[tauri::command]
-pub async fn parallel_downloads_set(
-    count: u32,
-    game: State<'_, Game>,
+    presence: State<'_, Presence>,
     installers: State<'_, Installers>,
-) -> Result<ParallelDownloadsSetting, GameFailure> {
-    let stored = game
-        .set_parallel_downloads(ParallelDownloads::nearest(count.into()))
-        .await?;
-    installers.set_parallel_downloads(stored);
-    Ok(stored.into())
+) -> Result<LauncherValues, GameFailure> {
+    let switches = change.discord_presence.is_some()
+        || change.discord_shows_modpack.is_some()
+        || change.discord_shows_server.is_some();
+    let applied = Applied::of(&change);
+    let saving = game.save_launcher_settings(change);
+    let saved = match switches {
+        true => presence.switch_after(saving, presence_setting).await?,
+        false => saving.await?,
+    };
+    apply(&saved, applied, &window, &installers);
+    Ok(saved)
+}
+
+pub(super) struct Applied {
+    downloads: bool,
+    scales: bool,
+    colours: bool,
+    frames: bool,
+}
+
+impl Applied {
+    pub(super) const ALL: Self = Self {
+        downloads: true,
+        scales: true,
+        colours: true,
+        frames: true,
+    };
+
+    fn of(change: &LauncherChange) -> Self {
+        Self {
+            downloads: change.parallel_downloads.is_some(),
+            scales: change.interface_scale.is_some(),
+            colours: change.theme.is_some(),
+            frames: change.system_window_frame.is_some(),
+        }
+    }
+}
+
+pub(super) fn apply(
+    saved: &LauncherValues,
+    applied: Applied,
+    window: &WebviewWindow,
+    installers: &Installers,
+) {
+    if applied.downloads {
+        installers.set_parallel_downloads(ParallelDownloads::nearest(
+            saved.parallel_downloads.count.into(),
+        ));
+    }
+    if applied.scales {
+        let scale = InterfaceScale::nearest(saved.interface_scale.percent.into());
+        if let Err(error) = window::fit_scale(window, scale) {
+            log::warn!("could not scale the window: {error}");
+        }
+    }
+    if applied.colours {
+        if let Err(error) = window::paint_theme(window, saved.theme) {
+            log::warn!("could not colour the window: {error}");
+        }
+    }
+    if applied.frames {
+        if let Err(error) = window.set_decorations(saved.system_window_frame) {
+            log::warn!("could not change the window frame: {error}");
+        }
+    }
 }
 
 #[tauri::command]
-pub async fn view_last_get(game: State<'_, Game>) -> Result<LastView, GameFailure> {
-    Ok(game.last_view().await)
+pub async fn launcher_overrides_get(
+    instances: State<'_, Instances>,
+    game: State<'_, Game>,
+) -> Result<Overrides, GameFailure> {
+    let all = instances.list().await.unwrap_or_default();
+    Ok(game.overrides(&all).await)
+}
+
+#[tauri::command]
+pub async fn options_get(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+) -> Result<InstanceOptions, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    let context = Context::of(&instance, &instances, &installers).await;
+    Ok(game.options(&instance, context.as_ref()).await)
+}
+
+#[tauri::command]
+pub async fn options_save(
+    instance: InstanceId,
+    change: OptionsChange,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+) -> Result<InstanceOptions, GameFailure> {
+    let instance = usable_instance(&instance, &instances).await?;
+    let context = Context::of(&instance, &instances, &installers).await;
+    Ok(game
+        .save_options(&instance, context.as_ref(), change)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn view_opening_get(game: State<'_, Game>) -> Result<Opening, GameFailure> {
+    Ok(game.opening().await)
 }
 
 #[tauri::command]

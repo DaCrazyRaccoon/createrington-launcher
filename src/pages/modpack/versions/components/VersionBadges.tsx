@@ -1,4 +1,4 @@
-import { Badge } from "@createrington/ui";
+import { Pill } from "@/components/ui/pill";
 
 interface VersionBadgesProps {
   version: string;
@@ -13,22 +13,8 @@ export function VersionBadges({
 }: VersionBadgesProps) {
   return (
     <>
-      {version === installed && (
-        <Badge
-          variant="outline"
-          className="border-success/30 bg-success/10 text-success"
-        >
-          Installed
-        </Badge>
-      )}
-      {version === latest && (
-        <Badge
-          variant="outline"
-          className="border-primary/30 bg-primary/15 text-primary"
-        >
-          Latest
-        </Badge>
-      )}
+      {version === installed && <Pill tone="success">Installed</Pill>}
+      {version === latest && <Pill tone="primary">Latest</Pill>}
     </>
   );
 }

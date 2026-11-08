@@ -1,16 +1,17 @@
 mod adapters;
 mod commands;
 mod error;
+mod notify;
 mod plugins;
 mod schemes;
 mod window;
 
 use std::{convert::Infallible, sync::Arc};
 
-use launcher_auth::{Auth, Build, KeyringStore, MembershipFile};
+use launcher_auth::{AccountsFile, Auth, Build, KeyringStore, KeyringVault, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
 use launcher_core::{config, launch::LaunchRequest};
-use launcher_game::{Game, LogShare};
+use launcher_game::{Game, LogShare, WindowSettings};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
 use launcher_presence::Presence;
 use launcher_saves::Saves;
@@ -24,11 +25,12 @@ use crate::{
     adapters::{Keyring, ManagedSession},
     commands::{
         shortcuts::PendingLaunch,
-        update::{PendingUpdate, UpdateProgress},
+        update::{PendingUpdate, ShortcutStart, UpdateProgress},
     },
 };
 
 const MEMBERSHIP_FILE: &str = "membership.json";
+const ACCOUNTS_FILE: &str = "accounts.json";
 const SHORTCUT_ICONS: &str = "shortcuts";
 
 pub fn run() {
@@ -43,7 +45,8 @@ pub fn run() {
         .plugin(plugins::log())
         .plugin(plugins::single_instance())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init());
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init());
     builder = schemes::register(builder);
     if let Some(source) = config::update_source() {
         builder = builder.plugin(
@@ -60,6 +63,7 @@ pub fn run() {
     builder
         .manage(PendingUpdate::default())
         .manage(UpdateProgress::default())
+        .manage(ShortcutStart(launch.is_some()))
         .manage(PendingLaunch::new(launch))
         .setup(move |app| {
             let root = app.path().app_local_data_dir()?;
@@ -68,8 +72,8 @@ pub fn run() {
                 config::msa_client_id(),
                 config::api_base_url(),
                 &build,
-                KeyringStore::microsoft(config::channel()),
-                KeyringStore::app(config::channel()),
+                KeyringVault::new(config::channel()),
+                AccountsFile::at(layout.data().join(ACCOUNTS_FILE)),
                 MembershipFile::at(layout.data().join(MEMBERSHIP_FILE)),
             )?;
             tauri::async_runtime::spawn(plugins::forward_membership(
@@ -114,20 +118,59 @@ pub fn run() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let game = handle.state::<Game>();
-                let stored = async { Ok::<_, Infallible>(game.discord_presence().await) };
-                let _ = handle.state::<Presence>().switch_with(stored).await;
+                let stored = async { Ok::<_, Infallible>(game.launcher_settings().await) };
+                let _ = handle
+                    .state::<Presence>()
+                    .switch_after(stored, commands::presence::presence_setting)
+                    .await;
             });
+            let WindowSettings {
+                interface_scale: scale,
+                theme,
+                system_window_frame: frame,
+            } = tauri::async_runtime::block_on(app.state::<Game>().window_settings());
+            match launcher_install::clear_marked_webview(&layout) {
+                Ok(true) => log::info!("the web cache was cleared"),
+                Ok(false) => {}
+                Err(error) => log::warn!("the web cache could not be cleared: {error}"),
+            }
             let windows = &app.config().app.windows;
             for window in windows.iter().filter(|window| !window.create) {
                 let built = WebviewWindowBuilder::from_config(app.handle(), window)?
                     .data_directory(layout.webview())
-                    .visible(launched.is_none())
+                    .initialization_script(window::theme_script(theme, frame))
+                    .decorations(frame)
+                    .visible(false)
                     .focused(launched.is_none())
                     .build()?;
+                if let Err(error) = window::paint_theme(&built, theme) {
+                    log::warn!("could not colour the window: {error}");
+                }
+                let repaint = app.handle().clone();
+                built.on_window_event(move |event| {
+                    if !matches!(event, tauri::WindowEvent::ThemeChanged(_)) {
+                        return;
+                    }
+                    let handle = repaint.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let theme = handle.state::<Game>().theme().await;
+                        let Some(window) = window::main(&handle) else {
+                            return;
+                        };
+                        if let Err(error) = window::paint_theme(&window, theme) {
+                            log::warn!("could not colour the window: {error}");
+                        }
+                    });
+                });
+                match window::fit_scale(&built, scale) {
+                    Ok(true) => built.center()?,
+                    Ok(false) => {}
+                    Err(error) => log::warn!("could not scale the window: {error}"),
+                }
                 if launched.is_some() {
                     built.minimize()?;
-                    built.show()?;
                 }
+                built.show()?;
             }
             let info = config::launcher_info();
             log::info!(
@@ -148,14 +191,30 @@ pub fn run() {
             commands::launcher::release_notes_seen,
             commands::launcher::logs_open,
             commands::launcher::window_show,
+            commands::troubleshooting::data_open,
+            commands::troubleshooting::cache_usage,
+            commands::troubleshooting::cache_clear,
+            commands::troubleshooting::java_remove,
+            commands::troubleshooting::diagnostics,
+            commands::troubleshooting::launcher_log_share,
+            commands::troubleshooting::launcher_settings_reset,
+            commands::storage::storage_usage,
+            commands::storage::logs_usage,
+            commands::storage::unused_remove,
+            commands::storage::logs_remove_old,
             commands::update::update_check,
+            commands::update::update_at_start,
             commands::update::update_install,
             commands::update::update_progress,
+            commands::notices::notice_desktop,
             commands::auth::auth_restore,
             commands::auth::auth_sign_in,
             commands::auth::auth_step,
             commands::auth::auth_cancel_sign_in,
             commands::auth::auth_sign_out,
+            commands::auth::auth_switch,
+            commands::auth::auth_accounts,
+            commands::auth::auth_ran_out,
             commands::curseforge::curseforge_key_status,
             commands::curseforge::curseforge_access,
             commands::curseforge::curseforge_key_set,
@@ -219,24 +278,13 @@ pub fn run() {
             commands::game::game_last_played,
             commands::game::game_playtime,
             commands::game::log_share,
-            commands::settings::memory_get,
-            commands::settings::memory_set_launcher,
-            commands::settings::memory_set_custom,
-            commands::jvm::jvm_get,
-            commands::jvm::jvm_set_java,
-            commands::jvm::jvm_set_flags,
-            commands::jvm::jvm_set_flags_on,
-            commands::jvm::jvm_set_environment,
-            commands::jvm::jvm_set_environment_on,
-            commands::jvm::jvm_reset,
-            commands::settings::content_management_get,
-            commands::settings::content_management_set,
-            commands::settings::parallel_downloads_get,
-            commands::settings::parallel_downloads_set,
-            commands::settings::view_last_get,
+            commands::settings::launcher_settings_get,
+            commands::settings::launcher_settings_save,
+            commands::settings::launcher_overrides_get,
+            commands::settings::options_get,
+            commands::settings::options_save,
+            commands::settings::view_opening_get,
             commands::settings::view_last_set,
-            commands::presence::discord_presence_get,
-            commands::presence::discord_presence_set,
             commands::presence::presence_page,
             commands::presence::presence_leave,
             commands::servers::servers_list,

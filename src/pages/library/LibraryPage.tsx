@@ -6,6 +6,7 @@ import type { Library, LibraryEntry } from "@/pages/library/hooks/use-library";
 import { useLibraryView } from "@/pages/library/hooks/use-library-view";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
+import type { ContentPreferences } from "@/lib/settings";
 import type { ImportStarted } from "@/lib/importing";
 import { openInstanceFolder, type Instance } from "@/lib/instances";
 import { openApplyPage } from "@/lib/launcher";
@@ -22,6 +23,8 @@ import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { whenLabel } from "@/lib/when";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PagePanel } from "@/components/ui/page-panel";
 import { TitledPage } from "@/components/page-frame";
 import { SearchField } from "@/components/ui/search-field";
 import { AddInstanceDialog } from "@/pages/library/components/AddInstanceDialog";
@@ -39,6 +42,7 @@ interface LibraryPageProps {
   library: Library;
   membership: Membership;
   curseforge: CurseforgeAccess | null;
+  content: ContentPreferences;
   notice: ReactNode;
   onOpen: (id: string) => void;
   onRun: (id: string) => void;
@@ -63,7 +67,7 @@ const SHELF_TITLES: Record<ShelfId, string> = {
 
 const EMPTY: Record<LibraryFilter, string> = {
   all: "The library is empty",
-  updates: "Every modpack is up to date",
+  updates: "Every instance is up to date",
 };
 
 const NO_MATCH = "Nothing in the library matches the search";
@@ -74,6 +78,7 @@ export function LibraryPage({
   library,
   membership,
   curseforge,
+  content,
   notice,
   onOpen,
   onRun,
@@ -200,48 +205,44 @@ export function LibraryPage({
       }
       notice={notice}
     >
-      <section aria-label="Library" className="relative flex min-h-0 flex-1">
-        <div className="bg-card border-border flex min-w-0 flex-1 flex-col overflow-hidden border-t">
-          <DataTableScroller>
-            {recent && (
-              <ContinueBanner
-                entry={recent}
-                played={playedLabel(recent.lastPlayed)}
-                gameRunning={gameRunning}
-                onOpen={() => onOpen(recent.id)}
-                onRun={() => onRun(recent.id)}
-                onStop={() => onStop(recent.id, recent.name)}
-              />
-            )}
-            <LibraryToolbar
-              filter={filter}
-              counts={counts}
-              sort={sort}
-              view={view}
-              onFilter={setFilter}
-              onSort={setSort}
-              onView={setView}
+      <PagePanel label="Library">
+        <DataTableScroller>
+          {recent && (
+            <ContinueBanner
+              entry={recent}
+              played={playedLabel(recent.lastPlayed)}
+              gameRunning={gameRunning}
+              onOpen={() => onOpen(recent.id)}
+              onRun={() => onRun(recent.id)}
+              onStop={() => onStop(recent.id, recent.name)}
             />
-            {shelves.map((id) => (
-              <Shelf
-                key={id}
-                title={SHELF_TITLES[id]}
-                items={items[id]}
-                view={view}
-                failure={null}
-              />
-            ))}
-            {loaded && shelves.length === 0 && (
-              <p className="text-muted-foreground px-6 py-8 text-center">
-                {searching ? NO_MATCH : EMPTY[filter]}
-              </p>
-            )}
-          </DataTableScroller>
-        </div>
-      </section>
+          )}
+          <LibraryToolbar
+            filter={filter}
+            counts={counts}
+            sort={sort}
+            view={view}
+            onFilter={setFilter}
+            onSort={setSort}
+            onView={setView}
+          />
+          {shelves.map((id) => (
+            <Shelf
+              key={id}
+              title={SHELF_TITLES[id]}
+              items={items[id]}
+              view={view}
+              failure={null}
+            />
+          ))}
+          {loaded && shelves.length === 0 && (
+            <EmptyState>{searching ? NO_MATCH : EMPTY[filter]}</EmptyState>
+          )}
+        </DataTableScroller>
+      </PagePanel>
       <ContextMenu
         at={menuEntry && menu?.open ? menu.at : null}
-        label={menuEntry?.name ?? "Modpack"}
+        label={menuEntry?.name ?? "Instance"}
         onClose={() => setMenu((shown) => shown && { ...shown, open: false })}
       >
         {menuEntry && (
@@ -279,6 +280,7 @@ export function LibraryPage({
         featuredFailed={library.featuredFailed}
         membership={membership}
         curseforge={curseforge}
+        content={content}
         onInstallPack={onInstallPack}
         onCreated={created}
         onImported={imported}

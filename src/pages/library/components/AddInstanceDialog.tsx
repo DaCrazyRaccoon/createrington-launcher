@@ -17,11 +17,14 @@ import {
   Download,
   ExternalLink,
   LoaderCircle,
-  Search,
-  X,
 } from "lucide-react";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
+import {
+  firstSite,
+  offeredSites,
+  type ContentPreferences,
+} from "@/lib/settings";
 import { openApplyPage } from "@/lib/launcher";
 import {
   fileVersion,
@@ -47,8 +50,17 @@ import type { FeaturedPack } from "@/lib/packs";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ContentIcon, SiteDot } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
-import { DialogContent } from "@/components/ui/dialog";
+import {
+  DialogBottom as Footer,
+  DialogContent,
+  DialogNotice,
+  DialogTop as Header,
+} from "@/components/ui/dialog";
+import { Muted } from "@/components/ui/muted";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
+import { SearchField } from "@/components/ui/search-field";
 import {
   SegmentTab,
   UnderlineTab,
@@ -58,11 +70,6 @@ import {
   ContentDetail,
   type DetailWording,
 } from "@/pages/modpack/contents/components/ContentDetail";
-import {
-  DialogBottom as Footer,
-  DialogTop as Header,
-  Muted,
-} from "@/pages/modpack/contents/components/content-dialog";
 import {
   Choice,
   Field,
@@ -90,6 +97,7 @@ interface AddInstanceDialogProps {
   featuredFailed: boolean;
   membership: Membership;
   curseforge: CurseforgeAccess | null;
+  content: ContentPreferences;
   onInstallPack: (pack: FeaturedPack) => Promise<void>;
   onCreated: (instance: Instance) => Promise<void>;
   onImported: (started: ImportStarted) => Promise<void>;
@@ -131,9 +139,7 @@ const PACK_WORDING: DetailWording = {
 };
 
 const LOADING_ROWS = 7;
-const ROW =
-  "group/art grid h-14 grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center";
-const INTERACTIVE = "button, a, [role=menuitem]";
+const ROW = "grid-cols-[minmax(0,1fr)_7.5rem_8.5rem]";
 const NOTE =
   "NeoForge, Forge, Fabric and Quilt modpacks, Minecraft 1.19 and newer";
 const UNAVAILABLE = "The Createrington modpacks cannot be loaded right now";
@@ -193,29 +199,11 @@ function PackRow({
   action: ReactNode;
   onOpen?: () => void;
 }) {
-  const opens = onOpen !== undefined;
   return (
-    <div
-      role={opens ? "button" : undefined}
-      tabIndex={opens ? 0 : undefined}
-      aria-label={opens ? `Open the detail of ${name}` : undefined}
-      className={cn(
-        ROW,
-        "border-border/60 border-b outline-none",
-        opens &&
-          "hover:bg-accent/40 focus-visible:outline-ring cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2",
-      )}
-      onClick={(event) => {
-        if ((event.target as Element).closest(INTERACTIVE)) return;
-        onOpen?.();
-      }}
-      onKeyDown={(event) => {
-        if (!opens || event.target !== event.currentTarget) return;
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onOpen();
-        }
-      }}
+    <ListRow
+      label={`Open the detail of ${name}`}
+      className={ROW}
+      onOpen={onOpen}
     >
       <div className="flex min-w-0 items-center gap-3 pr-3 pl-5">
         <ContentIcon
@@ -241,7 +229,7 @@ function PackRow({
         {middle}
       </div>
       <div className="flex justify-end pr-5">{action}</div>
-    </div>
+    </ListRow>
   );
 }
 
@@ -249,7 +237,7 @@ function LoadingRows() {
   return (
     <>
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <div key={index} className={cn(ROW, "border-border/60 border-b")}>
+        <ListRow key={index} className={ROW}>
           <div className="flex items-center gap-3 pr-3 pl-5">
             <Skeleton className="size-9 rounded-md" />
             <div className="flex flex-col gap-1.5">
@@ -263,7 +251,7 @@ function LoadingRows() {
           <div className="flex justify-end pr-5">
             <Skeleton className="h-8 w-17" />
           </div>
-        </div>
+        </ListRow>
       ))}
     </>
   );
@@ -271,20 +259,23 @@ function LoadingRows() {
 
 function MembersOnly({ membership }: { membership: Membership }) {
   return (
-    <div className="text-muted-foreground flex flex-col items-center gap-3 px-4 py-8 text-center">
-      <p>{membership === "banned" ? BANNED : MEMBERS_ONLY}</p>
-      {membership === "not-a-member" && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="mb-1"
-          onClick={() => openApplyPage().catch(() => undefined)}
-        >
-          Apply to join
-          <ExternalLink />
-        </Button>
-      )}
-    </div>
+    <EmptyState
+      action={
+        membership === "not-a-member" && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="mb-1"
+            onClick={() => openApplyPage().catch(() => undefined)}
+          >
+            Apply to join
+            <ExternalLink />
+          </Button>
+        )
+      }
+    >
+      {membership === "banned" ? BANNED : MEMBERS_ONLY}
+    </EmptyState>
   );
 }
 
@@ -309,11 +300,7 @@ function FeaturedRows({
     return <MembersOnly membership={membership} />;
   }
   if (failed) {
-    return (
-      <p className="text-muted-foreground px-4 py-8 text-center">
-        {UNAVAILABLE}
-      </p>
-    );
+    return <EmptyState>{UNAVAILABLE}</EmptyState>;
   }
   if (featured === null) return <LoadingRows />;
   const wanted = search.trim().toLocaleLowerCase();
@@ -321,11 +308,7 @@ function FeaturedRows({
     (pack) => wanted === "" || pack.name.toLocaleLowerCase().includes(wanted),
   );
   if (shown.length === 0) {
-    return (
-      <p className="text-muted-foreground px-4 py-8 text-center">
-        Nothing matches.
-      </p>
-    );
+    return <EmptyState>Nothing matches.</EmptyState>;
   }
   return (
     <>
@@ -403,6 +386,7 @@ function PackDetail({
 
 function ModpacksTab({
   add,
+  sites,
   featured,
   featuredFailed,
   membership,
@@ -414,6 +398,7 @@ function ModpacksTab({
   onOpenSettings,
 }: {
   add: AddInstance;
+  sites: typeof SITES;
   featured: FeaturedEntry[] | null;
   featuredFailed: boolean;
   membership: Membership;
@@ -424,7 +409,6 @@ function ModpacksTab({
   onOpen: (hit: PackHit) => void;
   onOpenSettings: () => void;
 }) {
-  const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const resultsKey = add.resultsKey;
 
@@ -443,20 +427,22 @@ function ModpacksTab({
   return (
     <>
       <div className="flex shrink-0 items-center gap-3 px-5 pt-3">
-        <Tabs
-          value={add.packSite}
-          className="contents"
-          onValueChange={(next) => add.setPackSite(next as PackSite)}
-        >
-          <TabsList aria-label="Site" className="h-8 p-0.5">
-            {SITES.map((site) => (
-              <SegmentTab key={site.id} value={site.id}>
-                <PackSiteDot site={site.id} />
-                {site.label}
-              </SegmentTab>
-            ))}
-          </TabsList>
-        </Tabs>
+        {sites.length > 1 && (
+          <Tabs
+            value={add.packSite}
+            className="contents"
+            onValueChange={(next) => add.setPackSite(next as PackSite)}
+          >
+            <TabsList aria-label="Site" className="h-8 p-0.5">
+              {sites.map((site) => (
+                <SegmentTab key={site.id} value={site.id}>
+                  <PackSiteDot site={site.id} />
+                  {site.label}
+                </SegmentTab>
+              ))}
+            </TabsList>
+          </Tabs>
+        )}
         <div className="flex-1" />
         <div
           className={cn("flex items-center gap-3", !searching && "invisible")}
@@ -465,36 +451,16 @@ function ModpacksTab({
           <FiltersButton add={add} />
         </div>
       </div>
-      <div className="relative shrink-0 px-5 py-3">
-        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-7.5 size-4 -translate-y-1/2" />
-        <Input
-          ref={searchInput}
+      <div className="shrink-0 px-5 py-3">
+        <SearchField
           autoFocus
           value={add.text}
+          label={`Search modpacks on ${label}`}
           placeholder={`Search modpacks on ${label}`}
-          aria-label={`Search modpacks on ${label}`}
-          className="h-8 pr-8 pl-8"
           disabled={unavailable}
-          onChange={(event) => add.setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") add.submit();
-          }}
+          onChange={add.setText}
+          onSubmit={add.submit}
         />
-        {add.text && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Clear search"
-            className="text-muted-foreground hover:text-foreground absolute top-1/2 right-6 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
-            onClick={() => {
-              add.setText("");
-              searchInput.current?.focus();
-            }}
-          >
-            <X />
-          </Button>
-        )}
       </div>
       <div
         ref={list}
@@ -525,9 +491,7 @@ function ModpacksTab({
         ) : add.results === null ? (
           <LoadingRows />
         ) : add.results.projects.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            Nothing matches.
-          </p>
+          <EmptyState>Nothing matches.</EmptyState>
         ) : (
           <div className={cn(add.loading && "opacity-60")}>
             {add.results.projects.map((hit) => {
@@ -678,7 +642,7 @@ function CustomTab({
         </div>
       </div>
       {notice && (
-        <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+        <DialogNotice>
           <Notice title={notice}>
             <Button
               variant="outline"
@@ -690,7 +654,7 @@ function CustomTab({
               {custom.failure ? "Dismiss" : "Retry"}
             </Button>
           </Notice>
-        </div>
+        </DialogNotice>
       )}
       <Footer>
         <span className="flex-1" />
@@ -719,6 +683,7 @@ function AddInstanceBody({
   featuredFailed,
   membership,
   curseforge,
+  content,
   onInstallPack,
   onCreated,
   onImported,
@@ -730,10 +695,17 @@ function AddInstanceBody({
   const [creating, setCreating] = useState<string | null>(null);
   const [failed, setFailed] = useState<FeaturedFailure | null>(null);
   const noCurseforge = curseforge === "none";
+  const blockedSite = noCurseforge ? "curseforge" : null;
+  const offered = offeredSites(content, blockedSite);
+  const sites = SITES.filter((site) =>
+    site.id === "createrington"
+      ? content.createrington
+      : offered.includes(site.id),
+  );
   const add = useAddInstance(
     onCreated,
-    noCurseforge ? "modrinth" : "curseforge",
-    noCurseforge ? "curseforge" : null,
+    firstSite(content, blockedSite),
+    blockedSite,
   );
   const file = usePackFile(tab === "import", onCreated);
   const importing = useImport(tab === "import", onImported);
@@ -795,6 +767,7 @@ function AddInstanceBody({
       {tab === "modpacks" ? (
         <ModpacksTab
           add={add}
+          sites={sites}
           featured={featured}
           featuredFailed={featuredFailed}
           membership={membership}
@@ -826,6 +799,7 @@ export function AddInstanceDialog({
   featuredFailed,
   membership,
   curseforge,
+  content,
   onInstallPack,
   onCreated,
   onImported,
@@ -847,6 +821,7 @@ export function AddInstanceDialog({
       >
         {open && (
           <AddInstanceBody
+            content={content}
             featured={featured}
             featuredFailed={featuredFailed}
             membership={membership}

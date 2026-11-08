@@ -21,4 +21,8 @@ export type Backup = {
    */
   madeAt: number;
   bytes: number;
+  /**
+   * Made by the launcher once the game had ended. Only these are removed to keep the last few.
+   */
+  automatic: boolean;
 };

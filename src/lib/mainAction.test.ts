@@ -107,8 +107,16 @@ describe("doorOf", () => {
     expect(buttonLabel(IDLE, state, "apply")).toBe("Apply to join");
     expect(buttonLabel(IDLE, state, "banned")).toBe("Not available");
     expect(buttonLabel(IDLE, state)).toBe("Install");
-    const playing: Activity = { status: "playing", joined: true };
+    const playing: Activity = {
+      status: "playing",
+      joined: true,
+      backingUp: false,
+    };
     expect(buttonLabel(playing, state, "apply")).toBe("Stop");
+    expect(summary(playing, state)).toBe("Running");
+    const backingUp: Activity = { ...playing, backingUp: true };
+    expect(buttonLabel(backingUp, state)).toBe("Backing up");
+    expect(summary(backingUp, state)).toBe("Backing up");
   });
 });
 
@@ -200,8 +208,12 @@ describe("locksContent", () => {
   });
 
   test("a running game locks", () => {
-    expect(locksContent({ status: "playing", joined: false })).toBe(true);
-    expect(locksContent({ status: "playing", joined: true })).toBe(true);
+    expect(
+      locksContent({ status: "playing", joined: false, backingUp: false }),
+    ).toBe(true);
+    expect(
+      locksContent({ status: "playing", joined: true, backingUp: true }),
+    ).toBe(true);
   });
 });
 
@@ -218,7 +230,7 @@ describe("statusProgress", () => {
 
   test("a run that waits says whose install it waits for", () => {
     expect(statusProgress(status("modpack"))).toEqual({
-      label: "Waiting for another modpack to finish",
+      label: "Waiting for another instance to finish",
       done: 0,
       total: 0,
       filesDone: 0,

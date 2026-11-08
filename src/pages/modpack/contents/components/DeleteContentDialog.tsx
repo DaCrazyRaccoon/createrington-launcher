@@ -10,6 +10,8 @@ import {
   Checkbox,
 } from "@createrington/ui";
 import { AlertDialogContent } from "@/components/ui/dialog";
+import { Note } from "@/components/ui/note";
+import { RowLabel } from "@/components/ui/row";
 import { TriangleAlert } from "lucide-react";
 import type { Deletion } from "@/pages/modpack/contents/hooks/use-content-actions";
 import { displayName, type ContentRow } from "@/lib/contents";
@@ -74,14 +76,14 @@ export function DeleteContentDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {neededBy.length > 0 && (
-          <div className="border-primary/35 bg-primary/8 flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-[13px]">
+          <Note tone="primary" className="items-start">
             <TriangleAlert className="text-primary mt-px size-[18px] shrink-0" />
             <p>
               <span className="font-semibold">{listed(neededBy)}</span>{" "}
               {neededBy.length > 1 ? "require" : "requires"} it and may stop
               working without it.
             </p>
-          </div>
+          </Note>
         )}
         {plan.onlyNeeded.length > 0 && (
           <div className="flex flex-col gap-0.5">
@@ -90,10 +92,7 @@ export function DeleteContentDialog({
               {several ? "them" : "it"} too?
             </p>
             {plan.onlyNeeded.map((path) => (
-              <label
-                key={path}
-                className="hover:bg-accent/50 flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2"
-              >
+              <RowLabel key={path} className="h-9 gap-2.5 px-2">
                 <Checkbox
                   checked={chosen.has(path)}
                   onCheckedChange={() => onToggle(path)}
@@ -102,13 +101,13 @@ export function DeleteContentDialog({
                 <span className="text-muted-foreground min-w-0 truncate text-xs">
                   {itemAt(path)?.name ?? fileNameOf(path)}
                 </span>
-              </label>
+              </RowLabel>
             ))}
           </div>
         )}
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onConfirm}>
+          <AlertDialogAction tone="destructive" onClick={onConfirm}>
             Delete
           </AlertDialogAction>
         </AlertDialogFooter>

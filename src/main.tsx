@@ -4,9 +4,23 @@ import App from "@/App";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Toasts } from "@/components/toasts";
 import { guardAgainstBrowser } from "@/lib/browserGuard";
+import { chooseFrame, followWindowFrame } from "@/lib/frame";
+import { chooseMotion, followSystemMotion } from "@/lib/motion";
+import { getLauncherSettings } from "@/lib/settings";
+import { chooseTheme, followSystemTheme } from "@/lib/theme";
 import "@/index.css";
 
 if (import.meta.env.PROD) guardAgainstBrowser();
+followSystemMotion();
+followSystemTheme();
+followWindowFrame();
+getLauncherSettings()
+  .then(({ reduceMotion, theme, systemWindowFrame }) => {
+    chooseMotion(reduceMotion);
+    chooseTheme(theme);
+    chooseFrame(systemWindowFrame);
+  })
+  .catch(() => undefined);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

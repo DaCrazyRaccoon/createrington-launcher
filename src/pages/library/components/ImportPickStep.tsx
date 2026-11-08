@@ -22,11 +22,14 @@ import {
   type ImportHolding,
 } from "@/lib/importing";
 import { ContentIcon } from "@/components/content-tiles";
-import { Notice } from "@/components/ui/notice";
 import {
   DialogBottom as Footer,
+  DialogNotice,
   DialogTop as Header,
-} from "@/pages/modpack/contents/components/content-dialog";
+} from "@/components/ui/dialog";
+import { SummaryCard } from "@/components/ui/info-card";
+import { Notice } from "@/components/ui/notice";
+import { RowLabel } from "@/components/ui/row";
 import type { Importing } from "@/pages/library/hooks/use-import";
 
 const KIND_ROWS = 12;
@@ -48,10 +51,11 @@ function KindRow({
   const amount = holdingAmount(holding, importing.sizes);
   const label = KIND_LABELS[holding.kind];
   return (
-    <label
+    <RowLabel
+      disabled={!present}
       className={cn(
-        "grid h-[50px] grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md pr-2.5 pl-2",
-        present ? "hover:bg-accent/50 cursor-pointer" : "opacity-50",
+        "grid h-[50px] grid-cols-[1rem_minmax(0,1fr)_auto] gap-x-3 pr-2.5 pl-2",
+        !present && "opacity-50",
       )}
     >
       <Checkbox
@@ -69,7 +73,7 @@ function KindRow({
       <span className="text-muted-foreground w-16 text-right text-[13px] whitespace-nowrap tabular-nums">
         {amount === null ? <Skeleton className="ml-auto h-3.5 w-11" /> : amount}
       </span>
-    </label>
+    </RowLabel>
   );
 }
 
@@ -125,20 +129,16 @@ export function ImportPickStep({
         </DialogDescription>
       </Header>
       <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-4">
-        <div className="border-border bg-muted/40 flex items-center gap-3 rounded-lg border p-3">
-          <ContentIcon sources={[found.iconUrl]} className="size-9" />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex min-w-0 items-center gap-2 leading-[18px]">
-              <span className="truncate font-medium">{found.name}</span>
-              <span className="text-muted-foreground shrink-0 text-xs">
-                {launcherLabel(found)}
-              </span>
-            </span>
-            <span className="text-muted-foreground truncate text-xs leading-4">
+        <SummaryCard
+          icon={<ContentIcon sources={[found.iconUrl]} className="size-9" />}
+          name={found.name}
+          aside={launcherLabel(found)}
+          line={
+            <span className="truncate">
               {packLine(found)} · {fullGameLine(found)}
             </span>
-          </div>
-        </div>
+          }
+        />
         <p className="text-muted-foreground text-[13px] leading-5">
           {becomesLine(found, !copiesOnly)}
         </p>
@@ -162,7 +162,7 @@ export function ImportPickStep({
         </div>
       </div>
       {importing.failure && (
-        <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+        <DialogNotice>
           <Notice title={importing.failure}>
             <Button
               variant="outline"
@@ -172,7 +172,7 @@ export function ImportPickStep({
               Dismiss
             </Button>
           </Notice>
-        </div>
+        </DialogNotice>
       )}
       <Footer>
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">

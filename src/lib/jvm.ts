@@ -2,55 +2,15 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type { JavaInfo } from "./generated/JavaInfo";
 import type { JavaSetting } from "./generated/JavaSetting";
 import type { JvmSettings } from "./generated/JvmSettings";
+import type { LauncherJvm } from "./generated/LauncherJvm";
+import type { LauncherValues } from "./generated/LauncherValues";
+import type { OptionsChange } from "./generated/OptionsChange";
 import type { OtherJava } from "./generated/OtherJava";
-import { invokeFor } from "./instances";
+import { backupsKey } from "./backups";
+import { launcherWindowKey } from "./gameWindow";
+import { hooksKey } from "./hooks";
 
 export type { JavaInfo, JavaSetting, JvmSettings, OtherJava };
-
-export function getJvm(instance: string): Promise<JvmSettings> {
-  return invokeFor<JvmSettings>("jvm_get", instance);
-}
-
-export function setJvmJava(
-  instance: string,
-  path: string | null,
-): Promise<JvmSettings> {
-  return invokeFor<JvmSettings>("jvm_set_java", instance, { path });
-}
-
-export function setJvmFlags(
-  instance: string,
-  flags: string,
-): Promise<JvmSettings> {
-  return invokeFor<JvmSettings>("jvm_set_flags", instance, { flags });
-}
-
-export function setJvmFlagsOn(
-  instance: string,
-  on: boolean,
-): Promise<JvmSettings> {
-  return invokeFor<JvmSettings>("jvm_set_flags_on", instance, { on });
-}
-
-export function setJvmEnvironment(
-  instance: string,
-  environment: string,
-): Promise<JvmSettings> {
-  return invokeFor<JvmSettings>("jvm_set_environment", instance, {
-    environment,
-  });
-}
-
-export function setJvmEnvironmentOn(
-  instance: string,
-  on: boolean,
-): Promise<JvmSettings> {
-  return invokeFor<JvmSettings>("jvm_set_environment_on", instance, { on });
-}
-
-export function resetJvm(instance: string): Promise<JvmSettings> {
-  return invokeFor<JvmSettings>("jvm_reset", instance);
-}
 
 export function chooseJavaFile(): Promise<string | null> {
   return open({ multiple: false, directory: false, title: "Choose a Java" });
@@ -62,12 +22,25 @@ export function javaName(java: JavaInfo): string {
     : `Java ${java.version}`;
 }
 
-export function isJvmDefault(settings: JvmSettings): boolean {
-  return (
-    settings.java.kind === "launcher" &&
-    settings.extraFlags === "" &&
-    settings.extraFlagsOn &&
-    settings.environment === "" &&
-    settings.environmentOn
-  );
+export function flagsInEffect(jvm: JvmSettings): string {
+  return jvm.extraFlagsOn ? jvm.extraFlags : jvm.launcherFlags;
+}
+
+export function flagsOffChange(jvm: JvmSettings): OptionsChange {
+  return jvm.launcherFlags === ""
+    ? { extraFlagsOn: false }
+    : { extraFlags: "", extraFlagsOn: true };
+}
+
+export function launcherKeyOf(launcher: LauncherValues): string {
+  const jvm: LauncherJvm = launcher.jvm;
+  return [
+    launcher.memory.launcherMb,
+    jvm.java.kind === "own" ? jvm.java.path : "",
+    jvm.extraFlagsOn ? jvm.extraFlags : "",
+    jvm.environmentOn ? jvm.environment : "",
+    hooksKey(launcher.hooks),
+    launcherWindowKey(launcher),
+    backupsKey(launcher),
+  ].join("\n");
 }

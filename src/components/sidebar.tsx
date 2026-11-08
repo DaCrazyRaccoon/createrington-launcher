@@ -34,7 +34,7 @@ import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Navigation, Page } from "@/hooks/use-navigation";
 import type { Library } from "@/pages/library/hooks/use-library";
-import type { Profile } from "@/lib/auth";
+import { samePlayer, type Account, type Profile } from "@/lib/auth";
 import { isCutOff } from "@/lib/cutOff";
 import { statusTone } from "@/lib/library";
 import { BANNED_HINT, percent } from "@/lib/mainAction";
@@ -43,6 +43,8 @@ import { Hint } from "@/components/ui/hint";
 import { InstanceMenu } from "@/components/instance-menu";
 import { PlayerHead } from "@/components/player-head";
 import { StatusDot } from "@/components/status-dot";
+import { NavItem } from "@/components/ui/nav-item";
+import { Row } from "@/components/ui/row";
 import { StillImage } from "@/components/ui/still-image";
 
 const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
@@ -64,17 +66,27 @@ interface SidebarProps {
   navigation: Navigation;
   update: LauncherUpdate;
   profile: Profile;
+  accounts: Account[];
+  downloading: boolean;
   version: string | null;
-  schematics: boolean;
+  hidden: Page[];
+  contentUpdates: number;
   onToggle: () => void;
   onOpenInstance: (id: string) => void;
   onStop: () => void;
+  onSwitch: (account: string) => void;
   onSignOut: () => void;
+  onOpenSettings: () => void;
   onReleaseNotes?: () => void;
 }
 
 const PLAYING_HINT = "The game is running";
+const SWITCH_WAITS = "Wait for the downloads to finish";
 const NEWER_NOTE = "Update available";
+
+function updatesNote(count: number): string {
+  return count === 1 ? "1 update available" : `${count} updates available`;
+}
 
 function actionIcon(action: MainAction) {
   if (action.playing) return <Square />;
@@ -127,15 +139,14 @@ function SidebarItem({
         collapsed || note !== undefined || isCutOff(labelText.current)
       }
     >
-      <button
-        type="button"
+      <NavItem
         aria-label={collapsed || note ? named : undefined}
         aria-disabled={disabled || undefined}
         aria-current={current ? "page" : undefined}
+        current={current}
         className={cn(
-          "text-muted-foreground hover:text-foreground flex w-full items-center gap-2.5 rounded-md text-left hover:bg-white/5",
+          "h-auto font-normal",
           section ? "min-h-9 px-1.5 py-0.5" : "min-h-11 p-1.5",
-          current && "bg-secondary text-foreground hover:bg-secondary",
           collapsed && "px-1",
           className,
         )}
@@ -171,7 +182,7 @@ function SidebarItem({
             {trailing}
           </>
         )}
-      </button>
+      </NavItem>
     </Hint>
   );
 }
@@ -202,7 +213,7 @@ function SidebarAction({
     >
       <span className={cn("mb-1 flex flex-col", !collapsed && "mx-1.5")}>
         <Button
-          variant={action.playing ? "destructive" : "default"}
+          tone={action.playing ? "destructive" : undefined}
           aria-label={collapsed ? action.label : undefined}
           aria-disabled={banned || undefined}
           className={cn(
@@ -210,7 +221,9 @@ function SidebarAction({
             collapsed && "px-0",
             banned && "opacity-60",
           )}
-          disabled={blocked || (action.busy && !action.playing)}
+          disabled={
+            blocked || (action.busy && !action.playing) || action.backingUp
+          }
           onClick={action.playing ? onStop : banned ? undefined : action.run}
         >
           {!collapsed && action.label}
@@ -230,15 +243,24 @@ export function Sidebar({
   navigation,
   update,
   profile,
+  accounts,
+  downloading,
   version,
-  schematics,
+  hidden,
+  contentUpdates,
   onToggle,
   onOpenInstance,
   onStop,
+  onSwitch,
   onSignOut,
+  onOpenSettings,
   onReleaseNotes,
 }: SidebarProps) {
   const offer = update.available;
+  const others = accounts.filter(
+    (account) => !samePlayer(account.uuid, profile.uuid),
+  );
+  const handsOver = downloading && others.length > 0;
   const modpackName = useRef<HTMLSpanElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const inLibrary = navigation.inLibrary;
@@ -269,7 +291,7 @@ export function Sidebar({
         )}
         onClick={onToggle}
       >
-        <span className="group-focus-visible:bg-foreground absolute inset-y-0 left-[3px] w-0.5 group-hover:bg-white/15" />
+        <span className="absolute inset-y-0 left-[3px] w-0.5 outline-1 -outline-offset-1 outline-transparent group-hover:bg-selected group-focus-visible:outline-focus" />
       </button>
 
       <div className="mb-3.5 flex flex-col gap-2">
@@ -283,12 +305,11 @@ export function Sidebar({
           onOpen={onOpenInstance}
           onOpenLibrary={() => navigation.go("library")}
         >
-          <button
-            type="button"
+          <Row
             aria-label={collapsed ? headName : undefined}
+            selected={menuOpen}
             className={cn(
-              "group/art flex min-h-11 w-full items-center gap-2.5 rounded-md px-1.5 py-1 text-left hover:bg-white/5",
-              menuOpen && "bg-secondary hover:bg-secondary",
+              "group/art min-h-11 w-full gap-2.5 px-1.5 py-1",
               collapsed && "justify-center px-0",
             )}
           >
@@ -335,7 +356,7 @@ export function Sidebar({
                 <ChevronsUpDown className="text-muted-foreground mr-1 size-4 shrink-0" />
               </>
             )}
-          </button>
+          </Row>
         </InstanceMenu>
         {!inLibrary && (
           <SidebarAction
@@ -349,37 +370,43 @@ export function Sidebar({
 
       {!inLibrary && (
         <nav
-          aria-label="Sections of this modpack"
+          aria-label="Sections of this instance"
           className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
         >
-          {SECTIONS.filter(
-            (section) => section.page !== "schematics" || schematics,
-          ).map((section) => {
-            const newer = section.page === "versions" && action.behind;
-            return (
-              <SidebarItem
-                key={section.page}
-                section
-                icon={
-                  newer && collapsed ? (
-                    <ArrowUp className="text-primary size-[18px]" />
-                  ) : (
-                    <section.icon className="size-[18px]" />
-                  )
-                }
-                label={section.label}
-                note={newer ? NEWER_NOTE : undefined}
-                current={navigation.page === section.page}
-                collapsed={collapsed}
-                trailing={
-                  newer && (
-                    <ArrowUp className="text-primary mr-1 size-4 shrink-0" />
-                  )
-                }
-                onClick={() => navigation.go(section.page)}
-              />
-            );
-          })}
+          {SECTIONS.filter((section) => !hidden.includes(section.page)).map(
+            (section) => {
+              const note =
+                section.page === "versions" && action.behind
+                  ? NEWER_NOTE
+                  : section.page === "contents" && contentUpdates > 0
+                    ? updatesNote(contentUpdates)
+                    : undefined;
+              const newer = note !== undefined;
+              return (
+                <SidebarItem
+                  key={section.page}
+                  section
+                  icon={
+                    newer && collapsed ? (
+                      <ArrowUp className="text-primary size-[18px]" />
+                    ) : (
+                      <section.icon className="size-[18px]" />
+                    )
+                  }
+                  label={section.label}
+                  note={note}
+                  current={navigation.page === section.page}
+                  collapsed={collapsed}
+                  trailing={
+                    newer && (
+                      <ArrowUp className="text-primary mr-1 size-4 shrink-0" />
+                    )
+                  }
+                  onClick={() => navigation.go(section.page)}
+                />
+              );
+            },
+          )}
         </nav>
       )}
 
@@ -392,19 +419,20 @@ export function Sidebar({
           onClick={() => navigation.go("library")}
         />
       )}
-      <SidebarItem
-        icon={<Server className="size-[18px]" />}
-        label="Servers"
-        current={navigation.page === "servers"}
-        collapsed={collapsed}
-        onClick={() => navigation.go("servers")}
-      />
+      {!hidden.includes("servers") && (
+        <SidebarItem
+          icon={<Server className="size-[18px]" />}
+          label="Servers"
+          current={navigation.page === "servers"}
+          collapsed={collapsed}
+          onClick={() => navigation.go("servers")}
+        />
+      )}
       <SidebarItem
         icon={<Settings className="size-[18px]" />}
         label="Settings"
-        current={navigation.page === "settings"}
         collapsed={collapsed}
-        onClick={() => navigation.go("settings")}
+        onClick={onOpenSettings}
       />
       {offer && (
         <SidebarItem
@@ -445,11 +473,44 @@ export function Sidebar({
             trailing={<ChevronsUpDown className="mr-1 size-4 shrink-0" />}
           />
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="start" className="min-w-44">
-          <DropdownMenuItem onSelect={onSignOut}>
-            <LogOut />
-            Sign out
-          </DropdownMenuItem>
+        <DropdownMenuContent side="top" align="start" className="min-w-52">
+          {others.map((account) => (
+            <Hint
+              key={account.uuid}
+              text={SWITCH_WAITS}
+              side="right"
+              when={() => downloading}
+            >
+              <DropdownMenuItem
+                aria-disabled={downloading}
+                className="aria-disabled:cursor-default aria-disabled:opacity-50"
+                onSelect={(event) => {
+                  if (downloading) event.preventDefault();
+                  else onSwitch(account.uuid);
+                }}
+              >
+                <PlayerHead
+                  skinUrl={account.skinUrl}
+                  className="size-4 rounded-[2px]"
+                />
+                <span className="truncate">{account.name}</span>
+              </DropdownMenuItem>
+            </Hint>
+          ))}
+          {others.length > 0 && <DropdownMenuSeparator />}
+          <Hint text={SWITCH_WAITS} side="right" when={() => handsOver}>
+            <DropdownMenuItem
+              aria-disabled={handsOver}
+              className="aria-disabled:cursor-default aria-disabled:opacity-50"
+              onSelect={(event) => {
+                if (handsOver) event.preventDefault();
+                else onSignOut();
+              }}
+            >
+              <LogOut />
+              Sign out
+            </DropdownMenuItem>
+          </Hint>
           {version && (
             <>
               <DropdownMenuSeparator />

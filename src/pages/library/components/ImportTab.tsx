@@ -1,6 +1,5 @@
-import { useRef } from "react";
-import { Button, cn, Input, Skeleton } from "@createrington/ui";
-import { ChevronRight, FileUp, LoaderCircle, Search, X } from "lucide-react";
+import { Button, cn, Skeleton } from "@createrington/ui";
+import { ChevronRight, FileUp, LoaderCircle, X } from "lucide-react";
 import { siteLabel } from "@/lib/contents";
 import {
   gameLine,
@@ -15,13 +14,18 @@ import { packGameLine } from "@/lib/modpacks";
 import { useToday } from "@/hooks/use-today";
 import { ContentIcon, PackageTile } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
+import { Caption } from "@/components/ui/caption";
+import { DialogBottom as Footer, DialogNotice } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SummaryCard } from "@/components/ui/info-card";
+import { ListRow, ListRowButton } from "@/components/ui/list-row";
+import { NavItem } from "@/components/ui/nav-item";
 import { Notice } from "@/components/ui/notice";
-import { DialogBottom as Footer } from "@/pages/modpack/contents/components/content-dialog";
+import { SearchField } from "@/components/ui/search-field";
 import type { Importing, ImportSource } from "@/pages/library/hooks/use-import";
 import type { PackFile } from "@/pages/library/hooks/use-pack-file";
 
-const ROW =
-  "grid h-14 w-full grid-cols-[minmax(0,1fr)_5rem_4.5rem_1.5rem] items-center";
+const ROW = "grid-cols-[minmax(0,1fr)_5rem_4.5rem_1.5rem]";
 const LOADING_ROWS = 4;
 const NOT_INSTALLED: Record<OtherLauncher, string> = {
   curseforge: "The CurseForge app is not installed on this computer.",
@@ -46,22 +50,12 @@ function RailButton({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-current={current ? "true" : undefined}
-      className={cn(
-        "focus-visible:outline-ring flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-medium outline-none focus-visible:outline-2",
-        current
-          ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-      )}
-      onClick={onClick}
-    >
+    <NavItem current={current} onClick={onClick}>
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <span className="text-muted-foreground text-xs tabular-nums">
         {count}
       </span>
-    </button>
+    </NavItem>
   );
 }
 
@@ -71,9 +65,7 @@ function Rail({ importing }: { importing: Importing }) {
       aria-label="Import from"
       className="border-border flex w-47 shrink-0 flex-col gap-0.5 border-r px-2 py-3"
     >
-      <p className="text-muted-foreground px-2 pt-1 pb-1.5 text-xs font-semibold tracking-wider uppercase">
-        Launchers
-      </p>
+      <Caption className="px-2 pt-1 pb-1.5">Launchers</Caption>
       {OTHER_LAUNCHERS.map(({ id, label }) => {
         const scan = importing.scans[id];
         const count =
@@ -105,7 +97,7 @@ function LoadingRows() {
   return (
     <>
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <div key={index} className={cn(ROW, "border-border/60 border-b pl-4")}>
+        <ListRow key={index} className={cn(ROW, "pl-4")}>
           <div className="flex items-center gap-3">
             <Skeleton className="size-9 rounded-md" />
             <div className="flex flex-col gap-1.5">
@@ -113,7 +105,7 @@ function LoadingRows() {
               <Skeleton className="h-3 w-56" />
             </div>
           </div>
-        </div>
+        </ListRow>
       ))}
     </>
   );
@@ -129,13 +121,9 @@ function FoundRow({
   onPick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={`Import ${found.name}`}
-      className={cn(
-        ROW,
-        "border-border/60 hover:bg-accent/40 focus-visible:outline-ring border-b pr-3 pl-4 text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2",
-      )}
+    <ListRowButton
+      label={`Import ${found.name}`}
+      className={cn(ROW, "pr-3 pl-4")}
       onClick={onPick}
     >
       <span className="flex min-w-0 items-center gap-3 pr-3">
@@ -156,7 +144,7 @@ function FoundRow({
         {playedOn(found.lastPlayed, new Date(today))}
       </span>
       <ChevronRight className="text-muted-foreground size-4 justify-self-end" />
-    </button>
+    </ListRowButton>
   );
 }
 
@@ -167,7 +155,6 @@ function LauncherPane({
   launcher: OtherLauncher;
   importing: Importing;
 }) {
-  const searchInput = useRef<HTMLInputElement>(null);
   const today = useToday();
   const scan = importing.scans[launcher];
   const label = OTHER_LAUNCHERS.find(({ id }) => id === launcher)?.label;
@@ -177,48 +164,24 @@ function LauncherPane({
     scan !== undefined && scan !== "failed" && scan.found.length === 0;
   return (
     <>
-      <div className="relative shrink-0 px-4 py-3">
-        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-6.5 size-4 -translate-y-1/2" />
-        <Input
-          ref={searchInput}
+      <div className="shrink-0 px-4 py-3">
+        <SearchField
           value={importing.query}
+          label={`Search the instances of the ${label}`}
           placeholder={`Search instances in the ${label}`}
-          aria-label={`Search the instances of the ${label}`}
-          className="h-8 pr-8 pl-8"
           disabled={notInstalled || empty}
-          onChange={(event) => importing.setQuery(event.target.value)}
+          onChange={importing.setQuery}
         />
-        {importing.query && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Clear search"
-            className="text-muted-foreground hover:text-foreground absolute top-1/2 right-5 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
-            onClick={() => {
-              importing.setQuery("");
-              searchInput.current?.focus();
-            }}
-          >
-            <X />
-          </Button>
-        )}
       </div>
       <div className="border-border min-h-0 flex-1 overflow-y-auto border-t">
         {scan === undefined ? (
           <LoadingRows />
         ) : notInstalled ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            {NOT_INSTALLED[launcher]}
-          </p>
+          <EmptyState>{NOT_INSTALLED[launcher]}</EmptyState>
         ) : empty ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            {NOTHING_FOUND[launcher]}
-          </p>
+          <EmptyState>{NOTHING_FOUND[launcher]}</EmptyState>
         ) : importing.shown && importing.shown.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            Nothing matches.
-          </p>
+          <EmptyState>Nothing matches.</EmptyState>
         ) : (
           importing.shown?.map((found) => (
             <FoundRow
@@ -239,29 +202,29 @@ function FilePane({ file }: { file: PackFile }) {
   if (file.path && preview) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
-        <div className="border-border bg-muted/40 flex items-center gap-3 rounded-lg border p-3 text-sm">
-          <PackageTile className="size-9" />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate leading-[18px] font-medium">
-              {preview.name}
-            </span>
-            <span className="text-muted-foreground truncate text-xs leading-4">
+        <SummaryCard
+          icon={<PackageTile className="size-9" />}
+          name={preview.name}
+          line={
+            <span className="truncate">
               {siteLabel(preview.site)} · {preview.version} ·{" "}
               {packGameLine(preview.game)} · {preview.files}{" "}
               {preview.files === 1 ? "file" : "files"}
             </span>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Choose another file"
-            className="text-muted-foreground"
-            disabled={file.adding}
-            onClick={file.clear}
-          >
-            <X />
-          </Button>
-        </div>
+          }
+          action={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Choose another file"
+              className="text-muted-foreground"
+              disabled={file.adding}
+              onClick={file.clear}
+            >
+              <X />
+            </Button>
+          }
+        />
         <p className="text-muted-foreground truncate text-[13px]">
           {file.path}
         </p>
@@ -343,7 +306,7 @@ export function ImportTab({
         </div>
       </div>
       {failure ? (
-        <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+        <DialogNotice>
           <Notice title={failure}>
             <Button
               variant="outline"
@@ -355,12 +318,12 @@ export function ImportTab({
               Dismiss
             </Button>
           </Notice>
-        </div>
+        </DialogNotice>
       ) : (
         unavailable && (
-          <div className="border-border flex shrink-0 justify-end border-t px-5 py-3">
+          <DialogNotice>
             <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
-          </div>
+          </DialogNotice>
         )
       )}
       <Footer>

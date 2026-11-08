@@ -1,18 +1,20 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use launcher_install::{Instance, LaunchProfile};
 use serde::Serialize;
 
 use crate::{
     error::GameError,
-    game::{save_own, settings_of, Game},
+    game::{settings_of, Game},
     java::{self, JavaInfo},
     jvm,
-    settings::{self, InstanceSettings},
+    settings::{self, InstanceSettings, LauncherSettings},
 };
 
 /// Minecraft versions built for Java 8 do not start on a newer Java.
 const JAVA_8_ONLY: u32 = 8;
+const LAUNCHERS_OWN_INSTEAD: &str =
+    "The launcher's own Java starts the game instead of the one picked in Settings.";
 
 /// What the window needs besides the instance to show and change how Java runs its game.
 #[derive(Clone, Copy)]
@@ -28,8 +30,11 @@ pub struct JvmContext<'a> {
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum JavaSetting {
-    /// The launcher's own Java for the Minecraft version. `java` is `None` until the version is installed.
-    Launcher { java: Option<JavaInfo> },
+    /// The launcher's setting: the Java picked in Settings when it can start this game, else the launcher's own for the Minecraft version. `java` is the one that starts the game, `None` until the version is installed; `problem` says why the picked one cannot.
+    Launcher {
+        java: Option<JavaInfo>,
+        problem: Option<String>,
+    },
     /// A Java the player picked. `problem` says why it cannot start the game, when it cannot.
     Own {
         path: String,
@@ -56,15 +61,33 @@ pub struct OtherJava {
 pub struct JvmSettings {
     pub java: JavaSetting,
     pub other_javas: Vec<OtherJava>,
-    /// The player's own JVM flags as typed.
+    /// The flags the launcher's settings pass to a game without flags of its own. Empty when they are off.
+    pub launcher_flags: String,
+    /// The environment variables of the launcher's settings, as `launcher_flags`.
+    pub launcher_environment: String,
+    /// The instance's own JVM flags as typed.
     pub extra_flags: String,
-    /// Whether the extra flags are passed to the game.
+    /// Whether the game gets the instance's own flags instead of the launcher's.
     pub extra_flags_on: bool,
-    /// Environment variables for the game, `NAME=value` pairs as typed.
+    /// The instance's own environment variables, `NAME=value` pairs as typed.
     pub environment: String,
     pub environment_on: bool,
     /// The major Java version the Minecraft version asks for, once it is installed.
     pub needed_major: Option<u32>,
+}
+
+/// How Java runs the game of every instance without a setting of its own, as the Settings window shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct LauncherJvm {
+    /// The launcher's own Java, with nothing known about it, or the one picked in Settings.
+    pub java: JavaSetting,
+    pub extra_flags: String,
+    /// Whether the flags are passed to the game. Off until the player turns it on.
+    pub extra_flags_on: bool,
+    pub environment: String,
+    pub environment_on: bool,
 }
 
 /// What a launch starts Java with.
@@ -78,126 +101,89 @@ pub(crate) struct Jvm {
     pub note: String,
 }
 
+/// The flags and the environment the game of an instance gets: its own when it has them, else the launcher's when they are on.
+struct InEffect {
+    flags: String,
+    environment: String,
+}
+
+impl InEffect {
+    fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
+        let pick = |own_on: bool, own_text: &str, launcher_on: bool, launcher_text: &str| match (
+            own_on,
+            launcher_on,
+        ) {
+            (true, _) => own_text.to_owned(),
+            (false, true) => launcher_text.to_owned(),
+            (false, false) => String::new(),
+        };
+        Self {
+            flags: pick(
+                own.flags_own(),
+                &own.extra_jvm_flags,
+                launcher.extra_jvm_flags_on,
+                &launcher.extra_jvm_flags,
+            ),
+            environment: pick(
+                own.environment_own(),
+                &own.environment,
+                launcher.environment_on,
+                &launcher.environment,
+            ),
+        }
+    }
+}
+
 impl Game {
     /// How Java runs the game of this instance and what else it could run with.
     pub async fn jvm(&self, instance: &Instance, context: JvmContext<'_>) -> JvmSettings {
-        let own = {
+        let (launcher, own) = {
             let _saving = self.saving.lock().await;
-            self.settings(instance).await.1
+            self.settings(instance).await
         };
-        self.jvm_settings(instance, &own, context).await
+        self.jvm_settings(instance, &launcher, &own, context).await
     }
 
-    /// Picks the Java that starts this instance's game: `None` for the launcher's own, else a `java` or `javaw` executable, which is checked first.
-    pub async fn set_java(
+    /// The `java` or `javaw` executable next to `picked` that is to start the game, once it answers and can run the game of `profile`.
+    pub(crate) async fn usable_java(
         &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        picked: Option<PathBuf>,
-    ) -> Result<JvmSettings, GameError> {
-        let chosen = match picked {
-            None => None,
-            Some(picked) => {
-                let path = java::preferred(&picked);
-                let java = self.java.probe(&path).await.map_err(|problem| {
-                    GameError::Java(format!("This program cannot start the game. {problem}"))
-                })?;
-                if let Some(problem) = mismatch(&java, context.profile) {
-                    return Err(GameError::Java(problem));
-                }
-                Some(path)
-            }
-        };
-        self.change(instance, context, |own| own.java_path = chosen)
+        picked: &Path,
+        profile: Option<&LaunchProfile>,
+    ) -> Result<PathBuf, GameError> {
+        let path = java::preferred(picked);
+        let java = self.java.probe(&path).await.map_err(|problem| {
+            GameError::Java(format!("This program cannot start the game. {problem}"))
+        })?;
+        match mismatch(&java, profile) {
+            Some(problem) => Err(GameError::Java(problem)),
+            None => Ok(path),
+        }
+    }
+
+    /// What `path` is, once it answers as Java and can run the game of `profile`, else why not.
+    async fn fit(&self, path: &Path, profile: Option<&LaunchProfile>) -> Result<JavaInfo, String> {
+        let java = self
+            .java
+            .probe(path)
             .await
-    }
-
-    /// Stores the player's own JVM flags, once none of them is the launcher's to set.
-    pub async fn set_extra_flags(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        flags: String,
-    ) -> Result<JvmSettings, GameError> {
-        jvm::check_flags(&jvm::split_flags(&flags)?)?;
-        self.change(instance, context, |own| {
-            own.extra_jvm_flags = flags.trim().to_owned();
-        })
-        .await
-    }
-
-    /// Passes the player's own JVM flags to the game, or keeps them without passing them.
-    pub async fn set_extra_flags_on(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        on: bool,
-    ) -> Result<JvmSettings, GameError> {
-        self.change(instance, context, |own| own.extra_jvm_flags_on = on)
-            .await
-    }
-
-    /// Stores the environment variables the game gets, `NAME=value` pairs, once every one is well formed.
-    pub async fn set_environment(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        environment: String,
-    ) -> Result<JvmSettings, GameError> {
-        jvm::split_environment(&environment)?;
-        self.change(instance, context, |own| {
-            own.environment = environment.trim().to_owned();
-        })
-        .await
-    }
-
-    /// Gives the game the environment variables, or keeps them without.
-    pub async fn set_environment_on(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        on: bool,
-    ) -> Result<JvmSettings, GameError> {
-        self.change(instance, context, |own| own.environment_on = on)
-            .await
-    }
-
-    /// Puts the Java, the flags and the environment of this instance back to the defaults.
-    pub async fn reset_jvm(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-    ) -> Result<JvmSettings, GameError> {
-        self.change(instance, context, InstanceSettings::reset_jvm)
-            .await
-    }
-
-    async fn change(
-        &self,
-        instance: &Instance,
-        context: JvmContext<'_>,
-        apply: impl FnOnce(&mut InstanceSettings),
-    ) -> Result<JvmSettings, GameError> {
-        let _saving = self.saving.lock().await;
-        let (_, mut own) = self.settings_to_change(instance).await?;
-        apply(&mut own);
-        save_own(instance, &own)
-            .await
-            .map_err(GameError::Settings)?;
-        drop(_saving);
-        Ok(self.jvm_settings(instance, &own, context).await)
+            .map_err(|problem| problem.to_string())?;
+        match mismatch(&java, profile) {
+            Some(problem) => Err(problem),
+            None => Ok(java),
+        }
     }
 
     pub(crate) async fn jvm_for_launch(
         &self,
+        launcher: &LauncherSettings,
         own: &InstanceSettings,
         profile: &LaunchProfile,
     ) -> Result<Jvm, GameError> {
-        let (java, info) = match &own.java_path {
-            Some(path) => {
+        let (java, info) = match (&own.java_path, &launcher.java_path) {
+            (Some(path), _) => {
                 let java = self.java.probe(path).await.map_err(|problem| {
                     GameError::Java(format!(
-                        "The Java picked for this modpack cannot start it. {problem} Pick another in Options."
+                        "The Java picked for this instance cannot start it. {problem} Pick another in Options."
                     ))
                 })?;
                 if let Some(problem) = mismatch(&java, Some(profile)) {
@@ -207,26 +193,29 @@ impl Game {
                 }
                 (path.clone(), Some(java))
             }
-            None => (profile.java.clone(), None),
+            (None, Some(path)) => match self.fit(path, Some(profile)).await {
+                Ok(java) => (path.clone(), Some(java)),
+                Err(problem) => {
+                    log::warn!(
+                        "the Java picked in Settings cannot start this game, the launcher's own does: {problem}"
+                    );
+                    (profile.java.clone(), None)
+                }
+            },
+            (None, None) => (profile.java.clone(), None),
         };
-        let flags = match own.extra_jvm_flags_on {
-            true => jvm::split_flags(&own.extra_jvm_flags).unwrap_or_else(|refused| {
-                log::warn!(
-                    "the stored flags are not usable, the game runs without them: {refused}"
-                );
-                Vec::new()
-            }),
-            false => Vec::new(),
-        };
-        let environment = match own.environment_on {
-            true => jvm::split_environment(&own.environment).unwrap_or_else(|refused| {
+        let in_effect = InEffect::of(launcher, own);
+        let flags = jvm::split_flags(&in_effect.flags).unwrap_or_else(|refused| {
+            log::warn!("the stored flags are not usable, the game runs without them: {refused}");
+            Vec::new()
+        });
+        let environment =
+            jvm::split_environment(&in_effect.environment).unwrap_or_else(|refused| {
                 log::warn!(
                     "the stored environment is not usable, the game runs without it: {refused}"
                 );
                 Vec::new()
-            }),
-            false => Vec::new(),
-        };
+            });
         let mut note = match &info {
             Some(java) => format!("Java {} at {}", java.version, java.path),
             None => java.display().to_string(),
@@ -249,9 +238,10 @@ impl Game {
         })
     }
 
-    async fn jvm_settings(
+    pub(crate) async fn jvm_settings(
         &self,
         instance: &Instance,
+        launcher: &LauncherSettings,
         own: &InstanceSettings,
         context: JvmContext<'_>,
     ) -> JvmSettings {
@@ -276,27 +266,70 @@ impl Game {
                 java,
             });
         }
+        let launcher_only = InEffect::of(launcher, &InstanceSettings::default());
         JvmSettings {
-            java: self.java_setting(own, context).await,
+            java: self.java_setting(launcher, own, context).await,
             other_javas,
+            launcher_flags: launcher_only.flags,
+            launcher_environment: launcher_only.environment,
             extra_flags: own.extra_jvm_flags.clone(),
-            extra_flags_on: own.extra_jvm_flags_on,
+            extra_flags_on: own.flags_own(),
             environment: own.environment.clone(),
-            environment_on: own.environment_on,
+            environment_on: own.environment_own(),
             needed_major: context.profile.map(|profile| profile.java_major),
         }
     }
 
-    async fn java_setting(&self, own: &InstanceSettings, context: JvmContext<'_>) -> JavaSetting {
-        let Some(path) = &own.java_path else {
+    /// The launcher's Java settings as the Settings window shows them, with the picked Java asked what it is.
+    pub(crate) async fn launcher_jvm(&self, launcher: &LauncherSettings) -> LauncherJvm {
+        let java = match &launcher.java_path {
+            Some(path) => self.own_java(path, None).await,
+            None => JavaSetting::Launcher {
+                java: None,
+                problem: None,
+            },
+        };
+        LauncherJvm {
+            java,
+            extra_flags: launcher.extra_jvm_flags.clone(),
+            extra_flags_on: launcher.extra_jvm_flags_on,
+            environment: launcher.environment.clone(),
+            environment_on: launcher.environment_on,
+        }
+    }
+
+    async fn java_setting(
+        &self,
+        launcher: &LauncherSettings,
+        own: &InstanceSettings,
+        context: JvmContext<'_>,
+    ) -> JavaSetting {
+        if let Some(path) = &own.java_path {
+            return self.own_java(path, context.profile).await;
+        }
+        let Some(path) = &launcher.java_path else {
             return JavaSetting::Launcher {
                 java: self.launcher_java(context).await,
+                problem: None,
             };
         };
+        match self.fit(path, context.profile).await {
+            Ok(java) => JavaSetting::Launcher {
+                java: Some(java),
+                problem: None,
+            },
+            Err(problem) => JavaSetting::Launcher {
+                java: self.launcher_java(context).await,
+                problem: Some(format!("{problem} {LAUNCHERS_OWN_INSTEAD}")),
+            },
+        }
+    }
+
+    async fn own_java(&self, path: &Path, profile: Option<&LaunchProfile>) -> JavaSetting {
         match self.java.probe(path).await {
             Ok(java) => JavaSetting::Own {
                 path: path.to_string_lossy().into_owned(),
-                problem: mismatch(&java, context.profile),
+                problem: mismatch(&java, profile),
                 java: Some(java),
             },
             Err(problem) => JavaSetting::Own {
@@ -356,6 +389,8 @@ mod tests {
                 instance: "All the Mods 10".into(),
                 java: None,
             }],
+            launcher_flags: "-XX:+UseZGC".into(),
+            launcher_environment: String::new(),
             extra_flags: String::new(),
             extra_flags_on: true,
             environment: String::new(),
@@ -373,14 +408,69 @@ mod tests {
             })
         );
         assert_eq!(value["otherJavas"][0]["instance"], "All the Mods 10");
+        assert_eq!(value["launcherFlags"], "-XX:+UseZGC");
         assert_eq!(value["extraFlagsOn"], true);
         assert_eq!(value["environmentOn"], false);
         assert_eq!(value["neededMajor"], 21);
-        let launcher = serde_json::to_value(JavaSetting::Launcher { java: None }).unwrap();
+        let launcher = serde_json::to_value(JavaSetting::Launcher {
+            java: None,
+            problem: None,
+        })
+        .unwrap();
         assert_eq!(
             launcher,
-            serde_json::json!({ "kind": "launcher", "java": null })
+            serde_json::json!({ "kind": "launcher", "java": null, "problem": null })
         );
+    }
+
+    #[test]
+    fn the_instances_own_flags_and_environment_come_before_the_launchers() {
+        let launcher = LauncherSettings {
+            extra_jvm_flags: "-XX:+UseZGC".into(),
+            extra_jvm_flags_on: true,
+            environment: "A=1".into(),
+            environment_on: true,
+            ..LauncherSettings::default()
+        };
+        let untouched = InstanceSettings::default();
+        let in_effect = InEffect::of(&launcher, &untouched);
+        assert_eq!(in_effect.flags, "-XX:+UseZGC");
+        assert_eq!(in_effect.environment, "A=1");
+
+        let own = InstanceSettings {
+            extra_jvm_flags: "-Dfoo=bar".into(),
+            environment: "B=2".into(),
+            ..InstanceSettings::default()
+        };
+        let in_effect = InEffect::of(&launcher, &own);
+        assert_eq!(in_effect.flags, "-Dfoo=bar");
+        assert_eq!(in_effect.environment, "B=2");
+
+        let none = InstanceSettings {
+            extra_jvm_flags_on: Some(true),
+            environment_on: Some(true),
+            ..InstanceSettings::default()
+        };
+        let in_effect = InEffect::of(&launcher, &none);
+        assert_eq!(in_effect.flags, "");
+        assert_eq!(in_effect.environment, "");
+
+        let kept = InstanceSettings {
+            extra_jvm_flags: "-Dfoo=bar".into(),
+            extra_jvm_flags_on: Some(false),
+            ..InstanceSettings::default()
+        };
+        assert_eq!(InEffect::of(&launcher, &kept).flags, "-XX:+UseZGC");
+
+        let off = LauncherSettings {
+            extra_jvm_flags_on: false,
+            environment_on: false,
+            ..launcher
+        };
+        let in_effect = InEffect::of(&off, &untouched);
+        assert_eq!(in_effect.flags, "");
+        assert_eq!(in_effect.environment, "");
+        assert_eq!(InEffect::of(&off, &own).flags, "-Dfoo=bar");
     }
 
     #[test]

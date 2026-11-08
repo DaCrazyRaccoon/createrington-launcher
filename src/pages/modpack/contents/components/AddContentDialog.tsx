@@ -6,12 +6,21 @@ import {
   Dialog,
   DialogDescription,
   DialogTitle,
-  Input,
   Skeleton,
   Tabs,
   TabsList,
 } from "@createrington/ui";
-import { DialogContent } from "@/components/ui/dialog";
+import {
+  DialogBottom as Footer,
+  DialogContent,
+  DialogTop as Header,
+} from "@/components/ui/dialog";
+import { Muted } from "@/components/ui/muted";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ListRow } from "@/components/ui/list-row";
+import { Pill } from "@/components/ui/pill";
+import { RowLabel } from "@/components/ui/row";
+import { SearchField } from "@/components/ui/search-field";
 import {
   SegmentTab,
   UnderlineTab,
@@ -24,8 +33,6 @@ import {
   Download,
   ExternalLink,
   LoaderCircle,
-  Search,
-  X,
 } from "lucide-react";
 import {
   useAddContent,
@@ -46,13 +53,14 @@ import {
   type PlannedDependency,
 } from "@/lib/contents";
 import type { CurseforgeAccess } from "@/lib/curseforge";
+import {
+  firstSite,
+  offeredSites,
+  type ContentPreferences,
+  type ReleaseLevel,
+} from "@/lib/settings";
 import { openPage as open } from "@/lib/links";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import {
-  DialogBottom as Footer,
-  DialogTop as Header,
-  Muted,
-} from "@/pages/modpack/contents/components/content-dialog";
 import { ContentIcon, PlannedFile, SiteDot } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
@@ -81,6 +89,7 @@ interface AddContentDialogProps {
   dragging: boolean;
   blocked: boolean;
   curseforge: CurseforgeAccess | null;
+  content: ContentPreferences;
   contents: unknown;
   track: <T>(operation: Promise<T>) => Promise<T>;
   onInstallStart: () => void;
@@ -98,12 +107,8 @@ const KINDS: { id: ContentKind; label: string; noun: string }[] = [
 
 const IMPORT_TAB = "import";
 
-const SITES: ContentSite[] = ["curseforge", "modrinth"];
-
 const LOADING_ROWS = 8;
-const ROW =
-  "group/art grid h-14 grid-cols-[minmax(0,1fr)_5.5rem_8.5rem] items-center";
-const INTERACTIVE = "button, a, [role=menuitem]";
+const ROW = "grid-cols-[minmax(0,1fr)_5.5rem_8.5rem]";
 
 type RowState = "install" | "planning" | "installing" | "pack" | "installed";
 
@@ -166,25 +171,10 @@ function HitRow({
   onOpen: (hit: ContentHit) => void;
 }) {
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={`Open the detail of ${hit.name}`}
-      className={cn(
-        ROW,
-        "border-border/60 hover:bg-accent/40 focus-visible:outline-ring cursor-pointer border-b outline-none focus-visible:outline-2 focus-visible:-outline-offset-2",
-      )}
-      onClick={(event) => {
-        if ((event.target as Element).closest(INTERACTIVE)) return;
-        onOpen(hit);
-      }}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onOpen(hit);
-        }
-      }}
+    <ListRow
+      label={`Open the detail of ${hit.name}`}
+      className={ROW}
+      onOpen={() => onOpen(hit)}
     >
       <div className="flex min-w-0 items-center gap-3 pr-3 pl-5">
         <ContentIcon
@@ -218,7 +208,7 @@ function HitRow({
           onInstall={onInstall}
         />
       </div>
-    </div>
+    </ListRow>
   );
 }
 
@@ -226,7 +216,7 @@ function LoadingRows() {
   return (
     <>
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <div key={index} className={cn(ROW, "border-border/60 border-b")}>
+        <ListRow key={index} className={ROW}>
           <div className="flex items-center gap-3 pr-3 pl-5">
             <Skeleton className="size-9 rounded-md" />
             <div className="flex flex-col gap-1.5">
@@ -240,7 +230,7 @@ function LoadingRows() {
           <div className="flex justify-end pr-5">
             <Skeleton className="h-8 w-17" />
           </div>
-        </div>
+        </ListRow>
       ))}
     </>
   );
@@ -280,17 +270,10 @@ function DependencyRow({
   const grid =
     "group/art grid h-12 grid-cols-[1rem_2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-md pr-3 pl-2";
   const line = (text: string) => (
-    <span className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs">
-      <span
-        className={cn(
-          "shrink-0 rounded-full border px-1.5 text-[10px] leading-4 font-medium",
-          dependency.required
-            ? "border-primary/30 bg-primary/15 text-primary"
-            : "border-border bg-muted text-muted-foreground",
-        )}
-      >
+    <span className="text-muted-foreground flex h-5 min-w-0 items-center gap-1.5 text-xs">
+      <Pill tone={dependency.required ? "primary" : "neutral"}>
         {dependency.required ? "Required" : "Optional"}
-      </span>
+      </Pill>
       <span className="truncate">{text}</span>
     </span>
   );
@@ -298,7 +281,7 @@ function DependencyRow({
   switch (dependency.state) {
     case "install":
       return (
-        <label className={cn(grid, "hover:bg-accent/50 cursor-pointer")}>
+        <RowLabel className={grid}>
           <Checkbox
             checked={chosen}
             aria-label={`Install ${name}`}
@@ -312,7 +295,7 @@ function DependencyRow({
           <span className="text-muted-foreground text-[13px] tabular-nums">
             {formatSize(dependency.file.size)}
           </span>
-        </label>
+        </RowLabel>
       );
     case "present":
       return (
@@ -353,7 +336,7 @@ function DependencyRow({
           {icon}
           <span className="flex min-w-0 flex-col">
             {title}
-            {line("no file fits this modpack")}
+            {line("no file fits this instance")}
           </span>
           <Muted>Not available</Muted>
         </div>
@@ -441,6 +424,7 @@ function AddContentBody({
   dragging,
   blocked,
   curseforge,
+  content,
   contents,
   track,
   onInstallStart,
@@ -450,6 +434,7 @@ function AddContentBody({
   onOpenSettings,
 }: Omit<AddContentDialogProps, "open">) {
   const noCurseforge = curseforge === "none";
+  const blockedSite = noCurseforge ? "curseforge" : null;
   const importing = useContentImport(instance, track, onReload, onClose);
   const [importOpen, setImportOpen] = useState(dropped !== null);
   const handled = useRef<number | null>(null);
@@ -464,8 +449,8 @@ function AddContentBody({
   const add = useAddContent(
     instance,
     kind,
-    noCurseforge ? "modrinth" : "curseforge",
-    noCurseforge ? "curseforge" : null,
+    firstSite(content, blockedSite),
+    blockedSite,
     track,
     onInstallStart,
     onLostFailure,
@@ -478,6 +463,8 @@ function AddContentBody({
         instance={instance}
         blocked={blocked}
         noCurseforge={noCurseforge}
+        sites={offeredSites(content, blockedSite)}
+        releases={content.releases}
         add={add}
         importing={importing}
         importOpen={importOpen}
@@ -501,6 +488,8 @@ function AddContentSteps({
   instance,
   blocked,
   noCurseforge,
+  sites,
+  releases,
   add,
   importing,
   importOpen,
@@ -512,6 +501,8 @@ function AddContentSteps({
   instance: string;
   blocked: boolean;
   noCurseforge: boolean;
+  sites: ContentSite[];
+  releases: ReleaseLevel;
   add: AddContent;
   importing: ContentImport;
   importOpen: boolean;
@@ -521,7 +512,6 @@ function AddContentSteps({
   onOpenSettings: () => void;
 }) {
   const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const resultsKey = add.resultsKey;
   const asked = useMemo(() => detailsOfInstance(instance), [instance]);
@@ -542,7 +532,7 @@ function AddContentSteps({
       <DialogDescription className="sr-only">
         {importOpen
           ? "Add mods, resource packs and shaders from files on this computer"
-          : `Search ${SITE_LABELS[add.site]} and install content into the modpack`}
+          : `Search ${SITE_LABELS[add.site]} and install content into the instance`}
       </DialogDescription>
       <Tabs
         value={importOpen ? IMPORT_TAB : add.kind}
@@ -618,6 +608,7 @@ function AddContentSteps({
         installing={add.installing === key || add.planning === key}
         failure={add.failure}
         refreshKey={add.installedNow}
+        releases={releases}
         onBack={() => setDetailOf(null)}
         onInstall={(file) => add.installFile(hit, file)}
         onDismissFailure={add.dismissFailure}
@@ -633,51 +624,32 @@ function AddContentSteps({
     <>
       {header}
       <div className="flex shrink-0 items-center gap-3 px-5 py-3">
-        <Tabs
-          value={add.site}
-          className="contents"
-          onValueChange={(next) => add.setSite(next as ContentSite)}
-        >
-          <TabsList aria-label="Site" className="h-8 p-0.5">
-            {SITES.map((id) => (
-              <SegmentTab key={id} value={id}>
-                <SiteDot site={id} />
-                {SITE_LABELS[id]}
-              </SegmentTab>
-            ))}
-          </TabsList>
-        </Tabs>
-        <div className="relative min-w-0 flex-1">
-          <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-          <Input
-            ref={searchInput}
-            autoFocus
-            value={add.text}
-            placeholder={`Search ${noun} on ${SITE_LABELS[add.site]}`}
-            aria-label={`Search ${noun} on ${SITE_LABELS[add.site]}`}
-            className="h-8 pr-8 pl-8"
-            disabled={unavailable}
-            onChange={(event) => add.setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") add.submit();
-            }}
-          />
-          {add.text && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Clear search"
-              className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 hover:bg-transparent dark:hover:bg-transparent"
-              onClick={() => {
-                add.setText("");
-                searchInput.current?.focus();
-              }}
-            >
-              <X />
-            </Button>
-          )}
-        </div>
+        {sites.length > 1 && (
+          <Tabs
+            value={add.site}
+            className="contents"
+            onValueChange={(next) => add.setSite(next as ContentSite)}
+          >
+            <TabsList aria-label="Site" className="h-8 p-0.5">
+              {sites.map((id) => (
+                <SegmentTab key={id} value={id}>
+                  <SiteDot site={id} />
+                  {SITE_LABELS[id]}
+                </SegmentTab>
+              ))}
+            </TabsList>
+          </Tabs>
+        )}
+        <SearchField
+          autoFocus
+          value={add.text}
+          label={`Search ${noun} on ${SITE_LABELS[add.site]}`}
+          placeholder={`Search ${noun} on ${SITE_LABELS[add.site]}`}
+          className="min-w-0 flex-1"
+          disabled={unavailable}
+          onChange={add.setText}
+          onSubmit={add.submit}
+        />
         <div
           className={cn("flex items-center gap-3", unavailable && "invisible")}
         >
@@ -704,9 +676,7 @@ function AddContentSteps({
         ) : add.results === null ? (
           <LoadingRows />
         ) : add.results.projects.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-8 text-center">
-            Nothing matches.
-          </p>
+          <EmptyState>Nothing matches.</EmptyState>
         ) : (
           <div className={cn(add.loading && "opacity-60")}>
             {add.results.projects.map((hit) => (
@@ -755,6 +725,7 @@ export function AddContentDialog({
   dragging,
   blocked,
   curseforge,
+  content,
   contents,
   track,
   onInstallStart,
@@ -785,6 +756,7 @@ export function AddContentDialog({
             dragging={dragging}
             blocked={blocked}
             curseforge={curseforge}
+            content={content}
             contents={contents}
             track={track}
             onInstallStart={onInstallStart}

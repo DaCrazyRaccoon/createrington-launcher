@@ -11,7 +11,7 @@ pub use content::{
     ContentEnvironment, ContentFile, ContentFileBatch, ContentFiles, ContentFilters,
     ContentFingerprints, ContentKind, ContentLinks, ContentLoader, ContentPage,
     ContentProjectDetails, ContentProjects, ContentQuery, ContentSearch, ContentSort,
-    ContentTarget, FingerprintMatch, ProjectHit, ReleaseType, CONTENT_CATEGORIES_MAX,
+    ContentTarget, FingerprintMatch, ProjectHit, ReleaseLevel, ReleaseType, CONTENT_CATEGORIES_MAX,
     CONTENT_FILES_MAX, CONTENT_FINGERPRINTS_MAX, CONTENT_MAX_PAGE_SIZE, CONTENT_PAGE_SIZE,
     CONTENT_PROJECTS_MAX,
 };
