@@ -6,6 +6,8 @@ import {
   type Setting,
   type SettingsSection,
 } from "@/lib/settingsSearch";
+import { ScrollFade } from "@/pages/settings/components/ScrollFade";
+import { useScrollEdges } from "@/pages/settings/hooks/use-scroll-edges";
 import { Caption } from "@/components/ui/caption";
 import { Muted } from "@/components/ui/muted";
 import { NavItem } from "@/components/ui/nav-item";
@@ -44,6 +46,7 @@ export function SettingsNav({ sections, onFind }: SettingsNavProps) {
   const [picked, setPicked] = useState<string | null>(null);
   const found = searchSettings(sections, text);
   const groups = groupsOf(sections);
+  const [area, edges] = useScrollEdges<HTMLDivElement>();
 
   function pick(section: NavSection, setting: Setting) {
     setPicked(setting.id);
@@ -61,59 +64,63 @@ export function SettingsNav({ sections, onFind }: SettingsNavProps) {
           if (first) pick(first.section, first.settings[0]);
         }}
       />
-      <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        {!searchesSettings(text) ? (
-          <div className="flex flex-col gap-3">
-            {groups.map(({ title, sections: listed }) => (
-              <div key={title ?? ""} className="flex flex-col gap-0.5">
-                {title && (
-                  <Caption as="h3" className="flex h-7 items-center px-2.5">
-                    {title}
+      <div className="relative -mx-2 flex min-h-0 flex-1 flex-col">
+        <ScrollFade side="top" colour="from-sidebar" shown={edges.above} />
+        <ScrollFade side="bottom" colour="from-sidebar" shown={edges.below} />
+        <div ref={area} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {!searchesSettings(text) ? (
+            <div className="flex flex-col gap-3">
+              {groups.map(({ title, sections: listed }) => (
+                <div key={title ?? ""} className="flex flex-col gap-0.5">
+                  {title && (
+                    <Caption as="h3" className="flex h-7 items-center px-2.5">
+                      {title}
+                    </Caption>
+                  )}
+                  <SideTabsList aria-label={title ?? "Settings"}>
+                    {listed.map(({ id, label, icon: Icon }) => (
+                      <SideTab key={id} value={id}>
+                        <Icon />
+                        {label}
+                      </SideTab>
+                    ))}
+                  </SideTabsList>
+                </div>
+              ))}
+            </div>
+          ) : found.length === 0 ? (
+            <p className="px-2.5 py-2">
+              <Muted>No settings found</Muted>
+            </p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {found.map(({ section, settings }) => (
+                <div key={section.id} className="flex flex-col gap-0.5">
+                  <Caption
+                    as="h3"
+                    className="flex h-7 items-center gap-2 px-2.5 [&_svg]:size-3.5"
+                  >
+                    <section.icon />
+                    {section.label}
                   </Caption>
-                )}
-                <SideTabsList aria-label={title ?? "Settings"}>
-                  {listed.map(({ id, label, icon: Icon }) => (
-                    <SideTab key={id} value={id}>
-                      <Icon />
-                      {label}
-                    </SideTab>
-                  ))}
-                </SideTabsList>
-              </div>
-            ))}
-          </div>
-        ) : found.length === 0 ? (
-          <p className="px-2.5 py-2">
-            <Muted>No settings found</Muted>
-          </p>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {found.map(({ section, settings }) => (
-              <div key={section.id} className="flex flex-col gap-0.5">
-                <Caption
-                  as="h3"
-                  className="flex h-7 items-center gap-2 px-2.5 [&_svg]:size-3.5"
-                >
-                  <section.icon />
-                  {section.label}
-                </Caption>
-                <ul className="flex flex-col gap-0.5">
-                  {settings.map((setting) => (
-                    <li key={setting.id}>
-                      <NavItem
-                        current={picked === setting.id}
-                        className="h-auto min-h-9 py-2 leading-snug"
-                        onClick={() => pick(section, setting)}
-                      >
-                        {setting.name}
-                      </NavItem>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        )}
+                  <ul className="flex flex-col gap-0.5">
+                    {settings.map((setting) => (
+                      <li key={setting.id}>
+                        <NavItem
+                          current={picked === setting.id}
+                          className="h-auto min-h-9 py-2 leading-snug"
+                          onClick={() => pick(section, setting)}
+                        >
+                          {setting.name}
+                        </NavItem>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </>
   );
