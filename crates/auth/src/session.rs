@@ -692,15 +692,19 @@ impl Auth {
     /// is `None`. An error means the app refuses this build, or that the sign-in has run out
     /// and the player has to sign in again.
     pub async fn app_access_token(&self) -> Result<Option<String>, AuthError> {
-        if let Some(token) = self.valid_app_token().await {
-            return Ok(Some(token));
+        Ok(self.app_access().await?.map(|(token, _)| token))
+    }
+
+    async fn app_access(&self) -> Result<Option<(String, String)>, AuthError> {
+        if let Some(access) = self.valid_app_access().await {
+            return Ok(Some(access));
         }
         if !self.may_ask_for_a_session().await {
             return Ok(None);
         }
         let _flow = self.flow.lock().await;
-        if let Some(token) = self.valid_app_token().await {
-            return Ok(Some(token));
+        if let Some(access) = self.valid_app_access().await {
+            return Ok(Some(access));
         }
         if !self.may_ask_for_a_session().await {
             return Ok(None);
@@ -732,7 +736,7 @@ impl Auth {
             }
         };
         match renewed {
-            Ok(Some(_)) => Ok(self.valid_app_token().await),
+            Ok(Some(_)) => Ok(self.valid_app_access().await),
             Ok(None) => {
                 log::info!("the Minecraft session could not be renewed, a new sign-in is needed");
                 Err(AuthError::SessionExpired)
@@ -781,9 +785,9 @@ impl Auth {
     }
 
     /// The bearer for one call, or why there is none: what the app would answer a player it turned away, without asking it.
-    async fn app_token_for_a_call(&self) -> Result<String, ApiError> {
-        match self.app_access_token().await {
-            Ok(Some(token)) => Ok(token),
+    async fn app_token_for_a_call(&self) -> Result<(String, String), ApiError> {
+        match self.app_access().await {
+            Ok(Some(access)) => Ok(access),
             Ok(None) => Err(match self.membership().await {
                 Some(Membership::NotAMember) => turned_away(ErrorCode::NotAMember),
                 Some(Membership::Banned) => turned_away(ErrorCode::Banned),
@@ -802,9 +806,8 @@ impl Auth {
         F: Fn(String) -> Asked + Send + Sync,
         Asked: Future<Output = Result<T, ApiError>> + Send,
     {
-        let token = self.app_token_for_a_call().await?;
-        let owner = self.active_uuid();
-        let answer = match ask(token.clone()).await {
+        let (token, owner) = self.app_token_for_a_call().await?;
+        let (owner, answer) = match ask(token.clone()).await {
             Err(error)
                 if matches!(
                     error.code(),
@@ -814,9 +817,10 @@ impl Auth {
                 ) =>
             {
                 self.drop_app_token(&token).await;
-                ask(self.app_token_for_a_call().await?).await
+                let (token, owner) = self.app_token_for_a_call().await?;
+                (owner, ask(token).await)
             }
-            answer => answer,
+            answer => (owner, answer),
         };
 
         let verdict = match answer.as_ref().err().and_then(ApiError::code) {
@@ -824,7 +828,7 @@ impl Auth {
             Some(ErrorCode::Banned) => Some(Membership::Banned),
             _ => None,
         };
-        if let (Some(verdict), Some(owner)) = (verdict, owner) {
+        if let Some(verdict) = verdict {
             self.turn_away(&owner, verdict).await;
         }
         answer
@@ -880,14 +884,14 @@ impl Auth {
         }
     }
 
-    async fn valid_app_token(&self) -> Option<String> {
-        self.session
-            .read()
-            .await
+    async fn valid_app_access(&self) -> Option<(String, String)> {
+        let session = self.session.read().await;
+        let session = session.as_ref()?;
+        session
+            .app
             .as_ref()
-            .and_then(|session| session.app.as_ref())
             .filter(|app| app.is_valid())
-            .map(|app| app.access_token.clone())
+            .map(|app| (app.access_token.clone(), session.owner()))
     }
 
     /// Forgets the app session whose access token the app refused, so that the next call renews it. A session renewed since, by another call, stays.
@@ -2879,8 +2883,53 @@ mod tests {
             Some("minecraft-token"),
             "the parked session is used again"
         );
-        assert_eq!(auth.valid_app_token().await, None, "the app session ended");
+        assert_eq!(auth.valid_app_access().await, None, "the app session ended");
         assert_eq!(accounts.saved().active.as_deref(), Some("abc"));
+    }
+
+    #[tokio::test]
+    async fn verdict_goes_to_the_account_whose_token_was_answered() {
+        let remembered = MemoryMembership::default();
+        let (auth, _) =
+            two_accounts(UNREACHABLE_APP, MemoryVault::default(), remembered.clone()).await;
+        let mut alex_session = session_of(alex(), "alex-token");
+        alex_session.app = Some(
+            launcher_api::SessionData {
+                access_token: "alex-app-token".into(),
+                expires_in: 900,
+                refresh_token: "alex-app-refresh-token".into(),
+                player: launcher_api::Player {
+                    minecraft_uuid: "def".into(),
+                    minecraft_username: "Alex".into(),
+                },
+            }
+            .into(),
+        );
+        auth.parked().insert("def".into(), alex_session);
+        let calls = AtomicUsize::new(0);
+
+        let answer: Result<(), ApiError> = auth
+            .ask_app(|token| {
+                let (auth, calls) = (&auth, &calls);
+                async move {
+                    if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                        auth.switch("def").await.unwrap();
+                        return Err(ApiError::Refused {
+                            status: 401,
+                            code: Some(ErrorCode::InvalidToken),
+                            message: String::new(),
+                            retry_after: None,
+                        });
+                    }
+                    assert_eq!(token, "alex-app-token");
+                    Err(turned_away(ErrorCode::NotAMember))
+                }
+            })
+            .await;
+
+        assert_eq!(answer.unwrap_err().code(), Some(ErrorCode::NotAMember));
+        assert_eq!(remembered.of("def"), Some(Membership::NotAMember));
+        assert_eq!(remembered.of("abc"), None);
     }
 
     #[tokio::test]
@@ -2973,7 +3022,7 @@ mod tests {
         assert_eq!(auth.profile().await, Some(steve()));
         assert_eq!(auth.switch("def").await.unwrap(), alex());
         assert_eq!(auth.access_token().await.as_deref(), Some("alex-token"));
-        assert_eq!(auth.valid_app_token().await, None);
+        assert_eq!(auth.valid_app_access().await, None);
     }
 
     #[tokio::test]
