@@ -29,4 +29,5 @@ export type AuthFailureKind =
   | "multiplayer-banned"
   | "update-required"
   | "unknown-account"
-  | "downloading";
+  | "downloading"
+  | "offline-too-long";

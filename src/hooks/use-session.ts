@@ -60,6 +60,12 @@ function restoredView(): Promise<SessionView> {
     .catch(signedOut);
 }
 
+function unchanged(next: Profile, shown: Profile): boolean {
+  return (Object.keys(next) as (keyof Profile)[]).every(
+    (key) => next[key] === shown[key],
+  );
+}
+
 function sayRanOut() {
   void takeRanOut()
     .then((accounts) =>
@@ -147,6 +153,41 @@ export function useSession(): Session {
     window.addEventListener("focus", recheck);
     return () => window.removeEventListener("focus", recheck);
   }, [turnedAway, retryApp]);
+
+  const offline =
+    view.status === "signed-in" && view.profile.offline ? view.profile : null;
+  useEffect(() => {
+    if (!offline) return;
+    const retry = () => {
+      const asked = turn.current;
+      restoreSession()
+        .then((profile) => {
+          if (asked !== turn.current) return;
+          if (profile && unchanged(profile, offline)) return;
+          if (profile && !samePlayer(profile.uuid, offline.uuid)) forgetPacks();
+          settle(
+            asked,
+            profile ? { status: "signed-in", profile } : signedOut(null),
+          );
+        })
+        .catch((error: unknown) =>
+          getAccounts().then((listed) => {
+            if (asked !== turn.current) return;
+            const kept = listed.accounts.some((account) =>
+              samePlayer(account.uuid, offline.uuid),
+            );
+            if (!kept) settle(asked, signedOut(error));
+          }),
+        )
+        .catch(() => undefined);
+    };
+    const timer = window.setInterval(retry, RECHECK_AFTER_MS);
+    window.addEventListener("online", retry);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [offline, settle]);
 
   useEffect(
     () =>

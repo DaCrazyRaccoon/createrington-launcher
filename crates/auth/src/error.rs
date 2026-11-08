@@ -52,6 +52,8 @@ pub enum AuthError {
     UnknownAccount,
     #[error("Wait for the downloads to finish before switching accounts.")]
     Downloading,
+    #[error("Microsoft cannot be reached and the last sign-in on this computer is more than a day old. Connect to the internet, then try again.")]
+    OfflineTooLong,
 }
 
 /// What an `AuthError` is to the window, which branches on it. Travels in kebab-case, `NotOwned` as `not-owned`.
@@ -85,6 +87,7 @@ pub enum AuthFailureKind {
     UpdateRequired,
     UnknownAccount,
     Downloading,
+    OfflineTooLong,
 }
 
 impl AuthError {
@@ -118,6 +121,7 @@ impl AuthError {
             Self::UpdateRequired => Kind::UpdateRequired,
             Self::UnknownAccount => Kind::UnknownAccount,
             Self::Downloading => Kind::Downloading,
+            Self::OfflineTooLong => Kind::OfflineTooLong,
         }
     }
 
@@ -157,6 +161,15 @@ impl AuthError {
         let body = response.text().await.unwrap_or_default();
         log_service_failure(service, status, &body);
         Self::Service { service, status }
+    }
+
+    /// True when the service could not be reached or failed on its own side, so the stored sign-in still holds.
+    pub(crate) fn is_unreachable(&self) -> bool {
+        match self {
+            Self::Network(_) => true,
+            Self::Service { status, .. } => *status >= 500 || matches!(status, 408 | 429),
+            _ => false,
+        }
     }
 
     /// True when the stored refresh token must not be kept.
@@ -371,6 +384,23 @@ mod tests {
         .invalidates_stored_token());
     }
 
+    #[test]
+    fn only_a_service_that_is_down_counts_as_unreachable() {
+        let service = |status| AuthError::Service {
+            service: "Xbox Live",
+            status,
+        };
+        assert!(service(503).is_unreachable());
+        assert!(service(500).is_unreachable());
+        assert!(service(429).is_unreachable());
+        assert!(service(408).is_unreachable());
+        assert!(!service(401).is_unreachable());
+        assert!(!service(400).is_unreachable());
+        assert!(!AuthError::SessionExpired.is_unreachable());
+        assert!(!AuthError::NotOwned.is_unreachable());
+        assert!(!AuthError::AppUnavailable.is_unreachable());
+    }
+
     #[tokio::test]
     async fn unreadable_response_is_not_blamed_on_the_connection() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -389,7 +419,9 @@ mod tests {
         assert_eq!(AuthError::from(error).kind(), AuthFailureKind::Response);
 
         let error = reqwest::get(format!("http://{address}")).await.unwrap_err();
-        assert_eq!(AuthError::from(error).kind(), AuthFailureKind::Network);
+        let error = AuthError::from(error);
+        assert_eq!(error.kind(), AuthFailureKind::Network);
+        assert!(error.is_unreachable());
     }
 
     #[test]
