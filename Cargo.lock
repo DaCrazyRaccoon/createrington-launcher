@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "createrington-launcher"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "launcher-api",
  "launcher-auth",
@@ -2488,7 +2488,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-api"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "httpdate",
  "log",
@@ -2502,7 +2502,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-auth"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -2522,7 +2522,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-content"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "launcher-api",
  "log",
@@ -2536,7 +2536,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-core"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "log",
  "os_info",
@@ -2548,7 +2548,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-game"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "launcher-api",
  "launcher-auth",
@@ -2566,7 +2566,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-import"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "launcher-api",
@@ -2583,7 +2583,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-install"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "launcher-api",
@@ -2607,7 +2607,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-presence"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "log",
  "serde",
@@ -2619,7 +2619,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-saves"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "flate2",
@@ -2637,7 +2637,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-schematics"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -2657,7 +2657,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-screenshots"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -2675,7 +2675,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-servers"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "hickory-resolver",
@@ -2693,7 +2693,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-shortcuts"
-version = "0.4.9"
+version = "0.5.0"
 dependencies = [
  "image",
  "launcher-install",

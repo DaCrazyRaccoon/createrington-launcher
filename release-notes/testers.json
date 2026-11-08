@@ -1,5 +1,102 @@
 [
   {
+    "version": "0.5.0",
+    "date": "2026-11-08",
+    "summary": "Settings are rebuilt into a full window with many new options, plus multiple Microsoft accounts and a light theme.",
+    "changes": [
+      {
+        "type": "changed",
+        "title": "New Settings window",
+        "description": "Settings now open in their own window with sections in a sidebar and a search that takes you straight to the setting you are looking for."
+      },
+      {
+        "type": "changed",
+        "title": "Save and Revert bar",
+        "description": "Changes in Settings and on an instance's Options page are kept until you press Save, and Revert undoes them. The launcher reminds you if you try to leave with unsaved changes."
+      },
+      {
+        "type": "added",
+        "title": "Several Microsoft accounts",
+        "description": "Add more than one Microsoft account in Settings and switch between them from the player menu. Your current sign-in is kept."
+      },
+      {
+        "type": "added",
+        "title": "Java and memory defaults for every instance",
+        "description": "Set memory, the Java runtime, Java arguments and environment variables once in Settings. Each instance uses them unless you switch it to its own values on its Options page."
+      },
+      {
+        "type": "added",
+        "title": "Game window and launcher behaviour",
+        "description": "Choose the game window size and fullscreen, and whether the launcher stays open, minimises or closes while you play. Each instance can use its own window size."
+      },
+      {
+        "type": "added",
+        "title": "Launch commands",
+        "description": "Run your own command before the game starts, wrap the game in another program, or run a command after it closes, for all instances or just one."
+      },
+      {
+        "type": "added",
+        "title": "Automatic world backups",
+        "description": "The launcher can back up the worlds you played as soon as the game closes and keep the last few. Automatic backups are marked on the Saves page."
+      },
+      {
+        "type": "added",
+        "title": "Content settings",
+        "description": "Choose whether betas and alphas count as content updates, which site Add content and Add instance open on, which sources they show, and whether updates are checked as soon as an instance opens."
+      },
+      {
+        "type": "added",
+        "title": "Light and OLED themes",
+        "description": "Pick a dark, light, pure black or system theme. You can also change the interface scale, reduce motion and use the system window frame."
+      },
+      {
+        "type": "added",
+        "title": "Start page and sidebar entries",
+        "description": "Choose whether the launcher opens on the library or where you left off, and hide the sidebar entries you do not use."
+      },
+      {
+        "type": "added",
+        "title": "Automatic launcher updates and notifications",
+        "description": "The launcher can install its own updates on the start screen. You can turn each notification on or off (finished or failed installs, available updates, game crashes) and get them on the desktop while the launcher is in the background."
+      },
+      {
+        "type": "changed",
+        "title": "Discord settings",
+        "description": "Discord Rich Presence and the CurseForge API key now live under Integrations. You can choose whether Discord shows your instance and the server you play on. The server is hidden until you turn it on."
+      },
+      {
+        "type": "added",
+        "title": "Storage overview",
+        "description": "See how much space each instance, Minecraft, Java, logs and the cache take, and free space by removing unused game files, old logs or the cache."
+      },
+      {
+        "type": "added",
+        "title": "Troubleshooting tools",
+        "description": "Open the log and data folders, clear the cache, copy diagnostic info, share the launcher log, reinstall Java or reset all settings from one place."
+      },
+      {
+        "type": "fixed",
+        "title": "Content update arrow stays",
+        "description": "The arrow on the Contents entry that marks available updates no longer disappears when you leave the Contents page."
+      },
+      {
+        "type": "fixed",
+        "title": "Revert in the schematic viewer asks first",
+        "description": "Reverting swapped blocks in the schematic viewer now asks for confirmation before your unsaved changes are thrown away."
+      },
+      {
+        "type": "fixed",
+        "title": "Tooltips no longer cut off letters",
+        "description": "Letters that hang below the line, such as g and y, are no longer clipped in tooltips."
+      },
+      {
+        "type": "improved",
+        "title": "Clearer wording and buttons",
+        "description": "Your own copy of a modpack is now called an instance, actions that remove something are shown in red, and the staging channel is called preview."
+      }
+    ]
+  },
+  {
     "version": "0.4.9",
     "date": "2026-11-02",
     "summary": "Deleting a schematic now asks for confirmation before sending it to the recycle bin.",

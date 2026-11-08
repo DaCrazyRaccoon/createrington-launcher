@@ -1,3 +1,40 @@
+## v0.5.0 (2026-11-08)
+
+### settings
+
+- [add] Open Settings in a window with a section sidebar, a search that jumps to and highlights the row it finds, and a footer with the launcher version and channel
+- [add] Hold changes in Settings and on an instance's Options page until they are saved from a Save and Revert bar, checking every change before one write and refusing to leave with unsaved changes
+- [add] Set memory, the Java runtime, Java arguments and environment variables as launcher-wide defaults that each instance follows unless it switches a row to Custom
+- [add] Set the game window size and fullscreen launcher-wide with an override per instance, and choose whether the launcher stays open, minimises or closes while the game runs and whether it comes back when the game closes
+- [add] Run a pre-launch command, a wrapper and a post-exit command around every game start, with the instance's name, folder and Java passed as variables and an override per instance
+- [add] Back up the worlds played once the game closes, keeping the last few automatic backups, with an override per instance and a marker on the Saves page
+- [add] Add a Content section with the release level that counts as an update, the site Add content and Add instance open on, which sources they offer, and an update check as soon as an instance opens
+- [add] Add an Appearance section with dark, light, OLED black and system themes shown as preview cards, an interface scale, reduced motion and a switch for the system window frame
+- [add] Add Preferences for the start page and for which sidebar entries show
+- [add] Add an Updates and notifications section with automatic launcher updates installed on the start screen, a switch for the release notes after an update, and a switch per notice (finished and failed installs, available updates, game crashes) that also reaches the desktop while the window is in the background
+- [add] Move Discord Rich Presence and the CurseForge API key into an Integrations section, with separate switches for showing the instance and the server on Discord; the server stays off until turned on and asks first
+- [add] Add a Storage section with a usage breakdown per instance and per shared folder, parallel downloads, and actions that free unused game files, old logs and the cache
+- [add] Add a Troubleshooting section to open the log and data folders, clear the cache, copy diagnostic info, share the launcher log, reinstall Java and reset all settings
+
+### accounts
+
+- [add] Sign in with several Microsoft accounts, switch between them from the player menu and sign out of each one from Settings, moving the existing sign-in over at the first start
+
+### ui
+
+- [fix] Keep the update arrow on the Contents entry after leaving the Contents page while the instance stays open
+- [fix] Ask before discarding swapped blocks with Revert in the schematic viewer, not only when leaving it
+- [fix] Draw tooltip text above the arrow so descenders are no longer cut off
+- [fix] Mark every destructive action in red
+- [fix] Say "instance" for the player's copy (its worlds, content, options and removal) and keep "modpack" for what is downloaded
+- [refactor] Call the staging channel "preview" on the start screen and in Settings
+- [refactor] Draw rows, list rows, search fields, pills, dialog bands, toasts, empty and failed states through shared components and colour tokens
+
+### chore
+
+- [chore] Refuse raw colours in the UI with a lint rule
+- [chore] Update @createrington/ui to 0.14.2
+
 ## v0.4.9 (2026-11-02)
 
 - [fix] Ask for confirmation before deleting a schematic, showing its name in a dialog that sends it to the recycle bin
