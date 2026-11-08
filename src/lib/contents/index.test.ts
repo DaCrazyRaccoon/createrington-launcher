@@ -18,9 +18,9 @@ import {
   type ContentFile,
   type ContentOrigin,
   type ContentRow,
-} from "./contents";
+} from ".";
 
-vi.mock("./invoke", () => ({ invoke: vi.fn() }));
+vi.mock("../invoke", () => ({ invoke: vi.fn() }));
 
 function siteFile(
   fileName: string,
