@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde_json::json;
@@ -9,9 +11,17 @@ pub(crate) const XSTS_AUTHORIZE_URL: &str = "https://xsts.auth.xboxlive.com/xsts
 const MINECRAFT_RELYING_PARTY: &str = "rp://api.minecraftservices.com/";
 const SERVICE: &str = "Xbox Live";
 
+pub struct UserToken {
+    pub token: String,
+    /// How long Xbox Live said it lasts, zero when it did not say.
+    pub lifetime: Duration,
+}
+
 pub struct XstsToken {
     pub token: String,
     pub user_hash: String,
+    /// How long Xbox Live said it lasts, zero when it did not say.
+    pub lifetime: Duration,
 }
 
 #[derive(Deserialize)]
@@ -19,6 +29,27 @@ pub struct XstsToken {
 struct TokenResponse {
     token: String,
     display_claims: DisplayClaims,
+    #[serde(default)]
+    issue_instant: Option<String>,
+    #[serde(default)]
+    not_after: Option<String>,
+}
+
+impl TokenResponse {
+    /// Counted between the two times Xbox Live gave, so a wrong clock on either side does not shorten or stretch it.
+    fn lifetime(&self) -> Duration {
+        let parse = |time: &Option<String>| {
+            chrono::DateTime::parse_from_rfc3339(time.as_deref()?)
+                .ok()
+                .map(|time| time.timestamp())
+        };
+        match (parse(&self.issue_instant), parse(&self.not_after)) {
+            (Some(issued), Some(ends)) if ends > issued => {
+                Duration::from_secs(u64::try_from(ends - issued).unwrap_or(0))
+            }
+            _ => Duration::ZERO,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -41,7 +72,7 @@ pub async fn authenticate(
     http: &Client,
     url: &str,
     microsoft_token: &str,
-) -> Result<String, AuthError> {
+) -> Result<UserToken, AuthError> {
     let user = http
         .post(url)
         .json(&json!({
@@ -59,7 +90,10 @@ pub async fn authenticate(
         return Err(AuthError::service(SERVICE, user).await);
     }
     let user: TokenResponse = user.json().await?;
-    Ok(user.token)
+    Ok(UserToken {
+        lifetime: user.lifetime(),
+        token: user.token,
+    })
 }
 
 pub async fn authorize(http: &Client, url: &str, user_token: &str) -> Result<XstsToken, AuthError> {
@@ -86,6 +120,7 @@ pub async fn authorize(http: &Client, url: &str, user_token: &str) -> Result<Xst
     }
 
     let xsts: TokenResponse = xsts.json().await?;
+    let lifetime = xsts.lifetime();
     let user_hash = xsts
         .display_claims
         .xui
@@ -96,6 +131,7 @@ pub async fn authorize(http: &Client, url: &str, user_token: &str) -> Result<Xst
     Ok(XstsToken {
         token: xsts.token,
         user_hash,
+        lifetime,
     })
 }
 
@@ -136,5 +172,23 @@ mod tests {
         let response: TokenResponse = serde_json::from_str(body).unwrap();
         assert_eq!(response.token, "token");
         assert_eq!(response.display_claims.xui[0].uhs, "hash");
+        assert_eq!(response.lifetime(), Duration::from_secs(14 * 24 * 60 * 60));
+    }
+
+    #[test]
+    fn lifetime_is_read_from_xbox_times_with_seven_digit_fractions() {
+        let body = r#"{"IssueInstant":"2026-11-08T19:27:11.1234567Z","NotAfter":"2026-11-09T11:27:11.1234567Z","Token":"t","DisplayClaims":{"xui":[{"uhs":"h"}]}}"#;
+        let response: TokenResponse = serde_json::from_str(body).unwrap();
+        assert_eq!(response.lifetime(), Duration::from_secs(16 * 60 * 60));
+    }
+
+    #[test]
+    fn missing_or_backward_times_give_no_lifetime() {
+        let missing = r#"{"Token":"t","DisplayClaims":{"xui":[]}}"#;
+        let response: TokenResponse = serde_json::from_str(missing).unwrap();
+        assert_eq!(response.lifetime(), Duration::ZERO);
+        let backward = r#"{"IssueInstant":"2026-11-09T00:00:00Z","NotAfter":"2026-11-08T00:00:00Z","Token":"t","DisplayClaims":{"xui":[]}}"#;
+        let response: TokenResponse = serde_json::from_str(backward).unwrap();
+        assert_eq!(response.lifetime(), Duration::ZERO);
     }
 }

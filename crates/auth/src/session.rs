@@ -24,19 +24,21 @@ use crate::{
     accounts::{Account, AccountStore, Accounts},
     app::{self, Admitted, AppAccess, AppAnswer},
     error::{AuthError, PlayerError, StoreError},
+    kept::{self, Kept},
     loopback::Loopback,
     membership::{plain_uuid, Membership, MembershipStore},
     microsoft,
     minecraft::{self, MinecraftToken, Profile},
-    offline,
     pkce::{self, Pkce},
     store::{TokenStore, Vault},
-    xbox,
+    xbox::{self, XstsToken},
 };
 
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
+/// A kept token is used at start only while it lasts this long, so the session it gives does not run out at once.
+const KEPT_MARGIN: Duration = Duration::from_secs(10 * 60);
 const RENEWAL_HOLD: Duration = Duration::from_secs(30);
 const RENEWAL_HOLD_CAP: Duration = Duration::from_secs(5 * 60);
 
@@ -185,8 +187,9 @@ impl fmt::Debug for SignedInPlayer {
     }
 }
 
-/// The sign-in state of every account on this machine. Holds the app's access token in memory only, and each account's last
-/// Minecraft token also in the keyring, so the game can start while Microsoft cannot be reached.
+/// The sign-in state of every account on this machine. Holds the app's access token in memory only. Every token of the
+/// sign-in chain is also kept in the keyring with its expiry and used until it runs out, so a start asks only for what ran
+/// out, and the game can start while Microsoft cannot be reached.
 pub struct Auth {
     client_id: Option<String>,
     http: Client,
@@ -547,7 +550,8 @@ impl Auth {
             });
         let (access_token, left) = stored
             .as_deref()
-            .and_then(offline::read)
+            .and_then(kept::read)
+            .map(|kept| (kept.token, kept.left))
             .unwrap_or_default();
         if left.is_zero() {
             log::info!(
@@ -584,6 +588,14 @@ impl Auth {
             return Ok(None);
         };
         let client_id = self.client_id()?;
+        match self.kept_session(uuid).await {
+            Ok(Some((minecraft, profile))) => {
+                let session = self.admit(minecraft, profile).await;
+                return self.settle(uuid, session).await.map(Some);
+            }
+            Ok(None) => {}
+            Err(error) => return self.settle(uuid, Err(error)).await.map(Some),
+        }
 
         self.reach(SignInStep::Microsoft);
         let refreshed = microsoft::refresh(
@@ -604,6 +616,140 @@ impl Auth {
         self.save_refresh_token(uuid, tokens.refresh_token).await?;
         let session = self.derive_session(&tokens.access_token).await;
         self.settle(uuid, session).await.map(Some)
+    }
+
+    /// The account's Minecraft session from the tokens kept in the keyring, asking only for those
+    /// that ran out: the profile with a Minecraft token that lasts, a new Minecraft token with an
+    /// XSTS token that lasts, a new XSTS token with an Xbox Live token that lasts. A kept token the
+    /// service refuses is dropped and the next one is tried. `None` when Microsoft has to be asked.
+    async fn kept_session(
+        &self,
+        uuid: &str,
+    ) -> Result<Option<(MinecraftToken, Profile)>, AuthError> {
+        if let Some(minecraft) = self.kept(&self.vault.minecraft(uuid)).await {
+            self.reach(SignInStep::Profile);
+            let profile = minecraft::profile(
+                &self.http,
+                &self.services.minecraft_profile,
+                &minecraft.token,
+            )
+            .await;
+            match profile {
+                Ok(profile) if owned_by(&profile, uuid) => {
+                    log::info!(
+                        "signed in with the kept Minecraft token, only the profile was asked for"
+                    );
+                    let token = MinecraftToken {
+                        access_token: minecraft.token,
+                        lifetime: minecraft.left,
+                    };
+                    return Ok(Some((token, profile)));
+                }
+                Ok(_) => return self.drop_kept_chain(uuid).await,
+                Err(error) if is_refusal(&error) => {
+                    log::info!("the kept Minecraft token was refused, trying the one before it");
+                    self.drop_kept(&self.vault.minecraft(uuid)).await;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        if let Some(Kept {
+            token,
+            user_hash: Some(user_hash),
+            left,
+        }) = self.kept(&self.vault.xsts(uuid)).await
+        {
+            let xsts = XstsToken {
+                token,
+                user_hash,
+                lifetime: left,
+            };
+            match self.with_xsts(&xsts).await {
+                Ok((minecraft, profile)) if owned_by(&profile, uuid) => {
+                    log::info!("signed in with the kept XSTS token");
+                    return Ok(Some((minecraft, profile)));
+                }
+                Ok(_) => return self.drop_kept_chain(uuid).await,
+                Err(error) if is_refusal(&error) => self.drop_kept(&self.vault.xsts(uuid)).await,
+                Err(error) => return Err(error),
+            }
+        }
+        if let Some(user) = self.kept(&self.vault.xbox(uuid)).await {
+            match self.with_user_token(&user.token).await {
+                Ok((xsts, minecraft, profile)) if owned_by(&profile, uuid) => {
+                    log::info!("signed in with the kept Xbox Live token");
+                    self.keep_xsts(uuid, &xsts).await;
+                    return Ok(Some((minecraft, profile)));
+                }
+                Ok(_) => return self.drop_kept_chain(uuid).await,
+                Err(error) if is_refusal(&error) => self.drop_kept(&self.vault.xbox(uuid)).await,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(None)
+    }
+
+    /// The token kept in this entry while it lasts long enough to start with.
+    async fn kept(&self, store: &Arc<dyn TokenStore>) -> Option<Kept> {
+        let entry = match self.with_store(store, |store| store.load()).await {
+            Ok(entry) => entry?,
+            Err(error) => {
+                log::warn!("a kept sign-in token could not be read: {}", error.detail());
+                return None;
+            }
+        };
+        kept::read(&entry).filter(|kept| kept.left > KEPT_MARGIN)
+    }
+
+    async fn keep(
+        &self,
+        store: &Arc<dyn TokenStore>,
+        token: &str,
+        user_hash: Option<&str>,
+        lifetime: Duration,
+    ) {
+        let Some(entry) = kept::entry(token, user_hash, lifetime) else {
+            return;
+        };
+        if let Err(error) = self
+            .with_store(store, move |store| store.save(&entry))
+            .await
+        {
+            log::warn!(
+                "a sign-in token could not be kept in the keyring: {}",
+                error.detail()
+            );
+        }
+    }
+
+    async fn keep_xsts(&self, uuid: &str, xsts: &XstsToken) {
+        let store = self.vault.xsts(uuid);
+        self.keep(&store, &xsts.token, Some(&xsts.user_hash), xsts.lifetime)
+            .await;
+    }
+
+    async fn drop_kept(&self, store: &Arc<dyn TokenStore>) {
+        if let Err(error) = self.with_store(store, |store| store.clear()).await {
+            log::warn!(
+                "a refused sign-in token could not be removed: {}",
+                error.detail()
+            );
+        }
+    }
+
+    async fn drop_kept_chain(
+        &self,
+        uuid: &str,
+    ) -> Result<Option<(MinecraftToken, Profile)>, AuthError> {
+        log::warn!("the kept sign-in tokens answered for another player, dropping them");
+        for store in [
+            self.vault.minecraft(uuid),
+            self.vault.xsts(uuid),
+            self.vault.xbox(uuid),
+        ] {
+            self.drop_kept(&store).await;
+        }
+        Ok(None)
     }
 
     async fn adopt_earlier(&self) -> Result<Option<Profile>, AuthError> {
@@ -1005,18 +1151,33 @@ impl Auth {
         &self,
         microsoft_token: &str,
     ) -> Result<(MinecraftToken, Profile), AuthError> {
-        let services = &self.services;
         self.reach(SignInStep::XboxLive);
-        let user_token =
-            xbox::authenticate(&self.http, &services.xbox_user, microsoft_token).await?;
+        let user =
+            xbox::authenticate(&self.http, &self.services.xbox_user, microsoft_token).await?;
+        let (xsts, minecraft, profile) = self.with_user_token(&user.token).await?;
+        let store = self.vault.xbox(&profile.uuid);
+        self.keep(&store, &user.token, None, user.lifetime).await;
+        self.keep_xsts(&profile.uuid, &xsts).await;
+        Ok((minecraft, profile))
+    }
+
+    async fn with_user_token(
+        &self,
+        user_token: &str,
+    ) -> Result<(XstsToken, MinecraftToken, Profile), AuthError> {
         self.reach(SignInStep::Xsts);
-        let xsts = xbox::authorize(&self.http, &services.xbox_xsts, &user_token).await?;
+        let xsts = xbox::authorize(&self.http, &self.services.xbox_xsts, user_token).await?;
+        let (minecraft, profile) = self.with_xsts(&xsts).await?;
+        Ok((xsts, minecraft, profile))
+    }
+
+    async fn with_xsts(&self, xsts: &XstsToken) -> Result<(MinecraftToken, Profile), AuthError> {
         self.reach(SignInStep::Minecraft);
-        let minecraft = minecraft::login(&self.http, &services.minecraft_login, &xsts).await?;
+        let minecraft = minecraft::login(&self.http, &self.services.minecraft_login, xsts).await?;
         self.reach(SignInStep::Profile);
         let profile = minecraft::profile(
             &self.http,
-            &services.minecraft_profile,
+            &self.services.minecraft_profile,
             &minecraft.access_token,
         )
         .await?;
@@ -1028,7 +1189,9 @@ impl Auth {
         minecraft: MinecraftToken,
         profile: Profile,
     ) -> Result<Session, AuthError> {
-        self.keep_for_offline(&profile, &minecraft).await;
+        let store = self.vault.minecraft(&profile.uuid);
+        self.keep(&store, &minecraft.access_token, None, minecraft.lifetime)
+            .await;
         let expires_at = Instant::now() + minecraft.lifetime;
         self.open_session(minecraft.access_token, expires_at, profile)
             .await
@@ -1051,23 +1214,6 @@ impl Auth {
             app: admitted.access,
             renewal: Renewal::after(admitted.reachable),
         })
-    }
-
-    async fn keep_for_offline(&self, profile: &Profile, minecraft: &MinecraftToken) {
-        let Some(entry) = offline::entry(&minecraft.access_token, minecraft.lifetime) else {
-            return;
-        };
-        let store = self.vault.minecraft(&profile.uuid);
-        if let Err(error) = self
-            .with_store(&store, move |store| store.save(&entry))
-            .await
-        {
-            log::warn!(
-                "the Minecraft token of {} could not be kept for an offline start: {}",
-                profile.name,
-                error.detail()
-            );
-        }
     }
 
     /// Asks the app once more for the session it did not give, whatever hold the last failed
@@ -1349,10 +1495,14 @@ impl Auth {
             }
         }
         self.persist().await;
-        self.with_store(&self.vault.app(&uuid), |store| store.clear())
-            .await?;
-        self.with_store(&self.vault.minecraft(&uuid), |store| store.clear())
-            .await?;
+        for store in [
+            self.vault.app(&uuid),
+            self.vault.minecraft(&uuid),
+            self.vault.xsts(&uuid),
+            self.vault.xbox(&uuid),
+        ] {
+            self.with_store(&store, |store| store.clear()).await?;
+        }
         self.with_store(&self.vault.microsoft(&uuid), |store| store.clear())
             .await
     }
@@ -1390,6 +1540,21 @@ fn turned_away(code: ErrorCode) -> ApiError {
         },
         retry_after: None,
     }
+}
+
+fn owned_by(profile: &Profile, uuid: &str) -> bool {
+    plain_uuid(&profile.uuid) == plain_uuid(uuid)
+}
+
+/// The service refused the token itself, so the token is dropped and the one before it in the chain is tried.
+fn is_refusal(error: &AuthError) -> bool {
+    matches!(
+        error,
+        AuthError::Service {
+            status: 401 | 403,
+            ..
+        }
+    )
 }
 
 fn hold_renewal(renewal: &mut Renewal) {
@@ -1581,6 +1746,8 @@ mod tests {
         microsoft: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
         app: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
         minecraft: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
+        xbox: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
+        xsts: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
         earlier_microsoft: MemoryStore,
         earlier_app: MemoryStore,
     }
@@ -1632,7 +1799,37 @@ mod tests {
         }
 
         fn minecraft_token_of(&self, uuid: &str) -> Option<(String, Duration)> {
-            offline::read(&Self::entry(&self.minecraft, uuid).load().unwrap()?)
+            Self::kept_in(&self.minecraft, uuid).map(|kept| (kept.token, kept.left))
+        }
+
+        fn kept_in(
+            entries: &StdMutex<HashMap<String, Arc<dyn TokenStore>>>,
+            uuid: &str,
+        ) -> Option<Kept> {
+            kept::read(&Self::entry(entries, uuid).load().unwrap()?)
+        }
+
+        fn put(
+            entries: &StdMutex<HashMap<String, Arc<dyn TokenStore>>>,
+            token: &str,
+            user_hash: Option<&str>,
+            lasts: Duration,
+        ) {
+            let entry = kept::entry(token, user_hash, lasts).unwrap();
+            Self::entry(entries, "abc").save(&entry).unwrap();
+        }
+
+        fn put_ran_out(entries: &StdMutex<HashMap<String, Arc<dyn TokenStore>>>, token: &str) {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs();
+            let entry = format!(
+                r#"{{"token":"{token}","userHash":"hash","keptAt":{},"expiresAt":{}}}"#,
+                now - 2 * 86_400,
+                now - 86_400
+            );
+            Self::entry(entries, "abc").save(&entry).unwrap();
         }
     }
 
@@ -1647,6 +1844,14 @@ mod tests {
 
         fn minecraft(&self, uuid: &str) -> Arc<dyn TokenStore> {
             Self::entry(&self.minecraft, uuid)
+        }
+
+        fn xbox(&self, uuid: &str) -> Arc<dyn TokenStore> {
+            Self::entry(&self.xbox, uuid)
+        }
+
+        fn xsts(&self, uuid: &str) -> Arc<dyn TokenStore> {
+            Self::entry(&self.xsts, uuid)
         }
 
         fn earlier_microsoft(&self) -> Arc<dyn TokenStore> {
@@ -2316,10 +2521,26 @@ mod tests {
     fn after_last_run(lasts: Duration) -> MemoryVault {
         let vault = MemoryVault::default();
         vault.give_microsoft("abc", MemoryStore::holding("refresh-token"));
-        let entry = offline::entry("stored-minecraft-token", lasts).unwrap();
-        vault.minecraft("abc").save(&entry).unwrap();
+        if lasts.is_zero() {
+            MemoryVault::put_ran_out(&vault.minecraft, "stored-minecraft-token");
+        } else {
+            MemoryVault::put(&vault.minecraft, "stored-minecraft-token", None, lasts);
+        }
         vault
     }
+
+    fn paths(asked: &StdMutex<Vec<String>>) -> Vec<String> {
+        asked
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|line| line.split(' ').take(2).collect::<Vec<_>>().join(" "))
+            .collect()
+    }
+
+    const HOUR: Duration = Duration::from_secs(60 * 60);
+    const XBOX_USER_TIMED: &str = r#"{"IssueInstant":"2026-11-08T19:27:11.1234567Z","NotAfter":"2026-11-22T19:27:11.1234567Z","Token":"xbox-user-token","DisplayClaims":{"xui":[{"uhs":"hash"}]}}"#;
+    const XSTS_TIMED: &str = r#"{"IssueInstant":"2026-11-08T19:27:11.1234567Z","NotAfter":"2026-11-09T11:27:11.1234567Z","Token":"xsts-token","DisplayClaims":{"xui":[{"uhs":"hash"}]}}"#;
 
     fn cold_start(microsoft: &str, vault: MemoryVault) -> Auth {
         let mut auth = Auth::new(
@@ -2381,31 +2602,185 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn microsoft_refusing_the_stored_sign_in_signs_out_even_with_a_stored_token() {
+    async fn microsoft_refusing_the_stored_sign_in_signs_out_and_drops_every_kept_token() {
         let dead_grant = r#"{"error":"invalid_grant","error_description":"expired"}"#;
-        let (server, _) = app_answering(vec![(400, dead_grant)]).await;
-        let vault = after_last_run(Duration::from_secs(3600));
+        let (server, asked) = app_answering(vec![(400, dead_grant)]).await;
+        let vault = after_last_run(Duration::ZERO);
+        MemoryVault::put_ran_out(&vault.xsts, "xsts-token");
+        MemoryVault::put_ran_out(&vault.xbox, "xbox-user-token");
         let auth = cold_start(&server, vault.clone());
 
         assert_eq!(auth.restore().await.unwrap(), None);
 
+        assert_eq!(paths(&asked), ["post /token"]);
         assert_eq!(auth.profile().await, None);
         assert_eq!(vault.token_of("abc"), None);
-        assert_eq!(vault.minecraft_token_of("abc"), None);
+        assert_eq!(vault.minecraft("abc").load().unwrap(), None);
+        assert_eq!(vault.xsts("abc").load().unwrap(), None);
+        assert_eq!(vault.xbox("abc").load().unwrap(), None);
         assert!(auth.player().await.is_err());
     }
 
     #[tokio::test]
-    async fn offline_session_goes_back_online_once_microsoft_answers() {
-        let vault = after_last_run(Duration::from_secs(3600));
+    async fn offline_session_goes_back_online_once_minecraft_answers() {
+        let vault = after_last_run(HOUR);
         let mut auth = cold_start(&refusing().await, vault.clone());
         assert!(auth.restore().await.unwrap().unwrap().offline);
         assert!(
             auth.restore().await.unwrap().unwrap().offline,
-            "a second restore while Microsoft is down stays offline"
+            "a second restore while the services are down stays offline"
         );
 
+        let (server, asked) = app_answering(vec![(200, MINECRAFT_PROFILE)]).await;
+        auth.services = Services::at(&server);
+        let profile = auth.restore().await.unwrap().unwrap();
+
+        assert!(!profile.offline);
+        assert_eq!(paths(&asked), ["get /minecraft/profile"]);
+        assert_eq!(
+            auth.access_token().await.as_deref(),
+            Some("stored-minecraft-token")
+        );
+        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));
+    }
+
+    #[tokio::test]
+    async fn start_with_a_minecraft_token_that_lasts_asks_only_for_the_profile() {
+        let (server, asked) = app_answering(vec![(200, MINECRAFT_PROFILE)]).await;
+        let vault = after_last_run(HOUR);
+        let auth = cold_start(&server, vault.clone());
+
+        let profile = auth.restore().await.unwrap().unwrap();
+
+        assert!(!profile.offline);
+        assert_eq!(paths(&asked), ["get /minecraft/profile"]);
+        assert!(asked.lock().unwrap()[0].ends_with("as stored-minecraft-token"));
+        let player = auth.player().await.unwrap();
+        assert_eq!(player.access_token, "stored-minecraft-token");
+        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));
+    }
+
+    #[tokio::test]
+    async fn start_after_the_minecraft_token_ran_out_logs_in_with_the_kept_xsts_token() {
+        let (server, asked) =
+            app_answering(vec![(200, MINECRAFT_LOGIN), (200, MINECRAFT_PROFILE)]).await;
+        let vault = after_last_run(Duration::ZERO);
+        MemoryVault::put(&vault.xsts, "xsts-token", Some("hash"), HOUR);
+        let auth = cold_start(&server, vault.clone());
+
+        auth.restore().await.unwrap().unwrap();
+
+        assert_eq!(
+            paths(&asked),
+            [
+                "post /authentication/login_with_xbox",
+                "get /minecraft/profile"
+            ]
+        );
+        let (kept, lasts) = vault.minecraft_token_of("abc").unwrap();
+        assert_eq!(kept, "minecraft-token-2");
+        assert!(lasts > 23 * HOUR);
+        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));
+    }
+
+    #[tokio::test]
+    async fn start_after_the_xsts_token_ran_out_asks_for_one_with_the_kept_xbox_token() {
         let (server, asked) = app_answering(vec![
+            (200, XSTS_TIMED),
+            (200, MINECRAFT_LOGIN),
+            (200, MINECRAFT_PROFILE),
+        ])
+        .await;
+        let vault = after_last_run(Duration::ZERO);
+        MemoryVault::put_ran_out(&vault.xsts, "old-xsts-token");
+        MemoryVault::put(&vault.xbox, "xbox-user-token", None, 24 * HOUR);
+        let auth = cold_start(&server, vault.clone());
+
+        auth.restore().await.unwrap().unwrap();
+
+        assert_eq!(
+            paths(&asked),
+            [
+                "post /xsts/authorize",
+                "post /authentication/login_with_xbox",
+                "get /minecraft/profile"
+            ]
+        );
+        let xsts = MemoryVault::kept_in(&vault.xsts, "abc").unwrap();
+        assert_eq!(xsts.token, "xsts-token");
+        assert_eq!(xsts.user_hash.as_deref(), Some("hash"));
+        assert!(xsts.left > 15 * HOUR && xsts.left <= 16 * HOUR);
+    }
+
+    #[tokio::test]
+    async fn full_sign_in_chain_keeps_every_token_it_gets() {
+        let (server, asked) = app_answering(vec![
+            (200, MICROSOFT_TOKENS),
+            (200, XBOX_USER_TIMED),
+            (200, XSTS_TIMED),
+            (200, MINECRAFT_LOGIN),
+            (200, MINECRAFT_PROFILE),
+        ])
+        .await;
+        let vault = after_last_run(Duration::ZERO);
+        let auth = cold_start(&server, vault.clone());
+
+        auth.restore().await.unwrap().unwrap();
+
+        assert_eq!(asked.lock().unwrap().len(), 5);
+        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token-2"));
+        let user = MemoryVault::kept_in(&vault.xbox, "abc").unwrap();
+        assert_eq!(user.token, "xbox-user-token");
+        assert!(user.left > 13 * 24 * HOUR);
+        assert_eq!(
+            MemoryVault::kept_in(&vault.xsts, "abc").unwrap().token,
+            "xsts-token"
+        );
+        assert_eq!(
+            vault.minecraft_token_of("abc").unwrap().0,
+            "minecraft-token-2"
+        );
+
+        auth.sign_out(None).await.unwrap();
+        assert_eq!(vault.token_of("abc"), None);
+        assert_eq!(vault.minecraft("abc").load().unwrap(), None);
+        assert_eq!(vault.xsts("abc").load().unwrap(), None);
+        assert_eq!(vault.xbox("abc").load().unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_kept_token_the_service_refuses_is_dropped_and_the_next_one_is_tried() {
+        let (server, asked) = app_answering(vec![
+            (401, ""),
+            (200, MINECRAFT_LOGIN),
+            (200, MINECRAFT_PROFILE),
+        ])
+        .await;
+        let vault = after_last_run(HOUR);
+        MemoryVault::put(&vault.xsts, "xsts-token", Some("hash"), HOUR);
+        let auth = cold_start(&server, vault.clone());
+
+        auth.restore().await.unwrap().unwrap();
+
+        assert_eq!(
+            paths(&asked),
+            [
+                "get /minecraft/profile",
+                "post /authentication/login_with_xbox",
+                "get /minecraft/profile"
+            ]
+        );
+        assert_eq!(
+            vault.minecraft_token_of("abc").unwrap().0,
+            "minecraft-token-2"
+        );
+    }
+
+    #[tokio::test]
+    async fn kept_tokens_that_answer_for_another_player_are_dropped() {
+        let alex = r#"{"id":"def","name":"Alex","skins":[]}"#;
+        let (server, asked) = app_answering(vec![
+            (200, alex),
             (200, MICROSOFT_TOKENS),
             (200, XBOX_TOKEN),
             (200, XBOX_TOKEN),
@@ -2413,19 +2788,33 @@ mod tests {
             (200, MINECRAFT_PROFILE),
         ])
         .await;
-        auth.services = Services::at(&server);
+        let vault = after_last_run(HOUR);
+        MemoryVault::put(&vault.xbox, "xbox-user-token", None, 24 * HOUR);
+        let auth = cold_start(&server, vault.clone());
+
         let profile = auth.restore().await.unwrap().unwrap();
 
-        assert!(!profile.offline);
-        assert_eq!(asked.lock().unwrap().len(), 5);
+        assert_eq!(profile.uuid, "abc");
+        assert_eq!(asked.lock().unwrap().len(), 6);
+        assert_eq!(vault.xbox("abc").load().unwrap(), None);
         assert_eq!(
-            auth.access_token().await.as_deref(),
-            Some("minecraft-token-2")
+            vault.minecraft_token_of("abc").unwrap().0,
+            "minecraft-token-2"
         );
-        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token-2"));
-        let (kept, lasts) = vault.minecraft_token_of("abc").unwrap();
-        assert_eq!(kept, "minecraft-token-2");
-        assert!(lasts > Duration::from_secs(23 * 60 * 60));
+    }
+
+    #[tokio::test]
+    async fn an_account_that_no_longer_owns_the_game_is_signed_out_from_its_kept_token() {
+        let (server, _) = app_answering(vec![(404, "")]).await;
+        let vault = after_last_run(HOUR);
+        let auth = cold_start(&server, vault.clone());
+
+        let restored = auth.restore().await;
+
+        assert!(matches!(restored, Err(AuthError::NotOwned)), "{restored:?}");
+        assert_eq!(auth.profile().await, None);
+        assert_eq!(vault.token_of("abc"), None);
+        assert_eq!(vault.minecraft("abc").load().unwrap(), None);
     }
 
     #[tokio::test]
