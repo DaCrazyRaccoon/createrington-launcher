@@ -170,6 +170,15 @@ export function useSession(): Session {
             profile ? { status: "signed-in", profile } : signedOut(null),
           );
         })
+        .catch((error: unknown) =>
+          getAccounts().then((listed) => {
+            if (asked !== turn.current) return;
+            const kept = listed.accounts.some((account) =>
+              samePlayer(account.uuid, offline.uuid),
+            );
+            if (!kept) settle(asked, signedOut(error));
+          }),
+        )
         .catch(() => undefined);
     };
     const timer = window.setInterval(retry, RECHECK_AFTER_MS);
