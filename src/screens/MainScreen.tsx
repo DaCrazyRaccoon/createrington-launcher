@@ -54,6 +54,7 @@ import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
 import type { LaunchRequest } from "@/lib/shortcuts";
 import { onCloseRequested, showWindow } from "@/lib/window";
 import { showBackedUp, showFailure, showFinished } from "@/lib/toasts";
+import { loadChunk } from "@/lib/uiLog";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
 import { LibraryPage } from "@/pages/library/LibraryPage";
@@ -79,7 +80,7 @@ export interface PendingJoin {
 type QuietStage = "starting" | "installing" | "playing";
 
 const SettingsDialog = lazy(() =>
-  import("@/pages/settings/SettingsDialog").then((module) => ({
+  loadChunk(() => import("@/pages/settings/SettingsDialog")).then((module) => ({
     default: module.SettingsDialog,
   })),
 );

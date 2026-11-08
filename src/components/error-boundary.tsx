@@ -1,8 +1,9 @@
-import { Component, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import { openLogFolder } from "@/lib/logs";
 import { showFailure } from "@/lib/toasts";
+import { logError } from "@/lib/uiLog";
 import { TitleBar } from "@/components/title-bar";
 
 interface ErrorBoundaryProps {
@@ -21,6 +22,13 @@ export class ErrorBoundary extends Component<
 
   static getDerivedStateFromError(): ErrorBoundaryState {
     return { failed: true };
+  }
+
+  componentDidCatch(error: unknown, info: ErrorInfo) {
+    const components = info.componentStack
+      ? `\nComponent stack:${info.componentStack}`
+      : "";
+    logError("error", "render", error, components);
   }
 
   render() {

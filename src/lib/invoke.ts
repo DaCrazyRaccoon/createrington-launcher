@@ -1,5 +1,6 @@
 import { invoke as invokeCommand } from "@tauri-apps/api/core";
 import { isFailure } from "./failure";
+import { logCommandFailure } from "./uiLog";
 
 const updateRequiredListeners = new Set<() => void>();
 
@@ -15,6 +16,7 @@ export function invoke<T>(
   args?: Record<string, unknown>,
 ): Promise<T> {
   return invokeCommand<T>(command, args).catch((error: unknown) => {
+    logCommandFailure(command, error);
     if (isFailure(error) && error.kind === "update-required") {
       updateRequiredListeners.forEach((listener) => listener());
     }
