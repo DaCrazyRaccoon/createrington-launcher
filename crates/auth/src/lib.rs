@@ -1,3 +1,4 @@
+mod accounts;
 mod app;
 mod error;
 mod loopback;
@@ -9,6 +10,7 @@ mod session;
 mod store;
 mod xbox;
 
+pub use accounts::{Account, AccountStore, Accounts, AccountsFile};
 pub use error::{
     AuthError, AuthFailure, AuthFailureKind, PlayerError, RedirectError, StoreError, XstsError,
 };
@@ -16,4 +18,4 @@ pub use launcher_api::{Build, PackReleases};
 pub use membership::{Membership, MembershipFile, MembershipStore};
 pub use minecraft::Profile;
 pub use session::{Auth, SignInStep, SignedInPlayer};
-pub use store::{KeyringStore, TokenStore};
+pub use store::{KeyringStore, KeyringVault, TokenStore, Vault};

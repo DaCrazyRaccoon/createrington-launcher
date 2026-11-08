@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use launcher_core::config::Channel;
 
-use crate::error::StoreError;
+use crate::{error::StoreError, membership::plain_uuid};
 
 const SERVICE: &str = "com.createrington.launcher";
 const MICROSOFT_ACCOUNT: &str = "microsoft-refresh-token";
@@ -14,40 +16,76 @@ pub trait TokenStore: Send + Sync + 'static {
     fn clear(&self) -> Result<(), StoreError>;
 }
 
+/// Where the refresh tokens of every signed-in account live between runs: one entry per token and account, keyed by the Minecraft UUID.
+pub trait Vault: Send + Sync + 'static {
+    fn microsoft(&self, uuid: &str) -> Arc<dyn TokenStore>;
+    fn app(&self, uuid: &str) -> Arc<dyn TokenStore>;
+    /// The single Microsoft entry of a launcher from before several accounts, moved into the account's own entry at the first start.
+    fn earlier_microsoft(&self) -> Arc<dyn TokenStore>;
+    /// The single app entry of a launcher from before several accounts.
+    fn earlier_app(&self) -> Arc<dyn TokenStore>;
+}
+
 /// The OS keyring: Credential Manager on Windows, the Secret Service of the desktop (GNOME Keyring, KWallet) on Linux.
 pub struct KeyringStore {
     service: String,
-    account: &'static str,
+    account: String,
 }
 
 impl KeyringStore {
-    /// The entry for the Microsoft refresh token. Each channel keeps its own, so a tester build never signs a player build out.
-    pub fn microsoft(channel: Channel) -> Self {
-        Self {
-            service: service_name(channel),
-            account: MICROSOFT_ACCOUNT,
-        }
-    }
-
-    /// The entry for the refresh token of the main app's launcher session.
-    pub fn app(channel: Channel) -> Self {
-        Self {
-            service: service_name(channel),
-            account: APP_ACCOUNT,
-        }
-    }
-
     /// The entry for the player's own CurseForge API key. The key belongs to the player, not to a build, so every channel reads the same entry.
     pub fn curseforge_key() -> Self {
         Self {
             service: SERVICE.to_string(),
-            account: CURSEFORGE_KEY_ACCOUNT,
+            account: CURSEFORGE_KEY_ACCOUNT.to_string(),
         }
     }
 
     fn entry(&self) -> Result<keyring::Entry, StoreError> {
-        keyring::Entry::new(&self.service, self.account).map_err(into_store_error)
+        keyring::Entry::new(&self.service, &self.account).map_err(into_store_error)
     }
+}
+
+/// The accounts' refresh tokens in the OS keyring. Each channel keeps its own, so a tester build never signs a player build out.
+pub struct KeyringVault {
+    service: String,
+}
+
+impl KeyringVault {
+    pub fn new(channel: Channel) -> Self {
+        Self {
+            service: service_name(channel),
+        }
+    }
+
+    fn store(&self, account: String) -> Arc<dyn TokenStore> {
+        Arc::new(KeyringStore {
+            service: self.service.clone(),
+            account,
+        })
+    }
+}
+
+impl Vault for KeyringVault {
+    fn microsoft(&self, uuid: &str) -> Arc<dyn TokenStore> {
+        self.store(account_entry(MICROSOFT_ACCOUNT, uuid))
+    }
+
+    fn app(&self, uuid: &str) -> Arc<dyn TokenStore> {
+        self.store(account_entry(APP_ACCOUNT, uuid))
+    }
+
+    fn earlier_microsoft(&self) -> Arc<dyn TokenStore> {
+        self.store(MICROSOFT_ACCOUNT.to_string())
+    }
+
+    fn earlier_app(&self) -> Arc<dyn TokenStore> {
+        self.store(APP_ACCOUNT.to_string())
+    }
+}
+
+fn account_entry(token: &str, uuid: &str) -> String {
+    format!("{token}:{}", plain_uuid(uuid))
 }
 
 impl TokenStore for KeyringStore {
@@ -143,5 +181,14 @@ mod tests {
             "com.createrington.launcher.staging"
         );
         assert_eq!(service_name(Channel::Dev), "com.createrington.launcher.dev");
+    }
+
+    #[test]
+    fn every_account_keeps_its_own_entries() {
+        assert_eq!(
+            account_entry(MICROSOFT_ACCOUNT, "01234567-89AB-cdef-0123-456789abcdef"),
+            "microsoft-refresh-token:0123456789abcdef0123456789abcdef"
+        );
+        assert_eq!(account_entry(APP_ACCOUNT, "ffff"), "app-refresh-token:ffff");
     }
 }

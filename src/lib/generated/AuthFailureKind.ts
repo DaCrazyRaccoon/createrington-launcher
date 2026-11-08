@@ -27,4 +27,6 @@ export type AuthFailureKind =
   | "app-unavailable"
   | "multiplayer-disabled"
   | "multiplayer-banned"
-  | "update-required";
+  | "update-required"
+  | "unknown-account"
+  | "downloading";

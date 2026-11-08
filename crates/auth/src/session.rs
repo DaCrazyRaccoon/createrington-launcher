@@ -1,8 +1,12 @@
 use std::{
+    collections::HashMap,
     fmt,
     future::Future,
     pin::Pin,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex as StdMutex, PoisonError,
+    },
     time::{Duration, Instant},
 };
 
@@ -17,14 +21,15 @@ use serde::Serialize;
 use tokio::sync::{watch, Mutex, RwLock};
 
 use crate::{
+    accounts::{Account, AccountStore, Accounts},
     app::{self, Admitted, AppAccess, AppAnswer},
     error::{AuthError, PlayerError, StoreError},
     loopback::Loopback,
-    membership::{Membership, MembershipStore},
+    membership::{plain_uuid, Membership, MembershipStore},
     microsoft,
-    minecraft::{self, Profile},
+    minecraft::{self, MinecraftToken, Profile},
     pkce::{self, Pkce},
-    store::TokenStore,
+    store::{TokenStore, Vault},
     xbox,
 };
 
@@ -46,6 +51,23 @@ impl Session {
     fn is_valid(&self) -> bool {
         Instant::now() + EXPIRY_MARGIN < self.expires_at
     }
+
+    fn owner(&self) -> String {
+        plain_uuid(&self.profile.uuid)
+    }
+}
+
+#[derive(Default)]
+struct Roster {
+    list: Accounts,
+    previous: Option<String>,
+    ran_out: Vec<Account>,
+}
+
+enum Current {
+    Valid(String, Profile),
+    RanOut(String),
+    Nobody,
 }
 
 /// Where the sign-in chain is run: Microsoft, Xbox Live twice, then Minecraft.
@@ -161,51 +183,172 @@ impl fmt::Debug for SignedInPlayer {
     }
 }
 
-/// The player's sign-in state. Holds the Minecraft token and the app's access token in memory only.
+/// The sign-in state of every account on this machine. Holds the Minecraft tokens and the app's access token in memory only.
 pub struct Auth {
     client_id: Option<String>,
     http: Client,
     services: Services,
     api: ApiClient,
-    store: Arc<dyn TokenStore>,
-    app_store: Arc<dyn TokenStore>,
+    vault: Arc<dyn Vault>,
+    account_store: Arc<dyn AccountStore>,
     membership_store: Arc<dyn MembershipStore>,
+    roster: StdMutex<Roster>,
+    saving: Mutex<()>,
+    earlier_cleared: AtomicBool,
     session: RwLock<Option<Session>>,
+    parked: StdMutex<HashMap<String, Session>>,
     flow: Mutex<()>,
+    signing_in: Mutex<()>,
     cancelled: watch::Sender<bool>,
     step: watch::Sender<Option<SignInStep>>,
     membership: watch::Sender<Option<Membership>>,
 }
 
 impl Auth {
-    /// `store` keeps the Microsoft refresh token, `app_store` the one of the main app at `api_base_url`,
-    /// `membership_store` the app's last verdict on each account. The app is told which `build` is calling on every request.
+    /// `vault` keeps each account's Microsoft refresh token and the one of the main app at `api_base_url`,
+    /// `account_store` the list of accounts, `membership_store` the app's last verdict on each account.
+    /// The app is told which `build` is calling on every request.
     pub fn new(
         client_id: Option<&str>,
         api_base_url: &str,
         build: &Build,
-        store: impl TokenStore,
-        app_store: impl TokenStore,
+        vault: impl Vault,
+        account_store: impl AccountStore,
         membership_store: impl MembershipStore,
     ) -> Result<Self, AuthError> {
         let http = Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .user_agent(concat!("CreateringtonLauncher/", env!("CARGO_PKG_VERSION")))
             .build()?;
+        let list = account_store.load().unwrap_or_else(|error| {
+            log::error!("the list of accounts could not be read: {error}");
+            Accounts::default()
+        });
         Ok(Self {
             client_id: client_id.map(str::to_owned),
             services: Services::default(),
             api: ApiClient::new(http.clone(), api_base_url, build),
             http,
-            store: Arc::new(store),
-            app_store: Arc::new(app_store),
+            vault: Arc::new(vault),
+            account_store: Arc::new(account_store),
             membership_store: Arc::new(membership_store),
+            roster: StdMutex::new(Roster {
+                list,
+                ..Roster::default()
+            }),
+            saving: Mutex::new(()),
+            earlier_cleared: AtomicBool::new(false),
             session: RwLock::new(None),
+            parked: StdMutex::new(HashMap::new()),
             flow: Mutex::new(()),
+            signing_in: Mutex::new(()),
             cancelled: watch::Sender::new(false),
             step: watch::Sender::new(None),
             membership: watch::Sender::new(None),
         })
+    }
+
+    /// Every account signed in on this machine, and the active one.
+    pub fn accounts(&self) -> Accounts {
+        self.roster().list.clone()
+    }
+
+    /// The accounts whose sign-in ran out since the last call, so the window can say so once.
+    pub fn take_ran_out(&self) -> Vec<Account> {
+        std::mem::take(&mut self.roster().ran_out)
+    }
+
+    fn roster(&self) -> std::sync::MutexGuard<'_, Roster> {
+        self.roster.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn parked(&self) -> std::sync::MutexGuard<'_, HashMap<String, Session>> {
+        self.parked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn active_uuid(&self) -> Option<String> {
+        self.roster().list.active.clone()
+    }
+
+    fn is_active(&self, uuid: &str) -> bool {
+        self.roster().list.is_active(uuid)
+    }
+
+    async fn persist(&self) {
+        let _saving = self.saving.lock().await;
+        let list = self.roster().list.clone();
+        let store = Arc::clone(&self.account_store);
+        let result = tokio::task::spawn_blocking(move || store.save(&list))
+            .await
+            .map_err(|error| StoreError::Failed(Box::new(error)));
+        if let Err(error) = result.and_then(|saved| saved) {
+            log::error!("the list of accounts could not be saved: {error}");
+        }
+    }
+
+    async fn remembered_profile(&self, account: &Account) -> Profile {
+        Profile {
+            name: account.name.clone(),
+            uuid: account.uuid.clone(),
+            skin_url: account.skin_url.clone(),
+            membership: self
+                .remembered(&account.uuid)
+                .await
+                .unwrap_or(Membership::Unknown),
+            app_reachable: true,
+        }
+    }
+
+    async fn active_profile(&self) -> Option<Profile> {
+        if let Some(profile) = self.profile().await {
+            return Some(profile);
+        }
+        let account = self.roster().list.active_account().cloned()?;
+        Some(self.remembered_profile(&account).await)
+    }
+
+    /// Makes the account the active one at once, with its parked session when it still lasts. The
+    /// session of the account it replaces is parked without its app session. Its sessions are
+    /// renewed by the next `restore`, or by the first call that needs them.
+    pub async fn switch(&self, uuid: &str) -> Result<Profile, AuthError> {
+        let uuid = plain_uuid(uuid);
+        {
+            let mut roster = self.roster();
+            if roster.list.find(&uuid).is_none() {
+                return Err(AuthError::UnknownAccount);
+            }
+            if !roster.list.is_active(&uuid) {
+                roster.previous = roster.list.active.clone();
+                roster.list.activate(&uuid);
+            }
+        }
+        self.bring_in(&uuid).await;
+        self.persist().await;
+        let profile = self
+            .active_profile()
+            .await
+            .ok_or(AuthError::UnknownAccount)?;
+        log::info!("switched to {}", profile.name);
+        self.publish(Some(profile.membership));
+        Ok(profile)
+    }
+
+    async fn bring_in(&self, uuid: &str) {
+        let mut session = self.session.write().await;
+        if session
+            .as_ref()
+            .is_some_and(|session| session.owner() == uuid)
+        {
+            return;
+        }
+        let mut parked = self.parked();
+        let incoming = parked.remove(uuid).filter(Session::is_valid);
+        if let Some(mut outgoing) = std::mem::replace(&mut *session, incoming) {
+            outgoing.app = None;
+            if outgoing.is_valid() {
+                parked.insert(outgoing.owner(), outgoing);
+            }
+        }
     }
 
     /// The step a running sign-in or restore is at. `None` while none runs, while the browser is open, and when no request is needed.
@@ -239,7 +382,9 @@ impl Auth {
         self.step.send_replace(Some(step));
     }
 
-    /// Runs the browser sign-in, then asks the main app whether the player is a member.
+    /// Runs the browser sign-in, then asks the main app whether the player is a member. The
+    /// account is added to the list, or brought up to date when it is listed already, and becomes
+    /// the active one. A sign-in that fails changes nothing: the active account stays.
     /// `open_browser` receives the Microsoft URL to show.
     pub async fn sign_in<F>(&self, open_browser: F) -> Result<Profile, AuthError>
     where
@@ -258,7 +403,10 @@ impl Auth {
         F: FnOnce(&str) -> Result<(), String>,
     {
         let client_id = self.client_id()?;
-        let _flow = self.flow.try_lock().map_err(|_| AuthError::InProgress)?;
+        let _signing_in = self
+            .signing_in
+            .try_lock()
+            .map_err(|_| AuthError::InProgress)?;
         let _steps = Steps(&self.step);
         self.cancelled.send_replace(false);
 
@@ -286,11 +434,36 @@ impl Auth {
             ))
             .await?;
 
-        self.save_refresh_token(tokens.refresh_token).await?;
         let session = self
             .unless_cancelled(self.derive_session(&tokens.access_token))
-            .await;
-        self.settle(session).await
+            .await?;
+        let uuid = session.owner();
+        self.save_refresh_token(&uuid, tokens.refresh_token).await?;
+        Ok(self.enter(session).await)
+    }
+
+    async fn enter(&self, session: Session) -> Profile {
+        let profile = session.profile.clone();
+        let uuid = session.owner();
+        {
+            let mut roster = self.roster();
+            roster.list.keep(Account::from(&profile));
+            if !roster.list.is_active(&uuid) {
+                roster.previous = roster.list.active.clone();
+                roster.list.activate(&uuid);
+            }
+        }
+        self.parked().remove(&uuid);
+        let outgoing = self.session.write().await.replace(session);
+        if let Some(mut outgoing) = outgoing.filter(|outgoing| outgoing.owner() != uuid) {
+            outgoing.app = None;
+            if outgoing.is_valid() {
+                self.parked().insert(outgoing.owner(), outgoing);
+            }
+        }
+        self.persist().await;
+        self.publish(Some(profile.membership));
+        profile
     }
 
     /// Stops the running sign-in, whichever step it is at.
@@ -298,8 +471,9 @@ impl Auth {
         self.cancelled.send_replace(true);
     }
 
-    /// Signs in silently with the stored refresh tokens. `None` means the sign-in screen.
-    /// Calling it again while signed in without an app session asks the app once more.
+    /// Signs the active account in silently with its stored refresh tokens. When its sign-in has
+    /// run out, it leaves the list and the next account takes over. `None` means the sign-in
+    /// screen: no account is left. Calling it again while signed in without an app session asks the app once more.
     pub async fn restore(&self) -> Result<Option<Profile>, AuthError> {
         let result = self.run_restore().await;
         match &result {
@@ -313,17 +487,29 @@ impl Auth {
     async fn run_restore(&self) -> Result<Option<Profile>, AuthError> {
         let _flow = self.flow.lock().await;
         let _steps = Steps(&self.step);
-        if let Some(profile) = self.resume().await? {
-            return Ok(Some(profile));
+        loop {
+            if let Some(profile) = self.resume().await? {
+                return Ok(Some(profile));
+            }
+            let Some(uuid) = self.active_uuid() else {
+                return self.adopt_earlier().await;
+            };
+            self.clear_earlier().await;
+            match self.renew_account(&uuid).await {
+                Ok(Some(profile)) => return Ok(Some(profile)),
+                Ok(None) => {}
+                Err(error) if error.invalidates_stored_token() && self.active_uuid().is_some() => {
+                    log_failure("session restore", &error);
+                }
+                Err(error) => return Err(error),
+            }
         }
-        self.renew_session().await
     }
 
-    /// Signs in again with the stored Microsoft refresh token, under the flow lock.
-    /// `None` when there is none or Microsoft no longer takes it: the player is signed out then.
-    async fn renew_session(&self) -> Result<Option<Profile>, AuthError> {
-        let Some(refresh_token) = self.with_store(&self.store, |store| store.load()).await? else {
-            self.forget().await?;
+    async fn renew_account(&self, uuid: &str) -> Result<Option<Profile>, AuthError> {
+        let store = self.vault.microsoft(uuid);
+        let Some(refresh_token) = self.with_store(&store, |store| store.load()).await? else {
+            self.run_out(uuid).await?;
             return Ok(None);
         };
         let client_id = self.client_id()?;
@@ -339,26 +525,117 @@ impl Auth {
         let tokens = match refreshed {
             Ok(tokens) => tokens,
             Err(AuthError::SessionExpired) => {
-                self.forget().await?;
+                self.run_out(uuid).await?;
                 return Ok(None);
             }
             Err(error) => return Err(error),
         };
-        self.save_refresh_token(tokens.refresh_token).await?;
+        self.save_refresh_token(uuid, tokens.refresh_token).await?;
         let session = self.derive_session(&tokens.access_token).await;
-        self.settle(session).await.map(Some)
+        self.settle(uuid, session).await.map(Some)
     }
 
-    pub async fn sign_out(&self) -> Result<(), AuthError> {
-        self.cancel_sign_in();
+    async fn adopt_earlier(&self) -> Result<Option<Profile>, AuthError> {
+        let earlier = self.vault.earlier_microsoft();
+        let Some(refresh_token) = self.with_store(&earlier, |store| store.load()).await? else {
+            self.forget_nobody().await;
+            return Ok(None);
+        };
+        let client_id = self.client_id()?;
+
+        self.reach(SignInStep::Microsoft);
+        let refreshed = microsoft::refresh(
+            &self.http,
+            &self.services.microsoft_tokens,
+            client_id,
+            &refresh_token,
+        )
+        .await;
+        let tokens = match refreshed {
+            Ok(tokens) => tokens,
+            Err(AuthError::SessionExpired) => {
+                self.clear_earlier_now().await?;
+                self.forget_nobody().await;
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        let rotated = tokens.refresh_token.clone();
+        self.with_store(&earlier, move |store| store.save(&rotated))
+            .await?;
+        let (minecraft, profile) = match self.minecraft_session(&tokens.access_token).await {
+            Ok(signed_in) => signed_in,
+            Err(error) => {
+                if error.invalidates_stored_token() {
+                    self.clear_earlier_now().await?;
+                }
+                return Err(error);
+            }
+        };
+        let uuid = plain_uuid(&profile.uuid);
+        self.save_refresh_token(&uuid, tokens.refresh_token).await?;
+        let earlier_app = self
+            .with_store(&self.vault.earlier_app(), |store| store.load())
+            .await?
+            .filter(|entry| app::refresh_token_of(entry, &uuid).is_some());
+        if let Some(entry) = earlier_app {
+            self.with_store(&self.vault.app(&uuid), move |store| store.save(&entry))
+                .await?;
+        }
+        {
+            let mut roster = self.roster();
+            roster.list.keep(Account::from(&profile));
+            roster.list.activate(&uuid);
+        }
+        self.persist().await;
+        self.clear_earlier().await;
+        log::info!(
+            "the sign-in of {} moved into its own keyring entries",
+            profile.name
+        );
+
+        let session = self.admit(minecraft, profile).await;
+        self.settle(&uuid, session).await.map(Some)
+    }
+
+    async fn clear_earlier(&self) {
+        if self.earlier_cleared.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Err(error) = self.clear_earlier_now().await {
+            self.earlier_cleared.store(false, Ordering::SeqCst);
+            log::warn!(
+                "the earlier sign-in could not be removed: {}",
+                error.detail()
+            );
+        }
+    }
+
+    async fn clear_earlier_now(&self) -> Result<(), AuthError> {
+        self.with_store(&self.vault.earlier_app(), |store| store.clear())
+            .await?;
+        self.with_store(&self.vault.earlier_microsoft(), |store| store.clear())
+            .await
+    }
+
+    /// Signs out of the account, the active one when `uuid` is `None`. When it was the active one
+    /// the next account takes over at once, and the window gets its profile; `None` when no account is left.
+    pub async fn sign_out(&self, uuid: Option<&str>) -> Result<Option<Profile>, AuthError> {
+        let Some(uuid) = uuid.map(plain_uuid).or_else(|| self.active_uuid()) else {
+            return Ok(None);
+        };
+        if self.is_active(&uuid) {
+            self.cancel_sign_in();
+        }
         let _flow = self.flow.lock().await;
-        self.end_app_session().await;
-        let result = self.forget().await;
+        self.end_app_session(&uuid).await;
+        let result = self.forget(&uuid).await;
         match &result {
-            Ok(()) => log::info!("signed out"),
+            Ok(_) => log::info!("signed out"),
             Err(error) => log_failure("sign-out", error),
         }
-        result
+        result?;
+        Ok(self.active_profile().await)
     }
 
     pub async fn profile(&self) -> Option<Profile> {
@@ -384,11 +661,15 @@ impl Auth {
     /// if the session is still there, and the failure names what went wrong.
     pub async fn player(&self) -> Result<SignedInPlayer, PlayerError> {
         if self.access_token().await.is_none() {
+            let asked_for = self.active_uuid();
             if let Err(error) = self.restore().await {
                 return Err(match self.profile().await {
                     Some(_) => PlayerError::Renewal(error),
                     None => PlayerError::Lost(error),
                 });
+            }
+            if self.active_uuid() != asked_for {
+                return Err(PlayerError::Lost(AuthError::SessionExpired));
             }
         }
         let session = self.session.read().await;
@@ -424,24 +705,26 @@ impl Auth {
         if !self.may_ask_for_a_session().await {
             return Ok(None);
         }
-        let current = {
-            let session = self.session.read().await;
-            let Some(session) = session.as_ref() else {
-                return Ok(None);
-            };
-            session
-                .is_valid()
-                .then(|| (session.access_token.clone(), session.profile.clone()))
+        let current = match self.session.read().await.as_ref() {
+            Some(session) if session.is_valid() => {
+                Current::Valid(session.access_token.clone(), session.profile.clone())
+            }
+            Some(session) => Current::RanOut(session.owner()),
+            None => match self.active_uuid() {
+                Some(uuid) => Current::RanOut(uuid),
+                None => Current::Nobody,
+            },
         };
         let renewed = match current {
-            Some((minecraft_token, profile)) => {
+            Current::Nobody => return Ok(None),
+            Current::Valid(minecraft_token, profile) => {
                 let app = self.join_app(&minecraft_token, &profile).await;
-                self.attach_app(app).await.map(Some)
+                self.attach_app(&profile.uuid, app).await.map(Some)
             }
-            None => {
+            Current::RanOut(uuid) => {
                 log::info!("the Minecraft session has run out, renewing it before the app session");
                 let _steps = Steps(&self.step);
-                let renewed = self.renew_session().await;
+                let renewed = self.renew_account(&uuid).await;
                 if renewed.is_err() {
                     self.hold_renewals().await;
                 }
@@ -469,12 +752,15 @@ impl Auth {
     }
 
     async fn may_ask_for_a_session(&self) -> bool {
-        self.session.read().await.as_ref().is_some_and(|session| {
-            !matches!(
-                session.profile.membership,
-                Membership::NotAMember | Membership::Banned
-            ) && !session.renewal.is_held()
-        })
+        match self.session.read().await.as_ref() {
+            Some(session) => {
+                !matches!(
+                    session.profile.membership,
+                    Membership::NotAMember | Membership::Banned
+                ) && !session.renewal.is_held()
+            }
+            None => self.active_uuid().is_some(),
+        }
     }
 
     /// Every pack the app offers to the player.
@@ -517,6 +803,7 @@ impl Auth {
         Asked: Future<Output = Result<T, ApiError>> + Send,
     {
         let token = self.app_token_for_a_call().await?;
+        let owner = self.active_uuid();
         let answer = match ask(token.clone()).await {
             Err(error)
                 if matches!(
@@ -537,29 +824,31 @@ impl Auth {
             Some(ErrorCode::Banned) => Some(Membership::Banned),
             _ => None,
         };
-        if let Some(verdict) = verdict {
-            self.turn_away(verdict).await;
+        if let (Some(verdict), Some(owner)) = (verdict, owner) {
+            self.turn_away(&owner, verdict).await;
         }
         answer
     }
 
     /// The app turned the player away during a call: the app session ends, the verdict is kept, and the player stays signed in.
-    async fn turn_away(&self, verdict: Membership) {
+    async fn turn_away(&self, uuid: &str, verdict: Membership) {
         let turned = {
             let mut session = self.session.write().await;
-            session.as_mut().map(|session| {
-                session.app = None;
-                session.profile.membership = verdict;
-                session.profile.app_reachable = true;
-                session.profile.clone()
-            })
+            session
+                .as_mut()
+                .filter(|session| session.owner() == plain_uuid(uuid))
+                .map(|session| {
+                    session.app = None;
+                    session.profile.membership = verdict;
+                    session.profile.app_reachable = true;
+                    session.profile.clone()
+                })
         };
-        let Some(profile) = turned else {
-            return;
-        };
-        log::info!("the app turned {} away ({verdict:?})", profile.name);
-        self.remember(&profile.uuid, verdict).await;
-        self.publish(Some(verdict));
+        self.remember(uuid, verdict).await;
+        if let Some(profile) = turned {
+            log::info!("the app turned {} away ({verdict:?})", profile.name);
+            self.publish(Some(verdict));
+        }
     }
 
     async fn remember(&self, uuid: &str, membership: Membership) {
@@ -617,6 +906,14 @@ impl Auth {
     }
 
     async fn derive_session(&self, microsoft_token: &str) -> Result<Session, AuthError> {
+        let (minecraft, profile) = self.minecraft_session(microsoft_token).await?;
+        self.admit(minecraft, profile).await
+    }
+
+    async fn minecraft_session(
+        &self,
+        microsoft_token: &str,
+    ) -> Result<(MinecraftToken, Profile), AuthError> {
         let services = &self.services;
         self.reach(SignInStep::XboxLive);
         let user_token =
@@ -626,12 +923,20 @@ impl Auth {
         self.reach(SignInStep::Minecraft);
         let minecraft = minecraft::login(&self.http, &services.minecraft_login, &xsts).await?;
         self.reach(SignInStep::Profile);
-        let mut profile = minecraft::profile(
+        let profile = minecraft::profile(
             &self.http,
             &services.minecraft_profile,
             &minecraft.access_token,
         )
         .await?;
+        Ok((minecraft, profile))
+    }
+
+    async fn admit(
+        &self,
+        minecraft: MinecraftToken,
+        mut profile: Profile,
+    ) -> Result<Session, AuthError> {
         self.reach(SignInStep::Membership);
         let admitted = self.join_app(&minecraft.access_token, &profile).await?;
         profile.membership = admitted.membership;
@@ -662,15 +967,23 @@ impl Auth {
         };
         self.reach(SignInStep::Membership);
         let app = self.join_app(&minecraft_token, &profile).await;
-        self.attach_app(app).await.map(Some)
+        self.attach_app(&profile.uuid, app).await.map(Some)
     }
 
-    async fn attach_app(&self, app: Result<Admitted, AuthError>) -> Result<Profile, AuthError> {
+    async fn attach_app(
+        &self,
+        uuid: &str,
+        app: Result<Admitted, AuthError>,
+    ) -> Result<Profile, AuthError> {
+        let uuid = plain_uuid(uuid);
         match app {
             Ok(admitted) => {
                 let profile = {
                     let mut session = self.session.write().await;
-                    let session = session.as_mut().ok_or(AuthError::SessionExpired)?;
+                    let session = session
+                        .as_mut()
+                        .filter(|session| session.owner() == uuid)
+                        .ok_or(AuthError::SessionExpired)?;
                     session.profile.membership = admitted.membership;
                     session.profile.app_reachable = admitted.reachable;
                     session.app = admitted.access;
@@ -686,8 +999,14 @@ impl Auth {
             }
             Err(error) => {
                 if error.invalidates_stored_token() {
-                    self.forget().await?;
-                } else if let Some(session) = self.session.write().await.as_mut() {
+                    self.run_out(&uuid).await?;
+                } else if let Some(session) = self
+                    .session
+                    .write()
+                    .await
+                    .as_mut()
+                    .filter(|session| session.owner() == uuid)
+                {
                     hold_renewal(&mut session.renewal);
                 }
                 Err(error)
@@ -702,7 +1021,7 @@ impl Auth {
         profile: &Profile,
     ) -> Result<Admitted, AuthError> {
         let stored = self
-            .with_store(&self.app_store, |store| store.load())
+            .with_store(&self.vault.app(&profile.uuid), |store| store.load())
             .await?
             .and_then(|entry| app::refresh_token_of(&entry, &profile.uuid));
         let remembered = if profile.membership.is_definite() {
@@ -734,8 +1053,10 @@ impl Auth {
         match &admitted.access {
             Some(access) => {
                 let entry = app::bind(&profile.uuid, &access.refresh_token);
-                self.with_store(&self.app_store, move |store| store.save(&entry))
-                    .await?;
+                self.with_store(&self.vault.app(&profile.uuid), move |store| {
+                    store.save(&entry)
+                })
+                .await?;
                 log::info!("app session started for {}", profile.name);
             }
             None if admitted.membership.is_definite() => log::info!(
@@ -789,8 +1110,10 @@ impl Auth {
             .into())
     }
 
-    async fn end_app_session(&self) {
-        let stored = self.with_store(&self.app_store, |store| store.load()).await;
+    async fn end_app_session(&self, uuid: &str) {
+        let stored = self
+            .with_store(&self.vault.app(uuid), |store| store.load())
+            .await;
         let Ok(Some(entry)) = stored else {
             return;
         };
@@ -802,17 +1125,39 @@ impl Auth {
         }
     }
 
-    async fn settle(&self, session: Result<Session, AuthError>) -> Result<Profile, AuthError> {
+    async fn settle(
+        &self,
+        uuid: &str,
+        session: Result<Session, AuthError>,
+    ) -> Result<Profile, AuthError> {
         match session {
             Ok(session) => {
                 let profile = session.profile.clone();
-                *self.session.write().await = Some(session);
-                self.publish(Some(profile.membership));
+                let changed = {
+                    let mut roster = self.roster();
+                    let account = Account::from(&profile);
+                    let changed = roster.list.find(uuid) != Some(&account);
+                    if roster.list.find(uuid).is_some() {
+                        roster.list.keep(account);
+                    }
+                    changed
+                };
+                if changed {
+                    self.persist().await;
+                }
+                if self.is_active(uuid) {
+                    *self.session.write().await = Some(session);
+                    self.publish(Some(profile.membership));
+                } else {
+                    let mut parked = session;
+                    parked.app = None;
+                    self.parked().insert(plain_uuid(uuid), parked);
+                }
                 Ok(profile)
             }
             Err(error) => {
                 if error.invalidates_stored_token() {
-                    self.forget().await?;
+                    self.run_out(uuid).await?;
                 }
                 Err(error)
             }
@@ -831,17 +1176,63 @@ impl Auth {
         }
     }
 
-    async fn save_refresh_token(&self, refresh_token: String) -> Result<(), AuthError> {
-        self.with_store(&self.store, move |store| store.save(&refresh_token))
+    async fn save_refresh_token(&self, uuid: &str, refresh_token: String) -> Result<(), AuthError> {
+        self.with_store(&self.vault.microsoft(uuid), move |store| {
+            store.save(&refresh_token)
+        })
+        .await
+    }
+
+    async fn run_out(&self, uuid: &str) -> Result<(), AuthError> {
+        let gone = self.roster().list.find(uuid).cloned();
+        let result = self.forget(uuid).await;
+        if let Some(account) = gone {
+            log::info!("the sign-in of {} has run out", account.name);
+            self.roster().ran_out.push(account);
+        }
+        result
+    }
+
+    async fn forget(&self, uuid: &str) -> Result<(), AuthError> {
+        let uuid = plain_uuid(uuid);
+        let (was_active, next) = {
+            let mut roster = self.roster();
+            let was_active = roster.list.is_active(&uuid) || roster.list.active.is_none();
+            let previous = roster.previous.clone();
+            let next = roster.list.remove(&uuid, previous.as_deref()).cloned();
+            if was_active || previous.as_deref() == Some(uuid.as_str()) {
+                roster.previous = None;
+            }
+            (was_active, next)
+        };
+        self.parked().remove(&uuid);
+        if was_active {
+            match next {
+                Some(next) => {
+                    {
+                        let mut session = self.session.write().await;
+                        *session = self.parked().remove(&next.uuid).filter(Session::is_valid);
+                    }
+                    let membership = match self.profile().await {
+                        Some(profile) => profile.membership,
+                        None => self.remembered_profile(&next).await.membership,
+                    };
+                    log::info!("{} takes over", next.name);
+                    self.publish(Some(membership));
+                }
+                None => self.forget_nobody().await,
+            }
+        }
+        self.persist().await;
+        self.with_store(&self.vault.app(&uuid), |store| store.clear())
+            .await?;
+        self.with_store(&self.vault.microsoft(&uuid), |store| store.clear())
             .await
     }
 
-    async fn forget(&self) -> Result<(), AuthError> {
+    async fn forget_nobody(&self) {
         *self.session.write().await = None;
         self.publish(None);
-        self.with_store(&self.app_store, |store| store.clear())
-            .await?;
-        self.with_store(&self.store, |store| store.clear()).await
     }
 
     fn client_id(&self) -> Result<&str, AuthError> {
@@ -1059,6 +1450,110 @@ mod tests {
     }
 
     #[derive(Clone, Default)]
+    struct MemoryVault {
+        microsoft: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
+        app: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
+        earlier_microsoft: MemoryStore,
+        earlier_app: MemoryStore,
+    }
+
+    impl MemoryVault {
+        fn holding(store: MemoryStore, app_store: impl TokenStore) -> Self {
+            let vault = Self::default();
+            vault.give_microsoft("abc", store);
+            vault
+                .app
+                .lock()
+                .unwrap()
+                .insert("abc".into(), Arc::new(app_store));
+            vault
+        }
+
+        fn give_microsoft(&self, uuid: &str, store: MemoryStore) {
+            self.microsoft
+                .lock()
+                .unwrap()
+                .insert(uuid.into(), Arc::new(store));
+        }
+
+        fn give_app(&self, uuid: &str, store: MemoryStore) {
+            self.app
+                .lock()
+                .unwrap()
+                .insert(uuid.into(), Arc::new(store));
+        }
+
+        fn entry(
+            entries: &StdMutex<HashMap<String, Arc<dyn TokenStore>>>,
+            uuid: &str,
+        ) -> Arc<dyn TokenStore> {
+            let mut entries = entries.lock().unwrap();
+            Arc::clone(
+                entries
+                    .entry(plain_uuid(uuid))
+                    .or_insert_with(|| Arc::new(MemoryStore::default())),
+            )
+        }
+
+        fn token_of(&self, uuid: &str) -> Option<String> {
+            Self::entry(&self.microsoft, uuid).load().unwrap()
+        }
+
+        fn app_token_of(&self, uuid: &str) -> Option<String> {
+            Self::entry(&self.app, uuid).load().unwrap()
+        }
+    }
+
+    impl Vault for MemoryVault {
+        fn microsoft(&self, uuid: &str) -> Arc<dyn TokenStore> {
+            Self::entry(&self.microsoft, uuid)
+        }
+
+        fn app(&self, uuid: &str) -> Arc<dyn TokenStore> {
+            Self::entry(&self.app, uuid)
+        }
+
+        fn earlier_microsoft(&self) -> Arc<dyn TokenStore> {
+            Arc::new(self.earlier_microsoft.clone())
+        }
+
+        fn earlier_app(&self) -> Arc<dyn TokenStore> {
+            Arc::new(self.earlier_app.clone())
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct MemoryAccounts(Arc<StdMutex<Accounts>>);
+
+    impl MemoryAccounts {
+        fn listing(profiles: &[Profile]) -> Self {
+            let mut accounts = Accounts::default();
+            for profile in profiles {
+                accounts.keep(Account::from(profile));
+            }
+            if let Some(first) = profiles.first() {
+                accounts.activate(&first.uuid);
+            }
+            Self(Arc::new(StdMutex::new(accounts)))
+        }
+
+        fn saved(&self) -> Accounts {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    impl AccountStore for MemoryAccounts {
+        fn load(&self) -> Result<Accounts, StoreError> {
+            Ok(self.saved())
+        }
+
+        fn save(&self, accounts: &Accounts) -> Result<(), StoreError> {
+            *self.0.lock().unwrap() = accounts.clone();
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Default)]
     struct MemoryMembership(Arc<StdMutex<Vec<(String, Membership)>>>);
 
     impl MemoryMembership {
@@ -1107,17 +1602,27 @@ mod tests {
         app_store: MemoryStore,
         membership: MemoryMembership,
     ) -> Auth {
-        Auth::new(client_id, app_url, &build(), store, app_store, membership).unwrap()
+        Auth::new(
+            client_id,
+            app_url,
+            &build(),
+            MemoryVault::holding(store, app_store),
+            MemoryAccounts::listing(&[steve()]),
+            membership,
+        )
+        .unwrap()
     }
 
     fn auth(client_id: Option<&str>, store: MemoryStore) -> Auth {
-        auth_at(
-            UNREACHABLE_APP,
+        Auth::new(
             client_id,
-            store,
-            MemoryStore::default(),
+            UNREACHABLE_APP,
+            &build(),
+            MemoryVault::holding(store, MemoryStore::default()),
+            MemoryAccounts::default(),
             MemoryMembership::default(),
         )
+        .unwrap()
     }
 
     fn steve() -> Profile {
@@ -1159,7 +1664,13 @@ mod tests {
     }
 
     async fn signed_in(store: MemoryStore, expires_at: Instant) -> Auth {
-        let auth = auth(Some("client"), store);
+        let auth = auth_at(
+            UNREACHABLE_APP,
+            Some("client"),
+            store,
+            MemoryStore::default(),
+            MemoryMembership::default(),
+        );
         *auth.session.write().await = Some(Session {
             profile: steve(),
             access_token: "minecraft-token".into(),
@@ -1416,7 +1927,7 @@ mod tests {
         auth.session.write().await.as_mut().unwrap().app = Some(app_access(900));
         let mut changes = auth.membership_changes();
 
-        auth.turn_away(Membership::NotAMember).await;
+        auth.turn_away("abc", Membership::NotAMember).await;
 
         assert_eq!(auth.profile().await, Some(steve_as(Membership::NotAMember)));
         assert!(matches!(auth.app_access_token().await, Ok(None)));
@@ -1443,7 +1954,7 @@ mod tests {
         auth.restore().await.unwrap();
         assert!(!changes.has_changed().unwrap());
 
-        auth.sign_out().await.unwrap();
+        auth.sign_out(None).await.unwrap();
         assert!(changes.has_changed().unwrap());
         assert_eq!(*changes.borrow_and_update(), None);
     }
@@ -1744,8 +2255,8 @@ mod tests {
             Some("client"),
             &server,
             &build(),
-            MemoryStore::holding("refresh-token"),
-            BrokenStore,
+            MemoryVault::holding(MemoryStore::holding("refresh-token"), BrokenStore),
+            MemoryAccounts::listing(&[steve()]),
             MemoryMembership::default(),
         )
         .unwrap();
@@ -2132,7 +2643,7 @@ mod tests {
         for refusal in [AuthError::MultiplayerDisabled, AuthError::MultiplayerBanned] {
             auth.session.write().await.as_mut().unwrap().renewal = Renewal::default();
 
-            let error = auth.attach_app(Err(refusal)).await.unwrap_err();
+            let error = auth.attach_app("abc", Err(refusal)).await.unwrap_err();
 
             assert!(matches!(
                 error,
@@ -2187,10 +2698,11 @@ mod tests {
         let app_store = MemoryStore::holding("abc:app-refresh-token");
         let auth = signed_in_without_app(store.clone(), app_store.clone()).await;
 
-        auth.sign_out().await.unwrap();
+        assert_eq!(auth.sign_out(None).await.unwrap(), None);
         assert_eq!(store.token(), None);
         assert_eq!(app_store.token(), None);
         assert_eq!(auth.profile().await, None);
+        assert!(auth.accounts().is_empty());
     }
 
     #[tokio::test]
@@ -2199,7 +2711,7 @@ mod tests {
         let expires_at = Instant::now() + Duration::from_secs(3600);
         let auth = signed_in(store.clone(), expires_at).await;
 
-        auth.sign_out().await.unwrap();
+        auth.sign_out(None).await.unwrap();
         assert_eq!(store.token(), None);
         assert_eq!(auth.profile().await, None);
         assert_eq!(auth.restore().await.unwrap(), None);
@@ -2211,34 +2723,40 @@ mod tests {
         let auth = auth(Some("client"), store.clone());
 
         let outage = auth
-            .settle(Err(AuthError::Service {
-                service: "Xbox Live",
-                status: 503,
-            }))
+            .settle(
+                "abc",
+                Err(AuthError::Service {
+                    service: "Xbox Live",
+                    status: 503,
+                }),
+            )
             .await;
         assert!(matches!(outage, Err(AuthError::Service { .. })));
         assert_eq!(store.token().as_deref(), Some("refresh-token"));
 
-        let refusal = auth.settle(Err(AuthError::NotOwned)).await;
+        let refusal = auth.settle("abc", Err(AuthError::NotOwned)).await;
         assert!(matches!(refusal, Err(AuthError::NotOwned)));
         assert_eq!(store.token(), None);
     }
 
     #[tokio::test]
-    async fn cancel_during_the_chain_forgets_the_saved_token() {
-        let store = MemoryStore::default();
-        let auth = auth(Some("client"), store.clone());
-        auth.save_refresh_token("refresh-token".into())
-            .await
-            .unwrap();
+    async fn cancelled_sign_in_of_another_account_leaves_the_active_one_as_it_was() {
+        let store = MemoryStore::holding("refresh-token");
+        let expires_at = Instant::now() + Duration::from_secs(3600);
+        let auth = Arc::new(signed_in(store.clone(), expires_at).await);
+        let (flow, _) = waiting_sign_in(&auth).await;
+
+        assert_eq!(
+            auth.app_access_token().await.unwrap().as_deref(),
+            Some("app-token")
+        );
         auth.cancel_sign_in();
 
-        let session = auth
-            .unless_cancelled(std::future::pending::<Result<Session, AuthError>>())
-            .await;
-        let result = auth.settle(session).await;
-        assert!(matches!(result, Err(AuthError::Cancelled)));
-        assert_eq!(store.token(), None);
+        assert!(matches!(flow.await.unwrap(), Err(AuthError::Cancelled)));
+        assert_eq!(auth.profile().await, Some(steve()));
+        assert_eq!(store.token().as_deref(), Some("refresh-token"));
+        assert_eq!(auth.accounts().accounts, [Account::from(&steve())]);
+        assert!(auth.accounts().is_active("abc"));
     }
 
     #[tokio::test]
@@ -2289,6 +2807,342 @@ mod tests {
             .unless_cancelled(std::future::pending::<Result<(), AuthError>>())
             .await;
         assert!(matches!(step, Err(AuthError::Cancelled)));
+    }
+
+    fn alex() -> Profile {
+        Profile {
+            name: "Alex".into(),
+            uuid: "def".into(),
+            skin_url: Some("https://textures.minecraft.net/texture/alex".into()),
+            membership: Membership::Member,
+            app_reachable: true,
+        }
+    }
+
+    const ALEX_PROFILE: &str = r#"{"id":"def","name":"Alex","skins":[]}"#;
+
+    fn session_of(profile: Profile, access_token: &str) -> Session {
+        Session {
+            profile,
+            access_token: access_token.into(),
+            expires_at: Instant::now() + Duration::from_secs(3600),
+            app: Some(app_access(900)),
+            renewal: Renewal::default(),
+        }
+    }
+
+    async fn two_accounts(
+        app_url: &str,
+        vault: MemoryVault,
+        membership: MemoryMembership,
+    ) -> (Auth, MemoryAccounts) {
+        let accounts = MemoryAccounts::listing(&[steve(), alex()]);
+        let mut auth = Auth::new(
+            Some("client"),
+            app_url,
+            &build(),
+            vault,
+            accounts.clone(),
+            membership,
+        )
+        .unwrap();
+        auth.services = Services::at(app_url);
+        *auth.session.write().await = Some(session_of(steve(), "minecraft-token"));
+        (auth, accounts)
+    }
+
+    #[tokio::test]
+    async fn switch_shows_the_other_account_at_once_with_its_remembered_verdict() {
+        let remembered = MemoryMembership::holding("def", Membership::NotAMember);
+        let (auth, accounts) =
+            two_accounts(UNREACHABLE_APP, MemoryVault::default(), remembered).await;
+        let mut changes = auth.membership_changes();
+
+        let shown = auth.switch("def").await.unwrap();
+
+        assert_eq!(
+            shown,
+            Profile {
+                membership: Membership::NotAMember,
+                ..alex()
+            }
+        );
+        assert_eq!(auth.profile().await, None);
+        assert_eq!(accounts.saved().active.as_deref(), Some("def"));
+        assert_eq!(*changes.borrow_and_update(), Some(Membership::NotAMember));
+
+        let back = auth.switch("abc").await.unwrap();
+
+        assert_eq!(back, steve());
+        assert_eq!(
+            auth.access_token().await.as_deref(),
+            Some("minecraft-token"),
+            "the parked session is used again"
+        );
+        assert_eq!(auth.valid_app_token().await, None, "the app session ended");
+        assert_eq!(accounts.saved().active.as_deref(), Some("abc"));
+    }
+
+    #[tokio::test]
+    async fn switch_to_an_account_that_is_not_listed_is_refused() {
+        let (auth, accounts) = two_accounts(
+            UNREACHABLE_APP,
+            MemoryVault::default(),
+            MemoryMembership::default(),
+        )
+        .await;
+
+        assert!(matches!(
+            auth.switch("nobody").await,
+            Err(AuthError::UnknownAccount)
+        ));
+        assert_eq!(auth.profile().await, Some(steve()));
+        assert_eq!(accounts.saved().active.as_deref(), Some("abc"));
+    }
+
+    #[tokio::test]
+    async fn signing_out_of_the_active_account_hands_over_to_the_next_one() {
+        let vault = MemoryVault::holding(
+            MemoryStore::holding("refresh-token"),
+            MemoryStore::holding("abc:app-refresh-token"),
+        );
+        vault.give_microsoft("def", MemoryStore::holding("alex-refresh-token"));
+        vault.give_app("def", MemoryStore::holding("def:alex-app-refresh-token"));
+        let (auth, accounts) =
+            two_accounts(UNREACHABLE_APP, vault.clone(), MemoryMembership::default()).await;
+
+        let next = auth.sign_out(None).await.unwrap();
+
+        assert_eq!(
+            next,
+            Some(Profile {
+                membership: Membership::Unknown,
+                ..alex()
+            })
+        );
+        assert_eq!(vault.token_of("abc"), None);
+        assert_eq!(vault.app_token_of("abc"), None);
+        assert_eq!(vault.token_of("def").as_deref(), Some("alex-refresh-token"));
+        assert_eq!(
+            vault.app_token_of("def").as_deref(),
+            Some("def:alex-app-refresh-token")
+        );
+        assert_eq!(accounts.saved().accounts, [Account::from(&alex())]);
+        assert_eq!(accounts.saved().active.as_deref(), Some("def"));
+        assert_eq!(
+            *auth.membership_changes().borrow(),
+            Some(Membership::Unknown)
+        );
+        assert!(auth.take_ran_out().is_empty(), "a sign-out is no surprise");
+    }
+
+    #[tokio::test]
+    async fn signing_out_of_another_account_keeps_the_active_one() {
+        let vault = MemoryVault::holding(
+            MemoryStore::holding("refresh-token"),
+            MemoryStore::default(),
+        );
+        vault.give_microsoft("def", MemoryStore::holding("alex-refresh-token"));
+        let (auth, accounts) =
+            two_accounts(UNREACHABLE_APP, vault.clone(), MemoryMembership::default()).await;
+
+        let still = auth.sign_out(Some("DEF")).await.unwrap();
+
+        assert_eq!(still, Some(steve()));
+        assert_eq!(auth.profile().await, Some(steve()));
+        assert_eq!(vault.token_of("def"), None);
+        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));
+        assert_eq!(accounts.saved().accounts, [Account::from(&steve())]);
+    }
+
+    #[tokio::test]
+    async fn renewal_that_ends_after_a_switch_away_is_parked_for_later() {
+        let (auth, _) = two_accounts(
+            UNREACHABLE_APP,
+            MemoryVault::default(),
+            MemoryMembership::default(),
+        )
+        .await;
+
+        let renewed = auth
+            .settle("def", Ok(session_of(alex(), "alex-token")))
+            .await
+            .unwrap();
+
+        assert_eq!(renewed, alex());
+        assert_eq!(auth.profile().await, Some(steve()));
+        assert_eq!(auth.switch("def").await.unwrap(), alex());
+        assert_eq!(auth.access_token().await.as_deref(), Some("alex-token"));
+        assert_eq!(auth.valid_app_token().await, None);
+    }
+
+    #[tokio::test]
+    async fn restore_hands_over_when_the_sign_in_of_the_active_account_ran_out() {
+        let (server, asked) = app_answering(vec![
+            (200, MICROSOFT_TOKENS),
+            (200, XBOX_TOKEN),
+            (200, XBOX_TOKEN),
+            (200, MINECRAFT_LOGIN),
+            (200, ALEX_PROFILE),
+            (503, APP_DOWN),
+        ])
+        .await;
+        let vault = MemoryVault::default();
+        vault.give_microsoft("def", MemoryStore::holding("alex-refresh-token"));
+        let (auth, accounts) =
+            two_accounts(&server, vault.clone(), MemoryMembership::default()).await;
+        *auth.session.write().await = None;
+
+        let profile = auth.restore().await.unwrap().unwrap();
+
+        assert_eq!(
+            (profile.name.as_str(), profile.uuid.as_str()),
+            ("Alex", "def")
+        );
+        assert_eq!(asked.lock().unwrap().len(), 6);
+        assert_eq!(auth.take_ran_out(), [Account::from(&steve())]);
+        assert!(auth.take_ran_out().is_empty(), "said once");
+        let saved = accounts.saved();
+        assert_eq!(saved.active.as_deref(), Some("def"));
+        assert_eq!(saved.accounts.len(), 1);
+        assert_eq!(
+            saved.accounts[0].skin_url, None,
+            "the head is brought up to date"
+        );
+        assert_eq!(vault.token_of("def").as_deref(), Some("refresh-token-2"));
+    }
+
+    #[tokio::test]
+    async fn the_game_never_starts_as_the_account_that_took_over() {
+        let (auth, _) = two_accounts(
+            UNREACHABLE_APP,
+            MemoryVault::default(),
+            MemoryMembership::default(),
+        )
+        .await;
+        auth.session.write().await.as_mut().unwrap().expires_at = Instant::now();
+        auth.parked()
+            .insert("def".into(), session_of(alex(), "alex-token"));
+
+        let error = auth.player().await.unwrap_err();
+
+        assert!(
+            matches!(error, PlayerError::Lost(AuthError::SessionExpired)),
+            "{error:?}"
+        );
+        assert_eq!(
+            auth.profile().await.map(|profile| profile.name),
+            Some("Alex".into())
+        );
+        assert_eq!(auth.take_ran_out(), [Account::from(&steve())]);
+    }
+
+    #[tokio::test]
+    async fn sign_in_of_an_earlier_launcher_moves_into_the_accounts_own_entries() {
+        let renewed = r#"{"success":true,"data":{"accessToken":"app-token-2","expiresIn":900,"refreshToken":"app-refresh-token-2","player":{"minecraftUuid":"abc","minecraftUsername":"Steve"}}}"#;
+        let (server, asked) = app_answering(vec![
+            (200, MICROSOFT_TOKENS),
+            (200, XBOX_TOKEN),
+            (200, XBOX_TOKEN),
+            (200, MINECRAFT_LOGIN),
+            (200, MINECRAFT_PROFILE),
+            (200, renewed),
+        ])
+        .await;
+        let vault = MemoryVault::default();
+        vault.earlier_microsoft.save("refresh-token").unwrap();
+        vault.earlier_app.save("abc:app-refresh-token").unwrap();
+        let accounts = MemoryAccounts::default();
+        let mut auth = Auth::new(
+            Some("client"),
+            &server,
+            &build(),
+            vault.clone(),
+            accounts.clone(),
+            MemoryMembership::default(),
+        )
+        .unwrap();
+        auth.services = Services::at(&server);
+
+        let profile = auth.restore().await.unwrap();
+
+        assert_eq!(profile, Some(steve()));
+        let asked = asked.lock().unwrap().clone();
+        assert!(
+            asked[5].starts_with("post /api/launcher/auth/refresh "),
+            "the app session carries over: {asked:?}"
+        );
+        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token-2"));
+        assert_eq!(
+            vault.app_token_of("abc").as_deref(),
+            Some("abc:app-refresh-token-2")
+        );
+        assert_eq!(vault.earlier_microsoft.token(), None);
+        assert_eq!(vault.earlier_app.token(), None);
+        assert_eq!(accounts.saved().accounts, [Account::from(&steve())]);
+        assert_eq!(accounts.saved().active.as_deref(), Some("abc"));
+        assert!(auth.take_ran_out().is_empty());
+    }
+
+    #[tokio::test]
+    async fn sign_in_of_an_earlier_launcher_is_kept_when_the_move_fails_on_the_way() {
+        let (server, _) = app_answering(vec![(200, MICROSOFT_TOKENS), (503, "")]).await;
+        let vault = MemoryVault::default();
+        vault.earlier_microsoft.save("refresh-token").unwrap();
+        let accounts = MemoryAccounts::default();
+        let mut auth = Auth::new(
+            Some("client"),
+            &server,
+            &build(),
+            vault.clone(),
+            accounts.clone(),
+            MemoryMembership::default(),
+        )
+        .unwrap();
+        auth.services = Services::at(&server);
+
+        let error = auth.restore().await.unwrap_err();
+
+        assert!(
+            matches!(error, AuthError::Service { status: 503, .. }),
+            "{error:?}"
+        );
+        assert_eq!(
+            vault.earlier_microsoft.token().as_deref(),
+            Some("refresh-token-2"),
+            "the renewed token is kept for the next try"
+        );
+        assert!(accounts.saved().is_empty());
+    }
+
+    #[tokio::test]
+    async fn earlier_sign_in_is_removed_once_accounts_are_listed() {
+        let vault = MemoryVault::holding(
+            MemoryStore::holding("refresh-token"),
+            MemoryStore::default(),
+        );
+        vault.earlier_microsoft.save("stale-refresh-token").unwrap();
+        vault
+            .earlier_app
+            .save("abc:stale-app-refresh-token")
+            .unwrap();
+        let mut auth = Auth::new(
+            Some("client"),
+            UNREACHABLE_APP,
+            &build(),
+            vault.clone(),
+            MemoryAccounts::listing(&[steve()]),
+            MemoryMembership::default(),
+        )
+        .unwrap();
+        auth.services = Services::at(UNREACHABLE_APP);
+
+        let renewal = auth.restore().await;
+
+        assert!(matches!(renewal, Err(AuthError::Network(_))), "{renewal:?}");
+        assert_eq!(vault.earlier_microsoft.token(), None);
+        assert_eq!(vault.earlier_app.token(), None);
+        assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));
     }
 
     #[tokio::test]

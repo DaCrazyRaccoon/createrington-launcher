@@ -1,4 +1,5 @@
-use launcher_auth::{Auth, AuthFailure, Profile, SignInStep};
+use launcher_auth::{Account, Accounts, Auth, AuthError, AuthFailure, Profile, SignInStep};
+use launcher_install::Installers;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -28,6 +29,31 @@ pub fn auth_cancel_sign_in(auth: State<'_, Auth>) {
 }
 
 #[tauri::command]
-pub async fn auth_sign_out(auth: State<'_, Auth>) -> Result<(), AuthFailure> {
-    Ok(auth.sign_out().await?)
+pub async fn auth_sign_out(
+    account: Option<String>,
+    auth: State<'_, Auth>,
+) -> Result<Option<Profile>, AuthFailure> {
+    Ok(auth.sign_out(account.as_deref()).await?)
+}
+
+#[tauri::command]
+pub async fn auth_switch(
+    account: String,
+    auth: State<'_, Auth>,
+    installers: State<'_, Installers>,
+) -> Result<Profile, AuthFailure> {
+    if !installers.running().is_empty() {
+        return Err(AuthError::Downloading.into());
+    }
+    Ok(auth.switch(&account).await?)
+}
+
+#[tauri::command]
+pub fn auth_accounts(auth: State<'_, Auth>) -> Accounts {
+    auth.accounts()
+}
+
+#[tauri::command]
+pub fn auth_ran_out(auth: State<'_, Auth>) -> Vec<Account> {
+    auth.take_ran_out()
 }
