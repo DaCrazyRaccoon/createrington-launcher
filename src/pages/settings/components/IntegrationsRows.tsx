@@ -13,12 +13,44 @@ import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { AlertDialogContent } from "@/components/ui/dialog";
+import { Hint } from "@/components/ui/hint";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.integrations;
+const PRESENCE_OFF = "Turn on Rich Presence first";
 
 interface IntegrationsRowsProps {
   form: SettingsForm;
+}
+
+interface PresenceSwitchProps {
+  presence: boolean;
+  checked: boolean;
+  label: string;
+  onChange: (on: boolean) => void;
+}
+
+function PresenceSwitch({
+  presence,
+  checked,
+  label,
+  onChange,
+}: PresenceSwitchProps) {
+  return (
+    <Hint text={PRESENCE_OFF} side="top" when={() => !presence}>
+      <span className="inline-flex">
+        <Switch
+          checked={checked}
+          aria-label={label}
+          aria-disabled={!presence || undefined}
+          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          onCheckedChange={(on) => {
+            if (presence) onChange(on);
+          }}
+        />
+      </span>
+    </Hint>
+  );
 }
 
 export function IntegrationsRows({ form }: IntegrationsRowsProps) {
@@ -40,21 +72,19 @@ export function IntegrationsRows({ form }: IntegrationsRowsProps) {
           />
         </SettingRow>
         <SettingRow setting={ROWS.modpack}>
-          <Switch
+          <PresenceSwitch
+            presence={presence}
             checked={values?.discordShowsModpack ?? false}
-            disabled={!presence}
-            className="disabled:cursor-default"
-            aria-label={ROWS.modpack.name}
-            onCheckedChange={(on) => draft.change({ discordShowsModpack: on })}
+            label={ROWS.modpack.name}
+            onChange={(on) => draft.change({ discordShowsModpack: on })}
           />
         </SettingRow>
         <SettingRow setting={ROWS.server}>
-          <Switch
+          <PresenceSwitch
+            presence={presence}
             checked={values?.discordShowsServer ?? false}
-            disabled={!presence}
-            className="disabled:cursor-default"
-            aria-label={ROWS.server.name}
-            onCheckedChange={(on) =>
+            label={ROWS.server.name}
+            onChange={(on) =>
               on
                 ? setConfirmingServer(true)
                 : draft.change({ discordShowsServer: false })
