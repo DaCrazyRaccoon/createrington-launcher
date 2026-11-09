@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -81,15 +82,35 @@ function differences(fresh) {
   return problems;
 }
 
+function sync(fresh) {
+  mkdirSync(committed, { recursive: true });
+  const before = filesOf(committed);
+  const after = filesOf(fresh);
+  let written = 0;
+  let removed = 0;
+  for (const name of after) {
+    const same =
+      before.includes(name) && textOf(fresh, name) === textOf(committed, name);
+    if (same) continue;
+    cpSync(join(fresh, name), join(committed, name));
+    written += 1;
+  }
+  for (const name of before) {
+    if (after.includes(name)) continue;
+    rmSync(join(committed, name));
+    removed += 1;
+  }
+  return { written, removed };
+}
+
 async function run(scratch) {
   const status = generate(scratch);
   if (status !== 0) return status;
   await format(scratch);
   if (!check) {
-    rmSync(committed, { recursive: true, force: true });
-    cpSync(scratch, committed, { recursive: true });
+    const { written, removed } = sync(scratch);
     console.log(
-      `Wrote ${filesOf(committed).length} files to src/lib/generated`,
+      `Wrote ${written} and removed ${removed} of ${filesOf(scratch).length} files in src/lib/generated`,
     );
     return 0;
   }
