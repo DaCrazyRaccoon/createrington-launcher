@@ -1,6 +1,36 @@
 use super::*;
 use crate::testing::scratch_dir;
 
+#[test]
+fn a_bug_report_names_only_whether_typed_text_is_set() {
+    let stored = serde_json::json!({
+        "format": 1,
+        "javaPath": "C:\\Java\\bin\\javaw.exe",
+        "extraJvmFlags": "-Dapi.key=secret",
+        "environment": "GITHUB_TOKEN=ghp_secret\nOPENAI_API_KEY=sk-secret",
+        "preLaunch": "curl -H 'Authorization: Bearer secret' https://example.com",
+        "wrapper": "  ",
+        "theme": "light"
+    });
+
+    let shown: Value = serde_json::from_str(&redacted(&stored.to_string()).unwrap()).unwrap();
+
+    assert_eq!(
+        shown,
+        serde_json::json!({
+            "format": 1,
+            "javaPath": "C:\\Java\\bin\\javaw.exe",
+            "extraJvmFlags": "set",
+            "environment": "set",
+            "preLaunch": "set",
+            "wrapper": "empty",
+            "theme": "light"
+        })
+    );
+    assert_eq!(redacted("not json"), None);
+    assert_eq!(redacted("[1, 2]"), None);
+}
+
 #[tokio::test]
 async fn saved_settings_are_loaded_again() {
     let dir = scratch_dir("settings");

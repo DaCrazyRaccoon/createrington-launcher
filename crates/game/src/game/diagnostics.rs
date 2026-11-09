@@ -7,9 +7,11 @@ use launcher_core::diagnostics::{self, Collected, Diagnostics, GameLog, Instance
 use launcher_install::{Installers, Instance, Instances, Loader, ReleaseGame};
 
 use super::{log_files::LAUNCHER_LOG, Game};
-use crate::{memory, share::LogShare};
+use crate::{memory, settings, share::LogShare};
 
 const LOG_LINES: usize = 200;
+const NO_SETTINGS: &str = "none saved, every setting is at its default";
+const NOT_SETTINGS: &str = "the file is not valid settings";
 
 impl Game {
     /// Everything a bug report asks for as one text: the machine, every instance, the settings file and the ends of the launcher's log and of the game log of the instance that ran last. Masked as a shared log is, so it can be pasted anywhere.
@@ -72,7 +74,7 @@ impl Game {
             free_bytes: installers.free_space().await,
             java,
             instances: facts,
-            settings: tokio::fs::read_to_string(&self.settings).await.ok(),
+            settings: settings_shown(&self.settings).await,
             launcher_log: tail(self.logs.join(LAUNCHER_LOG)).await,
             game_log,
         };
@@ -89,6 +91,14 @@ impl Game {
     ) -> io::Result<()> {
         let text = self.diagnostics(installers, instances, share).await;
         tokio::fs::write(path, text).await
+    }
+}
+
+async fn settings_shown(path: &Path) -> Option<String> {
+    match tokio::fs::read_to_string(path).await {
+        Ok(text) => Some(settings::redacted(&text).unwrap_or_else(|| NOT_SETTINGS.to_owned())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(NO_SETTINGS.to_owned()),
+        Err(_) => None,
     }
 }
 
@@ -134,5 +144,21 @@ mod tests {
 
         assert_eq!(game_line(&neoforge), "Minecraft 1.21.1, NeoForge 21.1.249");
         assert_eq!(game_line(&plain), "Minecraft 1.21.1");
+    }
+
+    #[tokio::test]
+    async fn the_settings_say_whether_none_were_saved_or_they_cannot_be_read() {
+        let dir = crate::testing::scratch_dir("diagnostics-settings");
+        let path = dir.join("settings.json");
+
+        let missing = settings_shown(&path).await;
+        std::fs::write(&path, "{\"environment\": \"TOKEN=secret\"}").unwrap();
+        let saved = settings_shown(&path).await;
+        std::fs::write(&path, "not json").unwrap();
+        let broken = settings_shown(&path).await;
+
+        assert_eq!(missing.as_deref(), Some(NO_SETTINGS));
+        assert_eq!(saved.as_deref(), Some("{\n  \"environment\": \"set\"\n}"));
+        assert_eq!(broken.as_deref(), Some(NOT_SETTINGS));
     }
 }

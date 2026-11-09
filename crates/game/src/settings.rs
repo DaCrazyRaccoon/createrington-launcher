@@ -524,6 +524,27 @@ impl Stored for InstanceSettings {
     }
 }
 
+const TYPED_BY_THE_PLAYER: [&str; 5] = [
+    "extraJvmFlags",
+    "environment",
+    "preLaunch",
+    "wrapper",
+    "postExit",
+];
+
+/// The launcher's settings file as a bug report shows it: what the player typed in free form (Java flags, environment, hook commands) only says whether it is set, since it may hold secrets. `None` when the text is not a settings object.
+pub(crate) fn redacted(text: &str) -> Option<String> {
+    let mut stored: Value = serde_json::from_str(text).ok()?;
+    let fields = stored.as_object_mut()?;
+    for key in TYPED_BY_THE_PLAYER {
+        if let Some(field) = fields.get_mut(key) {
+            let set = field.as_str().is_some_and(|typed| !typed.trim().is_empty());
+            *field = Value::from(if set { "set" } else { "empty" });
+        }
+    }
+    serde_json::to_string_pretty(&stored).ok()
+}
+
 pub(crate) fn part_of(path: &Path) -> PathBuf {
     path.with_extension(format!("json.{}.part", std::process::id()))
 }
