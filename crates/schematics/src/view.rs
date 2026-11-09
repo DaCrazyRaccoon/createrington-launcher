@@ -1,0 +1,343 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::{
+    assets::{self, Index},
+    atlas, belts, bogeys, flaps, frogports,
+    kept::{Kept, Key},
+    obj, read_structure_bytes, structure, swap, SchematicsError, Swaps,
+};
+
+/// The most numbers the mesh data of one view holds, 256 MB of floats, well inside the window's 32-bit offsets.
+const MAX_MESH_NUMBERS: usize = 64 * 1024 * 1024;
+
+/// A block state of a schematic's palette: a block ID and its properties.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteBlock {
+    pub name: String,
+    pub properties: BTreeMap<String, String>,
+    /// For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property.
+    pub materials: BTreeMap<String, Material>,
+    /// The models its mod draws for the block in code, such as a train bogey's frame and wheels.
+    pub parts: Vec<Part>,
+    /// The textures its mod draws in place of others on the block and its parts, by the texture a model names, such as a dyed belt's colour.
+    pub swapped_textures: BTreeMap<String, String>,
+}
+
+/// A model a mod draws for a block in code, and where.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Part {
+    /// The model's full ID, one of `models`.
+    pub model: String,
+    /// Sixteen numbers, a 4 x 4 matrix by columns from the model's space into the block's, both in blocks.
+    pub transform: Vec<f32>,
+}
+
+/// A block a copycat copies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Material {
+    pub name: String,
+    pub properties: BTreeMap<String, String>,
+}
+
+/// Everything the viewer draws a schematic from: its blocks and, from the instance's jars, how each looks.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SchematicView {
+    /// Width, height and length in blocks.
+    pub size: [i32; 3],
+    pub palette: Vec<PaletteBlock>,
+    /// Four numbers a block that is not air: x, y, z and its index in the palette.
+    pub blocks: Vec<u32>,
+    /// The blockstate file of each block ID, as its jar holds it.
+    #[cfg_attr(feature = "bindings", ts(type = "Record<string, unknown>"))]
+    pub blockstates: BTreeMap<String, Value>,
+    /// Every model the blockstates name, with their parents, by full ID.
+    #[cfg_attr(feature = "bindings", ts(type = "Record<string, unknown>"))]
+    pub models: BTreeMap<String, Value>,
+    /// The key of the PNG every texture is packed into, kept in the cache; the shell turns it into the URL the window loads.
+    pub atlas: String,
+    /// Where each texture is in the atlas, as fractions of it: left, top, right, bottom.
+    pub textures: BTreeMap<String, [f32; 4]>,
+    /// The block IDs that fill their whole space without a see-through pixel, so they hide the faces next to them.
+    pub opaque: Vec<String>,
+    /// The block IDs with partly see-through textures, drawn after the rest.
+    pub translucent: Vec<String>,
+    /// The block IDs no jar of the instance describes.
+    pub missing: Vec<String>,
+    /// The English name of each block ID whose mod names it.
+    pub names: BTreeMap<String, String>,
+    /// The texture that stands for each block ID in a list, one of `textures`.
+    pub icons: BTreeMap<String, String>,
+    /// The triangles of every part model the game reads from an OBJ file, by full ID, as stretches of `mesh_data`. An OBJ model only a blockstate names is not drawn, so it is left out.
+    pub meshes: BTreeMap<String, Vec<MeshGroup>>,
+    /// The key of the numbers of every mesh, kept in the cache as 32-bit little-endian floats, or `None` when the view has no mesh. The window reads them as they are.
+    pub mesh_data: Option<String>,
+}
+
+/// The triangles of an OBJ model that show one texture: a stretch of the view's mesh data, five numbers a corner and three corners a triangle, x, y and z in blocks, then u and v across the texture from its top left, 0 to 1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct MeshGroup {
+    /// A texture ID, one of `textures`.
+    pub texture: String,
+    /// Where its numbers start, counted in numbers.
+    pub start: u32,
+    /// How many numbers it has.
+    pub count: u32,
+}
+
+pub(super) fn drawn_as_items(
+    structure: &structure::Structure,
+    parts: &[Vec<Part>],
+) -> BTreeSet<String> {
+    let drawn_in_code: BTreeSet<&str> = structure
+        .palette
+        .iter()
+        .zip(parts)
+        .filter(|(_, parts)| !parts.is_empty())
+        .map(|(state, _)| state.name.as_str())
+        .chain(flaps::TUNNELS)
+        .collect();
+    structure
+        .entities
+        .iter()
+        .filter(|name| !drawn_in_code.contains(name.as_str()))
+        .cloned()
+        .collect()
+}
+
+fn targets(index: &Index, swaps: &Swaps) -> swap::Targets {
+    let blocks: BTreeSet<String> = swaps.values().cloned().collect();
+    assets::blockstates(index, &blocks)
+        .iter()
+        .map(|(block, state)| (block.clone(), swap::properties_of(state)))
+        .collect()
+}
+
+pub(super) fn view(
+    path: &Path,
+    index: &Index,
+    atlases: &Kept,
+    kept_meshes: &Kept,
+    swaps: &Swaps,
+) -> Result<SchematicView, SchematicsError> {
+    let mut structure = structure::read(&read_structure_bytes(path)?)?;
+    if !swaps.is_empty() {
+        swap::apply(&mut structure, swaps, &targets(index, swaps));
+    }
+    let used: BTreeSet<usize> = structure
+        .blocks
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|[.., state]| *state as usize)
+        .collect();
+    let mut used_states = assets::UsedStates::new();
+    let mut names = BTreeSet::new();
+    for index in &used {
+        let state = &structure.palette[*index];
+        used_states
+            .entry(state.name.clone())
+            .or_default()
+            .insert(state.properties.clone());
+        names.insert(state.name.clone());
+        names.extend(
+            state
+                .materials
+                .values()
+                .map(|material| material.name.clone()),
+        );
+    }
+    let parts: Vec<Vec<Part>> = structure
+        .palette
+        .iter()
+        .map(|state| {
+            bogeys::parts(&state.name, &state.properties, state.bogey.as_ref())
+                .into_iter()
+                .chain(flaps::parts(&state.name, &state.properties, state.flaps))
+                .map(|(model, pose)| (model.to_owned(), pose))
+                .chain(belts::parts(
+                    &state.name,
+                    &state.properties,
+                    state.belt.as_ref(),
+                ))
+                .chain(frogports::parts(&state.name, state.frogport.as_ref()))
+                .map(|(model, pose)| Part {
+                    model,
+                    transform: pose.columns().to_vec(),
+                })
+                .collect()
+        })
+        .collect();
+    let swapped: Vec<BTreeMap<String, String>> = structure
+        .palette
+        .iter()
+        .map(|state| belts::swapped_textures(&state.name, state.belt.as_ref()))
+        .collect();
+    let part_models: BTreeSet<String> = used
+        .iter()
+        .flat_map(|index| parts[*index].iter().map(|part| part.model.clone()))
+        .collect();
+    let swapped_in: BTreeSet<String> = used
+        .iter()
+        .flat_map(|index| swapped[*index].values().cloned())
+        .collect();
+    let resolved = assets::resolve(
+        index,
+        &names,
+        &drawn_as_items(&structure, &parts),
+        &used_states,
+        &part_models,
+        &swapped_in,
+    );
+    let atlas = atlas::build(&resolved.textures);
+    let mut opaque = Vec::new();
+    let mut translucent = Vec::new();
+    for (block, state) in &resolved.blockstates {
+        let models = assets::block_models(state);
+        let hides = !models.is_empty()
+            && models.iter().all(|model| {
+                assets::cube_textures(model, &resolved.models).is_some_and(|textures| {
+                    textures
+                        .iter()
+                        .all(|texture| atlas.opaque.contains(texture))
+                })
+            });
+        if hides {
+            opaque.push(block.clone());
+        }
+        let see_through = models.iter().any(|model| {
+            assets::model_textures(model, &resolved.models)
+                .iter()
+                .any(|texture| atlas.translucent.contains(texture))
+        });
+        if see_through {
+            translucent.push(block.clone());
+        }
+    }
+    let icons = resolved
+        .blockstates
+        .iter()
+        .filter_map(|(block, state)| {
+            let texture = assets::icon_texture(state, &resolved.models)?;
+            atlas
+                .uv
+                .contains_key(&texture)
+                .then(|| (block.clone(), texture))
+        })
+        .collect();
+    let (meshes, mesh_data) = pack_meshes(resolved.meshes, kept_meshes)?;
+    Ok(SchematicView {
+        size: structure.size,
+        palette: structure
+            .palette
+            .into_iter()
+            .zip(parts)
+            .zip(swapped)
+            .map(|((state, parts), swapped_textures)| PaletteBlock {
+                parts,
+                swapped_textures: swapped_textures
+                    .into_iter()
+                    .filter(|(from, to)| atlas.uv.contains_key(from) && atlas.uv.contains_key(to))
+                    .collect(),
+                name: state.name,
+                properties: state.properties,
+                materials: state
+                    .materials
+                    .into_iter()
+                    .map(|(part, material)| {
+                        (
+                            part,
+                            Material {
+                                name: material.name,
+                                properties: material.properties,
+                            },
+                        )
+                    })
+                    .collect(),
+            })
+            .collect(),
+        blocks: structure.blocks,
+        blockstates: resolved.blockstates,
+        models: resolved.models,
+        atlas: {
+            let key = Key::of_bytes(&atlas.png);
+            atlases.keep_once(key, &atlas.png)?;
+            key.hex()
+        },
+        textures: atlas.uv,
+        opaque,
+        translucent,
+        missing: resolved.missing,
+        names: resolved.names,
+        icons,
+        meshes,
+        mesh_data,
+    })
+}
+
+type PackedMeshes = (BTreeMap<String, Vec<MeshGroup>>, Option<String>);
+
+/// Lays every mesh's numbers end to end as little-endian floats, keeps them in the cache once, and answers each group's stretch with the key.
+pub(super) fn pack_meshes(
+    meshes: BTreeMap<String, Vec<obj::Group>>,
+    kept: &Kept,
+) -> Result<PackedMeshes, SchematicsError> {
+    pack_meshes_within(meshes, kept, MAX_MESH_NUMBERS)
+}
+
+/// As `pack_meshes`, holding at most `limit` numbers: a group that would pass it is left out, with a warning, rather than given a stretch the window cannot read.
+pub(super) fn pack_meshes_within(
+    meshes: BTreeMap<String, Vec<obj::Group>>,
+    kept: &Kept,
+    limit: usize,
+) -> Result<PackedMeshes, SchematicsError> {
+    let mut data = Vec::new();
+    let mut placed = BTreeMap::new();
+    for (model, groups) in meshes {
+        let groups = groups
+            .into_iter()
+            .filter_map(|group| {
+                let start = data.len() / 4;
+                let fits = start + group.corners.len() <= limit;
+                let (true, Ok(first), Ok(count)) = (
+                    fits,
+                    u32::try_from(start),
+                    u32::try_from(group.corners.len()),
+                ) else {
+                    log::warn!(
+                        "a mesh of {model} is left out: the mesh data would pass {limit} numbers"
+                    );
+                    return None;
+                };
+                data.extend(group.corners.iter().flat_map(|n| n.to_le_bytes()));
+                Some(MeshGroup {
+                    texture: group.texture,
+                    start: first,
+                    count,
+                })
+            })
+            .collect();
+        placed.insert(model, groups);
+    }
+    if data.is_empty() {
+        return Ok((placed, None));
+    }
+    let key = Key::of_bytes(&data);
+    kept.keep_once(key, &data)?;
+    Ok((placed, Some(key.hex())))
+}
