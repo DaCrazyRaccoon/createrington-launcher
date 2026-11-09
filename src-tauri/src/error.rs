@@ -68,10 +68,10 @@ impl From<tauri_plugin_updater::Error> for ShellError {
             Error::TempDirNotFound
             | Error::TempDirNotOnSameMountPoint
             | Error::FailedToDetermineExtractPath => Self::UpdateDisk,
-            Error::Io(_)
-            | Error::AuthenticationFailed
-            | Error::DebInstallFailed
-            | Error::PackageInstallFailed => Self::UpdateInstaller,
+            Error::Io(_) if cfg!(windows) => Self::UpdateInstaller,
+            Error::AuthenticationFailed | Error::DebInstallFailed | Error::PackageInstallFailed => {
+                Self::UpdateInstaller
+            }
             _ => Self::Update,
         };
         wrap(Box::new(error))
@@ -262,7 +262,11 @@ mod tests {
         );
         assert_eq!(
             update_kind(Error::Io(io::Error::from(io::ErrorKind::PermissionDenied))),
-            ShellFailureKind::UpdateInstaller
+            if cfg!(windows) {
+                ShellFailureKind::UpdateInstaller
+            } else {
+                ShellFailureKind::Update
+            }
         );
         assert_eq!(
             update_kind(Error::InvalidUpdaterFormat),
