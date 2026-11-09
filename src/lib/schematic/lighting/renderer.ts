@@ -33,10 +33,8 @@ const PLAIN_PASS = 0;
 const HIGHLIGHTED_PASS = 1;
 const GHOST_PASS = 2;
 
-/** A structure renderer that shades with a fixed sun: smooth lighting at the vertices, a sky and ground ambient, and cast shadows from a shadow map. */
 export class SunlitRenderer extends StructureRenderer {
   lit = true;
-  /** The material index drawn whole while every other block is a faint ghost that hides nothing behind it, or -1 for none. */
   highlight = NO_HIGHLIGHT;
   private readonly builder: ChunkBuilder;
   private readonly textures: Resources;
@@ -166,7 +164,6 @@ export class SunlitRenderer extends StructureRenderer {
     this.shadowStale = true;
   }
 
-  /** Draws the blocks at this point of an animation. */
   setAnimation(next: Animated): void {
     const now = this.animation;
     if (
@@ -180,7 +177,6 @@ export class SunlitRenderer extends StructureRenderer {
     this.shadowStale = true;
   }
 
-  /** Gives every block its appear time, by cell, without building the meshes again. */
   setAppear(appear: Float32Array): void {
     this.appear = appear;
     const chunks = (this.builder as unknown as Chunked).chunks.flatMap((x) =>
@@ -197,7 +193,6 @@ export class SunlitRenderer extends StructureRenderer {
     this.shadowStale = true;
   }
 
-  /** Moves the sun, or puts it back where it stands when the direction is null. */
   setSun(toward: [number, number, number] | null): void {
     const next = toward ?? SUN;
     if (next === this.sunDir) return;
@@ -300,7 +295,6 @@ export class SunlitRenderer extends StructureRenderer {
     gl.enableVertexAttribArray(location);
   }
 
-  /** Gives every listed chunk a fast mesh before it is first built. */
   useFastMeshes(positions: vec3[]): void {
     const chunked = this.builder as unknown as Chunked;
     for (const pos of positions) {

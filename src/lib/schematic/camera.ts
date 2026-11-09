@@ -204,7 +204,6 @@ function hitBox(ray: Ray, box: Box): number | null {
   return near;
 }
 
-/** Walks the ray cell by cell through a grid of `size` and answers the first cell whose boxes it hits, within `reach`. */
 export function castRay(
   ray: Ray,
   size: [number, number, number],

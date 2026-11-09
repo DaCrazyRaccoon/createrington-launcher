@@ -38,7 +38,6 @@ function cornerShades(
   return shades as [number, number, number, number];
 }
 
-/** Scales each vertex normal of the block's mesh by the game's smooth lighting value, 1 in the open down to 0.4 in a corner. */
 export function occludeMesh(
   mesh: Mesh,
   pos: BlockPos,

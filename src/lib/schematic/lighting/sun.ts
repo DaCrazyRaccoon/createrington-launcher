@@ -18,7 +18,6 @@ export const WHITE_DAY: Daylight = { sun: [1, 1, 1], sky: [1, 1, 1] };
 const DAWN_SUN: [number, number, number] = [1, 0.42, 0.18];
 const DAWN_SKY: [number, number, number] = [0.38, 0.43, 0.68];
 
-/** The colour of the sunlight and of the sky's light for a sun direction: warm and dim when the sun stands low, white at noon. */
 export function daylight(toward: [number, number, number]): Daylight {
   const t = clamp01(Math.asin(clamp01(toward[1])) / FULL_DAY_ELEVATION);
   const day = t * t * (3 - 2 * t);
@@ -27,7 +26,6 @@ export function daylight(toward: [number, number, number]): Daylight {
   return { sun: mix(DAWN_SUN), sky: mix(DAWN_SKY) };
 }
 
-/** The side of the square shadow map for an extent: about 12 texels per block, a power of two between 512 and the largest the GPU allows. */
 export function shadowMapSize(extent: Extent, largest: number): number {
   const sides = [0, 1, 2].map((axis) => extent.high[axis] - extent.low[axis]);
   const wanted = Math.hypot(...sides) * TEXELS_PER_BLOCK;
@@ -38,7 +36,6 @@ export function shadowMapSize(extent: Extent, largest: number): number {
   );
 }
 
-/** The sun's view and orthographic projection, fitted around the extent, and what one shadow texel spans in blocks. */
 export function sunFrame(
   extent: Extent,
   size: number,

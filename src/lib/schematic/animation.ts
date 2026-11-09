@@ -3,7 +3,6 @@ export type BuildOrder =
 
 export type AnimationKind = BuildOrder | "apart" | "exploded" | "sun";
 
-/** One placed block as the animation orders it: its cell and its material's index. */
 export interface AnimatedBlock {
   x: number;
   y: number;
@@ -11,13 +10,9 @@ export interface AnimatedBlock {
   material: number;
 }
 
-/** What the renderer draws at one point of an animation. */
 export interface AnimationFrame {
-  /** Blocks whose appear time is below this are drawn; 2 draws every block whole. */
   build: number;
-  /** How far the blocks have moved apart, 0 to 1. */
   explode: number;
-  /** Where the sun stands, from 0 at sunrise to 1 at sunset, or null for the usual sun. */
   sun: number | null;
 }
 
@@ -36,7 +31,6 @@ const FIRST_HOUR = 6;
 const DAY_HOURS = 12;
 const NUMBER = new Intl.NumberFormat("en-US");
 
-/** How many blocks stand at a point of a building animation, and the highest layer they reach. */
 export interface Standing {
   built: number;
   total: number;
@@ -58,7 +52,6 @@ export function isLayered(kind: AnimationKind): boolean {
   return LAYERED.has(kind);
 }
 
-/** How many blocks a schematic has, and on how many layers. */
 export interface Shape {
   blocks: number;
   layers: number;
@@ -71,7 +64,6 @@ export function shapeOf(blocks: AnimatedBlock[]): Shape {
   };
 }
 
-/** How long the animation runs at 1x, in seconds. A layered build waits for each layer to land before the next one starts. */
 export function durationOf(kind: AnimationKind, shape: Shape): number {
   if (kind === "exploded") return EXPLODE_SECONDS;
   if (kind === "sun") return SUN_SECONDS;
@@ -83,7 +75,6 @@ export function durationOf(kind: AnimationKind, shape: Shape): number {
   return flow + pauses * BLOCK_SECONDS;
 }
 
-/** The share of the timeline one block takes to drop into place. */
 export function spanOf(kind: AnimationKind, shape: Shape): number {
   return Math.min(0.5, BLOCK_SECONDS / durationOf(kind, shape));
 }
@@ -132,7 +123,6 @@ function keysOf(
   return blocks.map(({ x, y, z }) => [y, scatter(x, y, z)]);
 }
 
-/** Each block's appear time in the order the animation builds them, from 0 for the first to `1 - span` for the last, so the last one has landed at 1. In a layered build a layer's first block starts one span after the layer below began its last, so every layer lands before the next one starts. */
 export function appearTimes(
   kind: AnimationKind,
   blocks: AnimatedBlock[],
@@ -168,7 +158,6 @@ export function appearTimes(
   return times;
 }
 
-/** The blocks in the order they appear: their appear times rising, with the layer of each. */
 export interface Timeline {
   times: Float32Array;
   layers: Int32Array;
@@ -197,7 +186,6 @@ function standingCount(timeline: Timeline, build: number): number {
   return low;
 }
 
-/** How many blocks stand where the build has reached `build`, and the layer of the highest one, counted from 1. */
 export function standingOn(
   timeline: Timeline,
   build: number,
@@ -206,13 +194,11 @@ export function standingOn(
   return { built, layer: built > 0 ? timeline.layers[built - 1] + 1 : 0 };
 }
 
-/** The build at which exactly the layers below `layers` stand, whole, and the next one has not begun. Meant for a layered build, where the blocks appear layer by layer. */
 export function layerCut(timeline: Timeline, layers: number): number {
   const next = timeline.layers.findIndex((y) => y >= layers);
   return next < 0 ? 1 : timeline.times[next];
 }
 
-/** The number of layers to show after stepping `by` from `layers`, skipping heights that hold no block. */
 export function steppedLayers(
   timeline: Timeline,
   layers: number,
@@ -231,7 +217,6 @@ function easeInOut(t: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** What to draw at a point of the timeline, 0 at the start and 1 at the end. */
 export function frameOf(kind: AnimationKind, progress: number): AnimationFrame {
   const at = Math.min(1, Math.max(0, progress));
   if (kind === "exploded") {
@@ -243,7 +228,6 @@ export function frameOf(kind: AnimationKind, progress: number): AnimationFrame {
   return { build: at, explode: 0, sun: null };
 }
 
-/** The sun's direction at a point of the day, from 0 at sunrise to 1 at sunset. */
 export function sunAt(day: number): [number, number, number] {
   const angle = Math.PI * (SUNRISE + SUN_ARC * Math.min(1, Math.max(0, day)));
   const x = Math.cos(angle);
@@ -252,7 +236,6 @@ export function sunAt(day: number): [number, number, number] {
   return [x / length, y / length, SUN_SIDEWAYS / length];
 }
 
-/** What the playback bar says beside the timeline: the layer, the blocks standing, the time of day, or how far along. */
 export function playbackLabel(
   kind: AnimationKind,
   progress: number,
@@ -268,7 +251,6 @@ export function playbackLabel(
   return `${NUMBER.format(standing.built)} / ${NUMBER.format(standing.total)}`;
 }
 
-/** Whether a block with this appear time stands at that point of the animation. */
 export function standing(appear: number, build: number): boolean {
   return appear < build;
 }

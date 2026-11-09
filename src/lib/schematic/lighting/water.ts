@@ -14,7 +14,6 @@ const WATER_SURFACE = 14.2;
 const WATER_INSET = 0.25;
 const WATER_SCALE = mat4.fromScaling(mat4.create(), [1 / 16, 1 / 16, 1 / 16]);
 
-/** The water of a waterlogged block in block units: a face toward water or a full block is left out, and every face left is drawn a little inside the block, so the block's own faces hide it where they cover it. */
 export function soakedWater(
   [x, y, z]: BlockPos,
   resources: Resources,

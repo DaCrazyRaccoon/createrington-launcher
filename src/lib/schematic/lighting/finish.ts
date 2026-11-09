@@ -14,18 +14,17 @@ interface Finishing {
   ): boolean;
 }
 
-/** Hooks the chunk builder: shading and material per block, and water drawn as water. A waterlogged block's own faces are culled only by full blocks, deepslate's water of it is replaced by `soakedWater`, and every water face moves into the translucent mesh. */
 export function finishWith(
   builder: ChunkBuilder,
   resources: Resources,
-  { opaqueAt, materialAt, retexture, water, cellOf, loose }: Lighting,
+  { opaqueAt, materialAt, retexture, water, cellOf, keepsEveryFace }: Lighting,
 ): void {
   const hooked = builder as unknown as Finishing;
   const finish = hooked.finishChunkMesh;
   const needsCull = hooked.needsCull;
   hooked.needsCull = (block, dir) => {
     const soaked = water?.soakedAt(...block.pos) ?? false;
-    if (loose?.()) {
+    if (keepsEveryFace?.()) {
       return !soaked && block.state.isWaterlogged()
         ? needsCull.call(builder, block, dir)
         : false;
@@ -42,7 +41,7 @@ export function finishWith(
       mesh.merge(soakedWater(pos, resources, water.wetAt, opaqueAt));
     }
     finish.call(builder, mesh, pos);
-    if (!loose?.()) occludeMesh(mesh, pos, opaqueAt);
+    if (!keepsEveryFace?.()) occludeMesh(mesh, pos, opaqueAt);
     const material = new Vector(materialAt(x, y, z), cellOf?.(x, y, z) ?? 0, 0);
     for (const quad of mesh.quads) {
       quad.forEach((vertex) => (vertex.blockPos = material));
