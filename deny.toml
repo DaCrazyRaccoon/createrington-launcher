@@ -3,6 +3,7 @@ targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 
 [advisories]
 unmaintained = "workspace"
+yanked = "deny"
 
 [licenses]
 allow = [
@@ -27,6 +28,48 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+# Older versions that upstream crates still ask for. Each entry goes once they
+# converge: cargo deny warns about an entry that no longer matches anything.
+skip = [
+  { crate = "base64@0.22", reason = "tauri-codegen and tauri-plugin-updater, our crates follow them" },
+  { crate = "getrandom@0.3", reason = "tauri, launcher-auth follows it" },
+  { crate = "png@0.17", reason = "ico in tauri-codegen" },
+  { crate = "miniz_oxide@0.8", reason = "png 0.17 in tauri-codegen" },
+  { crate = "windows@0.61", reason = "tauri-plugin-opener, launcher-shortcuts follows it" },
+  { crate = "windows-collections@0.2", reason = "windows 0.61 for tauri-plugin-opener" },
+  { crate = "windows-core@0.61", reason = "windows 0.61 for tauri-plugin-opener" },
+  { crate = "windows-future@0.2", reason = "windows 0.61 for tauri-plugin-opener" },
+  { crate = "windows-link@0.1", reason = "windows 0.61 for tauri-plugin-opener" },
+  { crate = "windows-numerics@0.2", reason = "windows 0.61 for tauri-plugin-opener" },
+  { crate = "windows-result@0.3", reason = "windows 0.61 for tauri-plugin-opener" },
+  { crate = "windows-strings@0.4", reason = "windows 0.61 for tauri-plugin-opener" },
+  { crate = "windows-threading@0.1", reason = "windows 0.61 for tauri-plugin-opener" },
+  { crate = "windows-sys@0.59", reason = "winreg, launcher-game and launcher-install follow it" },
+  { crate = "windows-sys@0.60", reason = "keyring and rfd" },
+  { crate = "windows-targets@0.52", reason = "windows-sys 0.59 for winreg" },
+  { crate = "windows_x86_64_gnu@0.52", reason = "windows-sys 0.59 for winreg" },
+  { crate = "windows_x86_64_msvc@0.52", reason = "windows-sys 0.59 for winreg" },
+  { crate = "bitflags@1", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "heck@0.4", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "proc-macro-crate@1", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "proc-macro-crate@2", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "serde_spanned@0.6", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "syn@1", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "thiserror@1", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "thiserror-impl@1", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "toml@0.8", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "toml_datetime@0.6", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "toml_edit@0.19", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "toml_edit@0.20", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "winnow@0.5", reason = "the GTK 3 bindings under webkit2gtk on Linux" },
+  { crate = "syn@2", reason = "most proc macros, syn 3 is new" },
+  { crate = "cpufeatures@0.2", reason = "the RustCrypto sha1, sha2 and aes releases in use" },
+  { crate = "foldhash@0.1", reason = "hashbrown 0.15 for petgraph" },
+  { crate = "hashbrown@0.15", reason = "petgraph" },
+  { crate = "hashbrown@0.12", reason = "indexmap 1 for schemars in tauri-utils" },
+  { crate = "indexmap@1", reason = "schemars in tauri-utils" },
+  { crate = "quick-xml@0.41", reason = "wayland-scanner on Linux" },
+]
 
 [sources]
 unknown-registry = "deny"
