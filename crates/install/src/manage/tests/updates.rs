@@ -1,0 +1,359 @@
+use super::*;
+
+#[tokio::test]
+async fn a_site_that_does_not_answer_the_update_check_marks_the_answer_stale_instead_of_failing() {
+    let (installer, site, root, _) = installer("manage-updates-site-down").await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let down = FakeContent::new(ProjectSource::Curseforge).down();
+
+    let updates = installer
+        .manage()
+        .content_updates(&down, false, ReleaseLevel::Release)
+        .await
+        .unwrap();
+    assert!(updates.updates.is_empty());
+    assert!(
+        updates.stale,
+        "the files were asked about and nobody answered"
+    );
+    assert_eq!(down.asked(), ["newest 4"]);
+
+    let curseforge = FakeContent::new(ProjectSource::Curseforge)
+        .project("1011", "create", ContentKind::Mod)
+        .file(
+            &site,
+            "1011",
+            "7000",
+            "create-7.jar",
+            Some(b"create seven"),
+            &[],
+        );
+    let updates = installer
+        .manage()
+        .content_updates(&curseforge, false, ReleaseLevel::Release)
+        .await
+        .unwrap();
+    assert!(
+        updates
+            .updates
+            .iter()
+            .any(|update| update.path == "mods/create.jar" && update.newest.file_id == "7000"),
+        "a failed answer is not cached, the next check asks again"
+    );
+    assert!(!updates.stale);
+    assert_eq!(
+        curseforge.asked(),
+        ["newest 4"],
+        "every file is asked about again, none was left in the cache"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn two_installed_files_of_one_project_each_get_their_own_answer() {
+    let (installer, site, root, _) = installer("manage-updates-twice").await;
+    let files = [
+        MODS[0],
+        Listed::new(61, "create-addon.jar", b"create addon"),
+        MODS[1],
+        MODS[2],
+        MODS[3],
+    ];
+    let mut source = pack_of(&site, &files, "1.3.3");
+    for file in &mut source.files {
+        if file.file_id == 61 {
+            file.project_id = 1011;
+            if let Some(project) = &mut file.project {
+                project.id = "1011".into();
+            }
+        }
+    }
+    installer.modpack().install(&source).await.unwrap();
+    let curseforge = FakeContent::new(ProjectSource::Curseforge)
+        .project("1011", "create", ContentKind::Mod)
+        .file(
+            &site,
+            "1011",
+            "7000",
+            "create-7.jar",
+            Some(b"create seven"),
+            &[],
+        );
+
+    let updates = installer
+        .manage()
+        .content_updates(&curseforge, false, ReleaseLevel::Release)
+        .await
+        .unwrap();
+
+    let mut offered: Vec<(String, String, String)> = updates
+        .updates
+        .iter()
+        .map(|update| {
+            (
+                update.path.clone(),
+                update.newest.installed_id.clone(),
+                update.newest.file_id.clone(),
+            )
+        })
+        .collect();
+    offered.sort();
+    assert_eq!(
+        offered,
+        [
+            (
+                "mods/create-addon.jar".to_owned(),
+                "61".to_owned(),
+                "7000".to_owned()
+            ),
+            (
+                "mods/create.jar".to_owned(),
+                "11".to_owned(),
+                "7000".to_owned()
+            ),
+        ]
+    );
+    assert_eq!(
+        curseforge.asked(),
+        ["newest 5"],
+        "every pack row is asked about once"
+    );
+    let again = installer
+        .manage()
+        .content_updates(&curseforge, false, ReleaseLevel::Release)
+        .await
+        .unwrap();
+    assert_eq!(again.updates.len(), 2);
+    assert_eq!(curseforge.asked().len(), 1);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_release_ships_one_as_new(
+) {
+    let (installer, site, root, _) = installer("manage-pack-update").await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let instance = root.join("instances/dev");
+    let mods = instance.join("mods");
+    let curseforge = FakeContent::new(ProjectSource::Curseforge)
+        .project("1011", "create", ContentKind::Mod)
+        .file(
+            &site,
+            "1011",
+            "7000",
+            "create-7.jar",
+            Some(b"create seven"),
+            &[],
+        );
+
+    let plan = installer
+        .adding()
+        .content_plan(&curseforge, "7000")
+        .await
+        .unwrap();
+    assert_eq!(plan.replaces.as_deref(), Some("mods/create.jar"));
+    installer
+        .manage()
+        .content_switch("mods/create.jar", false)
+        .await
+        .unwrap();
+    let plan = installer
+        .adding()
+        .content_plan(&curseforge, "7000")
+        .await
+        .unwrap();
+    assert_eq!(plan.replaces.as_deref(), Some("mods/create.jar.disabled"));
+    let installed = installer
+        .adding()
+        .content_install(&curseforge, "7000", &[])
+        .await
+        .unwrap();
+
+    assert_eq!(installed.installed, ["mods/create-7.jar.disabled"]);
+    assert_eq!(
+        names(&mods),
+        ["create-7.jar.disabled", "optional.jar.disabled"]
+    );
+    let record = pack::record(&instance).await.unwrap().unwrap();
+    let create = record
+        .files
+        .iter()
+        .find(|file| file.file_id == Some(11))
+        .unwrap();
+    assert_eq!(create.file.path, "mods/create-7.jar.disabled");
+    assert_eq!(create.file.size, 12);
+    let added = added_record(&instance).await;
+    assert!(added.files.is_empty());
+    let choice = added
+        .choice_for(Some(&(ProjectSource::Curseforge, "1011".into())), 11)
+        .unwrap();
+    assert_eq!(choice.enabled, Some(false));
+    let replacement = choice.replaced_by.as_ref().unwrap();
+    assert_eq!(replacement.file_id, "7000");
+    assert_eq!(replacement.pack_file_id, 11);
+    let listed = paths_and_origins(&installer).await;
+    assert!(listed.contains(&(
+        "mods/create-7.jar.disabled".into(),
+        false,
+        "pack replaced by 7000".into()
+    )));
+
+    let before = site.requests().len();
+    installer.modpack().install(&source).await.unwrap();
+    assert_eq!(
+        names(&mods),
+        ["create-7.jar.disabled", "optional.jar.disabled"]
+    );
+    assert_eq!(pack::record(&instance).await.unwrap().unwrap(), record);
+    let downloaded = site.requests()[before..]
+        .iter()
+        .filter(|path| path.starts_with("/files/"))
+        .count();
+    assert_eq!(downloaded, 0);
+
+    installer
+        .manage()
+        .content_switch("mods/create-7.jar.disabled", true)
+        .await
+        .unwrap();
+    installer.modpack().install(&source).await.unwrap();
+    assert_eq!(names(&mods), ["create-7.jar", "optional.jar.disabled"]);
+
+    let newer_still = FakeContent::new(ProjectSource::Curseforge)
+        .project("1011", "create", ContentKind::Mod)
+        .project("1012", "optional", ContentKind::Mod)
+        .file(
+            &site,
+            "1011",
+            "7500",
+            "create-7.5.jar",
+            Some(b"create seven five"),
+            &[],
+        )
+        .file(
+            &site,
+            "1012",
+            "12",
+            "optional.jar",
+            Some(b"optional mod"),
+            &[],
+        );
+    let updates = installer
+        .manage()
+        .content_updates(&newer_still, false, ReleaseLevel::Release)
+        .await
+        .unwrap();
+    assert!(!updates.stale);
+    assert_eq!(updates.updates.len(), 1);
+    assert_eq!(updates.updates[0].path, "mods/create-7.jar");
+    assert_eq!(updates.updates[0].newest.file_id, "7500");
+    assert_eq!(newer_still.asked(), ["newest 4"]);
+    let again = installer
+        .manage()
+        .content_updates(&newer_still, false, ReleaseLevel::Release)
+        .await
+        .unwrap();
+    assert_eq!(again, updates);
+    assert_eq!(newer_still.asked().len(), 1);
+    installer
+        .shared
+        .cache
+        .backdate(PROJECTS_FRESH_FOR_SECS + 1)
+        .await;
+    let aged = installer
+        .manage()
+        .content_updates(&newer_still, false, ReleaseLevel::Release)
+        .await
+        .unwrap();
+    assert!(aged.stale);
+    assert_eq!(aged.updates, updates.updates);
+    assert_eq!(newer_still.asked().len(), 1);
+    let refreshed = installer
+        .manage()
+        .content_updates(&newer_still, true, ReleaseLevel::Release)
+        .await
+        .unwrap();
+    assert!(!refreshed.stale);
+    assert_eq!(newer_still.asked().len(), 2);
+
+    std::fs::remove_file(mods.join("create-7.jar")).unwrap();
+    installer.modpack().install(&source).await.unwrap();
+    assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
+    let added = added_record(&instance).await;
+    let choice = added
+        .choice_for(Some(&(ProjectSource::Curseforge, "1011".into())), 11)
+        .unwrap();
+    assert_eq!(choice.replaced_by, None);
+    assert_eq!(choice.enabled, Some(true));
+
+    installer
+        .adding()
+        .content_install(&curseforge, "7000", &[])
+        .await
+        .unwrap();
+    assert_eq!(names(&mods), ["create-7.jar", "optional.jar.disabled"]);
+
+    let older = FakeContent::new(ProjectSource::Curseforge)
+        .project("1011", "create", ContentKind::Mod)
+        .file(
+            &site,
+            "1011",
+            "5",
+            "create-5.jar",
+            Some(b"create five"),
+            &[],
+        );
+    installer
+        .adding()
+        .content_install(&older, "5", &[])
+        .await
+        .unwrap();
+    assert_eq!(names(&mods), ["create-5.jar", "optional.jar.disabled"]);
+    installer
+        .manage()
+        .content_switch("mods/optional.jar.disabled", true)
+        .await
+        .unwrap();
+    let before = site.requests().len();
+    installer.modpack().install(&source).await.unwrap();
+    assert_eq!(
+        names(&mods),
+        ["create-5.jar", "optional.jar"],
+        "a downgrade holds while the release still ships the file it replaced"
+    );
+    let downloaded = site.requests()[before..]
+        .iter()
+        .filter(|path| path.starts_with("/files/"))
+        .count();
+    assert_eq!(downloaded, 0);
+
+    let release = [
+        Listed::new(8000, "create-8.jar", b"create eight"),
+        MODS[1],
+        MODS[2],
+        MODS[3],
+    ];
+    let mut release = pack_of(&site, &release, "1.3.4");
+    for file in &mut release.files {
+        if file.file_id == 8000 {
+            file.project_id = 1011;
+        }
+    }
+    let outcome = installer.modpack().install(&release).await.unwrap();
+    assert_eq!(names(&mods), ["create-8.jar", "optional.jar"]);
+    assert_eq!(
+        outcome.replaced,
+        [pack::Replaced {
+            name: "Project create-8.jar".into(),
+            path: "mods/create-5.jar".into(),
+        }]
+    );
+    let added = added_record(&instance).await;
+    let choice = added
+        .choice_for(Some(&(ProjectSource::Curseforge, "1011".into())), 8000)
+        .unwrap();
+    assert_eq!(choice.replaced_by, None);
+    let _ = std::fs::remove_dir_all(&root);
+}
