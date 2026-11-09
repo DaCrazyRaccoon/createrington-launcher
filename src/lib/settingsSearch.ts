@@ -294,8 +294,8 @@ export const SETTINGS = {
     },
     diagnostics: {
       name: "Diagnostic info",
-      hint: "Launcher version, channel, operating system, Java and the number of instances, as text to paste",
-      words: ["bug report", "copy", "system"],
+      hint: "The launcher, this computer, every instance, the settings and the end of the logs, as one text to paste or save. Names and access tokens are masked",
+      words: ["bug report", "copy", "save", "system", "diagnostics"],
     },
     verboseLogging: {
       name: "Verbose logging",

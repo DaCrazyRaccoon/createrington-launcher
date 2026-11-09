@@ -12,6 +12,7 @@ import {
 import {
   Check,
   Copy,
+  Download,
   FolderOpen,
   RefreshCw,
   RotateCcw,
@@ -24,6 +25,7 @@ import {
   getDiagnostics,
   openDataFolder,
   removeJava,
+  saveDiagnostics,
   shareLauncherLog,
 } from "@/lib/troubleshooting";
 import { BusyButton } from "@/pages/settings/components/BusyButton";
@@ -67,6 +69,27 @@ function CopyDiagnosticsButton() {
     <SettingAction onClick={copy}>
       {copied ? <Check /> : <Copy />}
       {copied ? "Copied" : "Copy"}
+    </SettingAction>
+  );
+}
+
+function SaveDiagnosticsButton() {
+  const [saving, setSaving] = useState(false);
+
+  function save() {
+    setSaving(true);
+    saveDiagnostics()
+      .then((name) => {
+        if (name) showSaved("Diagnostic info saved", name);
+      })
+      .catch(showFailure)
+      .finally(() => setSaving(false));
+  }
+
+  return (
+    <SettingAction disabled={saving} onClick={save}>
+      <Download />
+      Save
     </SettingAction>
   );
 }
@@ -122,7 +145,10 @@ export function TroubleshootingRows({ form, busy }: TroubleshootingRowsProps) {
       </SettingsSection>
       <SettingsSection title="Bug report">
         <SettingRow setting={ROWS.diagnostics}>
-          <CopyDiagnosticsButton />
+          <div className="flex shrink-0 gap-2">
+            <CopyDiagnosticsButton />
+            <SaveDiagnosticsButton />
+          </div>
         </SettingRow>
         <SettingRow setting={ROWS.verboseLogging}>
           <Switch

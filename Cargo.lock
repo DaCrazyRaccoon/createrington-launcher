@@ -2539,6 +2539,7 @@ dependencies = [
 name = "launcher-core"
 version = "0.5.0"
 dependencies = [
+ "chrono",
  "log",
  "os_info",
  "serde",

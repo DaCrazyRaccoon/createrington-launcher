@@ -200,6 +200,7 @@ pub fn run() {
             commands::troubleshooting::cache_clear,
             commands::troubleshooting::java_remove,
             commands::troubleshooting::diagnostics,
+            commands::troubleshooting::diagnostics_save,
             commands::troubleshooting::launcher_log_share,
             commands::troubleshooting::launcher_settings_reset,
             commands::storage::storage_usage,
