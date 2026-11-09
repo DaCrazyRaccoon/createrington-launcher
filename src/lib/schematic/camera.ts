@@ -1,5 +1,5 @@
 import { mat4 } from "gl-matrix";
-import type { SchematicView } from "./schematics";
+import type { SchematicView } from "../schematics";
 import type { Box } from "./walking";
 
 export interface Orbit {

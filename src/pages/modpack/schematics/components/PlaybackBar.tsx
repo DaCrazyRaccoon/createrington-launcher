@@ -13,7 +13,7 @@ import {
   Switch,
 } from "@createrington/ui";
 import { ChevronUp, Pause, Play, Repeat, Video } from "lucide-react";
-import type { AnimationKind } from "@/lib/schematicAnimation";
+import type { AnimationKind } from "@/lib/schematic/animation";
 import { Hint } from "@/components/ui/hint";
 import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
 import type { Playback } from "@/pages/modpack/schematics/hooks/use-schematic-playback";

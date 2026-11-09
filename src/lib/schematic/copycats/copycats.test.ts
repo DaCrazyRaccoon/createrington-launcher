@@ -6,8 +6,8 @@ import {
   Cull,
   type Resources,
 } from "deepslate/render";
-import { assembleCopycat, copycatStateName, isCopycat } from "./copycats";
-import type { PaletteBlock } from "./generated/PaletteBlock";
+import { assembleCopycat, copycatStateName, isCopycat } from ".";
+import type { PaletteBlock } from "../../generated/PaletteBlock";
 
 const STONE = new BlockDefinition(
   { "": { model: "minecraft:block/stone" } },

@@ -20,7 +20,7 @@ import {
   type Extent,
   type OpaqueAt,
   type Water,
-} from "./schematicLighting";
+} from ".";
 
 function face(points: [number, number, number][]): Quad {
   const [a, b, c, d] = points.map(([x, y, z]) => new Vector(x, y, z));
