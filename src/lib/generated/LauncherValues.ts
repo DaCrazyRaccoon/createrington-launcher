@@ -57,6 +57,7 @@ export type LauncherValues = {
   failureNotifications: boolean;
   desktopNotifications: boolean;
   systemWindowFrame: boolean;
+  verboseLogging: boolean;
   interfaceScale: InterfaceScaleSetting;
   reduceMotion: ReduceMotion;
   theme: Theme;

@@ -122,6 +122,8 @@ pub struct LauncherChange {
     pub desktop_notifications: Option<bool>,
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub system_window_frame: Option<bool>,
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub verbose_logging: Option<bool>,
     /// The scale in percent, moved onto the nearest step within the range the launcher allows.
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub interface_scale: Option<u32>,
@@ -171,6 +173,7 @@ pub struct LauncherValues {
     pub failure_notifications: bool,
     pub desktop_notifications: bool,
     pub system_window_frame: bool,
+    pub verbose_logging: bool,
     pub interface_scale: InterfaceScaleSetting,
     pub reduce_motion: ReduceMotion,
     pub theme: Theme,
@@ -347,6 +350,7 @@ impl LauncherValues {
             failure_notifications: launcher.failure_notifications,
             desktop_notifications: launcher.desktop_notifications,
             system_window_frame: launcher.system_window_frame,
+            verbose_logging: launcher.verbose_logging,
             interface_scale: launcher.interface_scale.into(),
             reduce_motion: launcher.reduce_motion,
             theme: launcher.theme,
@@ -464,6 +468,7 @@ fn apply(
             change.system_window_frame,
             &mut launcher.system_window_frame,
         ),
+        (change.verbose_logging, &mut launcher.verbose_logging),
     ] {
         if let Some(shown) = shown {
             *stored = shown;

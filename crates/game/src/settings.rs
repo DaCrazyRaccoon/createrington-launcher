@@ -167,6 +167,9 @@ pub(crate) struct LauncherSettings {
     /// Whether the window wears the system's frame instead of the launcher's own title bar.
     #[serde(skip_serializing_if = "is_off")]
     pub system_window_frame: bool,
+    /// Whether the launcher's own debug lines are written to its log.
+    #[serde(skip_serializing_if = "is_off")]
+    pub verbose_logging: bool,
     #[serde(skip_serializing_if = "InterfaceScale::is_default")]
     pub interface_scale: InterfaceScale,
     #[serde(
@@ -296,6 +299,7 @@ impl Default for LauncherSettings {
             failure_notifications: true,
             desktop_notifications: true,
             system_window_frame: false,
+            verbose_logging: false,
             interface_scale: InterfaceScale::default(),
             reduce_motion: ReduceMotion::default(),
             theme: Theme::default(),
@@ -518,6 +522,27 @@ impl Stored for InstanceSettings {
             ..self
         }
     }
+}
+
+const TYPED_BY_THE_PLAYER: [&str; 5] = [
+    "extraJvmFlags",
+    "environment",
+    "preLaunch",
+    "wrapper",
+    "postExit",
+];
+
+/// The launcher's settings file as a bug report shows it: what the player typed in free form (Java flags, environment, hook commands) only says whether it is set, since it may hold secrets. `None` when the text is not a settings object.
+pub(crate) fn redacted(text: &str) -> Option<String> {
+    let mut stored: Value = serde_json::from_str(text).ok()?;
+    let fields = stored.as_object_mut()?;
+    for key in TYPED_BY_THE_PLAYER {
+        if let Some(field) = fields.get_mut(key) {
+            let set = field.as_str().is_some_and(|typed| !typed.trim().is_empty());
+            *field = Value::from(if set { "set" } else { "empty" });
+        }
+    }
+    serde_json::to_string_pretty(&stored).ok()
 }
 
 pub(crate) fn part_of(path: &Path) -> PathBuf {

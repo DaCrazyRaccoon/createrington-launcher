@@ -333,6 +333,15 @@ impl Installers {
         java::runtimes(&self.shared.layout.shared()).await
     }
 
+    /// The free space of the drive that holds the launcher's data, in bytes. `None` when the system does not answer.
+    pub async fn free_space(&self) -> Option<u64> {
+        let root = self.shared.layout.root().to_path_buf();
+        tokio::task::spawn_blocking(move || crate::disk::free_space(&root).ok())
+            .await
+            .ok()
+            .flatten()
+    }
+
     /// The shared folder held with nothing running, or why not.
     async fn at_rest(&self, game_running: impl FnOnce() -> bool) -> Result<Held<'_>, InstallError> {
         let Some(held) = self.claim_shared().await? else {

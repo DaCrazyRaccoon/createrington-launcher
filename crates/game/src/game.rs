@@ -20,6 +20,7 @@ use crate::{
 };
 
 mod command_line;
+mod diagnostics;
 mod log_files;
 mod run;
 mod stored_settings;

@@ -23,7 +23,7 @@ const LOG_PREFIX: &str = "game-";
 const LOG_SUFFIX: &str = "log";
 const PREVIOUS_LOG_SUFFIX: &str = "previous.log";
 /// The launcher's own log, as the log plugin of the window names it.
-const LAUNCHER_LOG: &str = "launcher.log";
+pub(super) const LAUNCHER_LOG: &str = "launcher.log";
 
 impl Game {
     /// Uploads the output of the last run of this instance and answers with the address it can be read at.

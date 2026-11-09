@@ -10,7 +10,7 @@ use std::{convert::Infallible, sync::Arc};
 
 use launcher_auth::{AccountsFile, Auth, Build, KeyringStore, KeyringVault, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
-use launcher_core::{config, launch::LaunchRequest};
+use launcher_core::{config, crash::CrashNote, launch::LaunchRequest};
 use launcher_game::{Game, LogShare, WindowSettings};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
 use launcher_presence::Presence;
@@ -24,6 +24,7 @@ use tauri::{Manager, WebviewWindowBuilder};
 use crate::{
     adapters::{Keyring, ManagedSession},
     commands::{
+        launcher::PendingCrash,
         shortcuts::PendingLaunch,
         update::{PendingUpdate, ShortcutStart, UpdateProgress},
     },
@@ -82,6 +83,22 @@ pub fn run() {
             ));
             app.manage(auth);
             app.manage(Game::new(layout.settings(), app.path().app_log_dir()?));
+            let verbose = tauri::async_runtime::block_on(app.state::<Game>().verbose_logging());
+            plugins::set_verbose(verbose);
+            let note = CrashNote::in_folder(&layout.data());
+            let crashed = note.take().unwrap_or_else(|error| {
+                log::warn!("could not read whether the launcher crashed: {error}");
+                None
+            });
+            if let Some(crash) = &crashed {
+                log::warn!(
+                    "the launcher crashed {} time(s) since the last start, the last one: {}",
+                    crash.count,
+                    crash.message
+                );
+            }
+            app.manage(PendingCrash::new(crashed));
+            plugins::note_crashes(note);
             let instances = Instances::new(&root, config::channel());
             app.manage(instances.clone());
             let app_host = AppHost {
@@ -174,9 +191,10 @@ pub fn run() {
             }
             let info = config::launcher_info();
             log::info!(
-                "launcher {} started on the {:?} channel",
+                "launcher {} started on the {:?} channel, verbose logging {}",
                 info.version,
-                info.channel
+                info.channel,
+                if verbose { "on" } else { "off" }
             );
             if let Some(instance) = &launched {
                 log::info!("launcher started by a shortcut to {instance}");
@@ -185,6 +203,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::launcher::launcher_info,
+            commands::launcher::crash_last_take,
             commands::launcher::apply_open,
             commands::launcher::link_open,
             commands::launcher::release_notes,
@@ -197,6 +216,7 @@ pub fn run() {
             commands::troubleshooting::cache_clear,
             commands::troubleshooting::java_remove,
             commands::troubleshooting::diagnostics,
+            commands::troubleshooting::diagnostics_save,
             commands::troubleshooting::launcher_log_share,
             commands::troubleshooting::launcher_settings_reset,
             commands::storage::storage_usage,

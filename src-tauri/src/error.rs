@@ -20,6 +20,8 @@ pub enum ShellError {
     },
     #[error("Could not note that the release notes were shown.")]
     Notes(#[source] io::Error),
+    #[error("Could not save the diagnostic info.")]
+    DiagnosticsSave(#[source] io::Error),
     #[error("No update is waiting to be installed.")]
     NoUpdate,
     #[error("The update is already being installed.")]
@@ -96,6 +98,7 @@ impl ShellError {
             Self::Browser(_) => ShellFailureKind::Browser,
             Self::Folder { .. } => ShellFailureKind::Folder,
             Self::Notes(_) => ShellFailureKind::Notes,
+            Self::DiagnosticsSave(_) => ShellFailureKind::DiagnosticsSave,
             Self::NoUpdate => ShellFailureKind::NoUpdate,
             Self::UpdateRunning => ShellFailureKind::UpdateRunning,
             Self::ManualUpdate => ShellFailureKind::ManualUpdate,
@@ -134,6 +137,7 @@ pub enum ShellFailureKind {
     Browser,
     Folder,
     Notes,
+    DiagnosticsSave,
     NoUpdate,
     UpdateRunning,
     ManualUpdate,

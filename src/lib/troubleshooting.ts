@@ -33,6 +33,10 @@ export function getDiagnostics(): Promise<string> {
   return invoke<string>("diagnostics");
 }
 
+export function saveDiagnostics(): Promise<string | null> {
+  return invoke<string | null>("diagnostics_save");
+}
+
 export function shareLauncherLog(): Promise<string> {
   return invoke<string>("launcher_log_share");
 }

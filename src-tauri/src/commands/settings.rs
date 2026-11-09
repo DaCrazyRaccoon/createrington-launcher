@@ -104,6 +104,7 @@ pub(super) fn apply(
             log::warn!("could not colour the window: {error}");
         }
     }
+    crate::plugins::set_verbose(saved.verbose_logging);
     if applied.frames {
         if let Err(error) = window.set_decorations(saved.system_window_frame) {
             log::warn!("could not change the window frame: {error}");

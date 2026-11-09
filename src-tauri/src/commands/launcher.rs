@@ -1,5 +1,8 @@
+use std::sync::{Mutex, PoisonError};
+
 use launcher_core::{
     config::{self, LauncherInfo},
+    crash::LastCrash,
     link,
     notes::{self, ReleaseNotes},
 };
@@ -11,6 +14,23 @@ use crate::{
     error::{ShellError, ShellFailure},
     window,
 };
+
+pub struct PendingCrash(Mutex<Option<LastCrash>>);
+
+impl PendingCrash {
+    pub fn new(crash: Option<LastCrash>) -> Self {
+        Self(Mutex::new(crash))
+    }
+}
+
+#[tauri::command]
+pub fn crash_last_take(pending: State<'_, PendingCrash>) -> Option<LastCrash> {
+    pending
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+}
 
 #[tauri::command]
 pub fn launcher_info() -> LauncherInfo {

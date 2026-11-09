@@ -202,6 +202,13 @@ impl Game {
         }
     }
 
+    /// Whether the launcher's own debug lines go into its log.
+    pub async fn verbose_logging(&self) -> bool {
+        let _saving = self.saving.lock().await;
+        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        launcher.verbose_logging
+    }
+
     pub(crate) async fn settings(
         &self,
         instance: &Instance,

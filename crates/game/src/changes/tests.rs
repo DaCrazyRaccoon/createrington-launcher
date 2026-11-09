@@ -95,6 +95,7 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
             failure_notifications: Some(false),
             desktop_notifications: Some(false),
             system_window_frame: Some(true),
+            verbose_logging: Some(true),
             interface_scale: Some(126),
             reduce_motion: Some(ReduceMotion::Off),
             theme: Some(Theme::System),
@@ -198,6 +199,7 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
             "failureNotifications": false,
             "desktopNotifications": false,
             "systemWindowFrame": true,
+            "verboseLogging": true,
             "interfaceScale": 130,
             "reduceMotion": "off",
             "theme": "system"
@@ -257,6 +259,7 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
             failure_notifications: Some(true),
             desktop_notifications: Some(true),
             system_window_frame: Some(false),
+            verbose_logging: Some(false),
             interface_scale: Some(100),
             reduce_motion: Some(ReduceMotion::System),
             theme: Some(Theme::Dark),

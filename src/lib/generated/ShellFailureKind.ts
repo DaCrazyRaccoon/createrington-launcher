@@ -8,6 +8,7 @@ export type ShellFailureKind =
   | "browser"
   | "folder"
   | "notes"
+  | "diagnostics-save"
   | "no-update"
   | "update-running"
   | "manual-update"
