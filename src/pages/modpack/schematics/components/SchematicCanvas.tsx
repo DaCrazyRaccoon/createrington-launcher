@@ -25,8 +25,9 @@ import {
   rayOf,
   type Camera,
   type Pick,
-} from "@/lib/schematicCamera";
-import type { Scene } from "@/lib/schematicScene";
+} from "@/lib/schematic/camera";
+import type { Scene } from "@/lib/schematic/scene";
+import type { Solids } from "@/lib/schematic/walking";
 import { blockName, type SchematicView } from "@/lib/schematics";
 import { captureName, saveScreenshot } from "@/lib/screenshots";
 import { showFailure, showSaved } from "@/lib/toasts";
@@ -37,7 +38,6 @@ import {
   viewerAction,
   type ViewerAction,
 } from "@/lib/viewerKeys";
-import type { Solids } from "@/lib/walking";
 import { Hint } from "@/components/ui/hint";
 import { useThemeLook } from "@/hooks/use-theme-look";
 import { SegmentTab } from "@/components/ui/tabs";
@@ -224,7 +224,7 @@ export function SchematicCanvas({
     if (!gl) return;
     let stopped = false;
     setBroken(false);
-    void loadChunk(() => import("@/lib/schematicScene"))
+    void loadChunk(() => import("@/lib/schematic/scene"))
       .then(async ({ createScene }) => {
         const bounds = boundsOf(view);
         const made = await createScene(gl, view, () => {

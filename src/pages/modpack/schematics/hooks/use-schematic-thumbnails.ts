@@ -37,7 +37,7 @@ async function draw(
 ): Promise<string | null> {
   try {
     const [{ renderThumbnail }, view] = await Promise.all([
-      loadChunk(() => import("@/lib/schematicScene")),
+      loadChunk(() => import("@/lib/schematic/scene")),
       viewSchematic(instance, schematic.file),
     ]);
     const url = await renderThumbnail(view, WIDTH, HEIGHT);
