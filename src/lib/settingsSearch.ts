@@ -294,7 +294,7 @@ export const SETTINGS = {
     },
     diagnostics: {
       name: "Diagnostic info",
-      hint: "The launcher, this computer, every instance, the settings and the end of the logs, as one text to paste or save. Names and access tokens are masked",
+      hint: "Everything a bug report needs, as one text to paste or save. Names and access tokens are masked",
       words: ["bug report", "copy", "save", "system", "diagnostics"],
     },
     verboseLogging: {
