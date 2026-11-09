@@ -294,12 +294,12 @@ export const SETTINGS = {
     },
     diagnostics: {
       name: "Diagnostic info",
-      hint: "Everything a bug report needs, as one text to paste or save. Names and access tokens are masked",
+      hint: "Launcher, system, instances and logs, to paste or save",
       words: ["bug report", "copy", "save", "system", "diagnostics"],
     },
     verboseLogging: {
       name: "Verbose logging",
-      hint: "Writes more detail to the launcher's log. Turn it on before reproducing a problem",
+      hint: "More detail in the launcher's log",
       words: ["debug", "logs", "detail", "bug report"],
     },
     launcherLog: {
