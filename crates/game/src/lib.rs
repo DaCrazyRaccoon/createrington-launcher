@@ -16,6 +16,7 @@ mod preferences;
 mod settings;
 mod share;
 mod sources;
+mod ui_log;
 mod window;
 
 pub use backups::{
@@ -45,6 +46,7 @@ pub use preferences::{
 pub use settings::{LastView, ParallelDownloadsSetting};
 pub use share::{LogShare, ShareError};
 pub use sources::{ContentSite, SitesHidden};
+pub use ui_log::{UiLevel, UiReport, UiSource};
 
 #[cfg(test)]
 pub(crate) mod testing {

@@ -8,8 +8,10 @@ import { chooseFrame, followWindowFrame } from "@/lib/frame";
 import { chooseMotion, followSystemMotion } from "@/lib/motion";
 import { getLauncherSettings } from "@/lib/settings";
 import { chooseTheme, followSystemTheme } from "@/lib/theme";
+import { logUncaught } from "@/lib/uiLog";
 import "@/index.css";
 
+logUncaught();
 if (import.meta.env.PROD) guardAgainstBrowser();
 followSystemMotion();
 followSystemTheme();

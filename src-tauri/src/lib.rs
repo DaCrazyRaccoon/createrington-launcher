@@ -189,6 +189,7 @@ pub fn run() {
             commands::launcher::link_open,
             commands::launcher::release_notes,
             commands::launcher::release_notes_seen,
+            commands::launcher::log_frontend,
             commands::launcher::logs_open,
             commands::launcher::window_show,
             commands::troubleshooting::data_open,

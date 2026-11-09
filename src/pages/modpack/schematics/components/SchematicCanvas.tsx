@@ -31,6 +31,7 @@ import type { Solids } from "@/lib/schematic/walking";
 import { blockName, type SchematicView } from "@/lib/schematics";
 import { captureName, saveScreenshot } from "@/lib/screenshots";
 import { showFailure, showSaved } from "@/lib/toasts";
+import { loadChunk } from "@/lib/uiLog";
 import {
   pressesControl,
   typingIn,
@@ -223,7 +224,7 @@ export function SchematicCanvas({
     if (!gl) return;
     let stopped = false;
     setBroken(false);
-    void import("@/lib/schematic/scene")
+    void loadChunk(() => import("@/lib/schematic/scene"))
       .then(async ({ createScene }) => {
         const bounds = boundsOf(view);
         const made = await createScene(gl, view, () => {

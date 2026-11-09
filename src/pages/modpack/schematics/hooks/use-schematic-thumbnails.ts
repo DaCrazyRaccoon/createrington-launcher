@@ -4,6 +4,7 @@ import {
   viewSchematic,
   type SchematicRow,
 } from "@/lib/schematics";
+import { loadChunk } from "@/lib/uiLog";
 
 const WIDTH = 640;
 const HEIGHT = 360;
@@ -36,7 +37,7 @@ async function draw(
 ): Promise<string | null> {
   try {
     const [{ renderThumbnail }, view] = await Promise.all([
-      import("@/lib/schematic/scene"),
+      loadChunk(() => import("@/lib/schematic/scene")),
       viewSchematic(instance, schematic.file),
     ]);
     const url = await renderThumbnail(view, WIDTH, HEIGHT);

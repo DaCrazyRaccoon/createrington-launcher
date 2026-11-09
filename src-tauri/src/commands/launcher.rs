@@ -3,7 +3,8 @@ use launcher_core::{
     link,
     notes::{self, ReleaseNotes},
 };
-use tauri::{AppHandle, Manager};
+use launcher_game::{LogShare, UiReport};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
@@ -59,6 +60,11 @@ pub async fn release_notes_seen(app: AppHandle) -> Result<(), ShellFailure> {
 #[tauri::command]
 pub fn window_show(app: AppHandle) {
     window::show_main(&app);
+}
+
+#[tauri::command]
+pub fn log_frontend(share: State<'_, LogShare>, report: UiReport) {
+    report.write(&share);
 }
 
 #[tauri::command]

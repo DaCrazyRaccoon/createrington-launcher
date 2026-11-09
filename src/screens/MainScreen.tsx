@@ -34,6 +34,7 @@ import { pictureOf } from "@/lib/modpack";
 import { hiddenPages } from "@/lib/settings";
 import type { LaunchRequest } from "@/lib/shortcuts";
 import { showFailure } from "@/lib/toasts";
+import { loadChunk } from "@/lib/uiLog";
 import { Downloads } from "@/components/downloads";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
 import { LibraryPage } from "@/pages/library/LibraryPage";
@@ -54,7 +55,7 @@ import { TitleBar } from "@/components/title-bar";
 export type { PendingJoin, PendingRun };
 
 const SettingsDialog = lazy(() =>
-  import("@/pages/settings/SettingsDialog").then((module) => ({
+  loadChunk(() => import("@/pages/settings/SettingsDialog")).then((module) => ({
     default: module.SettingsDialog,
   })),
 );
