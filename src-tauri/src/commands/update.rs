@@ -35,7 +35,8 @@ pub struct UpdateDownload {
 pub struct UpdateOffer {
     version: String,
     required: bool,
-    download_url: Option<String>,
+    download_url: String,
+    manual: bool,
     automatic: bool,
 }
 
@@ -51,14 +52,18 @@ async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Upd
     updater.check().await
 }
 
-fn manual_download_url(update: &Update) -> Option<String> {
+fn manual() -> bool {
     use tauri::utils::{config::BundleType, platform::bundle_type};
 
-    if !cfg!(target_os = "linux") || matches!(bundle_type(), Some(BundleType::AppImage)) {
-        return None;
-    }
+    cfg!(target_os = "linux") && !matches!(bundle_type(), Some(BundleType::AppImage))
+}
+
+fn download_url(update: &Update, manual: bool) -> String {
     let url = update.download_url.to_string();
-    Some(launcher_core::update::deb_next_to(&url).unwrap_or(url))
+    if !manual {
+        return url;
+    }
+    launcher_core::update::deb_next_to(&url).unwrap_or(url)
 }
 
 async fn installs_at_start(app: &AppHandle) -> bool {
@@ -89,13 +94,13 @@ impl Drop for Claimed<'_> {
 fn claim<U: Clone>(
     progress: &mut Option<UpdateDownload>,
     pending: Option<&U>,
-    manual: impl FnOnce(&U) -> bool,
+    manual: bool,
 ) -> Result<U, ShellError> {
     if progress.is_some() {
         return Err(ShellError::UpdateRunning);
     }
     let update = pending.ok_or(ShellError::NoUpdate)?;
-    if manual(update) {
+    if manual {
         return Err(ShellError::ManualUpdate);
     }
     *progress = Some(UpdateDownload {
@@ -117,18 +122,19 @@ pub async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
     update.timeout = Some(DOWNLOAD_TIMEOUT);
     let version = update.version.clone();
     let required = update.raw_json["required"].as_bool().unwrap_or(false);
-    let download_url = manual_download_url(&update);
-    match (required, &download_url) {
-        (true, None) => log::info!("version {version} is available and required"),
-        (false, None) => log::info!("version {version} is available"),
-        (_, Some(url)) => log::info!(
-            "version {version} is available at {url}, this build does not replace itself"
+    let manual = manual();
+    let download_url = download_url(&update, manual);
+    match (required, manual) {
+        (true, false) => log::info!("version {version} is available and required"),
+        (false, false) => log::info!("version {version} is available"),
+        (_, true) => log::info!(
+            "version {version} is available at {download_url}, this build does not replace itself"
         ),
     }
     let automatic = installs_itself(
         installs_at_start(&app).await,
         required,
-        download_url.is_some(),
+        manual,
         app.state::<Game>().running().is_some(),
     );
     *locked(&app.state::<PendingUpdate>().0) = Some(update);
@@ -136,6 +142,7 @@ pub async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
         version,
         required,
         download_url,
+        manual,
         automatic,
     })
 }
@@ -152,9 +159,7 @@ pub async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
         let pending = app.state::<PendingUpdate>();
         let mut progress = locked(&progress.0);
         let pending = locked(&pending.0);
-        claim(&mut progress, pending.as_ref(), |update| {
-            manual_download_url(update).is_some()
-        })?
+        claim(&mut progress, pending.as_ref(), manual())?
     };
     let _claimed = Claimed(&app);
     let downloaded = Mutex::new(0u64);
@@ -185,7 +190,7 @@ pub fn update_progress(progress: State<'_, UpdateProgress>) -> Option<UpdateDown
 mod tests {
     use super::*;
 
-    const AUTOMATIC: fn(&&str) -> bool = |_| false;
+    const AUTOMATIC: bool = false;
 
     #[test]
     fn an_update_installs_itself_only_when_chosen_optional_replaceable_and_no_game_runs() {
@@ -229,7 +234,7 @@ mod tests {
         let mut progress = None;
 
         let none = claim(&mut progress, None::<&&str>, AUTOMATIC);
-        let manual = claim(&mut progress, Some(&"1.2.3"), |_| true);
+        let manual = claim(&mut progress, Some(&"1.2.3"), true);
 
         assert!(matches!(none, Err(ShellError::NoUpdate)), "{none:?}");
         assert!(

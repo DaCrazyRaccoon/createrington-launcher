@@ -26,6 +26,14 @@ pub enum ShellError {
     UpdateRunning,
     #[error("This launcher cannot replace itself.")]
     ManualUpdate,
+    #[error("The update failed its safety check and was not installed.")]
+    UpdateSignature(#[source] Box<tauri_plugin_updater::Error>),
+    #[error("The update could not be downloaded. Check your connection and try again.")]
+    UpdateNetwork(#[source] Box<tauri_plugin_updater::Error>),
+    #[error("The update could not be saved. Free some disk space and try again.")]
+    UpdateDisk(#[source] Box<tauri_plugin_updater::Error>),
+    #[error("The installer of the update did not start.")]
+    UpdateInstaller(#[source] Box<tauri_plugin_updater::Error>),
     #[error("The update could not be installed.")]
     Update(#[source] Box<tauri_plugin_updater::Error>),
     #[error("Something went wrong inside the launcher.")]
@@ -38,9 +46,35 @@ impl From<tauri::Error> for ShellError {
     }
 }
 
+fn disk_full(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
+    )
+}
+
 impl From<tauri_plugin_updater::Error> for ShellError {
     fn from(error: tauri_plugin_updater::Error) -> Self {
-        Self::Update(Box::new(error))
+        use tauri_plugin_updater::Error;
+
+        let wrap = match &error {
+            Error::Minisign(_)
+            | Error::Base64(_)
+            | Error::SignatureUtf8(_)
+            | Error::SignedVersionMismatch { .. }
+            | Error::MissingSignedVersion => Self::UpdateSignature,
+            Error::Reqwest(_) | Error::Network(_) | Error::Http(_) => Self::UpdateNetwork,
+            Error::Io(io) if disk_full(io) => Self::UpdateDisk,
+            Error::TempDirNotFound
+            | Error::TempDirNotOnSameMountPoint
+            | Error::FailedToDetermineExtractPath => Self::UpdateDisk,
+            Error::Io(_)
+            | Error::AuthenticationFailed
+            | Error::DebInstallFailed
+            | Error::PackageInstallFailed => Self::UpdateInstaller,
+            _ => Self::Update,
+        };
+        wrap(Box::new(error))
     }
 }
 
@@ -65,6 +99,10 @@ impl ShellError {
             Self::NoUpdate => ShellFailureKind::NoUpdate,
             Self::UpdateRunning => ShellFailureKind::UpdateRunning,
             Self::ManualUpdate => ShellFailureKind::ManualUpdate,
+            Self::UpdateSignature(_) => ShellFailureKind::UpdateSignature,
+            Self::UpdateNetwork(_) => ShellFailureKind::UpdateNetwork,
+            Self::UpdateDisk(_) => ShellFailureKind::UpdateDisk,
+            Self::UpdateInstaller(_) => ShellFailureKind::UpdateInstaller,
             Self::Update(_) => ShellFailureKind::Update,
             Self::Tauri(_) => ShellFailureKind::Launcher,
         }
@@ -76,7 +114,11 @@ impl ShellError {
             .map(|cause| format!(" {cause}"))
             .unwrap_or_default();
         match self {
-            Self::Update(_) => log::error!("{self}{cause}"),
+            Self::UpdateSignature(_)
+            | Self::UpdateNetwork(_)
+            | Self::UpdateDisk(_)
+            | Self::UpdateInstaller(_)
+            | Self::Update(_) => log::error!("{self}{cause}"),
             Self::Folder { path, .. } => log::warn!("{self} ({}){cause}", path.display()),
             _ => log::warn!("{self}{cause}"),
         }
@@ -95,6 +137,10 @@ pub enum ShellFailureKind {
     NoUpdate,
     UpdateRunning,
     ManualUpdate,
+    UpdateSignature,
+    UpdateNetwork,
+    UpdateDisk,
+    UpdateInstaller,
     Update,
     Launcher,
 }
@@ -179,5 +225,48 @@ mod tests {
         let missing = OpenFailure::from(ScreenshotsError::Unknown);
         let value = serde_json::to_value(missing).unwrap();
         assert_eq!(value["kind"], "unknown-screenshot");
+    }
+
+    fn update_kind(error: tauri_plugin_updater::Error) -> ShellFailureKind {
+        ShellError::from(error).kind()
+    }
+
+    #[test]
+    fn a_failed_update_names_its_cause() {
+        use tauri_plugin_updater::Error;
+
+        assert_eq!(
+            update_kind(Error::SignatureUtf8("x".into())),
+            ShellFailureKind::UpdateSignature
+        );
+        assert_eq!(
+            update_kind(Error::SignedVersionMismatch {
+                signed: "1.0.0".into(),
+                announced: "1.0.1".into(),
+            }),
+            ShellFailureKind::UpdateSignature
+        );
+        assert_eq!(
+            update_kind(Error::Network(
+                "Download request failed with status: 503".into()
+            )),
+            ShellFailureKind::UpdateNetwork
+        );
+        assert_eq!(
+            update_kind(Error::Io(io::Error::from(io::ErrorKind::StorageFull))),
+            ShellFailureKind::UpdateDisk
+        );
+        assert_eq!(
+            update_kind(Error::TempDirNotFound),
+            ShellFailureKind::UpdateDisk
+        );
+        assert_eq!(
+            update_kind(Error::Io(io::Error::from(io::ErrorKind::PermissionDenied))),
+            ShellFailureKind::UpdateInstaller
+        );
+        assert_eq!(
+            update_kind(Error::InvalidUpdaterFormat),
+            ShellFailureKind::Update
+        );
     }
 }
