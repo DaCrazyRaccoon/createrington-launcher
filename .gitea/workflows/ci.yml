@@ -40,6 +40,9 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Find em dashes
+        run: node scripts/check-em-dashes.mjs
+
   typecheck:
     runs-on: oracle
     steps:
@@ -110,6 +113,9 @@ jobs:
 
       - name: Check formatting
         run: cargo fmt --all --check
+
+      - name: Find doc comments on private items
+        run: cargo xtask private-docs
 
   rust-deps:
     runs-on: hetzner
