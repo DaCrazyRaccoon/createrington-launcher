@@ -10,10 +10,8 @@ const SHADER_PACKS: &str = "shaderpacks";
 const SCREENSHOTS: &str = "screenshots";
 const SCHEMATICS: &str = "schematics";
 const DISABLED_SUFFIX: &str = ".disabled";
-/// How many names a holding gives the window to show.
 const SHOWN_NAMES: usize = 4;
 const PICTURES: [&str; 3] = [".png", ".jpg", ".jpeg"];
-/// Entries of a game folder that no kind takes: what the game, the mods and the other launcher write for themselves and make again.
 const LEFT_OUT: [&str; 27] = [
     "logs",
     "crash-reports",
@@ -231,7 +229,6 @@ fn holding_of(kind: Kind, entries: Vec<String>, found: &Found, folder: &Path) ->
     holding
 }
 
-/// Whether `path` is a file, or a folder with a file somewhere in it. Links are not followed.
 fn holds_a_file(path: &Path) -> bool {
     let Ok(metadata) = std::fs::symlink_metadata(path) else {
         return false;
@@ -255,7 +252,6 @@ fn holds_a_file(path: &Path) -> bool {
     false
 }
 
-/// The jars a CurseForge app's instance of a modpack the import installs holds beyond the modpack, as its instance file says. `None` for every other instance, and when the file does not say.
 fn curseforge_added(found: &Found, folder: &Path) -> Option<Vec<String>> {
     match found.launcher == Launcher::Curseforge && found.has_pack() {
         true => curseforge::added_mods(folder),
@@ -263,7 +259,6 @@ fn curseforge_added(found: &Found, folder: &Path) -> Option<Vec<String>> {
     }
 }
 
-/// The mods of `found` its modpack does not ship and how many of them are switched off: as the CurseForge app's instance file says, every jar of an instance without a modpack, unknown for the rest.
 fn added_mods(found: &Found, folder: &Path) -> (Option<u32>, u32) {
     let jars: Vec<String> = match (curseforge_added(found, folder), found.has_pack()) {
         (Some(jars), _) => jars,

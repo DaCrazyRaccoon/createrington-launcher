@@ -124,7 +124,6 @@ struct Declared {
     run: String,
     items: Vec<DownloadItem>,
     settled: Vec<Option<Settled>>,
-    /// Whether the run enters the history when it ends.
     recorded: bool,
 }
 
@@ -147,9 +146,7 @@ pub(crate) enum Stop {
 const SPARE_BYTES: u64 = 100_000_000;
 /// How long the check before the game, and the listing of the contents, wait for the app to place the installed files. Nothing the game needs depends on the answer.
 pub(crate) const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long the listing of the contents leaves the app, or Modrinth, alone after it did not answer.
 const PROJECTS_RETRY_AFTER: Duration = Duration::from_secs(60);
-/// How long the listing of the contents leaves the app alone after it asked anew about pack files whose projects had aged, whether the app answered or not: once a day per instance and run of the launcher. A refresh is a file batch the app allows few of.
 const CONTENTS_REFRESH_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long the cache's word on a project is taken without asking the app again. A logo's address changes when its author uploads a new one.
 pub(crate) const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;
@@ -160,28 +157,20 @@ pub(crate) fn seconds_now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// How far the instance's folder is in being named after its modpack.
 struct Naming {
-    /// Whether the folder of the instance may still be named after its modpack.
     folder_waits: AtomicBool,
-    /// Set once the instance moved into the folder named after its modpack: this installer is the one of the folder it left, and nothing is claimed through it anymore.
     moved: AtomicBool,
-    /// Held while the instance file is rewritten with the pack's project, so a check and a run that learn of it at once do not write the file over each other.
     describing: tokio::sync::Mutex<()>,
 }
 
 /// What the installer of one instance asked once already, and whom it leaves alone for a while after they did not answer.
 #[derive(Default)]
 pub(crate) struct Backoffs {
-    /// The release the app was asked about for the project and the source of its files, so a file the app cannot place is asked about once per run of the launcher, not on every start.
     details_asked: Option<String>,
-    /// When the app last failed to answer about the projects of the contents, so the listing does not wait for it again right away.
     projects_failed_at: Option<Instant>,
-    /// When the listing last asked the app anew about pack files whose projects had aged, so it asks once a day for this instance, also when the app did not answer.
     contents_refreshed_at: Option<Instant>,
     /// When Modrinth last failed to say what the files put there by hand are, for the same reason.
     pub(crate) modrinth_failed_at: Option<Instant>,
-    /// When the app's fingerprint lookup last failed: its own backoff, since that route depends on CurseForge answering and the pack files lookup does not.
     fingerprints_failed_at: Option<Instant>,
 }
 

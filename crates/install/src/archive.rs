@@ -153,7 +153,6 @@ fn write_entry(
     }
 }
 
-/// A writer that hashes what it passes on and tells how much that was.
 struct Tracked<'a, W> {
     inner: W,
     hasher: sha1::Sha1,
@@ -180,7 +179,6 @@ fn changed(entry: &str) -> InstallError {
     ))
 }
 
-/// Streams the entry into `into`: how many bytes it holds, or `None` once it holds more than `limit`, where the copy stops. What cannot be read is `Archive`, what cannot be written is `Disk`.
 fn copy_entry(
     archive: &mut ZipArchive<File>,
     entry: &str,

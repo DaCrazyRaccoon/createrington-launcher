@@ -1,5 +1,3 @@
-//! Upkeep of the data folder for the Troubleshooting section: what the cache holds, emptying it, and removing Java so it is downloaded anew.
-
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -11,7 +9,6 @@ use crate::{download::PART_SUFFIX, error::InstallError, installers::Shared, java
 
 const WEBVIEW_MARKER: &str = "webview.clear";
 const SQLITE_SIDE_FILES: [&str; 2] = ["-wal", "-shm"];
-/// Folders no download ever lands in, so a walk for leftovers skips them: worlds are big.
 const SKIPPED_FOLDERS: [&str; 1] = ["saves"];
 
 /// What the cache holds, in bytes.
@@ -113,7 +110,6 @@ fn sqlite_size(path: &Path) -> u64 {
     size
 }
 
-/// Every byte under the folder, links not followed.
 fn folder_size(folder: &Path) -> u64 {
     let Ok(entries) = fs::read_dir(folder) else {
         return 0;
@@ -128,7 +124,6 @@ fn folder_size(folder: &Path) -> u64 {
         .sum()
 }
 
-/// The downloads an interrupted install left behind in the shared folder and the instances, with their sizes.
 fn leftovers(layout: &Layout) -> Vec<(PathBuf, u64)> {
     let mut found = Vec::new();
     for folder in [layout.shared(), layout.instances()] {

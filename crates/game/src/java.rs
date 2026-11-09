@@ -114,7 +114,6 @@ async fn run(path: &Path) -> Result<JavaInfo, JavaProblem> {
     })
 }
 
-/// The version Java prints in quotes on its first line, and its major: `1.8.0_461` is Java 8, `21.0.8` Java 21.
 fn version_of(stderr: &str) -> Option<(String, u32)> {
     let line = stderr.lines().find(|line| line.contains(" version \""))?;
     let start = line.find('"')? + 1;

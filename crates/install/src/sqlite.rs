@@ -66,7 +66,6 @@ pub fn open_or_recreate<T, E: SqliteError>(
     }
 }
 
-/// The side files go first and the database last: a side file that cannot be moved leaves the database where it is, so the next start never makes a new one beside a stale journal that SQLite would roll back into it.
 fn set_aside(path: &Path) -> std::io::Result<()> {
     let beside = |ending: &str| {
         let mut name = path.as_os_str().to_owned();

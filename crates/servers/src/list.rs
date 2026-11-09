@@ -6,7 +6,6 @@ use crate::nbt::{self, NbtError, Tag};
 
 /// The file the game keeps its server list in, inside the game folder.
 pub const SERVERS_FILE: &str = "servers.dat";
-/// Larger than any list the game writes: an entry with its icon takes a few kilobytes.
 const MAX_FILE_SIZE: u64 = 8 * 1024 * 1024;
 
 /// One entry of the game's server list.

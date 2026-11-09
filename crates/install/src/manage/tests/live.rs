@@ -1,6 +1,5 @@
 use super::*;
 
-/// The oldest instance of the real dev channel under `LAUNCHER_LIVE_ROOT`, with the channel's own cache.
 async fn live_installer() -> (crate::Installers, crate::Instance) {
     let root = std::path::PathBuf::from(
         std::env::var("LAUNCHER_LIVE_ROOT").expect("LAUNCHER_LIVE_ROOT is the data root"),
@@ -17,7 +16,6 @@ async fn live_installer() -> (crate::Installers, crate::Instance) {
     (installers, instance)
 }
 
-/// Against the real dev instance and the real Modrinth: switches the pack file `LAUNCHER_LIVE_SWITCH` off and installs the Modrinth version `LAUNCHER_LIVE_VERSION` with its required dependencies. Run the launcher's check before Play after it, then `live_switch_on_and_remove`.
 #[tokio::test]
 #[ignore = "touches the dev instance: LAUNCHER_LIVE_ROOT, LAUNCHER_LIVE_SWITCH and LAUNCHER_LIVE_VERSION set, --nocapture"]
 async fn live_switch_off_and_add() {
@@ -63,7 +61,6 @@ async fn live_switch_off_and_add() {
     println!("added.json: {record}");
 }
 
-/// The second half: switches `LAUNCHER_LIVE_SWITCH` back on and removes what `live_switch_off_and_add` installed (`LAUNCHER_LIVE_REMOVE`, paths separated by `;`).
 #[tokio::test]
 #[ignore = "touches the dev instance: LAUNCHER_LIVE_ROOT, LAUNCHER_LIVE_SWITCH and LAUNCHER_LIVE_REMOVE set, --nocapture"]
 async fn live_switch_on_and_remove() {

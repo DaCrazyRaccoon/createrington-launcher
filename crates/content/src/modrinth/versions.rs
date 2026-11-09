@@ -13,7 +13,6 @@ use serde::Deserialize;
 use super::{json_list, non_empty, pagination, well_formed, Modrinth, SITE};
 use crate::error::ContentError;
 
-/// Modrinth lists a project's versions all at once, so the last listing is kept this long for the pages after the first.
 const LISTING_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 /// How many versions are asked for by ID at once: Modrinth takes them in the query string, which stays short this way.
 pub(super) const VERSIONS_BATCH: usize = 100;

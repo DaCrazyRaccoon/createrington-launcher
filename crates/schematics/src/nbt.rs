@@ -1,5 +1,3 @@
-//! A whole NBT file as a tree that writes back byte for byte, so a change to one tag keeps everything else as the game wrote it.
-
 use crate::structure::NbtError;
 
 const END: u8 = 0;

@@ -24,7 +24,6 @@ use crate::{
 const WINDOW_POLL: Duration = Duration::from_millis(500);
 const WINDOW_WAIT: Duration = Duration::from_secs(300);
 
-/// The time of a run since its window appeared, and how much of it is stored already.
 struct Counted {
     from: Instant,
     noted_seconds: u64,

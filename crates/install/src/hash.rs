@@ -86,7 +86,6 @@ pub fn curseforge_fingerprint(bytes: &[u8]) -> u32 {
     hasher.finish()
 }
 
-/// MurmurHash2, 32 bit, fed in pieces. It needs the number of bytes it will hash up front, since the length goes into the seed. Whitespace bytes are skipped as they come.
 struct Murmur2 {
     hash: u32,
     tail: [u8; 4],

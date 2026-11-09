@@ -83,7 +83,6 @@ pub struct ContentImport<'a> {
     installer: &'a Installer,
 }
 
-/// One picked file as it was read, with what the window does not need to see.
 struct Planned {
     shown: ImportFile,
     source: PathBuf,
@@ -91,7 +90,6 @@ struct Planned {
     identified: Option<(Identified, Vec<ContentDependency>)>,
 }
 
-/// What a picked file is, read off the disk.
 struct Read {
     path: String,
     source: PathBuf,
@@ -180,7 +178,6 @@ impl<'a> ContentImport<'a> {
         Ok(done)
     }
 
-    /// Copies one file into place, after the file it replaces when that one has its name, and puts it into the record. The copy goes in before the replaced file is removed, so a copy that fails leaves the instance as it was.
     async fn place(
         self,
         staging: &Path,
@@ -442,17 +439,14 @@ impl<'a> ContentImport<'a> {
     }
 }
 
-/// What one picked file could clash with.
 struct Clash<'c> {
     folder: PackFolder,
     sha1: Sha1,
     mod_id: Option<&'c str>,
     project: Option<&'c (ProjectSource, String)>,
-    /// Where it would go, as a path in the instance.
     name: &'c str,
 }
 
-/// What the picked files added so far hold, each by the name of the file that holds it.
 #[derive(Default)]
 struct Taken {
     sha1s: HashMap<Sha1, String>,
@@ -483,7 +477,6 @@ impl Taken {
     }
 }
 
-/// What adding a file does against what the instance holds: the same bytes first, then the modpack's file of the same name, mod or project. Otherwise the file takes the place of the entry at its name, which is in the way, else of the player's file of the same mod or project.
 fn verdict_of(
     clash: &Clash,
     entries: &[ContentEntry],
@@ -530,7 +523,6 @@ fn verdict_of(
     }
 }
 
-/// Reads every picked file, and hashes the installed files that have the size of one of them, by path. Blocking.
 fn read_all(
     instance: &Path,
     paths: Vec<String>,
@@ -591,7 +583,6 @@ fn look(source: &Path, file_name: &str) -> Result<Looked, ImportVerdict> {
     })
 }
 
-/// The folder a picked file goes into, by its ending and, for a `.zip`, by what its root holds.
 fn folder_of(source: &Path, file_name: &str) -> Result<PackFolder, ImportVerdict> {
     let lower = file_name.to_lowercase();
     if lower.ends_with(".mrpack") {

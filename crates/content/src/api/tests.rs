@@ -885,7 +885,6 @@ fn a_game_version_starts_with_two_numbers() {
     assert!(!is_game_version(".1"));
 }
 
-/// Needs `CURSEFORGE_API_KEY` in the environment; run with `cargo test -p launcher-content -- --ignored`.
 #[tokio::test]
 #[ignore]
 async fn the_real_curseforge_answers_create_in_the_shape() {

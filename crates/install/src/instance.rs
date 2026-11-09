@@ -196,7 +196,6 @@ impl Origin {
     }
 }
 
-/// The origin as the instance file holds it. The slug of a Createrington instance sits next to it in the file, where the files from before other origins had it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "lowercase")]
 enum StoredOrigin {
@@ -279,7 +278,6 @@ impl Versioned for Stored {
 }
 
 impl Stored {
-    /// The record with the slug that a file from before packs had names leaves out.
     fn healed(self) -> Self {
         let (origin, slug) = Origin::of_stored(self.origin, self.slug).stored();
         Self {

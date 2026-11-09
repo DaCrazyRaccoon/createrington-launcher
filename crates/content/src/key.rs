@@ -202,7 +202,6 @@ impl CurseforgeKey {
         }
     }
 
-    /// Reads the stored key once. A store that cannot be read now is asked again at the next question, so a locked keyring at the first question does not hide the key for the whole run.
     async fn ready(&self) {
         let loaded = self
             .loaded

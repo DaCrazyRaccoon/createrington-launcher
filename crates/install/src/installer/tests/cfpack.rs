@@ -1,6 +1,5 @@
 use super::*;
 
-/// A CurseForge pack zip of `files` as release `version`, as a zip of `pack::tests::publish_pack` lists them, written into `folder` under the name the instance keeps it by.
 fn write_pack_zip(folder: &Path, version: &str, files: &[Listed]) -> Vec<u8> {
     let mut manifest = pack::tests::manifest_of("1.21.1", &format!("neoforge-{VERSION}"), files);
     manifest["version"] = json!(version);
@@ -10,7 +9,6 @@ fn write_pack_zip(folder: &Path, version: &str, files: &[Listed]) -> Vec<u8> {
     zip
 }
 
-/// The installer of an instance of a CurseForge modpack that is not the app's, with a pack zip of `files` as release `version`, and the app that resolves them.
 async fn curseforge_pack_installer(
     test: &str,
     version: &str,

@@ -28,7 +28,6 @@ use crate::{
     upkeep::{self, CacheUsage},
 };
 
-/// How long Mojang's list of versions is taken without asking again. A release comes out a few times a year.
 const RELEASES_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
 /// How long the app's word on the newest release of a pack serves again before the app is asked anew. The app keeps its own answer for a minute, so asking sooner would not see a newer release either.
 pub(crate) const LATEST_FRESH_FOR: Duration = Duration::from_secs(60);
@@ -342,7 +341,6 @@ impl Installers {
             .flatten()
     }
 
-    /// The shared folder held with nothing running, or why not.
     async fn at_rest(&self, game_running: impl FnOnce() -> bool) -> Result<Held<'_>, InstallError> {
         let Some(held) = self.claim_shared().await? else {
             return Err(InstallError::InProgress);

@@ -90,7 +90,6 @@ struct Doomed {
     paths: Vec<String>,
 }
 
-/// The parts that go and the files that stay, worked out from the records.
 struct Plan {
     doomed: Vec<Doomed>,
     kept: HashSet<String>,
@@ -127,7 +126,6 @@ pub(crate) async fn unused(installers: &Shared) -> Result<Tidied, InstallError> 
         .map_err(|error| InstallError::Disk(io::Error::other(error)))
 }
 
-/// What a plan is made for: a tidy says in the log why a part stays, an estimate stays quiet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Run {
     Tidy,
@@ -142,7 +140,6 @@ impl Run {
     }
 }
 
-/// `None` when nothing is to go: no part is unused, or a record cannot be read and the folder stays as it is.
 async fn plan(installers: &Shared, shared: &Path, run: Run) -> Result<Option<Plan>, InstallError> {
     let Some(needed) = needed(installers, shared, run).await? else {
         return Ok(None);
@@ -198,7 +195,6 @@ async fn plan(installers: &Shared, shared: &Path, run: Run) -> Result<Option<Pla
     Ok(Some(Plan { doomed, kept }))
 }
 
-/// The markers of every part an instance of the channel runs on, as `path_key` gives them. `None` when what an instance runs on cannot be read.
 async fn needed(
     installers: &Shared,
     shared: &Path,
@@ -233,7 +229,6 @@ async fn needed(
     Ok(Some(needed))
 }
 
-/// What the instance runs on: the release it holds and the ones an interrupted swap is between, or what an instance without a pack was made for. `None` when a record cannot be read.
 async fn runs_on(instance: &Instance) -> Option<Vec<GameVersion>> {
     instance.usable().ok()?;
     let folder = instance.folder();
@@ -261,7 +256,6 @@ async fn runs_on(instance: &Instance) -> Option<Vec<GameVersion>> {
     records.iter().map(|record| record.game().ok()).collect()
 }
 
-/// The record at `path`: `Some(None)` when there is none, `None` when the file is there and cannot be read.
 async fn present<T: Versioned>(path: &Path) -> Option<Option<T>> {
     match marker::read::<T>(path).await {
         Ok(Some(record)) => Some(Some(record)),
@@ -270,7 +264,6 @@ async fn present<T: Versioned>(path: &Path) -> Option<Option<T>> {
     }
 }
 
-/// The markers of what `games` run on: the clients, the loaders, and the Java each stored client asks for. `None` when a name is not one the shared folder can hold, or when a client's stored metadata cannot be read.
 async fn markers_of(shared: &Path, games: &[GameVersion]) -> Option<Vec<PathBuf>> {
     let mut markers = Vec::new();
     for game in games {
@@ -359,7 +352,6 @@ fn remove(shared: &Path, doomed: Vec<Doomed>, kept: &HashSet<String>) -> Tidied 
     tidied
 }
 
-/// What `remove` would free, measured instead of removed.
 fn measure(shared: &Path, doomed: Vec<Doomed>, kept: &HashSet<String>) -> Tidied {
     let mut tidied = Tidied::default();
     let mut counted = HashSet::new();
@@ -389,7 +381,6 @@ fn measure(shared: &Path, doomed: Vec<Doomed>, kept: &HashSet<String>) -> Tidied
     tidied
 }
 
-/// The bytes under `path` that are not in `counted` already.
 fn size_below(path: &Path, counted: &HashSet<PathBuf>) -> u64 {
     let Ok(found) = std::fs::symlink_metadata(path) else {
         return 0;
@@ -441,7 +432,6 @@ fn removed_folder(folder: &Path) -> u64 {
     }
 }
 
-/// Removes `folder` and each folder above it that is left empty, up to the folders right in the shared one.
 fn remove_empty(shared: &Path, folder: &Path) {
     let mut at = folder;
     while let Some(parent) = at.parent() {
@@ -486,7 +476,6 @@ mod tests {
         old: Instance,
     }
 
-    /// Two instances without a pack, one on Minecraft 1.21.1 with NeoForge and one on `OLD`, both with their clients installed: the clients share their libraries, Java and an asset.
     async fn two_versions(test: &str) -> Setup {
         let (installers, site, root, _) = installers(test).await;
         publish_versions(

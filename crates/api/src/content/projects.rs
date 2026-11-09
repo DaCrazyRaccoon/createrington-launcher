@@ -54,7 +54,6 @@ struct ProjectAnswer {
     project: ContentProjectDetails,
 }
 
-/// The app validates CurseForge IDs as strings of digits, so they go as strings.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ProjectsBody {

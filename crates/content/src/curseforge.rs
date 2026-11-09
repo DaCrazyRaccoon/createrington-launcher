@@ -36,7 +36,6 @@ impl<A: AppContent> Curseforge<A> {
         }
     }
 
-    /// The direct answer when a key is set and CurseForge takes it; the app's answer otherwise. A refusal on one question is a verdict on the key only when the check question is refused too (a 403 can come from the edge in front of CurseForge, or concern one endpoint): then the key is noted as refused and every later question goes through the app at once. Otherwise only this question goes through the app, as it does when CurseForge is not answering (its rate limit holds the key off for as long as it asked, and the key is used again after) or cannot be reached. A player the app cannot answer for, not a member or not signed in there, keeps CurseForge's own error then: the key is their way to CurseForge, and that is what failed.
     async fn first<T, Fut>(
         &self,
         direct: impl FnOnce(Arc<CurseforgeApi>) -> Fut,
@@ -121,7 +120,6 @@ impl<A: AppContent> Curseforge<A> {
             .collect())
     }
 
-    /// CurseForge names no followers, no license and no Discord: those stay empty.
     async fn app_project_details(&self, id: &str) -> Result<ProjectDetails, ContentError> {
         let id = id_of(id).ok_or_else(not_found)?;
         let found = self.app.content_project(id).await.map_err(app_error)?;
@@ -162,7 +160,6 @@ impl<A: AppContent> Curseforge<A> {
         self.app.content_file(id).await.map_err(app_error)
     }
 
-    /// The app answers every file at once, in the order asked.
     async fn app_files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
         let mut asked: Vec<u64> = Vec::new();
         for id in ids.iter().filter_map(|id| id_of(id)) {
@@ -189,7 +186,6 @@ impl<A: AppContent> Curseforge<A> {
             .collect())
     }
 
-    /// CurseForge narrows a search by one loader and one version, which the app takes as the target.
     async fn app_search_packs(
         &self,
         query: &ContentQuery,
@@ -216,7 +212,6 @@ impl<A: AppContent> Curseforge<A> {
         Ok(changelog.filter(|text| !text.trim().is_empty()))
     }
 
-    /// From the newest files the app lists next to each project: no request per file.
     async fn app_newest(
         &self,
         installed: &[InstalledContent],
@@ -231,7 +226,6 @@ impl<A: AppContent> Curseforge<A> {
         Ok(newest_of(&projects, installed, target, level))
     }
 
-    /// The app answers every fingerprint at once, with the project and the file behind each.
     async fn app_identify(
         &self,
         files: &[HashedFile],
@@ -290,7 +284,6 @@ pub(crate) struct Matched {
     pub(crate) file: ContentFile,
 }
 
-/// CurseForge narrows by one loader. A search for mods on Quilt asks for Fabric's: far more projects name Fabric, and Quilt loads them.
 fn searched(query: &ContentQuery) -> ContentQuery {
     let mut query = query.clone();
     if query.kind == ContentKind::Mod && query.target.loader == Some(ContentLoader::Quilt) {
@@ -299,7 +292,6 @@ fn searched(query: &ContentQuery) -> ContentQuery {
     query
 }
 
-/// The target for the files of a project that has none for the target's loader: the next loader that one loads, Fabric's for Quilt. A project with its own Quilt files keeps them.
 fn next_loaded(target: &ContentTarget) -> Option<ContentTarget> {
     let next = target.loader.as_ref()?.loads().into_iter().nth(1)?;
     Some(ContentTarget {

@@ -1,5 +1,3 @@
-//! Every Blocks & Bogies renderer at rest, transcribed from its 1.21.1 source: positions in sixteenths of a block, `turns` for a part its renderer turns round when the bogey runs backwards, `scaled` for one drawn at 511/512 so it does not flicker against another, `mirrored` for a pair at `z` and `-z`, `back` for a part that moves when the bogey runs backwards.
-
 use super::{Params, Renderer, Size};
 
 mod long;

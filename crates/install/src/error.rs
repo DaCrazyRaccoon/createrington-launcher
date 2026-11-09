@@ -259,7 +259,6 @@ fn rate_limited_text(wait: &Option<Duration>) -> &'static str {
     }
 }
 
-/// Whole seconds, with any part of one counted as a full second.
 fn whole_seconds(wait: Duration) -> u64 {
     wait.as_secs() + u64::from(wait.subsec_nanos() > 0)
 }

@@ -78,7 +78,6 @@ async fn a_check_and_a_run_that_describe_the_instance_at_once_both_end_well() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The instances of `root` with the one a channel gets by itself, whose folder waits for its name.
 async fn created_instance(root: &Path) -> (Instances, Instance) {
     let instances = Instances::new(root, Channel::Dev);
     let created = instances.list().await.unwrap().remove(0);

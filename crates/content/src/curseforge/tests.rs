@@ -9,7 +9,6 @@ use launcher_api::{
 use super::*;
 use crate::Changelogs;
 
-/// Stands in for the app: answers what it was given, refuses with what it was given, and notes what it was asked.
 #[derive(Default)]
 struct FakeApp {
     projects: Vec<Project>,

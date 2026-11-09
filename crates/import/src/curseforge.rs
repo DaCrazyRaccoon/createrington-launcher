@@ -14,7 +14,6 @@ const INSTANCES: &str = "Instances";
 const SETTINGS_FOLDER: &str = "CurseForge";
 const STORAGE_FILE: &str = "storage.json";
 pub(crate) const INSTANCE_FILE: &str = "minecraftinstance.json";
-/// CurseForge's class of mods, as an installed addon names it.
 const MODS_CLASS: u64 = 6;
 const MODS: &str = "mods";
 const DISABLED_SUFFIX: &str = ".disabled";
@@ -102,7 +101,6 @@ struct MinecraftSettings {
     minecraft_root: Option<String>,
 }
 
-/// The folder the CurseForge app keeps Minecraft in, as its settings under `data` name it when the player moved it, `curseforge/minecraft` in `home` otherwise.
 fn minecraft_root(home: &Path, data: &Path) -> PathBuf {
     let moved = std::fs::read(data.join(SETTINGS_FOLDER).join(STORAGE_FILE))
         .ok()
@@ -231,7 +229,6 @@ pub(crate) fn added_mods(folder: &Path) -> Option<Vec<String>> {
     Some(added)
 }
 
-/// The name the addon's file has in `mods`, as the app notes it or as the file is called switched on or off. `None` when no such file is there.
 fn on_disk(addon: &Addon, mods: &Path) -> Option<String> {
     let noted = addon.file_name_on_disk.as_deref();
     let installed = addon

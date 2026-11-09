@@ -18,7 +18,6 @@ fn write(path: &Path, contents: &[u8]) {
     std::fs::write(path, contents).unwrap();
 }
 
-/// The game folder of another launcher's instance, with a world, options, a config, a screenshot, a resource pack the test pack ships too, two jars of mods and a log.
 fn other_instance(test: &str) -> PathBuf {
     let other = scratch_dir(test);
     write(&other.join("saves/world/level.dat"), b"level");

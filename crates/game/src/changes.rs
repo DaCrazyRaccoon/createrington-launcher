@@ -274,7 +274,6 @@ pub struct InstanceOptions {
     pub backups: AutoBackupSettings,
 }
 
-/// A change to one hook command: the text, the switch, or both.
 type HookChange<'a> = (Hook, Option<&'a String>, Option<bool>);
 
 impl LauncherChange {
@@ -358,7 +357,6 @@ impl LauncherValues {
     }
 }
 
-/// Applies `change` with its Java already checked: `java_path` is what the choice came to, when it made one.
 fn apply(
     launcher: &mut LauncherSettings,
     change: LauncherChange,

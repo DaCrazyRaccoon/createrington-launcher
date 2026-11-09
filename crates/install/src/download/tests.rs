@@ -1341,7 +1341,6 @@ fn storage_files_are_taken_from_the_app_of_this_build() {
     assert!(without_app.allows(Hosts::Storage, &address(sandbox)));
 }
 
-/// A session whose bearer is renewed each time the app refuses the current one.
 struct Tokens(AtomicUsize);
 
 impl Tokens {

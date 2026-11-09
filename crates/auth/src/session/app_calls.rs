@@ -31,7 +31,6 @@ impl Auth {
             .await
     }
 
-    /// The bearer for one call, or why there is none: what the app would answer a player it turned away, without asking it.
     async fn app_token_for_a_call(&self) -> Result<(String, String), ApiError> {
         match self.app_access().await {
             Ok(Some(access)) => Ok(access),
@@ -102,7 +101,6 @@ impl Auth {
         }
     }
 
-    /// Forgets the app session whose access token the app refused, so that the next call renews it. A session renewed since, by another call, stays.
     async fn drop_app_token(&self, refused: &str) {
         let mut session = self.session.write().await;
         let Some(session) = session.as_mut() else {

@@ -83,7 +83,6 @@ pub async fn start<S: ContentSource>(
     Ok(Started { instance, installs })
 }
 
-/// The entries of the game folder of `found` that `kinds` copy.
 async fn entries_of(found: &Found, kinds: &[Kind]) -> Result<Vec<String>, ImportError> {
     let found = found.clone();
     let kinds = kinds.to_vec();

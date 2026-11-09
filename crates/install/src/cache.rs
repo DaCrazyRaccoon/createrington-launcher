@@ -19,9 +19,7 @@ pub(crate) use files::{CachedHashes, CachedIdentity, IdentityAnswer};
 use files::{SWEEP_HASHES, SWEEP_IDENTITIES, SWEEP_INSPECTIONS};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
-/// How long a file's reading is kept after the last listing that held it: an instance that is gone leaves nothing behind for longer.
 const INSPECTIONS_KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-/// The shape of the tables. A file with another number is emptied and made again: everything in it can be asked for again.
 const SCHEMA_VERSION: i64 = 5;
 const RESET: &str = "DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS pack_files; DROP TABLE IF EXISTS dependencies; DROP TABLE IF EXISTS updates; DROP TABLE IF EXISTS inspections; DROP TABLE IF EXISTS hashes; DROP TABLE IF EXISTS identities;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS projects (

@@ -100,7 +100,6 @@ fn world_of(path: &Path, folder: String, game_running: bool) -> World {
     }
 }
 
-/// The longest play time among the players' statistics of the world: in a world of one's own, the player's.
 fn played_seconds(stats: &Path) -> Option<u64> {
     let entries = fs::read_dir(stats).ok()?;
     entries

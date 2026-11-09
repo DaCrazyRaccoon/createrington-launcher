@@ -47,7 +47,6 @@ pub(super) fn models_for(state: &Value, properties: &BTreeMap<String, String>) -
         .collect()
 }
 
-/// Whether every `key=value` of a variant key holds, as deepslate reads one: a pair without a value holds when the state lacks that property.
 fn key_holds(key: &str, properties: &BTreeMap<String, String>) -> bool {
     key.split(',').all(|pair| {
         let mut sides = pair.split('=');
@@ -56,7 +55,6 @@ fn key_holds(key: &str, properties: &BTreeMap<String, String>) -> bool {
     })
 }
 
-/// Whether a multipart `when` holds, as deepslate reads one, or `None` where deepslate would fail on it (a value that is not a string, read before any condition fails).
 fn when_holds(when: &Value, properties: &BTreeMap<String, String>) -> Option<bool> {
     let conditions = when.as_object()?;
     if let Some(any) = conditions.get("OR").and_then(Value::as_array) {

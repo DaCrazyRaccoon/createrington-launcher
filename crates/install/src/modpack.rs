@@ -18,7 +18,6 @@ use crate::{
     runtime::is_ready,
 };
 
-/// Which release a run brings.
 #[derive(Clone, Copy)]
 enum Wanted<'a> {
     Followed,
@@ -78,7 +77,6 @@ impl<'a> Modpack<'a> {
         self.installer.finish(result).await
     }
 
-    /// An install, then the files of another launcher's instance that wait: after the release, so the player's own configs take the place of the pack's.
     async fn run_then_carry(
         self,
         source: &(impl PackSource + AppContent),
@@ -339,7 +337,6 @@ impl<'a> Modpack<'a> {
         installer.told_when_full(installed.await, progress).await
     }
 
-    /// Installs the release in the pack file the instance keeps and whatever it runs on. For a pack its site knows, the file is first brought to the version `wanted` names, as `follow_pack_version` does it; for any other, the file's release is the newest there is. A release that is installed completely is left as it is, also when the pack file is gone, unless the file holds another one, which takes its place, or `repair` checks every file. The files of a CurseForge pack are asked of CurseForge, with the player's key or through `app`.
     async fn run_pack_file(
         self,
         app: &impl AppContent,
@@ -483,7 +480,6 @@ impl<'a> Modpack<'a> {
         installer.told_when_full(installed.await, progress).await
     }
 
-    /// Brings the pack file of an instance whose pack its site knows to the version `wanted` names: the newest version that runs on `game`; or the version picked, whatever game it runs on, which is kept from then on. An installed release that is followed stays as it is, whatever its site has since: only the Versions tab moves such an instance. Answers whether the release is kept from now on, and whether the file was replaced. Nothing is done while no release is installed yet: the file holds the version the instance was made with.
     async fn follow_pack_version(
         self,
         app: &impl AppContent,
@@ -553,7 +549,6 @@ pub(crate) fn is_definite(error: &ApiError) -> bool {
         )
 }
 
-/// Whether the release of `record` is in place in `instance` with everything it runs on in `shared`.
 async fn is_complete(
     shared: &Path,
     instance: &Path,

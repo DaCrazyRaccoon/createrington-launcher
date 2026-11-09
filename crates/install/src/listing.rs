@@ -227,7 +227,6 @@ impl<'a> ContentsListing<'a> {
         })
     }
 
-    /// Records every file put there by hand that a site matched as if it had been added through the launcher, with the file's dependencies as the site named them, so it is updated, replaced and removed like one from now on. A match whose project another entry already holds (a file of the pack, a file added before, or an earlier match of this listing) is left alone: the rest of the crate keeps one entry per project, and the pack's copy would take the place of the player's on the next install. Skipped while the instance is busy: the next listing records it from the cache. A file that changed or went while the sites were asked is left for the next listing too. The entries of recorded files are told as added.
     async fn record_matched(
         self,
         entries: &mut [ContentEntry],

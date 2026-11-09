@@ -1312,7 +1312,6 @@ async fn a_pack_file_is_known_by_its_hash_with_the_project_it_belongs_to() {
     );
 }
 
-/// Asks the real Modrinth about Sodium. Run by hand with `--ignored` when the API or the mapping is in doubt.
 #[tokio::test]
 #[ignore = "asks the real Modrinth"]
 async fn the_real_modrinth_answers_sodium_in_the_shape() {

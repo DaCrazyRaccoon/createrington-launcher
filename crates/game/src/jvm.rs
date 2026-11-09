@@ -1,4 +1,3 @@
-/// Flags whose value is the word after them, so that word is no flag of its own.
 const TAKES_A_VALUE: [&str; 9] = [
     "--add-opens",
     "--add-exports",

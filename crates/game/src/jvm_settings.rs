@@ -11,7 +11,6 @@ use crate::{
     settings::{self, InstanceSettings, LauncherSettings},
 };
 
-/// Minecraft versions built for Java 8 do not start on a newer Java.
 const JAVA_8_ONLY: u32 = 8;
 const LAUNCHERS_OWN_INSTEAD: &str =
     "The launcher's own Java starts the game instead of the one picked in Settings.";
@@ -101,7 +100,6 @@ pub(crate) struct Jvm {
     pub note: String,
 }
 
-/// The flags and the environment the game of an instance gets: its own when it has them, else the launcher's when they are on.
 struct InEffect {
     flags: String,
     environment: String,
@@ -160,7 +158,6 @@ impl Game {
         }
     }
 
-    /// What `path` is, once it answers as Java and can run the game of `profile`, else why not.
     async fn fit(&self, path: &Path, profile: Option<&LaunchProfile>) -> Result<JavaInfo, String> {
         let java = self
             .java
@@ -355,7 +352,6 @@ impl Game {
     }
 }
 
-/// Why `java` cannot run the game of `profile`: it is older than the Java the Minecraft version asks for, or the version asks for Java 8, which nothing newer runs. A newer Java than asked for is fine from Java 16 on.
 fn mismatch(java: &JavaInfo, profile: Option<&LaunchProfile>) -> Option<String> {
     let needed = profile?.java_major;
     if java.major < needed {

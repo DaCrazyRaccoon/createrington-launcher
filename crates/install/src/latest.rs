@@ -13,11 +13,8 @@ use crate::mojang::Releases;
 pub(crate) struct Latest {
     fresh_for: Duration,
     packs: Mutex<HashMap<String, (Instant, Pack)>>,
-    /// The packs the app is being asked about right now. A receiver closes once its asker is done.
     asking: Mutex<HashMap<String, watch::Receiver<()>>>,
-    /// By site, project and game: the site's answer, also when nothing fits, since that answer costs every page of the pack's files.
     versions: Mutex<HashMap<String, (Instant, Option<ContentFile>)>>,
-    /// Mojang's releases as last read, and when.
     releases: Mutex<Option<(Instant, Releases)>>,
 }
 

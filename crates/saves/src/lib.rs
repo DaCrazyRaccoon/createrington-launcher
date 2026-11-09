@@ -147,7 +147,6 @@ pub struct Saves {
     known_sizes: Arc<Mutex<HashMap<PathBuf, KnownSize>>>,
 }
 
-/// A backup as it was read, kept while its zip keeps the same time and length.
 #[derive(Debug, Clone)]
 struct KnownBackup {
     modified: Option<SystemTime>,
@@ -155,14 +154,12 @@ struct KnownBackup {
     backup: Backup,
 }
 
-/// A world's size, kept while its `level.dat` keeps the same time: the game writes it on every save.
 #[derive(Debug, Clone, Copy)]
 struct KnownSize {
     saved: SystemTime,
     bytes: u64,
 }
 
-/// Held while a change to a world of one instance runs.
 struct Changing<'a> {
     saves: &'a Saves,
     id: InstanceId,
@@ -188,7 +185,6 @@ impl Saves {
         self.changing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Claims the instance, then asks whether its game runs: the game claims first and asks after, so one of the two always sees the other.
     fn change(
         &self,
         instance: &Instance,
@@ -522,7 +518,6 @@ fn discard(path: &Path) -> Result<(), SavesError> {
     .map_err(SavesError::Restore)
 }
 
-/// The name with the suffix, cut so the whole stays within what the game's world screens take.
 fn suffixed(name: &str, suffix: &str) -> String {
     let room = level::MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
     let kept: String = name.chars().take(room).collect();

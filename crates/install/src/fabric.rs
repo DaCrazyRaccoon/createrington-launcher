@@ -23,7 +23,6 @@ use crate::{
 const FABRIC_META_URL: &str = "https://meta.fabricmc.net/v2";
 const QUILT_META_URL: &str = "https://meta.quiltmc.org/v3";
 const METADATA_FILE: &str = "version.json";
-/// Where a library lies when its profile entry names no maven.
 const MOJANG_LIBRARIES_URL: &str = "https://libraries.minecraft.net/";
 const LIBRARY_MAX_BYTES: usize = 64 * 1024 * 1024;
 
@@ -130,7 +129,6 @@ impl LoaderFamily for Family {
     }
 }
 
-/// Quilt's meta server marks no version stable: a version without a pre-release part, like `0.29.2` and unlike `0.30.2-beta.1`, is.
 #[derive(Deserialize)]
 struct ListedVersion {
     version: String,
@@ -145,7 +143,6 @@ struct Profile {
     libraries: Vec<ProfileLibrary>,
 }
 
-/// A library as the profile names it: a maven name and the maven it lies on. Loaders from 0.15 on publish the file's hash and size too.
 #[derive(Deserialize)]
 struct ProfileLibrary {
     name: String,
@@ -170,7 +167,6 @@ fn one_name(part: &str) -> Result<(), InstallError> {
         .ok_or(InstallError::UnsafePath)
 }
 
-/// A loader version is installed once per Minecraft version: its profile carries the mappings of that version.
 fn place(
     shared: &Path,
     family: Family,
@@ -245,7 +241,6 @@ async fn recorded(
     }))
 }
 
-/// The loader versions the meta server publishes for Minecraft `minecraft_version`, the stable ones first and each group the newest first: every version it lists, since a loader version runs on any Minecraft version the server has mappings for, and none when it has no mappings for this one.
 async fn versions(
     downloader: &Downloader,
     meta_url: &str,
@@ -269,7 +264,6 @@ async fn versions(
     Ok(listed)
 }
 
-/// Whether the meta server has mappings for this Minecraft version: without them no loader version runs on it. Fabric answers an empty list for a version it does not know, Quilt that it has no such page.
 async fn has_mappings(
     downloader: &Downloader,
     meta_url: &str,
@@ -283,7 +277,6 @@ async fn has_mappings(
     }
 }
 
-/// Everything a Fabric or Quilt version still needs, worked out before the first library is downloaded.
 struct FabricPlan {
     name: String,
     batch: Batch,
@@ -293,7 +286,6 @@ struct FabricPlan {
     record: FabricRecord,
 }
 
-/// `None` when the meta server has no mappings for this Minecraft version. The profile it builds is stored in the form Minecraft's own metadata has, so the launch reads both alike. Quilt's profile publishes no hashes: each library is hashed by the one next to it on its maven.
 async fn plan(
     shared: &Path,
     downloader: &Downloader,
@@ -371,7 +363,6 @@ async fn plan(
     }))
 }
 
-/// The size and hash of a library whose profile entry publishes no size: the hash is `published` when the entry has one, else the one that lies next to the file on its maven, and the file is brought into place right away, which tells its size.
 async fn fetch_library(
     downloader: &Downloader,
     url: &str,
@@ -394,7 +385,6 @@ async fn fetch_library(
     Ok((bytes.len() as u64, sha1))
 }
 
-/// The hash a maven publishes next to a file. A maven that answers with something else leaves the file without a hash to match.
 async fn hash_next_to(
     downloader: &Downloader,
     url: &str,
@@ -411,7 +401,6 @@ async fn hash_next_to(
 }
 
 impl FabricPlan {
-    /// Fabric and Quilt need no program: their libraries are downloaded into place.
     async fn install(
         self,
         downloader: &Downloader,

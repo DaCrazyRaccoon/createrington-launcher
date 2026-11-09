@@ -19,11 +19,8 @@ use crate::{
     settings::{InstanceSettings, LauncherSettings},
 };
 
-/// How much of what a hook printed is kept for the player, from the end.
 const OUTPUT_KEPT: usize = 4 * 1024;
-/// How long the output of a hook that has ended is still read: a process it left behind may hold the pipes open.
 const OUTPUT_WAIT: Duration = Duration::from_secs(2);
-/// How often a command whose file is still open for writing is tried again, and how long between the tries.
 const BUSY_TRIES: u32 = 10;
 const BUSY_PAUSE: Duration = Duration::from_millis(50);
 #[cfg(windows)]
@@ -263,7 +260,6 @@ pub(crate) fn fill(word: &str, variables: &[(&'static str, String)]) -> String {
     filled
 }
 
-/// Starts the command. A script a tool wrote a moment ago may still be open for writing, which Linux answers with a busy executable: that is tried again for half a second before it counts as a failure.
 async fn spawn(command: &mut Command) -> io::Result<Child> {
     let mut tried = 0;
     loop {
@@ -364,7 +360,6 @@ fn abandon(readers: &[Option<JoinHandle<()>>; 2]) {
     }
 }
 
-/// What a hook has printed so far on both of its streams, the end of it.
 #[derive(Debug, Clone, Default)]
 struct Printed(Arc<Mutex<Vec<u8>>>);
 

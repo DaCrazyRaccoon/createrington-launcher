@@ -44,9 +44,7 @@ const USER_AGENT: &str = concat!(
 );
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
-/// CurseForge refuses a page that starts or ends beyond this many results.
 const MOST_RESULTS: u64 = 10_000;
-/// The most IDs the batch endpoints take in one request.
 const BATCH: usize = 100;
 
 /// CurseForge, asked directly with the player's own key. Answers in the same shape as through the app, with the same rules: only mods, resource packs, shaders and modpacks of Minecraft, a file the author blocks is manual, and a project is remembered for an hour.
@@ -67,7 +65,6 @@ fn non_empty(text: Option<String>) -> Option<String> {
     text.filter(|text| !text.trim().is_empty())
 }
 
-/// The size of a page that ends within what CurseForge pages: the last page is cut short rather than refused.
 fn page_size_within(page: ContentPage) -> u32 {
     let left = MOST_RESULTS.saturating_sub(page.offset());
     page.limit.min(u32::try_from(left).unwrap_or(u32::MAX))

@@ -1,6 +1,5 @@
 use super::*;
 
-/// The slugs the fake app was asked about a release of, in order.
 fn asked_latest(source: &FakeSource) -> Vec<String> {
     source.slugs.lock().unwrap().clone()
 }

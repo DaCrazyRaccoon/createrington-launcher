@@ -1,5 +1,3 @@
-//! What the window reports about its own failures, written into the launcher log.
-
 use serde::Deserialize;
 
 use crate::share::LogShare;

@@ -366,15 +366,11 @@ mod tests {
 
     #[derive(Clone, Copy, PartialEq)]
     enum Mood {
-        /// Answers the handshake with READY and every command with its nonce, after a ping that has to be answered.
         Well,
-        /// Like `Well`, but hangs up on its first connection once it has answered an activity.
         HangsUpOnce,
-        /// Refuses the client ID of every connection.
         Refuses,
     }
 
-    /// Stands in for the Discord client: takes any number of connections and records what each was sent.
     struct Fake {
         pipe: PathBuf,
         connections: Connections,
@@ -382,7 +378,6 @@ mod tests {
     }
 
     impl Fake {
-        /// The `args` of every `SET_ACTIVITY`, connection by connection.
         fn told(&self) -> Vec<Vec<Value>> {
             let connections = self.connections.lock().unwrap();
             connections
@@ -888,7 +883,6 @@ mod tests {
         assert_eq!(bare["assets"]["large_image"], "launcher");
     }
 
-    /// Shows "Playing on" a server with both images on the Discord running on this machine for half a minute and prints what Discord stored. Needs `DISCORD_CLIENT_ID` in the environment: `pnpm exec infisical run --env=dev -- cargo test -p launcher-presence -- --ignored --nocapture`. `PRESENCE_LIVE_ACTIVITY` (JSON) sends another activity instead, to find out which field Discord hides.
     #[tokio::test]
     #[ignore = "talks to the real Discord: DISCORD_CLIENT_ID set, Discord running"]
     async fn the_real_discord_shows_the_activity() {

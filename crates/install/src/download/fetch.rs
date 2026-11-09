@@ -31,7 +31,6 @@ use super::{
     MISMATCH_RETRIES, PACE_WINDOW, READ_TIMEOUT, REDIRECT_LIMIT,
 };
 
-/// The client for the app itself: it names the build in every request, carries the player's session, and follows no redirect, so the session never leaves the app.
 #[derive(Clone)]
 struct AppClient {
     http: Client,
@@ -92,7 +91,6 @@ impl Clients {
         }
     }
 
-    /// The app's client, for a storage file on the app itself.
     fn app_for(&self, download: &Download) -> Option<&AppClient> {
         self.app
             .as_ref()
@@ -100,7 +98,6 @@ impl Clients {
     }
 }
 
-/// The least a file's body has to keep coming at once its head has arrived: fewer bytes than `least` over one `window` (or than the body still owed, when that is less), and the attempt is cut as a trickle. A connection that brings nothing at all is cut by the read timeout.
 #[derive(Clone, Copy)]
 struct Pace {
     least: u64,
@@ -124,7 +121,6 @@ impl Pace {
     }
 }
 
-/// The bytes of a body that came in since the window was opened, and how many it still owed then.
 struct Window {
     opened: Instant,
     bytes: u64,
@@ -140,7 +136,6 @@ impl Window {
         }
     }
 
-    /// Whether the body keeps the pace: counts `length` more bytes, and once the window is over, judges it and opens the next.
     fn keeps(&mut self, pace: Pace, length: u64) -> bool {
         self.bytes += length;
         if self.opened.elapsed() < pace.window {
@@ -444,11 +439,9 @@ impl Drop for Attempt<'_> {
     }
 }
 
-/// Which client one request goes through, and as whom.
 #[derive(Clone, Copy)]
 struct Via<'a> {
     http: &'a Client,
-    /// The request goes to the app itself, which answers no redirect: one that comes anyway is refused.
     on_app: bool,
     bearer: Option<&'a str>,
 }

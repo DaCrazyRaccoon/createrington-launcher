@@ -16,7 +16,6 @@ use crate::error::{ApiError, ErrorBody, ErrorCode};
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const VERSION_HEADER: &str = "X-Launcher-Version";
 const PLATFORM_HEADER: &str = "X-Launcher-Platform";
-/// The wait the app asks for is taken at face value up to this, the app's longest window: the hold and the wait the caller is told are the same.
 const LONGEST_WAIT: Duration = Duration::from_secs(15 * 60);
 
 /// The wait a server asks for with `Retry-After`, given in seconds or as an HTTP date. A date that has passed is no wait.
@@ -71,7 +70,6 @@ struct Envelope<T> {
     data: T,
 }
 
-/// The last answer on a path the app marks with an ETag, as read. A path answers with one type, so the answer is kept behind that type and handed out again on a 304 without reading it anew.
 #[derive(Clone)]
 struct Validated {
     etag: HeaderValue,
@@ -104,7 +102,6 @@ impl ApiClient {
         }
     }
 
-    /// How much of the wait the app asked for on `path` is left, if any.
     fn hold_on(&self, path: &str) -> Option<Duration> {
         let now = Instant::now();
         let mut held = self.held();
@@ -269,7 +266,6 @@ impl ApiClient {
     }
 }
 
-/// The path without its query: what the app rate limits.
 fn route(path: &str) -> &str {
     path.split('?').next().unwrap_or(path)
 }
@@ -295,7 +291,6 @@ pub(crate) mod tests {
         serve_with(status, String::new(), body).await
     }
 
-    /// Answers one request with `status`, `headers` (each line ending in `\r\n`) and `body`, and then no more.
     async fn serve_with(
         status: u16,
         headers: String,

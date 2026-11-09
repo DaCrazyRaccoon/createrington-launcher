@@ -26,7 +26,6 @@ fn resource_pack() -> Vec<u8> {
     )])
 }
 
-/// Writes each file into `folder` and gives back their paths, in order.
 fn picked(folder: &Path, files: &[(&str, &[u8])]) -> Vec<String> {
     std::fs::create_dir_all(folder).unwrap();
     files

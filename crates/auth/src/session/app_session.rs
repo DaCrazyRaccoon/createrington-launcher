@@ -236,7 +236,6 @@ impl Auth {
         }
     }
 
-    /// Asks the app about the player and keeps what it answered. While the app cannot be asked, the player keeps the verdict `profile` carries, else starts from the one remembered for the account, else as `Member` when the app gave them a session before, and anyone else as `Unknown`.
     async fn join_app(
         &self,
         minecraft_token: &str,
