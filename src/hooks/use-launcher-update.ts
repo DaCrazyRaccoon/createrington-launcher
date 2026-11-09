@@ -12,7 +12,8 @@ import {
 
 export interface AvailableUpdate {
   version: string;
-  downloadUrl: string | null;
+  downloadUrl: string;
+  manual: boolean;
   installing: boolean;
   progress: UpdateDownload | null;
   error: string | null;
@@ -24,6 +25,7 @@ export interface LauncherUpdate {
   checking: boolean;
   holding: boolean;
   install: () => void;
+  download: () => void;
   recheck: () => void;
 }
 
@@ -74,6 +76,7 @@ export function useLauncherUpdate(): LauncherUpdate {
           ? {
               version: offer.version,
               downloadUrl: offer.downloadUrl,
+              manual: offer.manual,
               installing: false,
               progress: null,
               error: null,
@@ -145,12 +148,15 @@ export function useLauncherUpdate(): LauncherUpdate {
     checking,
     holding: atStart !== false && !startSettled,
     install() {
-      if (available?.downloadUrl) {
+      if (available?.manual) {
         openPage(available.downloadUrl);
         return;
       }
       if (available?.installing) return;
       begin();
+    },
+    download() {
+      if (available) openPage(available.downloadUrl);
     },
     recheck() {
       setChecking(true);

@@ -48,11 +48,20 @@ function show(id: string, card: Card) {
   });
 }
 
-export function showFailure(error: unknown): void {
+export function showFailure(error: unknown, action?: ToastAction): void {
   const id = `failure-${++count}`;
-  const message = isFailure(error) ? error.message : UNKNOWN_FAILURE;
+  const message =
+    typeof error === "string"
+      ? error
+      : isFailure(error)
+        ? error.message
+        : UNKNOWN_FAILURE;
   show(id, () =>
-    createElement(FailureToast, { message, onClose: () => forget(id) }),
+    createElement(FailureToast, {
+      message,
+      action: closing(id, action),
+      onClose: () => forget(id),
+    }),
   );
 }
 

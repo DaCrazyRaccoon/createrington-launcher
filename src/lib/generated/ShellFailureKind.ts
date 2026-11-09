@@ -11,5 +11,9 @@ export type ShellFailureKind =
   | "no-update"
   | "update-running"
   | "manual-update"
+  | "update-signature"
+  | "update-network"
+  | "update-disk"
+  | "update-installer"
   | "update"
   | "launcher";

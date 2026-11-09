@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { setWantedNotices, wantedNotices } from "@/lib/notices";
 import type { LauncherValues } from "@/lib/settings";
-import { showUpdate } from "@/lib/toasts";
+import { showFailure, showUpdate } from "@/lib/toasts";
 
 interface UpdateNoticesInput {
   stored: LauncherValues | null;
@@ -28,7 +28,8 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
   const offer = launcher.required ? null : launcher.available;
   const version = offer?.version ?? null;
   const offered = offer !== null && !offer.installing && offer.error === null;
-  const manual = offer?.downloadUrl != null;
+  const manual = offer?.manual ?? false;
+  const failure = offer?.error ?? null;
 
   useEffect(() => {
     latest.current = input;
@@ -51,6 +52,14 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
       },
     });
   }, [ready, offered, version, manual]);
+
+  useEffect(() => {
+    if (!ready || failure === null) return;
+    showFailure(failure, {
+      label: "Download",
+      onClick: () => latest.current.launcher.download(),
+    });
+  }, [ready, failure]);
 
   useEffect(() => {
     if (!ready || packUpdate === null) return;
