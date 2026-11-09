@@ -97,6 +97,7 @@ async fn preferences_are_stored_unless_the_default_and_unknown_ones_read_as_the_
         update_notifications: false,
         desktop_notifications: false,
         system_window_frame: true,
+        verbose_logging: true,
         interface_scale: InterfaceScale::nearest(120.0),
         reduce_motion: ReduceMotion::On,
         theme: Theme::Light,
@@ -122,6 +123,7 @@ async fn preferences_are_stored_unless_the_default_and_unknown_ones_read_as_the_
             "updateNotifications": false,
             "desktopNotifications": false,
             "systemWindowFrame": true,
+            "verboseLogging": true,
             "interfaceScale": 120,
             "reduceMotion": "on",
             "theme": "light"

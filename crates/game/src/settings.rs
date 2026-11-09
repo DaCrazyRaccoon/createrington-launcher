@@ -167,6 +167,9 @@ pub(crate) struct LauncherSettings {
     /// Whether the window wears the system's frame instead of the launcher's own title bar.
     #[serde(skip_serializing_if = "is_off")]
     pub system_window_frame: bool,
+    /// Whether the launcher's own debug lines are written to its log.
+    #[serde(skip_serializing_if = "is_off")]
+    pub verbose_logging: bool,
     #[serde(skip_serializing_if = "InterfaceScale::is_default")]
     pub interface_scale: InterfaceScale,
     #[serde(
@@ -296,6 +299,7 @@ impl Default for LauncherSettings {
             failure_notifications: true,
             desktop_notifications: true,
             system_window_frame: false,
+            verbose_logging: false,
             interface_scale: InterfaceScale::default(),
             reduce_motion: ReduceMotion::default(),
             theme: Theme::default(),

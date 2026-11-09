@@ -81,6 +81,7 @@ export type SettingsValues = {
   failureNotifications: boolean;
   desktopNotifications: boolean;
   systemWindowFrame: boolean;
+  verboseLogging: boolean;
   interfaceScale: number;
   reduceMotion: ReduceMotion;
   theme: Theme;
@@ -171,6 +172,7 @@ function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
     failureNotifications: stored.failureNotifications,
     desktopNotifications: stored.desktopNotifications,
     systemWindowFrame: stored.systemWindowFrame,
+    verboseLogging: stored.verboseLogging,
     interfaceScale: stored.interfaceScale.percent,
     reduceMotion: stored.reduceMotion,
     theme: stored.theme,

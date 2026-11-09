@@ -1,4 +1,7 @@
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use launcher_auth::Membership;
 use launcher_core::{
@@ -14,10 +17,26 @@ use crate::{
 };
 
 const LOG_FILE_NAME: &str = "launcher";
-const LOG_FILE_MAX_BYTES: u128 = 1_000_000;
-const LOG_FILES_KEPT: usize = 2;
+const LOG_FILE_MAX_BYTES: u128 = 5_000_000;
+const LOG_FILES_KEPT: usize = 5;
+const OWN_TARGETS: [&str; 2] = ["launcher_", "createrington_launcher"];
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
 const MEMBERSHIP_EVENT: &str = "membership";
+
+static VERBOSE: AtomicBool = AtomicBool::new(false);
+
+fn written(level: log::Level, target: &str, verbose: bool) -> bool {
+    level <= log::Level::Info
+        || (verbose
+            && level == log::Level::Debug
+            && OWN_TARGETS.iter().any(|own| target.starts_with(own)))
+}
+
+pub fn set_verbose(on: bool) {
+    if VERBOSE.swap(on, Ordering::Relaxed) != on {
+        log::info!("verbose logging is {}", if on { "on" } else { "off" });
+    }
+}
 
 pub fn log() -> TauriPlugin<Wry> {
     let file = TargetKind::LogDir {
@@ -25,7 +44,14 @@ pub fn log() -> TauriPlugin<Wry> {
     };
     tauri_plugin_log::Builder::new()
         .targets([Target::new(TargetKind::Stdout), Target::new(file)])
-        .level(log::LevelFilter::Info)
+        .level(log::LevelFilter::Debug)
+        .filter(|metadata| {
+            written(
+                metadata.level(),
+                metadata.target(),
+                VERBOSE.load(Ordering::Relaxed),
+            )
+        })
         .max_file_size(LOG_FILE_MAX_BYTES)
         .rotation_strategy(RotationStrategy::KeepSome(LOG_FILES_KEPT))
         .timezone_strategy(TimezoneStrategy::UseUtc)
@@ -111,4 +137,22 @@ pub fn log_panics() {
         log::error!("launcher crashed: {panic}");
         default_hook(panic);
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_lines_are_written_only_for_the_launcher_and_only_when_verbose() {
+        use log::Level::{Debug, Info, Trace, Warn};
+
+        assert!(written(Info, "reqwest::connect", false));
+        assert!(written(Warn, "launcher_install::download", false));
+        assert!(!written(Debug, "launcher_install::download", false));
+        assert!(written(Debug, "launcher_install::download", true));
+        assert!(written(Debug, "createrington_launcher::commands", true));
+        assert!(!written(Debug, "reqwest::connect", true));
+        assert!(!written(Trace, "launcher_install::download", true));
+    }
 }

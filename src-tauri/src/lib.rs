@@ -82,6 +82,8 @@ pub fn run() {
             ));
             app.manage(auth);
             app.manage(Game::new(layout.settings(), app.path().app_log_dir()?));
+            let verbose = tauri::async_runtime::block_on(app.state::<Game>().verbose_logging());
+            plugins::set_verbose(verbose);
             let instances = Instances::new(&root, config::channel());
             app.manage(instances.clone());
             let app_host = AppHost {
@@ -174,9 +176,10 @@ pub fn run() {
             }
             let info = config::launcher_info();
             log::info!(
-                "launcher {} started on the {:?} channel",
+                "launcher {} started on the {:?} channel, verbose logging {}",
                 info.version,
-                info.channel
+                info.channel,
+                if verbose { "on" } else { "off" }
             );
             if let Some(instance) = &launched {
                 log::info!("launcher started by a shortcut to {instance}");

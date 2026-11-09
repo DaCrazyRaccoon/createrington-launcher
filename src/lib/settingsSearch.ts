@@ -297,6 +297,11 @@ export const SETTINGS = {
       hint: "Launcher version, channel, operating system, Java and the number of instances, as text to paste",
       words: ["bug report", "copy", "system"],
     },
+    verboseLogging: {
+      name: "Verbose logging",
+      hint: "Writes more detail to the launcher's log. Turn it on before reproducing a problem",
+      words: ["debug", "logs", "detail", "bug report"],
+    },
     launcherLog: {
       name: "Launcher log",
       hint: "Uploads the launcher's log to mclo.gs, where anyone with the link can read it",

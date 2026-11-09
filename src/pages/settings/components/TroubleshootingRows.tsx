@@ -7,6 +7,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  Switch,
 } from "@createrington/ui";
 import {
   Check,
@@ -122,6 +123,14 @@ export function TroubleshootingRows({ form, busy }: TroubleshootingRowsProps) {
       <SettingsSection title="Bug report">
         <SettingRow setting={ROWS.diagnostics}>
           <CopyDiagnosticsButton />
+        </SettingRow>
+        <SettingRow setting={ROWS.verboseLogging}>
+          <Switch
+            checked={form.draft.values?.verboseLogging ?? false}
+            disabled={!form.draft.values}
+            aria-label={ROWS.verboseLogging.name}
+            onCheckedChange={(on) => form.draft.change({ verboseLogging: on })}
+          />
         </SettingRow>
         <SettingRow setting={ROWS.launcherLog}>
           <SettingAction
