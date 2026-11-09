@@ -54,7 +54,9 @@ impl Game {
                     .as_ref()
                     .and_then(|state| state.game.as_ref())
                     .map(game_line),
-                release: state.and_then(|state| state.installed),
+                release: state
+                    .and_then(|state| state.installed)
+                    .map(|release| release.trim().to_owned()),
                 last_played,
             });
         }
