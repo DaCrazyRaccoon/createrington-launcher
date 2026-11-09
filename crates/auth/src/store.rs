@@ -7,19 +7,28 @@ use crate::{error::StoreError, membership::plain_uuid};
 const SERVICE: &str = "com.createrington.launcher";
 const MICROSOFT_ACCOUNT: &str = "microsoft-refresh-token";
 const APP_ACCOUNT: &str = "app-refresh-token";
+const MINECRAFT_ACCOUNT: &str = "minecraft-access-token";
+const XBOX_ACCOUNT: &str = "xbox-user-token";
+const XSTS_ACCOUNT: &str = "xsts-token";
 const CURSEFORGE_KEY_ACCOUNT: &str = "curseforge-api-key";
 
-/// Where one refresh token lives between runs.
+/// Where one token lives between runs.
 pub trait TokenStore: Send + Sync + 'static {
     fn load(&self) -> Result<Option<String>, StoreError>;
     fn save(&self, token: &str) -> Result<(), StoreError>;
     fn clear(&self) -> Result<(), StoreError>;
 }
 
-/// Where the refresh tokens of every signed-in account live between runs: one entry per token and account, keyed by the Minecraft UUID.
+/// Where the tokens of every signed-in account live between runs: one entry per token and account, keyed by the Minecraft UUID.
 pub trait Vault: Send + Sync + 'static {
     fn microsoft(&self, uuid: &str) -> Arc<dyn TokenStore>;
     fn app(&self, uuid: &str) -> Arc<dyn TokenStore>;
+    /// The account's last Minecraft access token with its expiry, used until it runs out and for a start while Microsoft cannot be reached.
+    fn minecraft(&self, uuid: &str) -> Arc<dyn TokenStore>;
+    /// The account's Xbox Live user token with its expiry, so Microsoft is asked only once it runs out.
+    fn xbox(&self, uuid: &str) -> Arc<dyn TokenStore>;
+    /// The account's XSTS token for Minecraft with its user hash and expiry.
+    fn xsts(&self, uuid: &str) -> Arc<dyn TokenStore>;
     /// The single Microsoft entry of a launcher from before several accounts, moved into the account's own entry at the first start.
     fn earlier_microsoft(&self) -> Arc<dyn TokenStore>;
     /// The single app entry of a launcher from before several accounts.
@@ -30,6 +39,13 @@ pub trait Vault: Send + Sync + 'static {
 pub struct KeyringStore {
     service: String,
     account: String,
+    form: Form,
+}
+
+#[derive(Clone, Copy)]
+enum Form {
+    Password,
+    Bytes,
 }
 
 impl KeyringStore {
@@ -38,6 +54,7 @@ impl KeyringStore {
         Self {
             service: SERVICE.to_string(),
             account: CURSEFORGE_KEY_ACCOUNT.to_string(),
+            form: Form::Password,
         }
     }
 
@@ -46,7 +63,7 @@ impl KeyringStore {
     }
 }
 
-/// The accounts' refresh tokens in the OS keyring. Each channel keeps its own, so a tester build never signs a player build out.
+/// The accounts' tokens in the OS keyring. Each channel keeps its own, so a tester build never signs a player build out.
 pub struct KeyringVault {
     service: String,
 }
@@ -58,29 +75,42 @@ impl KeyringVault {
         }
     }
 
-    fn store(&self, account: String) -> Arc<dyn TokenStore> {
+    fn store(&self, account: String, form: Form) -> Arc<dyn TokenStore> {
         Arc::new(KeyringStore {
             service: self.service.clone(),
             account,
+            form,
         })
     }
 }
 
 impl Vault for KeyringVault {
     fn microsoft(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(account_entry(MICROSOFT_ACCOUNT, uuid))
+        self.store(account_entry(MICROSOFT_ACCOUNT, uuid), Form::Password)
     }
 
     fn app(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(account_entry(APP_ACCOUNT, uuid))
+        self.store(account_entry(APP_ACCOUNT, uuid), Form::Password)
+    }
+
+    fn minecraft(&self, uuid: &str) -> Arc<dyn TokenStore> {
+        self.store(account_entry(MINECRAFT_ACCOUNT, uuid), Form::Bytes)
+    }
+
+    fn xbox(&self, uuid: &str) -> Arc<dyn TokenStore> {
+        self.store(account_entry(XBOX_ACCOUNT, uuid), Form::Bytes)
+    }
+
+    fn xsts(&self, uuid: &str) -> Arc<dyn TokenStore> {
+        self.store(account_entry(XSTS_ACCOUNT, uuid), Form::Bytes)
     }
 
     fn earlier_microsoft(&self) -> Arc<dyn TokenStore> {
-        self.store(MICROSOFT_ACCOUNT.to_string())
+        self.store(MICROSOFT_ACCOUNT.to_string(), Form::Password)
     }
 
     fn earlier_app(&self) -> Arc<dyn TokenStore> {
-        self.store(APP_ACCOUNT.to_string())
+        self.store(APP_ACCOUNT.to_string(), Form::Password)
     }
 }
 
@@ -90,7 +120,15 @@ fn account_entry(token: &str, uuid: &str) -> String {
 
 impl TokenStore for KeyringStore {
     fn load(&self) -> Result<Option<String>, StoreError> {
-        match self.entry()?.get_password() {
+        let entry = self.entry()?;
+        let loaded = match self.form {
+            Form::Password => entry.get_password(),
+            Form::Bytes => entry.get_secret().and_then(|bytes| {
+                String::from_utf8(bytes)
+                    .map_err(|error| keyring::Error::BadEncoding(error.into_bytes()))
+            }),
+        };
+        match loaded {
             Ok(token) => Ok(Some(token)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(error) => Err(into_store_error(error)),
@@ -98,7 +136,12 @@ impl TokenStore for KeyringStore {
     }
 
     fn save(&self, token: &str) -> Result<(), StoreError> {
-        self.entry()?.set_password(token).map_err(into_store_error)
+        let entry = self.entry()?;
+        match self.form {
+            Form::Password => entry.set_password(token),
+            Form::Bytes => entry.set_secret(token.as_bytes()),
+        }
+        .map_err(into_store_error)
     }
 
     fn clear(&self) -> Result<(), StoreError> {
@@ -190,5 +233,11 @@ mod tests {
             "microsoft-refresh-token:0123456789abcdef0123456789abcdef"
         );
         assert_eq!(account_entry(APP_ACCOUNT, "ffff"), "app-refresh-token:ffff");
+        assert_eq!(
+            account_entry(MINECRAFT_ACCOUNT, "ffff"),
+            "minecraft-access-token:ffff"
+        );
+        assert_eq!(account_entry(XBOX_ACCOUNT, "ffff"), "xbox-user-token:ffff");
+        assert_eq!(account_entry(XSTS_ACCOUNT, "ffff"), "xsts-token:ffff");
     }
 }

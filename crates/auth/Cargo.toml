@@ -11,6 +11,7 @@ bindings = ["dep:ts-rs", "launcher-api/bindings", "launcher-core/bindings"]
 launcher-api = { path = "../api" }
 launcher-core = { path = "../core" }
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 getrandom = "0.3"
 reqwest.workspace = true
 serde.workspace = true
