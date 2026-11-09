@@ -451,29 +451,6 @@ pub(crate) async fn install(
         .map(drop)
 }
 
-pub(crate) async fn repair(
-    instance: &Path,
-    source: &FakeSource,
-) -> Result<ProgressSnapshot, InstallError> {
-    let downloader = Downloader::for_tests();
-    let progress = Progress::new();
-    let plan = plan_release(
-        instance,
-        &downloader,
-        source,
-        &source.pack(),
-        false,
-        &progress,
-        true,
-        &cache(),
-    )
-    .await?;
-    let checked = progress.snapshot();
-    progress.expect(plan.size());
-    plan.install(&downloader, &progress, || Ok(())).await?;
-    Ok(checked)
-}
-
 pub(crate) fn next(site: &Site, files: &[Listed], overrides: Overrides) -> FakeSource {
     let source = publish_pack(site, "1.21.1", LOADER, files, overrides);
     released_as(source, "1.3.4", 9020000)

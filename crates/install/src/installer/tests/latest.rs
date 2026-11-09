@@ -1,5 +1,10 @@
 use super::*;
 
+/// The slugs the fake app was asked about a release of, in order.
+fn asked_latest(source: &FakeSource) -> Vec<String> {
+    source.slugs.lock().unwrap().clone()
+}
+
 #[tokio::test]
 async fn installed_release_is_ready_while_the_app_cannot_be_asked() {
     let (installer, site, root, _) = installer("installer-pack-offline").await;

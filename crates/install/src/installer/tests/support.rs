@@ -68,11 +68,6 @@ pub(crate) fn fresh_shared(root: &Path, instances: Instances, cache: ProjectCach
     }
 }
 
-/// The slugs the fake app was asked about a release of, in order.
-pub(crate) fn asked_latest(source: &FakeSource) -> Vec<String> {
-    source.slugs.lock().unwrap().clone()
-}
-
 pub(crate) async fn installer(test: &str) -> (Installer, Site, PathBuf, u64) {
     let (installers, site, root, loader_bytes) = installers(test).await;
     let instance = first_instance(&root).await;
@@ -91,17 +86,6 @@ pub(crate) async fn custom_installer(
         .await
         .unwrap();
     (installers.new_for(&instance), site, root, loader_bytes)
-}
-
-pub(crate) fn custom_state(action: PackAction, loader: Option<&str>) -> PackState {
-    PackState {
-        action,
-        installed: None,
-        latest: None,
-        kept: false,
-        behind: false,
-        game: Some(ReleaseGame::of("1.21.1", loader)),
-    }
 }
 
 pub(crate) async fn until(condition: impl Fn() -> bool) {

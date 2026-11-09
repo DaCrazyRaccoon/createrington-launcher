@@ -1,5 +1,25 @@
 use super::*;
 
+async fn repair(instance: &Path, source: &FakeSource) -> Result<ProgressSnapshot, InstallError> {
+    let downloader = Downloader::for_tests();
+    let progress = Progress::new();
+    let plan = plan_release(
+        instance,
+        &downloader,
+        source,
+        &source.pack(),
+        false,
+        &progress,
+        true,
+        &cache(),
+    )
+    .await?;
+    let checked = progress.snapshot();
+    progress.expect(plan.size());
+    plan.install(&downloader, &progress, || Ok(())).await?;
+    Ok(checked)
+}
+
 #[tokio::test]
 async fn lost_file_is_brought_back_and_what_the_player_changed_stays() {
     let instance = scratch_dir("pack-restore");

@@ -1,5 +1,16 @@
 use super::*;
 
+fn custom_state(action: PackAction, loader: Option<&str>) -> PackState {
+    PackState {
+        action,
+        installed: None,
+        latest: None,
+        kept: false,
+        behind: false,
+        game: Some(ReleaseGame::of("1.21.1", loader)),
+    }
+}
+
 #[tokio::test]
 async fn custom_instance_installs_plain_minecraft_without_asking_the_app() {
     let (installer, site, root, _) = custom_installer("installer-custom", "1.21.1", None).await;
