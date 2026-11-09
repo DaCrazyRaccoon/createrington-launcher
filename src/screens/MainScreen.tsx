@@ -17,6 +17,7 @@ import { useDraftGuard } from "@/screens/hooks/use-draft-guard";
 import { useGamePages } from "@/screens/hooks/use-game-pages";
 import { useInstanceAction } from "@/screens/hooks/use-instance-action";
 import { useInstanceOpening } from "@/screens/hooks/use-instance-opening";
+import { useCrashNotice } from "@/screens/hooks/use-crash-notice";
 import { useMainNotices } from "@/screens/hooks/use-main-notices";
 import { usePackPages } from "@/screens/hooks/use-pack-pages";
 import {
@@ -146,6 +147,7 @@ export function MainScreen({
     stored: settings.stored,
     contentUpdates: updates.size,
   });
+  useCrashNotice(() => openSettings("troubleshooting"));
   const { servers, screenshots, saves, schematics, schematicsShown, logShare } =
     useGamePages({ instance: instance.id, page: navigation.page, action });
   const downloads = useDownloads(instance.id, modpack.name, action);

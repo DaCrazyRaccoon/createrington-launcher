@@ -1,10 +1,14 @@
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        OnceLock,
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use launcher_auth::Membership;
 use launcher_core::{
+    crash::CrashNote,
     instance::{self, Claim},
     launch::LaunchRequest,
 };
@@ -24,6 +28,7 @@ const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
 const MEMBERSHIP_EVENT: &str = "membership";
 
 static VERBOSE: AtomicBool = AtomicBool::new(false);
+static CRASH_NOTE: OnceLock<CrashNote> = OnceLock::new();
 
 fn written(level: log::Level, target: &str, verbose: bool) -> bool {
     level <= log::Level::Info
@@ -135,8 +140,22 @@ pub fn log_panics() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
         log::error!("launcher crashed: {panic}");
+        if let Some(note) = CRASH_NOTE.get() {
+            let at = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs());
+            if let Err(error) = note.record(&panic.to_string(), at) {
+                log::error!("could not note the crash for the next start: {error}");
+            }
+        }
         default_hook(panic);
     }));
+}
+
+pub fn note_crashes(note: CrashNote) {
+    if CRASH_NOTE.set(note).is_err() {
+        log::warn!("crashes are already noted");
+    }
 }
 
 #[cfg(test)]

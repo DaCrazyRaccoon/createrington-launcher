@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { invoke } from "./invoke";
-import { reportNoPage, reportPage } from "./launcher";
+import { crashText, reportNoPage, reportPage } from "./launcher";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
@@ -89,5 +89,12 @@ describe("reporting the page", () => {
 
     asked[1].answer();
     await next;
+  });
+});
+
+describe("crashText", () => {
+  test("names one crash as the last run and counts several", () => {
+    expect(crashText(1)).toBe("The launcher closed unexpectedly last time.");
+    expect(crashText(3)).toBe("The launcher closed unexpectedly 3 times.");
   });
 });

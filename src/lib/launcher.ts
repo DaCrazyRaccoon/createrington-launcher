@@ -1,4 +1,5 @@
 import type { Channel } from "./generated/Channel";
+import type { LastCrash } from "./generated/LastCrash";
 import type { LauncherInfo } from "./generated/LauncherInfo";
 import type { Page } from "./generated/Page";
 import { invoke } from "./invoke";
@@ -17,6 +18,16 @@ export function channelName(channel: Channel): string {
 
 export function getLauncherInfo(): Promise<LauncherInfo> {
   return invoke<LauncherInfo>("launcher_info");
+}
+
+export function takeLastCrash(): Promise<LastCrash | null> {
+  return invoke<LastCrash | null>("crash_last_take");
+}
+
+export function crashText(count: number): string {
+  return count > 1
+    ? `The launcher closed unexpectedly ${count} times.`
+    : "The launcher closed unexpectedly last time.";
 }
 
 export function openApplyPage(): Promise<void> {
