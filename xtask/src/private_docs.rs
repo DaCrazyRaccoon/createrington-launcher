@@ -359,7 +359,11 @@ fn is_doc(attr: &Attribute) -> bool {
 }
 
 fn is_private(vis: &Visibility) -> bool {
-    matches!(vis, Visibility::Inherited)
+    match vis {
+        Visibility::Inherited => true,
+        Visibility::Restricted(restricted) => restricted.path.is_ident("self"),
+        Visibility::Public(_) => false,
+    }
 }
 
 #[cfg(test)]
@@ -390,6 +394,12 @@ mod tests {
     fn public_and_crate_visible_items_keep_their_doc_comments() {
         let source = "/// A.\npub fn a() {}\n/// B.\npub(crate) struct B;\n/// C.\npub(super) const C: u8 = 0;";
         assert!(findings(source).is_empty());
+    }
+
+    #[test]
+    fn pub_self_is_as_private_as_no_pub() {
+        let source = "/// A.\npub(self) fn a() {}\n/// B.\npub(in self) struct B;";
+        assert_eq!(findings(source), ["1: fn `a`", "3: struct `B`"]);
     }
 
     #[test]
