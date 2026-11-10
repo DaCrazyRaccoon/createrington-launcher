@@ -351,11 +351,13 @@ async function timeStart(run) {
   ).catch(() => null);
   let line = null;
   if (log) {
-    line = await until(LINE_LIMIT, "the startup line", () =>
-      linesOf(log)
-        .slice(logged[info.channel])
-        .find((entry) => entry.includes("] startup: ")),
-    ).catch(() => null);
+    const before = logged[info.channel];
+    line = await until(LINE_LIMIT, "the startup line", () => {
+      const lines = linesOf(log);
+      return lines
+        .slice(lines.length < before ? 0 : before)
+        .find((entry) => entry.includes("] startup: "));
+    }).catch(() => null);
   }
   return {
     info,
