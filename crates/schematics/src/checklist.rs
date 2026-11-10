@@ -1,6 +1,12 @@
 use std::collections::BTreeMap;
 
-use crate::structure::State;
+use crate::structure::{Entity, State};
+
+const GLUES: [(&str, u32); 2] = [("create:super_glue", 99), ("simulated:honey_glue", 100)];
+const FRAMES: [&str; 2] = ["minecraft:item_frame", "minecraft:glow_item_frame"];
+const ARMOR_STAND: &str = "minecraft:armor_stand";
+const PLACED_AS_THEMSELVES: [&str; 2] =
+    ["create:crafting_blueprint", "simulated:contraption_diagram"];
 
 const SHAFT: &str = "create:shaft";
 const COGWHEEL: &str = "create:cogwheel";
@@ -102,6 +108,38 @@ pub(crate) fn of(
         }
     }
     Checklist { items, rows }
+}
+
+/// Adds to `items` what the schematicannon asks for entities, by Create's `ItemRequirement.of(Entity)`: an item frame and the item in it, an armor stand and what it wears and holds, a crafting blueprint, a contraption diagram, and glue. Glue is used, not used up: so many pieces of it take one glue item for each durability of it they start, on top of the glue items something else asks for, as `MaterialChecklist.getRequiredAmount` adds them. Every other entity, a contraption among them, asks for nothing.
+pub(crate) fn add_entities(items: &mut BTreeMap<String, u32>, entities: &[Entity]) {
+    let mut add = |item: &str, count: u32| {
+        let total = items.entry(item.to_owned()).or_default();
+        *total = total.saturating_add(count);
+    };
+    let mut glued = [0u32; GLUES.len()];
+    for entity in entities {
+        let id = entity.id.as_str();
+        if let Some(glue) = GLUES.iter().position(|(item, _)| *item == id) {
+            glued[glue] += 1;
+        } else if FRAMES.contains(&id) {
+            add(id, 1);
+            if let Some((shown, count)) = entity.stacks.first() {
+                add(shown, *count);
+            }
+        } else if id == ARMOR_STAND {
+            add(id, 1);
+            for (worn, count) in &entity.stacks {
+                add(worn, *count);
+            }
+        } else if PLACED_AS_THEMSELVES.contains(&id) {
+            add(id, 1);
+        }
+    }
+    for ((item, durability), pieces) in GLUES.iter().zip(glued) {
+        if pieces > 0 {
+            add(item, pieces.div_ceil(*durability));
+        }
+    }
 }
 
 fn asked_for(state: &State, has_item: &mut dyn FnMut(&str) -> bool) -> Vec<(String, u32)> {
@@ -296,6 +334,66 @@ mod tests {
             .iter()
             .map(|row| row.as_deref().unwrap_or("none"))
             .collect()
+    }
+
+    #[test]
+    fn entities_ask_for_what_the_schematicannon_asks_for_them() {
+        let entity = |id: &str, stacks: &[(&str, u32)]| Entity {
+            id: id.to_owned(),
+            stacks: stacks
+                .iter()
+                .map(|(item, count)| ((*item).to_owned(), *count))
+                .collect(),
+        };
+        let mut entities = vec![
+            entity("minecraft:item_frame", &[("minecraft:diamond", 1)]),
+            entity("minecraft:glow_item_frame", &[]),
+            entity(
+                "minecraft:armor_stand",
+                &[("minecraft:iron_helmet", 1), ("minecraft:arrow", 16)],
+            ),
+            entity("create:crafting_blueprint", &[]),
+            entity("simulated:contraption_diagram", &[]),
+            entity("create:super_glue", &[]),
+            entity("createbigcannons:pitch_contraption", &[]),
+            entity("powergrid:cord", &[("powergrid:copper_cord", 1)]),
+        ];
+        entities.extend((0..101).map(|_| entity("simulated:honey_glue", &[])));
+        let mut asked = BTreeMap::from([("minecraft:arrow".to_owned(), 4)]);
+        add_entities(&mut asked, &entities);
+        let asked: Vec<(&str, u32)> = asked
+            .iter()
+            .map(|(item, count)| (item.as_str(), *count))
+            .collect();
+        assert_eq!(
+            asked,
+            [
+                ("create:crafting_blueprint", 1),
+                ("create:super_glue", 1),
+                ("minecraft:armor_stand", 1),
+                ("minecraft:arrow", 20),
+                ("minecraft:diamond", 1),
+                ("minecraft:glow_item_frame", 1),
+                ("minecraft:iron_helmet", 1),
+                ("minecraft:item_frame", 1),
+                ("simulated:contraption_diagram", 1),
+                ("simulated:honey_glue", 2),
+            ]
+        );
+
+        let mut held = BTreeMap::from([("create:super_glue".to_owned(), 3)]);
+        add_entities(&mut held, &[entity("create:super_glue", &[])]);
+        assert_eq!(held["create:super_glue"], 4);
+        let mut framed = BTreeMap::new();
+        let mut shown = vec![entity("minecraft:item_frame", &[("create:super_glue", 1)])];
+        shown.extend((0..5).map(|_| entity("create:super_glue", &[])));
+        shown.extend((0..100).map(|_| entity("simulated:honey_glue", &[])));
+        add_entities(&mut framed, &shown);
+        assert_eq!(framed["create:super_glue"], 2);
+        assert_eq!(framed["simulated:honey_glue"], 1);
+        let mut none = BTreeMap::new();
+        add_entities(&mut none, &[]);
+        assert!(none.is_empty());
     }
 
     #[test]

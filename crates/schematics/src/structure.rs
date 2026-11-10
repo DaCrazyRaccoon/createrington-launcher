@@ -1,9 +1,14 @@
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io::{self, Read},
 };
 
 use flate2::read::GzDecoder;
+
+mod entities;
+
+pub(crate) use entities::Entity;
+use entities::Found;
 
 const MAX_UNPACKED: u64 = 256 * 1024 * 1024;
 const MAX_LENGTH: usize = 64 * 1024 * 1024;
@@ -169,20 +174,25 @@ pub(crate) struct Material {
     pub(crate) properties: BTreeMap<String, String>,
 }
 
-/// A structure template as the game and Create write it: its size, its palette and the blocks that are not air. With Sable in the pack, also the parts of the build that move on their own.
+/// A structure template as the game and Create write it: its size, its palette and the blocks that are not air. Also the parts of the build that move on their own, and the entities it keeps next to its blocks.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Structure {
     pub(crate) size: [i32; 3],
-    /// The states of the main structure, then those of each sub-level: every block of the file names one of them.
+    /// The states of the main structure, then those of each sub-level, then those of each contraption: every block of the file names one of them.
     pub(crate) palette: Vec<State>,
     /// Four numbers a block: x, y, z and its palette index.
     pub(crate) blocks: Vec<u32>,
     /// The IDs of the blocks the file keeps block entity data for.
-    pub(crate) entities: BTreeSet<String>,
+    pub(crate) block_entities: BTreeSet<String>,
+    /// Sable's sub-levels, then the blocks each contraption carries, a contraption inside a sub-level placed and turned with it.
     pub(crate) sub_levels: Vec<SubLevel>,
+    /// Every entity the main structure lists, as the schematicannon reads them: also those Sable lists there a second time, far outside the build, for an entity of a sub-level.
+    pub(crate) entities: Vec<Entity>,
+    /// The entities of the sub-levels that the main structure does not list too.
+    pub(crate) moving_entities: Vec<Entity>,
 }
 
-/// A part of a build that moves on its own, such as a turret on a swivel bearing, as Sable writes it under `sub_levels`: a box of blocks, where its low corner lies and how it is turned about that corner.
+/// A part of a build that moves on its own: a box of blocks, where its low corner lies and how it is turned about that corner. Sable writes one under `sub_levels`, such as a turret on a swivel bearing; the blocks a contraption entity carries, such as a cannon's barrel, are read into the same shape.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct SubLevel {
     pub(crate) size: [i32; 3],
@@ -195,7 +205,7 @@ pub(crate) struct SubLevel {
 }
 
 impl Structure {
-    /// The blocks of every sub-level, one stretch a sub-level.
+    /// The blocks of every sub-level and contraption, one stretch each.
     pub(crate) fn moving_blocks(&self) -> Vec<&[u32]> {
         self.sub_levels
             .iter()
@@ -222,13 +232,13 @@ pub(crate) fn unpack(packed: &[u8]) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Reads the size of the main structure and the number of blocks that are not air, those of the sub-levels among them, skipping the rest, for the list.
+/// Reads the size of the main structure and the number of blocks that are not air, those of the sub-levels and the contraptions among them, skipping the rest, for the list.
 pub(crate) fn measure(bytes: &[u8]) -> Result<([i32; 3], u64), NbtError> {
     let (structure, counted) = read_with(bytes, false)?;
     Ok((structure.size, counted as u64))
 }
 
-/// Reads the whole structure for the viewer, with its sub-levels. A sub-level the file gives no size, palette, blocks or usable place is left out.
+/// Reads the whole structure for the viewer, with its sub-levels, its entities and the blocks its contraptions carry. A sub-level the file gives no size, palette, blocks or usable place is left out, and so is a contraption of a kind whose place and turn are not known, one that lies far outside the box it is listed in, and one a sub-level lists too.
 pub(crate) fn read(bytes: &[u8]) -> Result<Structure, NbtError> {
     let (structure, counted) = read_with(bytes, true)?;
     if counted > MAX_BLOCKS {
@@ -245,15 +255,57 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
     reader.skip_string()?;
     let mut root = reader.template(keep_blocks, false)?;
     let moving = std::mem::take(&mut root.sub_levels);
+    let listed = std::mem::take(&mut root.entities);
     let mut placing = Placing {
         palette: Vec::new(),
-        entities: BTreeSet::new(),
+        block_entities: BTreeSet::new(),
         counted: 0,
         keep_blocks,
     };
     let (size, blocks) = placing.place(root)?.ok_or(NbtError::NotAStructure)?;
     let mut sub_levels = Vec::new();
-    for template in moving {
+    let mut inside = Vec::new();
+    for mut template in moving {
+        let Some((position, orientation)) = template.pose() else {
+            continue;
+        };
+        let found = std::mem::take(&mut template.entities);
+        if let Some((size, blocks)) = placing.place(template)? {
+            sub_levels.push(SubLevel {
+                size,
+                blocks,
+                position,
+                orientation,
+            });
+            inside.extend(
+                found
+                    .into_iter()
+                    .map(|entity| (entity, size, (position, orientation))),
+            );
+        }
+    }
+    let uuids = |found: &mut dyn Iterator<Item = &Found>| -> HashSet<[i32; 4]> {
+        found.filter_map(|entity| entity.uuid).collect()
+    };
+    let in_sub_levels = uuids(&mut inside.iter().map(|(entity, ..)| entity));
+    let in_root = uuids(&mut listed.iter());
+    let mut carried = Vec::new();
+    let mut entities = Vec::with_capacity(listed.len());
+    for mut found in listed {
+        let twice = found.uuid.is_some_and(|uuid| in_sub_levels.contains(&uuid));
+        if !twice {
+            carried.extend(found.part(size, None));
+        }
+        entities.push(found.entity);
+    }
+    let mut moving_entities = Vec::new();
+    for (mut found, around, pose) in inside {
+        carried.extend(found.part(around, Some(pose)));
+        if found.uuid.is_none_or(|uuid| !in_root.contains(&uuid)) {
+            moving_entities.push(found.entity);
+        }
+    }
+    for template in carried {
         let Some((position, orientation)) = template.pose() else {
             continue;
         };
@@ -270,8 +322,10 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
         size,
         palette: placing.palette,
         blocks,
-        entities: placing.entities,
+        block_entities: placing.block_entities,
         sub_levels,
+        entities,
+        moving_entities,
     };
     Ok((structure, placing.counted))
 }
@@ -290,6 +344,7 @@ struct Template {
     position: Option<[f64; 3]>,
     orientation: Option<[f64; 4]>,
     sub_levels: Vec<Template>,
+    entities: Vec<Found>,
 }
 
 impl Template {
@@ -311,7 +366,7 @@ type Placed = ([i32; 3], Vec<u32>);
 
 struct Placing {
     palette: Vec<State>,
-    entities: BTreeSet<String>,
+    block_entities: BTreeSet<String>,
     counted: usize,
     keep_blocks: bool,
 }
@@ -350,8 +405,8 @@ impl Placing {
                 continue;
             }
             let mut index = first + own;
-            if block.entity && !self.entities.contains(&self.palette[index].name) {
-                self.entities.insert(self.palette[index].name.clone());
+            if block.entity && !self.block_entities.contains(&self.palette[index].name) {
+                self.block_entities.insert(self.palette[index].name.clone());
             }
             if !block.data.is_empty() {
                 let palette = &mut self.palette;
@@ -435,6 +490,7 @@ impl Reader<'_> {
                     }
                 }
                 (LIST, "blocks") => template.blocks = Some(self.blocks(keep_blocks)?),
+                (LIST, "entities") => template.entities = self.entities(keep_blocks, depth)?,
                 (LIST, "sub_levels") if !nested => {
                     let (item, count) = self.list_header()?;
                     for _ in 0..count {
