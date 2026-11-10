@@ -18,6 +18,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "tauri": "tauri",
+    "perf": "node scripts/perf.mjs",
     "branch:done": "node scripts/finish-branch.mjs",
     "post-release": "node scripts/post-release.mjs",
     "prepare": "husky"

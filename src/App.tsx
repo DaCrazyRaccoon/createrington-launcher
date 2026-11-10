@@ -14,6 +14,7 @@ import { useLauncherInfo } from "@/hooks/use-launcher-info";
 import { useLauncherUpdate } from "@/hooks/use-launcher-update";
 import { useSession } from "@/hooks/use-session";
 import { isGameRunning } from "@/lib/game";
+import { markMainRendered } from "@/lib/perf";
 import type { LaunchRequest } from "@/lib/shortcuts";
 import { showFailure } from "@/lib/toasts";
 import { showWindow } from "@/lib/window";
@@ -36,6 +37,10 @@ function App() {
   const profile =
     session.view.status === "signed-in" ? session.view.profile : null;
   const instances = useInstances(profile !== null);
+  const markReady = useCallback((ready: boolean) => {
+    if (ready) markMainRendered();
+    setMainReady(ready);
+  }, []);
   const clearPendingRun = useCallback(() => setPendingRun(null), []);
   const clearPendingLaunch = useCallback(() => setPendingLaunch(null), []);
 
@@ -93,7 +98,7 @@ function App() {
           update={update}
           onInstanceRemoved={instances.reload}
           onInstanceDescribed={instances.refresh}
-          onReady={setMainReady}
+          onReady={markReady}
           pendingJoin={pendingJoin}
           pendingRun={pendingRun}
           pendingLaunch={pendingLaunch}
