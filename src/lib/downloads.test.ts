@@ -3,6 +3,7 @@ import { installContent, updateContent } from "./contents";
 import {
   activeDownloads,
   detailOf,
+  downloadsLabel,
   finishedLabel,
   getPendingDownloads,
   reasonOf,
@@ -211,6 +212,24 @@ describe("activeDownloads", () => {
       "run-b",
       "shown-a",
     ]);
+  });
+});
+
+describe("downloadsLabel", () => {
+  test("names what runs, what waits and how far the first run is", () => {
+    expect(downloadsLabel([])).toBe("Downloads");
+    expect(downloadsLabel(activeDownloads([run("a", 0)], [], null))).toBe(
+      "Downloads, 1 running, 40%",
+    );
+    expect(
+      downloadsLabel(
+        activeDownloads(
+          [run("a", 0), run("b", 0)],
+          [waiting(1, "a", true)],
+          null,
+        ),
+      ),
+    ).toBe("Downloads, 2 running, 1 waiting, 40%");
   });
 });
 
