@@ -137,7 +137,7 @@ function HitRow({
 
 function LoadingRows() {
   return (
-    <>
+    <div aria-busy="true">
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
         <ListRow key={index} className={ROW}>
           <div className="flex items-center gap-3 pr-3 pl-5">
@@ -155,7 +155,7 @@ function LoadingRows() {
           </div>
         </ListRow>
       ))}
-    </>
+    </div>
   );
 }
 
