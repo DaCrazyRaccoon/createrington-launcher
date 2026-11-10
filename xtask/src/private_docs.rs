@@ -84,6 +84,7 @@ fn check_file(
         file: path,
         findings: Vec::new(),
         modules: Vec::new(),
+        in_fn_body: false,
     };
     if let Some(name) = private_module {
         checker.flag(&file.attrs, "module", name);
@@ -121,9 +122,14 @@ struct Checker<'a> {
     file: &'a Path,
     findings: Vec<Finding>,
     modules: Vec<ModuleFile>,
+    in_fn_body: bool,
 }
 
 impl Checker<'_> {
+    fn private(&self, vis: &Visibility) -> bool {
+        self.in_fn_body || is_private(vis)
+    }
+
     fn flag(&mut self, attrs: &[Attribute], kind: &str, name: &str) {
         let Some(doc) = attrs.iter().find(|attr| is_doc(attr)) else {
             return;
@@ -140,7 +146,7 @@ impl Checker<'_> {
     }
 
     fn flag_if_private(&mut self, attrs: &[Attribute], vis: &Visibility, kind: &str, name: &str) {
-        if is_private(vis) {
+        if self.private(vis) {
             self.flag(attrs, kind, name);
         }
     }
@@ -190,7 +196,7 @@ impl Checker<'_> {
             }
             Item::Enum(item) => {
                 let name = item.ident.to_string();
-                let private = is_private(&item.vis);
+                let private = self.private(&item.vis);
                 if private {
                     self.flag(&item.attrs, "enum", &name);
                 }
@@ -204,7 +210,7 @@ impl Checker<'_> {
             }
             Item::Trait(item) => {
                 let name = item.ident.to_string();
-                let private = is_private(&item.vis);
+                let private = self.private(&item.vis);
                 if private {
                     self.flag(&item.attrs, "trait", &name);
                 }
@@ -241,14 +247,14 @@ impl Checker<'_> {
                         }
                         _ => continue,
                     };
-                    if !in_trait {
+                    if !in_trait || self.in_fn_body {
                         self.flag_if_private(attrs, vis, "method", &name);
                     }
                 }
             }
             Item::Mod(item) => {
                 let name = item.ident.to_string();
-                let private = is_private(&item.vis);
+                let private = self.private(&item.vis);
                 if private {
                     self.flag(&item.attrs, "module", &name);
                 }
@@ -292,7 +298,7 @@ impl Checker<'_> {
                 .ident
                 .as_ref()
                 .map_or_else(|| index.to_string(), ToString::to_string);
-            let private = private_owner.unwrap_or_else(|| is_private(&field.vis));
+            let private = private_owner.unwrap_or_else(|| self.private(&field.vis));
             if private {
                 self.flag(&field.attrs, "field", &format!("{owner}.{name}"));
             }
@@ -318,7 +324,9 @@ impl Checker<'_> {
         };
         let attrs = item_attrs(item);
         self.flag(attrs, "nested item", &name);
+        let outer = std::mem::replace(&mut self.in_fn_body, true);
         self.item(item, dir);
+        self.in_fn_body = outer;
     }
 }
 
@@ -376,6 +384,7 @@ mod tests {
             file: Path::new("lib.rs"),
             findings: Vec::new(),
             modules: Vec::new(),
+            in_fn_body: false,
         };
         checker.items(&file.items, Path::new(""));
         checker
@@ -447,6 +456,20 @@ mod tests {
         assert_eq!(
             findings(source),
             ["2: nested item `inner`", "4: nested item `private`"]
+        );
+    }
+
+    #[test]
+    fn everything_inside_a_function_local_item_is_private() {
+        let source = "fn outer() {\nstruct S;\nimpl S {\n/// M.\npub fn m() {}\n}\nimpl T for S {\n/// N.\nfn n() {}\n}\npub enum E {\n/// One.\nOne,\n}\npub struct P {\n/// X.\npub x: u8,\n}\n}\n/// After.\npub fn after() {}";
+        assert_eq!(
+            findings(source),
+            [
+                "4: method `m`",
+                "8: method `n`",
+                "12: variant `E::One`",
+                "16: field `P.x`"
+            ]
         );
     }
 
