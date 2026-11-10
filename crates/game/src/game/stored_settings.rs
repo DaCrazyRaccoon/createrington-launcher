@@ -7,7 +7,7 @@ use std::{
 use launcher_api::ReleaseLevel;
 use launcher_install::{Instance, ParallelDownloads};
 
-use super::{Game, Playtime, WindowSettings};
+use super::{Game, Playtime, StartSettings, WindowSettings};
 use crate::{
     backups::AutoBackups,
     error::GameError,
@@ -191,22 +191,19 @@ impl Game {
         AutoBackups::of(&launcher, &own)
     }
 
-    /// What the window needs before it is built, read from the settings in one go.
-    pub async fn window_settings(&self) -> WindowSettings {
+    /// What the launcher needs from its settings at start, in one read.
+    pub async fn start_settings(&self) -> StartSettings {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
-        WindowSettings {
-            interface_scale: launcher.interface_scale,
-            theme: launcher.theme,
-            system_window_frame: launcher.system_window_frame,
+        StartSettings {
+            window: WindowSettings {
+                interface_scale: launcher.interface_scale,
+                theme: launcher.theme,
+                system_window_frame: launcher.system_window_frame,
+            },
+            verbose_logging: launcher.verbose_logging,
+            parallel_downloads: launcher.parallel_downloads,
         }
-    }
-
-    /// Whether the launcher's own debug lines go into its log.
-    pub async fn verbose_logging(&self) -> bool {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.verbose_logging
     }
 
     pub(crate) async fn settings(
