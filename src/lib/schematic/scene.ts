@@ -2,7 +2,7 @@ import type { vec3 } from "gl-matrix";
 import { BlockState, Identifier, type BlockPos } from "deepslate/core";
 import type { NbtCompound } from "deepslate/nbt";
 import { Mesh } from "deepslate/render";
-import { listedAs, meshBytes, type SchematicView } from "../schematics";
+import { meshBytes, rowOf, type SchematicView } from "../schematics";
 import type { Look } from "../theme";
 import {
   ALL_SHOWN,
@@ -148,7 +148,7 @@ export async function createScene(
   const chunkMap = new Map<number, Chunk>();
   const opaqueGrid = new Uint8Array(width * height * length);
   const wetGrid = new Uint8Array(width * height * length);
-  const listed = view.palette.map((block) => listedAs(view, block.name));
+  const listed = view.palette.map(rowOf);
   const materials = [...new Set(listed)];
   const materialOf = listed.map((material) => materials.indexOf(material));
   const animated: AnimatedBlock[] = [];
@@ -402,7 +402,11 @@ export async function createScene(
       if (!hit) return null;
       const placed = byKey.get(keyOf(hit[0], hit[1], hit[2]));
       if (!placed) return null;
-      return { pos: hit, name: view.palette[placed.palette].name };
+      return {
+        pos: hit,
+        name: view.palette[placed.palette].name,
+        listedAs: listed[placed.palette],
+      };
     },
     setHighlight(name) {
       renderer.highlight = name === null ? -1 : materials.indexOf(name);

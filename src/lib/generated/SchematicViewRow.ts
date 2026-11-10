@@ -47,10 +47,6 @@ export type SchematicViewRow = {
    */
   items: Array<ItemCount>;
   /**
-   * By block ID, the item of `items` that stands for the block in a list. A block that takes no item has none.
-   */
-  listedAs: { [key in string]: string };
-  /**
    * The English name of each block ID and item ID whose mod names it.
    */
   names: { [key in string]: string };

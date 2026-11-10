@@ -28,6 +28,8 @@ pub struct PaletteBlock {
     pub parts: Vec<Part>,
     /// The textures its mod draws in place of others on the block and its parts, by the texture a model names, such as a dyed belt's colour.
     pub swapped_textures: BTreeMap<String, String>,
+    /// The item of the view's `items` its blocks are listed under. `None` for a block the schematicannon cannot place, which takes no item, and for an entry no block uses.
+    pub listed_as: Option<String>,
 }
 
 /// A model a mod draws for a block in code, and where.
@@ -87,8 +89,6 @@ pub struct SchematicView {
     pub missing: Vec<String>,
     /// What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all. Blocks alone, none of the entities.
     pub items: Vec<ItemCount>,
-    /// By block ID, the item of `items` that stands for the block in a list. A block that takes no item has none.
-    pub listed_as: BTreeMap<String, String>,
     /// The English name of each block ID and item ID whose mod names it.
     pub names: BTreeMap<String, String>,
     /// The texture that stands for each block ID and item ID in a list, one of `textures`.
@@ -263,28 +263,34 @@ pub(super) fn view(
             .into_iter()
             .zip(parts)
             .zip(swapped)
-            .map(|((state, parts), swapped_textures)| PaletteBlock {
-                parts,
-                swapped_textures: swapped_textures
-                    .into_iter()
-                    .filter(|(from, to)| atlas.uv.contains_key(from) && atlas.uv.contains_key(to))
-                    .collect(),
-                name: state.name,
-                properties: state.properties,
-                materials: state
-                    .materials
-                    .into_iter()
-                    .map(|(part, material)| {
-                        (
-                            part,
-                            Material {
-                                name: material.name,
-                                properties: material.properties,
-                            },
-                        )
-                    })
-                    .collect(),
-            })
+            .zip(checklist.rows)
+            .map(
+                |(((state, parts), swapped_textures), listed_as)| PaletteBlock {
+                    parts,
+                    listed_as,
+                    swapped_textures: swapped_textures
+                        .into_iter()
+                        .filter(|(from, to)| {
+                            atlas.uv.contains_key(from) && atlas.uv.contains_key(to)
+                        })
+                        .collect(),
+                    name: state.name,
+                    properties: state.properties,
+                    materials: state
+                        .materials
+                        .into_iter()
+                        .map(|(part, material)| {
+                            (
+                                part,
+                                Material {
+                                    name: material.name,
+                                    properties: material.properties,
+                                },
+                            )
+                        })
+                        .collect(),
+                },
+            )
             .collect(),
         blocks: structure.blocks,
         blockstates: resolved.blockstates,
@@ -303,7 +309,6 @@ pub(super) fn view(
             .into_iter()
             .map(|(id, count)| ItemCount { id, count })
             .collect(),
-        listed_as: checklist.listed_as,
         names: resolved.names,
         icons,
         meshes,

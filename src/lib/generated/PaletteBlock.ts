@@ -20,4 +20,8 @@ export type PaletteBlock = {
    * The textures its mod draws in place of others on the block and its parts, by the texture a model names, such as a dyed belt's colour.
    */
   swappedTextures: { [key in string]: string };
+  /**
+   * The item of the view's `items` its blocks are listed under. `None` for a block the schematicannon cannot place, which takes no item, and for an entry no block uses.
+   */
+  listedAs: string | null;
 };

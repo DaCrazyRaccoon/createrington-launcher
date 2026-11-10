@@ -194,6 +194,7 @@ describe("partsTag", () => {
       properties: {},
       materials: {},
       swappedTextures: {},
+      listedAs: null,
     };
     expect(partsTag({ ...block, parts: [] })).toBeUndefined();
     expect(

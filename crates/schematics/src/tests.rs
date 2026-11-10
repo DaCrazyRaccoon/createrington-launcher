@@ -287,10 +287,12 @@ async fn the_view_carries_the_blocks_and_how_they_look_from_the_jars() {
         .map(|item| (item.id.as_str(), item.count))
         .collect();
     assert_eq!(items, [("create:shaft", 1), ("minecraft:stone", 1)]);
-    assert_eq!(
-        view.listed_as.keys().collect::<Vec<_>>(),
-        ["create:shaft", "minecraft:stone"]
-    );
+    let rows: Vec<Option<&str>> = view
+        .palette
+        .iter()
+        .map(|block| block.listed_as.as_deref())
+        .collect();
+    assert_eq!(rows, [None, Some("create:shaft"), Some("minecraft:stone")]);
     assert!(schematics.shown(&instance, Some("1.21.1")).await);
 
     let refused = schematics

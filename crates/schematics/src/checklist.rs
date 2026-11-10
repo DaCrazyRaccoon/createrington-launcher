@@ -46,8 +46,8 @@ const ITEMS_NAMED_OTHERWISE: [(&str, &str); 14] = [
 pub(crate) struct Checklist {
     /// How many of each item, by item ID.
     pub(crate) items: BTreeMap<String, u32>,
-    /// By block ID, the item that stands for the block in a list: the first one it asks for. A block the schematicannon places for free, or cannot place, has none.
-    pub(crate) listed_as: BTreeMap<String, String>,
+    /// By palette entry, the item that stands for its blocks in a list: the block's own item when it asks for that, else the first one it asks for. A state that asks for nothing goes under the item another state of its block has, so both halves of a door are one row. `None` for a block the schematicannon cannot place and for an entry no block uses.
+    pub(crate) rows: Vec<Option<String>>,
 }
 
 /// Counts what it takes to build the structure the way Create's schematicannon counts its material checklist: for every block the items `ItemRequirement` asks for, by the rules Create and its addons give their own blocks, and nothing for a block the cannon passes over (the second half of a door, a bed or a tall plant, the head of a piston, a block no item places). `has_item` says whether an item goes by an ID.
@@ -58,28 +58,40 @@ pub(crate) fn of(structure: &Structure, has_item: &mut dyn FnMut(&str) -> bool) 
             *count += 1;
         }
     }
-    let mut checklist = Checklist::default();
-    for (state, placed) in structure.palette.iter().zip(placed) {
-        if placed == 0 {
+    let mut items: BTreeMap<String, u32> = BTreeMap::new();
+    let mut rows: Vec<Option<String>> = vec![None; structure.palette.len()];
+    let mut of_block: BTreeMap<&str, String> = BTreeMap::new();
+    for (index, state) in structure.palette.iter().enumerate() {
+        if placed[index] == 0 {
             continue;
         }
         let asked = asked_for(state, has_item);
-        let row = match state.name.as_str() {
-            BELT => asked.first().map(|_| BELT_CONNECTOR),
-            _ => asked.first().map(|(item, _)| item.as_str()),
-        };
-        if let Some(row) = row {
-            checklist
-                .listed_as
-                .entry(state.name.clone())
-                .or_insert_with(|| row.to_owned());
+        let row = asked
+            .iter()
+            .find(|(item, _)| *item == state.name)
+            .or(asked.first())
+            .map(|(item, _)| item.clone());
+        if let Some(row) = &row {
+            let shared = of_block
+                .entry(state.name.as_str())
+                .or_insert_with(|| row.clone());
+            if state.name == BELT && row == BELT_CONNECTOR {
+                shared.clone_from(row);
+            }
         }
+        rows[index] = row;
         for (item, count) in asked {
-            let total = checklist.items.entry(item).or_default();
-            *total = total.saturating_add(count.saturating_mul(placed));
+            let total = items.entry(item).or_default();
+            *total = total.saturating_add(count.saturating_mul(placed[index]));
         }
     }
-    checklist
+    for (index, state) in structure.palette.iter().enumerate() {
+        let one_row_a_block = rows[index].is_none() || state.name == BELT;
+        if placed[index] > 0 && one_row_a_block {
+            rows[index] = of_block.get(state.name.as_str()).cloned();
+        }
+    }
+    Checklist { items, rows }
 }
 
 fn asked_for(state: &State, has_item: &mut dyn FnMut(&str) -> bool) -> Vec<(String, u32)> {
@@ -124,7 +136,7 @@ fn mod_rule(state: &State) -> Option<Vec<(String, u32)>> {
             Some("start") => items(&[BELT_CONNECTOR, SHAFT]),
             _ => items(&[SHAFT]),
         },
-        ("create", "metal_girder_encased_shaft") => items(&[SHAFT, "create:metal_girder"]),
+        ("create", "metal_girder_encased_shaft") => items(&["create:metal_girder", SHAFT]),
         ("create", "blaze_burner") => match property("blaze") {
             Some("none") => items(&["create:empty_blaze_burner"]),
             _ => itself(1),
@@ -264,6 +276,14 @@ mod tests {
             .collect()
     }
 
+    fn rows(checklist: &Checklist) -> Vec<&str> {
+        checklist
+            .rows
+            .iter()
+            .map(|row| row.as_deref().unwrap_or("none"))
+            .collect()
+    }
+
     #[test]
     fn a_plain_block_asks_for_its_item_and_a_double_slab_for_two() {
         let found = checklist(&[
@@ -288,8 +308,20 @@ mod tests {
                 ("minecraft:stone", 3),
             ]
         );
-        assert_eq!(found.listed_as["minecraft:farmland"], "minecraft:dirt");
-        assert_eq!(found.listed_as["minecraft:oak_slab"], "minecraft:oak_slab");
+        assert_eq!(
+            rows(&found),
+            [
+                "minecraft:stone",
+                "minecraft:oak_slab",
+                "minecraft:oak_slab",
+                "minecraft:sea_pickle",
+                "minecraft:snow",
+                "minecraft:dirt",
+                "minecraft:dirt",
+                "minecraft:short_grass",
+                "minecraft:short_grass",
+            ]
+        );
     }
 
     #[test]
@@ -313,8 +345,30 @@ mod tests {
                 ("minecraft:red_bed", 1),
             ]
         );
-        assert!(!found.listed_as.contains_key("minecraft:water"));
-        assert!(!found.listed_as.contains_key("minecraft:potted_allium"));
+        assert_eq!(
+            rows(&found),
+            [
+                "minecraft:oak_door",
+                "minecraft:oak_door",
+                "minecraft:red_bed",
+                "minecraft:red_bed",
+                "none",
+                "none",
+                "none",
+                "none",
+                "minecraft:oak_stairs",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_entry_no_block_uses_has_no_row() {
+        let found = checklist(&[
+            (state("minecraft:stone", &[]), 0),
+            (state("minecraft:dirt", &[]), 1),
+        ]);
+        assert_eq!(items(&found), [("minecraft:dirt", 1)]);
+        assert_eq!(rows(&found), ["none", "minecraft:dirt"]);
     }
 
     #[test]
@@ -333,7 +387,15 @@ mod tests {
                 ("minecraft:torch", 5),
             ]
         );
-        assert_eq!(found.listed_as["minecraft:wall_torch"], "minecraft:torch");
+        assert_eq!(
+            rows(&found),
+            [
+                "minecraft:torch",
+                "minecraft:torch",
+                "minecraft:oak_sign",
+                "minecraft:redstone",
+            ]
+        );
     }
 
     #[test]
@@ -393,8 +455,17 @@ mod tests {
             ]
         );
         assert_eq!(
-            found.listed_as["copycats:copycat_slab"],
-            "copycats:copycat_slab"
+            rows(&found),
+            [
+                "copycats:copycat_slab",
+                "copycats:copycat_layer",
+                "create:copycat_step",
+                "none",
+                "copycats:copycat_half_layer",
+                "copycats:copycat_board",
+                "copycats:copycat_byte",
+                "copycats:copycat_layer",
+            ]
         );
     }
 
@@ -444,14 +515,46 @@ mod tests {
                 ("simulated:white_symmetric_sail", 7),
             ]
         );
-        assert_eq!(found.listed_as["create:belt"], "create:belt_connector");
         assert_eq!(
-            found.listed_as["simulated:gray_symmetric_sail"],
-            "simulated:white_symmetric_sail"
+            rows(&found),
+            [
+                "create:belt_connector",
+                "create:belt_connector",
+                "create:belt_connector",
+                "create:shaft",
+                "create:cogwheel",
+                "create:large_cogwheel",
+                "create:metal_girder",
+                "create:fluid_pipe",
+                "create:empty_blaze_burner",
+                "create:blaze_burner",
+                "create:nixie_tube",
+                "create:railway_casing",
+                "create:cart_assembler",
+                "create:factory_gauge",
+                "simulated:white_symmetric_sail",
+                "simulated:white_symmetric_sail",
+                "aeronautics:white_envelope",
+            ]
         );
-        assert_eq!(
-            found.listed_as["create:andesite_encased_shaft"],
-            "create:shaft"
-        );
+    }
+
+    #[test]
+    fn every_part_of_a_belt_is_one_row_also_when_its_start_is_cut_off() {
+        let whole = checklist(&[
+            (state("create:belt", &[("part", "end")]), 1),
+            (state("create:belt", &[("part", "middle")]), 2),
+            (state("create:belt", &[("part", "start")]), 1),
+        ]);
+        assert_eq!(rows(&whole), ["create:belt_connector"; 3]);
+        let cut = checklist(&[
+            (state("create:belt", &[("part", "middle")]), 2),
+            (state("create:belt", &[("part", "end")]), 1),
+        ]);
+        assert_eq!(items(&cut), [("create:shaft", 1)]);
+        assert_eq!(rows(&cut), ["create:shaft"; 2]);
+        let middle = checklist(&[(state("create:belt", &[("part", "middle")]), 4)]);
+        assert!(middle.items.is_empty());
+        assert_eq!(rows(&middle), ["none"]);
     }
 }
