@@ -31,13 +31,5 @@ dist-ssr
 .env.*
 !.env.example
 
-# Rust
-/target
-
-# Env
-.env
-.env.*
-!.env.example
-
 # pnpm store created inside the checkout on CI runners
 .pnpm-store
