@@ -7,8 +7,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    assets::{self, Index},
-    atlas, belts, bogeys, flaps, frogports,
+    assets::{self, Index, Items},
+    atlas, belts, bogeys, checklist, flaps, frogports,
     kept::{Kept, Key},
     obj, read_structure_bytes, structure, swap, SchematicsError, Swaps,
 };
@@ -50,6 +50,15 @@ pub struct Material {
     pub properties: BTreeMap<String, String>,
 }
 
+/// An item a schematic takes to build, and how many of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct ItemCount {
+    pub id: String,
+    pub count: u32,
+}
+
 /// Everything the viewer draws a schematic from: its blocks and, from the instance's jars, how each looks.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -76,9 +85,13 @@ pub struct SchematicView {
     pub translucent: Vec<String>,
     /// The block IDs no jar of the instance describes.
     pub missing: Vec<String>,
-    /// The English name of each block ID whose mod names it.
+    /// What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all. Blocks alone, none of the entities.
+    pub items: Vec<ItemCount>,
+    /// By block ID, the item of `items` that stands for the block in a list. A block that takes no item has none.
+    pub listed_as: BTreeMap<String, String>,
+    /// The English name of each block ID and item ID whose mod names it.
     pub names: BTreeMap<String, String>,
-    /// The texture that stands for each block ID in a list, one of `textures`.
+    /// The texture that stands for each block ID and item ID in a list, one of `textures`.
     pub icons: BTreeMap<String, String>,
     /// The triangles of every part model the game reads from an OBJ file, by full ID, as stretches of `mesh_data`. An OBJ model only a blockstate names is not drawn, so it is left out.
     pub meshes: BTreeMap<String, Vec<MeshGroup>>,
@@ -195,13 +208,17 @@ pub(super) fn view(
         .iter()
         .flat_map(|index| swapped[*index].values().cloned())
         .collect();
+    let mut item_ids = Items::of(index);
+    let checklist = checklist::of(&structure, &mut |id| item_ids.has(id));
+    let listed: BTreeSet<String> = checklist.items.keys().cloned().collect();
     let resolved = assets::resolve(
-        index,
+        item_ids,
         &names,
         &drawn_as_items(&structure, &parts),
         &used_states,
         &part_models,
         &swapped_in,
+        &listed,
     );
     let atlas = atlas::build(&resolved.textures);
     let mut opaque = Vec::new();
@@ -233,11 +250,10 @@ pub(super) fn view(
         .iter()
         .filter_map(|(block, state)| {
             let texture = assets::icon_texture(state, &resolved.models)?;
-            atlas
-                .uv
-                .contains_key(&texture)
-                .then(|| (block.clone(), texture))
+            Some((block.clone(), texture))
         })
+        .chain(resolved.item_icons)
+        .filter(|(_, texture)| atlas.uv.contains_key(texture))
         .collect();
     let (meshes, mesh_data) = pack_meshes(resolved.meshes, kept_meshes)?;
     Ok(SchematicView {
@@ -282,6 +298,12 @@ pub(super) fn view(
         opaque,
         translucent,
         missing: resolved.missing,
+        items: checklist
+            .items
+            .into_iter()
+            .map(|(id, count)| ItemCount { id, count })
+            .collect(),
+        listed_as: checklist.listed_as,
         names: resolved.names,
         icons,
         meshes,

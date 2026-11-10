@@ -23,6 +23,9 @@ const INT_ARRAY: u8 = 11;
 
 const BELT: &str = "create:belt";
 const FROGPORT: &str = "create:package_frogport";
+const FACTORY_PANEL: &str = "create:factory_panel";
+const FACTORY_GAUGE: &str = "create:factory_gauge";
+const GAUGE_SLOTS: [&str; 4] = ["top_left", "top_right", "bottom_left", "bottom_right"];
 
 pub(crate) const AIR: &str = "minecraft:air";
 const EMPTY_BLOCKS: [&str; 4] = [
@@ -72,6 +75,8 @@ pub(crate) struct State {
     pub(crate) frogport: Option<Frogport>,
     /// For a belt tunnel, the sides with flaps: one bit per direction number the game stores.
     pub(crate) flaps: Option<u8>,
+    /// The items its block data holds that the game asks for on top of the block: what a copycat used up to copy its material, and the gauges of a factory gauge block.
+    pub(crate) held: BTreeMap<String, u32>,
 }
 
 /// What a belt's block data says of its look, kept only when it differs from a bare belt.
@@ -141,6 +146,7 @@ struct Data {
     belt: Option<Belt>,
     frogport: Option<Frogport>,
     flaps: Option<u8>,
+    held: BTreeMap<String, u32>,
 }
 
 impl Data {
@@ -150,6 +156,7 @@ impl Data {
             && self.belt.is_none()
             && self.frogport.is_none()
             && self.flaps.is_none()
+            && self.held.is_empty()
     }
 }
 
@@ -278,6 +285,7 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
                                 belt: data.belt.clone(),
                                 frogport: data.frogport,
                                 flaps: data.flaps,
+                                held: data.held.clone(),
                                 ..palette[*index].clone()
                             });
                             palette.len() - 1
@@ -414,6 +422,24 @@ impl Reader<'_> {
         Ok(material)
     }
 
+    fn stack(&mut self, depth: usize) -> Result<Option<(String, u32)>, NbtError> {
+        let mut id = None;
+        let mut count = 1;
+        while let Some((kind, name)) = self.entry()? {
+            match (kind, name.as_str()) {
+                (STRING, "id") => id = Some(self.string()?),
+                (INT, "count") => count = self.i32()?,
+                (BYTE, "Count") => count = i32::from(self.u8()? as i8),
+                _ => self.skip(kind, depth)?,
+            }
+        }
+        let count = u32::try_from(count).unwrap_or(0);
+        Ok(id
+            .map(|id| crate::assets::full_id(&id))
+            .filter(|id| count > 0 && id != AIR)
+            .map(|id| (id, count)))
+    }
+
     fn data(&mut self) -> Result<Data, NbtError> {
         let mut materials = BTreeMap::new();
         let mut bogey = None;
@@ -423,9 +449,17 @@ impl Reader<'_> {
         let mut goggles = false;
         let mut target = None;
         let mut flaps = 0u8;
+        let mut held: BTreeMap<String, u32> = BTreeMap::new();
+        let mut used_up = None;
+        let mut gauges = 0;
         while let Some((kind, name)) = self.entry()? {
             match (kind, name.as_str()) {
                 (STRING, "id") => id = Some(self.string()?),
+                (COMPOUND, "Item") => used_up = self.stack(4)?,
+                (COMPOUND, slot) if GAUGE_SLOTS.contains(&slot) => {
+                    gauges += 1;
+                    self.skip(kind, 4)?;
+                }
                 (LIST, "Flaps") => flaps = self.directions(4)?,
                 (STRING, "Casing") => {
                     belt.casing = match self.string()?.as_str() {
@@ -459,6 +493,11 @@ impl Reader<'_> {
                                 (COMPOUND, "material") => {
                                     materials.insert(part.clone(), self.material(6)?);
                                 }
+                                (COMPOUND, "consumedItem") => {
+                                    if let Some((item, count)) = self.stack(6)? {
+                                        *held.entry(item).or_default() += count;
+                                    }
+                                }
                                 _ => self.skip(kind, 6)?,
                             }
                         }
@@ -466,6 +505,12 @@ impl Reader<'_> {
                 }
                 _ => self.skip(kind, 4)?,
             }
+        }
+        if let (true, Some((item, count))) = (materials.contains_key(MATERIAL), used_up) {
+            *held.entry(item).or_default() += count;
+        }
+        if id.as_deref() == Some(FACTORY_PANEL) && gauges > 0 {
+            held.insert(FACTORY_GAUGE.to_owned(), gauges);
         }
         materials.retain(|_, material| material.name != NO_MATERIAL);
         let belt = (id.as_deref() == Some(BELT) && belt != Belt::default()).then_some(belt);
@@ -485,6 +530,7 @@ impl Reader<'_> {
             belt,
             frogport,
             flaps,
+            held,
         })
     }
 

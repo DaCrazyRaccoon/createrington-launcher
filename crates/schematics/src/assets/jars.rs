@@ -37,6 +37,7 @@ pub(crate) struct Index {
     pub(super) nested: Vec<Source>,
     nested_namespaces: Mutex<Option<HashMap<String, Vec<Source>>>>,
     pub(super) blocks: BTreeSet<String>,
+    top_level_items: HashSet<String>,
     pub(super) mods: HashMap<String, String>,
 }
 
@@ -75,6 +76,7 @@ impl Index {
         let mut namespaces: HashMap<String, Vec<Source>> = HashMap::new();
         let mut nested = Vec::new();
         let mut blocks = BTreeSet::new();
+        let mut items = HashSet::new();
         let mut mods = HashMap::new();
         for stamp in &stamps {
             let mut archive = match Archive::on_disk(&stamp.path) {
@@ -107,6 +109,7 @@ impl Index {
                     }),
             );
             blocks.extend(archive.blocks());
+            items.extend(archive.items());
             mods.extend(archive.mod_names());
         }
         Self {
@@ -115,6 +118,7 @@ impl Index {
             nested,
             nested_namespaces: Mutex::new(None),
             blocks,
+            top_level_items: items,
             mods,
         }
     }
@@ -204,10 +208,18 @@ impl Archive {
     }
 
     pub(super) fn blocks(&self) -> Vec<String> {
+        self.ids_under("/blockstates/")
+    }
+
+    fn items(&self) -> Vec<String> {
+        self.ids_under("/models/item/")
+    }
+
+    fn ids_under(&self, folder: &str) -> Vec<String> {
         self.names()
             .filter_map(|name| {
                 let rest = name.strip_prefix("assets/")?;
-                let (namespace, path) = rest.split_once("/blockstates/")?;
+                let (namespace, path) = rest.split_once(folder)?;
                 let path = path.strip_suffix(".json")?;
                 (!namespace.contains('/') && !path.is_empty())
                     .then(|| format!("{namespace}:{path}"))
@@ -301,5 +313,25 @@ impl Files {
             .sources(namespace, self)
             .iter()
             .find_map(|source| self.archive(source)?.read(&name, MAX_ASSET_BYTES))
+    }
+
+    /// Whether an item goes by the ID: a jar holds its model. An ID of a namespace no jar has assets for is taken to have one, as nothing says otherwise. The jars inside others are opened only for a namespace no other jar has.
+    pub(super) fn has_item(&mut self, index: &Index, id: &str) -> bool {
+        if index.top_level_items.contains(id) {
+            return true;
+        }
+        let Some((namespace, path)) = id.split_once(':') else {
+            return false;
+        };
+        if index.namespaces.contains_key(namespace) {
+            return false;
+        }
+        let name = format!("assets/{namespace}/models/item/{path}.json");
+        let sources = index.sources(namespace, self);
+        sources.is_empty()
+            || sources.iter().any(|source| {
+                self.archive(source)
+                    .is_some_and(|archive| archive.names.contains(&name))
+            })
     }
 }

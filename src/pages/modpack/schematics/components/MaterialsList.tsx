@@ -19,7 +19,9 @@ import {
   listNames,
   materialsOf,
   missingLine,
+  placedBlocksOf,
   type Material,
+  type PlacedBlock,
   type SchematicViewRow,
 } from "@/lib/schematics";
 import { Hint } from "@/components/ui/hint";
@@ -32,7 +34,7 @@ interface MaterialsListProps {
   highlighted: string | null;
   swappedFrom: Record<string, string[]>;
   picking: string | null;
-  picker: (material: Material) => ReactNode;
+  picker: (block: PlacedBlock) => ReactNode;
   onHighlight: (id: string | null) => void;
   onSwap: (id: string) => void;
   onUndo: (id: string) => void;
@@ -48,6 +50,10 @@ const LOADING_ROWS = 8;
 
 function atlasStyle(atlas: string): CSSProperties {
   return { "--atlas": `url("${atlas}")` } as CSSProperties;
+}
+
+function swappable(material: Material): string | null {
+  return material.blocks.length === 1 ? material.blocks[0] : null;
 }
 
 function iconStyle(uv: [number, number, number, number]): CSSProperties {
@@ -80,7 +86,13 @@ export function MaterialsList({
   );
   const atlas = view?.atlasUrl ?? null;
   const missing = view ? missingLine(view.missing, view.names) : null;
-  const picked = materials?.find((material) => material.id === picking) ?? null;
+  const picked = useMemo(
+    () =>
+      (view && picking !== null
+        ? placedBlocksOf(view).find((block) => block.id === picking)
+        : null) ?? null,
+    [view, picking],
+  );
 
   useEffect(() => {
     if (highlighted === null) return;
@@ -123,12 +135,17 @@ export function MaterialsList({
             : materials.map((material) => {
                 const uv = material.icon ? view?.textures[material.icon] : null;
                 const pressed = material.id === highlighted;
-                const was = swappedFrom[material.id];
+                const block = swappable(material);
+                const swapped = material.blocks.find(
+                  (id) => swappedFrom[id] !== undefined,
+                );
+                const was = swapped ? swappedFrom[swapped] : null;
+                const open = picked !== null && block === picked.id;
                 const row = (
                   <li
                     className={cn(
                       "group relative rounded-md",
-                      material.id === picking && "bg-selected",
+                      open && "bg-selected",
                     )}
                   >
                     <Row
@@ -161,7 +178,7 @@ export function MaterialsList({
                         {countLabel(material.count)}
                       </span>
                     </Row>
-                    {was ? (
+                    {swapped && was ? (
                       <Hint
                         text={`Undo the swap of ${listNames(was)}`}
                         side="left"
@@ -169,28 +186,25 @@ export function MaterialsList({
                         <IconButton
                           label={`Undo the swap of ${listNames(was)}`}
                           className={ROW_ACTION}
-                          onClick={() => onUndo(material.id)}
+                          onClick={() => onUndo(swapped)}
                         >
                           <Undo2 />
                         </IconButton>
                       </Hint>
-                    ) : (
+                    ) : block ? (
                       <Hint text="Swap" side="left">
                         <IconButton
                           label={`Swap ${material.name}`}
-                          className={cn(
-                            ROW_ACTION,
-                            material.id === picking && "opacity-100",
-                          )}
-                          onClick={() => onSwap(material.id)}
+                          className={cn(ROW_ACTION, open && "opacity-100")}
+                          onClick={() => onSwap(block)}
                         >
                           <ArrowLeftRight />
                         </IconButton>
                       </Hint>
-                    )}
+                    ) : null}
                   </li>
                 );
-                return material.id === picking ? (
+                return open ? (
                   <PopoverAnchor key={material.id} asChild>
                     {row}
                   </PopoverAnchor>

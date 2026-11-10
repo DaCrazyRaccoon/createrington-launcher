@@ -28,7 +28,7 @@ import {
 } from "@/lib/schematic/camera";
 import type { Scene } from "@/lib/schematic/scene";
 import type { Solids } from "@/lib/schematic/walking";
-import { blockName, type SchematicView } from "@/lib/schematics";
+import { blockName, listedAs, type SchematicView } from "@/lib/schematics";
 import { captureName, saveScreenshot } from "@/lib/screenshots";
 import { showFailure, showSaved } from "@/lib/toasts";
 import { loadChunk } from "@/lib/uiLog";
@@ -397,7 +397,8 @@ export function SchematicCanvas({
       event.clientX - box.left,
       event.clientY - box.top,
     );
-    onHighlight(lookedRef.current?.name ?? null);
+    const block = lookedRef.current?.name;
+    onHighlight(block && view ? listedAs(view, block) : null);
   }
 
   const hint = rig.locked

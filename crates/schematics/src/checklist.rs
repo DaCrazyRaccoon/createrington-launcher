@@ -1,0 +1,457 @@
+use std::collections::BTreeMap;
+
+use crate::structure::{State, Structure};
+
+const SHAFT: &str = "create:shaft";
+const COGWHEEL: &str = "create:cogwheel";
+const LARGE_COGWHEEL: &str = "create:large_cogwheel";
+const FLUID_PIPE: &str = "create:fluid_pipe";
+const BELT: &str = "create:belt";
+const BELT_CONNECTOR: &str = "create:belt_connector";
+const WHITE_ENVELOPE: &str = "aeronautics:white_envelope";
+
+const BOARD_SIDES: [&str; 6] = ["up", "down", "north", "south", "east", "west"];
+const BYTES: [&str; 8] = [
+    "top_northeast",
+    "top_northwest",
+    "top_southeast",
+    "top_southwest",
+    "bottom_northeast",
+    "bottom_northwest",
+    "bottom_southeast",
+    "bottom_southwest",
+];
+const BYTE_PANELS: [&str; 4] = ["bottom_left", "bottom_right", "top_left", "top_right"];
+const HALF_LAYERS: [&str; 2] = ["positive_layers", "negative_layers"];
+
+const ITEMS_NAMED_OTHERWISE: [(&str, &str); 14] = [
+    ("minecraft:redstone_wire", "minecraft:redstone"),
+    ("minecraft:tripwire", "minecraft:string"),
+    ("minecraft:wheat", "minecraft:wheat_seeds"),
+    ("minecraft:carrots", "minecraft:carrot"),
+    ("minecraft:potatoes", "minecraft:potato"),
+    ("minecraft:beetroots", "minecraft:beetroot_seeds"),
+    ("minecraft:melon_stem", "minecraft:melon_seeds"),
+    ("minecraft:pumpkin_stem", "minecraft:pumpkin_seeds"),
+    ("minecraft:cocoa", "minecraft:cocoa_beans"),
+    ("minecraft:sweet_berry_bush", "minecraft:sweet_berries"),
+    ("minecraft:cave_vines", "minecraft:glow_berries"),
+    ("minecraft:torchflower_crop", "minecraft:torchflower_seeds"),
+    ("minecraft:pitcher_crop", "minecraft:pitcher_pod"),
+    ("minecraft:powder_snow", "minecraft:powder_snow_bucket"),
+];
+
+/// The items a structure takes to build, and the item each of its blocks is listed under.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Checklist {
+    /// How many of each item, by item ID.
+    pub(crate) items: BTreeMap<String, u32>,
+    /// By block ID, the item that stands for the block in a list: the first one it asks for. A block the schematicannon places for free, or cannot place, has none.
+    pub(crate) listed_as: BTreeMap<String, String>,
+}
+
+/// Counts what it takes to build the structure the way Create's schematicannon counts its material checklist: for every block the items `ItemRequirement` asks for, by the rules Create and its addons give their own blocks, and nothing for a block the cannon passes over (the second half of a door, a bed or a tall plant, the head of a piston, a block no item places). `has_item` says whether an item goes by an ID.
+pub(crate) fn of(structure: &Structure, has_item: &mut dyn FnMut(&str) -> bool) -> Checklist {
+    let mut placed = vec![0u32; structure.palette.len()];
+    for [.., state] in structure.blocks.as_chunks::<4>().0 {
+        if let Some(count) = placed.get_mut(*state as usize) {
+            *count += 1;
+        }
+    }
+    let mut checklist = Checklist::default();
+    for (state, placed) in structure.palette.iter().zip(placed) {
+        if placed == 0 {
+            continue;
+        }
+        let asked = asked_for(state, has_item);
+        let row = match state.name.as_str() {
+            BELT => asked.first().map(|_| BELT_CONNECTOR),
+            _ => asked.first().map(|(item, _)| item.as_str()),
+        };
+        if let Some(row) = row {
+            checklist
+                .listed_as
+                .entry(state.name.clone())
+                .or_insert_with(|| row.to_owned());
+        }
+        for (item, count) in asked {
+            let total = checklist.items.entry(item).or_default();
+            *total = total.saturating_add(count.saturating_mul(placed));
+        }
+    }
+    checklist
+}
+
+fn asked_for(state: &State, has_item: &mut dyn FnMut(&str) -> bool) -> Vec<(String, u32)> {
+    let property = |key: &str| state.properties.get(key).map(String::as_str);
+    let second_half = property("half") == Some("upper")
+        || property("part") == Some("head")
+        || state.name == "minecraft:piston_head";
+    if second_half {
+        return Vec::new();
+    }
+    let Some(mut asked) = mod_rule(state).or_else(|| default_rule(state, has_item)) else {
+        return Vec::new();
+    };
+    asked.extend(
+        state
+            .held
+            .iter()
+            .map(|(item, count)| (item.clone(), *count)),
+    );
+    asked.retain(|(_, count)| *count > 0);
+    asked
+}
+
+fn mod_rule(state: &State) -> Option<Vec<(String, u32)>> {
+    let (namespace, path) = state.name.split_once(':')?;
+    let property = |key: &str| state.properties.get(key).map(String::as_str);
+    let number = |key: &str| {
+        property(key)
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(0)
+    };
+    let set = |keys: &[&str]| {
+        keys.iter()
+            .filter(|key| property(key) == Some("true"))
+            .count() as u32
+    };
+    let itself = |count: u32| vec![(state.name.clone(), count)];
+    let items = |ids: &[&str]| ids.iter().map(|id| ((*id).to_owned(), 1)).collect();
+    let asked: Vec<(String, u32)> = match (namespace, path) {
+        ("create", "belt") => match property("part") {
+            Some("middle") => Vec::new(),
+            Some("start") => items(&[BELT_CONNECTOR, SHAFT]),
+            _ => items(&[SHAFT]),
+        },
+        ("create", "metal_girder_encased_shaft") => items(&[SHAFT, "create:metal_girder"]),
+        ("create", "blaze_burner") => match property("blaze") {
+            Some("none") => items(&["create:empty_blaze_burner"]),
+            _ => itself(1),
+        },
+        ("create", "lectern_controller") => {
+            items(&["minecraft:lectern", "create:linked_controller"])
+        }
+        ("create", "elevator_contact") => items(&["create:redstone_contact"]),
+        ("create", "cart_assembler") => {
+            let rail = match property("rail_type") {
+                Some("powered_rail") => "minecraft:powered_rail",
+                Some("detector_rail") => "minecraft:detector_rail",
+                Some("activator_rail") => "minecraft:activator_rail",
+                Some("controller_rail") => "create:controller_rail",
+                _ => "minecraft:rail",
+            };
+            items(&[rail, "create:cart_assembler"])
+        }
+        ("create", "factory_gauge") => Vec::new(),
+        ("create", "andesite_belt_funnel") => items(&["create:andesite_funnel"]),
+        ("create", "brass_belt_funnel") => items(&["create:brass_funnel"]),
+        ("create", tube) if tube.ends_with("_nixie_tube") => items(&["create:nixie_tube"]),
+        (
+            "copycats",
+            "copycat_layer"
+            | "copycat_slice"
+            | "copycat_vertical_slice"
+            | "copycat_corner_slice"
+            | "copycat_slope_layer",
+        ) => itself(number("layers")),
+        (
+            "copycats",
+            "copycat_half_layer" | "copycat_stacked_half_layer" | "copycat_vertical_half_layer",
+        ) => itself(HALF_LAYERS.iter().map(|key| number(key)).sum()),
+        ("copycats" | "create_connected", "copycat_board") => itself(set(&BOARD_SIDES)),
+        ("copycats", "copycat_byte") => itself(set(&BYTES)),
+        ("copycats", "copycat_byte_panel") => itself(set(&BYTE_PANELS)),
+        ("simulated", sail) if sail.ends_with("_symmetric_sail") => {
+            items(&["simulated:white_symmetric_sail"])
+        }
+        ("struts", "girder_strut_structure") => Vec::new(),
+        ("aeronautics", "envelope_encased_shaft") => items(&[WHITE_ENVELOPE, SHAFT]),
+        ("aeronautics", envelope) if envelope.ends_with("_envelope") => items(&[WHITE_ENVELOPE]),
+        (_, shaft) if shaft.ends_with("_encased_shaft") => items(&[SHAFT]),
+        (_, cogwheel) if cogwheel.ends_with("_encased_large_cogwheel") => items(&[LARGE_COGWHEEL]),
+        (_, cogwheel) if cogwheel.ends_with("_encased_cogwheel") => items(&[COGWHEEL]),
+        ("create", "encased_fluid_pipe" | "glass_fluid_pipe") => items(&[FLUID_PIPE]),
+        (_, pipe) if pipe.ends_with("_encased_fluid_pipe") => items(&[FLUID_PIPE]),
+        (_, bogey) if bogey.ends_with("_bogey") => items(&["create:railway_casing"]),
+        _ => return None,
+    };
+    Some(asked)
+}
+
+fn default_rule(
+    state: &State,
+    has_item: &mut dyn FnMut(&str) -> bool,
+) -> Option<Vec<(String, u32)>> {
+    let item = item_that_places(&state.name, has_item)?;
+    let property = |key: &str| state.properties.get(key).map(String::as_str);
+    let number = |key: &str| {
+        property(key)
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(1)
+    };
+    let asked = match state.name.as_str() {
+        _ if property("type") == Some("double") => (item, 2),
+        "minecraft:turtle_egg" => (item, number("eggs")),
+        "minecraft:sea_pickle" => (item, number("pickles")),
+        "minecraft:snow" => (item, number("layers")),
+        "farmersdelight:rich_soil_farmland" => ("farmersdelight:rich_soil".to_owned(), 1),
+        "minecraft:farmland" | "minecraft:dirt_path" => ("minecraft:dirt".to_owned(), 1),
+        "minecraft:tall_grass" => ("minecraft:short_grass".to_owned(), 2),
+        "minecraft:large_fern" => ("minecraft:fern".to_owned(), 2),
+        _ => (item, 1),
+    };
+    Some(vec![asked])
+}
+
+fn item_that_places(block: &str, has_item: &mut dyn FnMut(&str) -> bool) -> Option<String> {
+    if has_item(block) {
+        return Some(block.to_owned());
+    }
+    if let Some((_, item)) = ITEMS_NAMED_OTHERWISE
+        .iter()
+        .find(|(named, _)| *named == block)
+    {
+        return Some((*item).to_owned());
+    }
+    let standing = block.replacen("wall_", "", 1);
+    (standing != block && has_item(&standing)).then_some(standing)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NO_ITEM: [&str; 9] = [
+        "minecraft:wall_torch",
+        "minecraft:oak_wall_sign",
+        "minecraft:potted_allium",
+        "minecraft:water",
+        "minecraft:redstone_wire",
+        "create:powered_shaft",
+        "create:belt",
+        "create:andesite_encased_shaft",
+        "simulated:gray_symmetric_sail",
+    ];
+
+    fn state(name: &str, properties: &[(&str, &str)]) -> State {
+        State {
+            name: name.to_owned(),
+            properties: properties
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect(),
+            ..State::default()
+        }
+    }
+
+    fn checklist(placed: &[(State, u32)]) -> Checklist {
+        let mut structure = Structure::default();
+        for (index, (state, count)) in placed.iter().enumerate() {
+            structure.palette.push(state.clone());
+            for at in 0..*count {
+                structure.blocks.extend([at, 0, index as u32, index as u32]);
+            }
+        }
+        of(&structure, &mut |id| !NO_ITEM.contains(&id))
+    }
+
+    fn items(checklist: &Checklist) -> Vec<(&str, u32)> {
+        checklist
+            .items
+            .iter()
+            .map(|(item, count)| (item.as_str(), *count))
+            .collect()
+    }
+
+    #[test]
+    fn a_plain_block_asks_for_its_item_and_a_double_slab_for_two() {
+        let found = checklist(&[
+            (state("minecraft:stone", &[]), 3),
+            (state("minecraft:oak_slab", &[("type", "double")]), 2),
+            (state("minecraft:oak_slab", &[("type", "top")]), 1),
+            (state("minecraft:sea_pickle", &[("pickles", "3")]), 1),
+            (state("minecraft:snow", &[("layers", "4")]), 2),
+            (state("minecraft:farmland", &[]), 2),
+            (state("minecraft:dirt_path", &[]), 1),
+            (state("minecraft:tall_grass", &[("half", "lower")]), 1),
+            (state("minecraft:tall_grass", &[("half", "upper")]), 1),
+        ]);
+        assert_eq!(
+            items(&found),
+            [
+                ("minecraft:dirt", 3),
+                ("minecraft:oak_slab", 5),
+                ("minecraft:sea_pickle", 3),
+                ("minecraft:short_grass", 2),
+                ("minecraft:snow", 8),
+                ("minecraft:stone", 3),
+            ]
+        );
+        assert_eq!(found.listed_as["minecraft:farmland"], "minecraft:dirt");
+        assert_eq!(found.listed_as["minecraft:oak_slab"], "minecraft:oak_slab");
+    }
+
+    #[test]
+    fn the_second_half_of_a_door_or_a_bed_and_a_block_without_an_item_ask_for_nothing() {
+        let found = checklist(&[
+            (state("minecraft:oak_door", &[("half", "lower")]), 2),
+            (state("minecraft:oak_door", &[("half", "upper")]), 2),
+            (state("minecraft:red_bed", &[("part", "foot")]), 1),
+            (state("minecraft:red_bed", &[("part", "head")]), 1),
+            (state("minecraft:piston_head", &[]), 1),
+            (state("minecraft:potted_allium", &[]), 1),
+            (state("minecraft:water", &[]), 9),
+            (state("create:powered_shaft", &[]), 1),
+            (state("minecraft:oak_stairs", &[("half", "top")]), 1),
+        ]);
+        assert_eq!(
+            items(&found),
+            [
+                ("minecraft:oak_door", 2),
+                ("minecraft:oak_stairs", 1),
+                ("minecraft:red_bed", 1),
+            ]
+        );
+        assert!(!found.listed_as.contains_key("minecraft:water"));
+        assert!(!found.listed_as.contains_key("minecraft:potted_allium"));
+    }
+
+    #[test]
+    fn a_block_on_a_wall_and_a_crop_ask_for_the_item_that_places_them() {
+        let found = checklist(&[
+            (state("minecraft:wall_torch", &[]), 4),
+            (state("minecraft:torch", &[]), 1),
+            (state("minecraft:oak_wall_sign", &[]), 2),
+            (state("minecraft:redstone_wire", &[]), 7),
+        ]);
+        assert_eq!(
+            items(&found),
+            [
+                ("minecraft:oak_sign", 2),
+                ("minecraft:redstone", 7),
+                ("minecraft:torch", 5),
+            ]
+        );
+        assert_eq!(found.listed_as["minecraft:wall_torch"], "minecraft:torch");
+    }
+
+    #[test]
+    fn a_copycat_asks_for_itself_by_its_parts_and_for_what_it_used_up() {
+        let mut slab = state("copycats:copycat_slab", &[("type", "double")]);
+        slab.held.insert("minecraft:stone".to_owned(), 2);
+        let mut layer = state("copycats:copycat_layer", &[("layers", "3")]);
+        layer.held.insert("minecraft:stone".to_owned(), 1);
+        let mut step = state("create:copycat_step", &[]);
+        step.held.insert("minecraft:oak_planks".to_owned(), 1);
+        let mut upper = state("copycats:copycat_door", &[("half", "upper")]);
+        upper.held.insert("minecraft:glass".to_owned(), 1);
+        let found = checklist(&[
+            (slab, 2),
+            (layer, 1),
+            (step, 4),
+            (upper, 1),
+            (
+                state(
+                    "copycats:copycat_half_layer",
+                    &[("positive_layers", "2"), ("negative_layers", "5")],
+                ),
+                1,
+            ),
+            (
+                state(
+                    "copycats:copycat_board",
+                    &[("up", "true"), ("down", "true"), ("north", "false")],
+                ),
+                2,
+            ),
+            (
+                state(
+                    "copycats:copycat_byte",
+                    &[
+                        ("top_northeast", "true"),
+                        ("bottom_southwest", "true"),
+                        ("top_northwest", "true"),
+                        ("waterlogged", "true"),
+                    ],
+                ),
+                1,
+            ),
+            (state("copycats:copycat_layer", &[("layers", "0")]), 1),
+        ]);
+        assert_eq!(
+            items(&found),
+            [
+                ("copycats:copycat_board", 4),
+                ("copycats:copycat_byte", 3),
+                ("copycats:copycat_half_layer", 7),
+                ("copycats:copycat_layer", 3),
+                ("copycats:copycat_slab", 4),
+                ("create:copycat_step", 4),
+                ("minecraft:oak_planks", 4),
+                ("minecraft:stone", 5),
+            ]
+        );
+        assert_eq!(
+            found.listed_as["copycats:copycat_slab"],
+            "copycats:copycat_slab"
+        );
+    }
+
+    #[test]
+    fn the_blocks_create_builds_from_other_items_ask_for_those() {
+        let mut gauge = state("create:factory_gauge", &[]);
+        gauge.held.insert("create:factory_gauge".to_owned(), 3);
+        let found = checklist(&[
+            (state("create:belt", &[("part", "start")]), 1),
+            (state("create:belt", &[("part", "middle")]), 5),
+            (state("create:belt", &[("part", "end")]), 1),
+            (state("create:andesite_encased_shaft", &[]), 2),
+            (state("createcasing:brass_encased_cogwheel", &[]), 1),
+            (state("create:brass_encased_large_cogwheel", &[]), 1),
+            (state("create:metal_girder_encased_shaft", &[]), 1),
+            (state("create:glass_fluid_pipe", &[]), 3),
+            (state("create:blaze_burner", &[("blaze", "none")]), 1),
+            (state("create:blaze_burner", &[("blaze", "kindled")]), 1),
+            (state("create:red_nixie_tube", &[]), 2),
+            (state("create:small_bogey", &[]), 2),
+            (
+                state("create:cart_assembler", &[("rail_type", "powered_rail")]),
+                1,
+            ),
+            (gauge, 1),
+            (state("simulated:gray_symmetric_sail", &[]), 6),
+            (state("simulated:white_symmetric_sail", &[]), 1),
+            (state("aeronautics:light_gray_envelope", &[]), 2),
+        ]);
+        assert_eq!(
+            items(&found),
+            [
+                ("aeronautics:white_envelope", 2),
+                ("create:belt_connector", 1),
+                ("create:blaze_burner", 1),
+                ("create:cart_assembler", 1),
+                ("create:cogwheel", 1),
+                ("create:empty_blaze_burner", 1),
+                ("create:factory_gauge", 3),
+                ("create:fluid_pipe", 3),
+                ("create:large_cogwheel", 1),
+                ("create:metal_girder", 1),
+                ("create:nixie_tube", 2),
+                ("create:railway_casing", 2),
+                ("create:shaft", 5),
+                ("minecraft:powered_rail", 1),
+                ("simulated:white_symmetric_sail", 7),
+            ]
+        );
+        assert_eq!(found.listed_as["create:belt"], "create:belt_connector");
+        assert_eq!(
+            found.listed_as["simulated:gray_symmetric_sail"],
+            "simulated:white_symmetric_sail"
+        );
+        assert_eq!(
+            found.listed_as["create:andesite_encased_shaft"],
+            "create:shaft"
+        );
+    }
+}

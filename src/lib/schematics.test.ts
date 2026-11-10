@@ -6,9 +6,11 @@ import {
   familyOf,
   familyWord,
   fileNameProblem,
+  listedAs,
   materialsOf,
   missingLine,
   modifiedLabel,
+  placedBlocksOf,
   sameKind,
   sizeLine,
   suggestedName,
@@ -185,6 +187,16 @@ const VIEW: SchematicView = {
   opaque: [],
   translucent: [],
   missing: [],
+  items: [
+    { id: "copycats:copycat_layer", count: 3 },
+    { id: "create:shaft", count: 3 },
+    { id: "minecraft:oak_planks", count: 1 },
+  ],
+  listedAs: {
+    "copycats:copycat_layer": "copycats:copycat_layer",
+    "create:shaft": "create:shaft",
+    "create:andesite_encased_shaft": "create:shaft",
+  },
   names: { "create:shaft": "Shaft" },
   icons: { "create:shaft": "create:block/axis" },
   meshes: {},
@@ -206,21 +218,45 @@ describe("blockName", () => {
 });
 
 describe("materialsOf", () => {
-  it("counts every state of a block as one material, most first", () => {
+  it("lists the items the game asks for, most first, each with the blocks it stands for", () => {
     expect(materialsOf(VIEW)).toEqual([
-      {
-        id: "create:shaft",
-        name: "Shaft",
-        count: 2,
-        icon: "create:block/axis",
-      },
       {
         id: "copycats:copycat_layer",
         name: "Copycat Layer",
+        count: 3,
+        icon: null,
+        blocks: ["copycats:copycat_layer"],
+      },
+      {
+        id: "create:shaft",
+        name: "Shaft",
+        count: 3,
+        icon: "create:block/axis",
+        blocks: ["create:shaft", "create:andesite_encased_shaft"],
+      },
+      {
+        id: "minecraft:oak_planks",
+        name: "Oak Planks",
         count: 1,
         icon: null,
+        blocks: [],
       },
-      { id: "minecraft:stone", name: "Stone", count: 1, icon: null },
+    ]);
+    expect(listedAs(VIEW, "create:andesite_encased_shaft")).toBe(
+      "create:shaft",
+    );
+    expect(listedAs(VIEW, "minecraft:potted_allium")).toBe(
+      "minecraft:potted_allium",
+    );
+  });
+});
+
+describe("placedBlocksOf", () => {
+  it("counts the blocks of every state of a block as one", () => {
+    expect(placedBlocksOf(VIEW)).toEqual([
+      { id: "create:shaft", name: "Shaft", count: 2 },
+      { id: "minecraft:stone", name: "Stone", count: 1 },
+      { id: "copycats:copycat_layer", name: "Copycat Layer", count: 1 },
     ]);
   });
 });

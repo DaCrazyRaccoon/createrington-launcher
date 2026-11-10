@@ -3,6 +3,7 @@ mod atlas;
 mod belts;
 mod blocks_bogies;
 mod bogeys;
+mod checklist;
 mod error;
 mod flaps;
 mod frogports;
@@ -31,7 +32,7 @@ use serde::Serialize;
 pub use error::{SchematicsError, SchematicsFailure, SchematicsFailureKind};
 pub use structure::NbtError;
 pub use swap::Swaps;
-pub use view::{Material, MeshGroup, PaletteBlock, Part, SchematicView};
+pub use view::{ItemCount, Material, MeshGroup, PaletteBlock, Part, SchematicView};
 
 use assets::Index;
 use kept::{Kept, Key};

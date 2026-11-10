@@ -21,8 +21,8 @@ import {
   AIR,
   blockName,
   listNames,
-  materialsOf,
   modifiedLabel,
+  placedBlocksOf,
   saveSchematic,
   sizeLine,
   suggestedName,
@@ -147,7 +147,7 @@ export function SchematicViewer({
     schematic.file,
     swaps,
   );
-  const materials = useMemo(() => (view ? materialsOf(view) : []), [view]);
+  const placed = useMemo(() => (view ? placedBlocksOf(view) : []), [view]);
   const names = useMemo(
     () =>
       new Map(
@@ -173,7 +173,9 @@ export function SchematicViewer({
   const airName = names.get(AIR) ?? "Air";
   const cleared = useMemo<Material | null>(
     () =>
-      hasAir ? { id: AIR, name: airName, count: airCount, icon: null } : null,
+      hasAir
+        ? { id: AIR, name: airName, count: airCount, icon: null, blocks: [AIR] }
+        : null,
     [hasAir, airName, airCount],
   );
   const highlighted =
@@ -375,16 +377,16 @@ export function SchematicViewer({
           highlighted={highlighted}
           swappedFrom={swappedFrom}
           picking={picking}
-          picker={(material) => (
+          picker={(block) => (
             <SwapPicker
-              from={material}
-              materials={materials}
+              from={block}
+              materials={placed}
               swappedTo={Object.values(swaps)}
               catalog={catalog}
               onPick={(picked) => {
                 const counts = { ...counted };
                 for (const from of Object.keys(picked)) {
-                  const found = materials.find((row) => row.id === from);
+                  const found = placed.find((row) => row.id === from);
                   if (found) counts[`${schematic.file}/${from}`] = found.count;
                 }
                 setCounted(counts);
