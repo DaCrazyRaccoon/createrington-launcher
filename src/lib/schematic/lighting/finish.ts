@@ -3,7 +3,7 @@ import { Vector } from "deepslate/math";
 import type { ChunkBuilder, Mesh, Resources } from "deepslate/render";
 import { translucentMeshAt } from "./grid";
 import { occludeMesh } from "./smooth";
-import type { Lighting } from "./types";
+import type { PartLighting } from "./types";
 import { soakedWater, takeWater } from "./water";
 
 interface Finishing {
@@ -17,7 +17,14 @@ interface Finishing {
 export function finishWith(
   builder: ChunkBuilder,
   resources: Resources,
-  { opaqueAt, materialAt, retexture, water, cellOf, keepsEveryFace }: Lighting,
+  {
+    opaqueAt,
+    materialAt,
+    retexture,
+    water,
+    cellOf,
+    keepsEveryFace,
+  }: PartLighting,
 ): void {
   const hooked = builder as unknown as Finishing;
   const finish = hooked.finishChunkMesh;

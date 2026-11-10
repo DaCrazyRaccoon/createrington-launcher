@@ -201,7 +201,6 @@ function hookedBuilder(water: Water, opaqueAt: OpaqueAt) {
     needsCull: () => true,
   };
   finishWith(builder as unknown as ChunkBuilder, TILED, {
-    extent: { low: [0, 0, 0], high: [16, 16, 16] },
     opaqueAt,
     materialAt: () => 0,
     water,

@@ -9,6 +9,7 @@ import {
   materialsOf,
   missingLine,
   modifiedLabel,
+  movingMaterialsOf,
   placedBlocksOf,
   rowOf,
   sameKind,
@@ -208,15 +209,52 @@ const VIEW: SchematicView = {
   opaque: [],
   translucent: [],
   missing: [],
+  subLevels: [],
   items: [
     { id: "copycats:copycat_layer", count: 3 },
     { id: "create:shaft", count: 3 },
     { id: "minecraft:oak_planks", count: 1 },
   ],
+  subLevelItems: [],
   names: { "create:shaft": "Shaft" },
   icons: { "create:shaft": "create:block/axis" },
   meshes: {},
   meshData: null,
+};
+
+const TURRET_STATE = {
+  properties: {},
+  materials: {},
+  parts: [],
+  swappedTextures: {},
+};
+
+const MOVING: SchematicView = {
+  ...VIEW,
+  palette: [
+    ...VIEW.palette,
+    { ...TURRET_STATE, name: "create:cogwheel", listedAs: "create:cogwheel" },
+    { ...TURRET_STATE, name: "minecraft:water", listedAs: null },
+    { ...TURRET_STATE, name: "create:shaft", listedAs: "create:shaft" },
+  ],
+  subLevels: [
+    {
+      size: [2, 1, 1],
+      blocks: [0, 0, 0, 6, 1, 0, 0, 8],
+      position: [0, 4, 0],
+      orientation: [0, 0, 0, 1],
+    },
+    {
+      size: [1, 2, 1],
+      blocks: [0, 0, 0, 7, 0, 1, 0, 8],
+      position: [1, 4, 0],
+      orientation: [0, 0, 0, 1],
+    },
+  ],
+  subLevelItems: [
+    { id: "create:cogwheel", count: 1 },
+    { id: "create:shaft", count: 2 },
+  ],
 };
 
 describe("blockName", () => {
@@ -269,17 +307,39 @@ describe("materialsOf", () => {
   });
 });
 
-describe("unlistedBlocksOf", () => {
-  it("lists the placed blocks that take no item, by their block count", () => {
-    expect(unlistedBlocksOf(VIEW)).toEqual([
+describe("movingMaterialsOf", () => {
+  it("lists what the sub-levels take apart from the rest, each with their own blocks", () => {
+    expect(movingMaterialsOf(VIEW)).toEqual([]);
+    expect(movingMaterialsOf(MOVING)).toEqual([
       {
-        id: "minecraft:water",
-        name: "Water",
+        id: "create:shaft",
+        name: "Shaft",
+        count: 2,
+        icon: "create:block/axis",
+        blocks: ["create:shaft"],
+      },
+      {
+        id: "create:cogwheel",
+        name: "Cogwheel",
         count: 1,
         icon: null,
-        blocks: ["minecraft:water"],
+        blocks: ["create:cogwheel"],
       },
     ]);
+    expect(materialsOf(MOVING)).toEqual(materialsOf(VIEW));
+  });
+});
+
+describe("unlistedBlocksOf", () => {
+  it("lists the placed blocks that take no item, by their block count", () => {
+    const water = {
+      id: "minecraft:water",
+      name: "Water",
+      icon: null,
+      blocks: ["minecraft:water"],
+    };
+    expect(unlistedBlocksOf(VIEW)).toEqual([{ ...water, count: 1 }]);
+    expect(unlistedBlocksOf(MOVING)).toEqual([{ ...water, count: 2 }]);
   });
 });
 
@@ -295,6 +355,19 @@ describe("placedBlocksOf", () => {
         count: 1,
       },
     ]);
+  });
+
+  it("counts the blocks of the sub-levels with the rest", () => {
+    const counts = Object.fromEntries(
+      placedBlocksOf(MOVING).map(({ id, count }) => [id, count]),
+    );
+    expect(counts).toEqual({
+      "create:shaft": 4,
+      "minecraft:water": 2,
+      "copycats:copycat_layer": 1,
+      "create:andesite_encased_shaft": 1,
+      "create:cogwheel": 1,
+    });
   });
 });
 

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { vec3 } from "gl-matrix";
+import type { SchematicView, SubLevel } from "../schematics";
 import type { Box } from "./walking";
 import {
   approach,
+  boundsOf,
   castRay,
   rayOf,
   farOf,
@@ -103,7 +105,8 @@ describe("castRay", () => {
       100,
       (x, y, z) => (filled.has(`${x},${y},${z}`) ? [cube] : []),
     );
-    expect(hit).toEqual([3, 2, 2]);
+    expect(hit?.cell).toEqual([3, 2, 2]);
+    expect(hit?.distance).toBeCloseTo(6, 6);
   });
 
   it("passes over a slab's empty half and hits the block behind it", () => {
@@ -117,7 +120,8 @@ describe("castRay", () => {
         return [];
       },
     );
-    expect(hit).toEqual([6, 2, 2]);
+    expect(hit?.cell).toEqual([6, 2, 2]);
+    expect(hit?.distance).toBeCloseTo(9, 6);
   });
 
   it("answers nothing when the ray misses the grid or every cell is empty", () => {
@@ -151,6 +155,37 @@ describe("castRay", () => {
       100,
       (x, y, z) => (x === 4 && y === 4 && z === 4 ? [cube] : []),
     );
-    expect(hit).toEqual([4, 4, 4]);
+    expect(hit?.cell).toEqual([4, 4, 4]);
+    expect(hit?.distance).toBeCloseTo(Math.hypot(2.5, 2.5, 2.5), 6);
+  });
+});
+
+describe("boundsOf", () => {
+  const view = {
+    size: [4, 3, 2],
+    blocks: [1, 0, 0, 0, 2, 1, 1, 0],
+    subLevels: [],
+  } as unknown as SchematicView;
+  const quarterTurn: SubLevel = {
+    size: [2, 1, 1],
+    blocks: [0, 0, 0, 0],
+    position: [3, 2, 1],
+    orientation: [0, Math.SQRT1_2, 0, Math.SQRT1_2],
+  };
+
+  it("spans the blocks, and the whole size when there are none", () => {
+    expect(boundsOf(view)).toEqual({ low: [1, 0, 0], high: [3, 2, 2] });
+    expect(boundsOf({ ...view, blocks: [] })).toEqual({
+      low: [0, 0, 0],
+      high: [4, 3, 2],
+    });
+  });
+
+  it("reaches around a sub-level as the file turns it, not one without blocks", () => {
+    const { low, high } = boundsOf({ ...view, subLevels: [quarterTurn] });
+    close(low, [1, 0, -1]);
+    close(high, [4, 3, 2]);
+    const empty = { ...quarterTurn, blocks: [] };
+    expect(boundsOf({ ...view, subLevels: [empty] })).toEqual(boundsOf(view));
   });
 });

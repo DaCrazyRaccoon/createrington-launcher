@@ -1,10 +1,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Schematic } from "./generated/Schematic";
 import { invoke } from "@tauri-apps/api/core";
+import type { ItemCount } from "./generated/ItemCount";
 import type { SchematicBlock } from "./generated/SchematicBlock";
 import type { SchematicRow } from "./generated/SchematicRow";
 import type { SchematicView } from "./generated/SchematicView";
 import type { SchematicViewRow } from "./generated/SchematicViewRow";
+import type { SubLevel } from "./generated/SubLevel";
 import { invokeFor } from "./instances";
 
 export type {
@@ -13,6 +15,7 @@ export type {
   SchematicRow,
   SchematicView,
   SchematicViewRow,
+  SubLevel,
 };
 
 export interface Material {
@@ -313,15 +316,38 @@ function mostFirst(one: Material, other: Material): number {
     : one.name.localeCompare(other.name);
 }
 
-export function materialsOf(view: SchematicView): Material[] {
-  const blocks = new Map<string, string[]>();
-  for (const { name, listedAs } of view.palette) {
-    if (listedAs === null) continue;
-    const listed = blocks.get(listedAs);
-    if (!listed) blocks.set(listedAs, [name]);
-    else if (!listed.includes(name)) listed.push(name);
+function statesOf(stretches: number[][]): Set<number> {
+  const states = new Set<number>();
+  for (const blocks of stretches) {
+    for (let at = 3; at < blocks.length; at += 4) states.add(blocks[at]);
   }
-  return view.items
+  return states;
+}
+
+function* placedStatesOf(view: SchematicView): Generator<number> {
+  for (const blocks of [view.blocks, ...movingBlocksOf(view)]) {
+    for (let at = 3; at < blocks.length; at += 4) yield blocks[at];
+  }
+}
+
+function movingBlocksOf(view: SchematicView): number[][] {
+  return view.subLevels.map((part) => part.blocks);
+}
+
+function rowsOf(
+  view: SchematicView,
+  items: ItemCount[],
+  states: Set<number>,
+): Material[] {
+  const blocks = new Map<string, string[]>();
+  for (const state of states) {
+    const block = view.palette[state];
+    if (!block || block.listedAs === null) continue;
+    const listed = blocks.get(block.listedAs);
+    if (!listed) blocks.set(block.listedAs, [block.name]);
+    else if (!listed.includes(block.name)) listed.push(block.name);
+  }
+  return items
     .map(({ id, count }) => ({
       id,
       count,
@@ -332,10 +358,18 @@ export function materialsOf(view: SchematicView): Material[] {
     .sort(mostFirst);
 }
 
+export function materialsOf(view: SchematicView): Material[] {
+  return rowsOf(view, view.items, statesOf([view.blocks]));
+}
+
+export function movingMaterialsOf(view: SchematicView): Material[] {
+  return rowsOf(view, view.subLevelItems, statesOf(movingBlocksOf(view)));
+}
+
 export function unlistedBlocksOf(view: SchematicView): Material[] {
   const counts = new Map<string, number>();
-  for (let at = 3; at < view.blocks.length; at += 4) {
-    const block = view.palette[view.blocks[at]];
+  for (const state of placedStatesOf(view)) {
+    const block = view.palette[state];
     if (!block || block.listedAs !== null) continue;
     counts.set(block.name, (counts.get(block.name) ?? 0) + 1);
   }
@@ -352,8 +386,8 @@ export function unlistedBlocksOf(view: SchematicView): Material[] {
 
 export function placedBlocksOf(view: SchematicView): PlacedBlock[] {
   const counts = new Map<string, number>();
-  for (let at = 3; at < view.blocks.length; at += 4) {
-    const id = view.palette[view.blocks[at]]?.name;
+  for (const state of placedStatesOf(view)) {
+    const id = view.palette[state]?.name;
     if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return [...counts].map(([id, count]) => ({

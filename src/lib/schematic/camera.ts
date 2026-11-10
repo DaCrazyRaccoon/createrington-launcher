@@ -1,5 +1,6 @@
 import { mat4 } from "gl-matrix";
 import type { SchematicView } from "../schematics";
+import { cornersOf } from "./subLevels";
 import type { Box } from "./walking";
 
 export interface Orbit {
@@ -53,6 +54,15 @@ export function boundsOf(view: SchematicView): Bounds {
       const value = view.blocks[at + axis];
       low[axis] = Math.min(low[axis], value);
       high[axis] = Math.max(high[axis], value + 1);
+    }
+  }
+  for (const part of view.subLevels) {
+    if (part.blocks.length === 0) continue;
+    for (const corner of cornersOf(part)) {
+      for (let axis = 0; axis < 3; axis++) {
+        low[axis] = Math.min(low[axis], corner[axis]);
+        high[axis] = Math.max(high[axis], corner[axis]);
+      }
     }
   }
   if (low[0] === Infinity) return { low: [0, 0, 0], high: [...view.size] };
@@ -205,12 +215,17 @@ function hitBox(ray: Ray, box: Box): number | null {
   return near;
 }
 
+export interface RayHit {
+  cell: [number, number, number];
+  distance: number;
+}
+
 export function castRay(
   ray: Ray,
   size: [number, number, number],
   reach: number,
   boxesAt: (x: number, y: number, z: number) => Box[],
-): [number, number, number] | null {
+): RayHit | null {
   const whole: Box = { min: [0, 0, 0], max: size };
   const entry = hitBox(ray, whole);
   if (entry === null || entry > reach) return null;
@@ -241,7 +256,9 @@ export function castRay(
       const hit = hitBox(ray, placed);
       if (hit !== null && hit < nearest) nearest = hit;
     }
-    if (nearest <= reach) return [cell[0], cell[1], cell[2]];
+    if (nearest <= reach) {
+      return { cell: [cell[0], cell[1], cell[2]], distance: nearest };
+    }
     let axis = 0;
     if (tMax[1] < tMax[axis]) axis = 1;
     if (tMax[2] < tMax[axis]) axis = 2;

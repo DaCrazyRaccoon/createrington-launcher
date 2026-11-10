@@ -33,6 +33,8 @@ export interface Lighting {
   keepsEveryFace?: () => boolean;
 }
 
+export type PartLighting = Omit<Lighting, "extent">;
+
 export interface Animated {
   build: number;
   span: number;

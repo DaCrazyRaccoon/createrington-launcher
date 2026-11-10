@@ -64,6 +64,74 @@ fn block(pos: [i32; 3], index: i32, with_nbt: bool) -> Vec<u8> {
 
 /// A structure as Create writes it, packed: a 2 x 2 x 1 frame with a shaft, a stone, and air that is listed.
 pub(crate) fn structure_nbt() -> Vec<u8> {
+    packed(frame())
+}
+
+/// The same frame as Create writes it with Sable in the pack, packed: next to it a sub-level of a stone under a shaft, a quarter turn about the y axis, and one the file gives no place.
+pub(crate) fn moving_structure_nbt() -> Vec<u8> {
+    let mut root = frame();
+    root.extend(entry(
+        LIST,
+        "sub_levels",
+        &list_of_compounds(&[
+            turret(Some([0.5, 2.0, 0.25]), Some([0.0, 2.0, 0.0, 2.0])),
+            turret(None, Some([0.0, 0.0, 0.0, 1.0])),
+        ]),
+    ));
+    packed(root)
+}
+
+fn doubles(values: &[(&str, f64)]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for (name, value) in values {
+        bytes.extend(entry(DOUBLE, name, &value.to_be_bytes()));
+    }
+    bytes.push(END);
+    bytes
+}
+
+fn turret(position: Option<[f64; 3]>, orientation: Option<[f64; 4]>) -> Vec<u8> {
+    let palette = list_of_compounds(&[
+        state("minecraft:stone", &[]),
+        state("minecraft:air", &[]),
+        state("create:shaft", &[("axis", "x")]),
+    ]);
+    let blocks = list_of_compounds(&[
+        block([0, 0, 0], 0, false),
+        block([0, 1, 0], 2, true),
+        block([0, 2, 0], 1, false),
+    ]);
+    let mut part = entry(LIST, "size", &ints(&[1, 3, 1]));
+    part.extend(entry(LIST, "blocks", &blocks));
+    part.extend(entry(LIST, "palette", &palette));
+    part.extend(entry(LIST, "entities", &[END, 0, 0, 0, 0]));
+    part.extend(entry(11, "uuid", &[0, 0, 0, 1, 0, 0, 0, 7]));
+    if let Some([x, y, z]) = position {
+        part.extend(entry(
+            COMPOUND,
+            "position",
+            &doubles(&[("z", z), ("x", x), ("y", y)]),
+        ));
+    }
+    if let Some([x, y, z, w]) = orientation {
+        part.extend(entry(
+            COMPOUND,
+            "orientation",
+            &doubles(&[("z", z), ("x", x), ("w", w), ("y", y)]),
+        ));
+    }
+    part.push(END);
+    part
+}
+
+fn packed(mut root: Vec<u8>) -> Vec<u8> {
+    root.push(END);
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(&root).unwrap();
+    encoder.finish().unwrap()
+}
+
+fn frame() -> Vec<u8> {
     let palette = list_of_compounds(&[
         state("minecraft:air", &[]),
         state("create:shaft", &[("axis", "y"), ("waterlogged", "false")]),
@@ -80,10 +148,124 @@ pub(crate) fn structure_nbt() -> Vec<u8> {
     root.extend(entry(LIST, "entities", &[END, 0, 0, 0, 0]));
     root.extend(entry(LIST, "blocks", &blocks));
     root.extend(entry(LIST, "palette", &palette));
-    root.push(END);
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-    encoder.write_all(&root).unwrap();
-    encoder.finish().unwrap()
+    root
+}
+
+#[test]
+fn the_sub_levels_are_read_into_the_same_palette_with_their_place_and_turn() {
+    let bytes = unpack(&moving_structure_nbt()).unwrap();
+    let structure = read(&bytes).unwrap();
+    assert_eq!(structure.size, [2, 2, 1]);
+    assert_eq!(structure.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2]);
+    let names: Vec<&str> = structure
+        .palette
+        .iter()
+        .map(|state| state.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "minecraft:air",
+            "create:shaft",
+            "minecraft:stone",
+            "minecraft:stone",
+            "minecraft:air",
+            "create:shaft"
+        ]
+    );
+    assert_eq!(structure.palette[5].properties["axis"], "x");
+    let [part] = structure.sub_levels.as_slice() else {
+        panic!("one sub-level has a place: {:?}", structure.sub_levels);
+    };
+    assert_eq!(part.size, [1, 3, 1]);
+    assert_eq!(part.blocks, vec![0, 0, 0, 3, 0, 1, 0, 5]);
+    assert_eq!(part.position, [0.5, 2.0, 0.25]);
+    let half = 0.5f64.sqrt();
+    for (read, wanted) in part.orientation.iter().zip([0.0, half, 0.0, half]) {
+        assert!((read - wanted).abs() < 1e-12, "{:?}", part.orientation);
+    }
+    assert_eq!(structure.moving_blocks(), [part.blocks.as_slice()]);
+    assert_eq!(measure(&bytes).unwrap(), ([2, 2, 1], 4));
+    for end in 0..bytes.len() - 1 {
+        assert!(read(&bytes[..end]).is_err(), "cut at {end}");
+    }
+}
+
+#[test]
+fn a_sub_level_without_a_usable_place_or_a_structure_is_left_out() {
+    let with = |parts: &[Vec<u8>]| {
+        let mut root = frame();
+        root.extend(entry(LIST, "sub_levels", &list_of_compounds(parts)));
+        root.push(END);
+        read(&root).unwrap()
+    };
+    let upright = Some([0.0, 0.0, 0.0, 1.0]);
+    for part in [
+        turret(Some([0.0, 0.0, 0.0]), None),
+        turret(Some([0.0, 0.0, 0.0]), Some([0.0, 0.0, 0.0, 0.0])),
+        turret(Some([0.0, f64::NAN, 0.0]), upright),
+        turret(Some([0.0, 0.0, 1e300]), upright),
+        turret(Some([0.0, 0.0, 0.0]), Some([f64::INFINITY, 0.0, 0.0, 1.0])),
+        compound(&[
+            entry(
+                COMPOUND,
+                "position",
+                &doubles(&[("x", 0.0), ("y", 0.0), ("z", 0.0)]),
+            ),
+            entry(
+                COMPOUND,
+                "orientation",
+                &doubles(&[("x", 0.0), ("y", 0.0), ("z", 0.0), ("w", 1.0)]),
+            ),
+        ]),
+    ] {
+        let structure = with(&[part]);
+        assert!(structure.sub_levels.is_empty());
+        assert_eq!(structure.palette.len(), 3);
+    }
+    let mut nested = turret(Some([0.0, 0.0, 0.0]), upright);
+    nested.pop();
+    nested.extend(entry(
+        LIST,
+        "sub_levels",
+        &list_of_compounds(&[turret(Some([0.0, 0.0, 0.0]), upright)]),
+    ));
+    nested.push(END);
+    assert_eq!(with(&[nested]).sub_levels.len(), 1);
+
+    let mut numbers = frame();
+    numbers.extend(entry(LIST, "sub_levels", &ints(&[1, 2, 3])));
+    numbers.push(END);
+    assert!(read(&numbers).unwrap().sub_levels.is_empty());
+}
+
+#[test]
+fn a_block_outside_its_sub_level_is_refused() {
+    let palette = list_of_compounds(&[state("minecraft:stone", &[])]);
+    for (pos, index) in [([0, 1, 0], 0), ([0, 0, 0], 3)] {
+        let mut part = entry(LIST, "size", &ints(&[1, 1, 1]));
+        part.extend(entry(LIST, "palette", &palette));
+        part.extend(entry(
+            LIST,
+            "blocks",
+            &list_of_compounds(&[block(pos, index, false)]),
+        ));
+        part.extend(entry(
+            COMPOUND,
+            "position",
+            &doubles(&[("x", 0.0), ("y", 0.0), ("z", 0.0)]),
+        ));
+        part.extend(entry(
+            COMPOUND,
+            "orientation",
+            &doubles(&[("x", 0.0), ("y", 0.0), ("z", 0.0), ("w", 1.0)]),
+        ));
+        part.push(END);
+        let mut root = frame();
+        root.extend(entry(LIST, "sub_levels", &list_of_compounds(&[part])));
+        root.push(END);
+        assert_eq!(read(&root), Err(NbtError::BadBlock), "{pos:?} {index}");
+    }
 }
 
 #[test]
