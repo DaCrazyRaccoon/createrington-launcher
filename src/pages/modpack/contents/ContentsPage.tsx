@@ -5,7 +5,7 @@ import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-
 import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 import type { MainAction } from "@/hooks/use-main-action";
-import { useRowWindow } from "@/hooks/use-row-window";
+import { useVirtualRows } from "@/hooks/use-virtual-rows";
 import {
   contentKey,
   detailProjectOf,
@@ -99,13 +99,11 @@ export function ContentsPage({
   const shown = contents.items.filter(
     (item) => (tab === "all" || item.folder === tab) && matches(item, search),
   );
-  const range = useRowWindow(scroller, shown.length, ROW_SIZES);
-  const start = Math.min(range.start, shown.length);
-  const end = Math.min(range.end, shown.length);
-  const spacers = {
-    before: start * ROW_HEIGHT,
-    after: (shown.length - end) * ROW_HEIGHT,
-  };
+  const { start, end, spacers } = useVirtualRows(
+    scroller,
+    shown.length,
+    ROW_SIZES,
+  );
   const takesDrops =
     managed &&
     !contents.loading &&

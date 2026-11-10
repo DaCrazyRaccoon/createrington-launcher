@@ -2,8 +2,8 @@ import { useCallback, useMemo, useRef } from "react";
 import { Checkbox } from "@createrington/ui";
 import { Trash2 } from "lucide-react";
 import type { Downloads } from "@/hooks/use-downloads";
-import { useRowWindow } from "@/hooks/use-row-window";
 import { useToday } from "@/hooks/use-today";
+import { useVirtualRows } from "@/hooks/use-virtual-rows";
 import {
   detailOf,
   finishedLabel,
@@ -65,13 +65,11 @@ export function HistoryTable({
 }: HistoryTableProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const { history } = downloads;
-  const range = useRowWindow(scroller, history.length, ROW_SIZES);
-  const start = Math.min(range.start, history.length);
-  const end = Math.min(range.end, history.length);
-  const spacers = {
-    before: start * ROW_HEIGHT,
-    after: (history.length - end) * ROW_HEIGHT,
-  };
+  const { start, end, spacers } = useVirtualRows(
+    scroller,
+    history.length,
+    ROW_SIZES,
+  );
   const all = history.length > 0 && chosen === history.length;
   const some = chosen > 0 && !all;
   const today = useToday();

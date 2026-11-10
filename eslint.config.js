@@ -69,6 +69,14 @@ export default defineConfig([
     },
   },
   {
+    // The two homes of TanStack Virtual. The rule only says the React Compiler
+    // would skip them, and the launcher does not run the compiler.
+    files: ["src/hooks/use-virtual-rows.ts", "src/components/ui/tile-grid.tsx"],
+    rules: {
+      "react-hooks/incompatible-library": "off",
+    },
+  },
+  {
     files: ["src/**/*.{ts,tsx}"],
     plugins: {
       launcher: {
