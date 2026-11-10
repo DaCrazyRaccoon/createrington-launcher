@@ -25,6 +25,7 @@ use crate::{
     adapters::{Keyring, ManagedSession},
     commands::{
         launcher::PendingCrash,
+        settings::PendingSetAside,
         shortcuts::PendingLaunch,
         update::{PendingUpdate, ShortcutStart, UpdateProgress},
     },
@@ -91,8 +92,10 @@ pub fn run() {
                 window: window_settings,
                 verbose_logging: verbose,
                 parallel_downloads: parallel,
+                set_aside,
             } = tauri::async_runtime::block_on(app.state::<Game>().start_settings());
             plugins::set_verbose(verbose);
+            app.manage(PendingSetAside::new(set_aside.as_deref()));
             let note = CrashNote::in_folder(&layout.data());
             let crashed = note.take().unwrap_or_else(|error| {
                 log::warn!("could not read whether the launcher crashed: {error}");
@@ -306,6 +309,7 @@ pub fn run() {
             commands::game::game_last_played,
             commands::game::game_playtime,
             commands::game::log_share,
+            commands::settings::settings_set_aside_take,
             commands::settings::launcher_settings_get,
             commands::settings::launcher_settings_save,
             commands::settings::launcher_overrides_get,

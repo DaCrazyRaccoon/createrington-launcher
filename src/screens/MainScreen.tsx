@@ -20,6 +20,7 @@ import { useInstanceOpening } from "@/screens/hooks/use-instance-opening";
 import { useCrashNotice } from "@/screens/hooks/use-crash-notice";
 import { useMainNotices } from "@/screens/hooks/use-main-notices";
 import { usePackPages } from "@/screens/hooks/use-pack-pages";
+import { useSetAsideNotice } from "@/screens/hooks/use-set-aside-notice";
 import {
   usePendingRequests,
   type PendingJoin,
@@ -148,6 +149,7 @@ export function MainScreen({
     contentUpdates: updates.size,
   });
   useCrashNotice(() => openSettings("troubleshooting"));
+  useSetAsideNotice();
   const { servers, screenshots, saves, schematics, schematicsShown, logShare } =
     useGamePages({ instance: instance.id, page: navigation.page, action });
   const downloads = useDownloads(instance.id, modpack.name, action);

@@ -192,6 +192,38 @@ async fn unreadable_settings_fall_back_to_the_defaults() {
 }
 
 #[tokio::test]
+async fn a_file_without_valid_settings_is_set_aside_at_start_and_an_older_one_replaced() {
+    let dir = scratch_dir("settings-at-start");
+    let path = dir.join("settings.json");
+    let kept = dir.join("settings.json.broken");
+
+    let (read, set_aside) = load_at_start::<LauncherSettings>(&path).await;
+    assert_eq!(read, LauncherSettings::default());
+    assert_eq!(set_aside, None);
+
+    std::fs::write(&path, br#"{"memoryMb":4096}"#).unwrap();
+    let (read, set_aside) = load_at_start::<LauncherSettings>(&path).await;
+    assert_eq!(read.memory_mb, Some(4096));
+    assert_eq!(set_aside, None);
+
+    std::fs::write(&kept, b"an older broken file").unwrap();
+    std::fs::write(&path, b"{\"memoryMb\": 4096,}").unwrap();
+    let (read, set_aside) = load_at_start::<LauncherSettings>(&path).await;
+    assert_eq!(read, LauncherSettings::default());
+    assert_eq!(set_aside.as_deref(), Some(kept.as_path()));
+    assert!(!path.exists());
+    assert_eq!(std::fs::read(&kept).unwrap(), b"{\"memoryMb\": 4096,}");
+
+    let unreadable = dir.join("unreadable.json");
+    std::fs::create_dir_all(&unreadable).unwrap();
+    let (read, set_aside) = load_at_start::<LauncherSettings>(&unreadable).await;
+    assert_eq!(read, LauncherSettings::default());
+    assert_eq!(set_aside, None);
+    assert!(unreadable.is_dir());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn a_change_starts_from_the_defaults_without_a_valid_file_and_refuses_one_it_cannot_read() {
     let dir = scratch_dir("settings-to-change");
     let path = dir.join("settings.json");
@@ -201,6 +233,11 @@ async fn a_change_starts_from_the_defaults_without_a_valid_file_and_refuses_one_
     std::fs::write(&path, b"{\"memoryMb\":").unwrap();
     let read: LauncherSettings = load_to_change(&path).await.unwrap();
     assert_eq!(read, LauncherSettings::default());
+    assert!(!path.exists());
+    assert_eq!(
+        std::fs::read(dir.join("settings.json.broken")).unwrap(),
+        b"{\"memoryMb\":"
+    );
 
     std::fs::write(&path, br#"{"memoryMb":4096}"#).unwrap();
     let read: LauncherSettings = load_to_change(&path).await.unwrap();

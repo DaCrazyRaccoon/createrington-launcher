@@ -124,6 +124,14 @@ export function getLauncherSettings(): Promise<LauncherValues> {
   return invoke<LauncherValues>("launcher_settings_get");
 }
 
+export function takeSetAsideSettings(): Promise<string | null> {
+  return invoke<string | null>("settings_set_aside_take");
+}
+
+export function setAsideText(kept: string): string {
+  return `The launcher settings could not be read, so the defaults apply. The old file is kept as ${kept}.`;
+}
+
 export function saveLauncherSettings(
   change: LauncherChange,
 ): Promise<LauncherValues> {

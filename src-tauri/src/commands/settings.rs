@@ -1,3 +1,8 @@
+use std::{
+    path::Path,
+    sync::{Mutex, PoisonError},
+};
+
 use launcher_game::{
     Game, GameFailure, InstanceOptions, InterfaceScale, JvmContext, LastView, LauncherChange,
     LauncherValues, Opening, OptionsChange, Overrides,
@@ -29,6 +34,26 @@ impl Context {
             others: &self.others,
         }
     }
+}
+
+pub struct PendingSetAside(Mutex<Option<String>>);
+
+impl PendingSetAside {
+    pub fn new(kept: Option<&Path>) -> Self {
+        let name = kept
+            .and_then(Path::file_name)
+            .map(|name| name.to_string_lossy().into_owned());
+        Self(Mutex::new(name))
+    }
+}
+
+#[tauri::command]
+pub fn settings_set_aside_take(pending: State<'_, PendingSetAside>) -> Option<String> {
+    pending
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
 }
 
 #[tauri::command]

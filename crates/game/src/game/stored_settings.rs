@@ -191,10 +191,11 @@ impl Game {
         AutoBackups::of(&launcher, &own)
     }
 
-    /// What the launcher needs from its settings at start, in one read.
+    /// What the launcher needs from its settings at start, in one read. A file that holds no valid settings is set aside first, so the next save does not replace what the player wrote in it.
     pub async fn start_settings(&self) -> StartSettings {
         let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        let (launcher, set_aside): (LauncherSettings, _) =
+            settings::load_at_start(&self.settings).await;
         StartSettings {
             window: WindowSettings {
                 interface_scale: launcher.interface_scale,
@@ -203,6 +204,7 @@ impl Game {
             },
             verbose_logging: launcher.verbose_logging,
             parallel_downloads: launcher.parallel_downloads,
+            set_aside,
         }
     }
 
