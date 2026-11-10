@@ -2,6 +2,7 @@ use std::{path::Path, sync::Arc};
 
 use launcher_api::ProjectSource;
 use launcher_content::Modrinth;
+use launcher_core::startup::Startup;
 use launcher_install::{
     InstallFailure, Installers, Instance, InstanceId, InstanceProject, Instances, LoaderKind,
     LoaderVersion, PackFilePreview,
@@ -15,8 +16,11 @@ use crate::error::{OpenFailure, ShellError};
 #[tauri::command]
 pub async fn instances_list(
     instances: State<'_, Instances>,
+    startup: State<'_, Startup>,
 ) -> Result<Vec<Instance>, InstallFailure> {
-    Ok(instances.list().await?)
+    let listed = instances.list().await?;
+    startup.instances_listed();
+    Ok(listed)
 }
 
 #[tauri::command]

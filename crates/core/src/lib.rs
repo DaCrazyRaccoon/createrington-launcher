@@ -7,4 +7,5 @@ pub mod instance;
 pub mod launch;
 pub mod link;
 pub mod notes;
+pub mod startup;
 pub mod update;

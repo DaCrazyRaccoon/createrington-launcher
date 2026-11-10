@@ -10,7 +10,7 @@ use std::{convert::Infallible, sync::Arc};
 
 use launcher_auth::{AccountsFile, Auth, Build, KeyringStore, KeyringVault, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
-use launcher_core::{config, crash::CrashNote, launch::LaunchRequest};
+use launcher_core::{config, crash::CrashNote, launch::LaunchRequest, startup::Startup};
 use launcher_game::{Game, LogShare, StartSettings, WindowSettings};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
 use launcher_presence::Presence;
@@ -36,6 +36,7 @@ const ACCOUNTS_FILE: &str = "accounts.json";
 const SHORTCUT_ICONS: &str = "shortcuts";
 
 pub fn run() {
+    let startup = Startup::begin();
     plugins::log_panics();
 
     let build = Build {
@@ -67,6 +68,7 @@ pub fn run() {
     let launched = launch.as_ref().map(|request| request.instance.clone());
 
     builder
+        .manage(startup)
         .manage(PendingUpdate::default())
         .manage(UpdateProgress::default())
         .manage(ShortcutStart(launch.is_some()))
@@ -199,6 +201,7 @@ pub fn run() {
                 }
                 built.show()?;
             }
+            app.state::<Startup>().window_shown();
             let info = config::launcher_info();
             log::info!(
                 "launcher {} started on the {:?} channel, verbose logging {}",
