@@ -19,7 +19,7 @@ pub enum Restored {
     Failed,
 }
 
-/// The points of one start, each counted from the process start and kept the first time it is reached.
+/// The points of one start, each counted from [`Startup::begin`] and kept the first time it is reached.
 #[derive(Debug)]
 pub struct Startup {
     began: Instant,
@@ -30,7 +30,7 @@ pub struct Startup {
 }
 
 impl Startup {
-    /// Starts counting. Call it first thing in `main`.
+    /// Starts counting. Call it first thing in the shell's `run`.
     pub fn begin() -> Self {
         Self {
             began: Instant::now(),
@@ -56,8 +56,7 @@ impl Startup {
         self.report();
     }
 
-    /// The line for the log, once every point this start can reach is stamped.
-    pub fn summary(&self) -> Option<String> {
+    fn summary(&self) -> Option<String> {
         let window = *self.window.get()?;
         let (session, restored) = *self.session.get()?;
         let session = match restored {
