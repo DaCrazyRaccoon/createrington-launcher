@@ -61,7 +61,7 @@ pub struct ItemCount {
     pub count: u32,
 }
 
-/// A part of a schematic that moves on its own in the game, such as a turret on a swivel bearing: a box of blocks with its own place and turn. Sable calls it a sub-level.
+/// A part of a schematic that moves on its own in the game: a box of blocks with its own place and turn. Either what Sable calls a sub-level, such as a turret on a swivel bearing, or the blocks a contraption carries, such as a cannon's barrel or what a bearing turns.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -102,11 +102,11 @@ pub struct SchematicView {
     pub translucent: Vec<String>,
     /// The block IDs no jar of the instance describes.
     pub missing: Vec<String>,
-    /// The parts of the build that move on their own, each drawn where the file places it.
+    /// The parts of the build that move on their own, each drawn where the file places it: the sub-levels, then the blocks of the contraptions, those of a contraption inside a sub-level placed and turned with it. A contraption is drawn when it hangs on a bearing, a piston, a pulley, a gantry or a cannon mount, or is a loose one of Create; one of another kind, and one that rides a cart, is left out.
     pub sub_levels: Vec<SubLevel>,
-    /// What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all. Blocks of the main structure alone: none of the entities, and none of the sub-levels, which the cannon does not print.
+    /// What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all, and for the entities of the main structure an item frame with its item, an armor stand with what it wears, a blueprint, a diagram, and glue by its durability. None of the sub-levels and none of what a contraption carries: the cannon prints neither.
     pub items: Vec<ItemCount>,
-    /// What the sub-levels take to build together, counted by the same rules as `items`.
+    /// What the sub-levels and the contraptions take to build together, their blocks and the entities of the sub-levels, counted by the same rules as `items`.
     pub sub_level_items: Vec<ItemCount>,
     /// The English name of each block ID and item ID whose mod names it.
     pub names: BTreeMap<String, String>,
@@ -144,7 +144,7 @@ pub(super) fn drawn_as_items(
         .chain(flaps::TUNNELS)
         .collect();
     structure
-        .entities
+        .block_entities
         .iter()
         .filter(|name| !drawn_in_code.contains(name.as_str()))
         .cloned()
@@ -227,10 +227,13 @@ pub(super) fn view(
         .flat_map(|index| swapped[*index].values().cloned())
         .collect();
     let mut item_ids = Items::of(index);
-    let checklist = checklist::of(&structure.palette, &[&structure.blocks], &mut |id| {
+    let mut checklist = checklist::of(&structure.palette, &[&structure.blocks], &mut |id| {
         item_ids.has(id)
     });
-    let moving_checklist = checklist::of(&structure.palette, &moving, &mut |id| item_ids.has(id));
+    let mut moving_checklist =
+        checklist::of(&structure.palette, &moving, &mut |id| item_ids.has(id));
+    checklist::add_entities(&mut checklist.items, &structure.entities);
+    checklist::add_entities(&mut moving_checklist.items, &structure.moving_entities);
     let listed: BTreeSet<String> = checklist
         .items
         .keys()

@@ -76,7 +76,7 @@ pub(crate) fn apply(structure: &mut Structure, swaps: &Swaps, targets: &Targets)
             }
         }
     }
-    structure.entities = std::mem::take(&mut structure.entities)
+    structure.block_entities = std::mem::take(&mut structure.block_entities)
         .into_iter()
         .map(|name| swaps.get(&name).cloned().unwrap_or(name))
         .filter(|name| !structure::is_empty_block(name))
@@ -102,7 +102,7 @@ pub(crate) fn apply(structure: &mut Structure, swaps: &Swaps, targets: &Targets)
     }
 }
 
-/// The file with its palettes swapped, those of its sub-levels too, and nothing else changed. A swapped block keeps every property it had, also those its blockstate file does not name, such as `waterlogged`: the game reads the ones the new block has, passes over the rest, and gives the new block's other ones their defaults.
+/// The file with its palettes swapped, those of its sub-levels and of the blocks its contraptions carry too, and nothing else changed. A swapped block keeps every property it had, also those its blockstate file does not name, such as `waterlogged`: the game reads the ones the new block has, passes over the rest, and gives the new block's other ones their defaults.
 pub(crate) fn rewrite(bytes: &[u8], swaps: &Swaps) -> Result<Vec<u8>, NbtError> {
     let (name, mut root) = nbt::read(bytes)?;
     swap_template(&mut root, swaps);
@@ -121,6 +121,16 @@ fn swap_template(template: &mut Tag, swaps: &Swaps) {
     if let Some(Tag::List(_, palettes)) = template.get_mut("palettes") {
         for palette in palettes {
             if let Tag::List(_, entries) = palette {
+                swap_palette(entries, swaps);
+            }
+        }
+    }
+    if let Some(Tag::List(_, entities)) = template.get_mut("entities") {
+        for entity in entities {
+            let carried = ["nbt", "Contraption", "Blocks", "Palette"]
+                .into_iter()
+                .try_fold(entity, |tag, key| tag.get_mut(key));
+            if let Some(Tag::List(_, entries)) = carried {
                 swap_palette(entries, swaps);
             }
         }
@@ -148,9 +158,37 @@ mod tests {
     use super::*;
     use crate::structure::{
         self,
-        tests::{moving_structure_nbt, structure_nbt},
+        tests::{carrying_structure_nbt, moving_structure_nbt, structure_nbt},
         unpack,
     };
+
+    #[test]
+    fn a_swap_reaches_the_blocks_a_contraption_carries() {
+        let bytes = unpack(&carrying_structure_nbt()).unwrap();
+        let before = structure::read(&bytes).unwrap();
+        assert_eq!(before.sub_levels.len(), 3);
+        let swaps: Swaps = [("create:shaft".to_owned(), "create:stairs".to_owned())].into();
+        let written = rewrite(&bytes, &swaps).unwrap();
+        let read = structure::read(&written).unwrap();
+        assert_eq!(read.palette[6].name, "minecraft:stone");
+        assert_eq!(read.palette[7].name, "create:stairs");
+        assert_eq!(read.palette[7].properties["axis"], "z");
+        assert_eq!(read.palette[9].name, "create:stairs");
+        assert_eq!(read.sub_levels, before.sub_levels);
+        assert_eq!(rewrite(&bytes, &Swaps::new()).unwrap(), bytes);
+
+        let mut drawn = before.clone();
+        apply(&mut drawn, &swaps, &targets());
+        assert_eq!(drawn.palette[9].name, "create:stairs");
+        assert_eq!(drawn.palette[9].properties["facing"], "east");
+        assert_eq!(drawn.sub_levels, before.sub_levels);
+
+        let mut cleared = before.clone();
+        let to_air: Swaps = [("minecraft:stone".to_owned(), "minecraft:air".to_owned())].into();
+        apply(&mut cleared, &to_air, &Targets::new());
+        assert_eq!(cleared.sub_levels[1].blocks, vec![1, 0, 0, 7]);
+        assert_eq!(cleared.sub_levels[2].blocks, vec![1, 0, 0, 9]);
+    }
 
     fn targets() -> Targets {
         let stairs = serde_json::json!({"variants": {"facing=east,half=bottom": {"model": "a"}, "facing=north,half=top": {"model": "b"}}});
@@ -204,7 +242,10 @@ mod tests {
         assert_eq!(drawn.palette[1].properties["facing"], "east");
         assert_eq!(drawn.palette[1].properties["half"], "bottom");
         assert_eq!(drawn.palette[1].properties["axis"], "y");
-        assert_eq!(drawn.entities.iter().collect::<Vec<_>>(), ["create:stairs"]);
+        assert_eq!(
+            drawn.block_entities.iter().collect::<Vec<_>>(),
+            ["create:stairs"]
+        );
 
         let mut cleared = before.clone();
         let to_air: Swaps = [
@@ -214,7 +255,7 @@ mod tests {
         .into();
         apply(&mut cleared, &to_air, &Targets::new());
         assert!(cleared.blocks.is_empty());
-        assert!(cleared.entities.is_empty());
+        assert!(cleared.block_entities.is_empty());
         let read = structure::read(&rewrite(&bytes, &to_air).unwrap()).unwrap();
         assert!(read.blocks.is_empty());
     }

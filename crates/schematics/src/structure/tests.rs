@@ -91,6 +91,21 @@ fn doubles(values: &[(&str, f64)]) -> Vec<u8> {
 }
 
 fn turret(position: Option<[f64; 3]>, orientation: Option<[f64; 4]>) -> Vec<u8> {
+    turret_with(position, orientation, &[])
+}
+
+fn entity_list(entities: &[Vec<u8>]) -> Vec<u8> {
+    if entities.is_empty() {
+        return vec![END, 0, 0, 0, 0];
+    }
+    list_of_compounds(entities)
+}
+
+fn turret_with(
+    position: Option<[f64; 3]>,
+    orientation: Option<[f64; 4]>,
+    entities: &[Vec<u8>],
+) -> Vec<u8> {
     let palette = list_of_compounds(&[
         state("minecraft:stone", &[]),
         state("minecraft:air", &[]),
@@ -104,7 +119,7 @@ fn turret(position: Option<[f64; 3]>, orientation: Option<[f64; 4]>) -> Vec<u8> 
     let mut part = entry(LIST, "size", &ints(&[1, 3, 1]));
     part.extend(entry(LIST, "blocks", &blocks));
     part.extend(entry(LIST, "palette", &palette));
-    part.extend(entry(LIST, "entities", &[END, 0, 0, 0, 0]));
+    part.extend(entry(LIST, "entities", &entity_list(entities)));
     part.extend(entry(11, "uuid", &[0, 0, 0, 1, 0, 0, 0, 7]));
     if let Some([x, y, z]) = position {
         part.extend(entry(
@@ -132,6 +147,10 @@ fn packed(mut root: Vec<u8>) -> Vec<u8> {
 }
 
 fn frame() -> Vec<u8> {
+    frame_with(&[])
+}
+
+fn frame_with(entities: &[Vec<u8>]) -> Vec<u8> {
     let palette = list_of_compounds(&[
         state("minecraft:air", &[]),
         state("create:shaft", &[("axis", "y"), ("waterlogged", "false")]),
@@ -145,7 +164,7 @@ fn frame() -> Vec<u8> {
     let mut root = vec![COMPOUND, 0, 0];
     root.extend(entry(INT, "DataVersion", &3955i32.to_be_bytes()));
     root.extend(entry(LIST, "size", &ints(&[2, 2, 1])));
-    root.extend(entry(LIST, "entities", &[END, 0, 0, 0, 0]));
+    root.extend(entry(LIST, "entities", &entity_list(entities)));
     root.extend(entry(LIST, "blocks", &blocks));
     root.extend(entry(LIST, "palette", &palette));
     root
@@ -278,7 +297,7 @@ fn a_structure_is_read_without_its_air() {
     assert_eq!(structure.palette[1].properties["axis"], "y");
     assert_eq!(structure.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2]);
     assert_eq!(
-        structure.entities.iter().collect::<Vec<_>>(),
+        structure.block_entities.iter().collect::<Vec<_>>(),
         ["create:shaft"]
     );
     assert_eq!(measure(&bytes).unwrap(), ([2, 2, 1], 2));
@@ -734,6 +753,349 @@ fn a_block_outside_the_structure_or_the_palette_is_refused() {
         root.push(END);
         assert_eq!(read(&root), Err(NbtError::BadBlock), "{pos:?} {index}");
     }
+}
+
+fn entity(pos: [f64; 3], uuid: i32, id: &str, mut nbt: Vec<u8>) -> Vec<u8> {
+    let mut place = vec![DOUBLE];
+    place.extend(3i32.to_be_bytes());
+    for part in pos {
+        place.extend(part.to_be_bytes());
+    }
+    nbt.extend(entry(STRING, "id", &string(id)));
+    nbt.extend(entry(INT_ARRAY, "UUID", &ints(&[0, 0, 0, uuid])[1..]));
+    nbt.push(END);
+    let mut bytes = entry(LIST, "pos", &place);
+    bytes.extend(entry(LIST, "blockPos", &ints(&[0, 0, 0])));
+    bytes.extend(entry(COMPOUND, "nbt", &nbt));
+    bytes.push(END);
+    bytes
+}
+
+fn carrying(blocks: &[([i32; 3], i32)]) -> Vec<u8> {
+    let palette = list_of_compounds(&[
+        state("minecraft:stone", &[]),
+        state("create:shaft", &[("axis", "z")]),
+    ]);
+    let listed: Vec<Vec<u8>> = blocks
+        .iter()
+        .map(|([x, y, z], state)| {
+            let packed = (i64::from(*x) & 0x3ff_ffff) << 38
+                | (i64::from(*z) & 0x3ff_ffff) << 12
+                | (i64::from(*y) & 0xfff);
+            let mut bytes = entry(INT, "State", &state.to_be_bytes());
+            bytes.extend(entry(4, "Pos", &packed.to_be_bytes()));
+            bytes.push(END);
+            bytes
+        })
+        .collect();
+    let mut held = entry(LIST, "Palette", &palette);
+    held.extend(entry(LIST, "BlockList", &list_of_compounds(&listed)));
+    held.push(END);
+    let mut contraption = entry(STRING, "Type", &string("create:bearing"));
+    contraption.extend(entry(COMPOUND, "Blocks", &held));
+    contraption.push(END);
+    entry(COMPOUND, "Contraption", &contraption)
+}
+
+fn on_a_bearing(angle: f32, axis: &str, blocks: &[([i32; 3], i32)]) -> Vec<u8> {
+    let mut nbt = carrying(blocks);
+    nbt.extend(entry(FLOAT, "Angle", &angle.to_be_bytes()));
+    nbt.extend(entry(STRING, "Axis", &string(axis)));
+    nbt
+}
+
+fn on_a_cannon_mount(yaw: f32, pitch: f32, initial: &str, blocks: &[([i32; 3], i32)]) -> Vec<u8> {
+    let mut nbt = carrying(blocks);
+    nbt.extend(entry(FLOAT, "Yaw", &yaw.to_be_bytes()));
+    nbt.extend(entry(FLOAT, "Pitch", &pitch.to_be_bytes()));
+    nbt.extend(entry(STRING, "InitialOrientation", &string(initial)));
+    nbt
+}
+
+fn middle_of(part: &SubLevel, block: usize) -> [f64; 3] {
+    let cell = &part.blocks[block * 4..block * 4 + 3];
+    let middle = [
+        f64::from(cell[0]) + 0.5,
+        f64::from(cell[1]) + 0.5,
+        f64::from(cell[2]) + 0.5,
+    ];
+    let turned = entities::turned(part.orientation, middle);
+    [
+        part.position[0] + turned[0],
+        part.position[1] + turned[1],
+        part.position[2] + turned[2],
+    ]
+}
+
+fn assert_near(read: [f64; 3], wanted: [f64; 3]) {
+    for (one, other) in read.iter().zip(wanted) {
+        assert!((one - other).abs() < 1e-9, "{read:?} is not {wanted:?}");
+    }
+}
+
+const STATIONARY: &str = "create:stationary_contraption";
+const PITCH: &str = "createbigcannons:pitch_contraption";
+
+/// The frame with contraptions, packed: a stone and a shaft on a bearing next to it, and a sub-level that holds a cannon of the same two blocks.
+pub(crate) fn carrying_structure_nbt() -> Vec<u8> {
+    let blocks = [([0, 0, 0], 0), ([1, 0, 0], 1)];
+    let mut root = frame_with(&[entity(
+        [1.0, 1.0, 0.0],
+        1,
+        STATIONARY,
+        on_a_bearing(0.0, "Y", &blocks),
+    )]);
+    root.extend(entry(
+        LIST,
+        "sub_levels",
+        &list_of_compounds(&[turret_with(
+            Some([0.5, 2.0, 0.25]),
+            Some([0.0, 0.0, 0.0, 1.0]),
+            &[entity(
+                [0.5, 1.0, 0.5],
+                2,
+                PITCH,
+                on_a_cannon_mount(0.0, 0.0, "SOUTH", &blocks),
+            )],
+        )]),
+    ));
+    packed(root)
+}
+
+#[test]
+fn what_a_bearing_turns_is_read_as_a_part_turned_about_the_middle_of_its_anchor() {
+    let blocks = [
+        ([0, 0, 0], 0),
+        ([1, 0, 0], 1),
+        ([0, 0, -2], 0),
+        ([5, 5, 5], 7),
+    ];
+    let mut root = frame_with(&[entity(
+        [1.0, 1.0, 0.0],
+        1,
+        STATIONARY,
+        on_a_bearing(90.0, "Y", &blocks),
+    )]);
+    root.push(END);
+    let structure = read(&root).unwrap();
+    assert_eq!(structure.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2]);
+    let [part] = structure.sub_levels.as_slice() else {
+        panic!("one contraption: {:?}", structure.sub_levels);
+    };
+    assert_eq!(part.size, [2, 1, 3]);
+    assert_eq!(part.blocks, vec![0, 0, 2, 3, 1, 0, 2, 4, 0, 0, 0, 3]);
+    assert_eq!(structure.palette[3].name, "minecraft:stone");
+    assert_eq!(structure.palette[4].properties["axis"], "z");
+    assert_near(middle_of(part, 0), [1.5, 1.5, 0.5]);
+    assert_near(middle_of(part, 1), [1.5, 1.5, -0.5]);
+    assert_near(middle_of(part, 2), [-0.5, 1.5, 0.5]);
+    assert_eq!(structure.entities.len(), 1);
+    assert_eq!(structure.entities[0].id, STATIONARY);
+    assert_eq!(measure(&root).unwrap(), ([2, 2, 1], 5));
+    for end in 0..root.len() - 1 {
+        assert!(read(&root[..end]).is_err(), "cut at {end}");
+    }
+
+    let mut still = frame_with(&[entity(
+        [1.0, 1.0, 0.0],
+        1,
+        "create:gantry_contraption",
+        on_a_bearing(90.0, "Y", &blocks),
+    )]);
+    still.push(END);
+    let structure = read(&still).unwrap();
+    assert_near(middle_of(&structure.sub_levels[0], 1), [2.5, 1.5, 0.5]);
+}
+
+#[test]
+fn a_cannon_inside_a_sub_level_is_pitched_then_placed_and_turned_with_it() {
+    let barrel = [([0, 0, 0], 0), ([0, 0, -1], 1), ([1, 0, 0], 0)];
+    let half = 0.5f64.sqrt();
+    let with = |yaw: f32, pitch: f32, initial: &str| {
+        let cannon = entity(
+            [0.5, 1.0, 0.5],
+            1,
+            PITCH,
+            on_a_cannon_mount(yaw, pitch, initial, &barrel),
+        );
+        let mut root = frame();
+        root.extend(entry(
+            LIST,
+            "sub_levels",
+            &list_of_compounds(&[turret_with(
+                Some([0.5, 2.0, 0.25]),
+                Some([0.0, half, 0.0, half]),
+                &[cannon],
+            )]),
+        ));
+        root.push(END);
+        read(&root).unwrap()
+    };
+    let structure = with(180.0, 90.0, "NORTH");
+    let [_, cannon] = structure.sub_levels.as_slice() else {
+        panic!("a sub-level and a contraption: {:?}", structure.sub_levels);
+    };
+    assert_eq!(cannon.size, [2, 1, 2]);
+    assert_eq!(cannon.blocks, vec![0, 0, 1, 6, 0, 0, 0, 7, 1, 0, 1, 6]);
+    assert_near(middle_of(cannon, 0), [1.0, 3.5, -0.25]);
+    assert_near(middle_of(cannon, 1), [1.0, 4.5, -0.25]);
+    assert_near(middle_of(cannon, 2), [1.0, 3.5, -1.25]);
+    assert_eq!(structure.moving_entities.len(), 1);
+    assert!(structure.entities.is_empty());
+
+    let level = with(180.0, 0.0, "NORTH");
+    assert_near(middle_of(&level.sub_levels[1], 1), [0.0, 3.5, -0.25]);
+    let swung = with(90.0, 0.0, "NORTH");
+    assert_near(middle_of(&swung.sub_levels[1], 1), [1.0, 3.5, 0.75]);
+    let sideways = with(90.0, 90.0, "WEST");
+    assert_near(middle_of(&sideways.sub_levels[1], 1), [0.0, 3.5, -0.25]);
+    assert_near(middle_of(&sideways.sub_levels[1], 2), [1.0, 4.5, -0.25]);
+}
+
+#[test]
+fn an_entity_the_root_lists_again_far_outside_the_build_is_read_once() {
+    let barrel = [([0, 0, 0], 0)];
+    let cannon = |pos: [f64; 3], uuid: i32| {
+        entity(
+            pos,
+            uuid,
+            PITCH,
+            on_a_cannon_mount(0.0, 0.0, "SOUTH", &barrel),
+        )
+    };
+    let glue = |uuid: i32| entity([0.5, 0.0, 0.5], uuid, "simulated:honey_glue", Vec::new());
+    let far = [20482796.5, 166.0, 20497169.5];
+    let mut root = frame_with(&[cannon(far, 1), cannon(far, 2), glue(3)]);
+    root.extend(entry(
+        LIST,
+        "sub_levels",
+        &list_of_compounds(&[turret_with(
+            Some([0.5, 2.0, 0.25]),
+            Some([0.0, 0.0, 0.0, 1.0]),
+            &[cannon([0.5, 1.0, 0.5], 1), glue(3), glue(4)],
+        )]),
+    ));
+    root.push(END);
+    let structure = read(&root).unwrap();
+    assert_eq!(structure.sub_levels.len(), 2);
+    assert_near(middle_of(&structure.sub_levels[1], 0), [1.0, 3.5, 0.75]);
+    let ids = |entities: &[Entity]| -> Vec<String> {
+        entities.iter().map(|entity| entity.id.clone()).collect()
+    };
+    assert_eq!(
+        ids(&structure.entities),
+        [PITCH, PITCH, "simulated:honey_glue"]
+    );
+    assert_eq!(ids(&structure.moving_entities), ["simulated:honey_glue"]);
+    assert_eq!(measure(&root).unwrap(), ([2, 2, 1], 5));
+}
+
+#[test]
+fn a_contraption_of_an_unknown_kind_or_without_usable_blocks_is_left_out() {
+    let blocks = [([0, 0, 0], 0)];
+    let none: [([i32; 3], i32); 0] = [];
+    let wide = [([0, 0, 0], 0), ([5000, 0, 0], 0)];
+    let outside = [([0, 0, 0], 2)];
+    let mut legacy = entry(LIST, "Blocks", &list_of_compounds(&[vec![END]]));
+    legacy.push(END);
+    let mut root = frame_with(&[
+        entity(
+            [0.0, 0.0, 0.0],
+            1,
+            "create:carriage_contraption",
+            on_a_bearing(0.0, "Y", &blocks),
+        ),
+        entity(
+            [0.0, 0.0, 0.0],
+            2,
+            STATIONARY,
+            on_a_bearing(0.0, "Y", &none),
+        ),
+        entity(
+            [0.0, 0.0, 0.0],
+            3,
+            STATIONARY,
+            on_a_bearing(0.0, "Y", &wide),
+        ),
+        entity(
+            [0.0, 0.0, 0.0],
+            4,
+            STATIONARY,
+            on_a_bearing(0.0, "Y", &outside),
+        ),
+        entity(
+            [0.0, f64::NAN, 0.0],
+            5,
+            STATIONARY,
+            on_a_bearing(0.0, "Y", &blocks),
+        ),
+        entity(
+            [0.0, 0.0, 0.0],
+            6,
+            STATIONARY,
+            on_a_bearing(f32::NAN, "Y", &blocks),
+        ),
+        entity(
+            [0.0, 0.0, 0.0],
+            7,
+            STATIONARY,
+            entry(COMPOUND, "Contraption", &legacy),
+        ),
+        entity([0.0, 0.0, 0.0], 8, "minecraft:pig", Vec::new()),
+    ]);
+    root.push(END);
+    let structure = read(&root).unwrap();
+    assert!(
+        structure.sub_levels.is_empty(),
+        "{:?}",
+        structure.sub_levels
+    );
+    assert_eq!(structure.palette.len(), 3);
+    assert_eq!(structure.entities.len(), 8);
+    assert_eq!(measure(&root).unwrap(), ([2, 2, 1], 2));
+}
+
+#[test]
+fn an_item_frame_and_an_armor_stand_keep_what_they_show_and_wear() {
+    let stack = |id: &str, count: i32| {
+        let mut bytes = entry(STRING, "id", &string(id));
+        bytes.extend(entry(INT, "count", &count.to_be_bytes()));
+        bytes.push(END);
+        bytes
+    };
+    let framed = entry(COMPOUND, "Item", &stack("minecraft:diamond", 1));
+    let mut worn = entry(
+        LIST,
+        "ArmorItems",
+        &list_of_compounds(&[vec![END], vec![END], stack("iron_chestplate", 1), vec![END]]),
+    );
+    worn.extend(entry(
+        LIST,
+        "HandItems",
+        &list_of_compounds(&[stack("minecraft:arrow", 16), vec![END]]),
+    ));
+    let mut root = frame_with(&[
+        entity([0.5, 0.5, 0.03], 1, "minecraft:item_frame", framed),
+        entity([0.5, 0.5, 0.03], 2, "glow_item_frame", Vec::new()),
+        entity([0.5, 0.0, 0.5], 3, "minecraft:armor_stand", worn),
+    ]);
+    root.push(END);
+    let structure = read(&root).unwrap();
+    let stacks = |at: usize| -> Vec<(&str, u32)> {
+        structure.entities[at]
+            .stacks
+            .iter()
+            .map(|(item, count)| (item.as_str(), *count))
+            .collect()
+    };
+    assert_eq!(stacks(0), [("minecraft:diamond", 1)]);
+    assert_eq!(structure.entities[1].id, "minecraft:glow_item_frame");
+    assert!(stacks(1).is_empty());
+    assert_eq!(
+        stacks(2),
+        [("minecraft:iron_chestplate", 1), ("minecraft:arrow", 16)]
+    );
+    assert!(structure.sub_levels.is_empty());
 }
 
 #[test]

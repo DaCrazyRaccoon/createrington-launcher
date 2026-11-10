@@ -504,7 +504,7 @@ fn a_block_whose_parts_are_drawn_in_code_never_draws_its_item_model() {
             state("create:package_frogport"),
             state("create:display_board"),
         ],
-        entities: [
+        block_entities: [
             "create:millstone",
             "create:brass_tunnel",
             "create:package_frogport",
@@ -659,7 +659,7 @@ async fn live_view_of_every_schematic_of_a_real_instance() {
         );
         for part in &view.sub_levels {
             println!(
-                "  sub-level {:?} of {} blocks at {:?} turned {:?}",
+                "  moving part {:?} of {} blocks at {:?} turned {:?}",
                 part.size,
                 part.blocks.len() / 4,
                 part.position,
@@ -667,7 +667,7 @@ async fn live_view_of_every_schematic_of_a_real_instance() {
             );
         }
         println!(
-            "  sub-levels take {} items of {} kinds: {}",
+            "  moving parts take {} items of {} kinds: {}",
             view.sub_level_items
                 .iter()
                 .map(|item| item.count)
