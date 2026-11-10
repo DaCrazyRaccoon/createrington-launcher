@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "@/App";
+import { Announcer } from "@/components/announcer";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Toasts } from "@/components/toasts";
 import { guardAgainstBrowser } from "@/lib/browserGuard";
@@ -30,5 +31,6 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <App />
     </ErrorBoundary>
     <Toasts />
+    <Announcer />
   </React.StrictMode>,
 );

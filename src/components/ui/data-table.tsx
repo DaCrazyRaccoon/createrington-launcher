@@ -297,7 +297,10 @@ export function DataTable<T>({
 
   return (
     <div className="@container" style={{ minWidth }}>
-      <table className="w-full table-fixed caption-bottom text-sm">
+      <table
+        aria-busy={loading}
+        className="w-full table-fixed caption-bottom text-sm"
+      >
         <colgroup>
           {columns.map((column, index) => (
             <col key={column.key} style={{ width: widths[index] }} />

@@ -32,7 +32,7 @@ export function DetailDescription({
       </Button>
     </Notice>
   ) : (
-    <div className="flex max-w-[70ch] flex-col gap-2">
+    <div aria-busy="true" className="flex max-w-[70ch] flex-col gap-2">
       <Skeleton className="h-3.5 w-full" />
       <Skeleton className="h-3.5 w-11/12" />
       <Skeleton className="h-3.5 w-4/5" />

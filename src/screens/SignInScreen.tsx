@@ -1,10 +1,11 @@
 import { Button } from "@createrington/ui";
 import { LoaderCircle } from "lucide-react";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
+import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
 import type { Session } from "@/hooks/use-session";
 import { useSignInStep } from "@/screens/hooks/use-sign-in-step";
 import type { LauncherInfo } from "@/lib/launcher";
-import type { LoadingStep } from "@/lib/loading";
+import { loadingLine, type LoadingStep } from "@/lib/loading";
 import { Gate } from "@/screens/Gate";
 import { LoadingBar } from "@/screens/components/LoadingBar";
 
@@ -37,12 +38,16 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
   const step: LoadingStep | null =
     view.status === "signed-in" ? "modpack" : signInStep;
   const loading = view.status === "loading" || step !== null;
+  const waiting = view.status === "waiting" && !loading;
+  useProgressAnnouncement(
+    waiting ? BROWSER_HINT : step ? loadingLine(step) : null,
+  );
 
   return (
     <Gate info={info} update={update} loading={loading}>
       {loading && <LoadingBar step={step} />}
 
-      {view.status === "waiting" && !loading && (
+      {waiting && (
         <>
           <p className="text-foreground/85 flex items-center gap-2.5 text-[15px] leading-relaxed">
             <LoaderCircle className="size-4 shrink-0 animate-spin" />
@@ -62,7 +67,10 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
       {view.status === "signed-out" && (
         <>
           {view.error ? (
-            <p className="text-destructive text-[15px] leading-relaxed">
+            <p
+              role="alert"
+              className="text-destructive text-[15px] leading-relaxed"
+            >
               {view.error.message}
             </p>
           ) : (

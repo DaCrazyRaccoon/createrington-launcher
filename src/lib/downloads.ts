@@ -9,7 +9,12 @@ import type { RunningDownload } from "./generated/RunningDownload";
 import type { RunningDownloads } from "./generated/RunningDownloads";
 import { isInTurn, wasDropped } from "./instances";
 import { invoke } from "./invoke";
-import { labelOnly, statusProgress, type InstallProgress } from "./mainAction";
+import {
+  labelOnly,
+  percent,
+  statusProgress,
+  type InstallProgress,
+} from "./mainAction";
 import { whenLabel } from "./when";
 
 export { dayOf } from "./when";
@@ -249,4 +254,14 @@ export function activeDownloads(
     if (item.queued) active.push(ofPending(item));
   }
   return active;
+}
+
+export function downloadsLabel(active: ActiveDownload[]): string {
+  const running = active.filter((item) => !item.queued);
+  const parts = ["Downloads"];
+  if (running.length > 0) parts.push(`${running.length} running`);
+  const waiting = active.length - running.length;
+  if (waiting > 0) parts.push(`${waiting} waiting`);
+  if (running.length > 0) parts.push(`${percent(running[0].progress)}%`);
+  return parts.join(", ");
 }

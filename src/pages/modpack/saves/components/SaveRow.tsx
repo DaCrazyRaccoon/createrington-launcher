@@ -215,7 +215,11 @@ function LoadingRow() {
 
 export function LoadingRows() {
   return (
-    <div className="@container" style={{ minWidth: TRACKS.minWidth }}>
+    <div
+      aria-busy="true"
+      className="@container"
+      style={{ minWidth: TRACKS.minWidth }}
+    >
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
         <LoadingRow key={index} />
       ))}

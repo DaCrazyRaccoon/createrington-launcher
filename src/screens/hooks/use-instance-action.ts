@@ -1,6 +1,8 @@
 import type { RefObject } from "react";
 import { useMainAction, type MainAction } from "@/hooks/use-main-action";
 import type { Navigation } from "@/hooks/use-navigation";
+import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
+import { actionShare, actionStage } from "@/lib/announce";
 import type { Session } from "@/hooks/use-session";
 import type { Profile } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
@@ -32,7 +34,7 @@ export function useInstanceAction({
   onInstanceRemoved,
   onInstanceDescribed,
 }: InstanceActionInput): MainAction {
-  return useMainAction(
+  const action = useMainAction(
     instance.id,
     instance.origin.source === "createrington",
     profile.membership,
@@ -50,4 +52,10 @@ export function useInstanceAction({
     (made) => showBackedUp(made, modpack.name),
     onInstanceDescribed,
   );
+  const progress = action.working ? action.progress : null;
+  useProgressAnnouncement(
+    progress ? actionStage(action.label, progress) : null,
+    progress ? actionShare(progress) : null,
+  );
+  return action;
 }

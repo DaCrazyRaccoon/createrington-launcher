@@ -95,7 +95,7 @@ function Rail({ importing }: { importing: Importing }) {
 
 function LoadingRows() {
   return (
-    <>
+    <div aria-busy="true">
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
         <ListRow key={index} className={cn(ROW, "pl-4")}>
           <div className="flex items-center gap-3">
@@ -107,7 +107,7 @@ function LoadingRows() {
           </div>
         </ListRow>
       ))}
-    </>
+    </div>
   );
 }
 
