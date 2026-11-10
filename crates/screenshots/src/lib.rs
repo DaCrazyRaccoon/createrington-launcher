@@ -25,7 +25,6 @@ pub const SCREENSHOTS_DIR: &str = "screenshots";
 const THUMBNAILS_DIR: &str = "thumbnails";
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const PICTURE_EXTENSION: &str = "png";
-/// The EBML header every WebM file starts with.
 const WEBM_SIGNATURE: &[u8] = b"\x1a\x45\xdf\xa3";
 const VIDEO_EXTENSION: &str = "webm";
 const MOST_SAME_NAMES: u32 = 1000;
@@ -220,7 +219,6 @@ impl Screenshots {
     }
 }
 
-/// The screenshot's path and metadata, once the name is a plain picture name and the file is there.
 async fn file(
     instance: &Instance,
     name: &str,
@@ -246,7 +244,6 @@ fn modified_at(metadata: &std::fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
-/// A stem that is safe as a file name on every platform, made from what the window called the picture.
 fn plain_stem(stem: &str) -> String {
     let cleaned: String = stem
         .chars()
@@ -336,7 +333,6 @@ async fn blocking<T: Send + 'static>(
 }
 
 impl Taken {
-    /// The moment as a civil date in UTC, so a file without a date in its name sorts among the named ones.
     fn from_unix(seconds: u64) -> Self {
         let days = seconds / 86_400;
         let rest = seconds % 86_400;

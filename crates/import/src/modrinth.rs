@@ -8,13 +8,10 @@ use rusqlite::{types::Value, Connection, OpenFlags};
 
 use crate::{loader_named, seconds_of, worlds_in, Found, Launcher, LinkedPack};
 
-/// The Modrinth App's folder, and the one of the app before it was renamed.
 const APPS: [&str; 2] = ["ModrinthApp", "com.modrinth.theseus"];
 const DATABASE: &str = "app.db";
 const PROFILES: &str = "profiles";
-/// The instances as the app keeps them since October 2026: the game in the applied content set, the modpack in the links, the memory in the launch overrides.
 const INSTANCES_QUERY: &str = "SELECT i.path, i.name, s.game_version, s.loader, s.loader_version, l.modrinth_project_id, l.modrinth_version_id, i.last_played, json_extract(json(o.overrides), '$.memory.maximum'), l.imported_name, l.imported_version_number FROM instances i LEFT JOIN instance_content_sets s ON s.id = i.applied_content_set_id LEFT JOIN instance_links l ON l.instance_id = i.id LEFT JOIN instance_launch_overrides o ON o.instance_id = i.id";
-/// The profiles as the app kept them before.
 const PROFILES_QUERY: &str = "SELECT path, name, game_version, mod_loader, mod_loader_version, linked_project_id, linked_version_id, last_played, json_extract(json(override_mc_memory_max), '$'), NULL, NULL FROM profiles";
 const HAS_INSTANCES: &str =
     "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'instances'";
@@ -91,7 +88,6 @@ fn read(database: &Path) -> rusqlite::Result<Vec<Profile>> {
     profiles.collect()
 }
 
-/// An SQLite address that opens the file at `path` read only.
 fn uri_of(path: &Path) -> String {
     let mut text = path.to_string_lossy().replace('\\', "/");
     if !text.starts_with('/') {
@@ -219,7 +215,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
-    /// The layout the app keeps its instances in since October 2026, with the app's own connection left open: what it wrote stays in the write-ahead log, as while the app runs.
     fn instances_database(app: &Path) -> Connection {
         std::fs::create_dir_all(app).unwrap();
         let connection = Connection::open(app.join(DATABASE)).unwrap();

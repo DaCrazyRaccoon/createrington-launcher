@@ -13,9 +13,7 @@ pub(crate) use models::{block_models, cube_textures, model_textures};
 use jars::Files;
 use models::{flattened, models_for, models_of_blockstate, textures_of_model, Flattened};
 
-/// How many parents a model may climb before it is taken as a loop.
 const MAX_PARENTS: usize = 32;
-/// Textures the viewer draws without a model naming them: fluids, and the chests it builds itself.
 const DRAWN_TEXTURES: [&str; 4] = [
     "minecraft:block/water_still",
     "minecraft:block/water_flow",
@@ -23,7 +21,6 @@ const DRAWN_TEXTURES: [&str; 4] = [
     "minecraft:block/lava_flow",
 ];
 const ENGLISH: &str = "en_us";
-/// The texture names a model's look is best told by, in order.
 const ICON_KEYS: [&str; 8] = [
     "all", "side", "texture", "front", "top", "end", "particle", "0",
 ];
@@ -32,11 +29,8 @@ const CHEST_TEXTURES: [(&str, &str); 3] = [
     ("minecraft:trapped_chest", "trapped"),
     ("minecraft:ender_chest", "ender"),
 ];
-/// The model loaders that read an OBJ file: NeoForge's, Forge's before it, and Porting Lib's on Fabric.
 const OBJ_LOADERS: [&str; 3] = ["neoforge:obj", "forge:obj", "porting_lib:obj"];
-/// The keys a model names its loader under: the game's, and Porting Lib's beside it.
 const LOADER_KEYS: [&str; 2] = ["loader", "porting_lib:loader"];
-/// The game's own namespace, which no mods file names.
 const MINECRAFT: (&str, &str) = ("minecraft", "Minecraft");
 
 /// A block the jars describe, as the swap picker lists it.
@@ -350,7 +344,6 @@ fn swap_model(entry: &mut Value, replaced: &BTreeSet<String>, item: &str) {
     }
 }
 
-/// The triangles of a model the game reads from an OBJ file, with the material library its `mtl_override` names or else the one beside it, each texture followed through the model's names to an ID. `None` for a model of boxes.
 fn obj_mesh(
     index: &Index,
     files: &mut Files,
@@ -409,7 +402,6 @@ fn obj_mesh(
     Some(groups)
 }
 
-/// The texture ID a model's texture reference ends at, following `#` names through `textures`.
 fn follow(reference: &str, textures: &BTreeMap<String, String>) -> Option<String> {
     let mut reference = reference.to_owned();
     for _ in 0..MAX_PARENTS {
@@ -421,7 +413,6 @@ fn follow(reference: &str, textures: &BTreeMap<String, String>) -> Option<String
     None
 }
 
-/// The names the mods' English language files give the blocks, under `block.<namespace>.<path>`.
 fn names(index: &Index, files: &mut Files, blocks: &BTreeSet<String>) -> BTreeMap<String, String> {
     let mut languages: HashMap<String, Option<Value>> = HashMap::new();
     let mut names = BTreeMap::new();

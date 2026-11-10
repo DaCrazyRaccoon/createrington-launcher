@@ -68,9 +68,7 @@ function fillQuads(
   return upload(gl, buffer, gl.ARRAY_BUFFER, data);
 }
 
-/** A mesh whose buffers are filled straight into typed arrays: deepslate's own rebuild flattens arrays per vertex and took most of a build. */
 export class FastMesh extends Mesh {
-  /** The appear time of each cell, written into the third component of `blockPos`. */
   appear: Float32Array | null = null;
 
   private writeBlockPos(
@@ -89,7 +87,6 @@ export class FastMesh extends Mesh {
     });
   }
 
-  /** Writes the appear times again without touching the geometry. */
   refreshAppear(gl: WebGLRenderingContext): void {
     if (this.lines.length > 0 || this.quads.length === 0) return;
     this.writeBlockPos((buffer, size, write) =>

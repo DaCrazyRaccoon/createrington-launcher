@@ -57,7 +57,6 @@ impl Pose {
         self.0
     }
 
-    /// A right-handed turn in the plane of axes `a` and `b`, `a` toward `b`.
     fn turn(mut self, a: usize, b: usize, degrees: f32) -> Self {
         let (sin, cos) = degrees.to_radians().sin_cos();
         for row in 0..4 {

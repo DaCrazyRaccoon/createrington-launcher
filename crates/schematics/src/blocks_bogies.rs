@@ -1,5 +1,3 @@
-//! The parts Create: Blocks & Bogies draws in code for its bogeys, with the wheels at rest: each renderer's frame, belts, wheels and shafts as its renderers place them, and the Walschaerts valve gear solved the way its `RodCalculations` solves it.
-
 use crate::{bogeys::Size, pose::Pose};
 
 macro_rules! bb {
@@ -515,7 +513,6 @@ mod tests {
         }
     }
 
-    /// Compares every renderer with what Blocks & Bogies' own renderers drew, run once outside the game with each draw recorded: one JSON line per style, size and direction, each part a model and its 16 numbers. A shaft was recorded as its block corner, before its blockstate turns it.
     #[test]
     #[ignore = "reads what Blocks & Bogies' renderers drew: set BLOCKS_BOGIES_GOLDEN to the file"]
     fn every_renderer_places_its_parts_where_the_mod_does() {

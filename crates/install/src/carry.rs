@@ -25,10 +25,8 @@ use crate::{
 pub(crate) const CARRY_FILE: &str = "import.json";
 const SAVES: &str = "saves";
 const MODS: &str = "mods";
-/// The folders where what the instance holds already stays: the modpack's own content is not replaced by the other launcher's copy.
 const CONTENT_FOLDERS: [&str; 3] = [MODS, "resourcepacks", "shaderpacks"];
 const JAR: &str = ".jar";
-/// What a world being copied in is called next to the worlds until all of it is in: `.<world>.importing`.
 const STAGING_PREFIX: &str = ".";
 const STAGING_SUFFIX: &str = ".importing";
 
@@ -48,16 +46,13 @@ impl Versioned for Carry {
     const FORMAT: u32 = 1;
 }
 
-/// One file of a carry, with where it goes.
 struct Copy {
     from: PathBuf,
     to: PathBuf,
     size: u64,
-    /// A jar in `mods`, which stays out when the instance carries its mod already.
     jar: bool,
 }
 
-/// What a carry copies: the files, and the worlds that come in under a staging name and take their own once all of them are in.
 #[derive(Default)]
 struct Planned {
     copies: Vec<Copy>,
@@ -197,7 +192,6 @@ impl<'a> Carrying<'a> {
         Ok(())
     }
 
-    /// `copies` without the jars whose mod a switched on jar of the instance carries already, read off the jars themselves.
     async fn without_carried_mods(self, copies: Vec<Copy>) -> Result<Vec<Copy>, InstallError> {
         if !copies.iter().any(|copy| copy.jar) {
             return Ok(copies);
@@ -229,7 +223,6 @@ impl<'a> Carrying<'a> {
     }
 }
 
-/// Whether `entry` is one plain name of a game folder that is not one of the launcher's own files, or one jar in `mods`, as an import of only the mods a modpack does not ship names them.
 fn is_entry(entry: &str) -> bool {
     let Some(path) = safe_relative(entry) else {
         return false;
@@ -249,7 +242,6 @@ fn is_staging_name(name: &str) -> bool {
     name.starts_with(STAGING_PREFIX) && name.ends_with(STAGING_SUFFIX)
 }
 
-/// Takes away what a copy that was cut off left of its worlds under their staging names.
 async fn remove_staged_worlds(saves: &Path) {
     let Ok(names) = folder_names(saves) else {
         return;
@@ -261,7 +253,6 @@ async fn remove_staged_worlds(saves: &Path) {
     }
 }
 
-/// `world` when `saves` has no folder of that name, else the first of `world (1)`, `world (2)` and so on it has free.
 async fn free_world_name(saves: &Path, world: &str) -> io::Result<String> {
     let taken: HashSet<String> = folder_names(saves)?
         .into_iter()
@@ -276,7 +267,6 @@ async fn free_world_name(saves: &Path, world: &str) -> io::Result<String> {
         .unwrap_or_else(|| world.to_owned()))
 }
 
-/// The names of the folders in `folder`, none when it is missing.
 fn folder_names(folder: &Path) -> io::Result<Vec<String>> {
     let entries = match std::fs::read_dir(folder) {
         Ok(entries) => entries,
@@ -305,7 +295,6 @@ async fn any_world_open(from: &Path) -> bool {
     .unwrap_or(false)
 }
 
-/// Every file `carry` brings into `instance`, with where it goes, and the worlds among them. Links are not followed and a world's session lock is left behind. A file in a content folder that the instance holds already, switched on or off, stays the instance's.
 fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
     let mut planned = Planned::default();
     let mut worlds: HashSet<String> = HashSet::new();
@@ -363,7 +352,6 @@ fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
     Ok(planned)
 }
 
-/// Where a file of the other instance goes, relative to the game folder, and the world it belongs to: the same path, a world's files under the world's staging name.
 fn placed(relative: &Path) -> (PathBuf, Option<String>) {
     let mut parts = relative.components();
     let (Some(Component::Normal(first)), Some(Component::Normal(world))) =
@@ -393,7 +381,6 @@ fn is_mod_jar(relative: &Path) -> bool {
     in_mods && parts.count() == 1 && name.ends_with(JAR)
 }
 
-/// Whether the instance holds the file at `to`, switched on or off.
 fn held_already(to: &Path) -> bool {
     let name = to.to_string_lossy();
     let toggled = match name.strip_suffix(DISABLED_SUFFIX) {

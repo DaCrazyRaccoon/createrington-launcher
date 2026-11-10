@@ -10,9 +10,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use super::Modrinth;
 use crate::error::ContentError;
 
-/// Longer than this, and a request is refused instead of waiting for Modrinth's rate limit window.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
-/// Modrinth holds the client off this long at most, whatever its headers say: an absurd value would overflow the clock.
 const LONGEST_HOLD: Duration = Duration::from_secs(60 * 60);
 const WAIT_WHEN_NOT_TOLD: Duration = Duration::from_secs(1);
 const LIMIT_REMAINING: &str = "x-ratelimit-remaining";

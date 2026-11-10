@@ -21,11 +21,9 @@ mod fetch;
 pub use fetch::Downloader;
 
 const FAILED_FILES_LIMIT: usize = 8;
-/// A file that does not match its published hash or size is fetched once more, for a corrupted transfer, and then given up: a wrong publication does not mend itself.
 const MISMATCH_RETRIES: u32 = 1;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
-/// A body that brings fewer bytes than this over one window is a trickle, and its attempt is cut. Low enough for a slow line shared by every worker.
 const LEAST_PACE: u64 = 1024;
 const PACE_WINDOW: Duration = Duration::from_secs(60);
 pub(crate) const PART_SUFFIX: &str = ".part";
@@ -34,9 +32,7 @@ const MOVE_WAIT: Duration = Duration::from_millis(200);
 const REDIRECT_LIMIT: usize = 5;
 const CURSEFORGE_HOSTS: [&str; 2] = ["edge.forgecdn.net", "mediafilez.forgecdn.net"];
 const MODRINTH_HOSTS: [&str; 1] = ["cdn.modrinth.com"];
-/// Where the app handed out its storage files before it served them itself. Dropped once no app emits it any more.
 const SANDBOX_HOSTS: [&str; 1] = ["sandbox.createrington.com"];
-/// The hosts Modrinth's modpack format allows a pack file's downloads from, and the hosts GitHub sends a release download on to.
 const MODRINTH_PACK_HOSTS: [&str; 6] = [
     "cdn.modrinth.com",
     "github.com",
@@ -141,10 +137,8 @@ impl Hosts {
     }
 }
 
-/// Decides which addresses are asked. Outside tests there is one answer: the list of `Hosts`, and the app's own address for its storage files. A test downloader also takes the test server on `127.0.0.1` for every known source.
 #[derive(Debug, Clone, Default)]
 struct Guard {
-    /// Where the app this build talks to answers. A storage file is asked for there over the scheme and port of the app itself, which is `https` without a port outside development.
     app: Option<Url>,
     test_server: bool,
 }
@@ -154,7 +148,6 @@ impl Guard {
         cfg!(test) && self.test_server && url.host_str() == Some(TEST_HOST)
     }
 
-    /// Whether `url` is on the app itself: same scheme, host and port.
     fn is_app(&self, url: &Url) -> bool {
         self.app
             .as_ref()
@@ -194,7 +187,6 @@ impl Guard {
             || Url::parse(&download.url).is_ok_and(|url| self.allows(download.hosts, &url))
     }
 
-    /// Whether `download` is a storage file on the app itself, to be asked for as the signed-in player.
     fn asks_the_app(&self, download: &Download) -> bool {
         download.hosts.takes_the_app()
             && Url::parse(&download.url).is_ok_and(|url| self.is_app(&url))
@@ -241,7 +233,6 @@ pub enum ContentDownloadError {
     Name,
 }
 
-/// A name that is one plain file on every OS: no separators, no drive or stream colon, no control characters.
 fn is_plain_file_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."

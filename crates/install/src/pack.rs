@@ -41,7 +41,6 @@ pub(crate) const STAGING_DIR: &str = "pack.new";
 pub(crate) const MAX_OVERRIDES_BYTES: u64 = 4_000_000_000;
 /// Marks an instance whose pack file is still being downloaded. One that carries it at the next start never got its pack and is removed.
 pub(crate) const ADDING_FILE: &str = "pack.adding";
-/// What a downloaded pack file is called next to the kept one until it takes the kept one's place.
 const INCOMING_SUFFIX: &str = ".new";
 const LAUNCHER_FILES: [&str; 14] = [
     CARRY_FILE,

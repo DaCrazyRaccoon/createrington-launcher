@@ -44,7 +44,6 @@ impl TokenStore for MemoryStore {
     }
 }
 
-/// A keyring that holds nothing and cannot be cleared.
 struct BrokenStore;
 
 impl TokenStore for BrokenStore {

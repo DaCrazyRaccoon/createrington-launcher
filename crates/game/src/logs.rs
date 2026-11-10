@@ -1,5 +1,3 @@
-//! The log folder for the Storage section: what it holds, and the earlier logs that can go.
-
 use std::{
     collections::HashSet,
     fs,
@@ -11,7 +9,6 @@ use serde::Serialize;
 /// Where the game keeps its own logs in an instance, the sessions before the last one archived.
 pub(crate) const GAME_LOGS_DIR: &str = "logs";
 const ARCHIVED_LOG_SUFFIX: &str = ".log.gz";
-/// A log the launcher rotated, or one it set aside because its name was taken.
 const ROTATED_LOG_SUFFIXES: [&str; 2] = [".log", ".bak"];
 
 /// What the log folder holds, in bytes.
@@ -69,7 +66,6 @@ pub(crate) fn remove(old: &OldLogs) -> u64 {
     freed
 }
 
-/// The regular files right in the folder, with their sizes.
 fn files(folder: &Path) -> Vec<(PathBuf, u64)> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();

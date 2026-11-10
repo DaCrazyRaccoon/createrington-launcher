@@ -25,7 +25,6 @@ fn held(path: &Path) -> bool {
     }
 }
 
-/// Java takes the session lock as a record lock, which is asked about here without taking it.
 #[cfg(unix)]
 fn held(path: &Path) -> bool {
     use std::os::fd::AsRawFd;

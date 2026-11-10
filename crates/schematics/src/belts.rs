@@ -1,5 +1,3 @@
-//! The parts Create draws for a belt in code and the textures it swaps on one, placed the way its renderer and its block model place them at rest.
-
 use std::collections::BTreeMap;
 
 use crate::{

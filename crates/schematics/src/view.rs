@@ -13,7 +13,6 @@ use crate::{
     obj, read_structure_bytes, structure, swap, SchematicsError, Swaps,
 };
 
-/// The most numbers the mesh data of one view holds, 256 MB of floats, well inside the window's 32-bit offsets.
 const MAX_MESH_NUMBERS: usize = 64 * 1024 * 1024;
 
 /// A block state of a schematic's palette: a block ID and its properties.

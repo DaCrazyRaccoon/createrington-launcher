@@ -68,7 +68,6 @@ pub(crate) async fn plan_listed(
     })
 }
 
-/// The listed files as the release wants them, each path once. A file of the player's at a listed path makes way for the pack's copy and is told in the outcome. `paths` takes the listed paths.
 fn wanted_files(
     files: Vec<ListedFile>,
     version: &str,
@@ -104,7 +103,6 @@ fn wanted_files(
     wanted
 }
 
-/// Decides for each listed file where it comes from: one in place with its hash stays, and so does one the player switched off, under its switched off name, unless `repair` puts it back under its listed name; the rest are downloaded, a file that was switched off before straight to its switched off name. With `repair`, every file is hashed and counted into it. `paths` takes the switched off names the release keeps.
 async fn place_files(
     instance: &Path,
     wanted: Vec<ListedFile>,
@@ -180,7 +178,6 @@ async fn place_files(
     placed
 }
 
-/// The overrides the pack ships that it does not list already. `paths` takes their paths.
 fn listed_overrides(overrides: Vec<Shipped>, paths: &mut HashSet<String>) -> Vec<Shipped> {
     let mut shipped = Vec::new();
     for file in overrides {

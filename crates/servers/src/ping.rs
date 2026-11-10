@@ -11,7 +11,6 @@ use crate::{
     motd::{self, StyledText},
 };
 
-/// What the game sends as its protocol version in the handshake. A status request is answered whatever it says.
 const PROTOCOL_VERSION: i32 = 767;
 const HANDSHAKE: i32 = 0;
 const STATUS_REQUEST: i32 = 0;
@@ -19,7 +18,6 @@ const NEXT_STATE_STATUS: i32 = 1;
 const MAX_PACKET: usize = 1024 * 1024;
 const MAX_VARINT_BYTES: u32 = 5;
 const PNG_DATA_URL: &str = "data:image/png;base64,";
-/// How many of its players a server may name: the game names at most twelve.
 const MAX_SAMPLE: usize = 12;
 
 /// What a server says about itself when asked without a login, as its multiplayer screen shows it.

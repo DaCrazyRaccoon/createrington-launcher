@@ -10,11 +10,8 @@ use serde::{de::DeserializeOwned, Serialize};
 use super::CurseforgeApi;
 use crate::error::ContentError;
 
-/// Longer than this, and a request is refused instead of waiting for CurseForge's rate limit.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
-/// CurseForge holds the client off this long at most, whatever its headers say: a bogus value would keep the key idle for hours, or overflow the clock. Longer than `LONGEST_WAIT`, so a long hold is not waited out but refused at once.
 const LONGEST_HOLD: Duration = Duration::from_secs(5 * 60);
-/// After CurseForge could not be reached, questions are refused this long without a request, instead of each waiting out the connect timeout.
 const UNREACHABLE_HOLD: Duration = Duration::from_secs(30);
 const WAIT_WHEN_NOT_TOLD: Duration = Duration::from_secs(1);
 const RETRY_AFTER: &str = "retry-after";
@@ -28,9 +25,7 @@ pub(super) struct Hold {
 
 #[derive(Clone, Copy)]
 enum HoldReason {
-    /// CurseForge asked for a pause. A short remainder is waited out, a long one refused.
     RateLimit,
-    /// CurseForge could not be reached. Refused at once, so no question waits out the timeout again.
     Unreachable,
 }
 
@@ -62,7 +57,6 @@ impl CurseforgeApi {
         self.ask(path, |http, url| http.post(url).json(body)).await
     }
 
-    /// `None` when CurseForge answers 404: no such project or file, or none of the IDs asked for.
     async fn ask<T: DeserializeOwned>(
         &self,
         path: &str,

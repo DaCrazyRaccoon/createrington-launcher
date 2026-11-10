@@ -1,5 +1,3 @@
-//! Swapping one block of a schematic for another: in the structure the viewer draws, and in the file the game reads.
-
 use std::collections::BTreeMap;
 
 use serde_json::Value;

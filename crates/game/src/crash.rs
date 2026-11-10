@@ -11,7 +11,6 @@ const OUT_OF_MEMORY: [&str; 2] = [
     "java.lang.OutOfMemoryError: Java heap space",
     "java.lang.OutOfMemoryError: GC overhead limit exceeded",
 ];
-/// What Java prints about a flag it refuses, each followed by the flag in quotes.
 const QUOTED_FLAG: [&str; 2] = [
     "Unrecognized VM option '",
     "Improperly specified VM option '",

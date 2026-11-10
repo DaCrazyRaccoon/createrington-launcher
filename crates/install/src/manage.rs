@@ -169,7 +169,6 @@ pub(crate) fn is_gone(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::NotFound
 }
 
-/// The ID, on its site, of the file an entry holds: the pack's file or the one the player put in its place, or the file the player added. `None` for a file no record names.
 fn installed_file_id(entry: &ContentEntry, added: &Added) -> Option<String> {
     match &entry.origin {
         ContentOrigin::Pack {
@@ -482,7 +481,6 @@ impl<'a> ContentManager<'a> {
         })
     }
 
-    /// The switched on jars in `mods` that say they cannot run without a mod the jar at `entry` holds.
     async fn jars_requiring(self, entries: &[ContentEntry], entry: &ContentEntry) -> Vec<String> {
         let is_jar = |entry: &ContentEntry| {
             entry.folder == PackFolder::Mods && entry.kind == EntryKind::File

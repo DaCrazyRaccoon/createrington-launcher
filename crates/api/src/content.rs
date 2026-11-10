@@ -24,7 +24,6 @@ const PROJECTS_PATH: &str = "/api/launcher/content/projects";
 const FILES_PATH: &str = "/api/launcher/content/files";
 const FINGERPRINTS_PATH: &str = "/api/launcher/content/fingerprints";
 const CATEGORIES_PATH: &str = "/api/launcher/content/categories";
-/// A lookup on CurseForge behind the app can take a while when CurseForge is slow.
 const CONTENT_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How many results a page of content holds when the caller does not say.

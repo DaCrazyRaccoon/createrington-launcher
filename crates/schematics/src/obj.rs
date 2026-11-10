@@ -107,7 +107,6 @@ fn numbers<'a, const N: usize>(mut words: impl Iterator<Item = &'a str>) -> Opti
     Some(found)
 }
 
-/// One corner of a face, `position`, `position/uv` or `position/uv/normal`, counted from 1 or, when negative, back from the last one read.
 fn corner_of(corner: &str, positions: &[[f32; 3]], uvs: &[[f32; 2]]) -> Option<[f32; CORNER]> {
     let mut parts = corner.split('/');
     let [x, y, z] = *nth(parts.next()?, positions)?;

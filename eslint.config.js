@@ -5,6 +5,7 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 import prettierPlugin from "eslint-plugin-prettier/recommended";
 import { defineConfig, globalIgnores } from "eslint/config";
+import noComments from "./eslint/no-comments.js";
 import noRawColours from "./eslint/no-raw-colours.js";
 
 // The only raw colours the launcher draws on purpose. Everything else comes
@@ -70,10 +71,19 @@ export default defineConfig([
   {
     files: ["src/**/*.{ts,tsx}"],
     plugins: {
-      launcher: { rules: { "no-raw-colours": noRawColours } },
+      launcher: {
+        rules: { "no-raw-colours": noRawColours, "no-comments": noComments },
+      },
     },
     rules: {
       "launcher/no-raw-colours": ["error", { allow: RAW_COLOURS_ALLOWED }],
+      "launcher/no-comments": "error",
+    },
+  },
+  {
+    files: ["src/lib/generated/**"],
+    rules: {
+      "launcher/no-comments": "off",
     },
   },
 ]);

@@ -181,7 +181,6 @@ pub(super) fn class_of(kind: &ContentKind) -> Option<u64> {
     }
 }
 
-/// The kind of a class and where its projects live on the site. `None` for a class this launcher does not know.
 fn kind_of(class_id: u64) -> Option<(ContentKind, &'static str)> {
     match class_id {
         CLASS_MODS => Some((ContentKind::Mod, "mc-mods")),
@@ -221,7 +220,6 @@ fn loader_of(loader_type: u32) -> Option<ContentLoader> {
     }
 }
 
-/// CurseForge numbers release types; one it has not named yet counts as a release, as through the app.
 fn release_type_of(number: Option<u32>) -> ReleaseType {
     match number {
         Some(2) => ReleaseType::Beta,

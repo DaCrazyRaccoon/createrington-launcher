@@ -45,7 +45,6 @@ export function typingIn(target: EventTarget | null): boolean {
   );
 }
 
-/** Whether Space would press the focused control, which then must not also play or pause. */
 export function pressesControl(
   action: ViewerAction,
   target: EventTarget | null,

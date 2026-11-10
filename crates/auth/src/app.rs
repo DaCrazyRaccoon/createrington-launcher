@@ -8,7 +8,6 @@ use crate::{
 };
 
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
-/// An app session lasts this long at most, whatever the app says: an absurd lifetime would overflow the clock.
 const LONGEST_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub enum AppAnswer {

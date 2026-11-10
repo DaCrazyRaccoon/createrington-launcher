@@ -64,7 +64,6 @@ struct Roster {
     held: HashMap<String, Renewal>,
 }
 
-/// Where the sign-in chain is run: Microsoft, Xbox Live twice, then Minecraft.
 struct Services {
     microsoft_tokens: String,
     xbox_user: String,
@@ -101,10 +100,6 @@ impl Services {
     }
 }
 
-/// How soon the app may be asked for a session again after it gave none: the hold doubles with
-/// every renewal that ends without a session (no answer, an update refusal, a Mojang refusal of
-/// the challenge, a Minecraft session that could not be renewed first), from 30 seconds up to
-/// a cap, and ends with a verdict from the app.
 #[derive(Default)]
 struct Renewal {
     failures: u32,

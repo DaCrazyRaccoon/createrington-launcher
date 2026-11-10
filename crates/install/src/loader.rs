@@ -100,7 +100,6 @@ pub(crate) trait LoaderInstall: Send {
 /// Everything a loader still needs, worked out before the first file is downloaded.
 pub(crate) type LoaderPlan = Box<dyn LoaderInstall>;
 
-/// Every loader this launcher installs, each as the value of its family that stands for it. A new loader is one line here and one file with its family's `LoaderFamily` impl.
 macro_rules! known_loaders {
     ($($kind:ident => $family:expr,)+) => {
         /// Which mod loader a release runs on, without its version.

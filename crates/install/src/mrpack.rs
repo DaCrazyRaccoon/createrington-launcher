@@ -28,7 +28,6 @@ const CLIENT_OVERRIDES: &str = "client-overrides/";
 const SERVER_OVERRIDES: &str = "server-overrides/";
 const UNSUPPORTED: &str = "unsupported";
 const MINECRAFT: &str = "minecraft";
-/// The loaders the format names in a pack's dependencies, each with the prefix a pack manifest gives the loader. A loader this launcher does not install is refused by that name.
 const LOADERS: [(&str, &str); 4] = [
     ("neoforge", "neoforge-"),
     ("fabric-loader", "fabric-"),
@@ -199,7 +198,6 @@ fn index_of(index: Index) -> Result<PackIndex, InstallError> {
     })
 }
 
-/// A path of the pack that stays inside the game folder on every OS: relative, with forward slashes only.
 fn checked(path: &str) -> Result<(), InstallError> {
     if path.contains('\\') {
         return Err(InstallError::UnsafePath);

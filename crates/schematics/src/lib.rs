@@ -46,7 +46,6 @@ const MESHES_DIR: &str = "schematic-meshes";
 const MOST_SAME_NAMES: u32 = 1000;
 const MODS_DIR: &str = "mods";
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
-/// The namespace of Create's blocks: an instance whose mods hold them shows its schematics.
 const CREATE: &str = "create";
 const DEVICE_NAMES: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
@@ -97,10 +96,8 @@ pub enum SaveAs {
     New(String),
 }
 
-/// The most blocks the picker asks pictures for at once.
 const MOST_ICONS: usize = 400;
 
-/// A schematic as it was read, kept while its file keeps the same time and length.
 #[derive(Debug, Clone)]
 struct Known {
     modified: Option<SystemTime>,
@@ -318,7 +315,6 @@ impl Schematics {
         blocking(move || discard(&path)).await
     }
 
-    /// The index of the instance's jars, made again once a jar was added, removed or changed.
     async fn index(
         &self,
         instance: &Instance,
@@ -523,7 +519,6 @@ fn import(folder: &Path, paths: &[PathBuf]) -> Result<Vec<String>, SchematicsErr
     Ok(names)
 }
 
-/// Copies `source` into `folder` under a name no schematic has yet: `stem`, else `stem (1)`, `stem (2)` and on. The file is created, never replaced, so a schematic that lands between the look and the copy keeps its name.
 fn copy_new(folder: &Path, stem: &str, source: &Path) -> Result<String, SchematicsError> {
     for attempt in 0..MOST_SAME_NAMES {
         let name = match attempt {
@@ -550,7 +545,6 @@ fn copy_new(folder: &Path, stem: &str, source: &Path) -> Result<String, Schemati
     )))
 }
 
-/// A name that is safe as a file name, made from what another computer called the file.
 fn plain(stem: &str) -> String {
     let cleaned: String = stem
         .chars()
@@ -581,7 +575,6 @@ fn has_extension(name: &str) -> bool {
         && name.len() > EXTENSION.len() + 1
 }
 
-/// Whether a name from the window is one plain `.nbt` file name, never a path that leaves its folder.
 fn is_schematic_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 255

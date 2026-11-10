@@ -57,22 +57,16 @@ export interface Scene {
     floor?: boolean,
     opaque?: boolean,
   ) => void;
-  /** Draws a point of an animation; the first one that hides blocks builds the meshes again with every face kept. */
   animate: (kind: AnimationKind, progress: number) => Promise<void>;
-  /** Builds the meshes the usual way again, with culled faces and smooth lighting, once every block stands whole. */
   settle: () => Promise<void>;
-  /** How many blocks stand at a point of a building animation, and the highest layer they reach; null for the others. */
   standingOf: (kind: AnimationKind, progress: number) => Standing | null;
-  /** The point of a layered animation one layer up or down from `progress`, with the layers below standing whole and the next not begun; null for the others. */
   layerStep: (
     kind: AnimationKind,
     progress: number,
     by: number,
   ) => number | null;
-  /** How long the animation runs at 1x, in seconds. */
   duration: (kind: AnimationKind) => number;
   setLit: (lit: boolean) => void;
-  /** Colours the floor grid and the backdrop of an opaque frame for the look of the theme. */
   setLook: (look: Look) => void;
   solids: Solids;
   dispose: () => void;
@@ -202,7 +196,7 @@ export async function createScene(
   await nextFrame();
   const inside = (x: number, y: number, z: number) =>
     x >= 0 && y >= 0 && z >= 0 && x < width && y < height && z < length;
-  let loose = false;
+  let keepingEveryFace = false;
   let order: AnimationKind | null = null;
   let appear: Float32Array | null = null;
   let timeline: Timeline = timelineOf([], new Float32Array());
@@ -294,7 +288,7 @@ export async function createScene(
       retexture,
       water,
       cellOf: keyOf,
-      loose: () => loose,
+      keepsEveryFace: () => keepingEveryFace,
     },
   );
   let theme: Look = "dark";
@@ -357,15 +351,17 @@ export async function createScene(
       });
       renderer.setSun(frame.sun === null ? null : sunAt(frame.sun));
       const hiding = frame.build < 1 || frame.explode > 0;
-      if (hiding && !loose) {
-        loose = true;
+      if (hiding && !keepingEveryFace) {
+        keepingEveryFace = true;
         return build(chunks);
       }
       return worker ?? Promise.resolve();
     },
     settle() {
-      if (!loose || shownUpTo < 1) return worker ?? Promise.resolve();
-      loose = false;
+      if (!keepingEveryFace || shownUpTo < 1) {
+        return worker ?? Promise.resolve();
+      }
+      keepingEveryFace = false;
       return build(chunks);
     },
     duration(kind) {

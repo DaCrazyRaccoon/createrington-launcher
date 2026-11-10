@@ -1,5 +1,3 @@
-//! What the data folder holds, for the Storage section: each instance, the shared files by kind, the cache and the launcher's own data, with what a tidy would free.
-
 use std::{
     fs,
     path::{Path, PathBuf},

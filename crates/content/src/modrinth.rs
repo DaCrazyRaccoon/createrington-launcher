@@ -27,7 +27,6 @@ mod versions;
 /// Modrinth's public API.
 pub const MODRINTH_API: &str = "https://api.modrinth.com/v2";
 const SITE: &str = "https://modrinth.com";
-/// As Modrinth asks: who is calling, which version, and where to reach us.
 const USER_AGENT: &str = concat!(
     "matejhozlar/createrington-launcher/",
     env!("CARGO_PKG_VERSION"),
@@ -35,9 +34,7 @@ const USER_AGENT: &str = concat!(
 );
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
-/// The most hits one search answers.
 const SEARCH_MAX_LIMIT: u32 = 100;
-/// The longest ID or slug Modrinth gives out.
 const LONGEST_ID: usize = 64;
 const MODPACK_TYPE: &str = "modpack";
 const SHA1_LENGTH: usize = 40;
@@ -94,7 +91,6 @@ struct Picture {
     url: String,
 }
 
-/// What Modrinth is asked when it looks up the newest version of installed files by their hashes.
 #[derive(Serialize)]
 struct UpdateQuestion<'a> {
     hashes: Vec<&'a str>,
@@ -116,7 +112,6 @@ fn non_empty(text: Option<String>) -> Option<String> {
     text.filter(|text| !text.trim().is_empty())
 }
 
-/// Modrinth's IDs and slugs are plain: letters, digits, `_`, `-` and `.`. Anything else goes nowhere there, and would change the path if it were sent.
 fn well_formed(id: &str) -> bool {
     !id.is_empty()
         && id != "."
@@ -143,7 +138,6 @@ fn site_path(kind: &ContentKind) -> Option<&'static str> {
     }
 }
 
-/// `None` for a project that is not a mod, a resource pack or a shader.
 fn project_of(
     project_type: &str,
     id: String,

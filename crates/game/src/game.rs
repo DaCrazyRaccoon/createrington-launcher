@@ -77,7 +77,6 @@ pub struct GameExit {
 }
 
 impl GameExit {
-    /// The player stopped the run before the game had started.
     fn stopped_early() -> Self {
         Self {
             crashed: false,

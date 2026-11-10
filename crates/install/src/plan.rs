@@ -38,7 +38,6 @@ pub(crate) struct Before {
 }
 
 impl Before {
-    /// The paths of every listed file the releases before put there, the strays of an interrupted install included.
     fn files(&self) -> impl Iterator<Item = &String> {
         self.bases
             .iter()
@@ -46,14 +45,12 @@ impl Before {
             .chain(&self.strays)
     }
 
-    /// The paths of every override the releases before put there.
     fn overrides(&self) -> impl Iterator<Item = &String> {
         self.bases
             .iter()
             .flat_map(|base| base.overrides.iter().map(|file| &file.path))
     }
 
-    /// Whether a release before shipped the override at `path` with this hash, every one of them.
     fn all_shipped(&self, path: &str, sha1: Sha1) -> bool {
         !self.bases.is_empty()
             && self
@@ -79,13 +76,11 @@ pub(crate) fn served(file: &PackFile) -> Option<(&String, Hosts)> {
         .map(|url| (url, hosts))
 }
 
-/// A switched file that goes back under its listed name.
 struct Rename {
     from: String,
     to: String,
 }
 
-/// An override of the release: `entry` of the plan's archive, going to `path` of the instance.
 struct Override {
     path: String,
     entry: String,
@@ -95,7 +90,6 @@ struct Override {
 }
 
 impl Override {
-    /// Whether the file in the instance stays as it is: one the release did not change, or one of the player's own files, that is there.
     async fn is_kept(&self, instance: &Path) -> bool {
         let there = fs::try_exists(instance.join(&self.path))
             .await
@@ -115,25 +109,20 @@ impl Override {
     }
 }
 
-/// What moves in the instance once every file is verified: the downloaded files that come in, the switched files that go back under their listed name, and the paths of the releases before that go.
 struct Moves {
     incoming: Vec<String>,
     renames: Vec<Rename>,
     removals: Vec<String>,
 }
 
-/// The player's own files as the plan finds them: their record as it is after this install, and what the install does to them.
 struct Custom {
     added: Added,
-    /// Whether the install changes the record.
     changed: bool,
     replaced: Vec<Replaced>,
-    /// The player's files whose project may be one the release ships, judged by slug alone. Taken only when the jars agree on their mod.
     suspected: Vec<Suspected>,
 }
 
 impl Custom {
-    /// The player's record of the instance, unchanged so far.
     async fn read(instance: &Path) -> Result<Self, InstallError> {
         Ok(Self {
             added: content::added(instance).await?,
@@ -143,7 +132,6 @@ impl Custom {
         })
     }
 
-    /// Takes the player's file at `path` out of the record: the pack's copy of `name` takes its place.
     fn take(&mut self, path: &str, name: String) {
         self.replaced.push(Replaced {
             name,
@@ -153,7 +141,6 @@ impl Custom {
         self.changed = true;
     }
 
-    /// Notes which suspected files the pack brings in now, so the jars are compared in the staging folder.
     fn note_incoming(&mut self, incoming: &[String]) {
         for suspect in &mut self.suspected {
             suspect.pack_incoming = incoming
@@ -170,7 +157,6 @@ struct Suspected {
     name: String,
 }
 
-/// Where the listed files of a plan go, decided file by file: into the record, and into the staging folder, back under their name, or to the player to download.
 #[derive(Default)]
 struct Placed {
     files: Vec<PackFileRecord>,
@@ -183,12 +169,10 @@ struct Placed {
 /// Everything a pack release still needs in an instance, worked out before the first mod is downloaded.
 pub(crate) struct PackPlan {
     instance: PathBuf,
-    /// The pack file the overrides are taken out of.
     archive: PathBuf,
     batch: Batch,
     moves: Moves,
     overrides: Vec<Override>,
-    /// The CurseForge manifest to put into the game folder, which the pack's menus read. A pack file of another format brings none.
     manifest: Option<Vec<u8>>,
     manual: Vec<ManualFile>,
     swap: Swap,
@@ -238,7 +222,6 @@ async fn has_size(path: &Path, size: u64) -> bool {
         .is_ok_and(|found| found.is_file() && found.len() == size)
 }
 
-/// A download of `file` into `folder` without an address, for telling whether the file is there.
 fn placed_at(folder: &Path, path: &str, file: &InstalledFile) -> Download {
     Download {
         url: String::new(),
@@ -249,7 +232,6 @@ fn placed_at(folder: &Path, path: &str, file: &InstalledFile) -> Download {
     }
 }
 
-/// Whether the file of `live` is in place: by its size alone when a release before `known` put it there and no `repair` checks it, by its hash otherwise.
 async fn is_there(live: &Download, known: bool, repair: bool) -> bool {
     if known && !repair {
         has_size(&live.path, live.size).await
@@ -308,7 +290,6 @@ pub(crate) async fn before(
     })
 }
 
-/// The overrides of the release as the plan puts them, and how the record lists them. An override every release before shipped with the same hash is left as the player has it, unless `repair` puts every one back.
 fn overrides_of(
     shipped: Vec<Shipped>,
     before: &Before,
@@ -330,7 +311,6 @@ fn overrides_of(
     (overrides, recorded)
 }
 
-/// The paths among `candidates` the release does not take, each once: `paths` holds what it takes, and takes these too.
 fn removals_of(
     paths: &mut HashSet<String>,
     candidates: impl IntoIterator<Item = String>,

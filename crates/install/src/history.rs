@@ -18,9 +18,7 @@ use crate::{
 };
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
-/// How many ended downloads the history keeps. The oldest go first.
 const KEPT_ENTRIES: i64 = 1000;
-/// One step per version of the file, in order. The history cannot be asked for again, so a file is brought forward step by step and never emptied: a released step is not changed, a new shape is a new step.
 const MIGRATIONS: [&str; 1] = ["CREATE TABLE downloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run TEXT NOT NULL,
@@ -234,7 +232,6 @@ pub(crate) enum Ending {
     Failed(InstallFailureKind),
 }
 
-/// The name the history keeps a failure by: the kind as it travels to the window, like `disk-full`.
 fn failure_name(kind: InstallFailureKind) -> Option<String> {
     match serde_json::to_value(kind) {
         Ok(serde_json::Value::String(name)) => Some(name),

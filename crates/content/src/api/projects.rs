@@ -12,11 +12,8 @@ use super::{
 };
 use crate::error::ContentError;
 
-/// A project is kept this long, so the files, the changelog and the identity of its files do not ask for it again.
 const PROJECT_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
-/// A project CurseForge does not know, or that is no content, is kept this long.
 const UNKNOWN_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
-/// Past this many remembered projects, the stale ones are let go.
 const REMEMBERED_AT_MOST: usize = 2000;
 
 pub(super) struct Remembered {

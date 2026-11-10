@@ -4,11 +4,8 @@ use image::{
     codecs::png::PngEncoder, imageops::FilterType, ImageEncoder, ImageFormat, Rgba, RgbaImage,
 };
 
-/// The smallest tile: the size of a vanilla texture.
 const MIN_TILE: u32 = 16;
-/// The largest tile, so a high resolution texture does not blow the atlas up.
 const MAX_TILE: u32 = 64;
-/// The widest atlas the viewer is given, within what every graphics card takes.
 const MAX_ATLAS: u32 = 8192;
 const MISSING_DARK: Rgba<u8> = Rgba([0, 0, 0, 255]);
 const MISSING_BRIGHT: Rgba<u8> = Rgba([248, 0, 248, 255]);
@@ -104,7 +101,6 @@ pub(crate) fn build(textures: &BTreeMap<String, Vec<u8>>) -> Atlas {
     }
 }
 
-/// The tile size and the atlas side for so many tiles: tiles as wide as the widest texture within bounds, smaller while the atlas would grow past its largest.
 fn layout(cells: u32, widest: u32) -> (u32, u32) {
     let per_row = (f64::from(cells)).sqrt().ceil() as u32;
     let mut tile = widest.clamp(MIN_TILE, MAX_TILE).next_power_of_two();

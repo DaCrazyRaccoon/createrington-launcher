@@ -15,7 +15,6 @@ pub(crate) const LOGIN_URL: &str =
 pub(crate) const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
 pub(crate) const JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 const SERVICE: &str = "Minecraft";
-/// A Minecraft token lasts a day; a longer lifetime from Mojang is cut to it, so an absurd one cannot overflow the clock.
 const LONGEST_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The signed-in player as the UI sees them.

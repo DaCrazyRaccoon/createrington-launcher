@@ -7,11 +7,9 @@ use flate2::read::GzDecoder;
 
 const MAX_UNPACKED: u64 = 256 * 1024 * 1024;
 const MAX_LENGTH: usize = 64 * 1024 * 1024;
-/// How deep lists and compounds may nest, as the game limits it.
 const MAX_DEPTH: usize = 512;
 /// The most blocks the viewer is given. Larger builds are listed but not shown.
 pub(crate) const MAX_BLOCKS: usize = 1_000_000;
-/// The longest side a structure may have, so its positions fit the viewer's numbers.
 const MAX_SIDE: i32 = 4096;
 
 const END: u8 = 0;
@@ -27,7 +25,6 @@ const BELT: &str = "create:belt";
 const FROGPORT: &str = "create:package_frogport";
 
 pub(crate) const AIR: &str = "minecraft:air";
-/// Blocks that stand for nothing: a structure stores them, nobody draws them.
 const EMPTY_BLOCKS: [&str; 4] = [
     AIR,
     "minecraft:cave_air",
@@ -62,7 +59,6 @@ pub enum NbtError {
 
 /// The key a copycat with one material stores it under; a copycat of several parts keys each part by its property.
 pub(crate) const MATERIAL: &str = "material";
-/// The block a copycat part holds when nothing was copied into it.
 const NO_MATERIAL: &str = "create:copycat_base";
 
 /// One block state of the palette: a block ID and its properties. A copycat also names the blocks it copies, by part, and a train bogey, a belt and a Frogport what their block data says of their look.
@@ -138,7 +134,6 @@ pub(crate) struct Bogey {
     pub(crate) assembly_direction: Option<String>,
 }
 
-/// What of a block's data the viewer draws by.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 struct Data {
     materials: BTreeMap<String, Material>,
@@ -209,7 +204,6 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Structure, NbtError> {
     Ok(structure)
 }
 
-/// The structure, with its blocks only when `keep_blocks`, and how many blocks are not air.
 fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtError> {
     let mut reader = Reader { bytes, at: 0 };
     if reader.u8()? != COMPOUND {
@@ -301,7 +295,6 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
     Ok((structure, counted))
 }
 
-/// A block as the file lists it: x, y, z, its palette index, and what of its block data the viewer draws by, when it was read.
 struct Block {
     at: [i32; 4],
     data: Data,
@@ -399,7 +392,6 @@ impl Reader<'_> {
         Ok(palette)
     }
 
-    /// A compound with a block's `Name` and `Properties`, as the palette and a copycat's block data write one.
     fn material(&mut self, depth: usize) -> Result<Material, NbtError> {
         let mut material = Material::default();
         while let Some((kind, name)) = self.entry()? {
@@ -422,7 +414,6 @@ impl Reader<'_> {
         Ok(material)
     }
 
-    /// What of a block's data the viewer draws by. The materials a copycat names: `Material` for a copycat of one part, `material_data` with a `material` a part for the rest, a part that holds nothing left out. A bogey's `BogeyData`: its `BogeyStyle`, `UpsideDown`, `IsForwards` and `AssemblyDirection`. A belt's `Casing`, `Covered` and `Dye`. A Frogport's `PlacedYaw`, `Goggles` and `Target`. A belt tunnel's `Flaps`.
     fn data(&mut self) -> Result<Data, NbtError> {
         let mut materials = BTreeMap::new();
         let mut bogey = None;
@@ -497,7 +488,6 @@ impl Reader<'_> {
         })
     }
 
-    /// A list of direction numbers as one bit each; a number outside the six directions or an entry that is not an int is left out.
     fn directions(&mut self, depth: usize) -> Result<u8, NbtError> {
         let (item, count) = self.list_header()?;
         let mut bits = 0u8;
@@ -513,7 +503,6 @@ impl Reader<'_> {
         Ok(bits)
     }
 
-    /// A package port's `Target`: `relative_pos`, and for a chain conveyor `chain_pos` and `connection`. `None` when its `relative_pos` cannot be read, so the port is drawn as if it had no target.
     fn target(&mut self) -> Result<Option<Target>, NbtError> {
         let mut target = Target::default();
         let mut relative = None;
@@ -528,7 +517,6 @@ impl Reader<'_> {
         Ok(relative.map(|relative| Target { relative, ..target }))
     }
 
-    /// A block position written as an int array or a list of ints, or `None` when it is not three ints.
     fn three_ints(&mut self, kind: u8, depth: usize) -> Result<Option<[i32; 3]>, NbtError> {
         let count = if kind == INT_ARRAY {
             self.length()?

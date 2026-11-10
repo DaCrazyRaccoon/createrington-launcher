@@ -12,14 +12,11 @@ use tokio::sync::Semaphore;
 
 use crate::error::ScreenshotsError;
 
-/// A thumbnail fits in this box, so a tile of the grid never asks for more pixels than it draws.
 const THUMBNAIL_WIDTH: u32 = 640;
 const THUMBNAIL_HEIGHT: u32 = 360;
 const JPEG_QUALITY: u8 = 85;
-/// Decoding a screenshot of a 4K screen takes tens of megabytes: this many at once and no more.
 const DECODERS: usize = 3;
 const TEMP_SUFFIX: &str = ".part";
-/// Numbers the temporary files, so two writes of one thumbnail never share one.
 static PARTS: AtomicU64 = AtomicU64::new(0);
 
 /// The thumbnails the launcher made, in the cache folder: one JPEG per screenshot, told apart by the file's path, size and modified time, so a changed file gets a new one and the old one is simply never asked for again.

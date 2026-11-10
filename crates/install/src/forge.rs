@@ -43,12 +43,10 @@ pub(crate) enum Family {
     NeoForge,
 }
 
-/// Where a family's builds for a Minecraft version lie on its Maven, and how a build is named there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Line {
     group: &'static str,
     artifact: &'static str,
-    /// A build is named with the Minecraft version in front of the loader's own, like `1.20.1-47.1.106`, Forge's way. NeoForge names its own builds after the Minecraft version instead, like `21.1.249`.
     forge_named: bool,
 }
 
@@ -62,7 +60,6 @@ const NEOFORGE_LINE: Line = Line {
     artifact: "neoforge",
     forge_named: false,
 };
-/// NeoForge's first line, for Minecraft 1.20.1: a fork of Forge 47 under its own `forge` artifact, named like Forge's builds.
 const NEOFORGE_FORGE_LINE: Line = Line {
     group: "net/neoforged",
     artifact: "forge",
@@ -79,7 +76,6 @@ impl Family {
         }
     }
 
-    /// Whether the family ever published a build for `minecraft_version`: NeoForge began at Minecraft 1.20.1, Forge long before any version this launcher installs.
     fn made_for(self, minecraft_version: &str) -> bool {
         match self {
             Self::Forge => true,
@@ -183,7 +179,6 @@ impl LoaderFamily for Family {
     }
 }
 
-/// One version of a loader of the family, installed for one Minecraft version.
 #[derive(Debug, Clone, Copy)]
 struct Build<'a> {
     family: Family,
@@ -222,7 +217,6 @@ impl Build<'_> {
     }
 }
 
-/// Minecraft 1.20 and older: they came out before NeoForge's first release, for 1.20.1.
 fn before_neoforge(minecraft_version: &str) -> bool {
     let mut parts = minecraft_version.split('.').map(str::parse::<u32>);
     match (parts.next(), parts.next(), parts.next()) {
@@ -327,7 +321,6 @@ async fn recorded(shared: &Path, build: &Build<'_>) -> Result<Option<Recorded>, 
     }))
 }
 
-/// Everything a Forge or NeoForge version still needs, worked out before the first library is downloaded.
 struct ForgePlan {
     name: String,
     shared: PathBuf,
@@ -339,7 +332,6 @@ struct ForgePlan {
     record: ForgeRecord,
 }
 
-/// What the version's installer does once the libraries are in place: what is taken out of it, the processors it runs in its working folder, and the files they write.
 struct Processing {
     installer: PathBuf,
     work: PathBuf,
@@ -348,7 +340,6 @@ struct Processing {
     outputs: Vec<String>,
 }
 
-/// The versions of the loader its Maven publishes for `minecraft_version`, the stable ones first and each group the newest first, none for a Minecraft version the loader was never made for. NeoForge names a version after the Minecraft version it builds on (`21.1.264` for 1.21.1, `26.3.0.94` for 26.3), Forge puts the Minecraft version in front of its own (`1.21.1-52.1.20`), which is left out here, as it is for NeoForge's builds for 1.20.1 (`1.20.1-47.1.106`).
 async fn versions(
     downloader: &Downloader,
     maven_url: &str,
@@ -400,7 +391,6 @@ fn versions_for(metadata: &str, line: Line, minecraft_version: &str) -> Vec<Load
     found
 }
 
-/// NeoForge versions are named after the Minecraft version: `21.1.` for 1.21.1, `21.0.` for 1.21, `26.3.0.` for 26.3 and `26.1.2.` for 26.1.2.
 fn neoforge_prefix(minecraft_version: &str) -> Option<String> {
     let parts: Vec<&str> = minecraft_version.split('.').collect();
     let named: Vec<&str> = match parts.as_slice() {
@@ -476,7 +466,6 @@ async fn fetch_installer(
         .map_err(InstallError::Disk)
 }
 
-/// `None` when this version is made for another Minecraft version.
 async fn plan(
     shared: &Path,
     downloader: &Downloader,
@@ -614,7 +603,6 @@ impl LoaderInstall for ForgePlan {
 }
 
 impl ForgePlan {
-    /// `java` is the program the version's installer runs on.
     async fn install(
         self,
         downloader: &Downloader,

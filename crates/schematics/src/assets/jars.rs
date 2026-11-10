@@ -12,7 +12,6 @@ use zip::ZipArchive;
 const NESTED_JARS: &str = "META-INF/jarjar/";
 const MAX_ASSET_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_NESTED_JAR_BYTES: u64 = 256 * 1024 * 1024;
-/// Where a mod names itself: NeoForge's file, then Forge's.
 const MODS_TOMLS: [&str; 2] = ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"];
 
 /// A jar, or a jar inside one, that holds assets.
