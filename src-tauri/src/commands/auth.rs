@@ -1,11 +1,21 @@
 use launcher_auth::{Account, Accounts, Auth, AuthError, AuthFailure, Profile, SignInStep};
+use launcher_core::startup::{Restored, Startup};
 use launcher_install::Installers;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
 #[tauri::command]
-pub async fn auth_restore(auth: State<'_, Auth>) -> Result<Option<Profile>, AuthFailure> {
-    Ok(auth.restore().await?)
+pub async fn auth_restore(
+    auth: State<'_, Auth>,
+    startup: State<'_, Startup>,
+) -> Result<Option<Profile>, AuthFailure> {
+    let restored = auth.restore().await;
+    startup.session_restored(match &restored {
+        Ok(Some(_)) => Restored::SignedIn,
+        Ok(None) => Restored::SignedOut,
+        Err(_) => Restored::Failed,
+    });
+    Ok(restored?)
 }
 
 #[tauri::command]
