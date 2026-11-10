@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::structure::{State, Structure};
+use crate::structure::State;
 
 const SHAFT: &str = "create:shaft";
 const COGWHEEL: &str = "create:cogwheel";
@@ -56,18 +56,22 @@ pub(crate) struct Checklist {
     pub(crate) rows: Vec<Option<String>>,
 }
 
-/// Counts what it takes to build the structure the way Create's schematicannon counts its material checklist: for every block the items `ItemRequirement` asks for, by the rules Create and its addons give their own blocks, and nothing for a block the cannon passes over (the second half of a door, a bed or a tall plant, the head of a piston, a block no item places). `has_item` says whether an item goes by an ID.
-pub(crate) fn of(structure: &Structure, has_item: &mut dyn FnMut(&str) -> bool) -> Checklist {
-    let mut placed = vec![0u32; structure.palette.len()];
-    for [.., state] in structure.blocks.as_chunks::<4>().0 {
+/// Counts what it takes to build blocks the way Create's schematicannon counts its material checklist: for every block the items `ItemRequirement` asks for, by the rules Create and its addons give their own blocks, and nothing for a block the cannon passes over (the second half of a door, a bed or a tall plant, the head of a piston, a block no item places). `blocks` holds stretches of four numbers a block, the last its index in `palette`: the main structure's, or those of its sub-levels. `has_item` says whether an item goes by an ID.
+pub(crate) fn of(
+    palette: &[State],
+    blocks: &[&[u32]],
+    has_item: &mut dyn FnMut(&str) -> bool,
+) -> Checklist {
+    let mut placed = vec![0u32; palette.len()];
+    for [.., state] in blocks.iter().flat_map(|stretch| stretch.as_chunks::<4>().0) {
         if let Some(count) = placed.get_mut(*state as usize) {
             *count += 1;
         }
     }
     let mut items: BTreeMap<String, u32> = BTreeMap::new();
-    let mut rows: Vec<Option<String>> = vec![None; structure.palette.len()];
+    let mut rows: Vec<Option<String>> = vec![None; palette.len()];
     let mut of_block: BTreeMap<&str, String> = BTreeMap::new();
-    for (index, state) in structure.palette.iter().enumerate() {
+    for (index, state) in palette.iter().enumerate() {
         if placed[index] == 0 {
             continue;
         }
@@ -91,7 +95,7 @@ pub(crate) fn of(structure: &Structure, has_item: &mut dyn FnMut(&str) -> bool) 
             *total = total.saturating_add(count.saturating_mul(placed[index]));
         }
     }
-    for (index, state) in structure.palette.iter().enumerate() {
+    for (index, state) in palette.iter().enumerate() {
         let one_row_a_block = rows[index].is_none() || state.name == BELT;
         if placed[index] > 0 && one_row_a_block {
             rows[index] = of_block.get(state.name.as_str()).cloned();
@@ -239,6 +243,7 @@ fn item_that_places(block: &str, has_item: &mut dyn FnMut(&str) -> bool) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::structure::Structure;
 
     const NO_ITEM: [&str; 10] = [
         "farmersdelight:cabbages",
@@ -272,7 +277,9 @@ mod tests {
                 structure.blocks.extend([at, 0, index as u32, index as u32]);
             }
         }
-        of(&structure, &mut |id| !NO_ITEM.contains(&id))
+        of(&structure.palette, &[&structure.blocks], &mut |id| {
+            !NO_ITEM.contains(&id)
+        })
     }
 
     fn items(checklist: &Checklist) -> Vec<(&str, u32)> {

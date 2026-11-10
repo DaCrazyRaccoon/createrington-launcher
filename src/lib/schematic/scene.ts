@@ -1,6 +1,4 @@
-import type { vec3 } from "gl-matrix";
-import { BlockState, Identifier, type BlockPos } from "deepslate/core";
-import type { NbtCompound } from "deepslate/nbt";
+import { BlockState, Identifier } from "deepslate/core";
 import { Mesh } from "deepslate/render";
 import { meshBytes, rowOf, type SchematicView } from "../schematics";
 import type { Look } from "../theme";
@@ -36,11 +34,13 @@ import {
   type Ray,
 } from "./camera";
 import { copycatStateName, copycatTag, installCopycats } from "./copycats";
-import type { BlockFinish, MaterialAt, OpaqueAt, Water } from "./lighting";
+import { CHUNK, layOut, type Chunk, type Grid } from "./grids";
+import type { PartLighting } from "./lighting";
 import { atlasOf, resourcesOf } from "./materials";
 import { installParts, partsTag, swapTextures, textureSwaps } from "./parts";
 import { blockShapes, WHOLE_BLOCK } from "./shapes";
 import { BACKDROP, FLOOR_LINE, floorMesh, SceneRenderer } from "./stage";
+import { cellAround, placementOf, rayInto } from "./subLevels";
 import type { Box, Solids } from "./walking";
 
 installCopycats();
@@ -72,19 +72,6 @@ export interface Scene {
   dispose: () => void;
 }
 
-interface Placed {
-  pos: BlockPos;
-  state: BlockState;
-  palette: number;
-  nbt?: NbtCompound;
-}
-
-interface Chunk {
-  pos: vec3;
-  blocks: Placed[];
-}
-
-const CHUNK = 8;
 const FRAME_BUDGET_MS = 8;
 const FLOOR_REACH = 1_000_000;
 const FLOOR: Box = {
@@ -92,9 +79,6 @@ const FLOOR: Box = {
   max: [FLOOR_REACH, 0, FLOOR_REACH],
 };
 const PICK_REACH = 1000;
-const DRY = 0;
-const WET = 1;
-const SOAKED = 2;
 const WATER_TEXTURES = [
   "minecraft:block/water_still",
   "minecraft:block/water_flow",
@@ -137,51 +121,25 @@ export async function createScene(
   );
   const opaque = new Set(view.opaque);
   const hides = view.palette.map((block) => opaque.has(block.name));
+  const look = { states, tags, hides, wet, soaked };
   const [width, height, length] = view.size;
-  const keyOf = (x: number, y: number, z: number) =>
-    (x * height + y) * length + z;
-  const rows = Math.ceil(height / CHUNK);
-  const lanes = Math.ceil(length / CHUNK);
-  const chunkKeyOf = (x: number, y: number, z: number) =>
-    (x * rows + y) * lanes + z;
-  const byKey = new Map<number, Placed>();
-  const chunkMap = new Map<number, Chunk>();
-  const opaqueGrid = new Uint8Array(width * height * length);
-  const wetGrid = new Uint8Array(width * height * length);
   const listed = view.palette.map(rowOf);
   const materials = [...new Set(listed)];
   const materialOf = listed.map((material) => materials.indexOf(material));
-  const animated: AnimatedBlock[] = [];
-  for (let at = 0; at + 3 < view.blocks.length; at += 4) {
-    const [x, y, z, state] = view.blocks.slice(at, at + 4);
-    animated.push({ x, y, z, material: materialOf[state] });
-    const placed: Placed = {
-      pos: [x, y, z],
-      state: states[state],
-      palette: state,
-      nbt: tags[state],
-    };
-    byKey.set(keyOf(x, y, z), placed);
-    if (hides[state]) opaqueGrid[keyOf(x, y, z)] = 1;
-    if (wet[state]) wetGrid[keyOf(x, y, z)] = soaked[state] ? SOAKED : WET;
-    const pos: vec3 = [
-      Math.floor(x / CHUNK),
-      Math.floor(y / CHUNK),
-      Math.floor(z / CHUNK),
-    ];
-    const key = chunkKeyOf(pos[0], pos[1], pos[2]);
-    let chunk = chunkMap.get(key);
-    if (!chunk) {
-      chunk = { pos, blocks: [] };
-      chunkMap.set(key, chunk);
-    }
-    chunk.blocks.push(placed);
-  }
-  const chunks = [...chunkMap.values()];
-  const materialAt: MaterialAt = (x, y, z) => {
-    const placed = byKey.get(keyOf(x, y, z));
-    return placed ? materialOf[placed.palette] : -1;
-  };
+  const main = layOut(0, view.size, view.blocks, null, look);
+  const grids: Grid[] = [
+    main,
+    ...view.subLevels.map((part, at) =>
+      layOut(at + 1, part.size, part.blocks, placementOf(part), look),
+    ),
+  ];
+  const animated: AnimatedBlock[] = grids.flatMap((grid) =>
+    grid.blocks.map(({ pos, palette }) => {
+      const [x, y, z] = grid.placement ? cellAround(pos, grid.placement) : pos;
+      return { x, y, z, material: materialOf[palette] };
+    }),
+  );
+  const chunks = grids.flatMap((grid) => grid.chunks);
   const extent = boundsOf(view);
   const center = centerOf(extent);
   await nextFrame();
@@ -189,17 +147,9 @@ export async function createScene(
   const swaps = view.palette.map((block) =>
     textureSwaps(block.swappedTextures, resources),
   );
-  const retexture: BlockFinish = (mesh, pos) => {
-    const placed = byKey.get(keyOf(pos[0], pos[1], pos[2]));
-    const swapped = placed && swaps[placed.palette];
-    if (swapped && swapped.length > 0) swapTextures(mesh, swapped);
-  };
   await nextFrame();
-  const inside = (x: number, y: number, z: number) =>
-    x >= 0 && y >= 0 && z >= 0 && x < width && y < height && z < length;
   let keepingEveryFace = false;
   let order: AnimationKind | null = null;
-  let appear: Float32Array | null = null;
   let timeline: Timeline = timelineOf([], new Float32Array());
   let shownUpTo = ALL_SHOWN.build;
   const shape = shapeOf(animated);
@@ -207,33 +157,53 @@ export async function createScene(
     (top, block) => Math.max(top, block.y + 1),
     0,
   );
-  const standingAt = (key: number) =>
-    appear === null || standing(appear[key], shownUpTo);
+  const standingAt = (grid: Grid, key: number) =>
+    grid.appear === null || standing(grid.appear[key], shownUpTo);
 
   function arrange(kind: AnimationKind): Timeline {
     if (order === kind) return timeline;
     order = kind;
     const times = appearTimes(kind, animated, view.size);
-    const byCell = new Float32Array(width * height * length);
-    animated.forEach(({ x, y, z }, at) => {
-      byCell[keyOf(x, y, z)] = times[at];
-    });
+    let first = 0;
+    for (const grid of grids) {
+      const [across, up, along] = grid.size;
+      const byCell = new Float32Array(across * up * along);
+      grid.cells.forEach((cell, at) => {
+        byCell[cell] = times[first + at];
+      });
+      first += grid.cells.length;
+      grid.appear = byCell;
+      renderer.setAppear(byCell, grid.index);
+    }
     timeline = timelineOf(animated, times);
-    appear = byCell;
-    renderer.setAppear(byCell);
     return timeline;
   }
-  const opaqueAt: OpaqueAt = (x, y, z) =>
-    inside(x, y, z) && opaqueGrid[keyOf(x, y, z)] === 1;
-  const water: Water = {
-    wetAt: (x, y, z) => inside(x, y, z) && wetGrid[keyOf(x, y, z)] !== DRY,
-    soakedAt: (x, y, z) =>
-      inside(x, y, z) && wetGrid[keyOf(x, y, z)] === SOAKED,
-    tiles: WATER_TEXTURES.flatMap((id) => {
-      const tile = view.textures[id];
-      return tile ? [tile] : [];
-    }),
-  };
+
+  function lightingOf(grid: Grid): PartLighting {
+    return {
+      opaqueAt: grid.opaqueAt,
+      materialAt: (x, y, z) => {
+        const placed = grid.byKey.get(grid.keyOf(x, y, z));
+        return placed ? materialOf[placed.palette] : -1;
+      },
+      retexture: (mesh, pos) => {
+        const placed = grid.byKey.get(grid.keyOf(pos[0], pos[1], pos[2]));
+        const swapped = placed && swaps[placed.palette];
+        if (swapped && swapped.length > 0) swapTextures(mesh, swapped);
+      },
+      water: {
+        wetAt: grid.wetAt,
+        soakedAt: grid.soakedAt,
+        tiles: WATER_TEXTURES.flatMap((id) => {
+          const tile = view.textures[id];
+          return tile ? [tile] : [];
+        }),
+      },
+      cellOf: grid.keyOf,
+      keepsEveryFace: () => keepingEveryFace,
+    };
+  }
+
   const shapes = new Map<number, Box[]>();
 
   function shapesOf(index: number): Box[] {
@@ -256,9 +226,9 @@ export async function createScene(
     for (let x = x0; x <= x1; x++) {
       for (let y = y0; y <= y1; y++) {
         for (let z = z0; z <= z1; z++) {
-          const key = keyOf(x, y, z);
-          const placed = byKey.get(key);
-          if (!placed || !standingAt(key)) continue;
+          const key = main.keyOf(x, y, z);
+          const placed = main.byKey.get(key);
+          if (!placed || !standingAt(main, key)) continue;
           for (const box of shapesOf(placed.palette)) {
             found.push({
               min: [box.min[0] + x, box.min[1] + y, box.min[2] + z],
@@ -270,32 +240,25 @@ export async function createScene(
     }
     return found;
   };
-  let current: Chunk | null = null;
-  const structure = {
-    getSize: (): BlockPos => [width, height, length],
-    getBlocks: () => current?.blocks ?? [],
-    getBlock: (pos: BlockPos) =>
-      inside(...pos) ? (byKey.get(keyOf(...pos)) ?? null) : null,
-  };
   const renderer = new SceneRenderer(
     gl,
-    structure,
+    main.structure,
     resources,
     { chunkSize: CHUNK, useInvisibleBlockBuffer: false },
-    {
-      extent,
-      opaqueAt,
-      materialAt,
-      retexture,
-      water,
-      cellOf: keyOf,
-      keepsEveryFace: () => keepingEveryFace,
-    },
+    { extent, ...lightingOf(main) },
   );
+  for (const grid of grids) {
+    if (grid.placement) {
+      renderer.addPart(grid.structure, lightingOf(grid), grid.placement);
+    }
+    renderer.useFastMeshes(
+      grid.chunks.map((chunk) => chunk.pos),
+      grid.index,
+    );
+  }
   let theme: Look = "dark";
-  const grid = floorMesh(gl, new Mesh(), width, length, FLOOR_LINE[theme]);
-  (renderer as unknown as { gridMesh: Mesh }).gridMesh = grid;
-  renderer.useFastMeshes(chunks.map((chunk) => chunk.pos));
+  const floor = floorMesh(gl, new Mesh(), width, length, FLOOR_LINE[theme]);
+  (renderer as unknown as { gridMesh: Mesh }).gridMesh = floor;
   let disposed = false;
   const queue = new Set<Chunk>();
   let worker: Promise<void> | null = null;
@@ -305,11 +268,12 @@ export async function createScene(
       const started = performance.now();
       for (const chunk of queue) {
         queue.delete(chunk);
-        current = chunk;
-        renderer.updateStructureBuffers([chunk.pos]);
+        const grid = grids[chunk.grid];
+        grid.current = chunk;
+        renderer.updateStructureBuffers([chunk.pos], grid.index);
+        grid.current = null;
         if (performance.now() - started >= FRAME_BUDGET_MS) break;
       }
-      current = null;
       onBuilt?.();
       if (queue.size > 0) await nextFrame();
     }
@@ -328,7 +292,7 @@ export async function createScene(
   await nextFrame();
   return {
     built: build(chunks),
-    draw(camera, drawWidth, drawHeight, floor = false, opaque = false) {
+    draw(camera, drawWidth, drawHeight, withFloor = false, opaque = false) {
       if (disposed) return;
       renderer.aspect = drawWidth / Math.max(1, drawHeight);
       renderer.far = farOf(camera);
@@ -337,7 +301,7 @@ export async function createScene(
       else gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const view = viewMatrix(camera, center);
-      if (floor) renderer.drawGrid(view);
+      if (withFloor) renderer.drawGrid(view);
       renderer.drawStructure(view);
     },
     animate(kind, progress) {
@@ -387,23 +351,33 @@ export async function createScene(
       renderer.lit = lit;
     },
     pick(ray) {
-      const hit = castRay(
-        ray,
-        [width, height, length],
-        PICK_REACH,
-        (x, y, z) => {
-          const key = keyOf(x, y, z);
-          const placed = byKey.get(key);
-          if (!placed || !standingAt(key)) return [];
-          const shapes = shapesOf(placed.palette);
-          return shapes.length > 0 ? shapes : [WHOLE_BLOCK];
-        },
-      );
-      if (!hit) return null;
-      const placed = byKey.get(keyOf(hit[0], hit[1], hit[2]));
-      if (!placed) return null;
+      let nearest: { grid: Grid; key: number; distance: number } | null = null;
+      for (const grid of grids) {
+        const hit = castRay(
+          grid.inverse ? rayInto(ray, grid.inverse) : ray,
+          grid.size,
+          PICK_REACH,
+          (x, y, z) => {
+            const key = grid.keyOf(x, y, z);
+            const placed = grid.byKey.get(key);
+            if (!placed || !standingAt(grid, key)) return [];
+            const boxes = shapesOf(placed.palette);
+            return boxes.length > 0 ? boxes : [WHOLE_BLOCK];
+          },
+        );
+        if (hit && (nearest === null || hit.distance < nearest.distance)) {
+          nearest = {
+            grid,
+            key: grid.keyOf(...hit.cell),
+            distance: hit.distance,
+          };
+        }
+      }
+      const placed = nearest?.grid.byKey.get(nearest.key);
+      if (!nearest || !placed) return null;
+      const { placement } = nearest.grid;
       return {
-        pos: hit,
+        pos: placement ? cellAround(placed.pos, placement) : placed.pos,
         name: view.palette[placed.palette].name,
         listedAs: listed[placed.palette],
       };
@@ -411,10 +385,10 @@ export async function createScene(
     setHighlight(name) {
       renderer.highlight = name === null ? -1 : materials.indexOf(name);
     },
-    setLook(look) {
-      if (look === theme || disposed) return;
-      theme = look;
-      floorMesh(gl, grid, width, length, FLOOR_LINE[theme]);
+    setLook(next) {
+      if (next === theme || disposed) return;
+      theme = next;
+      floorMesh(gl, floor, width, length, FLOOR_LINE[theme]);
     },
     solids,
     dispose() {

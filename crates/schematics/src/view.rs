@@ -61,6 +61,21 @@ pub struct ItemCount {
     pub count: u32,
 }
 
+/// A part of a schematic that moves on its own in the game, such as a turret on a swivel bearing: a box of blocks with its own place and turn. Sable calls it a sub-level.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SubLevel {
+    /// Width, height and length of its box in blocks.
+    pub size: [i32; 3],
+    /// Four numbers a block that is not air: x, y, z in its own box and its index in the view's palette.
+    pub blocks: Vec<u32>,
+    /// Where the low corner of its box lies, in blocks from the low corner of the main structure.
+    pub position: [f64; 3],
+    /// The quaternion its box is turned by about its low corner: x, y, z and w, of length one.
+    pub orientation: [f64; 4],
+}
+
 /// Everything the viewer draws a schematic from: its blocks and, from the instance's jars, how each looks.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -87,8 +102,12 @@ pub struct SchematicView {
     pub translucent: Vec<String>,
     /// The block IDs no jar of the instance describes.
     pub missing: Vec<String>,
-    /// What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all. Blocks alone, none of the entities.
+    /// The parts of the build that move on their own, each drawn where the file places it.
+    pub sub_levels: Vec<SubLevel>,
+    /// What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all. Blocks of the main structure alone: none of the entities, and none of the sub-levels, which the cannon does not print.
     pub items: Vec<ItemCount>,
+    /// What the sub-levels take to build together, counted by the same rules as `items`.
+    pub sub_level_items: Vec<ItemCount>,
     /// The English name of each block ID and item ID whose mod names it.
     pub names: BTreeMap<String, String>,
     /// The texture that stands for each block ID and item ID in a list, one of `textures`.
@@ -151,11 +170,10 @@ pub(super) fn view(
     if !swaps.is_empty() {
         swap::apply(&mut structure, swaps, &targets(index, swaps));
     }
-    let used: BTreeSet<usize> = structure
-        .blocks
-        .as_chunks::<4>()
-        .0
-        .iter()
+    let moving = structure.moving_blocks();
+    let used: BTreeSet<usize> = std::iter::once(structure.blocks.as_slice())
+        .chain(moving.iter().copied())
+        .flat_map(|blocks| blocks.as_chunks::<4>().0)
         .map(|[.., state]| *state as usize)
         .collect();
     let mut used_states = assets::UsedStates::new();
@@ -209,8 +227,39 @@ pub(super) fn view(
         .flat_map(|index| swapped[*index].values().cloned())
         .collect();
     let mut item_ids = Items::of(index);
-    let checklist = checklist::of(&structure, &mut |id| item_ids.has(id));
-    let listed: BTreeSet<String> = checklist.items.keys().cloned().collect();
+    let checklist = checklist::of(&structure.palette, &[&structure.blocks], &mut |id| {
+        item_ids.has(id)
+    });
+    let moving_checklist = checklist::of(&structure.palette, &moving, &mut |id| item_ids.has(id));
+    let listed: BTreeSet<String> = checklist
+        .items
+        .keys()
+        .chain(moving_checklist.items.keys())
+        .cloned()
+        .collect();
+    let rows: Vec<Option<String>> = checklist
+        .rows
+        .into_iter()
+        .zip(moving_checklist.rows)
+        .map(|(main, moving)| main.or(moving))
+        .collect();
+    let counts = |items: BTreeMap<String, u32>| -> Vec<ItemCount> {
+        items
+            .into_iter()
+            .map(|(id, count)| ItemCount { id, count })
+            .collect()
+    };
+    let items = counts(checklist.items);
+    let sub_level_items = counts(moving_checklist.items);
+    let sub_levels: Vec<SubLevel> = std::mem::take(&mut structure.sub_levels)
+        .into_iter()
+        .map(|part| SubLevel {
+            size: part.size,
+            blocks: part.blocks,
+            position: part.position,
+            orientation: part.orientation,
+        })
+        .collect();
     let resolved = assets::resolve(
         item_ids,
         &names,
@@ -263,7 +312,7 @@ pub(super) fn view(
             .into_iter()
             .zip(parts)
             .zip(swapped)
-            .zip(checklist.rows)
+            .zip(rows)
             .map(
                 |(((state, parts), swapped_textures), listed_as)| PaletteBlock {
                     parts,
@@ -304,11 +353,9 @@ pub(super) fn view(
         opaque,
         translucent,
         missing: resolved.missing,
-        items: checklist
-            .items
-            .into_iter()
-            .map(|(id, count)| ItemCount { id, count })
-            .collect(),
+        sub_levels,
+        items,
+        sub_level_items,
         names: resolved.names,
         icons,
         meshes,

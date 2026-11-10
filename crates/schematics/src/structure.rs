@@ -11,11 +11,13 @@ const MAX_DEPTH: usize = 512;
 /// The most blocks the viewer is given. Larger builds are listed but not shown.
 pub(crate) const MAX_BLOCKS: usize = 1_000_000;
 const MAX_SIDE: i32 = 4096;
+const MAX_REACH: f64 = 30_000_000.0;
 
 const END: u8 = 0;
 const INT: u8 = 3;
 const BYTE: u8 = 1;
 const FLOAT: u8 = 5;
+const DOUBLE: u8 = 6;
 const STRING: u8 = 8;
 const LIST: u8 = 9;
 const COMPOUND: u8 = 10;
@@ -167,15 +169,39 @@ pub(crate) struct Material {
     pub(crate) properties: BTreeMap<String, String>,
 }
 
-/// A structure template as the game and Create write it: its size, its palette and the blocks that are not air.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// A structure template as the game and Create write it: its size, its palette and the blocks that are not air. With Sable in the pack, also the parts of the build that move on their own.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Structure {
     pub(crate) size: [i32; 3],
+    /// The states of the main structure, then those of each sub-level: every block of the file names one of them.
     pub(crate) palette: Vec<State>,
     /// Four numbers a block: x, y, z and its palette index.
     pub(crate) blocks: Vec<u32>,
     /// The IDs of the blocks the file keeps block entity data for.
     pub(crate) entities: BTreeSet<String>,
+    pub(crate) sub_levels: Vec<SubLevel>,
+}
+
+/// A part of a build that moves on its own, such as a turret on a swivel bearing, as Sable writes it under `sub_levels`: a box of blocks, where its low corner lies and how it is turned about that corner.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct SubLevel {
+    pub(crate) size: [i32; 3],
+    /// Four numbers a block: x, y, z in its own box and its index in the structure's palette.
+    pub(crate) blocks: Vec<u32>,
+    /// Where the low corner of its box lies, in blocks from the low corner of the main structure.
+    pub(crate) position: [f64; 3],
+    /// The quaternion its box is turned by about its low corner: x, y, z and w, of length one.
+    pub(crate) orientation: [f64; 4],
+}
+
+impl Structure {
+    /// The blocks of every sub-level, one stretch a sub-level.
+    pub(crate) fn moving_blocks(&self) -> Vec<&[u32]> {
+        self.sub_levels
+            .iter()
+            .map(|part| part.blocks.as_slice())
+            .collect()
+    }
 }
 
 /// The bytes of a gzipped structure, unpacked, refusing what unpacks past a sane size. A file that is not gzipped is taken as it is.
@@ -196,13 +222,13 @@ pub(crate) fn unpack(packed: &[u8]) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Reads the size and the number of blocks that are not air, skipping the rest, for the list.
+/// Reads the size of the main structure and the number of blocks that are not air, those of the sub-levels among them, skipping the rest, for the list.
 pub(crate) fn measure(bytes: &[u8]) -> Result<([i32; 3], u64), NbtError> {
     let (structure, counted) = read_with(bytes, false)?;
     Ok((structure.size, counted as u64))
 }
 
-/// Reads the whole structure for the viewer.
+/// Reads the whole structure for the viewer, with its sub-levels. A sub-level the file gives no size, palette, blocks or usable place is left out.
 pub(crate) fn read(bytes: &[u8]) -> Result<Structure, NbtError> {
     let (structure, counted) = read_with(bytes, true)?;
     if counted > MAX_BLOCKS {
@@ -217,64 +243,118 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
         return Err(NbtError::NoRoot);
     }
     reader.skip_string()?;
-    let mut size = None;
-    let mut palette = None;
-    let mut raw_blocks: Vec<Block> = Vec::new();
-    let mut has_blocks = false;
-    while let Some((kind, name)) = reader.entry()? {
-        match (kind, name.as_str()) {
-            (LIST, "size") => size = Some(reader.position()?),
-            (LIST, "palette") => palette = Some(reader.palette()?),
-            (LIST, "palettes") => {
-                let (item, count) = reader.list_header()?;
-                if item != LIST && count > 0 {
-                    return Err(NbtError::NotAStructure);
-                }
-                for index in 0..count {
-                    match index {
-                        0 => palette = Some(reader.palette()?),
-                        _ => reader.skip(LIST, 2)?,
-                    }
-                }
-            }
-            (LIST, "blocks") => {
-                has_blocks = true;
-                raw_blocks = reader.blocks(keep_blocks)?;
-            }
-            _ => reader.skip(kind, 1)?,
+    let mut root = reader.template(keep_blocks, false)?;
+    let moving = std::mem::take(&mut root.sub_levels);
+    let mut placing = Placing {
+        palette: Vec::new(),
+        entities: BTreeSet::new(),
+        counted: 0,
+        keep_blocks,
+    };
+    let (size, blocks) = placing.place(root)?.ok_or(NbtError::NotAStructure)?;
+    let mut sub_levels = Vec::new();
+    for template in moving {
+        let Some((position, orientation)) = template.pose() else {
+            continue;
+        };
+        if let Some((size, blocks)) = placing.place(template)? {
+            sub_levels.push(SubLevel {
+                size,
+                blocks,
+                position,
+                orientation,
+            });
         }
     }
-    let (Some(size), Some(mut palette), true) = (size, palette, has_blocks) else {
-        return Err(NbtError::NotAStructure);
+    let structure = Structure {
+        size,
+        palette: placing.palette,
+        blocks,
+        entities: placing.entities,
+        sub_levels,
     };
-    if size.iter().any(|side| !(0..=MAX_SIDE).contains(side)) {
-        return Err(NbtError::BadBlock);
+    Ok((structure, placing.counted))
+}
+
+struct Block {
+    at: [i32; 4],
+    data: Data,
+    entity: bool,
+}
+
+#[derive(Default)]
+struct Template {
+    size: Option<[i32; 3]>,
+    palette: Option<Vec<State>>,
+    blocks: Option<Vec<Block>>,
+    position: Option<[f64; 3]>,
+    orientation: Option<[f64; 4]>,
+    sub_levels: Vec<Template>,
+}
+
+impl Template {
+    fn pose(&self) -> Option<([f64; 3], [f64; 4])> {
+        let position = self.position?;
+        let orientation = self.orientation?;
+        let length = orientation
+            .iter()
+            .map(|part| part * part)
+            .sum::<f64>()
+            .sqrt();
+        let in_reach = position.iter().all(|part| part.abs() <= MAX_REACH);
+        (in_reach && length.is_finite() && length > f64::EPSILON)
+            .then(|| (position, orientation.map(|part| part / length)))
     }
-    let empty: Vec<bool> = palette
-        .iter()
-        .map(|state| EMPTY_BLOCKS.contains(&state.name.as_str()))
-        .collect();
-    let mut blocks = Vec::new();
-    let mut entities = BTreeSet::new();
-    let mut counted = 0usize;
-    let mut with_data: HashMap<(usize, Data), usize> = HashMap::new();
-    for block in raw_blocks {
-        let [x, y, z, state] = block.at;
-        let inside =
-            (0..size[0]).contains(&x) && (0..size[1]).contains(&y) && (0..size[2]).contains(&z);
-        let mut index = usize::try_from(state).map_err(|_| NbtError::BadBlock)?;
-        if !inside || index >= palette.len() {
+}
+
+type Placed = ([i32; 3], Vec<u32>);
+
+struct Placing {
+    palette: Vec<State>,
+    entities: BTreeSet<String>,
+    counted: usize,
+    keep_blocks: bool,
+}
+
+impl Placing {
+    fn place(&mut self, template: Template) -> Result<Option<Placed>, NbtError> {
+        let (Some(size), Some(states), Some(raw_blocks)) =
+            (template.size, template.palette, template.blocks)
+        else {
+            return Ok(None);
+        };
+        if size.iter().any(|side| !(0..=MAX_SIDE).contains(side)) {
             return Err(NbtError::BadBlock);
         }
-        if empty[index] {
-            continue;
-        }
-        counted += 1;
-        if keep_blocks && counted <= MAX_BLOCKS {
-            if block.entity && !entities.contains(&palette[index].name) {
-                entities.insert(palette[index].name.clone());
+        let empty: Vec<bool> = states
+            .iter()
+            .map(|state| EMPTY_BLOCKS.contains(&state.name.as_str()))
+            .collect();
+        let first = self.palette.len();
+        self.palette.extend(states);
+        let mut blocks = Vec::new();
+        let mut with_data: HashMap<(usize, Data), usize> = HashMap::new();
+        for block in raw_blocks {
+            let [x, y, z, state] = block.at;
+            let inside =
+                (0..size[0]).contains(&x) && (0..size[1]).contains(&y) && (0..size[2]).contains(&z);
+            let own = usize::try_from(state).map_err(|_| NbtError::BadBlock)?;
+            if !inside || own >= empty.len() {
+                return Err(NbtError::BadBlock);
+            }
+            if empty[own] {
+                continue;
+            }
+            self.counted += 1;
+            if !self.keep_blocks || self.counted > MAX_BLOCKS {
+                continue;
+            }
+            let mut index = first + own;
+            if block.entity && !self.entities.contains(&self.palette[index].name) {
+                self.entities.insert(self.palette[index].name.clone());
             }
             if !block.data.is_empty() {
+                let palette = &mut self.palette;
                 index =
                     *with_data
                         .entry((index, block.data))
@@ -293,20 +373,8 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
             }
             blocks.extend([x as u32, y as u32, z as u32, index as u32]);
         }
+        Ok(Some((size, blocks)))
     }
-    let structure = Structure {
-        size,
-        palette,
-        blocks,
-        entities,
-    };
-    Ok((structure, counted))
-}
-
-struct Block {
-    at: [i32; 4],
-    data: Data,
-    entity: bool,
 }
 
 struct Reader<'a> {
@@ -338,6 +406,76 @@ impl Reader<'_> {
 
     fn f32(&mut self) -> Result<f32, NbtError> {
         Ok(f32::from_bits(self.i32()? as u32))
+    }
+
+    fn f64(&mut self) -> Result<f64, NbtError> {
+        let bytes = self.take(8)?;
+        let mut eight = [0u8; 8];
+        eight.copy_from_slice(bytes);
+        Ok(f64::from_be_bytes(eight))
+    }
+
+    fn template(&mut self, keep_blocks: bool, nested: bool) -> Result<Template, NbtError> {
+        let depth = if nested { 3 } else { 1 };
+        let mut template = Template::default();
+        while let Some((kind, name)) = self.entry()? {
+            match (kind, name.as_str()) {
+                (LIST, "size") => template.size = Some(self.position()?),
+                (LIST, "palette") => template.palette = Some(self.palette()?),
+                (LIST, "palettes") => {
+                    let (item, count) = self.list_header()?;
+                    if item != LIST && count > 0 {
+                        return Err(NbtError::NotAStructure);
+                    }
+                    for index in 0..count {
+                        match index {
+                            0 => template.palette = Some(self.palette()?),
+                            _ => self.skip(LIST, depth + 1)?,
+                        }
+                    }
+                }
+                (LIST, "blocks") => template.blocks = Some(self.blocks(keep_blocks)?),
+                (LIST, "sub_levels") if !nested => {
+                    let (item, count) = self.list_header()?;
+                    for _ in 0..count {
+                        match item {
+                            COMPOUND => template.sub_levels.push(self.template(keep_blocks, true)?),
+                            _ => self.skip(item, depth + 1)?,
+                        }
+                    }
+                }
+                (COMPOUND, "position") if nested => {
+                    template.position = self.doubles(["x", "y", "z"], depth + 1)?;
+                }
+                (COMPOUND, "orientation") if nested => {
+                    template.orientation = self.doubles(["x", "y", "z", "w"], depth + 1)?;
+                }
+                _ => self.skip(kind, depth)?,
+            }
+        }
+        Ok(template)
+    }
+
+    fn doubles<const N: usize>(
+        &mut self,
+        keys: [&str; N],
+        depth: usize,
+    ) -> Result<Option<[f64; N]>, NbtError> {
+        let mut found = [None; N];
+        while let Some((kind, name)) = self.entry()? {
+            match keys.iter().position(|key| *key == name) {
+                Some(at) if kind == DOUBLE => found[at] = Some(self.f64()?),
+                _ => self.skip(kind, depth)?,
+            }
+        }
+        let mut values = [0.0; N];
+        for (value, read) in values.iter_mut().zip(found) {
+            match read {
+                Some(read) => *value = read,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(values))
     }
 
     fn length(&mut self) -> Result<usize, NbtError> {

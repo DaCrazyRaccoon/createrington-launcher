@@ -2,6 +2,7 @@
 import type { ItemCount } from "./ItemCount";
 import type { MeshGroup } from "./MeshGroup";
 import type { PaletteBlock } from "./PaletteBlock";
+import type { SubLevel } from "./SubLevel";
 
 /**
  * Everything the viewer draws a schematic from: its blocks and, from the instance's jars, how each looks.
@@ -45,9 +46,17 @@ export type SchematicView = {
    */
   missing: Array<string>;
   /**
-   * What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all. Blocks alone, none of the entities.
+   * The parts of the build that move on their own, each drawn where the file places it.
+   */
+  subLevels: Array<SubLevel>;
+  /**
+   * What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all. Blocks of the main structure alone: none of the entities, and none of the sub-levels, which the cannon does not print.
    */
   items: Array<ItemCount>;
+  /**
+   * What the sub-levels take to build together, counted by the same rules as `items`.
+   */
+  subLevelItems: Array<ItemCount>;
   /**
    * The English name of each block ID and item ID whose mod names it.
    */

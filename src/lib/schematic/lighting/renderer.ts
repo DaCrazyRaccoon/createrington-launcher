@@ -4,7 +4,6 @@ import {
   ChunkBuilder,
   ShaderProgram,
   StructureRenderer,
-  type Mesh,
   type Resources,
 } from "deepslate/render";
 import { finishWith } from "./finish";
@@ -18,12 +17,30 @@ import {
   SUN_VERTEX,
 } from "./shaders";
 import { daylight, shadowMapSize, SUN, sunFrame, WHITE_DAY } from "./sun";
-import type { Animated, Daylight, Extent, Lighting, SunFrame } from "./types";
+import type {
+  Animated,
+  Daylight,
+  Extent,
+  Lighting,
+  PartLighting,
+  SunFrame,
+} from "./types";
 
 interface RendererOptions {
   chunkSize?: number;
   useInvisibleBlockBuffer?: boolean;
 }
+
+interface Part {
+  builder: ChunkBuilder;
+  placement: mat4;
+  cells: [number, number, number];
+  appear: Float32Array | null;
+}
+
+const MAIN = 0;
+const DEFAULT_CHUNK = 16;
+const LAYERS = ["opaque", "transparent"] as const;
 
 const NORMAL_OFFSET_TEXELS = 1.5;
 const DEPTH_BIAS_TEXELS = 1;
@@ -36,7 +53,8 @@ const GHOST_PASS = 2;
 export class SunlitRenderer extends StructureRenderer {
   lit = true;
   highlight = NO_HIGHLIGHT;
-  private readonly builder: ChunkBuilder;
+  private readonly parts: Part[];
+  private readonly chunkSize: number;
   private readonly textures: Resources;
   private readonly sunProgram: WebGLProgram;
   private readonly flatProgram: WebGLProgram;
@@ -51,7 +69,6 @@ export class SunlitRenderer extends StructureRenderer {
   private sunDir: [number, number, number] = SUN;
   private daylight: Daylight = WHITE_DAY;
   private animation: Animated = STILL;
-  private appear: Float32Array | null = null;
   private shadowStale = true;
   private viewport: [number, number, number, number] = [0, 0, 1, 1];
   private readonly locations = new Map<WebGLProgram, Map<string, number>>();
@@ -74,15 +91,13 @@ export class SunlitRenderer extends StructureRenderer {
     this.extent = lighting.extent;
     const [width, height, length] = structure.getSize();
     this.cells = [width, height, length];
-    this.builder = new ChunkBuilder(
-      gl,
-      structure,
-      resources,
-      options.chunkSize ?? 16,
-    );
-    finishWith(this.builder, resources, lighting);
-    (this as unknown as { chunkBuilder: ChunkBuilder }).chunkBuilder =
-      this.builder;
+    this.chunkSize = options.chunkSize ?? DEFAULT_CHUNK;
+    const builder = new ChunkBuilder(gl, structure, resources, this.chunkSize);
+    finishWith(builder, resources, lighting);
+    (this as unknown as { chunkBuilder: ChunkBuilder }).chunkBuilder = builder;
+    this.parts = [
+      { builder, placement: mat4.create(), cells: this.cells, appear: null },
+    ];
     this.sunProgram = new ShaderProgram(
       gl,
       SUN_VERTEX,
@@ -159,8 +174,30 @@ export class SunlitRenderer extends StructureRenderer {
     this.viewport = [x, y, width, height];
   }
 
-  updateStructureBuffers(chunkPositions?: vec3[]): void {
-    super.updateStructureBuffers(chunkPositions);
+  addPart(
+    structure: StructureProvider,
+    lighting: PartLighting,
+    placement: mat4,
+  ): number {
+    const builder = new ChunkBuilder(
+      this.gl,
+      structure,
+      this.textures,
+      this.chunkSize,
+    );
+    finishWith(builder, this.textures, lighting);
+    const [width, height, length] = structure.getSize();
+    this.parts.push({
+      builder,
+      placement,
+      cells: [width, height, length],
+      appear: null,
+    });
+    return this.parts.length - 1;
+  }
+
+  updateStructureBuffers(chunkPositions?: vec3[], part = MAIN): void {
+    this.parts[part].builder.updateStructureBuffers(chunkPositions);
     this.shadowStale = true;
   }
 
@@ -177,9 +214,10 @@ export class SunlitRenderer extends StructureRenderer {
     this.shadowStale = true;
   }
 
-  setAppear(appear: Float32Array): void {
-    this.appear = appear;
-    const chunks = (this.builder as unknown as Chunked).chunks.flatMap((x) =>
+  setAppear(appear: Float32Array, part = MAIN): void {
+    const { builder } = this.parts[part];
+    this.parts[part].appear = appear;
+    const chunks = (builder as unknown as Chunked).chunks.flatMap((x) =>
       x.flatMap((y) => y.flatMap((chunk) => chunk ?? [])),
     );
     for (const chunk of chunks) {
@@ -208,7 +246,17 @@ export class SunlitRenderer extends StructureRenderer {
     gl.uniform1f(gl.getUniformLocation(program, "build"), build);
     gl.uniform1f(gl.getUniformLocation(program, "span"), span);
     gl.uniform1f(gl.getUniformLocation(program, "explode"), explode);
-    gl.uniform3fv(gl.getUniformLocation(program, "extent"), this.cells);
+    gl.uniform3fv(gl.getUniformLocation(program, "whole"), this.cells);
+  }
+
+  private place(program: WebGLProgram, part: Part): void {
+    const gl = this.gl;
+    gl.uniform3fv(gl.getUniformLocation(program, "extent"), part.cells);
+    gl.uniformMatrix4fv(
+      gl.getUniformLocation(program, "mModel"),
+      false,
+      part.placement,
+    );
   }
 
   drawStructure(viewMatrix: mat4): void {
@@ -256,17 +304,27 @@ export class SunlitRenderer extends StructureRenderer {
     const ghost = gl.getUniformLocation(program, "ghost");
     const passes =
       this.highlight >= 0 ? [HIGHLIGHTED_PASS, GHOST_PASS] : [PLAIN_PASS];
+    const drawn = this.parts.map((part) => ({
+      part,
+      meshes: chunkMeshes(part.builder),
+    }));
     for (const pass of passes) {
       gl.uniform1f(ghost, pass);
       if (pass === GHOST_PASS) gl.depthMask(false);
-      for (const mesh of this.meshes()) {
-        this.drawMesh(mesh, {
-          pos: true,
-          color: true,
-          texture: true,
-          normal: true,
-          blockPos: true,
-        });
+      for (const layer of LAYERS) {
+        for (const { part, meshes } of drawn) {
+          if (meshes[layer].length === 0) continue;
+          this.place(program, part);
+          for (const mesh of meshes[layer]) {
+            this.drawMesh(mesh, {
+              pos: true,
+              color: true,
+              texture: true,
+              normal: true,
+              blockPos: true,
+            });
+          }
+        }
       }
       if (pass === GHOST_PASS) gl.depthMask(true);
     }
@@ -295,14 +353,15 @@ export class SunlitRenderer extends StructureRenderer {
     gl.enableVertexAttribArray(location);
   }
 
-  useFastMeshes(positions: vec3[]): void {
-    const chunked = this.builder as unknown as Chunked;
+  useFastMeshes(positions: vec3[], part = MAIN): void {
+    const { builder, appear } = this.parts[part];
+    const chunked = builder as unknown as Chunked;
     for (const pos of positions) {
       const chunk = chunked.getChunk(pos);
       const mesh = new FastMesh();
       const transparent = new FastMesh();
-      mesh.appear = this.appear;
-      transparent.appear = this.appear;
+      mesh.appear = appear;
+      transparent.appear = appear;
       chunk.mesh = mesh;
       chunk.transparentMesh = transparent;
     }
@@ -331,19 +390,17 @@ export class SunlitRenderer extends StructureRenderer {
     this.prepareDraw(mat4.create());
     this.setUniform("mProj", this.sun.matrix);
     this.animate(this.depthProgram);
-    for (const mesh of chunkMeshes(this.builder).opaque) {
-      this.drawMesh(mesh, { pos: true, texture: true, blockPos: true });
+    for (const part of this.parts) {
+      this.place(this.depthProgram, part);
+      for (const mesh of chunkMeshes(part.builder).opaque) {
+        this.drawMesh(mesh, { pos: true, texture: true, blockPos: true });
+      }
     }
     gl.enable(gl.BLEND);
     gl.enable(gl.CULL_FACE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(...this.viewport);
     this.shadowStale = false;
-  }
-
-  private meshes(): Mesh[] {
-    const { opaque, transparent } = chunkMeshes(this.builder);
-    return opaque.concat(transparent);
   }
 
   private program(): WebGLProgram {

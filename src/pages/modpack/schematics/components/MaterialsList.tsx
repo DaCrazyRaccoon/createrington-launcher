@@ -20,6 +20,7 @@ import {
   listNames,
   materialsOf,
   missingLine,
+  movingMaterialsOf,
   placedBlocksOf,
   unlistedBlocksOf,
   type Material,
@@ -128,6 +129,16 @@ export function MaterialsList({
         : [],
     [view],
   );
+  const moving = useMemo<Listed[]>(
+    () =>
+      view
+        ? movingMaterialsOf(view).map((material) => ({
+            key: `moving:${material.id}`,
+            material,
+          }))
+        : [],
+    [view],
+  );
   const placed = useMemo(() => (view ? placedBlocksOf(view) : []), [view]);
   const atlas = view?.atlasUrl ?? null;
   const missing = view ? missingLine(view.missing, view.names) : null;
@@ -136,7 +147,7 @@ export function MaterialsList({
     null;
   const choosing =
     (asked && !asked.chosen
-      ? [...(materials ?? []), ...unlisted].find(
+      ? [...(materials ?? []), ...moving, ...unlisted].find(
           (listed) => listed.key === asked.key,
         )?.material
       : null) ?? null;
@@ -255,6 +266,14 @@ export function MaterialsList({
                 ))
               : materials.map(row)}
           </ul>
+          {moving.length > 0 && (
+            <>
+              <Caption className="px-2 pt-4 pb-1.5">
+                Moving parts, built by hand
+              </Caption>
+              <ul>{moving.map(row)}</ul>
+            </>
+          )}
           {unlisted.length > 0 && (
             <>
               <Caption className="px-2 pt-4 pb-1.5">

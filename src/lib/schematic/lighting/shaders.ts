@@ -33,19 +33,26 @@ const ANIMATION_DECL = `
   uniform highp float span;
   uniform highp float explode;
   uniform highp vec3 extent;
+  uniform highp vec3 whole;
+  uniform highp mat4 mModel;
 
   vec4 animated(vec4 point) {
-    if (build > 1.5 && explode < 0.001) return point;
+    if (build > 1.5 && explode < 0.001) return mModel * point;
     float row = floor((blockPos.y + 0.5) / extent.z);
     float column = floor((row + 0.5) / extent.y);
     vec3 mid = vec3(column, row - column * extent.y, blockPos.y - row * extent.z) + 0.5;
     float t = clamp((build - blockPos.z) / span, 0.0, 1.0);
     float grow = t * t * (3.0 - 2.0 * t);
-    vec3 placed = mid + (point.xyz - mid) * grow;
+    vec3 center = (mModel * vec4(mid, 1.0)).xyz;
+    vec3 placed = (mModel * vec4(mid + (point.xyz - mid) * grow, 1.0)).xyz;
     placed.y += (1.0 - grow) * ${DROP_BLOCKS.toFixed(3)};
-    vec3 away = vec3(mid.x - extent.x * 0.5, mid.y, mid.z - extent.z * 0.5);
+    vec3 away = vec3(center.x - whole.x * 0.5, center.y, center.z - whole.z * 0.5);
     placed += away * explode * ${EXPLODE_SPREAD.toFixed(3)};
     return vec4(placed, 1.0);
+  }
+
+  vec3 turned(vec3 direction) {
+    return (mModel * vec4(direction, 0.0)).xyz;
   }
 `;
 
@@ -80,7 +87,7 @@ ${ANIMATION_DECL}
 ${HIGHLIGHT_VERTEX}
     vTintColor = vertColor * dim;
     float occlusion = length(normal);
-    vec3 n = normal / max(occlusion, 0.0001);
+    vec3 n = turned(normal / max(occlusion, 0.0001));
     vNormal = n;
     vOcclusion = occlusion;
     float slope = 1.0 - max(dot(n, sunDir), 0.0);
@@ -171,7 +178,7 @@ ${ANIMATION_DECL}
     vTexLimit = texLimit;
 ${HIGHLIGHT_VERTEX}
     vTintColor = vertColor * dim;
-    vec3 n = normalize(normal);
+    vec3 n = turned(normalize(normal));
     vLighting = n.y * 0.2 + abs(n.z) * 0.1 + 0.8;
   }
 `;

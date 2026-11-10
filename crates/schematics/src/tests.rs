@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     assets::tests::jar,
     atlas::tests::png,
-    structure::tests::structure_nbt,
+    structure::tests::{moving_structure_nbt, structure_nbt},
     view::{drawn_as_items, pack_meshes, pack_meshes_within},
 };
 
@@ -304,6 +304,81 @@ async fn the_view_carries_the_blocks_and_how_they_look_from_the_jars() {
 }
 
 #[tokio::test]
+async fn the_view_carries_the_sub_levels_and_counts_them_apart() {
+    let dir = scratch("moving");
+    let instance = instance_in(&dir).await;
+    add_create(&instance);
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let folder = Schematics::folder(&instance);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("ship.nbt"), moving_structure_nbt()).unwrap();
+
+    let listed = schematics.list(&instance).await.unwrap();
+    assert_eq!(listed[0].size, Some([2, 2, 1]));
+    assert_eq!(listed[0].blocks, Some(4));
+
+    let counts = |items: &[ItemCount]| -> Vec<(String, u32)> {
+        items
+            .iter()
+            .map(|item| (item.id.clone(), item.count))
+            .collect()
+    };
+    let shaft = |count| ("create:shaft".to_owned(), count);
+    let stone = |count| ("minecraft:stone".to_owned(), count);
+    let view = schematics
+        .view(&instance, "ship.nbt", "1.21.1", Swaps::new())
+        .await
+        .unwrap();
+    assert_eq!(view.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2]);
+    assert_eq!(view.sub_levels.len(), 1);
+    assert_eq!(view.sub_levels[0].size, [1, 3, 1]);
+    assert_eq!(view.sub_levels[0].blocks, vec![0, 0, 0, 3, 0, 1, 0, 5]);
+    assert_eq!(view.sub_levels[0].position, [0.5, 2.0, 0.25]);
+    assert_eq!(view.palette[5].name, "create:shaft");
+    assert_eq!(view.palette[5].properties["axis"], "x");
+    assert_eq!(counts(&view.items), [shaft(1), stone(1)]);
+    assert_eq!(counts(&view.sub_level_items), [shaft(1), stone(1)]);
+    let rows: Vec<Option<&str>> = view
+        .palette
+        .iter()
+        .map(|block| block.listed_as.as_deref())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            None,
+            Some("create:shaft"),
+            Some("minecraft:stone"),
+            Some("minecraft:stone"),
+            None,
+            Some("create:shaft")
+        ]
+    );
+    let json = serde_json::to_value(&view).unwrap();
+    assert_eq!(json["subLevels"][0]["position"][1], 2.0);
+    assert_eq!(json["subLevelItems"][0]["id"], "create:shaft");
+
+    let swaps: Swaps = [("create:shaft".to_owned(), "minecraft:stone".to_owned())].into();
+    let swapped = schematics
+        .view(&instance, "ship.nbt", "1.21.1", swaps.clone())
+        .await
+        .unwrap();
+    assert_eq!(counts(&swapped.items), [stone(2)]);
+    assert_eq!(counts(&swapped.sub_level_items), [stone(2)]);
+    assert_eq!(swapped.palette[5].name, "minecraft:stone");
+
+    schematics
+        .save(&instance, "ship.nbt", swaps, SaveAs::Overwrite)
+        .await
+        .unwrap();
+    let saved = structure::read(&read_structure_bytes(&folder.join("ship.nbt")).unwrap()).unwrap();
+    assert_eq!(saved.palette[5].name, "minecraft:stone");
+    assert_eq!(saved.sub_levels.len(), 1);
+    assert_eq!(saved.sub_levels[0].position, [0.5, 2.0, 0.25]);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn swapped_blocks_are_drawn_and_saved_over_the_file_or_as_a_new_one() {
     let dir = scratch("swap");
     let instance = instance_in(&dir).await;
@@ -581,6 +656,28 @@ async fn live_view_of_every_schematic_of_a_real_instance() {
             view.translucent.len(),
             view.missing,
             started.elapsed()
+        );
+        for part in &view.sub_levels {
+            println!(
+                "  sub-level {:?} of {} blocks at {:?} turned {:?}",
+                part.size,
+                part.blocks.len() / 4,
+                part.position,
+                part.orientation
+            );
+        }
+        println!(
+            "  sub-levels take {} items of {} kinds: {}",
+            view.sub_level_items
+                .iter()
+                .map(|item| item.count)
+                .sum::<u32>(),
+            view.sub_level_items.len(),
+            view.sub_level_items
+                .iter()
+                .map(|item| format!("{} {}", item.count, item.id))
+                .collect::<Vec<_>>()
+                .join(", ")
         );
         println!(
             "  {} items of {} kinds: {}",
