@@ -6,6 +6,7 @@
 @import "sonner/dist/styles.css";
 
 @source "../node_modules/@createrington/ui/dist";
+@source not "../.local";
 
 :root {
   --title-bar-height: 2.25rem;
