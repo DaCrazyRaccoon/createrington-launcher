@@ -1,16 +1,16 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button, Skeleton } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useToday } from "@/hooks/use-today";
 import { takenAt, type ScreenshotRow } from "@/lib/screenshots";
-import { tileColumns } from "@/lib/trackWidths";
 import { whenLabel } from "@/lib/when";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
 import { PictureTile } from "@/components/ui/picture-tile";
 import { StillImage } from "@/components/ui/still-image";
+import { TileGrid, TileGridSkeleton } from "@/components/ui/tile-grid";
 import { TitledPage } from "@/components/page-frame";
 import { ScreenshotViewer } from "@/pages/modpack/screenshots/components/ScreenshotViewer";
 
@@ -26,8 +26,11 @@ interface Viewing {
 }
 
 const LOADING_TILES = 6;
-const GRID = "grid gap-x-3 gap-y-4 px-6 pt-4 pb-5";
-const TILE_COLUMNS = tileColumns(240);
+const CAPTION_HEIGHT = 22;
+
+function nameOf(screenshot: ScreenshotRow) {
+  return screenshot.name;
+}
 
 function Tile({
   screenshot,
@@ -82,10 +85,10 @@ export function ScreenshotsPage({
   notice,
 }: ScreenshotsPageProps) {
   const [viewing, setViewing] = useState<Viewing | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const today = useToday();
   const now = new Date(today);
   const rows = screenshots.rows;
-  const loading = rows === null && !screenshots.failed;
   const shown = shownIndex(viewing, rows);
   const labelOf = (screenshot: ScreenshotRow) =>
     whenLabel(takenAt(screenshot), now);
@@ -114,34 +117,37 @@ export function ScreenshotsPage({
         notice={notice}
       >
         <PagePanel label="Screenshots">
-          <DataTableScroller>
+          <DataTableScroller ref={scroller}>
             {screenshots.failed ? (
               <ErrorState onRetry={screenshots.retry}>
                 The screenshots could not be read.
               </ErrorState>
-            ) : loading ? (
-              <div className={GRID} style={TILE_COLUMNS}>
+            ) : rows === null ? (
+              <TileGridSkeleton>
                 {Array.from({ length: LOADING_TILES }, (_, index) => (
                   <LoadingTile key={index} />
                 ))}
-              </div>
-            ) : rows !== null && rows.length === 0 ? (
+              </TileGridSkeleton>
+            ) : rows.length === 0 ? (
               <EmptyState title="No screenshots yet">
                 Press F2 in the game to take one. It shows up here the next time
                 you open this page.
               </EmptyState>
             ) : (
-              <ul className={GRID} style={TILE_COLUMNS}>
-                {rows?.map((screenshot, index) => (
-                  <li key={screenshot.name} className="min-w-0">
-                    <Tile
-                      screenshot={screenshot}
-                      label={labelOf(screenshot)}
-                      onOpen={() => view(index)}
-                    />
-                  </li>
-                ))}
-              </ul>
+              <TileGrid
+                scroller={scroller}
+                items={rows}
+                itemKey={nameOf}
+                captionHeight={CAPTION_HEIGHT}
+              >
+                {(screenshot, index) => (
+                  <Tile
+                    screenshot={screenshot}
+                    label={labelOf(screenshot)}
+                    onOpen={() => view(index)}
+                  />
+                )}
+              </TileGrid>
             )}
           </DataTableScroller>
         </PagePanel>
