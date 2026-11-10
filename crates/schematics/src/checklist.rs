@@ -110,7 +110,7 @@ pub(crate) fn of(
     Checklist { items, rows }
 }
 
-/// Adds to `items` what the schematicannon asks for entities, by Create's `ItemRequirement.of(Entity)`: an item frame and the item in it, an armor stand and what it wears and holds, a crafting blueprint, a contraption diagram, and glue. Glue is used, not used up: so many pieces of it take one glue item for each full durability of it, and none when a block already asks for that item. Every other entity, a contraption among them, asks for nothing.
+/// Adds to `items` what the schematicannon asks for entities, by Create's `ItemRequirement.of(Entity)`: an item frame and the item in it, an armor stand and what it wears and holds, a crafting blueprint, a contraption diagram, and glue. Glue is used, not used up: so many pieces of it take one glue item for each durability of it they start, on top of the glue items something else asks for, as `MaterialChecklist.getRequiredAmount` adds them. Every other entity, a contraption among them, asks for nothing.
 pub(crate) fn add_entities(items: &mut BTreeMap<String, u32>, entities: &[Entity]) {
     let mut add = |item: &str, count: u32| {
         let total = items.entry(item.to_owned()).or_default();
@@ -136,8 +136,8 @@ pub(crate) fn add_entities(items: &mut BTreeMap<String, u32>, entities: &[Entity
         }
     }
     for ((item, durability), pieces) in GLUES.iter().zip(glued) {
-        if pieces > 0 && !items.contains_key(*item) {
-            items.insert((*item).to_owned(), pieces.div_ceil(*durability));
+        if pieces > 0 {
+            add(item, pieces.div_ceil(*durability));
         }
     }
 }
@@ -383,7 +383,14 @@ mod tests {
 
         let mut held = BTreeMap::from([("create:super_glue".to_owned(), 3)]);
         add_entities(&mut held, &[entity("create:super_glue", &[])]);
-        assert_eq!(held["create:super_glue"], 3);
+        assert_eq!(held["create:super_glue"], 4);
+        let mut framed = BTreeMap::new();
+        let mut shown = vec![entity("minecraft:item_frame", &[("create:super_glue", 1)])];
+        shown.extend((0..5).map(|_| entity("create:super_glue", &[])));
+        shown.extend((0..100).map(|_| entity("simulated:honey_glue", &[])));
+        add_entities(&mut framed, &shown);
+        assert_eq!(framed["create:super_glue"], 2);
+        assert_eq!(framed["simulated:honey_glue"], 1);
         let mut none = BTreeMap::new();
         add_entities(&mut none, &[]);
         assert!(none.is_empty());
