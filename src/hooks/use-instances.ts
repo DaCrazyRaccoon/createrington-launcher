@@ -9,9 +9,8 @@ import {
 import { getOpening, shownAfter, startView } from "@/lib/library";
 
 const UNLISTED: Failure = {
-  kind: "disk",
-  message:
-    "Could not read the instances. Check that the launcher can open its data folder.",
+  kind: "unknown",
+  message: "The instances could not be loaded.",
 };
 
 export interface Instances {
