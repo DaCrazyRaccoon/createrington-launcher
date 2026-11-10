@@ -5,7 +5,7 @@ use std::{
 };
 
 use launcher_api::ReleaseLevel;
-use launcher_install::{Instance, ParallelDownloads};
+use launcher_install::Instance;
 
 use super::{Game, Playtime, StartSettings, WindowSettings};
 use crate::{
@@ -133,13 +133,6 @@ impl Game {
         if let Err(error) = save_own(instance, &own).await {
             log::warn!("could not note {what} of {}: {error}", instance.id);
         }
-    }
-
-    /// How many files download at once. The default until chosen otherwise.
-    pub async fn parallel_downloads(&self) -> ParallelDownloads {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.parallel_downloads
     }
 
     /// The least finished files that count as updates and as a project's newest. Everything until chosen otherwise.

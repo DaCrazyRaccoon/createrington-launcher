@@ -70,7 +70,7 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
     let defaults = game.launcher_settings().await;
     assert!(defaults.discord_presence);
     assert!(defaults.discord_shows_modpack && !defaults.discord_shows_server);
-    assert_eq!(game.parallel_downloads().await.count(), 16);
+    assert_eq!(game.start_settings().await.parallel_downloads.count(), 16);
 
     let stored = game
         .save_launcher_settings(LauncherChange {
