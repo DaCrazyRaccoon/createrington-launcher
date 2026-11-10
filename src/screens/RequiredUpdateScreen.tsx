@@ -1,5 +1,7 @@
 import { Button, cn } from "@createrington/ui";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
+import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
+import { updateShare, updateStage } from "@/lib/announce";
 import type { LauncherInfo } from "@/lib/launcher";
 import { updateProgressLine } from "@/lib/update";
 import { closeWindow } from "@/lib/window";
@@ -34,6 +36,11 @@ export function RequiredUpdateScreen({
           : NOT_FOUND_HINT));
   const failed = detail === available?.error || detail === NOT_FOUND_HINT;
   const stuck = !!available?.error && !available.manual;
+  const installing = available?.installing ? available : null;
+  useProgressAnnouncement(
+    installing ? updateStage(installing.progress) : null,
+    installing ? updateShare(installing.progress) : null,
+  );
 
   return (
     <Gate info={info} update={update} loading={false}>
@@ -66,6 +73,7 @@ export function RequiredUpdateScreen({
           </Button>
         )}
         <p
+          aria-live={installing ? "off" : "polite"}
           className={
             failed
               ? "text-destructive line-clamp-2 min-h-8 text-xs"

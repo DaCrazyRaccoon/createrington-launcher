@@ -2,6 +2,8 @@ import type {
   AvailableUpdate,
   LauncherUpdate,
 } from "@/hooks/use-launcher-update";
+import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
+import { updateShare, updateStage } from "@/lib/announce";
 import type { LauncherInfo } from "@/lib/launcher";
 import { updatePercent, updateProgressLine } from "@/lib/update";
 import { Gate } from "@/screens/Gate";
@@ -18,6 +20,11 @@ export function UpdatingScreen({
   update,
   available,
 }: UpdatingScreenProps) {
+  useProgressAnnouncement(
+    updateStage(available.progress),
+    updateShare(available.progress),
+  );
+
   return (
     <Gate info={info} update={update} loading>
       <h1 className="text-xl font-semibold">Updating to {available.version}</h1>
