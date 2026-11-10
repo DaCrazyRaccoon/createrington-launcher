@@ -206,6 +206,93 @@ fn a_copycat_gets_a_palette_entry_of_its_own_per_material() {
 }
 
 #[test]
+fn a_block_keeps_the_items_its_data_holds_for_the_game_to_ask_for() {
+    let stone = compound(&[entry(STRING, "Name", &string("minecraft:stone"))]);
+    let stack = |id: &str, count: i32| {
+        compound(&[
+            entry(INT, "count", &count.to_be_bytes()),
+            entry(STRING, "id", &string(id)),
+        ])
+    };
+    let part = |item: &[u8]| {
+        compound(&[
+            entry(COMPOUND, "material", &stone),
+            entry(COMPOUND, "consumedItem", item),
+        ])
+    };
+    let palette = list_of_compounds(&[
+        state("create:copycat_step", &[]),
+        state("copycats:copycat_slab", &[("type", "double")]),
+        state("create:factory_gauge", &[]),
+        state("minecraft:lectern", &[]),
+    ]);
+    let blocks = list_of_compounds(&[
+        copycat(
+            [0, 0, 0],
+            0,
+            &compound(&[
+                entry(COMPOUND, "Item", &stack("minecraft:stone", 1)),
+                entry(COMPOUND, "Material", &stone),
+            ]),
+        ),
+        copycat(
+            [1, 0, 0],
+            0,
+            &compound(&[
+                entry(COMPOUND, "Item", &compound(&[])),
+                entry(COMPOUND, "Material", &stone),
+            ]),
+        ),
+        copycat(
+            [2, 0, 0],
+            1,
+            &compound(&[entry(
+                COMPOUND,
+                "material_data",
+                &compound(&[
+                    entry(COMPOUND, "bottom", &part(&stack("stone", 1))),
+                    entry(COMPOUND, "top", &part(&stack("minecraft:stone", 1))),
+                ]),
+            )]),
+        ),
+        copycat(
+            [3, 0, 0],
+            2,
+            &compound(&[
+                entry(STRING, "id", &string("create:factory_panel")),
+                entry(COMPOUND, "top_left", &compound(&[])),
+                entry(COMPOUND, "bottom_right", &compound(&[])),
+            ]),
+        ),
+        copycat(
+            [4, 0, 0],
+            3,
+            &compound(&[entry(COMPOUND, "Item", &stack("minecraft:book", 1))]),
+        ),
+    ]);
+    let mut root = vec![COMPOUND, 0, 0];
+    root.extend(entry(LIST, "size", &ints(&[5, 1, 1])));
+    root.extend(entry(LIST, "palette", &palette));
+    root.extend(entry(LIST, "blocks", &blocks));
+    root.push(END);
+    let structure = read(&root).unwrap();
+    let held = |at: usize| -> Vec<(&str, u32)> {
+        let state = structure.blocks[at * 4 + 3] as usize;
+        structure.palette[state]
+            .held
+            .iter()
+            .map(|(item, count)| (item.as_str(), *count))
+            .collect()
+    };
+    assert_eq!(held(0), [("minecraft:stone", 1)]);
+    assert!(held(1).is_empty());
+    assert_ne!(structure.blocks[3], structure.blocks[7]);
+    assert_eq!(held(2), [("minecraft:stone", 2)]);
+    assert_eq!(held(3), [("create:factory_gauge", 2)]);
+    assert!(held(4).is_empty());
+}
+
+#[test]
 fn a_bogey_gets_a_palette_entry_of_its_own_per_style() {
     let data = |style: &str, upside_down: u8, is_forwards: u8, direction: &str| {
         compound(&[

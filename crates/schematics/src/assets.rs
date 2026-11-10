@@ -56,6 +56,37 @@ pub(crate) struct Resolved {
     pub(crate) names: BTreeMap<String, String>,
     /// The triangles of every part model read from an OBJ file, their textures followed to IDs.
     pub(crate) meshes: BTreeMap<String, Vec<obj::Group>>,
+    /// The texture of every listed item that is not a block, as its item model names it.
+    pub(crate) item_icons: BTreeMap<String, String>,
+}
+
+/// The jars as they are opened for one view, each once, and which IDs an item goes by, as their item models tell.
+pub(crate) struct Items<'a> {
+    index: &'a Index,
+    files: Files,
+    known: HashMap<String, bool>,
+}
+
+impl<'a> Items<'a> {
+    pub(crate) fn of(index: &'a Index) -> Self {
+        Self {
+            index,
+            files: Files {
+                open: HashMap::new(),
+            },
+            known: HashMap::new(),
+        }
+    }
+
+    /// Whether an item goes by the ID. One of a namespace no jar has assets for is taken to have one.
+    pub(crate) fn has(&mut self, id: &str) -> bool {
+        if let Some(known) = self.known.get(id) {
+            return *known;
+        }
+        let found = self.files.has_item(self.index, id);
+        self.known.insert(id.to_owned(), found);
+        found
+    }
 }
 
 /// An ID with its namespace, `minecraft` when it names none, as the game reads it.
@@ -69,33 +100,39 @@ pub(crate) fn full_id(id: &str) -> String {
 /// The property sets each block of a schematic is used with, by block ID.
 pub(crate) type UsedStates = BTreeMap<String, BTreeSet<BTreeMap<String, String>>>;
 
-/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in place of some of them. A block of `entities` draws its item model in place of a model its blockstate names when the item model has every box of that model and more. Meshes are built for the OBJ models among the parts and among the models the `used` states draw.
+/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in place of some of them. A block of `entities` draws its item model in place of a model its blockstate names when the item model has every box of that model and more. Meshes are built for the OBJ models among the parts and among the models the `used` states draw. An item of `listed` that is none of the blocks is looked up for its name and its picture only: as a block when it is one, else by its item model.
 pub(crate) fn resolve(
-    index: &Index,
+    jars: Items<'_>,
     blocks: &BTreeSet<String>,
     entities: &BTreeSet<String>,
     used: &UsedStates,
     parts: &BTreeSet<String>,
     swapped_in: &BTreeSet<String>,
+    listed: &BTreeSet<String>,
 ) -> Resolved {
-    let mut files = Files {
-        open: HashMap::new(),
-    };
+    let Items {
+        index, mut files, ..
+    } = jars;
     let mut resolved = Resolved::default();
     let mut wanted_models = Vec::new();
-    for block in blocks {
+    let mut textures = BTreeSet::new();
+    for block in blocks.iter().chain(listed.difference(blocks)) {
         let state = files
             .read(index, block, "blockstates", "json")
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
         let Some(state) = state else {
-            resolved.missing.push(block.clone());
+            if blocks.contains(block) {
+                resolved.missing.push(block.clone());
+            } else if let Some(texture) = item_texture(index, &mut files, block) {
+                textures.insert(texture.clone());
+                resolved.item_icons.insert(block.clone(), texture);
+            }
             continue;
         };
         wanted_models.extend(models_of_blockstate(&state));
         resolved.blockstates.insert(block.clone(), state);
     }
     wanted_models.extend(parts.iter().cloned());
-    let mut textures = BTreeSet::new();
     read_models(
         index,
         &mut files,
@@ -144,8 +181,17 @@ pub(crate) fn resolve(
             resolved.textures.insert(texture, png);
         }
     }
-    resolved.names = names(index, &mut files, blocks);
+    resolved.names = names(index, &mut files, &(blocks | listed));
     resolved
+}
+
+fn item_texture(index: &Index, files: &mut Files, item: &str) -> Option<String> {
+    let (namespace, path) = item.split_once(':')?;
+    let model: Value = files
+        .read(index, &format!("{namespace}:item/{path}"), "models", "json")
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())?;
+    let texture = model.get("textures")?.get("layer0")?.as_str()?;
+    Some(full_id(texture))
 }
 
 fn read_models(
@@ -425,12 +471,14 @@ fn names(index: &Index, files: &mut Files, blocks: &BTreeSet<String>) -> BTreeMa
                 .read(index, &format!("{namespace}:{ENGLISH}"), "lang", "json")
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         });
-        let key = format!("block.{namespace}.{}", path.replace('/', "."));
-        if let Some(name) = language
-            .as_ref()
-            .and_then(|language| language.get(&key))
-            .and_then(Value::as_str)
-        {
+        let path = path.replace('/', ".");
+        let named = ["block", "item"].iter().find_map(|kind| {
+            language
+                .as_ref()?
+                .get(format!("{kind}.{namespace}.{path}"))?
+                .as_str()
+        });
+        if let Some(name) = named {
             names.insert(block.clone(), name.to_owned());
         }
     }
@@ -492,10 +540,11 @@ pub(crate) fn blockstates(index: &Index, blocks: &BTreeSet<String>) -> BTreeMap<
 /// The picture that stands for each block in a list, as the PNG of the texture `icon_texture` picks.
 pub(crate) fn icons(index: &Index, blocks: &BTreeSet<String>) -> BTreeMap<String, Vec<u8>> {
     let resolved = resolve(
-        index,
+        Items::of(index),
         blocks,
         &BTreeSet::new(),
         &UsedStates::new(),
+        &BTreeSet::new(),
         &BTreeSet::new(),
         &BTreeSet::new(),
     );

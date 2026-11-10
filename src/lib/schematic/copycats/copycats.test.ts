@@ -58,6 +58,7 @@ function copycat(
         { name: block, properties: {} },
       ]),
     ),
+    listedAs: null,
     parts: [],
     swappedTextures: {},
   };

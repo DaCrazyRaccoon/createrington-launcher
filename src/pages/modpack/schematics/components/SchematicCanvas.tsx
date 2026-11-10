@@ -397,7 +397,7 @@ export function SchematicCanvas({
       event.clientX - box.left,
       event.clientY - box.top,
     );
-    onHighlight(lookedRef.current?.name ?? null);
+    onHighlight(lookedRef.current?.listedAs ?? null);
   }
 
   const hint = rig.locked

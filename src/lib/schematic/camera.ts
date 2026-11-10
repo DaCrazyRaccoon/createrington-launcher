@@ -36,6 +36,7 @@ export interface Ray {
 export interface Pick {
   pos: [number, number, number];
   name: string;
+  listedAs: string;
 }
 
 export const FIELD_OF_VIEW = (70 * Math.PI) / 180;

@@ -20,6 +20,13 @@ export interface Material {
   name: string;
   count: number;
   icon: string | null;
+  blocks: string[];
+}
+
+export interface PlacedBlock {
+  id: string;
+  name: string;
+  count: number;
 }
 
 export type Swaps = Record<string, string>;
@@ -293,11 +300,44 @@ export function blockName(id: string, names: Record<string, string>): string {
     .join(" ");
 }
 
+export function rowOf(block: {
+  name: string;
+  listedAs: string | null;
+}): string {
+  return block.listedAs ?? block.name;
+}
+
+function mostFirst(one: Material, other: Material): number {
+  return one.count !== other.count
+    ? other.count - one.count
+    : one.name.localeCompare(other.name);
+}
+
 export function materialsOf(view: SchematicView): Material[] {
+  const blocks = new Map<string, string[]>();
+  for (const { name, listedAs } of view.palette) {
+    if (listedAs === null) continue;
+    const listed = blocks.get(listedAs);
+    if (!listed) blocks.set(listedAs, [name]);
+    else if (!listed.includes(name)) listed.push(name);
+  }
+  return view.items
+    .map(({ id, count }) => ({
+      id,
+      count,
+      name: blockName(id, view.names),
+      icon: view.icons[id] ?? null,
+      blocks: blocks.get(id) ?? [],
+    }))
+    .sort(mostFirst);
+}
+
+export function unlistedBlocksOf(view: SchematicView): Material[] {
   const counts = new Map<string, number>();
   for (let at = 3; at < view.blocks.length; at += 4) {
-    const id = view.palette[view.blocks[at]]?.name;
-    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+    const block = view.palette[view.blocks[at]];
+    if (!block || block.listedAs !== null) continue;
+    counts.set(block.name, (counts.get(block.name) ?? 0) + 1);
   }
   return [...counts]
     .map(([id, count]) => ({
@@ -305,12 +345,22 @@ export function materialsOf(view: SchematicView): Material[] {
       count,
       name: blockName(id, view.names),
       icon: view.icons[id] ?? null,
+      blocks: [id],
     }))
-    .sort((one, other) =>
-      one.count !== other.count
-        ? other.count - one.count
-        : one.name.localeCompare(other.name),
-    );
+    .sort(mostFirst);
+}
+
+export function placedBlocksOf(view: SchematicView): PlacedBlock[] {
+  const counts = new Map<string, number>();
+  for (let at = 3; at < view.blocks.length; at += 4) {
+    const id = view.palette[view.blocks[at]]?.name;
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return [...counts].map(([id, count]) => ({
+    id,
+    count,
+    name: blockName(id, view.names),
+  }));
 }
 
 export function countLabel(count: number): string {

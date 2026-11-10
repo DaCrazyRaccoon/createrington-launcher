@@ -9,9 +9,12 @@ import {
   materialsOf,
   missingLine,
   modifiedLabel,
+  placedBlocksOf,
+  rowOf,
   sameKind,
   sizeLine,
   suggestedName,
+  unlistedBlocksOf,
   type Schematic,
   type SchematicBlock,
   type SchematicView,
@@ -154,13 +157,15 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      listedAs: "create:shaft",
     },
     {
-      name: "minecraft:stone",
+      name: "minecraft:water",
       properties: {},
       materials: {},
       parts: [],
       swappedTextures: {},
+      listedAs: null,
     },
     {
       name: "create:shaft",
@@ -168,6 +173,7 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      listedAs: "create:shaft",
     },
     {
       name: "copycats:copycat_layer",
@@ -175,9 +181,26 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      listedAs: "copycats:copycat_layer",
+    },
+    {
+      name: "create:andesite_encased_shaft",
+      properties: {},
+      materials: {},
+      parts: [],
+      swappedTextures: {},
+      listedAs: "create:shaft",
+    },
+    {
+      name: "minecraft:air",
+      properties: {},
+      materials: {},
+      parts: [],
+      swappedTextures: {},
+      listedAs: null,
     },
   ],
-  blocks: [0, 0, 0, 0, 1, 0, 0, 2, 2, 0, 0, 1, 2, 0, 0, 3],
+  blocks: [0, 0, 0, 0, 1, 0, 0, 2, 2, 0, 0, 1, 2, 0, 0, 3, 1, 0, 0, 4],
   blockstates: {},
   models: {},
   atlas: "",
@@ -185,6 +208,11 @@ const VIEW: SchematicView = {
   opaque: [],
   translucent: [],
   missing: [],
+  items: [
+    { id: "copycats:copycat_layer", count: 3 },
+    { id: "create:shaft", count: 3 },
+    { id: "minecraft:oak_planks", count: 1 },
+  ],
   names: { "create:shaft": "Shaft" },
   icons: { "create:shaft": "create:block/axis" },
   meshes: {},
@@ -206,21 +234,66 @@ describe("blockName", () => {
 });
 
 describe("materialsOf", () => {
-  it("counts every state of a block as one material, most first", () => {
+  it("lists the items the game asks for, most first, each with the blocks it stands for", () => {
     expect(materialsOf(VIEW)).toEqual([
-      {
-        id: "create:shaft",
-        name: "Shaft",
-        count: 2,
-        icon: "create:block/axis",
-      },
       {
         id: "copycats:copycat_layer",
         name: "Copycat Layer",
+        count: 3,
+        icon: null,
+        blocks: ["copycats:copycat_layer"],
+      },
+      {
+        id: "create:shaft",
+        name: "Shaft",
+        count: 3,
+        icon: "create:block/axis",
+        blocks: ["create:shaft", "create:andesite_encased_shaft"],
+      },
+      {
+        id: "minecraft:oak_planks",
+        name: "Oak Planks",
         count: 1,
         icon: null,
+        blocks: [],
       },
-      { id: "minecraft:stone", name: "Stone", count: 1, icon: null },
+    ]);
+    expect(VIEW.palette.map(rowOf)).toEqual([
+      "create:shaft",
+      "minecraft:water",
+      "create:shaft",
+      "copycats:copycat_layer",
+      "create:shaft",
+      "minecraft:air",
+    ]);
+  });
+});
+
+describe("unlistedBlocksOf", () => {
+  it("lists the placed blocks that take no item, by their block count", () => {
+    expect(unlistedBlocksOf(VIEW)).toEqual([
+      {
+        id: "minecraft:water",
+        name: "Water",
+        count: 1,
+        icon: null,
+        blocks: ["minecraft:water"],
+      },
+    ]);
+  });
+});
+
+describe("placedBlocksOf", () => {
+  it("counts the blocks of every state of a block as one", () => {
+    expect(placedBlocksOf(VIEW)).toEqual([
+      { id: "create:shaft", name: "Shaft", count: 2 },
+      { id: "minecraft:water", name: "Water", count: 1 },
+      { id: "copycats:copycat_layer", name: "Copycat Layer", count: 1 },
+      {
+        id: "create:andesite_encased_shaft",
+        name: "Andesite Encased Shaft",
+        count: 1,
+      },
     ]);
   });
 });

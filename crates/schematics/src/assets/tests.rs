@@ -61,6 +61,23 @@ fn a_block_is_resolved_through_its_models_into_textures_also_from_a_nested_jar()
             ),
             ("assets/minecraft/textures/block/stone.png", b"stone png"),
             ("assets/minecraft/textures/block/water_still.png", b"water png"),
+            (
+                "assets/minecraft/blockstates/dirt.json",
+                br#"{"variants":{"":{"model":"block/stone"}}}"#,
+            ),
+            (
+                "assets/minecraft/models/item/stone.json",
+                br#"{"parent":"block/stone"}"#,
+            ),
+            (
+                "assets/minecraft/models/item/redstone.json",
+                br#"{"parent":"item/generated","textures":{"layer0":"item/redstone"}}"#,
+            ),
+            ("assets/minecraft/textures/item/redstone.png", b"dust png"),
+            (
+                "assets/minecraft/lang/en_us.json",
+                br#"{"item.minecraft.redstone":"Redstone Dust","block.minecraft.dirt":"Dirt"}"#,
+            ),
         ],
     );
     let inner = jar_bytes(&[
@@ -68,6 +85,7 @@ fn a_block_is_resolved_through_its_models_into_textures_also_from_a_nested_jar()
             "assets/simulated/blockstates/sail.json",
             br#"{"multipart":[{"apply":[{"model":"simulated:block/sail"}]},{"when":{"up":"true"},"apply":{"model":"simulated:block/sail_up"}}]}"#,
         ),
+        ("assets/simulated/models/item/sail.json", b"{}"),
         (
             "assets/simulated/models/block/sail.json",
             br#"{"textures":{"0":{"sprite":"simulated:block/canvas"}}}"#,
@@ -94,10 +112,11 @@ fn a_block_is_resolved_through_its_models_into_textures_also_from_a_nested_jar()
         .map(|id| (*id).to_owned())
         .collect();
     let resolved = resolve(
-        &index,
+        Items::of(&index),
         &blocks,
         &BTreeSet::new(),
         &UsedStates::new(),
+        &BTreeSet::new(),
         &BTreeSet::new(),
         &BTreeSet::new(),
     );
@@ -106,6 +125,48 @@ fn a_block_is_resolved_through_its_models_into_textures_also_from_a_nested_jar()
         resolved.blockstates.keys().collect::<Vec<_>>(),
         ["minecraft:stone", "simulated:sail"]
     );
+    assert!(resolved.item_icons.is_empty());
+    let listed: BTreeSet<String> = [
+        "minecraft:stone",
+        "minecraft:dirt",
+        "minecraft:redstone",
+        "create:belt_connector",
+    ]
+    .iter()
+    .map(|id| (*id).to_owned())
+    .collect();
+    let with_items = resolve(
+        Items::of(&index),
+        &blocks,
+        &BTreeSet::new(),
+        &UsedStates::new(),
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &listed,
+    );
+    assert_eq!(with_items.missing, ["create:shaft"]);
+    assert_eq!(
+        with_items.blockstates.keys().collect::<Vec<_>>(),
+        ["minecraft:dirt", "minecraft:stone", "simulated:sail"]
+    );
+    assert_eq!(
+        with_items.item_icons.iter().collect::<Vec<_>>(),
+        [(
+            &"minecraft:redstone".to_owned(),
+            &"minecraft:item/redstone".to_owned()
+        )]
+    );
+    assert_eq!(with_items.textures["minecraft:item/redstone"], b"dust png");
+    assert_eq!(with_items.names["minecraft:redstone"], "Redstone Dust");
+    assert_eq!(with_items.names["minecraft:dirt"], "Dirt");
+    let mut items = Items::of(&index);
+    assert!(items.has("minecraft:stone"));
+    assert!(items.has("minecraft:redstone"));
+    assert!(!items.has("minecraft:dirt"));
+    assert!(!items.has("minecraft:water"));
+    assert!(items.has("simulated:sail"));
+    assert!(!items.has("simulated:red_sail"));
+    assert!(items.has("create:shaft"));
     assert_eq!(
         resolved.models.keys().collect::<Vec<_>>(),
         [
@@ -232,12 +293,13 @@ fn obj_models_of_parts_and_of_used_blockstates_become_meshes() {
     ]
     .into();
     let resolved = resolve(
-        &index,
+        Items::of(&index),
         &blocks,
         &BTreeSet::new(),
         &used,
         &parts,
         &swapped_in,
+        &BTreeSet::new(),
     );
     assert!(resolved.missing.is_empty());
     assert!(resolved
@@ -428,7 +490,7 @@ fn a_block_entity_draws_its_item_model_when_that_has_every_box_of_its_own_and_mo
     let ids =
         |ids: &[&str]| -> BTreeSet<String> { ids.iter().map(|id| (*id).to_owned()).collect() };
     let resolved = resolve(
-        &index,
+        Items::of(&index),
         &ids(&[
             "create:press",
             "create:fan",
@@ -451,6 +513,7 @@ fn a_block_entity_draws_its_item_model_when_that_has_every_box_of_its_own_and_mo
             "create:valve",
         ]),
         &UsedStates::new(),
+        &BTreeSet::new(),
         &BTreeSet::new(),
         &BTreeSet::new(),
     );

@@ -8,7 +8,7 @@ import {
   familyWord,
   listNames,
   sameKind,
-  type Material,
+  type PlacedBlock,
   type SchematicBlock,
   type Swaps,
 } from "@/lib/schematics";
@@ -18,8 +18,8 @@ import { SearchField } from "@/components/ui/search-field";
 import type { BlockCatalog } from "@/pages/modpack/schematics/hooks/use-block-catalog";
 
 interface SwapPickerProps {
-  from: Material;
-  materials: Material[];
+  from: PlacedBlock;
+  materials: PlacedBlock[];
   swappedTo: string[];
   catalog: BlockCatalog;
   onPick: (swaps: Swaps) => void;

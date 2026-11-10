@@ -42,6 +42,7 @@ fn shared(dir: &Path) -> PathBuf {
                 br##"{"textures":{"all":"block/stone"},"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"down":{"texture":"#all"},"up":{"texture":"#all"},"north":{"texture":"#all"},"south":{"texture":"#all"},"west":{"texture":"#all"},"east":{"texture":"#all"}}}]}"##,
             ),
             ("assets/minecraft/textures/block/stone.png", &stone),
+            ("assets/minecraft/models/item/stone.json", b"{}"),
             (
                 "assets/minecraft/lang/en_us.json",
                 br#"{"block.minecraft.stone":"Stone","item.minecraft.stone":"x"}"#,
@@ -67,6 +68,7 @@ fn add_create(instance: &Instance) {
                 br#"{"textures":{"0":"create:block/axis"},"elements":[{"from":[6,0,6],"to":[10,16,10],"faces":{}}]}"#,
             ),
             ("assets/create/textures/block/axis.png", &shaft),
+            ("assets/create/models/item/shaft.json", b"{}"),
             (
                 "META-INF/neoforge.mods.toml",
                 b"modLoader=\"javafml\"\n[[mods]]\nmodId=\"create\"\ndisplayName=\"Create\"\n",
@@ -279,6 +281,18 @@ async fn the_view_carries_the_blocks_and_how_they_look_from_the_jars() {
     );
     assert_eq!(view.icons["minecraft:stone"], "minecraft:block/stone");
     assert_eq!(view.icons["create:shaft"], "create:block/axis");
+    let items: Vec<(&str, u32)> = view
+        .items
+        .iter()
+        .map(|item| (item.id.as_str(), item.count))
+        .collect();
+    assert_eq!(items, [("create:shaft", 1), ("minecraft:stone", 1)]);
+    let rows: Vec<Option<&str>> = view
+        .palette
+        .iter()
+        .map(|block| block.listed_as.as_deref())
+        .collect();
+    assert_eq!(rows, [None, Some("create:shaft"), Some("minecraft:stone")]);
     assert!(schematics.shown(&instance, Some("1.21.1")).await);
 
     let refused = schematics
@@ -342,6 +356,9 @@ async fn swapped_blocks_are_drawn_and_saved_over_the_file_or_as_a_new_one() {
         view.blockstates.keys().collect::<Vec<_>>(),
         ["minecraft:stone"]
     );
+    assert_eq!(view.items.len(), 1);
+    assert_eq!(view.items[0].id, "minecraft:stone");
+    assert_eq!(view.items[0].count, 2);
 
     let saved = schematics
         .save(
@@ -520,13 +537,18 @@ async fn names_from_the_window_never_leave_the_folder_and_a_delete_removes_the_f
 }
 
 #[tokio::test]
-#[ignore = "reads a real instance: set LAUNCHER_LIVE_INSTANCE, LAUNCHER_LIVE_SHARED and LAUNCHER_LIVE_VERSION"]
+#[ignore = "reads a real instance: set LAUNCHER_LIVE_INSTANCE, LAUNCHER_LIVE_SHARED and LAUNCHER_LIVE_VERSION, and LAUNCHER_LIVE_CHANNEL to the channel of its data folder when that is not dev, or the list makes an empty dev instance there"]
 async fn live_view_of_every_schematic_of_a_real_instance() {
     let instance_folder = PathBuf::from(std::env::var("LAUNCHER_LIVE_INSTANCE").unwrap());
     let shared = PathBuf::from(std::env::var("LAUNCHER_LIVE_SHARED").unwrap());
     let version = std::env::var("LAUNCHER_LIVE_VERSION").unwrap();
+    let channel = match std::env::var("LAUNCHER_LIVE_CHANNEL").as_deref() {
+        Ok("staging") => Channel::Staging,
+        Ok("production") => Channel::Production,
+        _ => Channel::Dev,
+    };
     let root = instance_folder.parent().unwrap().parent().unwrap();
-    let instance = Instances::new(root, Channel::Dev)
+    let instance = Instances::new(root, channel)
         .list()
         .await
         .unwrap()
@@ -559,6 +581,16 @@ async fn live_view_of_every_schematic_of_a_real_instance() {
             view.translucent.len(),
             view.missing,
             started.elapsed()
+        );
+        println!(
+            "  {} items of {} kinds: {}",
+            view.items.iter().map(|item| item.count).sum::<u32>(),
+            view.items.len(),
+            view.items
+                .iter()
+                .map(|item| format!("{} {}", item.count, item.id))
+                .collect::<Vec<_>>()
+                .join(", ")
         );
     }
 }
