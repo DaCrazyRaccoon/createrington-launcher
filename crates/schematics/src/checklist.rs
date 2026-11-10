@@ -24,7 +24,13 @@ const BYTES: [&str; 8] = [
 const BYTE_PANELS: [&str; 4] = ["bottom_left", "bottom_right", "top_left", "top_right"];
 const HALF_LAYERS: [&str; 2] = ["positive_layers", "negative_layers"];
 
-const ITEMS_NAMED_OTHERWISE: [(&str, &str); 14] = [
+const ITEMS_NAMED_OTHERWISE: [(&str, &str); 17] = [
+    ("farmersdelight:cabbages", "farmersdelight:cabbage_seeds"),
+    (
+        "farmersdelight:budding_tomatoes",
+        "farmersdelight:tomato_seeds",
+    ),
+    ("farmersdelight:onions", "farmersdelight:onion"),
     ("minecraft:redstone_wire", "minecraft:redstone"),
     ("minecraft:tripwire", "minecraft:string"),
     ("minecraft:wheat", "minecraft:wheat_seeds"),
@@ -234,7 +240,8 @@ fn item_that_places(block: &str, has_item: &mut dyn FnMut(&str) -> bool) -> Opti
 mod tests {
     use super::*;
 
-    const NO_ITEM: [&str; 9] = [
+    const NO_ITEM: [&str; 10] = [
+        "farmersdelight:cabbages",
         "minecraft:wall_torch",
         "minecraft:oak_wall_sign",
         "minecraft:potted_allium",
@@ -378,10 +385,12 @@ mod tests {
             (state("minecraft:torch", &[]), 1),
             (state("minecraft:oak_wall_sign", &[]), 2),
             (state("minecraft:redstone_wire", &[]), 7),
+            (state("farmersdelight:cabbages", &[("age", "3")]), 2),
         ]);
         assert_eq!(
             items(&found),
             [
+                ("farmersdelight:cabbage_seeds", 2),
                 ("minecraft:oak_sign", 2),
                 ("minecraft:redstone", 7),
                 ("minecraft:torch", 5),
@@ -394,6 +403,7 @@ mod tests {
                 "minecraft:torch",
                 "minecraft:oak_sign",
                 "minecraft:redstone",
+                "farmersdelight:cabbage_seeds",
             ]
         );
     }
