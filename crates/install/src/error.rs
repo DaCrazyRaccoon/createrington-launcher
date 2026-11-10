@@ -69,6 +69,9 @@ pub enum InstallError {
     NotInstalled,
     #[error("Could not write the game files. Check that the disk is not full.")]
     Disk(#[source] io::Error),
+    /// The instances folder could not be read, or the first instance not made in it.
+    #[error("Could not read the instances. Check that the launcher can open its data folder.")]
+    Unlisted(#[source] io::Error),
     /// `needed` is what the install still has to write with its margin, `free` what the drive has left, both in bytes.
     #[error("There is not enough free disk space: the install needs {} and only {} is free. Free up some space and try again.", at_least(.needed), at_most(.free))]
     DiskFull { needed: u64, free: u64 },
@@ -315,7 +318,7 @@ impl InstallError {
             Self::UnsupportedLoader(_) | Self::Profile => Kind::UnsupportedLoader,
             Self::Processor(_) => Kind::Processor,
             Self::NotInstalled => Kind::NotInstalled,
-            Self::Disk(_) => Kind::Disk,
+            Self::Disk(_) | Self::Unlisted(_) => Kind::Disk,
             Self::DiskFull { .. } => Kind::DiskFull,
             Self::Stopped => Kind::Stopped,
             Self::SignedOut => Kind::SignedOut,

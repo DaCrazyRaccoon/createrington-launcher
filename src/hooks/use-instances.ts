@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { isFailure, type Failure } from "@/lib/failure";
 import {
   listInstances,
   onInstanceGone,
@@ -7,19 +8,30 @@ import {
 } from "@/lib/instances";
 import { getOpening, shownAfter, startView } from "@/lib/library";
 
+const UNLISTED: Failure = {
+  kind: "disk",
+  message:
+    "Could not read the instances. Check that the launcher can open its data folder.",
+};
+
 export interface Instances {
   picked: Instance | null;
   startsInLibrary: boolean;
-  failed: boolean;
+  failure: Failure | null;
+  retry: () => Promise<void>;
   reload: () => Promise<void>;
   refresh: () => void;
   pick: (id: string) => Promise<Instance | null>;
 }
 
+function failureOf(error: unknown): Failure {
+  return isFailure(error) ? error : UNLISTED;
+}
+
 export function useInstances(wanted: boolean): Instances {
   const [picked, setPicked] = useState<Instance | null>(null);
   const [startsInLibrary, setStartsInLibrary] = useState(true);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
 
   const start = useCallback(
     () =>
@@ -28,9 +40,9 @@ export function useInstances(wanted: boolean): Instances {
           const view = startView(instances, opening);
           setStartsInLibrary(view?.library ?? true);
           setPicked(view?.instance ?? null);
-          setFailed(view === null);
+          setFailure(view === null ? UNLISTED : null);
         })
-        .catch(() => setFailed(true)),
+        .catch((error: unknown) => setFailure(failureOf(error))),
     [],
   );
 
@@ -39,9 +51,9 @@ export function useInstances(wanted: boolean): Instances {
       listInstances()
         .then((instances) => {
           setPicked((shown) => shownAfter(shown, instances));
-          setFailed(instances.length === 0);
+          setFailure(instances.length === 0 ? UNLISTED : null);
         })
-        .catch(() => setFailed(true)),
+        .catch((error: unknown) => setFailure(failureOf(error))),
     [],
   );
 
@@ -72,5 +84,13 @@ export function useInstances(wanted: boolean): Instances {
 
   useEffect(() => onInstanceGone(() => void reload()), [reload]);
 
-  return { picked, startsInLibrary, failed, reload, refresh, pick };
+  return {
+    picked,
+    startsInLibrary,
+    failure,
+    retry: start,
+    reload,
+    refresh,
+    pick,
+  };
 }

@@ -689,6 +689,25 @@ async fn an_instance_of_a_newer_launcher_is_listed_and_left_as_it_is() {
 }
 
 #[tokio::test]
+async fn instances_that_cannot_be_read_say_so_and_not_that_the_disk_is_full() {
+    let root = scratch_dir("instance-unlisted");
+    std::fs::write(root.join("instances"), b"not a folder").unwrap();
+
+    let result = Instances::new(&root, Channel::Dev).list().await;
+
+    let error = result.unwrap_err();
+    assert!(matches!(error, InstallError::Unlisted(_)), "{error:?}");
+    let failure = crate::InstallFailure::from(error);
+    assert_eq!(failure.kind, crate::InstallFailureKind::Disk);
+    assert!(
+        failure.message.contains("data folder"),
+        "{}",
+        failure.message
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
 async fn an_instance_file_that_cannot_be_read_is_an_error_and_stays_as_it_is() {
     let root = scratch_dir("instance-reread");
     let origin = Origin::Modrinth {
