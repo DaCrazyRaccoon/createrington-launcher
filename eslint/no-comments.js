@@ -1,12 +1,16 @@
 // Fails on a comment in UI code: the readme allows none there, so what a
 // comment would say goes into a name. Directives to a tool are not comments in
 // that sense and stay: eslint-disable and friends, @ts-expect-error and
-// friends, a triple-slash reference, and a licence header.
+// friends, prettier-ignore, @vite-ignore, a __PURE__ annotation, a
+// triple-slash reference, and a licence header.
 
 const DIRECTIVES = [
   /^\s*eslint(?:-disable|-enable|-disable-line|-disable-next-line)?(?:\s|$)/,
   /^\s*global(?:s)?\s/,
   /^\s*@ts-(?:expect-error|ignore|nocheck|check)\b/,
+  /^\s*prettier-ignore\b/,
+  /^\s*@vite-ignore\s*$/,
+  /^\s*[#@]__PURE__\s*$/,
   /^\/\s*<reference\s/,
   /SPDX-License-Identifier:|@license\b/,
 ];
