@@ -10,7 +10,10 @@ interface NoticeProps {
 
 export function Notice({ title, text, detail, children }: NoticeProps) {
   return (
-    <section className="bg-card border-border flex w-100 shrink-0 flex-col gap-3 rounded-xl border p-4 shadow-xl">
+    <section
+      role="alert"
+      className="bg-card border-border flex w-100 shrink-0 flex-col gap-3 rounded-xl border p-4 shadow-xl"
+    >
       <div className="flex items-start gap-2.5">
         <TriangleAlert className="text-destructive mt-0.5 size-[18px] shrink-0" />
         <div className="min-w-0">

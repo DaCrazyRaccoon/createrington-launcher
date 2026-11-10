@@ -31,7 +31,7 @@ export function InstancesFailedScreen({
   return (
     <Gate info={info} update={update} loading={false}>
       <h1 className="text-xl font-semibold">Instances unavailable</h1>
-      <p className="text-destructive text-[15px] leading-relaxed">
+      <p role="alert" className="text-destructive text-[15px] leading-relaxed">
         {failure.message}
       </p>
       <div className="flex w-full flex-col gap-2">
