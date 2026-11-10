@@ -28,7 +28,9 @@ pub use changes::{
 };
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind};
-pub use game::{Around, Game, GameExit, Player, Playtime, QuickPlay, WindowSettings};
+pub use game::{
+    Around, Game, GameExit, Player, Playtime, QuickPlay, StartSettings, WindowSettings,
+};
 pub use game_window::{
     DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeChoice, WindowSizeRefused,
 };

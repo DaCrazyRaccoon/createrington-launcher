@@ -11,7 +11,7 @@ use std::{convert::Infallible, sync::Arc};
 use launcher_auth::{AccountsFile, Auth, Build, KeyringStore, KeyringVault, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
 use launcher_core::{config, crash::CrashNote, launch::LaunchRequest};
-use launcher_game::{Game, LogShare, WindowSettings};
+use launcher_game::{Game, LogShare, StartSettings, WindowSettings};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
 use launcher_presence::Presence;
 use launcher_saves::Saves;
@@ -25,6 +25,7 @@ use crate::{
     adapters::{Keyring, ManagedSession},
     commands::{
         launcher::PendingCrash,
+        settings::PendingSetAside,
         shortcuts::PendingLaunch,
         update::{PendingUpdate, ShortcutStart, UpdateProgress},
     },
@@ -45,7 +46,11 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(plugins::log())
         .plugin(plugins::single_instance())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init());
     builder = schemes::register(builder);
@@ -83,8 +88,14 @@ pub fn run() {
             ));
             app.manage(auth);
             app.manage(Game::new(layout.settings(), app.path().app_log_dir()?));
-            let verbose = tauri::async_runtime::block_on(app.state::<Game>().verbose_logging());
+            let StartSettings {
+                window: window_settings,
+                verbose_logging: verbose,
+                parallel_downloads: parallel,
+                set_aside,
+            } = tauri::async_runtime::block_on(app.state::<Game>().start_settings());
             plugins::set_verbose(verbose);
+            app.manage(PendingSetAside::new(set_aside.as_deref()));
             let note = CrashNote::in_folder(&layout.data());
             let crashed = note.take().unwrap_or_else(|error| {
                 log::warn!("could not read whether the launcher crashed: {error}");
@@ -115,7 +126,6 @@ pub fn run() {
                 curseforge_key: Some(Arc::clone(&curseforge_key)),
             };
             let installers = Installers::new(root, instances, app_host, sites)?;
-            let parallel = tauri::async_runtime::block_on(app.state::<Game>().parallel_downloads());
             installers.set_parallel_downloads(parallel);
             app.manage(installers);
             app.manage(Servers::new(&layout)?);
@@ -145,7 +155,7 @@ pub fn run() {
                 interface_scale: scale,
                 theme,
                 system_window_frame: frame,
-            } = tauri::async_runtime::block_on(app.state::<Game>().window_settings());
+            } = window_settings;
             match launcher_install::clear_marked_webview(&layout) {
                 Ok(true) => log::info!("the web cache was cleared"),
                 Ok(false) => {}
@@ -299,6 +309,7 @@ pub fn run() {
             commands::game::game_last_played,
             commands::game::game_playtime,
             commands::game::log_share,
+            commands::settings::settings_set_aside_take,
             commands::settings::launcher_settings_get,
             commands::settings::launcher_settings_save,
             commands::settings::launcher_overrides_get,

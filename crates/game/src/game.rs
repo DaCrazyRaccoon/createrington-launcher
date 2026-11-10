@@ -6,7 +6,7 @@ use std::{
 };
 
 use launcher_auth::SignedInPlayer;
-use launcher_install::InstanceId;
+use launcher_install::{InstanceId, ParallelDownloads};
 use serde::Serialize;
 use tokio::sync::Notify;
 
@@ -112,6 +112,16 @@ pub struct WindowSettings {
     pub interface_scale: InterfaceScale,
     pub theme: Theme,
     pub system_window_frame: bool,
+}
+
+/// What the launcher takes from its settings before its window is built, from one read of the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartSettings {
+    pub window: WindowSettings,
+    pub verbose_logging: bool,
+    pub parallel_downloads: ParallelDownloads,
+    /// Where the settings file was moved because it held no valid settings, so the player can be told once. The defaults apply.
+    pub set_aside: Option<PathBuf>,
 }
 
 /// Starts the game of an instance and follows it until it ends. One game runs at a time, whichever instance it belongs to.

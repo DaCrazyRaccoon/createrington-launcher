@@ -4,6 +4,7 @@ import {
   type PendingJoin,
   type PendingRun,
 } from "@/screens/MainScreen";
+import { InstancesFailedScreen } from "@/screens/InstancesFailedScreen";
 import { RequiredUpdateScreen } from "@/screens/RequiredUpdateScreen";
 import { SignInScreen } from "@/screens/SignInScreen";
 import { UpdatingScreen } from "@/screens/UpdatingScreen";
@@ -60,7 +61,16 @@ function App() {
   if (update.required) {
     return <RequiredUpdateScreen info={info} update={update} />;
   }
-  if (instances.failed) throw new Error("the instances could not be listed");
+  if (instances.failure) {
+    return (
+      <InstancesFailedScreen
+        info={info}
+        update={update}
+        failure={instances.failure}
+        onRetry={instances.retry}
+      />
+    );
+  }
   const updating =
     update.holding && update.available?.installing ? update.available : null;
 

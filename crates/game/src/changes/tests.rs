@@ -39,6 +39,30 @@ async fn launchers_memory_is_stored_outside_the_instance() {
 }
 
 #[tokio::test]
+async fn start_settings_are_read_from_the_file_in_one_go() {
+    let dir = scratch_dir("start-settings");
+    let game = game_in(&dir);
+    let defaults = game.start_settings().await;
+    assert_eq!(defaults.window.theme, Theme::Dark);
+    assert!(!defaults.verbose_logging);
+    assert_eq!(defaults.parallel_downloads.count(), 16);
+
+    std::fs::write(
+        dir.join("settings.json"),
+        br#"{"theme":"light","interfaceScale":120,"systemWindowFrame":true,"verboseLogging":true,"parallelDownloads":4}"#,
+    )
+    .unwrap();
+    let stored = game.start_settings().await;
+
+    assert_eq!(stored.window.theme, Theme::Light);
+    assert_eq!(stored.window.interface_scale.percent(), 120);
+    assert!(stored.window.system_window_frame);
+    assert!(stored.verbose_logging);
+    assert_eq!(stored.parallel_downloads.count(), 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out() {
     let dir = scratch_dir("save-launcher-all");
     let game = game_in(&dir);
@@ -46,7 +70,7 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
     let defaults = game.launcher_settings().await;
     assert!(defaults.discord_presence);
     assert!(defaults.discord_shows_modpack && !defaults.discord_shows_server);
-    assert_eq!(game.parallel_downloads().await.count(), 16);
+    assert_eq!(game.start_settings().await.parallel_downloads.count(), 16);
 
     let stored = game
         .save_launcher_settings(LauncherChange {

@@ -564,13 +564,48 @@ pub(crate) async fn load_readable<T: Stored>(path: &Path) -> Option<T> {
     read(path).await.ok()
 }
 
-/// The settings a change the player asked for starts from: the stored ones, the defaults when there is no file or it holds nothing valid, and the error when the file is there but could not be read, so the change never replaces settings it did not see.
+/// The settings a change the player asked for starts from: the stored ones, the defaults when there is no file or it holds nothing valid, and the error when the file is there but could not be read, so the change never replaces settings it did not see. A file that holds nothing valid is set aside first, so the change does not replace what the player wrote in it.
 pub(crate) async fn load_to_change<T: Stored>(path: &Path) -> io::Result<T> {
     match read(path).await {
         Ok(settings) => Ok(settings),
-        Err(Unreadable::Invalid) => Ok(T::default()),
+        Err(Unreadable::Invalid) => {
+            set_aside(path).await?;
+            Ok(T::default())
+        }
         Err(Unreadable::Io(error)) => Err(error),
     }
+}
+
+/// The settings at the launcher's start, the defaults when there are none, and where the file was set aside when it held nothing valid.
+pub(crate) async fn load_at_start<T: Stored>(path: &Path) -> (T, Option<PathBuf>) {
+    match read(path).await {
+        Ok(settings) => (settings, None),
+        Err(Unreadable::Invalid) => match set_aside(path).await {
+            Ok(kept) => (T::default(), Some(kept)),
+            Err(error) => {
+                log::warn!("could not set {} aside: {error}", path.display());
+                (T::default(), None)
+            }
+        },
+        Err(Unreadable::Io(_)) => (T::default(), None),
+    }
+}
+
+fn broken_of(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".broken");
+    path.with_file_name(name)
+}
+
+async fn set_aside(path: &Path) -> io::Result<PathBuf> {
+    let kept = broken_of(path);
+    fs::rename(path, &kept).await?;
+    log::warn!(
+        "{} holds no valid settings, it is kept as {} and the defaults apply",
+        path.display(),
+        kept.display()
+    );
+    Ok(kept)
 }
 
 async fn read<T: Stored>(path: &Path) -> Result<T, Unreadable> {

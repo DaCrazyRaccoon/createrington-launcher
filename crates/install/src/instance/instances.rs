@@ -74,7 +74,7 @@ impl Instances {
                 "the instances in {} could not be listed: {error}",
                 self.folder.display()
             );
-            InstallError::Disk(error)
+            InstallError::Unlisted(error)
         })
     }
 
