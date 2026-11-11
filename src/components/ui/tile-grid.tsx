@@ -7,7 +7,6 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { cn } from "@createrington/ui";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -66,7 +65,7 @@ export function TileGridSkeleton({ children }: { children: ReactNode }) {
 }
 
 interface TileGridProps<T> {
-  scroller: RefObject<HTMLDivElement | null>;
+  scroller: HTMLDivElement | null;
   items: T[];
   itemKey: (item: T) => string;
   named?: boolean;
@@ -103,7 +102,7 @@ export function TileGrid<T>({
   });
   const virtualizer = useVirtualizer({
     count: width > 0 ? rows : 0,
-    getScrollElement: () => scroller.current,
+    getScrollElement: () => scroller,
     estimateSize: () => rowHeight,
     gap: GAP_Y,
     paddingStart: PADDING_TOP,

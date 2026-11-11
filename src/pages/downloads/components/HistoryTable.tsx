@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Checkbox } from "@createrington/ui";
 import { Trash2 } from "lucide-react";
 import type { Downloads } from "@/hooks/use-downloads";
@@ -62,7 +62,7 @@ export function HistoryTable({
   onToggleAll,
   onForget,
 }: HistoryTableProps) {
-  const scroller = useRef<HTMLDivElement>(null);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const { history } = downloads;
   const all = history.length > 0 && chosen === history.length;
   const some = chosen > 0 && !all;
@@ -156,7 +156,7 @@ export function HistoryTable({
 
   return (
     <DataTableScroller
-      ref={scroller}
+      ref={setScroller}
       className={chosen > 0 ? "pb-18" : undefined}
     >
       {downloads.failed && history.length === 0 ? (

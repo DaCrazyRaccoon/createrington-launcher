@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Button, Tabs } from "@createrington/ui";
 import { FileUp, Plus } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
@@ -80,7 +80,7 @@ export function ContentsPage({
   const [adding, setAdding] = useState(false);
   const [dropped, setDropped] = useState<DroppedFiles | null>(null);
   const [detail, setDetail] = useState<ContentRow | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const blocked = action.contentLocked;
   const { updating, update } = actions;
   const twins = contents.twins;
@@ -133,12 +133,12 @@ export function ContentsPage({
 
   function changeTab(next: string) {
     setTab(next as Kind);
-    scroller.current?.scrollTo({ top: 0 });
+    scroller?.scrollTo({ top: 0 });
   }
 
   function changeSearch(next: string) {
     setSearch(next);
-    scroller.current?.scrollTo({ top: 0 });
+    scroller?.scrollTo({ top: 0 });
   }
 
   const shownNotice = actions.failure ? (
@@ -215,7 +215,7 @@ export function ContentsPage({
               </Button>
             </div>
           )}
-          <DataTableScroller ref={scroller}>
+          <DataTableScroller ref={setScroller}>
             {contents.failed ? (
               <ErrorState onRetry={contents.retry}>
                 The contents could not be read.

@@ -7,7 +7,6 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
-  type RefObject,
 } from "react";
 import {
   Button,
@@ -45,7 +44,7 @@ export interface DataTableColumn<T> {
 }
 
 export interface RowWindow {
-  scroller: RefObject<HTMLDivElement | null>;
+  scroller: HTMLDivElement | null;
   rowHeight: number;
   headerHeight: number;
   overscan: number;

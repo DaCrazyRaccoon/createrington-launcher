@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Button, Skeleton } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
@@ -84,7 +84,7 @@ export function ScreenshotsPage({
   notice,
 }: ScreenshotsPageProps) {
   const [viewing, setViewing] = useState<Viewing | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const today = useToday();
   const now = new Date(today);
   const rows = screenshots.rows;
@@ -116,7 +116,7 @@ export function ScreenshotsPage({
         notice={notice}
       >
         <PagePanel label="Screenshots">
-          <DataTableScroller ref={scroller}>
+          <DataTableScroller ref={setScroller}>
             {screenshots.failed ? (
               <ErrorState onRetry={screenshots.retry}>
                 The screenshots could not be read.

@@ -122,7 +122,7 @@ export function SchematicsPage({
 }: SchematicsPageProps) {
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const [search, setSearch] = useState("");
-  const scroller = useRef<HTMLDivElement>(null);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const thumbnails = useSchematicThumbnails(instance, schematics.rows);
   const thumbnailOf = (schematic: SchematicRow) => {
     const key = thumbnailKey(instance, schematic);
@@ -181,7 +181,7 @@ export function SchematicsPage({
         notice={notice}
       >
         <PagePanel label="Schematics">
-          <DataTableScroller ref={scroller}>
+          <DataTableScroller ref={setScroller}>
             {schematics.failed ? (
               <ErrorState onRetry={schematics.retry}>
                 The schematics could not be read.

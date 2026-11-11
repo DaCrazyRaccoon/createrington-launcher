@@ -1,4 +1,3 @@
-import type { RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 interface RowSizes {
@@ -15,13 +14,13 @@ export interface VirtualRows {
 }
 
 export function useVirtualRows(
-  scroller: RefObject<HTMLDivElement | null>,
+  scroller: HTMLDivElement | null,
   count: number,
   { rowHeight, headerHeight, overscan }: RowSizes,
 ): VirtualRows {
   const virtualizer = useVirtualizer({
     count,
-    getScrollElement: () => scroller.current,
+    getScrollElement: () => scroller,
     estimateSize: () => rowHeight,
     scrollMargin: headerHeight,
     overscan,
