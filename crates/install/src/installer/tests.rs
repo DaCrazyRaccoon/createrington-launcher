@@ -15,6 +15,7 @@ use launcher_api::{
 use launcher_content::{ContentSource, Modrinth};
 use launcher_core::config::Channel;
 use serde_json::json;
+use tokio::sync::Notify;
 
 use super::*;
 use crate::{

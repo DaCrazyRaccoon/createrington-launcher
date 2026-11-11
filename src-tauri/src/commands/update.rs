@@ -1,18 +1,22 @@
 use std::{
     sync::{Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use launcher_core::config;
+use launcher_core::{config, update::Pace};
 use launcher_game::{Game, LauncherUpdates};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::error::{ShellError, ShellFailure};
+use crate::{
+    error::{ShellError, ShellFailure},
+    events,
+};
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+const PROGRESS_TOLD_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub struct PendingUpdate(Mutex<Option<Update>>);
@@ -88,6 +92,7 @@ struct Claimed<'a>(&'a AppHandle);
 impl Drop for Claimed<'_> {
     fn drop(&mut self) {
         set_progress(self.0, None);
+        events::tell(self.0, events::UPDATE_PROGRESS, None::<UpdateDownload>);
     }
 }
 
@@ -162,17 +167,20 @@ pub async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
         claim(&mut progress, pending.as_ref(), is_manual())?
     };
     let _claimed = Claimed(&app);
-    let downloaded = Mutex::new(0u64);
+    let counted = Mutex::new((0u64, Pace::new(PROGRESS_TOLD_EVERY)));
     let on_chunk = |chunk: usize, total: Option<u64>| {
-        let mut downloaded = locked(&downloaded);
+        let mut counted = locked(&counted);
+        let (downloaded, pace) = &mut *counted;
         *downloaded += chunk as u64;
-        set_progress(
-            &app,
-            Some(UpdateDownload {
-                downloaded: *downloaded,
-                total,
-            }),
-        );
+        let progress = Some(UpdateDownload {
+            downloaded: *downloaded,
+            total,
+        });
+        set_progress(&app, progress);
+        let complete = total.is_some_and(|total| *downloaded >= total);
+        if complete || pace.is_due(Instant::now()) {
+            events::tell(&app, events::UPDATE_PROGRESS, progress);
+        }
     };
     update
         .download_and_install(on_chunk, || {})

@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import type { MainAction } from "@/hooks/use-main-action";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Page } from "@/hooks/use-navigation";
 import { runsAtOnce, type OpenIntent } from "@/lib/mainAction";
 import type { LaunchRequest } from "@/lib/shortcuts";
 import { showFailure } from "@/lib/toasts";
 import { showWindow } from "@/lib/window";
+import type { OwnedInstanceState } from "@/screens/hooks/use-instance-state";
 
 export interface PendingJoin {
   instance: string;
@@ -24,10 +24,7 @@ const ANOTHER_GAME = {
 };
 
 interface PendingRequestsInput {
-  instance: string;
-  action: MainAction;
-  latest: RefObject<MainAction | null>;
-  playing: string | null;
+  state: OwnedInstanceState;
   go: (page: Page) => void;
   pendingJoin: PendingJoin | null;
   pendingRun: PendingRun | null;
@@ -39,10 +36,7 @@ interface PendingRequestsInput {
 }
 
 export function usePendingRequests({
-  instance,
-  action,
-  latest,
-  playing,
+  state,
   go,
   pendingJoin,
   pendingRun,
@@ -52,6 +46,9 @@ export function usePendingRequests({
   onJoined,
   onRan,
 }: PendingRequestsInput) {
+  const { action, latest } = state;
+  const instance = state.instance.id;
+  const playing = state.library.playing;
   const quietLaunch = useRef<QuietStage | null>(null);
 
   const runHere =

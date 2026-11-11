@@ -1,6 +1,7 @@
 mod adapters;
 mod commands;
 mod error;
+mod events;
 mod notify;
 mod plugins;
 mod schemes;
@@ -131,6 +132,7 @@ pub fn run() {
             let installers = Installers::new(root, instances, app_host, sites)?;
             installers.set_parallel_downloads(parallel);
             app.manage(installers);
+            events::start(app.handle());
             app.manage(Servers::new(&layout)?);
             app.manage(Screenshots::new(&layout));
             app.manage(Saves::new());

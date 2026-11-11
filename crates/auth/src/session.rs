@@ -346,6 +346,11 @@ impl Auth {
         *self.step.borrow()
     }
 
+    /// `step` as it changes.
+    pub fn step_changes(&self) -> watch::Receiver<Option<SignInStep>> {
+        self.step.subscribe()
+    }
+
     /// The membership of the signed-in player as it changes: at sign-in, at restore, and when the app's answer to a call turns the player away. `None` while nobody is signed in.
     pub fn membership_changes(&self) -> watch::Receiver<Option<Membership>> {
         self.membership.subscribe()

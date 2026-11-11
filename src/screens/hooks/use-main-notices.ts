@@ -1,43 +1,37 @@
-import type { RefObject } from "react";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
-import type { MainAction } from "@/hooks/use-main-action";
 import type { Navigation } from "@/hooks/use-navigation";
 import { useReleaseNotes } from "@/hooks/use-release-notes";
-import type { LauncherValues } from "@/lib/settings";
+import { useCrashNotice } from "@/screens/hooks/use-crash-notice";
+import type { OwnedInstanceState } from "@/screens/hooks/use-instance-state";
+import { useSetAsideNotice } from "@/screens/hooks/use-set-aside-notice";
 import { useUpdateNotices } from "@/screens/hooks/use-update-notices";
 
 interface MainNoticesInput {
-  instance: string;
-  modpack: string;
+  state: OwnedInstanceState;
   update: LauncherUpdate;
-  action: MainAction;
-  latest: RefObject<MainAction | null>;
   navigation: Navigation;
-  stored: LauncherValues | null;
-  contentUpdates: number;
+  onDiagnostics: () => void;
 }
 
 export function useMainNotices({
-  instance,
-  modpack,
+  state,
   update,
-  action,
-  latest,
   navigation,
-  stored,
-  contentUpdates,
+  onDiagnostics,
 }: MainNoticesInput) {
+  const { action, latest } = state;
+  const stored = state.settings.stored;
   const releaseNotes = useReleaseNotes(action.ready, stored?.releaseNotesShown);
   useUpdateNotices({
     stored,
     launcher: update,
-    instance,
-    modpack,
+    instance: state.instance.id,
+    modpack: state.modpack.name,
     packUpdate:
       action.checked && action.action === "update" && !action.busy
         ? action.latest
         : null,
-    contentUpdates,
+    contentUpdates: state.updates.size,
     onContents: navigation.page === "contents",
     onUpdatePack: () => {
       const now = latest.current;
@@ -45,5 +39,7 @@ export function useMainNotices({
     },
     onOpenContents: () => navigation.go("contents"),
   });
+  useCrashNotice(onDiagnostics);
+  useSetAsideNotice();
   return releaseNotes;
 }

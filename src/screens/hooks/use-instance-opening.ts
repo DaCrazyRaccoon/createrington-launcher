@@ -1,28 +1,28 @@
-import type { MainAction } from "@/hooks/use-main-action";
+import type { InstanceState } from "@/hooks/use-instance";
 import type { Navigation } from "@/hooks/use-navigation";
 import { carryImport, type ImportStarted } from "@/lib/importing";
 import { runsAtOnce, type OpenIntent } from "@/lib/mainAction";
 import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
 import { showFailure } from "@/lib/toasts";
-import type { Library } from "@/pages/library/hooks/use-library";
 
 interface InstanceOpeningInput {
-  instance: string;
+  state: InstanceState;
   navigation: Navigation;
-  action: MainAction;
-  library: Library;
   stays: () => boolean;
   onOpenElsewhere: (instance: string, intent: OpenIntent) => Promise<boolean>;
+  onSettingsLeft: () => void;
 }
 
 export function useInstanceOpening({
-  instance,
+  state,
   navigation,
-  action,
-  library,
   stays,
   onOpenElsewhere,
+  onSettingsLeft,
 }: InstanceOpeningInput) {
+  const { action, library, settings, options } = state;
+  const instance = state.instance.id;
+
   function openInstance(id: string, intent: OpenIntent): Promise<void> {
     if (stays()) return Promise.resolve();
     if (id !== instance) {
@@ -34,6 +34,22 @@ export function useInstanceOpening({
     navigation.go("overview");
     if (!action.busy && runsAtOnce(intent, action.action)) action.run();
     return Promise.resolve();
+  }
+
+  function openOptions(id: string) {
+    if (settings.draft.holds()) return;
+    onSettingsLeft();
+    if (id === instance) {
+      navigation.go("options");
+      return;
+    }
+    if (navigation.page === "options" && options.draft.holds()) return;
+    onOpenElsewhere(id, "open")
+      .then((opened) => {
+        if (opened) navigation.go("options");
+        else library.refresh();
+      })
+      .catch(showFailure);
   }
 
   function installPack(pack: FeaturedPack) {
@@ -51,5 +67,5 @@ export function useInstanceOpening({
     return openInstance(started.id, "open");
   }
 
-  return { openInstance, installPack, imported };
+  return { openInstance, openOptions, installPack, imported };
 }

@@ -7,6 +7,7 @@ use std::{
 };
 
 use launcher_content::{CurseforgeKey, Modrinth, PackFit};
+use tokio::sync::Notify;
 
 use crate::{
     cache::{CacheError, ProjectCache},
@@ -63,6 +64,8 @@ pub(crate) struct Shared {
     pub(crate) holding: AtomicUsize,
     pub(crate) latest: Latest,
     pub(crate) sites: PackSites,
+    /// Woken when a run of any instance begins or says something new about itself, for `Installers::follow`.
+    pub(crate) changes: Notify,
 }
 
 impl Shared {
@@ -131,6 +134,7 @@ impl Installers {
             holding: AtomicUsize::new(0),
             latest: Latest::new(LATEST_FRESH_FOR),
             sites,
+            changes: Notify::new(),
         }))
     }
 
@@ -385,7 +389,7 @@ impl Installers {
         self.installers().get(id).cloned()
     }
 
-    fn installers(&self) -> MutexGuard<'_, HashMap<InstanceId, Arc<Installer>>> {
+    pub(crate) fn installers(&self) -> MutexGuard<'_, HashMap<InstanceId, Arc<Installer>>> {
         self.installers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

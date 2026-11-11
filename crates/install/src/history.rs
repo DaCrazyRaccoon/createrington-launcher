@@ -1,15 +1,13 @@
 use std::{
     path::Path,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc, Mutex, PoisonError,
-    },
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
 use launcher_api::{ContentFile, ContentKind, Project};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 use crate::{
     error::{InstallError, InstallFailureKind},
@@ -272,7 +270,7 @@ impl Ending {
 #[derive(Clone)]
 pub struct DownloadHistory {
     connection: Arc<Mutex<Connection>>,
-    revision: Arc<AtomicU64>,
+    revision: watch::Sender<u64>,
 }
 
 impl DownloadHistory {
@@ -318,13 +316,18 @@ impl DownloadHistory {
         }
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
-            revision: Arc::default(),
+            revision: watch::Sender::new(0),
         })
     }
 
     /// A number that changes whenever the list of ended downloads does, so a reader knows when to read it again.
     pub fn revision(&self) -> u64 {
-        self.revision.load(Ordering::Relaxed)
+        *self.revision.borrow()
+    }
+
+    /// `revision` as it changes, for a reader that waits for the next one.
+    pub(crate) fn revisions(&self) -> watch::Receiver<u64> {
+        self.revision.subscribe()
     }
 
     /// Keeps that the run with this ID downloads these, so they are known as interrupted when the launcher never sees the run end. A history that fails is logged.
@@ -470,7 +473,7 @@ impl DownloadHistory {
     }
 
     fn changed(&self) {
-        self.revision.fetch_add(1, Ordering::Relaxed);
+        self.revision.send_modify(|revision| *revision += 1);
     }
 
     async fn blocking<T: Send + 'static>(

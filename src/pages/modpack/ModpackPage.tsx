@@ -1,19 +1,6 @@
 import type { ReactNode } from "react";
-import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
-import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
-import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
-import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
-import type { LogShare } from "@/hooks/use-log-share";
-import type { MainAction } from "@/hooks/use-main-action";
+import { useInstance } from "@/hooks/use-instance";
 import type { ModpackSection } from "@/hooks/use-navigation";
-import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-versions";
-import type { Releases } from "@/pages/modpack/versions/hooks/use-releases";
-import type { Saves } from "@/pages/modpack/saves/hooks/use-saves";
-import type { Schematics } from "@/pages/modpack/schematics/hooks/use-schematics";
-import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
-import type { CurseforgeAccess } from "@/lib/curseforge";
-import type { Modpack } from "@/lib/modpack";
-import type { ContentPreferences } from "@/lib/settings";
 import { ContentsPage } from "@/pages/modpack/contents/ContentsPage";
 import { OptionsPage } from "@/pages/modpack/options/OptionsPage";
 import { OverviewPage } from "@/pages/modpack/overview/OverviewPage";
@@ -25,28 +12,10 @@ import { PackVersionsTab } from "@/pages/modpack/versions/PackVersionsTab";
 import { VersionsTab } from "@/pages/modpack/versions/VersionsTab";
 
 interface ModpackPageProps {
-  instance: string;
-  modpack: Modpack;
   page: ModpackSection;
-  action: MainAction;
-  releases: Releases;
-  packVersions: PackVersionList | null;
-  contents: Contents;
-  updates: ContentUpdatesByPath;
-  contentActions: ContentActions;
-  options: OptionsForm;
-  launcherMb: number | null;
-  share: LogShare;
-  screenshots: Screenshots;
-  schematics: Schematics;
-  saves: Saves;
-  gameElsewhere: boolean;
-  curseforge: CurseforgeAccess | null;
-  content: ContentPreferences;
-  packSiteUnavailable: boolean;
   notice: ReactNode;
   onOpenKeySettings: () => void;
-  onOpenScreenshots?: () => void;
+  onOpenScreenshots: () => void;
 }
 
 const TITLES: Record<
@@ -61,35 +30,23 @@ const TITLES: Record<
 };
 
 export function ModpackPage({
-  instance,
-  modpack,
   page,
-  action,
-  releases,
-  packVersions,
-  contents,
-  updates,
-  contentActions,
-  options,
-  launcherMb,
-  share,
-  screenshots,
-  schematics,
-  saves,
-  gameElsewhere,
-  curseforge,
-  content,
-  packSiteUnavailable,
   notice,
   onOpenKeySettings,
   onOpenScreenshots,
 }: ModpackPageProps) {
+  const state = useInstance();
+  const { modpack, action, options, curseforge, library } = state;
+  const instance = state.instance.id;
+  const gameElsewhere =
+    library.playing !== null && library.playing !== instance;
+
   if (page === "saves") {
     return (
       <SavesPage
         key={instance}
         instance={instance}
-        saves={saves}
+        saves={state.saves}
         action={action}
         gameElsewhere={gameElsewhere}
         notice={notice}
@@ -100,7 +57,7 @@ export function ModpackPage({
     return (
       <ScreenshotsPage
         instance={instance}
-        screenshots={screenshots}
+        screenshots={state.screenshots}
         notice={notice}
       />
     );
@@ -109,9 +66,11 @@ export function ModpackPage({
     return (
       <SchematicsPage
         instance={instance}
-        schematics={schematics}
+        schematics={state.schematics}
         notice={notice}
-        onOpenScreenshots={onOpenScreenshots}
+        onOpenScreenshots={
+          state.hidden.includes("screenshots") ? undefined : onOpenScreenshots
+        }
       />
     );
   }
@@ -119,13 +78,13 @@ export function ModpackPage({
     return (
       <ContentsPage
         instance={instance}
-        contents={contents}
-        updates={updates}
-        actions={contentActions}
+        contents={state.contents}
+        updates={state.updates}
+        actions={state.contentActions}
         action={action}
         managed={options.stored?.contentManagement === true}
         curseforge={curseforge}
-        content={content}
+        content={state.content}
         notice={notice}
         onOpenSettings={onOpenKeySettings}
       />
@@ -147,24 +106,27 @@ export function ModpackPage({
       header={<h1 className="text-base font-semibold">{TITLES[page]}</h1>}
       notice={notice}
     >
-      {page === "versions" && packVersions ? (
+      {page === "versions" && state.packVersions ? (
         <PackVersionsTab
           name={modpack.name}
           action={action}
-          list={packVersions}
-          unavailable={packSiteUnavailable}
+          list={state.packVersions}
+          unavailable={
+            state.instance.origin.source === "curseforge" &&
+            curseforge === "none"
+          }
           onOpenSettings={onOpenKeySettings}
         />
       ) : page === "versions" ? (
-        <VersionsTab action={action} list={releases} />
+        <VersionsTab action={action} list={state.releases} />
       ) : (
         <OptionsPage
           instance={instance}
           modpack={modpack}
           action={action}
           form={options}
-          launcherMb={launcherMb}
-          share={share}
+          launcherMb={state.settings.stored?.memory.launcherMb ?? null}
+          share={state.share}
           gameElsewhere={gameElsewhere}
         />
       )}

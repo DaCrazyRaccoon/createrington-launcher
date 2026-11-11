@@ -6,10 +6,7 @@ import {
   ToggleLeft,
   Wrench,
 } from "lucide-react";
-import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
-import type { LogShare } from "@/hooks/use-log-share";
-import type { MainAction } from "@/hooks/use-main-action";
-import type { Session } from "@/hooks/use-session";
+import { useInstance } from "@/hooks/use-instance";
 import { openContentFolder } from "@/lib/contents";
 import { crashText, refusedFlags } from "@/lib/crash";
 import { hookFailureText, hookFailureTitle } from "@/lib/hooks";
@@ -26,15 +23,6 @@ const SHARE_NOTE =
   "Share log uploads the game log to mclo.gs, where anyone with the link can read it.";
 const MANUAL_TEXT =
   "Their authors do not allow launchers to download them. Download each file from its page into the folder named, then try again.";
-
-interface MainNoticeProps {
-  instance: string;
-  action: MainAction;
-  share: LogShare;
-  options: OptionsForm;
-  session: Session;
-  appReachable: boolean;
-}
 
 function ManualFiles({
   instance,
@@ -85,14 +73,8 @@ function ManualFiles({
   );
 }
 
-export function MainNotice({
-  instance,
-  action,
-  share,
-  options,
-  session,
-  appReachable,
-}: MainNoticeProps) {
+export function MainNotice() {
+  const { instance, action, share, options, session, profile } = useInstance();
   if (action.outcome?.kind === "crashed") {
     const sharing = share.state.status === "sharing";
     return (
@@ -172,7 +154,7 @@ export function MainNotice({
         <Notice
           title="Some files need a manual download"
           text={MANUAL_TEXT}
-          detail={<ManualFiles instance={instance} files={manual} />}
+          detail={<ManualFiles instance={instance.id} files={manual} />}
         >
           <RetryButton at={action.outcome.retryAt} onClick={action.retry} />
         </Notice>
@@ -184,7 +166,7 @@ export function MainNotice({
       </Notice>
     );
   }
-  if (!appReachable) {
+  if (!profile.appReachable) {
     return (
       <Notice title="Could not reach Createrington">
         <Button
