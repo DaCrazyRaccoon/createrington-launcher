@@ -181,7 +181,7 @@ impl<P: Protection> TokenStore for ProtectedFile<P> {
 }
 
 fn failed(error: io::Error) -> StoreError {
-    StoreError::Failed(Box::new(error))
+    StoreError::File(Box::new(error))
 }
 
 fn cause_of(error: &StoreError) -> String {
@@ -365,7 +365,23 @@ mod tests {
 
         assert_eq!(keyring.token().as_deref(), Some("earlier"));
         assert!(files_in(&folder).is_empty());
-        assert!(matches!(store.save("next"), Err(StoreError::Failed(_))));
+        assert!(matches!(store.save("next"), Err(StoreError::File(_))));
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_written_is_not_blamed_on_the_credential_store() {
+        let folder = scratch("blocked");
+        fs::create_dir_all(folder.parent().unwrap()).unwrap();
+        fs::write(&folder, b"a file where the folder should be").unwrap();
+        let store = files(folder).microsoft(UUID);
+
+        let error = store.save("token").unwrap_err();
+
+        assert!(matches!(error, StoreError::File(_)));
+        assert_eq!(
+            error.to_string(),
+            "Could not read or save your sign-in on this computer."
+        );
     }
 
     #[test]
