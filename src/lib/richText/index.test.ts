@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { ContentSite } from "./contents";
+import type { ContentSite } from "../contents";
 import {
   linkUrl,
   parseRichText,
@@ -7,8 +7,8 @@ import {
   type RichBlock,
   type RichFormat,
   type RichInline,
-} from "./richText";
-import { isWebLink } from "./webLink";
+} from ".";
+import { isWebLink } from "../webLink";
 
 const text = (value: string): RichInline => ({ kind: "text", text: value });
 const code = (value: string): RichInline => ({ kind: "code", text: value });
