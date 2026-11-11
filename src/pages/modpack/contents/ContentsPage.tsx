@@ -57,7 +57,7 @@ const TABS: { id: Kind; label: string }[] = [
   { id: "shaderpacks", label: "Shaders" },
 ];
 
-const ROW_HEIGHT = 53;
+const ROW_HEIGHT = 57;
 const ROW_SIZES = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
 
 const TABS_SLOT =
