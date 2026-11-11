@@ -1,5 +1,3 @@
-import { act } from "@testing-library/react";
-import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { Failure } from "@/lib/failure";
 
@@ -7,16 +5,13 @@ export type Args = Record<string, unknown>;
 export type Commands = Record<string, unknown>;
 
 export interface Backend {
-  unanswered: string[];
   answer: (command: string, answer: unknown) => void;
   argsOf: (command: string) => Args[];
-  emit: (event: string, payload: unknown) => Promise<void>;
 }
 
 export interface Deferred<T> {
   promise: Promise<T>;
   resolve: (value: T) => void;
-  reject: (error: unknown) => void;
 }
 
 const WINDOW: Commands = {
@@ -32,12 +27,10 @@ export function fails(failure: Failure): () => Promise<never> {
 
 export function deferred<T>(): Deferred<T> {
   let resolve: (value: T) => void = () => undefined;
-  let reject: (error: unknown) => void = () => undefined;
-  const promise = new Promise<T>((done, failed) => {
+  const promise = new Promise<T>((done) => {
     resolve = done;
-    reject = failed;
   });
-  return { promise, resolve, reject };
+  return { promise, resolve };
 }
 
 export function mockBackend(commands: Commands = {}): Backend {
@@ -62,11 +55,9 @@ export function mockBackend(commands: Commands = {}): Backend {
   );
   mockWindows("main");
   return {
-    unanswered,
     answer: (command, answer) => table.set(command, answer),
     argsOf: (command) =>
       calls.filter((call) => call.command === command).map((call) => call.args),
-    emit: (event, payload) => act(() => emit(event, payload)),
   };
 }
 
