@@ -202,7 +202,7 @@ pub(crate) fn parts(
 ) -> Vec<(&'static str, Pose)> {
     let style = bogey.and_then(|bogey| bogey.style.as_deref());
     let forwards = bogey.is_none_or(|bogey| {
-        blocks_bogies::forwards(bogey.is_forwards, bogey.assembly_direction.as_deref())
+        blocks_bogies::faces_forwards(bogey.is_forwards, bogey.assembly_direction.as_deref())
     });
     let mut parts = Parts::default();
     match blocks_bogies::parts(name, style, forwards) {
