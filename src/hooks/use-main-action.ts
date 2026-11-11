@@ -2,18 +2,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthFailure, Membership } from "@/lib/auth";
 import { onBackingUp, type BackupsMade } from "@/lib/backups";
 import { isFailure, retryAtOf } from "@/lib/failure";
-import { isGameRunning, startGame, type GameFailure } from "@/lib/game";
+import {
+  isGameRunning,
+  onRunningGame,
+  startGame,
+  type GameFailure,
+} from "@/lib/game";
 import {
   cancelInstall,
   getInstallStatus,
   getPackState,
   installNewest,
   installRelease,
+  onInstallStatus,
   removePack,
   repairInstall,
   startInstall,
   type InstallFailure,
   type InstallOutcome,
+  type InstallStatus,
   type ManualFile,
   type PackAction,
   type PackState,
@@ -87,9 +94,8 @@ const NOTHING_STARTED: Start = {
   playsAfterInstall: false,
   quiet: false,
 };
-const INSTALL_STATUS_INTERVAL_MS = 250;
+const INSTALL_RECHECK_MS = 1000;
 const CONTENT_CLAIM_GRACE_MS = 10_000;
-const GAME_STATUS_INTERVAL_MS = 2000;
 
 function replacedNames(outcome: InstallOutcome): string[] {
   return outcome.replaced.map((replaced) => replaced.name);
@@ -280,50 +286,54 @@ export function useMainAction(
   useEffect(() => {
     if (!installing) return;
     let finished = false;
+    let rechecks = 0;
+    const before = latestActivity.current;
+    const watchedBefore = before.status === "installing" ? before.watchedMs : 0;
+    const startedAt = Date.now();
+    const apply = (current: InstallStatus) => {
+      if (finished) return;
+      const watchedMs =
+        watchedBefore +
+        Math.max(Date.now() - startedAt, rechecks * INSTALL_RECHECK_MS);
+      const now = latestActivity.current;
+      const awaitingClaim =
+        now.status === "installing" &&
+        now.purpose === "content" &&
+        now.current?.running !== true &&
+        watchedMs < CONTENT_CLAIM_GRACE_MS;
+      const waiting = awaitingClaim || isInTurn(instance);
+      if (joinedInstall && !current.running && waiting) {
+        setActivity((state) =>
+          state.status === "installing" ? { ...state, watchedMs } : state,
+        );
+        return;
+      }
+      if (joinedInstall && !current.running) {
+        finished = true;
+        void settle().then(() => {
+          setActivity(IDLE);
+          void check();
+        });
+        return;
+      }
+      setActivity((state) =>
+        state.status === "installing"
+          ? { ...state, current, watchedMs }
+          : state,
+      );
+    };
+    const stop = onInstallStatus(instance, apply);
     const timer = setInterval(() => {
+      rechecks += 1;
       getInstallStatus(instance)
-        .then((current) => {
-          if (finished) return;
-          const now = latestActivity.current;
-          const awaitingClaim =
-            now.status === "installing" &&
-            now.purpose === "content" &&
-            now.current?.running !== true &&
-            now.watchedMs < CONTENT_CLAIM_GRACE_MS;
-          const waiting = awaitingClaim || isInTurn(instance);
-          if (joinedInstall && !current.running && waiting) {
-            setActivity((state) =>
-              state.status === "installing"
-                ? {
-                    ...state,
-                    watchedMs: state.watchedMs + INSTALL_STATUS_INTERVAL_MS,
-                  }
-                : state,
-            );
-            return;
-          }
-          if (joinedInstall && !current.running) {
-            finished = true;
-            clearInterval(timer);
-            void settle().then(() => {
-              setActivity(IDLE);
-              void check();
-            });
-            return;
-          }
-          setActivity((now) =>
-            now.status === "installing"
-              ? {
-                  ...now,
-                  current,
-                  watchedMs: now.watchedMs + INSTALL_STATUS_INTERVAL_MS,
-                }
-              : now,
-          );
-        })
+        .then(apply)
         .catch(() => undefined);
-    }, INSTALL_STATUS_INTERVAL_MS);
-    return () => clearInterval(timer);
+    }, INSTALL_RECHECK_MS);
+    return () => {
+      finished = true;
+      stop();
+      clearInterval(timer);
+    };
   }, [instance, installing, joinedInstall, check, settle]);
 
   const playing = activity.status === "playing";
@@ -339,14 +349,9 @@ export function useMainAction(
   const joinedGame = activity.status === "playing" && activity.joined;
   useEffect(() => {
     if (!joinedGame) return;
-    const timer = setInterval(() => {
-      isGameRunning(instance)
-        .then((running) => {
-          if (!running) setActivity(IDLE);
-        })
-        .catch(() => undefined);
-    }, GAME_STATUS_INTERVAL_MS);
-    return () => clearInterval(timer);
+    return onRunningGame((running) => {
+      if (running !== instance) setActivity(IDLE);
+    });
   }, [instance, joinedGame]);
 
   function play(

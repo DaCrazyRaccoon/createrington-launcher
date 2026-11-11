@@ -3,13 +3,13 @@ import type { MainAction } from "@/hooks/use-main-action";
 import { isTurnedAway, type Profile } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { ActiveDownload } from "@/lib/downloads";
+import { onRunningGame } from "@/lib/game";
 import { getPackState, type PackAction, type PackState } from "@/lib/install";
 import { listInstances, type Instance } from "@/lib/instances";
 import {
   byName,
   gameLine,
   getLastPlayed,
-  getRunningGame,
   newestPlays,
   withPlayStart,
   statusTone,
@@ -65,7 +65,6 @@ export interface Library {
 }
 
 const IDLE: Activity = { status: "idle" };
-const GAME_INTERVAL_MS = 2000;
 
 function workingKey(downloads: ActiveDownload[]): string {
   const working = downloads
@@ -91,7 +90,7 @@ export function useLibrary(
   const [states, setStates] = useState<Record<string, PackState>>({});
   const [played, setPlayed] = useState<Record<string, number>>({});
   const [playsRead, setPlaysRead] = useState(false);
-  const [polled, setPolled] = useState<string | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
   const working = workingKey(downloads);
   const [workingBefore, setWorkingBefore] = useState(working);
@@ -153,27 +152,9 @@ export function useLibrary(
     };
   }, [shown, asked, offered, player]);
 
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = () => {
-      getRunningGame()
-        .then((running) => {
-          if (!stopped) setPolled(running);
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          if (!stopped) timer = setTimeout(poll, GAME_INTERVAL_MS);
-        });
-    };
-    poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, []);
+  useEffect(() => onRunningGame(setRunning), []);
 
-  const playing = action.playing ? openId : polled === openId ? null : polled;
+  const playing = action.playing ? openId : running === openId ? null : running;
   const [playingBefore, setPlayingBefore] = useState(playing);
 
   if (playing !== playingBefore) {

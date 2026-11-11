@@ -4,8 +4,8 @@ import { onUpdateRequired } from "@/lib/invoke";
 import { openPage } from "@/lib/links";
 import {
   checkForUpdate,
-  getUpdateProgress,
   installUpdate,
+  onUpdateProgress,
   updatesAtStart,
   type UpdateDownload,
 } from "@/lib/update";
@@ -30,7 +30,6 @@ export interface LauncherUpdate {
 }
 
 const UNKNOWN_FAILURE = "The update could not be installed";
-const PROGRESS_INTERVAL_MS = 250;
 
 export function useLauncherUpdate(): LauncherUpdate {
   const [available, setAvailable] = useState<AvailableUpdate | null>(null);
@@ -128,18 +127,11 @@ export function useLauncherUpdate(): LauncherUpdate {
   const installing = available?.installing ?? false;
   useEffect(() => {
     if (!installing) return;
-    const timer = setInterval(() => {
-      getUpdateProgress()
-        .then((progress) =>
-          setAvailable((now) =>
-            now?.installing
-              ? { ...now, progress: progress ?? now.progress }
-              : now,
-          ),
-        )
-        .catch(() => undefined);
-    }, PROGRESS_INTERVAL_MS);
-    return () => clearInterval(timer);
+    return onUpdateProgress((progress) =>
+      setAvailable((now) =>
+        now?.installing ? { ...now, progress: progress ?? now.progress } : now,
+      ),
+    );
   }, [installing]);
 
   return {

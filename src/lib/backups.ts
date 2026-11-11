@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event";
+import { onEvent } from "./events";
 import type { AutoBackupSettings } from "./generated/AutoBackupSettings";
 import type { BackingUp } from "./generated/BackingUp";
 import type { BackupsMade } from "./generated/BackupsMade";
@@ -55,18 +55,7 @@ export function onBackingUp(
   instance: string,
   listener: (worlds: number) => void,
 ): () => void {
-  let stop: (() => void) | null = null;
-  let gone = false;
-  listen<BackingUp>(BACKING_UP_EVENT, (event) => {
-    if (event.payload.instance === instance) listener(event.payload.worlds);
-  })
-    .then((unlisten) => {
-      if (gone) unlisten();
-      else stop = unlisten;
-    })
-    .catch(() => undefined);
-  return () => {
-    gone = true;
-    stop?.();
-  };
+  return onEvent<BackingUp>(BACKING_UP_EVENT, (told) => {
+    if (told.instance === instance) listener(told.worlds);
+  });
 }
