@@ -2,7 +2,8 @@ import path from "node:path";
 import { defineConfig } from "vitest/config";
 
 const WITH_DOM = [
-  "src/{hooks,pages,screens,components}/**/*.test.{ts,tsx}",
+  "src/*.test.{ts,tsx}",
+  "src/!(lib)/**/*.test.{ts,tsx}",
   "src/lib/browserGuard.test.ts",
   "src/lib/keptPictures.test.ts",
   "src/lib/richText/**/*.test.ts",
