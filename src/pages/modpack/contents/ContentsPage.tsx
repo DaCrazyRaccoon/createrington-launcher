@@ -1,11 +1,10 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Button, Tabs } from "@createrington/ui";
 import { FileUp, Plus } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 import type { MainAction } from "@/hooks/use-main-action";
-import { useRowWindow } from "@/hooks/use-row-window";
 import {
   contentKey,
   detailProjectOf,
@@ -57,8 +56,7 @@ const TABS: { id: Kind; label: string }[] = [
   { id: "shaderpacks", label: "Shaders" },
 ];
 
-const ROW_HEIGHT = 53;
-const ROW_SIZES = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
+const ROW_WINDOW = { rowHeight: 57, headerHeight: 40, overscan: 8 };
 
 const TABS_SLOT =
   "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
@@ -82,7 +80,7 @@ export function ContentsPage({
   const [adding, setAdding] = useState(false);
   const [dropped, setDropped] = useState<DroppedFiles | null>(null);
   const [detail, setDetail] = useState<ContentRow | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const blocked = action.contentLocked;
   const { updating, update } = actions;
   const twins = contents.twins;
@@ -99,13 +97,6 @@ export function ContentsPage({
   const shown = contents.items.filter(
     (item) => (tab === "all" || item.folder === tab) && matches(item, search),
   );
-  const range = useRowWindow(scroller, shown.length, ROW_SIZES);
-  const start = Math.min(range.start, shown.length);
-  const end = Math.min(range.end, shown.length);
-  const spacers = {
-    before: start * ROW_HEIGHT,
-    after: (shown.length - end) * ROW_HEIGHT,
-  };
   const takesDrops =
     managed &&
     !contents.loading &&
@@ -142,12 +133,12 @@ export function ContentsPage({
 
   function changeTab(next: string) {
     setTab(next as Kind);
-    scroller.current?.scrollTo({ top: 0 });
+    scroller?.scrollTo({ top: 0 });
   }
 
   function changeSearch(next: string) {
     setSearch(next);
-    scroller.current?.scrollTo({ top: 0 });
+    scroller?.scrollTo({ top: 0 });
   }
 
   const shownNotice = actions.failure ? (
@@ -224,7 +215,7 @@ export function ContentsPage({
               </Button>
             </div>
           )}
-          <DataTableScroller ref={scroller}>
+          <DataTableScroller ref={setScroller}>
             {contents.failed ? (
               <ErrorState onRetry={contents.retry}>
                 The contents could not be read.
@@ -235,11 +226,9 @@ export function ContentsPage({
               <EmptyState>Nothing matches.</EmptyState>
             ) : (
               <ContentTable
-                rows={shown.slice(start, end)}
+                rows={shown}
                 loading={contents.loading}
-                spacers={spacers}
-                firstIndex={start}
-                rowHeight={ROW_HEIGHT}
+                windowed={{ scroller, ...ROW_WINDOW }}
                 rowKeyOf={rowKeyOf}
                 updates={updates}
                 actions={actions}

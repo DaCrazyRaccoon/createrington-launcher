@@ -4,13 +4,16 @@ import { DraftingCompass, FolderOpen, Plus } from "lucide-react";
 import type { Schematics } from "@/pages/modpack/schematics/hooks/use-schematics";
 import { nameMatches } from "@/lib/library";
 import { sizeLine, type SchematicRow } from "@/lib/schematics";
-import { tileColumns } from "@/lib/trackWidths";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
 import { PictureTile } from "@/components/ui/picture-tile";
 import { SearchField } from "@/components/ui/search-field";
-import { StillImage } from "@/components/ui/still-image";
+import {
+  TileGrid,
+  TileGridSkeleton,
+  TilePicture,
+} from "@/components/ui/tile-grid";
 import { TitledPage } from "@/components/page-frame";
 import { SchematicViewer } from "@/pages/modpack/schematics/components/SchematicViewer";
 import {
@@ -32,9 +35,11 @@ interface Viewing {
 }
 
 const LOADING_TILES = 6;
-const GRID = "grid gap-x-3 gap-y-4 px-6 pt-4 pb-5";
-const TILE_COLUMNS = tileColumns(240);
 const DAMAGED = "Not a schematic the launcher can read";
+
+function fileOf(schematic: SchematicRow) {
+  return schematic.file;
+}
 
 function Tile({
   schematic,
@@ -73,13 +78,7 @@ function Tile({
       caption={sizeLine(schematic) ?? DAMAGED}
       picture={
         thumbnail ? (
-          <StillImage
-            src={thumbnail}
-            alt=""
-            draggable={false}
-            className="absolute inset-0 size-full object-cover"
-            onError={() => onBroken(key)}
-          />
+          <TilePicture src={thumbnail} onError={() => onBroken(key)} />
         ) : thumbnail === undefined && !schematic.damaged ? (
           <Skeleton className="absolute inset-0 rounded-none" />
         ) : (
@@ -123,6 +122,7 @@ export function SchematicsPage({
 }: SchematicsPageProps) {
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const [search, setSearch] = useState("");
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const thumbnails = useSchematicThumbnails(instance, schematics.rows);
   const thumbnailOf = (schematic: SchematicRow) => {
     const key = thumbnailKey(instance, schematic);
@@ -181,17 +181,17 @@ export function SchematicsPage({
         notice={notice}
       >
         <PagePanel label="Schematics">
-          <DataTableScroller>
+          <DataTableScroller ref={setScroller}>
             {schematics.failed ? (
               <ErrorState onRetry={schematics.retry}>
                 The schematics could not be read.
               </ErrorState>
             ) : loading ? (
-              <div className={GRID} style={TILE_COLUMNS}>
+              <TileGridSkeleton>
                 {Array.from({ length: LOADING_TILES }, (_, index) => (
                   <LoadingTile key={index} />
                 ))}
-              </div>
+              </TileGridSkeleton>
             ) : rows !== null && rows.length === 0 ? (
               <EmptyState title="No schematics yet">
                 Save one in the game with Create's Schematic and Quill, or add a
@@ -200,25 +200,28 @@ export function SchematicsPage({
             ) : listed.length === 0 ? (
               <EmptyState>No schematic matches the search</EmptyState>
             ) : (
-              <ul className={GRID} style={TILE_COLUMNS}>
-                {listed.map((schematic) => (
-                  <li key={schematic.file} className="min-w-0">
-                    <Tile
-                      schematic={schematic}
-                      thumbnail={thumbnailOf(schematic)}
-                      thumbnailKey={thumbnailKey(instance, schematic)}
-                      onBroken={thumbnails.markBroken}
-                      onOpen={() =>
-                        view(
-                          openable.findIndex(
-                            (row) => row.file === schematic.file,
-                          ),
-                        )
-                      }
-                    />
-                  </li>
-                ))}
-              </ul>
+              <TileGrid
+                scroller={scroller}
+                items={listed}
+                itemKey={fileOf}
+                named
+              >
+                {(schematic) => (
+                  <Tile
+                    schematic={schematic}
+                    thumbnail={thumbnailOf(schematic)}
+                    thumbnailKey={thumbnailKey(instance, schematic)}
+                    onBroken={thumbnails.markBroken}
+                    onOpen={() =>
+                      view(
+                        openable.findIndex(
+                          (row) => row.file === schematic.file,
+                        ),
+                      )
+                    }
+                  />
+                )}
+              </TileGrid>
             )}
           </DataTableScroller>
         </PagePanel>

@@ -13,7 +13,11 @@ import {
   type ContentUpdateRow,
 } from "@/lib/contents";
 import { ContentIcon, PackageTile, SitePill } from "@/components/content-tiles";
-import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import {
+  DataTable,
+  type DataTableColumn,
+  type RowWindow,
+} from "@/components/ui/data-table";
 import { Pill } from "@/components/ui/pill";
 import { ContentRowControls } from "@/pages/modpack/contents/components/ContentRowControls";
 
@@ -101,9 +105,7 @@ function OriginCell({ item }: { item: ContentRow }) {
 interface ContentTableProps {
   rows: ContentRow[];
   loading: boolean;
-  spacers: { before: number; after: number };
-  firstIndex: number;
-  rowHeight: number;
+  windowed: RowWindow;
   rowKeyOf: (item: ContentRow) => string;
   updates: ContentUpdatesByPath;
   actions: ContentActions;
@@ -115,9 +117,7 @@ interface ContentTableProps {
 export function ContentTable({
   rows,
   loading,
-  spacers,
-  firstIndex,
-  rowHeight,
+  windowed,
   rowKeyOf,
   updates,
   actions,
@@ -174,6 +174,7 @@ export function ContentTable({
         grow: 0,
         align: "right",
         cellClassName: "overflow-visible",
+        late: true,
         render: (item) => {
           const key = rowKeyOf(item);
           return (
@@ -220,9 +221,7 @@ export function ContentTable({
       rowKey={rowKeyOf}
       rowClassName={rowClass}
       onRowClick={onOpen}
-      spacers={spacers}
-      firstIndex={firstIndex}
-      rowHeight={rowHeight}
+      windowed={windowed}
       edgePadding={EDGE_PADDING}
       headerClassName="[&_tr]:border-b-0"
       headCellClassName={HEAD_CELL}
