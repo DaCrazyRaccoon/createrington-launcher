@@ -1,5 +1,102 @@
 [
   {
+    "version": "0.5.1",
+    "date": "2026-11-11",
+    "summary": "Play while Microsoft is down, resume dropped downloads, see more of your schematics and get better help when something goes wrong.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Play while Microsoft is unreachable",
+        "description": "If Microsoft cannot be reached, you stay signed in and can still start the game for a while. The launcher keeps trying to sign in again in the background."
+      },
+      {
+        "type": "improved",
+        "title": "Faster sign-in",
+        "description": "Starting the launcher only renews the parts of your sign-in that have run out, so you are signed in sooner and asked to log in again less often."
+      },
+      {
+        "type": "fixed",
+        "title": "Sign-in on Windows",
+        "description": "Signing in no longer fails on Windows with a message about the system credential store when your account's sign-in data is unusually long."
+      },
+      {
+        "type": "added",
+        "title": "Downloads pick up where they stopped",
+        "description": "A download that drops part way through now continues from where it stopped instead of starting again from zero."
+      },
+      {
+        "type": "fixed",
+        "title": "Progress stays put when an install ends",
+        "description": "The progress no longer jumps back to \"Preparing...\" at 0% for a moment when an install, update or repair finishes."
+      },
+      {
+        "type": "added",
+        "title": "Moving parts and entities in schematics",
+        "description": "The schematic viewer now shows parts of a build that move on their own (such as a turret on a swivel bearing) and contraptions, and counts their blocks in the materials list."
+      },
+      {
+        "type": "fixed",
+        "title": "Materials list matches the game",
+        "description": "The materials list now counts what the schematicannon actually needs, including copycats, layered blocks, doors, beds and Farmer's Delight crops."
+      },
+      {
+        "type": "fixed",
+        "title": "Swap any block in a schematic",
+        "description": "Every block can be swapped from the materials list again. When a row covers several blocks you pick which one, and blocks the schematicannon skips are listed under their own heading."
+      },
+      {
+        "type": "removed",
+        "title": "Materials list footer",
+        "description": "The note at the bottom of the materials list about blocks that are not drawn is gone."
+      },
+      {
+        "type": "added",
+        "title": "Better diagnostic info",
+        "description": "Diagnostic info in Troubleshooting now holds a full bug report and can be saved as a file. Private values you typed into settings are left out."
+      },
+      {
+        "type": "added",
+        "title": "Longer logs and Verbose logging",
+        "description": "The launcher keeps much more of its log, and a Verbose logging switch in Troubleshooting writes extra detail when you need to report a problem."
+      },
+      {
+        "type": "added",
+        "title": "Crash notice",
+        "description": "If the launcher crashes, it tells you on the next start and offers a button that takes you to Troubleshooting."
+      },
+      {
+        "type": "fixed",
+        "title": "Help when the launcher cannot update",
+        "description": "When an update fails, the launcher now says why and offers a link to download the installer, instead of only offering Retry."
+      },
+      {
+        "type": "fixed",
+        "title": "Clearer errors for instances and settings",
+        "description": "If your instances cannot be read, the launcher says why and offers Retry and a button to open the data folder. A damaged settings file is set aside and you are told once."
+      },
+      {
+        "type": "improved",
+        "title": "Smoother long lists",
+        "description": "Contents, Downloads, screenshots and schematics stay smooth when you scroll quickly, even with many entries."
+      },
+      {
+        "type": "improved",
+        "title": "Screen reader support",
+        "description": "Screen readers now announce install, update and sign-in progress, read out failures, and tell you when a list is still loading."
+      },
+      {
+        "type": "improved",
+        "title": "Quicker status updates",
+        "description": "Install progress, downloads, the running game and sign-in now update as soon as they change."
+      },
+      {
+        "type": "improved",
+        "title": "Security updates",
+        "description": "A bundled database library was updated to a patched version, and the launcher window has tighter limits on opening links."
+      }
+    ]
+  },
+  {
     "version": "0.5.0",
     "date": "2026-11-08",
     "summary": "Settings are rebuilt into a full window with many new options, plus multiple Microsoft accounts and a light theme.",
