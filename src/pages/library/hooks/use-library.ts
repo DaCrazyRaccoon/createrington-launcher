@@ -17,13 +17,13 @@ import {
 } from "@/lib/library";
 import {
   actionOf,
-  asksSite,
+  canAskSite,
   buttonLabel,
-  doorOf,
+  refusalOf,
   percent,
   summary,
   type Activity,
-  type Door,
+  type Refusal,
 } from "@/lib/mainAction";
 import { modpackOf, type Modpack } from "@/lib/modpack";
 import {
@@ -44,7 +44,7 @@ export interface LibraryEntry {
   tone: StatusTone;
   progress: number | null;
   action: PackAction;
-  door: Door;
+  refusal: Refusal;
   behind: boolean;
   label: string;
   busy: boolean;
@@ -120,7 +120,7 @@ export function useLibrary(
           .forEach((instance) => {
             getPackState(
               instance.id,
-              asksSite(instance.origin, profile, curseforge),
+              canAskSite(instance.origin, profile, curseforge),
             )
               .then((state) => {
                 if (!stale) {
@@ -206,7 +206,7 @@ export function useLibrary(
         ? instances
         : [open, ...instances];
 
-  function entriesOf(): LibraryEntry[] | null {
+  function buildEntries(): LibraryEntry[] | null {
     if (listed === null) return null;
     return byName(
       listed.map((instance): LibraryEntry => {
@@ -225,7 +225,7 @@ export function useLibrary(
                 ? percent(action.progress)
                 : null,
             action: action.action,
-            door: action.door,
+            refusal: action.refusal,
             behind: action.behind,
             label: action.label,
             busy: action.busy,
@@ -240,7 +240,7 @@ export function useLibrary(
         const plays = playing === instance.id;
         const busy = run !== undefined || plays;
         const label = run ? "Installing" : plays ? "Stop" : null;
-        const door = doorOf(
+        const refusal = refusalOf(
           instance.origin.source === "createrington",
           membership,
           actionOf(pack),
@@ -256,9 +256,9 @@ export function useLibrary(
           tone: statusTone(actionOf(pack), busy, pack?.behind ?? false),
           progress: run ? percent(run.progress) : null,
           action: actionOf(pack),
-          door,
+          refusal,
           behind: pack?.behind ?? false,
-          label: label ?? buttonLabel(IDLE, pack, door),
+          label: label ?? buttonLabel(IDLE, pack, refusal),
           busy,
           playing: plays,
           known: pack !== null,
@@ -267,7 +267,7 @@ export function useLibrary(
     );
   }
 
-  const entries = entriesOf();
+  const entries = buildEntries();
 
   function featuredEntries(): FeaturedEntry[] | null {
     if (listed === null) return null;

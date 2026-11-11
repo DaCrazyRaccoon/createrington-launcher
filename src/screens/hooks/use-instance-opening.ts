@@ -1,7 +1,7 @@
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Navigation } from "@/hooks/use-navigation";
 import { carryImport, type ImportStarted } from "@/lib/importing";
-import { runsOn, type OpenIntent } from "@/lib/mainAction";
+import { runsAtOnce, type OpenIntent } from "@/lib/mainAction";
 import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
 import { showFailure } from "@/lib/toasts";
 import type { Library } from "@/pages/library/hooks/use-library";
@@ -32,7 +32,7 @@ export function useInstanceOpening({
       });
     }
     navigation.go("overview");
-    if (!action.busy && runsOn(intent, action.action)) action.run();
+    if (!action.busy && runsAtOnce(intent, action.action)) action.run();
     return Promise.resolve();
   }
 

@@ -7,7 +7,7 @@ import type { Session } from "@/hooks/use-session";
 import type { Profile } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { Instance } from "@/lib/instances";
-import { asksSite } from "@/lib/mainAction";
+import { canAskSite } from "@/lib/mainAction";
 import type { Modpack } from "@/lib/modpack";
 import { showBackedUp, showFinished } from "@/lib/toasts";
 
@@ -38,7 +38,7 @@ export function useInstanceAction({
     instance.id,
     instance.origin.source === "createrington",
     profile.membership,
-    asksSite(instance.origin, profile, curseforge),
+    canAskSite(instance.origin, profile, curseforge),
     session.refuse,
     () => {
       navigation.go("library");

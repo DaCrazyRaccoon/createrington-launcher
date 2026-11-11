@@ -8,7 +8,7 @@ const PLAYING_HINT = "The game is running";
 
 function actionIcon(action: MainAction) {
   if (action.playing) return <Square />;
-  if (action.door === "apply") return <ExternalLink />;
+  if (action.refusal === "apply") return <ExternalLink />;
   return action.action === "play" ? <Play /> : <Download />;
 }
 
@@ -34,7 +34,7 @@ export function SidebarAction({
       </div>
     );
   }
-  const banned = action.door === "banned";
+  const banned = action.refusal === "banned";
   return (
     <Hint
       text={blocked ? PLAYING_HINT : banned ? BANNED_HINT : action.label}

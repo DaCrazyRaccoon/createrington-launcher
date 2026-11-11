@@ -25,14 +25,14 @@ import {
   actionOf,
   buttonLabel,
   canCancel,
-  doorOf,
+  refusalOf,
   installProgress,
   isWorking,
   locksContent,
   settled,
   summary,
   type Activity,
-  type Door,
+  type Refusal,
   type Finished,
   type InstallProgress,
   type Outcome,
@@ -44,7 +44,7 @@ export interface MainAction {
   settled: boolean;
   checked: boolean;
   action: PackAction;
-  door: Door;
+  refusal: Refusal;
   installed: string | null;
   latest: string | null;
   behind: boolean;
@@ -367,15 +367,15 @@ export function useMainAction(
     });
   }
 
-  const door = doorOf(ours, membership, actionOf(pack));
+  const refusal = refusalOf(ours, membership, actionOf(pack));
 
   function start({ world, server, playsAfterInstall, quiet }: Start) {
     startedWith.current = { world, server, playsAfterInstall, quiet };
-    if (door === "apply") {
+    if (refusal === "apply") {
       openApplyPage().catch(() => undefined);
       return;
     }
-    if (door === "banned") return;
+    if (refusal === "banned") return;
     const action = actionOf(pack);
     const report = finished.current;
     setOutcome(null);
@@ -545,12 +545,12 @@ export function useMainAction(
     settled: lookedAt === instance,
     checked: checkedFor === instance,
     action: actionOf(pack),
-    door,
+    refusal,
     installed: pack?.installed ?? null,
     latest: pack?.latest ?? null,
     behind: pack?.behind ?? false,
     game: pack?.game ?? null,
-    label: buttonLabel(activity, pack, door),
+    label: buttonLabel(activity, pack, refusal),
     summary: summary(activity, pack),
     progress: installProgress(activity),
     busy: activity.status !== "idle",
