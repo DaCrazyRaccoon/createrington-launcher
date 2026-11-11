@@ -8,7 +8,7 @@ mod window;
 
 use std::{convert::Infallible, sync::Arc};
 
-use launcher_auth::{AccountsFile, Auth, Build, KeyringStore, KeyringVault, MembershipFile};
+use launcher_auth::{system_vault, AccountsFile, Auth, Build, KeyringStore, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
 use launcher_core::{config, crash::CrashNote, launch::LaunchRequest, startup::Startup};
 use launcher_game::{Game, LogShare, StartSettings, WindowSettings};
@@ -33,6 +33,7 @@ use crate::{
 
 const MEMBERSHIP_FILE: &str = "membership.json";
 const ACCOUNTS_FILE: &str = "accounts.json";
+const TOKENS_DIR: &str = "tokens";
 const SHORTCUT_ICONS: &str = "shortcuts";
 
 pub fn run() {
@@ -80,7 +81,7 @@ pub fn run() {
                 config::msa_client_id(),
                 config::api_base_url(),
                 &build,
-                KeyringVault::new(config::channel()),
+                system_vault(config::channel(), layout.data().join(TOKENS_DIR)),
                 AccountsFile::at(layout.data().join(ACCOUNTS_FILE)),
                 MembershipFile::at(layout.data().join(MEMBERSHIP_FILE)),
             )?;

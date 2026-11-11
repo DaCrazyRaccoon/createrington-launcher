@@ -1,8 +1,13 @@
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use launcher_core::config::Channel;
 
 use crate::{error::StoreError, membership::plain_uuid};
+
+#[cfg(windows)]
+mod dpapi;
+#[cfg(any(windows, test))]
+mod protected;
 
 const SERVICE: &str = "com.createrington.launcher";
 const MICROSOFT_ACCOUNT: &str = "microsoft-refresh-token";
@@ -35,7 +40,19 @@ pub trait Vault: Send + Sync + 'static {
     fn earlier_app(&self) -> Arc<dyn TokenStore>;
 }
 
-/// The OS keyring: Credential Manager on Windows, the Secret Service of the desktop (GNOME Keyring, KWallet) on Linux.
+/// Where this computer keeps the accounts' tokens. On Windows that is one file per token under `folder`, protected for this Windows user: Credential Manager refuses an entry over 2560 bytes, which a token can be. Elsewhere it is the OS keyring.
+#[cfg(windows)]
+pub fn system_vault(channel: Channel, folder: PathBuf) -> impl Vault {
+    protected::ProtectedFiles::new(folder, dpapi::Dpapi, KeyringVault::new(channel))
+}
+
+/// Where this computer keeps the accounts' tokens: the OS keyring, so nothing is written under `folder`.
+#[cfg(not(windows))]
+pub fn system_vault(channel: Channel, _folder: PathBuf) -> impl Vault {
+    KeyringVault::new(channel)
+}
+
+/// One entry of the OS keyring: Credential Manager on Windows, the Secret Service of the desktop (GNOME Keyring, KWallet) on Linux.
 pub struct KeyringStore {
     service: String,
     account: String,
@@ -63,13 +80,12 @@ impl KeyringStore {
     }
 }
 
-/// The accounts' tokens in the OS keyring. Each channel keeps its own, so a tester build never signs a player build out.
-pub struct KeyringVault {
+struct KeyringVault {
     service: String,
 }
 
 impl KeyringVault {
-    pub fn new(channel: Channel) -> Self {
+    fn new(channel: Channel) -> Self {
         Self {
             service: service_name(channel),
         }

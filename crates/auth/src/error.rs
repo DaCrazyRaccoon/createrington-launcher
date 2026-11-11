@@ -262,7 +262,7 @@ impl XstsError {
     }
 }
 
-/// Why the OS keyring could not be used. The message is for the player, the cause for the log.
+/// Why what the sign-in keeps on this computer could not be read or written. The message is for the player, the cause for the log.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("Could not use the system credential store.")]

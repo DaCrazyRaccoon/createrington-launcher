@@ -118,7 +118,7 @@ pub trait AccountStore: Send + Sync + 'static {
     fn save(&self, accounts: &Accounts) -> Result<(), StoreError>;
 }
 
-/// A JSON file in the launcher's data folder. It holds names and UUIDs only: the tokens stay in the keyring.
+/// A JSON file in the launcher's data folder. It holds names and UUIDs only: the tokens stay in the vault.
 pub struct AccountsFile {
     path: PathBuf,
 }

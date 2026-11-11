@@ -172,7 +172,7 @@ impl fmt::Debug for SignedInPlayer {
     }
 }
 
-/// The sign-in state of every account on this machine, with each account's sign-in tokens kept in the keyring until they run out.
+/// The sign-in state of every account on this machine, with each account's sign-in tokens kept in the vault until they run out.
 pub struct Auth {
     client_id: Option<String>,
     http: Client,
@@ -653,10 +653,7 @@ impl Auth {
         }
         self.persist().await;
         self.clear_earlier().await;
-        log::info!(
-            "the sign-in of {} moved into its own keyring entries",
-            profile.name
-        );
+        log::info!("the sign-in of {} moved into its own entries", profile.name);
 
         let session = self.admit(minecraft, profile).await;
         self.settle(&uuid, session).await.map(Some)

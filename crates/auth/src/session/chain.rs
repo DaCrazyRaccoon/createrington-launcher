@@ -108,10 +108,7 @@ impl Auth {
             .with_store(store, move |store| store.save(&entry))
             .await
         {
-            log::warn!(
-                "a sign-in token could not be kept in the keyring: {}",
-                error.detail()
-            );
+            log::warn!("a sign-in token could not be kept: {}", error.detail());
         }
     }
 
