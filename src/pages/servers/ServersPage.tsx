@@ -1,8 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, cn, DropdownMenuItem, Tabs } from "@createrington/ui";
 import { Copy, Play, RefreshCw, SquareArrowOutUpRight } from "lucide-react";
-import type { MainAction } from "@/hooks/use-main-action";
-import type { Servers } from "@/pages/servers/hooks/use-servers";
+import { useInstance } from "@/hooks/use-instance";
 import type { Instance } from "@/lib/instances";
 import {
   isInFilter,
@@ -33,8 +32,6 @@ import { TitledPage } from "@/components/page-frame";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 
 interface ServersPageProps {
-  servers: Servers;
-  action: MainAction;
   notice: ReactNode;
   onJoin: (instance: string, server: string) => void;
 }
@@ -54,12 +51,8 @@ const TABS_SLOT =
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
 
-export function ServersPage({
-  servers,
-  action,
-  notice,
-  onJoin,
-}: ServersPageProps) {
+export function ServersPage({ notice, onJoin }: ServersPageProps) {
+  const { servers, action } = useInstance();
   const [tab, setTab] = useState<ServerFilter>("all");
   const [search, setSearch] = useState("");
   const [choosing, setChoosing] = useState<ServerRow | null>(null);

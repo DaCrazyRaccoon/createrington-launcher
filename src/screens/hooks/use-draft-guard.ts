@@ -1,22 +1,27 @@
 import { useEffect, useRef } from "react";
-import type { MainAction } from "@/hooks/use-main-action";
-import type { Navigation, Page } from "@/hooks/use-navigation";
+import type { InstanceState } from "@/hooks/use-instance";
+import type { Navigation } from "@/hooks/use-navigation";
+import { isSamePlayer } from "@/lib/auth";
 import { onCloseRequested } from "@/lib/window";
 
 interface DraftGuardInput {
   navigation: Navigation;
-  action: MainAction;
-  stays: () => boolean;
-  hidden: Page[];
+  state: InstanceState;
+  settingsOpen: boolean;
 }
 
 export function useDraftGuard({
   navigation,
-  action,
-  stays,
-  hidden,
+  state,
+  settingsOpen,
 }: DraftGuardInput) {
+  const { action, settings, options, session, hidden } = state;
   const staying = useRef<() => boolean>(() => false);
+
+  function stays(): boolean {
+    if (settingsOpen && settings.draft.holds()) return true;
+    return navigation.page === "options" && options.draft.holds();
+  }
 
   const guarded: Navigation = {
     ...navigation,
@@ -31,12 +36,18 @@ export function useDraftGuard({
       if (!stays()) navigation.forward();
     },
   };
-  const sidebarAction: MainAction = {
-    ...action,
-    run() {
-      if (!stays()) action.run();
-    },
-  };
+
+  function run() {
+    if (!stays()) action.run();
+  }
+
+  function signOut(account: string) {
+    const last = session.accounts.every((each) =>
+      isSamePlayer(each.uuid, account),
+    );
+    if (last && stays()) return;
+    session.signOut(account);
+  }
 
   useEffect(() => {
     staying.current = stays;
@@ -44,5 +55,5 @@ export function useDraftGuard({
 
   useEffect(() => onCloseRequested(() => staying.current()), []);
 
-  return { guarded, sidebarAction };
+  return { navigation: guarded, stays, run, signOut };
 }

@@ -14,12 +14,10 @@ import {
   SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
+import { useInstance } from "@/hooks/use-instance";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
-import type { MainAction } from "@/hooks/use-main-action";
 import type { Navigation, Page } from "@/hooks/use-navigation";
-import type { Library } from "@/pages/library/hooks/use-library";
-import type { Account, Profile } from "@/lib/auth";
-import type { Modpack } from "@/lib/modpack";
+import { useSidebar } from "@/screens/hooks/use-sidebar";
 import { AccountMenu } from "@/screens/components/sidebar/AccountMenu";
 import { SidebarAction } from "@/screens/components/sidebar/SidebarAction";
 import { SidebarHead } from "@/screens/components/sidebar/SidebarHead";
@@ -36,23 +34,12 @@ const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
 ];
 
 interface SidebarProps {
-  collapsed: boolean;
-  instance: string;
-  modpack: Modpack;
-  action: MainAction;
-  library: Library;
   navigation: Navigation;
   update: LauncherUpdate;
-  profile: Profile;
-  accounts: Account[];
-  downloading: boolean;
   version: string | null;
-  hidden: Page[];
-  contentUpdates: number;
-  onToggle: () => void;
+  onRun: () => void;
   onOpenInstance: (id: string) => void;
   onStop: () => void;
-  onSwitch: (account: string) => void;
   onSignOut: () => void;
   onOpenSettings: () => void;
   onReleaseNotes?: () => void;
@@ -65,27 +52,21 @@ function updatesNote(count: number): string {
 }
 
 export function Sidebar({
-  collapsed,
-  instance,
-  modpack,
-  action,
-  library,
   navigation,
   update,
-  profile,
-  accounts,
-  downloading,
   version,
-  hidden,
-  contentUpdates,
-  onToggle,
+  onRun,
   onOpenInstance,
   onStop,
-  onSwitch,
   onSignOut,
   onOpenSettings,
   onReleaseNotes,
 }: SidebarProps) {
+  const state = useInstance();
+  const { modpack, action, library, session, hidden } = state;
+  const { collapsed, toggle } = useSidebar();
+  const instance = state.instance.id;
+  const contentUpdates = state.updates.size;
   const offer = update.available;
   const inLibrary = navigation.inLibrary;
   const blocked =
@@ -107,7 +88,7 @@ export function Sidebar({
           "group absolute inset-y-0 -right-[5px] z-10 w-[9px] focus-visible:outline-none",
           collapsed ? "cursor-e-resize" : "cursor-w-resize",
         )}
-        onClick={onToggle}
+        onClick={toggle}
       >
         <span className="absolute inset-y-0 left-[3px] w-0.5 outline-1 -outline-offset-1 outline-transparent group-hover:bg-selected group-focus-visible:outline-focus" />
       </button>
@@ -125,7 +106,7 @@ export function Sidebar({
         />
         {!inLibrary && (
           <SidebarAction
-            action={action}
+            action={{ ...action, run: onRun }}
             collapsed={collapsed}
             blocked={blocked}
             onStop={onStop}
@@ -224,11 +205,11 @@ export function Sidebar({
 
       <AccountMenu
         collapsed={collapsed}
-        profile={profile}
-        accounts={accounts}
-        downloading={downloading}
+        profile={state.profile}
+        accounts={session.accounts}
+        downloading={state.downloads.active.length > 0}
         version={version}
-        onSwitch={onSwitch}
+        onSwitch={session.switchTo}
         onSignOut={onSignOut}
         onReleaseNotes={onReleaseNotes}
       />
