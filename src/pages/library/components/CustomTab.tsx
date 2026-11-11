@@ -5,10 +5,7 @@ import { LOADER_KINDS } from "@/lib/custom";
 import type { LoaderKind } from "@/lib/install";
 import { DialogBottom as Footer, DialogNotice } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
-import {
-  Choice,
-  Field,
-} from "@/pages/modpack/contents/components/FilterFields";
+import { Choice, Field } from "@/components/filter-fields";
 import type { CustomInstance } from "@/pages/library/hooks/use-custom-instance";
 
 const NO_LOADER = "none";

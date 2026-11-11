@@ -29,7 +29,7 @@ import {
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { RowLabel } from "@/components/ui/row";
-import { Choice } from "@/pages/modpack/contents/components/FilterFields";
+import { Choice } from "@/components/filter-fields";
 
 const ANY = "any";
 
