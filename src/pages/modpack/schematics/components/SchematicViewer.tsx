@@ -1,22 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  Button,
-} from "@createrington/ui";
-import {
-  ChevronLeft,
-  ChevronRight,
-  FolderOpen,
-  LoaderCircle,
-  Save,
-  Trash2,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   AIR,
   blockName,
@@ -31,15 +14,19 @@ import {
   type Swaps,
 } from "@/lib/schematics";
 import { showFailure, showSaved } from "@/lib/toasts";
-import { CloseButton } from "@/components/ui/close-button";
-import { AlertDialogContent } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/icon-button";
 import { MaterialsList } from "@/pages/modpack/schematics/components/MaterialsList";
 import { SaveSchematicDialog } from "@/pages/modpack/schematics/components/SaveSchematicDialog";
 import { SchematicCanvas } from "@/pages/modpack/schematics/components/SchematicCanvas";
 import { SwapPicker } from "@/pages/modpack/schematics/components/SwapPicker";
+import {
+  DeleteSchematicAlert,
+  DiscardChangesAlert,
+} from "@/pages/modpack/schematics/components/ViewerAlerts";
+import { ViewerHeader } from "@/pages/modpack/schematics/components/ViewerHeader";
 import { useBlockCatalog } from "@/pages/modpack/schematics/hooks/use-block-catalog";
 import { useSchematicView } from "@/pages/modpack/schematics/hooks/use-schematic-view";
+import { useViewerKeys } from "@/pages/modpack/schematics/hooks/use-viewer-keys";
 
 interface SchematicViewerProps {
   instance: string;
@@ -60,13 +47,6 @@ interface OfFile<T> {
   value: T;
 }
 
-interface Keys {
-  previous: (() => void) | null;
-  next: (() => void) | null;
-  close: () => void;
-  layered: boolean;
-}
-
 interface Discarding {
   open: boolean;
   what: string;
@@ -75,33 +55,7 @@ interface Discarding {
 
 const NO_SWAPS: Swaps = {};
 const NOT_DISCARDING: Discarding = { open: false, what: "", then: null };
-const FOCUSABLE = "button:not([disabled]), [role=slider]";
 const STEP_BUTTON = "w-10 [&_svg]:size-7";
-
-function keepTabInside(dialog: HTMLElement, event: KeyboardEvent) {
-  const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-  const active = document.activeElement;
-  const inside = active instanceof Node && dialog.contains(active);
-  if (!first || !last) {
-    event.preventDefault();
-    dialog.focus();
-  } else if (event.shiftKey && (!inside || active === first)) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && (!inside || active === last)) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
-function onSlider(event: KeyboardEvent): boolean {
-  return (
-    event.target instanceof HTMLElement &&
-    event.target.closest("[role=slider]") !== null
-  );
-}
 
 export function SchematicViewer({
   instance,
@@ -117,12 +71,6 @@ export function SchematicViewer({
   onOpenScreenshots,
 }: SchematicViewerProps) {
   const dialog = useRef<HTMLDivElement>(null);
-  const keys = useRef<Keys>({
-    previous: null,
-    next: null,
-    close: onClose,
-    layered: false,
-  });
   const [busy, setBusy] = useState(false);
   const [highlight, setHighlight] = useState<OfFile<string | null>>({
     file: schematic.file,
@@ -195,43 +143,12 @@ export function SchematicViewer({
     });
   const guarded = (go: () => void) => (swapCount > 0 ? askDiscard(go) : go());
 
-  useEffect(() => {
-    keys.current = {
-      previous: hasPrevious ? () => guarded(() => onStep(position - 2)) : null,
-      next: hasNext ? () => guarded(() => onStep(position)) : null,
-      close: () => guarded(onClose),
-      layered: picking !== null || saving || discarding.open || deleting.open,
-    };
+  useViewerKeys(dialog, {
+    previous: hasPrevious ? () => guarded(() => onStep(position - 2)) : null,
+    next: hasNext ? () => guarded(() => onStep(position)) : null,
+    close: () => guarded(onClose),
+    layered: picking !== null || saving || discarding.open || deleting.open,
   });
-
-  useEffect(() => {
-    dialog.current?.focus();
-    function onKeyDown(event: KeyboardEvent) {
-      const now = keys.current;
-      if (
-        document.pointerLockElement ||
-        now.layered ||
-        event.defaultPrevented
-      ) {
-        return;
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        now.close();
-      } else if (onSlider(event)) {
-        return;
-      } else if (event.key === "ArrowLeft" && now.previous) {
-        event.preventDefault();
-        now.previous();
-      } else if (event.key === "ArrowRight" && now.next) {
-        event.preventDefault();
-        now.next();
-      } else if (event.key === "Tab" && dialog.current) {
-        keepTabInside(dialog.current, event);
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   useEffect(() => {
     const active = document.activeElement;
@@ -284,65 +201,20 @@ export function SchematicViewer({
       tabIndex={-1}
       className="bg-background fixed inset-x-0 top-9 bottom-0 z-50 flex flex-col text-sm outline-none"
     >
-      <div className="flex h-13 shrink-0 items-center gap-3 pr-3 pl-6">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm font-semibold">
-            {schematic.name}
-          </span>
-          <span className="text-muted-foreground truncate text-xs tabular-nums">
-            {meta ? `${meta} · ` : ""}
-            {position} of {count}
-          </span>
-        </div>
-        {swapCount > 0 && (
-          <>
-            <span className="text-muted-foreground flex items-center gap-1.5 text-xs tabular-nums">
-              {swapping && <LoaderCircle className="size-3.5 animate-spin" />}
-              {modifiedLabel(swaps)}
-            </span>
-            <Button
-              variant="outline"
-              tone="destructive"
-              size="sm"
-              onClick={() => askDiscard(null)}
-            >
-              Discard
-            </Button>
-            <Button size="sm" onClick={() => setSaving(true)}>
-              <Save />
-              Save
-            </Button>
-            <span className="bg-border mx-0.5 h-4 w-px" />
-          </>
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label="Show the file in its folder"
-          onClick={onReveal}
-        >
-          <FolderOpen />
-          Files
-        </Button>
-        <Button
-          variant="outline"
-          tone="destructive"
-          size="sm"
-          aria-disabled={busy || undefined}
-          onClick={() => {
-            if (!busy) setDeleting({ open: true, name: schematic.name });
-          }}
-        >
-          <Trash2 />
-          Delete
-        </Button>
-        <span className="bg-border mx-0.5 h-4 w-px" />
-        <CloseButton
-          label="Close"
-          className="mx-2"
-          onClick={() => guarded(onClose)}
-        />
-      </div>
+      <ViewerHeader
+        name={schematic.name}
+        meta={meta}
+        position={position}
+        count={count}
+        modified={swapCount > 0 ? modifiedLabel(swaps) : null}
+        swapping={swapping}
+        busy={busy}
+        onDiscard={() => askDiscard(null)}
+        onSave={() => setSaving(true)}
+        onReveal={onReveal}
+        onDelete={() => setDeleting({ open: true, name: schematic.name })}
+        onClose={() => guarded(onClose)}
+      />
       <div className="flex min-h-0 flex-1 items-stretch gap-2 pr-4 pb-4 pl-2">
         <IconButton
           label="Previous schematic"
@@ -416,61 +288,25 @@ export function SchematicViewer({
         onClose={() => setSaving(false)}
         onSave={(name) => void save(name)}
       />
-      <AlertDialog
+      <DiscardChangesAlert
         open={discarding.open}
-        onOpenChange={(open) => {
-          if (!open) setDiscarding({ ...discarding, open: false });
+        what={discarding.what}
+        onCancel={() => setDiscarding({ ...discarding, open: false })}
+        onDiscard={() => {
+          setDiscarding({ ...discarding, open: false });
+          setSwaps(NO_SWAPS);
+          discarding.then?.();
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard the changes?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {discarding.what}, not saved yet.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction
-              tone="destructive"
-              onClick={() => {
-                setDiscarding({ ...discarding, open: false });
-                setSwaps(NO_SWAPS);
-                discarding.then?.();
-              }}
-            >
-              Discard
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <AlertDialog
+      />
+      <DeleteSchematicAlert
         open={deleting.open}
-        onOpenChange={(open) => {
-          if (!open) setDeleting({ ...deleting, open: false });
+        name={deleting.name}
+        onCancel={() => setDeleting({ ...deleting, open: false })}
+        onDelete={() => {
+          setDeleting({ ...deleting, open: false });
+          void remove();
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete {deleting.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The schematic goes to the recycle bin.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              tone="destructive"
-              onClick={() => {
-                setDeleting({ ...deleting, open: false });
-                void remove();
-              }}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
     </div>
   );
 }
