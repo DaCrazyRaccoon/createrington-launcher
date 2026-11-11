@@ -5,7 +5,7 @@ import {
   detailOf,
   downloadsLabel,
   finishedLabel,
-  getPendingDownloads,
+  pendingDownloadsNow,
   reasonOf,
   reportedInstance,
   type DownloadEntry,
@@ -66,7 +66,7 @@ function waiting(
 }
 
 function pendingNames(): [string, boolean][] {
-  return getPendingDownloads().map((waiting) => [waiting.name, waiting.queued]);
+  return pendingDownloadsNow().map((waiting) => [waiting.name, waiting.queued]);
 }
 
 beforeEach(() => {

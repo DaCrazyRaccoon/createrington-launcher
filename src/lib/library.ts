@@ -55,7 +55,7 @@ export function newestPlays(
   return newest;
 }
 
-export function startedNow(
+export function withPlayStart(
   known: Record<string, number>,
   id: string,
   nowMs: number,

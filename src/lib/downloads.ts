@@ -155,7 +155,7 @@ function setPending(next: PendingDownload[]) {
   pendingListeners.forEach((listener) => listener());
 }
 
-export function getPendingDownloads(): PendingDownload[] {
+export function pendingDownloadsNow(): PendingDownload[] {
   return pending;
 }
 

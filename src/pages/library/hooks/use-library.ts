@@ -11,7 +11,7 @@ import {
   getLastPlayed,
   getRunningGame,
   newestPlays,
-  startedNow,
+  withPlayStart,
   statusTone,
   type StatusTone,
 } from "@/lib/library";
@@ -179,7 +179,7 @@ export function useLibrary(
   if (playing !== playingBefore) {
     setPlayingBefore(playing);
     if (playing !== null) {
-      setPlayed((now) => startedNow(now, playing, Date.now()));
+      setPlayed((now) => withPlayStart(now, playing, Date.now()));
     }
   }
 
