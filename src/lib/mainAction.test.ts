@@ -11,6 +11,7 @@ import {
   progressFigures,
   runsAtOnce,
   settled,
+  shownStatusOf,
   statusProgress,
   summary,
   type Activity,
@@ -257,6 +258,46 @@ describe("statusProgress", () => {
     expect(progressFigures(preparing)).toBe("1 of 3 files · 0 of 0 MB");
     expect(percent(preparing)).toBe(0);
     expect(percent(statusProgress(status(null)))).toBe(50);
+  });
+});
+
+describe("shownStatusOf", () => {
+  const running: InstallStatus = {
+    running: true,
+    step: "pack",
+    waiting: null,
+    cancellable: true,
+    progress: { done: 99, total: 100, filesDone: 4, filesTotal: 5 },
+  };
+  const ended: InstallStatus = {
+    running: false,
+    step: null,
+    waiting: null,
+    cancellable: false,
+    progress: { done: 100, total: 100, filesDone: 0, filesTotal: 0 },
+  };
+
+  test("a run that is on is shown as it is told", () => {
+    expect(shownStatusOf(null, running)).toBe(running);
+    expect(shownStatusOf(ended, running)).toBe(running);
+    const next = { ...running, step: null };
+    expect(shownStatusOf(running, next)).toBe(next);
+  });
+
+  test("a run that ended keeps what it showed last and can no longer be cancelled", () => {
+    const shown = shownStatusOf(running, ended);
+    expect(shown).toEqual({ ...running, running: false, cancellable: false });
+    expect(percent(statusProgress(shown))).toBe(99);
+    expect(statusProgress(shown).label).toBe("Downloading...");
+  });
+
+  test("the end told a second time changes nothing", () => {
+    const shown = shownStatusOf(running, ended);
+    expect(shownStatusOf(shown, ended)).toEqual(shown);
+  });
+
+  test("nothing shown before leaves the status as it is told", () => {
+    expect(shownStatusOf(null, ended)).toBe(ended);
   });
 });
 

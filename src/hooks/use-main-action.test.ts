@@ -26,6 +26,11 @@ const DOWNLOADING: InstallStatus = {
   progress: PROGRESS,
 };
 
+const ENDED: InstallStatus = {
+  ...IDLE_STATUS,
+  progress: { ...PROGRESS, done: 100, filesDone: 0, filesTotal: 0 },
+};
+
 const GAME: ReleaseGame = {
   minecraftVersion: "1.21.1",
   loader: "neoforge",
@@ -135,6 +140,48 @@ describe("useMainAction for our pack", () => {
     });
   });
 
+  test("keeps the progress where it was, without Cancel, from the end of the run until Play", async () => {
+    const install = deferred<{ replaced: [] }>();
+    const { result, backend } = start({
+      commands: {
+        pack_state: NOT_INSTALLED,
+        install_start: () => install.promise,
+      },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Install"));
+    act(() => result.current.run());
+    await waitFor(() =>
+      expect(backend.argsOf("install_status").length).toBeGreaterThan(1),
+    );
+    await act(() =>
+      emit("install-status", { instance: "pack", status: DOWNLOADING }),
+    );
+    expect(result.current.progress).toMatchObject({
+      label: "Downloading...",
+      done: 40,
+    });
+    expect(result.current.cancellable).toBe(true);
+
+    const settling = deferred<PackState>();
+    backend.answer("pack_state", () => settling.promise);
+    await act(() =>
+      emit("install-status", { instance: "pack", status: ENDED }),
+    );
+    await act(async () => install.resolve({ replaced: [] }));
+
+    expect(result.current.label).toBe("Installing");
+    expect(result.current.working).toBe(true);
+    expect(result.current.progress).toMatchObject({
+      label: "Downloading...",
+      done: 40,
+    });
+    expect(result.current.cancellable).toBe(false);
+
+    backend.answer("pack_state", UP_TO_DATE);
+    await act(async () => settling.resolve(UP_TO_DATE));
+    await waitFor(() => expect(result.current.label).toBe("Play"));
+  });
+
   test("turns into Stop while the game runs and back to Play when it closes", async () => {
     const game = deferred<GameExit>();
     const { result, backend } = start({
@@ -214,12 +261,18 @@ describe("useMainAction joining what already runs", () => {
     );
     expect(result.current.label).toBe("Installing");
 
-    backend.answer("install_status", IDLE_STATUS);
-    backend.answer("pack_state", UP_TO_DATE);
+    const settling = deferred<PackState>();
+    backend.answer("install_status", ENDED);
+    backend.answer("pack_state", () => settling.promise);
     await act(() =>
-      emit("install-status", { instance: "pack", status: IDLE_STATUS }),
+      emit("install-status", { instance: "pack", status: ENDED }),
     );
+    expect(result.current.label).toBe("Installing");
+    expect(result.current.progress?.done).toBe(90);
+    expect(result.current.cancellable).toBe(false);
 
+    backend.answer("pack_state", UP_TO_DATE);
+    await act(async () => settling.resolve(UP_TO_DATE));
     await waitFor(() => expect(result.current.label).toBe("Play"));
     expect(result.current.busy).toBe(false);
   });
