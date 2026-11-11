@@ -8,7 +8,7 @@ use std::{
 use launcher_auth::SignedInPlayer;
 use launcher_install::{InstanceId, ParallelDownloads};
 use serde::Serialize;
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 
 use crate::{
     backups::BackupsMade,
@@ -129,6 +129,7 @@ pub struct Game {
     pub(crate) settings: PathBuf,
     logs: PathBuf,
     playing: Mutex<Option<Running>>,
+    running: watch::Sender<Option<InstanceId>>,
     pub(crate) saving: tokio::sync::Mutex<()>,
     pub(crate) java: JavaProbe,
     has_window: fn(u32) -> bool,
@@ -140,11 +141,13 @@ struct Running {
     stop: Arc<Notify>,
 }
 
-struct Playing<'a>(&'a Mutex<Option<Running>>);
+struct Playing<'a>(&'a Game);
 
 impl Drop for Playing<'_> {
     fn drop(&mut self) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let mut playing = self.0.playing();
+        *playing = None;
+        self.0.running.send_replace(None);
     }
 }
 
@@ -155,6 +158,7 @@ impl Game {
             settings: settings.into(),
             logs: logs.into(),
             playing: Mutex::new(None),
+            running: watch::Sender::new(None),
             saving: tokio::sync::Mutex::new(()),
             java: JavaProbe::default(),
             has_window: window::has_window,
@@ -189,6 +193,11 @@ impl Game {
         self.playing().as_ref().map(|run| run.id.clone())
     }
 
+    /// `running` as it changes: when a game counts as running, which is before its process starts, and when its run has ended, after the backups and the post-exit command.
+    pub fn running_changes(&self) -> watch::Receiver<Option<InstanceId>> {
+        self.running.subscribe()
+    }
+
     /// Ends the running game when it is the one of this instance. Answers whether there was one to end; `play` then returns with `stopped`.
     pub fn stop(&self, id: &InstanceId) -> bool {
         let playing = self.playing();
@@ -209,7 +218,8 @@ impl Game {
             id: id.clone(),
             stop: stop.clone(),
         });
-        Some((Playing(&self.playing), stop))
+        self.running.send_replace(Some(id.clone()));
+        Some((Playing(self), stop))
     }
 
     fn playing(&self) -> MutexGuard<'_, Option<Running>> {

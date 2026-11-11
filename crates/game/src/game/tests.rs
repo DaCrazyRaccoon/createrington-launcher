@@ -504,6 +504,8 @@ async fn one_game_runs_at_a_time_and_it_is_the_game_of_its_instance() {
     let game = std::sync::Arc::new(game);
     assert!(!game.is_running(&instance.id));
     assert!(!game.is_any_running());
+    let mut changes = game.running_changes();
+    assert_eq!(*changes.borrow_and_update(), None);
 
     let first = tokio::spawn({
         let (game, instance, profile) = (game.clone(), instance.clone(), profile.clone());
@@ -522,6 +524,8 @@ async fn one_game_runs_at_a_time_and_it_is_the_game_of_its_instance() {
         .unwrap();
     assert!(!game.is_running(&other.id));
     assert!(game.is_any_running());
+    assert!(changes.has_changed().unwrap());
+    assert_eq!(*changes.borrow_and_update(), Some(instance.id.clone()));
 
     for refused in [&instance, &other] {
         let second = game
@@ -530,10 +534,13 @@ async fn one_game_runs_at_a_time_and_it_is_the_game_of_its_instance() {
         assert!(matches!(second, Err(GameError::AlreadyRunning)));
     }
     assert!(game.is_running(&instance.id));
+    assert!(!changes.has_changed().unwrap());
 
     assert!(!first.await.unwrap().unwrap().crashed);
     assert!(!game.is_running(&instance.id));
     assert!(!game.is_any_running());
+    assert!(changes.has_changed().unwrap());
+    assert_eq!(*changes.borrow_and_update(), None);
     let exit = game
         .play(&other, &profile, player("matej"), None, || {})
         .await;
