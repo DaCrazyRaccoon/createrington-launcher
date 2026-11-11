@@ -47,7 +47,12 @@ function Tile({
     <PictureTile
       label={`Screenshot from ${label}`}
       caption={label}
-      picture={<TilePicture src={screenshot.thumbnailUrl} />}
+      picture={
+        <TilePicture
+          src={screenshot.thumbnailUrl}
+          costly={!screenshot.thumbnailMade}
+        />
+      }
       onClick={onOpen}
     />
   );

@@ -45,13 +45,15 @@ const APPEARING =
 
 interface GridPictures {
   moving: boolean;
-  has: (src: string) => boolean;
+  holds: (src: string) => boolean;
+  knows: (src: string) => boolean;
   keep: (src: string) => void;
 }
 
 const Pictures = createContext<GridPictures>({
   moving: false,
-  has: () => false,
+  holds: () => false,
+  knows: () => false,
   keep: () => {},
 });
 
@@ -121,7 +123,8 @@ export function TileGrid<T>({
   const mostKept = KEPT_WINDOWS * (end - start);
   const pictures: GridPictures = {
     moving: virtualizer.isScrolling,
-    has: kept.has,
+    holds: kept.holds,
+    knows: kept.knows,
     keep: (src) => kept.keep(src, mostKept),
   };
 
@@ -159,16 +162,23 @@ function forgetWhenGone(picture: HTMLImageElement | null) {
 
 interface TilePictureProps {
   src: string;
+  costly?: boolean;
   onError?: () => void;
 }
 
-export function TilePicture({ src, onError }: TilePictureProps) {
+export function TilePicture({
+  src,
+  costly = false,
+  onError,
+}: TilePictureProps) {
   const pictures = useContext(Pictures);
-  const [kept] = useState(() => pictures.has(src));
-  const [asked, setAsked] = useState(
-    () => kept || !pictures.moving || src.startsWith("data:"),
-  );
-  const [loaded, setLoaded] = useState(kept);
+  const [start] = useState(() => ({
+    held: pictures.holds(src),
+    moving: pictures.moving,
+    waits: costly && pictures.moving && !pictures.knows(src),
+  }));
+  const [asked, setAsked] = useState(!start.waits);
+  const [loaded, setLoaded] = useState(start.held);
 
   useEffect(() => {
     if (asked) return;
@@ -184,8 +194,12 @@ export function TilePicture({ src, onError }: TilePictureProps) {
       src={src}
       alt=""
       draggable={false}
-      decoding={kept ? "sync" : undefined}
-      className={cn(PICTURE, !kept && APPEARING, !loaded && "opacity-0")}
+      decoding={start.moving || start.held ? "sync" : undefined}
+      className={cn(
+        PICTURE,
+        !start.moving && !start.held && APPEARING,
+        !loaded && "opacity-0",
+      )}
       onLoad={() => {
         pictures.keep(src);
         setLoaded(true);

@@ -1,29 +1,35 @@
 export interface PictureKeeper {
   keep: (src: string, most: number) => void;
-  has: (src: string) => boolean;
+  holds: (src: string) => boolean;
+  knows: (src: string) => boolean;
 }
 
 export function pictureKeeper(): PictureKeeper {
-  const kept = new Map<string, HTMLImageElement>();
+  const held = new Map<string, HTMLImageElement>();
+  const known = new Set<string>();
 
   return {
     keep(src, most) {
-      const known = kept.get(src);
-      kept.delete(src);
-      if (known) {
-        kept.set(src, known);
+      known.add(src);
+      const picture = held.get(src);
+      held.delete(src);
+      if (picture) {
+        held.set(src, picture);
       } else {
-        const picture = new Image();
-        picture.src = src;
-        kept.set(src, picture);
+        const fresh = new Image();
+        fresh.src = src;
+        held.set(src, fresh);
       }
-      for (const oldest of kept.keys()) {
-        if (kept.size <= most) break;
-        kept.delete(oldest);
+      for (const oldest of held.keys()) {
+        if (held.size <= most) break;
+        held.delete(oldest);
       }
     },
-    has(src) {
-      return kept.has(src);
+    holds(src) {
+      return held.has(src);
+    },
+    knows(src) {
+      return known.has(src);
     },
   };
 }
