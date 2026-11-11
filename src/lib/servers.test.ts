@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   iconOf,
-  inFilter,
+  isInFilter,
   motdLines,
   playersLine,
   serverMatches,
@@ -45,19 +45,19 @@ describe("serverMatches", () => {
   });
 });
 
-describe("inFilter", () => {
+describe("isInFilter", () => {
   test("keeps every server for all and only the state asked for otherwise", () => {
     const offline = row({ status: status({ state: "offline" }) });
     const unknown = row({ status: status({ state: "unknown" }) });
-    expect([row(), offline, unknown].every((r) => inFilter(r, "all"))).toBe(
+    expect([row(), offline, unknown].every((r) => isInFilter(r, "all"))).toBe(
       true,
     );
-    expect(inFilter(row(), "online")).toBe(true);
-    expect(inFilter(offline, "online")).toBe(false);
-    expect(inFilter(offline, "offline")).toBe(true);
-    expect(inFilter(unknown, "offline")).toBe(false);
-    expect(inFilter(row({ starred: true }), "starred")).toBe(true);
-    expect(inFilter(offline, "starred")).toBe(false);
+    expect(isInFilter(row(), "online")).toBe(true);
+    expect(isInFilter(offline, "online")).toBe(false);
+    expect(isInFilter(offline, "offline")).toBe(true);
+    expect(isInFilter(unknown, "offline")).toBe(false);
+    expect(isInFilter(row({ starred: true }), "starred")).toBe(true);
+    expect(isInFilter(offline, "starred")).toBe(false);
   });
 });
 

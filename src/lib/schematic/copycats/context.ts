@@ -61,7 +61,7 @@ function copyOf(source: Source): Piece {
   };
 }
 
-function onBoundary(piece: Piece, face: Face): boolean {
+function isOnBoundary(piece: Piece, face: Face): boolean {
   const normal = NORMALS[face];
   const axis = normal[1] !== 0 ? 1 : normal[0] !== 0 ? 0 : 2;
   const target = normal[axis] > 0 ? 1 : 0;
@@ -187,7 +187,7 @@ export class Context {
   private keep(piece: Piece) {
     if (!piece.noCull) {
       const face = lightFace(piece);
-      if (this.hidden[face] && onBoundary(piece, face)) return;
+      if (this.hidden[face] && isOnBoundary(piece, face)) return;
     }
     this.out.push(piece);
   }

@@ -19,7 +19,7 @@ import { blockName, type SchematicView } from "@/lib/schematics";
 import { loadChunk } from "@/lib/uiLog";
 import {
   pressesControl,
-  typingIn,
+  isTypingIn,
   viewerAction,
   type ViewerAction,
 } from "@/lib/viewerKeys";
@@ -52,7 +52,7 @@ interface SchematicCanvasProps {
 
 const CLICK_SLACK_PX = 4;
 
-function samePick(a: Pick | null, b: Pick | null): boolean {
+function isSamePick(a: Pick | null, b: Pick | null): boolean {
   if (a === null || b === null) return a === b;
   return (
     a.name === b.name &&
@@ -131,7 +131,7 @@ export function SchematicCanvas({
       py,
     );
     const found = made.pick(ray);
-    if (samePick(found, lookedRef.current)) return;
+    if (isSamePick(found, lookedRef.current)) return;
     lookedRef.current = found;
     setLooked(found);
   }
@@ -249,7 +249,7 @@ export function SchematicCanvas({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (document.pointerLockElement || typingIn(event.target)) return;
+      if (document.pointerLockElement || isTypingIn(event.target)) return;
       const action = viewerAction(event);
       if (!action || pressesControl(action, event.target)) return;
       event.preventDefault();

@@ -32,7 +32,7 @@ export function serverMatches(row: ServerRow, query: string): boolean {
   );
 }
 
-export function inFilter(row: ServerRow, filter: ServerFilter): boolean {
+export function isInFilter(row: ServerRow, filter: ServerFilter): boolean {
   if (filter === "all") return true;
   if (filter === "starred") return row.starred;
   return row.status.state === filter;

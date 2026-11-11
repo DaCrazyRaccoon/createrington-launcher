@@ -180,7 +180,7 @@ function standingCount(timeline: Timeline, build: number): number {
   let high = timeline.times.length;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (standing(timeline.times[middle], build)) low = middle + 1;
+    if (isStanding(timeline.times[middle], build)) low = middle + 1;
     else high = middle;
   }
   return low;
@@ -251,6 +251,6 @@ export function playbackLabel(
   return `${NUMBER.format(standing.built)} / ${NUMBER.format(standing.total)}`;
 }
 
-export function standing(appear: number, build: number): boolean {
+export function isStanding(appear: number, build: number): boolean {
   return appear < build;
 }

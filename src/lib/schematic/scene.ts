@@ -12,7 +12,7 @@ import {
   layerCut,
   shapeOf,
   spanOf,
-  standing,
+  isStanding,
   standingOn,
   steppedLayers,
   sunAt,
@@ -158,7 +158,7 @@ export async function createScene(
     0,
   );
   const standingAt = (grid: Grid, key: number) =>
-    grid.appear === null || standing(grid.appear[key], shownUpTo);
+    grid.appear === null || isStanding(grid.appear[key], shownUpTo);
 
   function arrange(kind: AnimationKind): Timeline {
     if (order === kind) return timeline;

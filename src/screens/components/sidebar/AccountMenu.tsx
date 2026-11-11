@@ -6,7 +6,7 @@ import {
   DropdownMenuTrigger,
 } from "@createrington/ui";
 import { ChevronsUpDown, LogOut } from "lucide-react";
-import { samePlayer, type Account, type Profile } from "@/lib/auth";
+import { isSamePlayer, type Account, type Profile } from "@/lib/auth";
 import { Hint } from "@/components/ui/hint";
 import { PlayerHead } from "@/components/player-head";
 import { SidebarItem } from "@/screens/components/sidebar/SidebarItem";
@@ -35,7 +35,7 @@ export function AccountMenu({
   onReleaseNotes,
 }: AccountMenuProps) {
   const others = accounts.filter(
-    (account) => !samePlayer(account.uuid, profile.uuid),
+    (account) => !isSamePlayer(account.uuid, profile.uuid),
   );
   const handsOver = downloading && others.length > 0;
 

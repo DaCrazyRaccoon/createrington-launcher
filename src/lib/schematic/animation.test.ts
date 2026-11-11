@@ -9,7 +9,7 @@ import {
   playbackLabel,
   shapeOf,
   spanOf,
-  standing,
+  isStanding,
   standingOn,
   steppedLayers,
   sunAt,
@@ -134,8 +134,8 @@ describe("timing", () => {
   });
 
   it("stands a block once the build passes its time", () => {
-    expect(standing(0.2, 0.3)).toBe(true);
-    expect(standing(0.4, 0.3)).toBe(false);
+    expect(isStanding(0.2, 0.3)).toBe(true);
+    expect(isStanding(0.4, 0.3)).toBe(false);
   });
 });
 
@@ -149,7 +149,7 @@ describe("layer steps", () => {
     const cut = layerCut(timeline, 2);
     timeline.times.forEach((time, at) => {
       if (timeline.layers[at] < 2) expect(time + span).toBeLessThanOrEqual(cut);
-      else expect(standing(time, cut)).toBe(false);
+      else expect(isStanding(time, cut)).toBe(false);
     });
     expect(standingOn(timeline, cut).layer).toBe(2);
     expect(layerCut(timeline, 99)).toBe(1);

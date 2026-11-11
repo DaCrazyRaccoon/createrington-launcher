@@ -27,7 +27,7 @@ function keepTabInside(dialog: HTMLElement, event: KeyboardEvent) {
   }
 }
 
-function onSlider(event: KeyboardEvent): boolean {
+function isOnSlider(event: KeyboardEvent): boolean {
   return (
     event.target instanceof HTMLElement &&
     event.target.closest("[role=slider]") !== null
@@ -62,7 +62,7 @@ export function useViewerKeys(
       } else if (event.key === "Escape") {
         event.preventDefault();
         now.close();
-      } else if (onSlider(event)) {
+      } else if (isOnSlider(event)) {
         return;
       } else if (event.key === "ArrowLeft" && now.previous) {
         event.preventDefault();

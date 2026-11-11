@@ -3,7 +3,7 @@ import { schematicsShown } from "@/lib/schematics";
 
 const STORAGE_PREFIX = "schematics-shown:";
 
-function stored(instance: string): boolean {
+function wasShown(instance: string): boolean {
   try {
     return localStorage.getItem(STORAGE_PREFIX + instance) === "true";
   } catch {
@@ -23,11 +23,11 @@ export function useSchematicsShown(
   instance: string,
   playing: boolean,
 ): boolean {
-  const [shown, setShown] = useState(() => stored(instance));
+  const [shown, setShown] = useState(() => wasShown(instance));
   const [seenInstance, setSeenInstance] = useState(instance);
   if (instance !== seenInstance) {
     setSeenInstance(instance);
-    setShown(stored(instance));
+    setShown(wasShown(instance));
   }
 
   useEffect(() => {
