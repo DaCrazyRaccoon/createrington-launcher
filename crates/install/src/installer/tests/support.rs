@@ -48,6 +48,7 @@ pub(crate) async fn installers_remembering(
         holding: AtomicUsize::new(0),
         latest: Latest::new(fresh_for),
         sites,
+        changes: Notify::new(),
     });
     (installers, site, root, maven.size + maven.installer)
 }
@@ -65,6 +66,7 @@ pub(crate) fn fresh_shared(root: &Path, instances: Instances, cache: ProjectCach
         holding: AtomicUsize::new(0),
         latest: Latest::new(LATEST_FRESH_FOR),
         sites: test_sites(),
+        changes: Notify::new(),
     }
 }
 

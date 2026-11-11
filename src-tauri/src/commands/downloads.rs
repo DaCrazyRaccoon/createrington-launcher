@@ -1,22 +1,11 @@
 use launcher_install::{
-    DownloadEntry, DownloadItem, InstallError, InstallFailure, Installers, RunningDownload,
+    DownloadEntry, DownloadItem, InstallError, InstallFailure, Installers, RunningDownloads,
 };
-use serde::Serialize;
 use tauri::State;
-
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-pub struct RunningDownloads {
-    runs: Vec<RunningDownload>,
-    revision: u64,
-}
 
 #[tauri::command]
 pub fn downloads_running(installers: State<'_, Installers>) -> RunningDownloads {
-    RunningDownloads {
-        runs: installers.running(),
-        revision: installers.history().revision(),
-    }
+    installers.downloads()
 }
 
 #[tauri::command]

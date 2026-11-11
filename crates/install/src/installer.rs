@@ -358,6 +358,7 @@ impl Installer {
             }
             possible
         });
+        self.tell_followers();
         *self.stop.borrow() == Stop::Asked
     }
 
@@ -475,14 +476,20 @@ impl Installer {
             state.step = step;
             state.progress.restart_files();
         });
+        self.tell_followers();
     }
 
     pub(crate) fn update_waiting(&self, waiting: Option<Waiting>) {
         self.update(|state| state.waiting = waiting);
+        self.tell_followers();
     }
 
     fn update(&self, change: impl FnOnce(&mut State)) {
         change(&mut self.state.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    fn tell_followers(&self) {
+        self.shared.changes.notify_one();
     }
 
     /// Claims the instance for a run that shows progress and can be stopped as `stop` allows. Refused while a run is on.
@@ -496,6 +503,7 @@ impl Installer {
                 ..State::default()
             }
         });
+        self.tell_followers();
         Ok((running, progress))
     }
 
@@ -521,6 +529,7 @@ impl Installer {
             recorded,
         };
         self.update(|state| state.declared = Some(declared.clone()));
+        self.tell_followers();
         if recorded {
             self.shared
                 .history
@@ -581,6 +590,7 @@ impl Installer {
             state.repair = false;
             state.declared = None;
         });
+        self.tell_followers();
         match &result {
             Ok(_) => {}
             Err(InstallError::Cancelled) => log::info!("install cancelled"),
@@ -625,6 +635,7 @@ impl Installer {
             possible
         });
         if passed {
+            self.tell_followers();
             Ok(())
         } else {
             Err(InstallError::Cancelled)
