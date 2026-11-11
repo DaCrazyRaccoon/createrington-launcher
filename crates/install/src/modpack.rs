@@ -41,12 +41,12 @@ impl<'a> Modpack<'a> {
         self,
         source: &(impl PackSource + AppContent),
     ) -> Result<InstallOutcome, InstallError> {
-        let (_running, progress) = self.installer.begin(Stop::Possible)?;
+        let (running, progress) = self.installer.begin(Stop::Possible)?;
         let result = self
             .installer
             .unless_cancelled(self.run_then_carry(source, &progress, Wanted::Followed))
             .await;
-        self.installer.finish(result).await
+        self.installer.finish(running, result).await
     }
 
     /// Installs the release with this version in place of the installed one. A release older than the newest is kept from then on: `install` and `repair` stay on it until `install_newest`. Waiting files are copied in last, as in `install`.
@@ -55,13 +55,13 @@ impl<'a> Modpack<'a> {
         source: &(impl PackSource + AppContent),
         version: &str,
     ) -> Result<InstallOutcome, InstallError> {
-        let (_running, progress) = self.installer.begin(Stop::Possible)?;
+        let (running, progress) = self.installer.begin(Stop::Possible)?;
         let wanted = Wanted::Release(version);
         let result = self
             .installer
             .unless_cancelled(self.run_then_carry(source, &progress, wanted))
             .await;
-        self.installer.finish(result).await
+        self.installer.finish(running, result).await
     }
 
     /// Installs the newest release in place of the installed one, also when that one is kept. Waiting files are copied in last, as in `install`.
@@ -69,12 +69,12 @@ impl<'a> Modpack<'a> {
         self,
         source: &(impl PackSource + AppContent),
     ) -> Result<InstallOutcome, InstallError> {
-        let (_running, progress) = self.installer.begin(Stop::Possible)?;
+        let (running, progress) = self.installer.begin(Stop::Possible)?;
         let result = self
             .installer
             .unless_cancelled(self.run_then_carry(source, &progress, Wanted::Newest))
             .await;
-        self.installer.finish(result).await
+        self.installer.finish(running, result).await
     }
 
     async fn run_then_carry(
@@ -102,25 +102,25 @@ impl<'a> Modpack<'a> {
         source: &(impl PackSource + AppContent),
         allowed: impl FnOnce() -> Result<(), InstallError>,
     ) -> Result<InstallOutcome, InstallError> {
-        let (_running, progress) = self.installer.begin(Stop::Possible)?;
+        let (running, progress) = self.installer.begin(Stop::Possible)?;
         self.installer.mark_repair(true);
         if let Err(refused) = allowed() {
-            self.installer.mark_repair(false);
+            self.installer.end(running);
             return Err(refused);
         }
         let result = self
             .installer
             .unless_cancelled(self.run(source, &progress, true, Wanted::Followed))
             .await;
-        self.installer.finish(result).await
+        self.installer.finish(running, result).await
     }
 
     /// Deletes the game folder of the modpack with everything in it: the pack's files and the player's own worlds, settings and screenshots. What the game runs on stays in the shared folder. Cannot be cancelled.
     pub async fn remove(self) -> Result<(), InstallError> {
-        let _running = self.installer.begin(Stop::TooLate)?;
+        let (running, _progress) = self.installer.begin(Stop::TooLate)?;
         self.installer.update_step(Some(Step::Remove));
         let result = pack::remove(self.installer.instance.folder()).await;
-        self.installer.update_step(None);
+        self.installer.end(running);
         match &result {
             Ok(()) => log::info!("removed the game folder of the modpack"),
             Err(error) => log::error!("removal failed: {}", with_causes(error)),
@@ -135,7 +135,7 @@ impl<'a> Modpack<'a> {
         loader: Option<&crate::loader::Loader>,
         expected_java: Option<u32>,
     ) -> Result<(), InstallError> {
-        let (_running, progress) = self.installer.begin(Stop::Possible)?;
+        let (running, progress) = self.installer.begin(Stop::Possible)?;
         let game = GameVersion {
             minecraft: minecraft_version.to_owned(),
             loader: loader.cloned(),
@@ -145,7 +145,7 @@ impl<'a> Modpack<'a> {
             .installer
             .unless_cancelled(runtime.install(&game, &progress, false, expected_java))
             .await;
-        self.installer.finish(result).await.map(|_| ())
+        self.installer.finish(running, result).await.map(|_| ())
     }
 
     async fn run(

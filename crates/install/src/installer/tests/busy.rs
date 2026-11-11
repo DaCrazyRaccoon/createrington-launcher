@@ -15,6 +15,33 @@ async fn second_install_is_refused_while_one_runs() {
 }
 
 #[tokio::test]
+async fn run_that_ends_is_never_seen_as_running_without_its_step() {
+    let (installer, _site, root, _) = installer("installer-end-as-one").await;
+
+    for _ in 0..500 {
+        let (running, _progress) = installer.begin(Stop::Possible).unwrap();
+        installer.update_step(Some(Step::Pack));
+        let watched = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let watching = scope.spawn(|| loop {
+                let status = installer.status();
+                watched.store(true, Ordering::Release);
+                if !status.running {
+                    return status.step;
+                }
+                assert_eq!(status.step, Some(Step::Pack));
+            });
+            while !watched.load(Ordering::Acquire) {
+                std::hint::spin_loop();
+            }
+            installer.end(running);
+            assert_eq!(watching.join().unwrap(), None);
+        });
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
 async fn install_waits_for_another_launcher_and_says_so() {
     let (installer, site, root, _) = installer("installer-wait").await;
     let installer = Arc::new(installer);
@@ -81,12 +108,11 @@ async fn a_repair_of_any_instance_is_told_while_it_runs() {
     let second = installers.of(&another_instance(&root, "Test server").await);
     assert!(!installers.is_repairing());
 
-    let running = second.begin(Stop::Possible).unwrap();
+    let (running, _progress) = second.begin(Stop::Possible).unwrap();
     assert!(!installers.is_repairing());
     second.update(|state| state.repair = true);
     assert!(installers.is_repairing());
-    second.finish(Ok(())).await.unwrap();
-    drop(running);
+    second.finish(running, Ok(())).await.unwrap();
 
     assert!(!installers.is_repairing());
     assert!(!first.is_repairing());
@@ -111,15 +137,14 @@ async fn game_is_refused_while_its_instance_is_removed_and_while_any_instance_is
     drop(removing);
     assert!(installers.game_allowed(&ours).is_ok());
 
-    let installing = second.begin(Stop::Possible).unwrap();
+    let (installing, _progress) = second.begin(Stop::Possible).unwrap();
     assert!(installers.game_allowed(&ours).is_ok());
     second.update(|state| state.repair = true);
     assert!(matches!(
         installers.game_allowed(&ours),
         Err(InstallError::Repairing)
     ));
-    second.finish(Ok(())).await.unwrap();
-    drop(installing);
+    second.finish(installing, Ok(())).await.unwrap();
 
     assert!(installers.game_allowed(&ours).is_ok());
     let _ = std::fs::remove_dir_all(&root);

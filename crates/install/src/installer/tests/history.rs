@@ -112,8 +112,7 @@ async fn file_that_is_in_place_stays_completed_when_its_run_fails_and_one_left_o
     installer.settle("lithium.jar", Settled::LeftOut);
     installer.settle("unknown.jar", Settled::Placed);
     let failed: Result<(), InstallError> = Err(InstallError::ContentConflict);
-    assert!(installer.finish(failed).await.is_err());
-    drop(running);
+    assert!(installer.finish(running, failed).await.is_err());
 
     let entries = installer.shared.history.entries().await.unwrap();
     let listed: Vec<_> = entries

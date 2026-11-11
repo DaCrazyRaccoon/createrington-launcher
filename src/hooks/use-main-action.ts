@@ -37,6 +37,7 @@ import {
   isWorking,
   locksContent,
   settled,
+  shownStatusOf,
   summary,
   type Activity,
   type Refusal,
@@ -302,25 +303,28 @@ export function useMainAction(
         now.current?.running !== true &&
         watchedMs < CONTENT_CLAIM_GRACE_MS;
       const waiting = awaitingClaim || isInTurn(instance);
-      if (joinedInstall && !current.running && waiting) {
+      const ended = joinedInstall && !current.running;
+      if (ended && waiting) {
         setActivity((state) =>
           state.status === "installing" ? { ...state, watchedMs } : state,
         );
         return;
       }
-      if (joinedInstall && !current.running) {
-        finished = true;
-        void settle().then(() => {
-          setActivity(IDLE);
-          void check();
-        });
-        return;
-      }
       setActivity((state) =>
         state.status === "installing"
-          ? { ...state, current, watchedMs }
+          ? {
+              ...state,
+              current: shownStatusOf(state.current, current),
+              watchedMs,
+            }
           : state,
       );
+      if (!ended) return;
+      finished = true;
+      void settle().then(() => {
+        setActivity(IDLE);
+        void check();
+      });
     };
     const stop = onInstallStatus(instance, apply);
     const timer = setInterval(() => {

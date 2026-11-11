@@ -176,6 +176,14 @@ export function summary(activity: Activity, pack: PackState | null): string {
   return pack.latest ? "Up to date" : "Installed";
 }
 
+export function shownStatusOf(
+  before: InstallStatus | null,
+  now: InstallStatus,
+): InstallStatus {
+  if (now.running || before === null) return now;
+  return { ...before, running: false, cancellable: false };
+}
+
 export function installProgress(activity: Activity): InstallProgress | null {
   if (activity.status !== "installing") return null;
   return statusProgress(activity.current);

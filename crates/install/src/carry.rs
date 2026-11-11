@@ -101,12 +101,12 @@ impl<'a> Carrying<'a> {
 
     /// Copies what `prepare` noted, as a run of its own that shows its progress and can be cancelled. For an instance whose modpack is installed already: any other gets the files at the end of its install. Nothing noted ends at once.
     pub async fn run(self) -> Result<(), InstallError> {
-        let (_running, progress) = self.installer.begin(Stop::Possible)?;
+        let (running, progress) = self.installer.begin(Stop::Possible)?;
         let result = self
             .installer
             .unless_cancelled(self.carry_pending(&progress))
             .await;
-        self.installer.finish(result).await
+        self.installer.finish(running, result).await
     }
 
     /// Copies what `prepare` noted into the instance, as part of a run that has the instance claimed. The note is taken away as the copy starts: an import is tried once, and one that fails, is cancelled or is cut off is not tried again by a later run, which would copy stale files over what the player changed since; the player imports again instead. Files of the instance's own are replaced, except in `mods`, `resourcepacks` and `shaderpacks`, where what the modpack installed stays, and a jar whose mod a switched on jar of the instance carries is left out. Each file is copied next to its place and moved in when complete, and each world is copied under a staging name and takes its own name, or the next free one like `world (1)`, once all of it is in, so a copy that stops leaves no half file and no half world. A world the other launcher's game has open is refused before anything is copied.
