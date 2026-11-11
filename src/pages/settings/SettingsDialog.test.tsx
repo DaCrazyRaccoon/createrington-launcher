@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { Session } from "@/hooks/use-session";
 import type { Profile } from "@/lib/auth";
-import type { LauncherChange, LauncherValues } from "@/lib/settings";
+import type { LauncherChange, LauncherValues, Overrides } from "@/lib/settings";
 import { deferred, fails, type Commands } from "@/test/backend";
 import { renderWith } from "@/test/render";
 import { useSettingsForm } from "./hooks/use-settings-form";
@@ -76,12 +76,23 @@ const PROFILE: Profile = {
   offline: false,
 };
 
-const SESSION = {
+const SESSION: Session = {
+  view: { status: "signed-in", profile: PROFILE },
   accounts: [],
   adding: false,
-} as unknown as Session;
+  retrying: false,
+  restore: () => undefined,
+  retryApp: () => undefined,
+  signIn: () => undefined,
+  cancelSignIn: () => undefined,
+  signOut: () => undefined,
+  switchTo: () => undefined,
+  addAccount: () => undefined,
+  cancelAdding: () => undefined,
+  refuse: () => undefined,
+};
 
-const NO_OVERRIDES = {
+const NO_OVERRIDES: Overrides = {
   memory: [],
   java: [],
   flags: [],

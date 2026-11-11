@@ -2,7 +2,7 @@ import { act, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { Membership } from "@/lib/auth";
 import type { GameExit } from "@/lib/game";
-import type { InstallStatus, PackState } from "@/lib/install";
+import type { InstallStatus, PackState, ReleaseGame } from "@/lib/install";
 import { deferred, fails, type Commands } from "@/test/backend";
 import { renderHookWith } from "@/test/render";
 import { useMainAction } from "./use-main-action";
@@ -15,11 +15,11 @@ const IDLE_STATUS: InstallStatus = {
   progress: { done: 0, total: 0, filesDone: 0, filesTotal: 0 },
 };
 
-const GAME = {
+const GAME: ReleaseGame = {
   minecraftVersion: "1.21.1",
   loader: "neoforge",
   loaderVersion: "21.1.249",
-} as const;
+};
 
 const UP_TO_DATE: PackState = {
   action: "play",

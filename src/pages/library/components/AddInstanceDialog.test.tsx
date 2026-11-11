@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { Membership } from "@/lib/auth";
+import type { PackHits } from "@/lib/modpacks";
 import type { FeaturedPack } from "@/lib/packs";
 import { DEFAULT_CONTENT } from "@/lib/settings";
 import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
@@ -23,7 +24,7 @@ const CREATERINGTON: FeaturedEntry = {
   entry: null,
 };
 
-const NO_HITS = {
+const NO_HITS: PackHits = {
   projects: [],
   pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
 };
