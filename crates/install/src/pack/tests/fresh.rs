@@ -79,7 +79,7 @@ async fn release_goes_into_the_folders_the_app_names_with_its_overrides_and_a_re
     assert!(!instance.join(ADDED_FILE).exists());
     assert_eq!(read(MANIFEST_FILE), shipped_manifest(&MODS));
     assert_eq!(names(&instance.join("mods")).len(), 2);
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
 
     let snapshot = progress.snapshot();
     assert_eq!(snapshot.done, snapshot.total);
@@ -91,7 +91,7 @@ async fn release_goes_into_the_folders_the_app_names_with_its_overrides_and_a_re
     assert_eq!(record.minecraft_version, "1.21.1");
     assert_eq!(record.loader, LOADER);
     assert!(record.is_release(&source.pack()));
-    assert!(record.intact(&instance).await);
+    assert!(record.is_intact(&instance).await);
     assert_eq!(file_ids(&record), [11, 12, 13, 14]);
     assert_eq!(record.files[1].file.path, "mods/optional.jar.disabled");
     assert!(!record.lacks_details());
@@ -165,7 +165,7 @@ async fn record_from_before_gets_its_projects_and_sources_from_the_app_without_a
         ]
     );
     assert_eq!(site.requests().len(), requests);
-    assert!(after.intact(&instance).await);
+    assert!(after.is_intact(&instance).await);
 
     source.files.clear();
     complete_details(&instance, &after, &source, &cache)
@@ -222,7 +222,7 @@ async fn interrupted_install_continues_where_it_stopped() {
 
     assert!(record(&instance).await.unwrap().is_some());
     assert!(instance.join("mods/create.jar").is_file());
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
     assert_eq!(asked_for(&site, "/files/11"), 1);
     assert_eq!(asked_for(&site, "/pack/pack.zip"), 1);
     let _ = std::fs::remove_dir_all(&instance);
@@ -353,7 +353,7 @@ async fn mods_of_a_release_that_never_finished_do_not_stay_next_to_the_next_one(
         ["create-6.0.7.jar", "jei.jar", "my-own-mod.jar"]
     );
     assert_eq!(asked_for(&site, "/files/12"), 1);
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
     assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
     let _ = std::fs::remove_dir_all(&instance);
 }

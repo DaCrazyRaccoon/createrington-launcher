@@ -328,7 +328,7 @@ impl LauncherSettings {
         }
     }
 
-    pub(crate) fn hook_on(&self, hook: Hook) -> bool {
+    pub(crate) fn is_hook_on(&self, hook: Hook) -> bool {
         match hook {
             Hook::PreLaunch => self.pre_launch_on,
             Hook::Wrapper => self.wrapper_on,
@@ -444,13 +444,13 @@ impl Default for InstanceSettings {
 
 impl InstanceSettings {
     /// Whether the game gets the instance's own flags, which may be none, instead of the launcher's.
-    pub(crate) fn flags_own(&self) -> bool {
+    pub(crate) fn uses_own_flags(&self) -> bool {
         self.extra_jvm_flags_on
             .unwrap_or(!self.extra_jvm_flags.is_empty())
     }
 
     /// Whether the game gets the instance's own environment variables instead of the launcher's.
-    pub(crate) fn environment_own(&self) -> bool {
+    pub(crate) fn uses_own_environment(&self) -> bool {
         self.environment_on.unwrap_or(!self.environment.is_empty())
     }
 
@@ -464,7 +464,7 @@ impl InstanceSettings {
     }
 
     /// Whether the game gets the instance's own command of `hook`, which may be none, instead of the launcher's.
-    pub(crate) fn hook_own(&self, hook: Hook) -> bool {
+    pub(crate) fn uses_own_hook(&self, hook: Hook) -> bool {
         self.hook_switch(hook)
             .unwrap_or(!self.hook(hook).is_empty())
     }

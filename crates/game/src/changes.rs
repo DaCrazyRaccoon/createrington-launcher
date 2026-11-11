@@ -613,10 +613,10 @@ impl Game {
         let saving = self.saving.lock().await;
         let (launcher, stored) = self.settings_to_change(instance).await?;
         let mut own = stored.clone();
-        own.extra_jvm_flags_on = Some(own.flags_own());
-        own.environment_on = Some(own.environment_own());
+        own.extra_jvm_flags_on = Some(own.uses_own_flags());
+        own.environment_on = Some(own.uses_own_environment());
         for hook in Hook::ALL {
-            own.set_hook(hook, None, Some(own.hook_own(hook)));
+            own.set_hook(hook, None, Some(own.uses_own_hook(hook)));
         }
         for (hook, command, on) in change.hooks() {
             own.set_hook(hook, command.map(|typed| typed.trim().to_owned()), on);

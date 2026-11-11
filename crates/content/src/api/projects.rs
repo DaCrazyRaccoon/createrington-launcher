@@ -22,7 +22,7 @@ pub(super) struct Remembered {
 }
 
 impl Remembered {
-    fn fresh(&self) -> bool {
+    fn is_fresh(&self) -> bool {
         let keep = if self.project.is_some() {
             PROJECT_FRESH_FOR
         } else {
@@ -36,7 +36,7 @@ impl CurseforgeApi {
     pub(super) fn remember(&self, id: u64, project: Option<Project>) {
         let mut projects = self.projects.lock().unwrap_or_else(PoisonError::into_inner);
         if projects.len() >= REMEMBERED_AT_MOST {
-            projects.retain(|_, remembered| remembered.fresh());
+            projects.retain(|_, remembered| remembered.is_fresh());
         }
         projects.insert(
             id,
@@ -58,7 +58,7 @@ impl CurseforgeApi {
             let projects = self.projects.lock().unwrap_or_else(PoisonError::into_inner);
             for id in ids {
                 match projects.get(id) {
-                    Some(remembered) if remembered.fresh() => {
+                    Some(remembered) if remembered.is_fresh() => {
                         if let Some(project) = &remembered.project {
                             found.insert(*id, project.clone());
                         }

@@ -31,7 +31,7 @@ async fn lost_file_is_brought_back_and_what_the_player_changed_stays() {
     std::fs::write(instance.join("config/create.toml"), b"my settings").unwrap();
     std::fs::remove_file(instance.join("kubejs/startup.js")).unwrap();
     let kept = record(&instance).await.unwrap().unwrap();
-    assert!(!kept.intact(&instance).await);
+    assert!(!kept.is_intact(&instance).await);
 
     install(&instance, &source, &Progress::new()).await.unwrap();
 
@@ -40,7 +40,7 @@ async fn lost_file_is_brought_back_and_what_the_player_changed_stays() {
     assert_eq!(read("config/create.toml"), b"my settings");
     assert_eq!(read("kubejs/startup.js"), b"script");
     let restored = record(&instance).await.unwrap().unwrap();
-    assert!(restored.intact(&instance).await);
+    assert!(restored.is_intact(&instance).await);
     assert_eq!(restored, kept);
     assert_eq!(asked_for(&site, "/files/11"), 2);
     assert_eq!(asked_for(&site, "/files/13"), 1);
@@ -65,7 +65,7 @@ async fn file_the_player_renamed_is_renamed_back_without_a_download() {
             .await
             .unwrap()
             .unwrap()
-            .intact(&instance)
+            .is_intact(&instance)
             .await
     );
 
@@ -77,7 +77,7 @@ async fn file_the_player_renamed_is_renamed_back_without_a_download() {
             .await
             .unwrap()
             .unwrap()
-            .intact(&instance)
+            .is_intact(&instance)
             .await
     );
 
@@ -110,7 +110,7 @@ async fn repair_checks_every_hash_and_puts_the_overrides_back() {
     write("config/create.toml", b"my settings");
     write("config/my-own.toml", b"mine");
     write("options.txt", b"my options");
-    assert!(installed.intact(&instance).await);
+    assert!(installed.is_intact(&instance).await);
     install(&instance, &source, &Progress::new()).await.unwrap();
     assert_eq!(asked_for(&site, "/files/11"), 1);
     std::fs::remove_file(instance.join("resourcepacks/faithful.zip")).unwrap();

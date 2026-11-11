@@ -48,7 +48,7 @@ impl From<tauri::Error> for ShellError {
     }
 }
 
-fn disk_full(error: &io::Error) -> bool {
+fn is_disk_full(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
@@ -66,7 +66,7 @@ impl From<tauri_plugin_updater::Error> for ShellError {
             | Error::SignedVersionMismatch { .. }
             | Error::MissingSignedVersion => Self::UpdateSignature,
             Error::Reqwest(_) | Error::Network(_) | Error::Http(_) => Self::UpdateNetwork,
-            Error::Io(io) if disk_full(io) => Self::UpdateDisk,
+            Error::Io(io) if is_disk_full(io) => Self::UpdateDisk,
             Error::TempDirNotFound
             | Error::TempDirNotOnSameMountPoint
             | Error::FailedToDetermineExtractPath => Self::UpdateDisk,

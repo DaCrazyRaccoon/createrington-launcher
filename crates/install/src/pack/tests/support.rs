@@ -470,7 +470,7 @@ pub(crate) fn names(folder: &Path) -> Vec<String> {
     names
 }
 
-pub(crate) fn nothing_under_way(instance: &Path) -> bool {
+pub(crate) fn is_nothing_under_way(instance: &Path) -> bool {
     !instance.join(SWAP_FILE).exists() && !instance.join(STAGING_DIR).exists()
 }
 

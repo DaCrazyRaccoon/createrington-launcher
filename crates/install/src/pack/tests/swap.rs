@@ -37,7 +37,7 @@ async fn download_of_a_release_that_was_withdrawn_never_reaches_the_instance() {
         std::fs::read(instance.join("mods/create.jar")).unwrap(),
         b"create mod"
     );
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
     assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.3");
     let _ = std::fs::remove_dir_all(&instance);
 }
@@ -90,10 +90,10 @@ async fn interrupted_swap_leaves_no_record_and_the_next_install_finishes_it() {
     assert_eq!(asked_for(&site, "/files/41"), 1);
     assert_eq!(asked_for(&site, "/files/16"), 1);
     assert_eq!(asked_for(&site, "/files/12"), 1);
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
     let record = record(&instance).await.unwrap().unwrap();
     assert_eq!(record.version, "1.3.4");
-    assert!(record.intact(&instance).await);
+    assert!(record.is_intact(&instance).await);
     let _ = std::fs::remove_dir_all(&instance);
 }
 
@@ -134,7 +134,7 @@ async fn release_that_comes_out_after_an_interrupted_swap_replaces_both_before_i
         b"my script"
     );
     assert_eq!(asked_for(&site, "/files/12"), 1);
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
     assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.5");
     let _ = std::fs::remove_dir_all(&instance);
 }

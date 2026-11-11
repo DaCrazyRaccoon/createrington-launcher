@@ -153,7 +153,7 @@ pub async fn game_start(
     let ended_well = matches!(&exit, Ok(exit) if !exit.crashed);
     let back = game.during_game().await.back_after_game;
     let stays_away = ended_well && (quiet.unwrap_or(false) || !back);
-    let was_in_front = notify::in_front(&app);
+    let was_in_front = notify::is_in_front(&app);
     if put_away.load(Ordering::Relaxed) {
         match during.while_playing {
             WhilePlaying::Closed if ended_well && window::is_main_hidden(&app) => {

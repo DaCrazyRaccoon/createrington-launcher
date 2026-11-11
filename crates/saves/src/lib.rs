@@ -111,7 +111,7 @@ pub struct WorldsBefore {
 }
 
 impl WorldsBefore {
-    fn played(&self, folder: &str, saved: Option<SystemTime>) -> bool {
+    fn was_played(&self, folder: &str, saved: Option<SystemTime>) -> bool {
         self.saved.get(folder) != Some(&saved)
     }
 }
@@ -334,7 +334,7 @@ impl Saves {
         blocking(move || {
             let played: Vec<(String, PathBuf)> = world_folders(&saves)?
                 .into_iter()
-                .filter(|(folder, path)| before.played(folder, saved_at(path)))
+                .filter(|(folder, path)| before.was_played(folder, saved_at(path)))
                 .collect();
             if played.is_empty() {
                 return Ok(BackedUp::default());

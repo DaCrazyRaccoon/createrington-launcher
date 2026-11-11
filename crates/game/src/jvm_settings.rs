@@ -117,13 +117,13 @@ impl InEffect {
         };
         Self {
             flags: pick(
-                own.flags_own(),
+                own.uses_own_flags(),
                 &own.extra_jvm_flags,
                 launcher.extra_jvm_flags_on,
                 &launcher.extra_jvm_flags,
             ),
             environment: pick(
-                own.environment_own(),
+                own.uses_own_environment(),
                 &own.environment,
                 launcher.environment_on,
                 &launcher.environment,
@@ -270,9 +270,9 @@ impl Game {
             launcher_flags: launcher_only.flags,
             launcher_environment: launcher_only.environment,
             extra_flags: own.extra_jvm_flags.clone(),
-            extra_flags_on: own.flags_own(),
+            extra_flags_on: own.uses_own_flags(),
             environment: own.environment.clone(),
-            environment_on: own.environment_own(),
+            environment_on: own.uses_own_environment(),
             needed_major: context.profile.map(|profile| profile.java_major),
         }
     }

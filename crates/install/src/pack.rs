@@ -238,9 +238,9 @@ impl PackRecord {
     }
 
     /// Whether every mod, resource pack and shader of the release is still there with its size. Overrides are not checked: the game and the player rewrite them.
-    pub(crate) async fn intact(&self, instance: &Path) -> bool {
+    pub(crate) async fn is_intact(&self, instance: &Path) -> bool {
         let files = self.files.iter().map(|file| file.file.clone()).collect();
-        marker::files_in_place(instance, files).await
+        marker::are_files_in_place(instance, files).await
     }
 
     /// Whether the release put the CurseForge file with this ID at `path`.
@@ -400,7 +400,7 @@ pub(crate) async fn restore_manifest(instance: &Path, record: &PackRecord) {
 }
 
 /// Whether an install or an update of the instance was started and never finished: its journal or its downloads are still there, and only a plan cleans them up.
-pub(crate) async fn under_way(instance: &Path) -> bool {
+pub(crate) async fn is_under_way(instance: &Path) -> bool {
     for left in [SWAP_FILE, STAGING_DIR] {
         if fs::try_exists(instance.join(left)).await.unwrap_or(true) {
             return true;

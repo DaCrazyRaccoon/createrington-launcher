@@ -18,7 +18,7 @@ use crate::{
     pack::{self, DISABLED_SUFFIX},
     progress::Progress,
     runtime::is_ready,
-    world_lock::{world_open, SESSION_LOCK},
+    world_lock::{is_world_open, SESSION_LOCK},
 };
 
 /// Notes, in the instance, the files of another launcher's instance that wait to be copied in.
@@ -139,7 +139,8 @@ impl<'a> Carrying<'a> {
             installer.declare_shown(vec![item], false).await;
         }
         installer.update_step(Some(Step::Import));
-        if carry.entries.iter().any(|entry| entry == SAVES) && any_world_open(&carry.from).await {
+        if carry.entries.iter().any(|entry| entry == SAVES) && is_any_world_open(&carry.from).await
+        {
             return Err(InstallError::WorldOpen(carry.source.clone()));
         }
 
@@ -283,13 +284,13 @@ fn folder_names(folder: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-async fn any_world_open(from: &Path) -> bool {
+async fn is_any_world_open(from: &Path) -> bool {
     let saves = from.join(SAVES);
     tokio::task::spawn_blocking(move || {
         folder_names(&saves)
             .unwrap_or_default()
             .iter()
-            .any(|world| world_open(&saves.join(world)))
+            .any(|world| is_world_open(&saves.join(world)))
     })
     .await
     .unwrap_or(false)
@@ -308,8 +309,8 @@ fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
         if metadata.is_file() {
             let relative = Path::new(entry);
             let to = instance.join(entry);
-            let content = in_content_folder(relative);
-            if content && held_already(&to) {
+            let content = is_in_content_folder(relative);
+            if content && is_held_already(&to) {
                 continue;
             }
             planned.copies.push(Copy {
@@ -331,8 +332,8 @@ fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
                     } else if kind.is_file() && name != SESSION_LOCK {
                         let (placed, world) = placed(&relative);
                         let to = instance.join(placed);
-                        let content = in_content_folder(&relative);
-                        if content && held_already(&to) {
+                        let content = is_in_content_folder(&relative);
+                        if content && is_held_already(&to) {
                             continue;
                         }
                         if let Some(world) = world.filter(|world| worlds.insert(world.clone())) {
@@ -368,7 +369,7 @@ fn placed(relative: &Path) -> (PathBuf, Option<String>) {
     (placed, Some(world))
 }
 
-fn in_content_folder(relative: &Path) -> bool {
+fn is_in_content_folder(relative: &Path) -> bool {
     let first = relative.components().next();
     matches!(first, Some(Component::Normal(name)) if CONTENT_FOLDERS.iter().any(|folder| name == *folder))
 }
@@ -381,7 +382,7 @@ fn is_mod_jar(relative: &Path) -> bool {
     in_mods && parts.count() == 1 && name.ends_with(JAR)
 }
 
-fn held_already(to: &Path) -> bool {
+fn is_held_already(to: &Path) -> bool {
     let name = to.to_string_lossy();
     let toggled = match name.strip_suffix(DISABLED_SUFFIX) {
         Some(enabled) => PathBuf::from(enabled),

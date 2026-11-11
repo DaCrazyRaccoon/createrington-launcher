@@ -41,7 +41,7 @@ impl Rule {
 }
 
 /// Without rules everything is allowed. With rules the last one that applies decides, and nothing is allowed until one does. A rule for a feature or for a version of the operating system never applies: nothing reads those yet.
-pub(crate) fn allowed(rules: Option<&[Rule]>) -> bool {
+pub(crate) fn is_allowed(rules: Option<&[Rule]>) -> bool {
     let Some(rules) = rules else {
         return true;
     };
@@ -102,16 +102,16 @@ pub(crate) mod tests {
 
     #[test]
     fn no_rules_allow_everything() {
-        assert!(allowed(None));
-        assert!(!allowed(Some(&[])));
+        assert!(is_allowed(None));
+        assert!(!is_allowed(Some(&[])));
     }
 
     #[test]
     fn rule_for_an_operating_system_only_applies_there() {
         let here = rules(json!([{"action": "allow", "os": {"name": os_name()}}]));
         let elsewhere = rules(json!([{"action": "allow", "os": {"name": other_os()}}]));
-        assert!(allowed(Some(&here)));
-        assert!(!allowed(Some(&elsewhere)));
+        assert!(is_allowed(Some(&here)));
+        assert!(!is_allowed(Some(&elsewhere)));
     }
 
     #[test]
@@ -124,8 +124,8 @@ pub(crate) mod tests {
             {"action": "allow"},
             {"action": "disallow", "os": {"name": other_os()}},
         ]));
-        assert!(!allowed(Some(&all_but_here)));
-        assert!(allowed(Some(&all_but_elsewhere)));
+        assert!(!is_allowed(Some(&all_but_here)));
+        assert!(is_allowed(Some(&all_but_elsewhere)));
     }
 
     #[test]
@@ -135,15 +135,15 @@ pub(crate) mod tests {
         let feature = rules(json!([{"action": "allow", "features": {"is_demo_user": true}}]));
         let system =
             rules(json!([{"action": "allow", "os": {"name": os_name(), "version": "^10\\."}}]));
-        assert!(!allowed(Some(&processor)));
-        assert!(!allowed(Some(&feature)));
-        assert!(!allowed(Some(&system)));
+        assert!(!is_allowed(Some(&processor)));
+        assert!(!is_allowed(Some(&feature)));
+        assert!(!is_allowed(Some(&system)));
 
         let all_but_one_system_version = rules(json!([
             {"action": "allow"},
             {"action": "disallow", "os": {"name": os_name(), "version": "^10\\.5\\.\\d$"}},
         ]));
-        assert!(allowed(Some(&all_but_one_system_version)));
+        assert!(is_allowed(Some(&all_but_one_system_version)));
     }
 
     #[test]

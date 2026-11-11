@@ -95,7 +95,7 @@ impl Startup {
 mod tests {
     use super::*;
 
-    fn stamped(startup: &Startup) -> bool {
+    fn is_stamped(startup: &Startup) -> bool {
         startup.written.load(Ordering::Relaxed)
     }
 
@@ -105,14 +105,14 @@ mod tests {
         startup.window_shown();
         startup.session_restored(Restored::SignedIn);
         assert_eq!(startup.summary(), None);
-        assert!(!stamped(&startup));
+        assert!(!is_stamped(&startup));
 
         startup.instances_listed();
         let summary = startup.summary().unwrap();
         assert!(summary.starts_with("startup: window shown after "));
         assert!(summary.contains(" ms, session restored after "));
         assert!(summary.contains(" ms, first instance list after "));
-        assert!(stamped(&startup));
+        assert!(is_stamped(&startup));
     }
 
     #[test]

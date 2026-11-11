@@ -44,7 +44,7 @@ impl Versioned for JavaRecord {
 }
 
 #[cfg(unix)]
-async fn executables_in_place(home: &Path, executables: Option<&[String]>) -> bool {
+async fn are_executables_in_place(home: &Path, executables: Option<&[String]>) -> bool {
     use std::os::unix::fs::PermissionsExt;
 
     let Some(executables) = executables else {
@@ -62,7 +62,7 @@ async fn executables_in_place(home: &Path, executables: Option<&[String]>) -> bo
 }
 
 #[cfg(windows)]
-async fn executables_in_place(_home: &Path, _executables: Option<&[String]>) -> bool {
+async fn are_executables_in_place(_home: &Path, _executables: Option<&[String]>) -> bool {
     true
 }
 
@@ -135,12 +135,12 @@ pub(crate) async fn installed(
     let Some(found) = marker::read_shared::<JavaRecord>(&place.marker).await? else {
         return Ok(None);
     };
-    if !marker::files_in_place(&place.home, found.record.files).await {
+    if !marker::are_files_in_place(&place.home, found.record.files).await {
         log::warn!("Java ({component}) has lost files");
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);
     }
-    if !executables_in_place(&place.home, found.record.executables.as_deref()).await {
+    if !are_executables_in_place(&place.home, found.record.executables.as_deref()).await {
         log::warn!("Java ({component}) has a program without the executable bit");
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);

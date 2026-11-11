@@ -201,7 +201,7 @@ impl Schematics {
     }
 
     /// Whether the instance has schematics to show: Create's blocks are among its mods, or its folder holds a schematic. `minecraft_version` is the version installed, `None` when nothing is.
-    pub async fn shown(&self, instance: &Instance, minecraft_version: Option<&str>) -> bool {
+    pub async fn is_shown(&self, instance: &Instance, minecraft_version: Option<&str>) -> bool {
         if has_schematics(&Self::folder(instance)) {
             return true;
         }

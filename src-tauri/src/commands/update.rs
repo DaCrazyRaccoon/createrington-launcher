@@ -52,7 +52,7 @@ async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Upd
     updater.check().await
 }
 
-fn manual() -> bool {
+fn is_manual() -> bool {
     use tauri::utils::{config::BundleType, platform::bundle_type};
 
     cfg!(target_os = "linux") && !matches!(bundle_type(), Some(BundleType::AppImage))
@@ -122,7 +122,7 @@ pub async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
     update.timeout = Some(DOWNLOAD_TIMEOUT);
     let version = update.version.clone();
     let required = update.raw_json["required"].as_bool().unwrap_or(false);
-    let manual = manual();
+    let manual = is_manual();
     let download_url = download_url(&update, manual);
     match (required, manual) {
         (true, false) => log::info!("version {version} is available and required"),
@@ -159,7 +159,7 @@ pub async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
         let pending = app.state::<PendingUpdate>();
         let mut progress = locked(&progress.0);
         let pending = locked(&pending.0);
-        claim(&mut progress, pending.as_ref(), manual())?
+        claim(&mut progress, pending.as_ref(), is_manual())?
     };
     let _claimed = Claimed(&app);
     let downloaded = Mutex::new(0u64);

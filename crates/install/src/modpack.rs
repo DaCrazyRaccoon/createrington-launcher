@@ -222,7 +222,7 @@ impl<'a> Modpack<'a> {
                 None => record.is_release(&latest),
             };
             if there
-                && !pack::under_way(instance).await
+                && !pack::is_under_way(instance).await
                 && is_complete(&shared, instance, record).await?
             {
                 let mut record = record.clone();
@@ -237,7 +237,7 @@ impl<'a> Modpack<'a> {
                     record.kept = false;
                 }
                 pack::restore_manifest(instance, &record).await;
-                if record.lacks_details() && !installer.asked_about(&record.version) {
+                if record.lacks_details() && !installer.has_asked_about(&record.version) {
                     let completed = tokio::time::timeout(
                         DETAILS_TIMEOUT,
                         pack::complete_details(instance, &record, source, &installer.shared.cache),
@@ -357,7 +357,7 @@ impl<'a> Modpack<'a> {
             Ok(None) => return Err(InstallError::Pack),
             Err(InstallError::PackFileGone) => {
                 if let Some(record) = installed.as_ref().filter(|_| !repair) {
-                    if !pack::under_way(instance).await
+                    if !pack::is_under_way(instance).await
                         && is_complete(&shared, instance, record).await?
                     {
                         log::warn!(
@@ -390,7 +390,7 @@ impl<'a> Modpack<'a> {
         let swapped = downloaded || finished;
         if let Some(record) = installed.as_ref().filter(|_| !repair) {
             if record.version == kept.version() && !swapped && record.kept == keeps {
-                if !pack::under_way(instance).await
+                if !pack::is_under_way(instance).await
                     && is_complete(&shared, instance, record).await?
                 {
                     return Ok(InstallOutcome::default());
@@ -555,5 +555,5 @@ async fn is_complete(
     record: &PackRecord,
 ) -> Result<bool, InstallError> {
     let game = record.game()?;
-    Ok(record.intact(instance).await && is_ready(shared, &game).await?)
+    Ok(record.is_intact(instance).await && is_ready(shared, &game).await?)
 }

@@ -82,7 +82,7 @@ pub fn refresh_token_in(entry: &str) -> Option<&str> {
         .map(|(_, refresh_token)| refresh_token)
 }
 
-pub fn same_player(uuid: &str, other: &str) -> bool {
+pub fn is_same_player(uuid: &str, other: &str) -> bool {
     plain_uuid(uuid) == plain_uuid(other)
 }
 
@@ -250,11 +250,11 @@ mod tests {
 
     #[test]
     fn player_ids_match_with_or_without_dashes() {
-        assert!(same_player(
+        assert!(is_same_player(
             "01234567-89ab-cdef-0123-456789abcdef",
             "0123456789ABCDEF0123456789abcdef"
         ));
-        assert!(!same_player("abc", "abd"));
+        assert!(!is_same_player("abc", "abd"));
     }
 
     #[test]

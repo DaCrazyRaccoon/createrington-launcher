@@ -264,7 +264,7 @@ impl Auth {
             None => self.prove_identity(minecraft_token, profile).await?,
         };
         if let AppAnswer::Member(session) = &answer {
-            if !app::same_player(&session.player.minecraft_uuid, &profile.uuid) {
+            if !app::is_same_player(&session.player.minecraft_uuid, &profile.uuid) {
                 log::error!("the app answered with the session of another player");
                 return Err(AuthError::AppUnavailable);
             }

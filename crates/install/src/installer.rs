@@ -303,7 +303,7 @@ impl Installer {
         self.backoffs().fingerprints_failed_at = Some(Instant::now());
     }
 
-    pub(crate) fn asked_about(&self, version: &str) -> bool {
+    pub(crate) fn has_asked_about(&self, version: &str) -> bool {
         self.backoffs().details_asked.as_deref() == Some(version)
     }
 
@@ -312,7 +312,7 @@ impl Installer {
     }
 
     /// Whether the run that is on is a repair.
-    pub(crate) fn repairing(&self) -> bool {
+    pub(crate) fn is_repairing(&self) -> bool {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.repair && self.running.is_claimed()
     }
@@ -392,7 +392,7 @@ impl Installer {
         };
         let _describing = self.naming.describing.lock().await;
         let folder = self.instance.folder();
-        if !matches!(pack::record(folder).await, Ok(None)) || pack::under_way(folder).await {
+        if !matches!(pack::record(folder).await, Ok(None)) || pack::is_under_way(folder).await {
             return;
         }
         match self.shared.instances.name_folder(&self.instance.id).await {

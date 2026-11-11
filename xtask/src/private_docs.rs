@@ -126,7 +126,7 @@ struct Checker<'a> {
 }
 
 impl Checker<'_> {
-    fn private(&self, vis: &Visibility) -> bool {
+    fn counts_as_private(&self, vis: &Visibility) -> bool {
         self.in_fn_body || is_private(vis)
     }
 
@@ -146,7 +146,7 @@ impl Checker<'_> {
     }
 
     fn flag_if_private(&mut self, attrs: &[Attribute], vis: &Visibility, kind: &str, name: &str) {
-        if self.private(vis) {
+        if self.counts_as_private(vis) {
             self.flag(attrs, kind, name);
         }
     }
@@ -196,7 +196,7 @@ impl Checker<'_> {
             }
             Item::Enum(item) => {
                 let name = item.ident.to_string();
-                let private = self.private(&item.vis);
+                let private = self.counts_as_private(&item.vis);
                 if private {
                     self.flag(&item.attrs, "enum", &name);
                 }
@@ -210,7 +210,7 @@ impl Checker<'_> {
             }
             Item::Trait(item) => {
                 let name = item.ident.to_string();
-                let private = self.private(&item.vis);
+                let private = self.counts_as_private(&item.vis);
                 if private {
                     self.flag(&item.attrs, "trait", &name);
                 }
@@ -254,7 +254,7 @@ impl Checker<'_> {
             }
             Item::Mod(item) => {
                 let name = item.ident.to_string();
-                let private = self.private(&item.vis);
+                let private = self.counts_as_private(&item.vis);
                 if private {
                     self.flag(&item.attrs, "module", &name);
                 }
@@ -298,7 +298,7 @@ impl Checker<'_> {
                 .ident
                 .as_ref()
                 .map_or_else(|| index.to_string(), ToString::to_string);
-            let private = private_owner.unwrap_or_else(|| self.private(&field.vis));
+            let private = private_owner.unwrap_or_else(|| self.counts_as_private(&field.vis));
             if private {
                 self.flag(&field.attrs, "field", &format!("{owner}.{name}"));
             }

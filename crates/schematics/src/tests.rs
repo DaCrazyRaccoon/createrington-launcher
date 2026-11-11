@@ -293,7 +293,7 @@ async fn the_view_carries_the_blocks_and_how_they_look_from_the_jars() {
         .map(|block| block.listed_as.as_deref())
         .collect();
     assert_eq!(rows, [None, Some("create:shaft"), Some("minecraft:stone")]);
-    assert!(schematics.shown(&instance, Some("1.21.1")).await);
+    assert!(schematics.is_shown(&instance, Some("1.21.1")).await);
 
     let refused = schematics
         .view(&instance, "ship.nbt", "1.20.1", Swaps::new())
@@ -532,16 +532,16 @@ async fn the_section_shows_with_create_or_with_a_schematic_in_the_folder() {
     let dir = scratch("shown");
     let instance = instance_in(&dir).await;
     let schematics = Schematics::new(shared(&dir), dir.join("cache"));
-    assert!(!schematics.shown(&instance, Some("1.21.1")).await);
-    assert!(!schematics.shown(&instance, None).await);
+    assert!(!schematics.is_shown(&instance, Some("1.21.1")).await);
+    assert!(!schematics.is_shown(&instance, None).await);
     let folder = Schematics::folder(&instance);
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
-    assert!(schematics.shown(&instance, None).await);
+    assert!(schematics.is_shown(&instance, None).await);
     fs::remove_file(folder.join("ship.nbt")).unwrap();
     add_create(&instance);
-    assert!(!schematics.shown(&instance, None).await);
-    assert!(schematics.shown(&instance, Some("1.21.1")).await);
+    assert!(!schematics.is_shown(&instance, None).await);
+    assert!(schematics.is_shown(&instance, Some("1.21.1")).await);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -632,7 +632,7 @@ async fn live_view_of_every_schematic_of_a_real_instance() {
         .unwrap();
     let schematics = Schematics::new(shared, std::env::temp_dir().join("launcher-live-cache"));
     let started = std::time::Instant::now();
-    assert!(schematics.shown(&instance, Some(&version)).await);
+    assert!(schematics.is_shown(&instance, Some(&version)).await);
     println!("index and shown in {:?}", started.elapsed());
     for schematic in schematics.list(&instance).await.unwrap() {
         let started = std::time::Instant::now();

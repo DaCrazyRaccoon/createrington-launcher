@@ -30,7 +30,7 @@ const MEMBERSHIP_EVENT: &str = "membership";
 static VERBOSE: AtomicBool = AtomicBool::new(false);
 static CRASH_NOTE: OnceLock<CrashNote> = OnceLock::new();
 
-fn written(level: log::Level, target: &str, verbose: bool) -> bool {
+fn is_written(level: log::Level, target: &str, verbose: bool) -> bool {
     level <= log::Level::Info
         || (verbose
             && level == log::Level::Debug
@@ -51,7 +51,7 @@ pub fn log() -> TauriPlugin<Wry> {
         .targets([Target::new(TargetKind::Stdout), Target::new(file)])
         .level(log::LevelFilter::Debug)
         .filter(|metadata| {
-            written(
+            is_written(
                 metadata.level(),
                 metadata.target(),
                 VERBOSE.load(Ordering::Relaxed),
@@ -166,12 +166,12 @@ mod tests {
     fn debug_lines_are_written_only_for_the_launcher_and_only_when_verbose() {
         use log::Level::{Debug, Info, Trace, Warn};
 
-        assert!(written(Info, "reqwest::connect", false));
-        assert!(written(Warn, "launcher_install::download", false));
-        assert!(!written(Debug, "launcher_install::download", false));
-        assert!(written(Debug, "launcher_install::download", true));
-        assert!(written(Debug, "createrington_launcher::commands", true));
-        assert!(!written(Debug, "reqwest::connect", true));
-        assert!(!written(Trace, "launcher_install::download", true));
+        assert!(is_written(Info, "reqwest::connect", false));
+        assert!(is_written(Warn, "launcher_install::download", false));
+        assert!(!is_written(Debug, "launcher_install::download", false));
+        assert!(is_written(Debug, "launcher_install::download", true));
+        assert!(is_written(Debug, "createrington_launcher::commands", true));
+        assert!(!is_written(Debug, "reqwest::connect", true));
+        assert!(!is_written(Trace, "launcher_install::download", true));
     }
 }

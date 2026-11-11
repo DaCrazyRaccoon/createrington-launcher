@@ -87,8 +87,8 @@ fn neoforge_for_minecraft_1_20_1_lies_under_the_forge_artifact_named_like_forge(
 #[test]
 fn neoforge_was_never_made_before_minecraft_1_20_1() {
     for minecraft in ["1.20", "1.19.4", "1.19", "1.16.5", "1.12.2", "1.7.10"] {
-        assert!(!Family::NeoForge.made_for(minecraft), "{minecraft}");
-        assert!(Family::Forge.made_for(minecraft), "{minecraft}");
+        assert!(!Family::NeoForge.is_made_for(minecraft), "{minecraft}");
+        assert!(Family::Forge.is_made_for(minecraft), "{minecraft}");
     }
     for minecraft in [
         "1.20.1",
@@ -99,7 +99,7 @@ fn neoforge_was_never_made_before_minecraft_1_20_1() {
         "26.1",
         "26.3.1",
     ] {
-        assert!(Family::NeoForge.made_for(minecraft), "{minecraft}");
+        assert!(Family::NeoForge.is_made_for(minecraft), "{minecraft}");
     }
 }
 const UNIVERSAL: &str = "net.neoforged:neoforge:21.1.249:universal";

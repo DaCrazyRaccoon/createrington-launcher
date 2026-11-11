@@ -97,7 +97,7 @@ pub use storage::{InstanceUsage, StorageUsage};
 pub use tidy::Tidied;
 pub use upkeep::{clear_marked_webview, CacheUsage};
 pub use versions::{PackAction, PackState, PackVersion, PackVersions, ReleaseGame, Versions};
-pub use world_lock::{world_open, SESSION_LOCK};
+pub use world_lock::{is_world_open, SESSION_LOCK};
 
 #[cfg(test)]
 pub(crate) mod testing {

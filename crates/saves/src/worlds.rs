@@ -94,7 +94,7 @@ fn world_of(path: &Path, folder: String, game_running: bool) -> World {
             .ok()
             .filter(fs::Metadata::is_file)
             .map(|metadata| modified_at(&metadata)),
-        in_game: game_running && launcher_install::world_open(path),
+        in_game: game_running && launcher_install::is_world_open(path),
         damaged,
         folder,
     }

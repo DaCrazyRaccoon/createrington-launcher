@@ -945,7 +945,7 @@ async fn a_start_leaves_launcher_settings_it_cannot_read_as_they_are() {
     assert!(launcher_file.is_dir());
     assert_eq!(std::fs::read(&instance_file).unwrap(), older);
     assert_eq!(game.last_played(&instance).await, None);
-    assert!(!part_files_in(&dir));
+    assert!(!has_part_files(&dir));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -996,7 +996,7 @@ async fn a_setting_is_not_stored_over_settings_that_cannot_be_read() {
     }
     assert!(launcher_file.is_dir());
     assert!(instance_file.is_dir());
-    assert!(!part_files_in(&dir));
+    assert!(!has_part_files(&dir));
     assert!(game.launcher_settings().await.discord_presence);
     assert_eq!(game.opening().await.last, LastView::Library);
     assert!(!game.content_management(&instance).await);
@@ -1030,7 +1030,7 @@ async fn a_setting_is_not_stored_over_settings_another_program_holds() {
     drop(held);
     assert_eq!(std::fs::read(&launcher_file).unwrap(), stored);
     assert!(!instance.folder().join("launcher.json").exists());
-    assert!(!part_files_in(&dir));
+    assert!(!has_part_files(&dir));
 
     assert!(
         !game
@@ -1047,7 +1047,7 @@ async fn a_setting_is_not_stored_over_settings_another_program_holds() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn part_files_in(dir: &Path) -> bool {
+fn has_part_files(dir: &Path) -> bool {
     walkdir(dir).any(|path| {
         path.extension()
             .is_some_and(|extension| extension == "part")

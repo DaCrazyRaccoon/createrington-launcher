@@ -113,7 +113,7 @@ async fn install_after_a_removal_that_stopped_halfway_clears_the_old_release_awa
         ["create-6.0.7.jar", "jei.jar"]
     );
     assert!(!instance.join("kubejs/startup.js").exists());
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
     assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
     let _ = std::fs::remove_dir_all(&instance);
 }

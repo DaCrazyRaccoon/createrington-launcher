@@ -201,7 +201,7 @@ async fn installed(
     let Some(found) = marker::read_shared::<FabricRecord>(&place.marker).await? else {
         return Ok(None);
     };
-    if !marker::files_in_place(shared, found.record.files).await {
+    if !marker::are_files_in_place(shared, found.record.files).await {
         log::warn!(
             "{} has lost files",
             name(family, version, minecraft_version)

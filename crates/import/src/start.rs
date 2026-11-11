@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use launcher_api::{PackOffer, ProjectSource};
 use launcher_content::ContentSource;
 use launcher_install::{
-    world_open, Carry, InstallError, Installers, Instance, InstanceProject, Instances,
+    is_world_open, Carry, InstallError, Installers, Instance, InstanceProject, Instances,
 };
 use serde::Serialize;
 
@@ -34,7 +34,7 @@ pub async fn start<S: ContentSource>(
 ) -> Result<Started, ImportError> {
     let folder = PathBuf::from(&found.folder);
     let label = found.launcher.label();
-    if kinds.contains(&Kind::Worlds) && any_world_open(&folder).await {
+    if kinds.contains(&Kind::Worlds) && is_any_world_open(&folder).await {
         return Err(InstallError::WorldOpen(label.to_owned()).into());
     }
     let entries = entries_of(found, kinds).await?;
@@ -101,12 +101,12 @@ async fn entries_of(found: &Found, kinds: &[Kind]) -> Result<Vec<String>, Import
     .map_err(|source| ImportError::Unreadable { launcher, source })
 }
 
-async fn any_world_open(folder: &Path) -> bool {
+async fn is_any_world_open(folder: &Path) -> bool {
     let folder = folder.to_owned();
     tokio::task::spawn_blocking(move || {
         worlds_in(&folder)
             .iter()
-            .any(|world| world_open(&folder.join("saves").join(world)))
+            .any(|world| is_world_open(&folder.join("saves").join(world)))
     })
     .await
     .unwrap_or(false)
