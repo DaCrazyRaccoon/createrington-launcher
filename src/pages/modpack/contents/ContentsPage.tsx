@@ -1,25 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  Button,
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  Skeleton,
-  Switch,
-  Tabs,
-} from "@createrington/ui";
-import {
-  ArrowUp,
-  Download,
-  Ellipsis,
-  FileUp,
-  LoaderCircle,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { Button, Tabs } from "@createrington/ui";
+import { FileUp, Plus } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
@@ -28,16 +9,10 @@ import { useRowWindow } from "@/hooks/use-row-window";
 import {
   contentKey,
   detailProjectOf,
-  displayName,
-  isCustom,
   isReplaceable,
   KIND_OF_FOLDER,
   matches,
-  siteOf,
-  updateLabel,
-  versionOf,
   type ContentRow,
-  type ContentUpdateRow,
   type PackFolder,
 } from "@/lib/contents";
 import type { CurseforgeAccess } from "@/lib/curseforge";
@@ -47,17 +22,12 @@ import {
   type DroppedFiles,
 } from "@/pages/modpack/contents/components/AddContentDialog";
 import { useFileDrop } from "@/pages/modpack/contents/hooks/use-file-drop";
-import { ContentIcon, PackageTile, SitePill } from "@/components/content-tiles";
 import { ContentDetailDialog } from "@/pages/modpack/contents/components/ContentDetailDialog";
-import {
-  DataTable,
-  DataTableScroller,
-  type DataTableColumn,
-} from "@/components/ui/data-table";
+import { ContentTable } from "@/pages/modpack/contents/components/ContentTable";
+import { DataTableScroller } from "@/components/ui/data-table";
 import { DeleteContentDialog } from "@/pages/modpack/contents/components/DeleteContentDialog";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
-import { Pill } from "@/components/ui/pill";
 import { SearchField } from "@/components/ui/search-field";
 import { Count } from "@/components/ui/count";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
@@ -87,168 +57,13 @@ const TABS: { id: Kind; label: string }[] = [
   { id: "shaderpacks", label: "Shaders" },
 ];
 
-const EDGE_PADDING = 24;
-const LOADING_ROWS = 8;
 const ROW_HEIGHT = 53;
 const ROW_SIZES = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
-const CONTROLS_WIDTH = 114;
 
 const TABS_SLOT =
   "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
-
-const HEAD_CELL =
-  "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
-
-function NameCell({ item }: { item: ContentRow }) {
-  const site = siteOf(item);
-  if (!site) {
-    return (
-      <div className="flex min-w-0 items-center gap-3">
-        <PackageTile />
-        <div className="flex h-9 min-w-0 flex-col justify-center">
-          <span className="truncate font-medium">{item.name}</span>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="flex min-w-0 items-center gap-3">
-      <ContentIcon
-        key={item.iconUrl ?? item.logoUrl ?? ""}
-        sources={[item.iconUrl, item.logoUrl]}
-      />
-      <div className="flex min-w-0 flex-col">
-        <span className="truncate font-medium">{item.title}</span>
-        <span className="text-muted-foreground flex h-5 min-w-0 items-center gap-1.5 text-xs">
-          <SitePill site={site} />
-          {item.author && <span className="truncate">{item.author}</span>}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function VersionCell({
-  item,
-  update,
-  updating,
-}: {
-  item: ContentRow;
-  update: ContentUpdateRow | undefined;
-  updating: boolean;
-}) {
-  if (updating) {
-    return (
-      <span className="text-muted-foreground flex items-center gap-1.5">
-        <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
-        Updating
-      </span>
-    );
-  }
-  const version = versionOf(item);
-  if (!version && !update) return null;
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span
-        className={
-          version ? "min-w-0 truncate" : "text-muted-foreground shrink-0"
-        }
-      >
-        {version ?? "-"}
-      </span>
-      {update && (
-        <span className="text-primary flex min-w-0 items-center gap-0.5">
-          <ArrowUp className="size-3.5 shrink-0" />
-          <span className="truncate">{updateLabel(update, item.name)}</span>
-        </span>
-      )}
-    </div>
-  );
-}
-
-function OriginCell({ item }: { item: ContentRow }) {
-  if (!isCustom(item)) {
-    return <span className="text-muted-foreground">Modpack</span>;
-  }
-  return <Pill tone="primary">Custom</Pill>;
-}
-
-interface RowControlsProps {
-  item: ContentRow;
-  enabled: boolean;
-  update: ContentUpdateRow | undefined;
-  blocked: boolean;
-  onSwitch: ContentActions["switchOn"];
-  onUpdate: ContentActions["update"];
-  onDelete: ContentActions["askDelete"];
-}
-
-function RowControls({
-  item,
-  enabled,
-  update,
-  blocked,
-  onSwitch,
-  onUpdate,
-  onDelete,
-}: RowControlsProps) {
-  const label = displayName(item);
-
-  return (
-    <span className="inline-flex items-center gap-2">
-      <Switch
-        checked={enabled}
-        disabled={blocked}
-        className="disabled:cursor-default"
-        aria-label={`${label} enabled`}
-        onCheckedChange={(on) => onSwitch(item, on)}
-      />
-      <span className="flex w-9.5 justify-center">
-        {update ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Actions for ${label}`}
-                disabled={blocked}
-              >
-                <Ellipsis />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-44">
-              <DropdownMenuItem onSelect={() => onUpdate(item, update)}>
-                <Download />
-                Update to {updateLabel(update, item.name)}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={() => onDelete(item)}
-              >
-                <Trash2 />
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : (
-          <Button
-            variant="outline"
-            tone="destructive"
-            size="sm"
-            aria-label={`Delete ${label}`}
-            disabled={blocked}
-            onClick={() => onDelete(item)}
-          >
-            <Trash2 />
-          </Button>
-        )}
-      </span>
-    </span>
-  );
-}
 
 export function ContentsPage({
   instance,
@@ -269,7 +84,7 @@ export function ContentsPage({
   const [detail, setDetail] = useState<ContentRow | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const blocked = action.contentLocked;
-  const { switched, updating, removing, switchOn, update, askDelete } = actions;
+  const { updating, update } = actions;
   const twins = contents.twins;
   const rowKeyOf = useCallback(
     (item: ContentRow) => contentKey(item.path, twins),
@@ -305,92 +120,6 @@ export function ContentsPage({
   const byPath = useMemo(
     () => new Map(contents.items.map((item) => [item.path, item])),
     [contents.items],
-  );
-
-  const columns = useMemo<DataTableColumn<ContentRow>[]>(() => {
-    const shown: DataTableColumn<ContentRow>[] = [
-      {
-        key: "name",
-        header: "Name",
-        width: 240,
-        grow: 3,
-        render: (item) => <NameCell item={item} />,
-        skeleton: () => (
-          <div className="flex items-center gap-3">
-            <Skeleton className="size-7 shrink-0 rounded-md" />
-            <div className="flex flex-col gap-1.5">
-              <Skeleton className="h-3.5 w-36" />
-              <Skeleton className="h-3 w-24" />
-            </div>
-          </div>
-        ),
-      },
-      {
-        key: "version",
-        header: "Version",
-        width: 180,
-        grow: 2,
-        render: (item) => (
-          <VersionCell
-            item={item}
-            update={updates.get(rowKeyOf(item))}
-            updating={updating.has(rowKeyOf(item))}
-          />
-        ),
-      },
-      {
-        key: "origin",
-        header: "Origin",
-        width: 120,
-        grow: 1,
-        render: (item) => <OriginCell item={item} />,
-      },
-    ];
-    if (managed) {
-      shown.push({
-        key: "controls",
-        header: <span className="sr-only">Actions</span>,
-        width: CONTROLS_WIDTH,
-        grow: 0,
-        align: "right",
-        cellClassName: "overflow-visible",
-        render: (item) => {
-          const key = rowKeyOf(item);
-          return (
-            <RowControls
-              item={item}
-              enabled={switched.get(key) ?? item.enabled}
-              update={updates.get(key)}
-              blocked={blocked || updating.has(key) || removing.has(key)}
-              onSwitch={switchOn}
-              onUpdate={update}
-              onDelete={askDelete}
-            />
-          );
-        },
-      });
-    }
-    return shown;
-  }, [
-    updates,
-    switched,
-    updating,
-    removing,
-    rowKeyOf,
-    blocked,
-    managed,
-    switchOn,
-    update,
-    askDelete,
-  ]);
-
-  const rowClass = useCallback(
-    (item: ContentRow) =>
-      cn(
-        !(switched.get(rowKeyOf(item)) ?? item.enabled) && "opacity-60",
-        !detailProjectOf(item) && "cursor-default",
-      ),
-    [switched, rowKeyOf],
   );
 
   const openDetail = useCallback((item: ContentRow) => {
@@ -505,20 +234,18 @@ export function ContentsPage({
             ) : !contents.loading && shown.length === 0 ? (
               <EmptyState>Nothing matches.</EmptyState>
             ) : (
-              <DataTable
-                columns={columns}
+              <ContentTable
                 rows={shown.slice(start, end)}
-                rowKey={rowKeyOf}
-                rowClassName={rowClass}
-                onRowClick={openDetail}
+                loading={contents.loading}
                 spacers={spacers}
                 firstIndex={start}
                 rowHeight={ROW_HEIGHT}
-                edgePadding={EDGE_PADDING}
-                headerClassName="[&_tr]:border-b-0"
-                headCellClassName={HEAD_CELL}
-                loading={contents.loading}
-                loadingRows={LOADING_ROWS}
+                rowKeyOf={rowKeyOf}
+                updates={updates}
+                actions={actions}
+                blocked={blocked}
+                managed={managed}
+                onOpen={openDetail}
               />
             )}
           </DataTableScroller>
