@@ -3,7 +3,7 @@ import { Button, Skeleton } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useToday } from "@/hooks/use-today";
-import { takenAt, type ScreenshotRow } from "@/lib/screenshots";
+import { dateOf, type ScreenshotRow } from "@/lib/screenshots";
 import { whenLabel } from "@/lib/when";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
@@ -90,7 +90,7 @@ export function ScreenshotsPage({
   const rows = screenshots.rows;
   const shown = shownIndex(viewing, rows);
   const labelOf = (screenshot: ScreenshotRow) =>
-    whenLabel(takenAt(screenshot), now);
+    whenLabel(dateOf(screenshot), now);
   const view = (index: number) => {
     if (rows?.[index]) setViewing({ name: rows[index].name, index });
   };

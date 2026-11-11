@@ -112,7 +112,7 @@ fn non_empty(text: Option<String>) -> Option<String> {
     text.filter(|text| !text.trim().is_empty())
 }
 
-fn well_formed(id: &str) -> bool {
+fn is_well_formed(id: &str) -> bool {
     !id.is_empty()
         && id != "."
         && id != ".."
@@ -249,7 +249,7 @@ impl Modrinth {
             Err(ContentError::NotFound { .. }) => return Ok(None),
             Err(error) => return Err(error),
         };
-        if !well_formed(&version.project_id) {
+        if !is_well_formed(&version.project_id) {
             return Ok(None);
         }
         let project: ProjectAnswer = match self
@@ -365,7 +365,7 @@ impl ContentSource for Modrinth {
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
         let mut asked: Vec<&str> = Vec::new();
         for id in ids {
-            if well_formed(id) && !asked.contains(id) {
+            if is_well_formed(id) && !asked.contains(id) {
                 asked.push(id);
             }
         }
@@ -393,7 +393,7 @@ impl ContentSource for Modrinth {
     }
 
     async fn project_details(&self, id: &str) -> Result<ProjectDetails, ContentError> {
-        if !well_formed(id) {
+        if !is_well_formed(id) {
             return Err(not_found());
         }
         let answer: ProjectAnswer = self.get(&format!("/project/{id}"), &[]).await?;
@@ -442,7 +442,7 @@ impl ContentSource for Modrinth {
         target: &ContentTarget,
         page: ContentPage,
     ) -> Result<ContentFiles, ContentError> {
-        if !well_formed(project_id) {
+        if !is_well_formed(project_id) {
             return Err(not_found());
         }
         if let Some(files) = self.remembered_listing(project_id, target) {
@@ -476,7 +476,7 @@ impl ContentSource for Modrinth {
     }
 
     async fn file(&self, id: &str) -> Result<ContentFile, ContentError> {
-        if !well_formed(id) {
+        if !is_well_formed(id) {
             return Err(not_found());
         }
         let version: Version = self.get(&format!("/version/{id}"), &[]).await?;
@@ -491,7 +491,7 @@ impl ContentSource for Modrinth {
     async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
         let mut asked: Vec<String> = Vec::new();
         for id in ids {
-            if well_formed(id) && !asked.iter().any(|known| known == id) {
+            if is_well_formed(id) && !asked.iter().any(|known| known == id) {
                 asked.push((*id).to_owned());
             }
         }
@@ -517,7 +517,7 @@ impl ContentSource for Modrinth {
         project_id: &str,
         file_id: &str,
     ) -> Result<Option<String>, ContentError> {
-        if !well_formed(project_id) || !well_formed(file_id) {
+        if !is_well_formed(project_id) || !is_well_formed(file_id) {
             return Err(not_found());
         }
         let version: Version = self.get(&format!("/version/{file_id}"), &[]).await?;

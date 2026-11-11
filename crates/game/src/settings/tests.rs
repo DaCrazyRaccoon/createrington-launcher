@@ -382,8 +382,8 @@ async fn jvm_settings_are_stored_unless_the_default_and_unknown_ones_read_as_the
     let read: InstanceSettings = load(&path).await;
     assert_eq!(read.unknown["garbageCollector"], "zgc");
     assert_eq!(read.extra_jvm_flags_on, None);
-    assert!(!read.flags_own());
-    assert!(!read.environment_own());
+    assert!(!read.uses_own_flags());
+    assert!(!read.uses_own_environment());
     assert_eq!(read.custom_memory_mb, Some(6144));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -397,12 +397,12 @@ fn own_flags_follow_the_text_unless_the_file_says_and_a_choice_the_text_says_is_
         environment_on: on,
         ..InstanceSettings::default()
     };
-    assert!(!typed("", None).flags_own());
-    assert!(typed("-XX:+UseZGC", None).flags_own());
-    assert!(typed("", Some(true)).flags_own());
-    assert!(!typed("-XX:+UseZGC", Some(false)).flags_own());
-    assert!(typed("A=1", None).environment_own());
-    assert!(!typed("A=1", Some(false)).environment_own());
+    assert!(!typed("", None).uses_own_flags());
+    assert!(typed("-XX:+UseZGC", None).uses_own_flags());
+    assert!(typed("", Some(true)).uses_own_flags());
+    assert!(!typed("-XX:+UseZGC", Some(false)).uses_own_flags());
+    assert!(typed("A=1", None).uses_own_environment());
+    assert!(!typed("A=1", Some(false)).uses_own_environment());
 
     let mut said = typed("-XX:+UseZGC", Some(true));
     said.tidy();

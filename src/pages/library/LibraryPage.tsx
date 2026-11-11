@@ -116,7 +116,7 @@ export function LibraryPage({
   }
 
   function run(entry: LibraryEntry) {
-    if (entry.door === "apply") openApplyPage().catch(() => undefined);
+    if (entry.refusal === "apply") openApplyPage().catch(() => undefined);
     else onRun(entry.id);
   }
 

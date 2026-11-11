@@ -132,11 +132,11 @@ function planarInput(
   ];
 }
 
-function sprinting(keys: Set<string>): boolean {
+function isSprinting(keys: Set<string>): boolean {
   return keys.has("ControlLeft") || keys.has("ControlRight");
 }
 
-function shifting(keys: Set<string>): boolean {
+function isShifting(keys: Set<string>): boolean {
   return keys.has("ShiftLeft") || keys.has("ShiftRight");
 }
 
@@ -145,9 +145,9 @@ function wantedVelocity(
   keys: Set<string>,
   speed: number,
 ): Vec3 {
-  const pace = FLY_SPEED * speed * (sprinting(keys) ? SPRINT : 1);
+  const pace = FLY_SPEED * speed * (isSprinting(keys) ? SPRINT : 1);
   const [x, z] = planarInput(flight.yaw, keys, pace);
-  const rise = (keys.has("Space") ? 1 : 0) - (shifting(keys) ? 1 : 0);
+  const rise = (keys.has("Space") ? 1 : 0) - (isShifting(keys) ? 1 : 0);
   return [x, rise * pace, z];
 }
 
@@ -246,9 +246,9 @@ export function useSchematicCamera({
       const w = walker.current;
       if (!w) return;
       const body = w.body;
-      const pace = sprinting(m.keys)
+      const pace = isSprinting(m.keys)
         ? SPRINT_SPEED
-        : shifting(m.keys)
+        : isShifting(m.keys)
           ? SNEAK_SPEED
           : WALK_SPEED;
       const [wantedX, wantedZ] = planarInput(w.yaw, m.keys, pace);

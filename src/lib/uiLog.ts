@@ -50,7 +50,7 @@ export function commandFailureText(command: string, error: unknown): string {
   return `${command} failed: ${kind}`;
 }
 
-function firstReport(error: unknown): boolean {
+function isFirstReport(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return true;
   if (reported.has(error)) return false;
   reported.add(error);
@@ -77,12 +77,12 @@ export function logError(
   error: unknown,
   context = "",
 ): void {
-  if (!firstReport(error)) return;
+  if (!isFirstReport(error)) return;
   logFromUi(level, source, `${describeError(error)}${context}`);
 }
 
 export function logCommandFailure(command: string, error: unknown): void {
-  firstReport(error);
+  isFirstReport(error);
   logFromUi("warn", "command", commandFailureText(command, error));
 }
 

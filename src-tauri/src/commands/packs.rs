@@ -9,7 +9,7 @@ use launcher_install::{
 use launcher_shortcuts::Icons;
 use tauri::{AppHandle, Manager, State};
 
-use super::{instance_at_rest, page_of, site_of, tidy_shared};
+use super::{instance_if_not_running, page_of, site_of, tidy_shared};
 
 #[tauri::command]
 pub async fn packs_list(auth: State<'_, Auth>) -> Result<Vec<PackOffer>, InstallFailure> {
@@ -130,7 +130,7 @@ pub async fn pack_remove(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    let instance = instance_if_not_running(&instance, &instances, &game).await?;
     installers.remove(&instance).await?;
     game.remove_logs(&instance).await;
     if let Err(error) = app.state::<Icons>().forget(&instance.id.to_string()).await {

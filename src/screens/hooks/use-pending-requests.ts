@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Page } from "@/hooks/use-navigation";
-import { runsOn, type OpenIntent } from "@/lib/mainAction";
+import { runsAtOnce, type OpenIntent } from "@/lib/mainAction";
 import type { LaunchRequest } from "@/lib/shortcuts";
 import { showFailure } from "@/lib/toasts";
 import { showWindow } from "@/lib/window";
@@ -60,7 +60,9 @@ export function usePendingRequests({
     action.checked &&
     !action.busy;
   const runsNow =
-    runHere && pendingRun !== null && runsOn(pendingRun.intent, action.action);
+    runHere &&
+    pendingRun !== null &&
+    runsAtOnce(pendingRun.intent, action.action);
   useEffect(() => {
     if (!runHere) return;
     onRan();

@@ -112,7 +112,7 @@ function isUpper(char: string | undefined): boolean {
   return char !== undefined && char !== char.toLowerCase();
 }
 
-function atWordBoundary(text: string, start: number, end: number): boolean {
+function isAtWordBoundary(text: string, start: number, end: number): boolean {
   const before = text[start - 1];
   const after = text[end];
   const startsClean =
@@ -130,7 +130,7 @@ function withoutWord(text: string, word: string): string {
     const at = lower.indexOf(needle, from);
     if (at === -1) break;
     const end = at + word.length;
-    if (atWordBoundary(text, at, end)) {
+    if (isAtWordBoundary(text, at, end)) {
       return `${text.slice(0, at)} ${text.slice(end)}`;
     }
     from = at + 1;

@@ -53,7 +53,7 @@ impl Notifications {
     }
 
     /// Whether `notice` becomes a desktop notification while the window is in the background.
-    pub fn on_desktop(&self, notice: Notice) -> bool {
+    pub fn shows_on_desktop(&self, notice: Notice) -> bool {
         self.desktop && self.wants(notice)
     }
 }
@@ -78,8 +78,8 @@ mod tests {
         };
 
         assert!(!quiet.wants(Notice::Crash));
-        assert!(!quiet.on_desktop(Notice::Crash));
-        assert!(quiet.on_desktop(Notice::Failure));
+        assert!(!quiet.shows_on_desktop(Notice::Crash));
+        assert!(quiet.shows_on_desktop(Notice::Failure));
     }
 
     #[test]
@@ -96,7 +96,7 @@ mod tests {
             Notice::Failure,
         ] {
             assert!(inside.wants(notice));
-            assert!(!inside.on_desktop(notice));
+            assert!(!inside.shows_on_desktop(notice));
         }
     }
 }

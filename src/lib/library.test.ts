@@ -7,7 +7,7 @@ import {
   newestPlays,
   shownAfter,
   sorted,
-  startedNow,
+  withPlayStart,
   startView,
 } from "./library";
 
@@ -138,11 +138,11 @@ describe("newestPlays", () => {
   });
 });
 
-describe("startedNow", () => {
+describe("withPlayStart", () => {
   test("notes a start in whole seconds and never moves a later one back", () => {
-    expect(startedNow({ a: 100 }, "a", 2_500)).toEqual({ a: 100 });
-    expect(startedNow({ a: 1 }, "a", 2_500)).toEqual({ a: 2 });
-    expect(startedNow({}, "b", 7_999)).toEqual({ b: 7 });
+    expect(withPlayStart({ a: 100 }, "a", 2_500)).toEqual({ a: 100 });
+    expect(withPlayStart({ a: 1 }, "a", 2_500)).toEqual({ a: 2 });
+    expect(withPlayStart({}, "b", 7_999)).toEqual({ b: 7 });
   });
 });
 

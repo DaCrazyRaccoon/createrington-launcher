@@ -3,7 +3,7 @@ export interface History<T> {
   index: number;
 }
 
-export function startedAt<T>(first: T): History<T> {
+export function historyOf<T>(first: T): History<T> {
   return { entries: [first], index: 0 };
 }
 

@@ -246,7 +246,7 @@ function dayOf(date: Date): number {
   ).getTime();
 }
 
-export function playedOn(seconds: number | null, now: Date): string {
+export function lastPlayedLabel(seconds: number | null, now: Date): string {
   if (seconds === null) return "Never played";
   const at = new Date(seconds * MS_PER_SECOND);
   const days = Math.round((dayOf(now) - dayOf(at)) / MS_PER_DAY);

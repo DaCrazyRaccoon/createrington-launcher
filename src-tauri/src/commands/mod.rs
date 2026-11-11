@@ -29,7 +29,7 @@ use launcher_game::{Game, GameError};
 use launcher_install::{InstallError, Installers, Instance, InstanceId, Instances};
 use tauri::{AppHandle, Manager};
 
-async fn instance_at_rest(
+async fn instance_if_not_running(
     id: &InstanceId,
     instances: &Instances,
     game: &Game,
@@ -40,7 +40,7 @@ async fn instance_at_rest(
     instances.find(id).await
 }
 
-async fn all_at_rest(
+async fn instance_if_none_running(
     id: &InstanceId,
     instances: &Instances,
     game: &Game,

@@ -106,13 +106,13 @@ impl Game {
                     java: self.java.probe(path).await.ok(),
                 });
             }
-            if own.flags_own() {
+            if own.uses_own_flags() {
                 overrides.flags.push(OwnText {
                     instance: instance.clone(),
                     text: own.extra_jvm_flags.clone(),
                 });
             }
-            if own.environment_own() {
+            if own.uses_own_environment() {
                 overrides.environment.push(OwnText {
                     instance: instance.clone(),
                     text: own.environment.clone(),
@@ -123,7 +123,7 @@ impl Game {
                 (Hook::Wrapper, &mut overrides.wrapper),
                 (Hook::PostExit, &mut overrides.post_exit),
             ] {
-                if own.hook_own(hook) {
+                if own.uses_own_hook(hook) {
                     owners.push(OwnText {
                         instance: instance.clone(),
                         text: own.hook(hook).to_owned(),

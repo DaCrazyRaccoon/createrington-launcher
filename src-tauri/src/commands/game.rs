@@ -76,14 +76,14 @@ pub async fn game_start(
         (None, Some(world)) => Some(QuickPlay::World(world)),
         (None, None) => None,
     };
-    let at_rest = || {
+    let allowed = || {
         installers.game_allowed(&instance)?;
         match saves.is_changing(&instance.id) {
             true => Err(GameError::WorldInUse),
             false => Ok(()),
         }
     };
-    at_rest()?;
+    allowed()?;
     let player = Player::from(auth.player().await?);
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
@@ -146,14 +146,14 @@ pub async fn game_start(
     };
     let exit = game
         .play_when(
-            &instance, &profile, player, quick_play, at_rest, on_window, around,
+            &instance, &profile, player, quick_play, allowed, on_window, around,
         )
         .await;
     drop(shown);
     let ended_well = matches!(&exit, Ok(exit) if !exit.crashed);
     let back = game.during_game().await.back_after_game;
     let stays_away = ended_well && (quiet.unwrap_or(false) || !back);
-    let was_in_front = notify::in_front(&app);
+    let was_in_front = notify::is_in_front(&app);
     if put_away.load(Ordering::Relaxed) {
         match during.while_playing {
             WhilePlaying::Closed if ended_well && window::is_main_hidden(&app) => {

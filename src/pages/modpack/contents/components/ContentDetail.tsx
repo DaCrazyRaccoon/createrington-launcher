@@ -87,7 +87,7 @@ function fileNameOf(file: ContentFile): string {
   return file.fileName;
 }
 
-function always(): boolean {
+function everyFileFits(): boolean {
   return true;
 }
 
@@ -264,7 +264,7 @@ export function ContentDetail({
   refreshKey,
   wording = CONTENT_WORDING,
   versionLine = fileNameOf,
-  fits = always,
+  fits = everyFileFits,
   releases = "alpha",
   leadStat,
   onBack,

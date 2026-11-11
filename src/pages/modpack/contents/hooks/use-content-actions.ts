@@ -71,7 +71,11 @@ function started(now: Pending, keys: string[], items: ContentRow[]): Pending {
   return next;
 }
 
-function settledAt(now: Pending, keys: string[], items: ContentRow[]): Pending {
+function withSettled(
+  now: Pending,
+  keys: string[],
+  items: ContentRow[],
+): Pending {
   const next = new Map(now);
   for (const key of keys) {
     if (next.has(key)) next.set(key, items);
@@ -200,7 +204,7 @@ export function useContentActions(
           .then(() => {
             if (latest.current.instance !== of) return;
             const settled = latest.current.contents.items;
-            setUpdates((now) => settledAt(now, keys, settled));
+            setUpdates((now) => withSettled(now, keys, settled));
           })
           .catch((error: unknown) => {
             if (latest.current.instance !== of) return;
@@ -294,7 +298,7 @@ export function useContentActions(
       .then(() => {
         if (latest.current.instance !== of) return;
         const settled = latest.current.contents.items;
-        setRemovals((now) => settledAt(now, keys, settled));
+        setRemovals((now) => withSettled(now, keys, settled));
       })
       .catch((error: unknown) => {
         if (latest.current.instance !== of) return;

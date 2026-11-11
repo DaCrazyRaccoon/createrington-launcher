@@ -9,7 +9,7 @@ import {
   activeDownloads,
   forgetDownloads,
   getDownloadHistory,
-  getPendingDownloads,
+  pendingDownloadsNow,
   getRunningDownloads,
   onPendingDownloads,
   reportedInstance,
@@ -46,7 +46,7 @@ export function useDownloads(
   const [history, setHistory] = useState<DownloadEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const pending = useSyncExternalStore(onPendingDownloads, getPendingDownloads);
+  const pending = useSyncExternalStore(onPendingDownloads, pendingDownloadsNow);
   const busy = action.busy || pending.length > 0;
 
   useEffect(() => {

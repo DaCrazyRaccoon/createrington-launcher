@@ -154,7 +154,7 @@ export function textureSwaps(
   }));
 }
 
-function within([u0, v0, u1, v1]: Rect, limit: Rect): boolean {
+function isWithin([u0, v0, u1, v1]: Rect, limit: Rect): boolean {
   return (
     limit[0] >= u0 - INSIDE &&
     limit[1] >= v0 - INSIDE &&
@@ -183,7 +183,7 @@ export function swapTextures(mesh: Mesh, swaps: TextureSwap[]): void {
       seen.add(vertex);
       const { texture, textureLimit } = vertex;
       if (!texture || !textureLimit) continue;
-      const swap = swaps.find(({ from }) => within(from, textureLimit));
+      const swap = swaps.find(({ from }) => isWithin(from, textureLimit));
       if (!swap) continue;
       vertex.texture = moved(swap.from, swap.to, texture[0], texture[1]);
       vertex.textureLimit = [

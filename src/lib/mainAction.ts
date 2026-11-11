@@ -15,7 +15,7 @@ import type { Origin } from "./instances";
 
 export type Purpose = PackAction | "repair" | "remove" | "content";
 
-export type Door = "apply" | "banned" | null;
+export type Refusal = "apply" | "banned" | null;
 
 export type Activity =
   | { status: "idle" }
@@ -32,7 +32,7 @@ export type Retry = "action" | "release" | "repair" | "remove" | "check";
 
 export type OpenIntent = "open" | "run" | "install";
 
-export function runsOn(intent: OpenIntent, action: PackAction): boolean {
+export function runsAtOnce(intent: OpenIntent, action: PackAction): boolean {
   return intent === "run" || (intent === "install" && action === "install");
 }
 
@@ -94,7 +94,7 @@ const BUSY_LABELS: Record<Purpose, string> = {
   content: "Installing",
 };
 
-const DOOR_LABELS: Record<Exclude<Door, null>, string> = {
+const REFUSAL_LABELS: Record<Exclude<Refusal, null>, string> = {
   apply: "Apply to join",
   banned: "Not available",
 };
@@ -115,7 +115,7 @@ export function settled(state: PackState, before: PackState | null): PackState {
   return known ? { ...state, latest: before.latest } : state;
 }
 
-export function asksSite(
+export function canAskSite(
   origin: Origin,
   profile: Pick<Profile, "membership" | "appReachable">,
   curseforge: CurseforgeAccess | null,
@@ -133,11 +133,11 @@ export function asksSite(
   }
 }
 
-export function doorOf(
+export function refusalOf(
   ours: boolean,
   membership: Membership,
   action: PackAction,
-): Door {
+): Refusal {
   if (!ours || action === "play") return null;
   if (membership === "not-a-member") return "apply";
   if (membership === "banned") return "banned";
@@ -153,13 +153,13 @@ function busyLabel(activity: Extract<Activity, { status: "installing" }>) {
 export function buttonLabel(
   activity: Activity,
   pack: PackState | null,
-  door: Door = null,
+  refusal: Refusal = null,
 ) {
   if (activity.status === "installing") return busyLabel(activity);
   if (activity.status === "playing") {
     return activity.backingUp ? BACKING_UP : "Stop";
   }
-  if (door) return DOOR_LABELS[door];
+  if (refusal) return REFUSAL_LABELS[refusal];
   return ACTION_LABELS[actionOf(pack)];
 }
 

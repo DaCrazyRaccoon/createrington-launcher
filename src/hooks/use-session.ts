@@ -5,7 +5,7 @@ import {
   isTurnedAway,
   onMembershipChange,
   restoreSession,
-  samePlayer,
+  isSamePlayer,
   signIn,
   signOut,
   switchAccount,
@@ -60,7 +60,7 @@ function restoredView(): Promise<SessionView> {
     .catch(signedOut);
 }
 
-function unchanged(next: Profile, shown: Profile): boolean {
+function isUnchanged(next: Profile, shown: Profile): boolean {
   return (Object.keys(next) as (keyof Profile)[]).every(
     (key) => next[key] === shown[key],
   );
@@ -116,7 +116,7 @@ export function useSession(): Session {
       reloadAccounts();
       restoreSession()
         .then((profile) => {
-          if (profile && !samePlayer(profile.uuid, shown.uuid)) forgetPacks();
+          if (profile && !isSamePlayer(profile.uuid, shown.uuid)) forgetPacks();
           settle(
             asked,
             profile ? { status: "signed-in", profile } : signedOut(null),
@@ -163,8 +163,9 @@ export function useSession(): Session {
       restoreSession()
         .then((profile) => {
           if (asked !== turn.current) return;
-          if (profile && unchanged(profile, offline)) return;
-          if (profile && !samePlayer(profile.uuid, offline.uuid)) forgetPacks();
+          if (profile && isUnchanged(profile, offline)) return;
+          if (profile && !isSamePlayer(profile.uuid, offline.uuid))
+            forgetPacks();
           settle(
             asked,
             profile ? { status: "signed-in", profile } : signedOut(null),
@@ -174,7 +175,7 @@ export function useSession(): Session {
           getAccounts().then((listed) => {
             if (asked !== turn.current) return;
             const kept = listed.accounts.some((account) =>
-              samePlayer(account.uuid, offline.uuid),
+              isSamePlayer(account.uuid, offline.uuid),
             );
             if (!kept) settle(asked, signedOut(error));
           }),
@@ -224,7 +225,7 @@ export function useSession(): Session {
     signOut(account) {
       const active =
         view.status === "signed-in" &&
-        (account === undefined || samePlayer(account, view.profile.uuid));
+        (account === undefined || isSamePlayer(account, view.profile.uuid));
       if (active) forgetPacks();
       signOut(account)
         .then((next) => {

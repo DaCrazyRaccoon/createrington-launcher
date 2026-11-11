@@ -10,7 +10,7 @@ use launcher_api::{
 };
 use serde::Deserialize;
 
-use super::{json_list, non_empty, pagination, well_formed, Modrinth, SITE};
+use super::{is_well_formed, json_list, non_empty, pagination, Modrinth, SITE};
 use crate::error::ContentError;
 
 const LISTING_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
@@ -170,7 +170,7 @@ impl Modrinth {
         }
         let asked: Vec<String> = named
             .iter()
-            .filter(|version_id| well_formed(version_id))
+            .filter(|version_id| is_well_formed(version_id))
             .cloned()
             .collect();
         let mut projects: HashMap<String, String> = HashMap::new();

@@ -37,7 +37,7 @@ export function viewerAction(press: KeyPress): ViewerAction | null {
   return ACTIONS[press.key.toLowerCase()] ?? null;
 }
 
-export function typingIn(target: EventTarget | null): boolean {
+export function isTypingIn(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return (
     target.isContentEditable ||

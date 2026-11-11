@@ -27,7 +27,7 @@ import {
   type PendingRun,
 } from "@/screens/hooks/use-pending-requests";
 import { useViewSync } from "@/screens/hooks/use-view-sync";
-import { samePlayer, type Profile } from "@/lib/auth";
+import { isSamePlayer, type Profile } from "@/lib/auth";
 import { stopGame } from "@/lib/game";
 import type { Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
@@ -186,7 +186,7 @@ export function MainScreen({
 
   function signOutOf(account: string) {
     const last = session.accounts.every((each) =>
-      samePlayer(each.uuid, account),
+      isSamePlayer(each.uuid, account),
     );
     if (last && stays()) return;
     session.signOut(account);

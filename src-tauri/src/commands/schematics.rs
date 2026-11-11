@@ -77,7 +77,7 @@ pub async fn schematics_shown(
 ) -> Result<bool, SchematicsFailure> {
     let found = instances.find(&instance).await?;
     let version = installed_minecraft(&installers, &found).await;
-    Ok(schematics.shown(&found, version.as_deref()).await)
+    Ok(schematics.is_shown(&found, version.as_deref()).await)
 }
 
 #[tauri::command]

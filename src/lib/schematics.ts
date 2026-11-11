@@ -164,7 +164,7 @@ function familyCore(id: string): string[] {
   return wordsOf(id).slice(0, -1);
 }
 
-function coreAt(words: string[], core: string[]): number {
+function coreIndex(words: string[], core: string[]): number {
   return words.findIndex((_, start) =>
     core.every((word, offset) => words[start + offset] === word),
   );
@@ -181,7 +181,7 @@ export function familyMembers(from: string, used: string[]): string[] {
     (id) =>
       id !== from &&
       namespaceOf(id) === namespaceOf(from) &&
-      coreAt(wordsOf(id), core) >= 0,
+      coreIndex(wordsOf(id), core) >= 0,
   );
 }
 
@@ -197,7 +197,7 @@ export function familyOf(
   const into = familyCore(to);
   for (const id of familyMembers(from, used)) {
     const words = wordsOf(id);
-    const at = coreAt(words, core);
+    const at = coreIndex(words, core);
     const swapped = [
       ...words.slice(0, at),
       ...into,

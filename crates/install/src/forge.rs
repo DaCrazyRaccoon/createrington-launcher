@@ -76,10 +76,10 @@ impl Family {
         }
     }
 
-    fn made_for(self, minecraft_version: &str) -> bool {
+    fn is_made_for(self, minecraft_version: &str) -> bool {
         match self {
             Self::Forge => true,
-            Self::NeoForge => !before_neoforge(minecraft_version),
+            Self::NeoForge => !is_before_neoforge(minecraft_version),
         }
     }
 
@@ -217,7 +217,7 @@ impl Build<'_> {
     }
 }
 
-fn before_neoforge(minecraft_version: &str) -> bool {
+fn is_before_neoforge(minecraft_version: &str) -> bool {
     let mut parts = minecraft_version.split('.').map(str::parse::<u32>);
     match (parts.next(), parts.next(), parts.next()) {
         (Some(Ok(1)), Some(Ok(major)), minor) => {
@@ -289,7 +289,7 @@ async fn installed(
     let Some(found) = marker::read_shared::<ForgeRecord>(&place.marker).await? else {
         return Ok(None);
     };
-    if !marker::files_in_place(shared, found.record.files).await {
+    if !marker::are_files_in_place(shared, found.record.files).await {
         log::warn!("{} has lost files", build.name());
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);
@@ -346,7 +346,7 @@ async fn versions(
     family: Family,
     minecraft_version: &str,
 ) -> Result<Vec<LoaderVersion>, InstallError> {
-    if !family.made_for(minecraft_version) {
+    if !family.is_made_for(minecraft_version) {
         return Ok(Vec::new());
     }
     let line = family.line(minecraft_version);
@@ -474,7 +474,7 @@ async fn plan(
     minecraft: &VersionMetadata,
     progress: &Progress,
 ) -> Result<Option<ForgePlan>, InstallError> {
-    if !build.family.made_for(build.minecraft_version) {
+    if !build.family.is_made_for(build.minecraft_version) {
         return Err(build.never_made());
     }
     let place = place(shared, build)?;
@@ -515,7 +515,7 @@ async fn plan_from(
     let mut files = Files::new(shared);
     let mut produced = Vec::new();
     for library in profile.libraries.iter().chain(&loader.libraries) {
-        if !rules::allowed(library.rules.as_deref()) {
+        if !rules::is_allowed(library.rules.as_deref()) {
             continue;
         }
         let artifact = library

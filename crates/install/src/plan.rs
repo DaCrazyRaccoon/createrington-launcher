@@ -51,7 +51,7 @@ impl Before {
             .flat_map(|base| base.overrides.iter().map(|file| &file.path))
     }
 
-    fn all_shipped(&self, path: &str, sha1: Sha1) -> bool {
+    fn is_shipped_by_all(&self, path: &str, sha1: Sha1) -> bool {
         !self.bases.is_empty()
             && self
                 .bases
@@ -298,7 +298,7 @@ fn overrides_of(
     let mut overrides = Vec::with_capacity(shipped.len());
     let mut recorded = Vec::with_capacity(shipped.len());
     for file in shipped {
-        let untouched = !repair && before.all_shipped(&file.path, file.sha1);
+        let untouched = !repair && before.is_shipped_by_all(&file.path, file.sha1);
         recorded.push(file.installed());
         overrides.push(Override {
             path: file.path,

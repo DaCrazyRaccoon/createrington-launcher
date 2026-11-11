@@ -26,7 +26,7 @@ export function followSystemMotion() {
   apply();
 }
 
-export function motionReduced(): boolean {
+export function isMotionReduced(): boolean {
   return document.documentElement.hasAttribute(ATTRIBUTE);
 }
 

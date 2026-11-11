@@ -1,6 +1,6 @@
 import { Button } from "@createrington/ui";
 import { LogOut, UserPlus } from "lucide-react";
-import { samePlayer, type Account, type Profile } from "@/lib/auth";
+import { isSamePlayer, type Account, type Profile } from "@/lib/auth";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { Hint } from "@/components/ui/hint";
 import { ListRow } from "@/components/ui/list-row";
@@ -35,7 +35,7 @@ export function AccountRows({
   onSignOut,
 }: AccountRowsProps) {
   const listed = accounts.some((account) =>
-    samePlayer(account.uuid, profile.uuid),
+    isSamePlayer(account.uuid, profile.uuid),
   )
     ? accounts
     : [profile, ...accounts];
@@ -47,7 +47,7 @@ export function AccountRows({
         <SettingText setting={ROWS.accounts} />
         <ul className="border-border border-t">
           {listed.map((account) => {
-            const active = samePlayer(account.uuid, profile.uuid);
+            const active = isSamePlayer(account.uuid, profile.uuid);
             return (
               <ListRow
                 key={account.uuid}

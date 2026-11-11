@@ -124,11 +124,11 @@ impl HookSettings {
             launcher_wrapper: launchers.wrapper,
             launcher_post_exit: launchers.post_exit,
             pre_launch: own.pre_launch.clone(),
-            pre_launch_on: own.hook_own(Hook::PreLaunch),
+            pre_launch_on: own.uses_own_hook(Hook::PreLaunch),
             wrapper: own.wrapper.clone(),
-            wrapper_on: own.hook_own(Hook::Wrapper),
+            wrapper_on: own.uses_own_hook(Hook::Wrapper),
             post_exit: own.post_exit.clone(),
-            post_exit_on: own.hook_own(Hook::PostExit),
+            post_exit_on: own.uses_own_hook(Hook::PostExit),
         }
     }
 }
@@ -143,7 +143,7 @@ pub(crate) struct Hooks {
 
 impl Hooks {
     pub(crate) fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
-        let pick = |hook| match (own.hook_own(hook), launcher.hook_on(hook)) {
+        let pick = |hook| match (own.uses_own_hook(hook), launcher.is_hook_on(hook)) {
             (true, _) => own.hook(hook).to_owned(),
             (false, true) => launcher.hook(hook).to_owned(),
             (false, false) => String::new(),

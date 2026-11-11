@@ -51,7 +51,7 @@ export function takeRanOut(): Promise<Account[]> {
   return invoke<Account[]>("auth_ran_out");
 }
 
-export function samePlayer(uuid: string, other: string): boolean {
+export function isSamePlayer(uuid: string, other: string): boolean {
   const plain = (id: string) => id.replace(/-/g, "").toLowerCase();
   return plain(uuid) === plain(other);
 }

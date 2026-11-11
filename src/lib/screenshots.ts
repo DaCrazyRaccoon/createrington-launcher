@@ -59,7 +59,7 @@ export function captureName(subject: string, at: Date): string {
   return `${subject} ${day}_${time}`;
 }
 
-export function takenAt(screenshot: ScreenshotRow): Date {
+export function dateOf(screenshot: ScreenshotRow): Date {
   const { taken } = screenshot;
   if (taken === null) return new Date(screenshot.modifiedAt * 1000);
   return new Date(

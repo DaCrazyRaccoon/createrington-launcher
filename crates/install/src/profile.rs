@@ -50,7 +50,7 @@ pub(crate) fn build(
     let added: Vec<_> = loader
         .map_or(&[][..], |loader| &loader.libraries)
         .iter()
-        .filter(|library| rules::allowed(library.rules.as_deref()))
+        .filter(|library| rules::is_allowed(library.rules.as_deref()))
         .collect();
     let replaced: HashSet<_> = added
         .iter()
@@ -63,7 +63,7 @@ pub(crate) fn build(
 
     let mut class_path = Vec::new();
     for library in added.into_iter().chain(kept) {
-        if !rules::allowed(library.rules.as_deref()) {
+        if !rules::is_allowed(library.rules.as_deref()) {
             continue;
         }
         let artifact = library
@@ -126,7 +126,7 @@ fn allowed(arguments: &[Argument]) -> Vec<String> {
         .iter()
         .flat_map(|argument| match argument {
             Argument::Plain(value) => vec![value.clone()],
-            Argument::Conditional { rules, value } if rules::allowed(Some(rules)) => {
+            Argument::Conditional { rules, value } if rules::is_allowed(Some(rules)) => {
                 value.clone().into_vec()
             }
             Argument::Conditional { .. } => Vec::new(),

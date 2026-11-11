@@ -79,17 +79,17 @@ async fn a_repair_of_any_instance_is_told_while_it_runs() {
     let (installers, _site, root, _) = installers("installer-repairing").await;
     let first = installers.of(&first_instance(&root).await);
     let second = installers.of(&another_instance(&root, "Test server").await);
-    assert!(!installers.repairing());
+    assert!(!installers.is_repairing());
 
     let running = second.begin(Stop::Possible).unwrap();
-    assert!(!installers.repairing());
+    assert!(!installers.is_repairing());
     second.update(|state| state.repair = true);
-    assert!(installers.repairing());
+    assert!(installers.is_repairing());
     second.finish(Ok(())).await.unwrap();
     drop(running);
 
-    assert!(!installers.repairing());
-    assert!(!first.repairing());
+    assert!(!installers.is_repairing());
+    assert!(!first.is_repairing());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -134,13 +134,13 @@ async fn a_repair_that_is_not_allowed_is_asked_about_while_it_counts_as_repairin
     let result = installer
         .modpack()
         .repair_when(&source, || {
-            assert!(installers.repairing());
+            assert!(installers.is_repairing());
             Err(InstallError::GameRunning)
         })
         .await;
 
     assert!(matches!(result, Err(InstallError::GameRunning)));
-    assert!(!installers.repairing());
+    assert!(!installers.is_repairing());
     assert!(!installer.status().running);
     assert!(site.requests().is_empty());
     let _ = std::fs::remove_dir_all(&root);

@@ -5,7 +5,7 @@ import type { MainAction } from "@/hooks/use-main-action";
 import type { Servers } from "@/pages/servers/hooks/use-servers";
 import type { Instance } from "@/lib/instances";
 import {
-  inFilter,
+  isInFilter,
   serverMatches,
   starredFirst,
   type ServerFilter,
@@ -78,11 +78,11 @@ export function ServersPage({
   );
 
   const counts = TABS.map(
-    ({ id }) => rows?.filter((row) => inFilter(row, id)).length ?? 0,
+    ({ id }) => rows?.filter((row) => isInFilter(row, id)).length ?? 0,
   );
   const shown = starredFirst(
     (rows ?? []).filter(
-      (row) => inFilter(row, tab) && serverMatches(row, search),
+      (row) => isInFilter(row, tab) && serverMatches(row, search),
     ),
   );
 

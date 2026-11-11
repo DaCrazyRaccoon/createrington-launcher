@@ -29,7 +29,7 @@ impl Auth {
             )
             .await;
             match profile {
-                Ok(profile) if owned_by(&profile, uuid) => {
+                Ok(profile) if is_owned_by(&profile, uuid) => {
                     log::info!(
                         "signed in with the kept Minecraft token, only the profile was asked for"
                     );
@@ -59,7 +59,7 @@ impl Auth {
                 lifetime: left,
             };
             match self.with_xsts(&xsts).await {
-                Ok((minecraft, profile)) if owned_by(&profile, uuid) => {
+                Ok((minecraft, profile)) if is_owned_by(&profile, uuid) => {
                     log::info!("signed in with the kept XSTS token");
                     return Ok(Some((minecraft, profile)));
                 }
@@ -70,7 +70,7 @@ impl Auth {
         }
         if let Some(user) = self.kept(&self.vault.xbox(uuid)).await {
             match self.with_user_token(&user.token).await {
-                Ok((xsts, minecraft, profile)) if owned_by(&profile, uuid) => {
+                Ok((xsts, minecraft, profile)) if is_owned_by(&profile, uuid) => {
                     log::info!("signed in with the kept Xbox Live token");
                     self.keep_xsts(uuid, &xsts).await;
                     return Ok(Some((minecraft, profile)));
@@ -201,7 +201,7 @@ impl Auth {
     }
 }
 
-fn owned_by(profile: &Profile, uuid: &str) -> bool {
+fn is_owned_by(profile: &Profile, uuid: &str) -> bool {
     plain_uuid(&profile.uuid) == plain_uuid(uuid)
 }
 

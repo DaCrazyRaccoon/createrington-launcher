@@ -13,7 +13,7 @@ export function onFrameChange(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function systemFrameNow(): boolean {
+export function usesSystemFrameNow(): boolean {
   return system;
 }
 

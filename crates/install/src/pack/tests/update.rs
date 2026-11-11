@@ -40,11 +40,11 @@ async fn newer_release_replaces_the_files_that_changed_and_leaves_the_rest() {
     assert_eq!(asked_for(&site, "/files/13"), 1);
     assert_eq!(progress.snapshot().total, 12 + 5 + OVERRIDES_BYTES);
     assert_eq!(progress.snapshot().done, 12 + 5 + OVERRIDES_BYTES);
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
     let record = record(&instance).await.unwrap().unwrap();
     assert_eq!(record.version, "1.3.4");
     assert!(record.is_release(&source.pack()));
-    assert!(record.intact(&instance).await);
+    assert!(record.is_intact(&instance).await);
     assert_eq!(file_ids(&record), [41, 12, 16, 13]);
     let _ = std::fs::remove_dir_all(&instance);
 }
@@ -129,7 +129,7 @@ async fn override_of_a_hundred_megabytes_installs_from_the_pack_file() {
         std::fs::read(instance.join("config/create.toml")).unwrap(),
         b"pack settings"
     );
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
     let snapshot = progress.snapshot();
     assert_eq!(snapshot.done, snapshot.total);
     assert_eq!(snapshot.total, MODS_BYTES + 13 + BIG as u64);
@@ -143,7 +143,7 @@ async fn override_of_a_hundred_megabytes_installs_from_the_pack_file() {
         record.shipped("shaderpacks/complementary.zip"),
         Some(Sha1::of(shader))
     );
-    assert!(record.intact(&instance).await);
+    assert!(record.is_intact(&instance).await);
     let _ = std::fs::remove_dir_all(&instance);
 }
 
@@ -280,7 +280,7 @@ async fn update_stages_only_the_overrides_it_writes_and_brings_back_one_that_wen
     assert_eq!(read("options.txt"), b"my options");
     let snapshot = progress.snapshot();
     assert_eq!(snapshot.done, snapshot.total);
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
     let _ = std::fs::remove_dir_all(&instance);
 }
 
@@ -315,7 +315,7 @@ async fn update_that_cannot_finish_its_downloads_leaves_the_installed_release_as
     assert!(matches!(held, Err(InstallError::ManualFiles(_))));
 
     assert_eq!(record(&instance).await.unwrap().unwrap(), installed);
-    assert!(installed.intact(&instance).await);
+    assert!(installed.is_intact(&instance).await);
     assert_eq!(
         names(&instance.join("mods")),
         ["create-6.0.6.jar", "jei.jar"]
@@ -338,7 +338,7 @@ async fn update_that_cannot_finish_its_downloads_leaves_the_installed_release_as
     assert_eq!(site.requests().len(), requests);
     assert_eq!(asked_for(&site, "/files/12"), 1);
     assert!(!instance.join("kubejs/startup.js").exists());
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
     assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
     let _ = std::fs::remove_dir_all(&instance);
 }
@@ -381,7 +381,7 @@ async fn update_stopped_before_the_swap_leaves_the_installed_release_as_it_was()
 
     assert!(matches!(stopped, Err(InstallError::Cancelled)));
     assert_eq!(record(&instance).await.unwrap().unwrap(), installed);
-    assert!(installed.intact(&instance).await);
+    assert!(installed.is_intact(&instance).await);
     assert_eq!(
         names(&instance.join("mods")),
         ["create-6.0.6.jar", "jei.jar"]
@@ -396,6 +396,6 @@ async fn update_stopped_before_the_swap_leaves_the_installed_release_as_it_was()
         ["create-6.0.7.jar", "jei.jar"]
     );
     assert_eq!(site.requests().len(), requests);
-    assert!(nothing_under_way(&instance));
+    assert!(is_nothing_under_way(&instance));
     let _ = std::fs::remove_dir_all(&instance);
 }

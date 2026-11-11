@@ -188,14 +188,14 @@ impl Installers {
     }
 
     /// Whether a repair of any instance is on. It rewrites what the game runs on, so no game starts meanwhile.
-    pub fn repairing(&self) -> bool {
+    pub fn is_repairing(&self) -> bool {
         let installers: Vec<Arc<Installer>> = self.installers().values().cloned().collect();
-        installers.iter().any(|installer| installer.repairing())
+        installers.iter().any(|installer| installer.is_repairing())
     }
 
     /// Whether the game of `instance` may start now. Refused with `InstallError::Repairing` while a repair of any instance rewrites what the game runs on, and with `InstallError::InProgress` while any run of this instance (an install, a content change, a removal) rewrites or deletes its folder. Ask it after the game counts as running, as `Game::play_when` does: a repair counts in `repairing` before it asks about the game, so of a repair and a game that start in the same moment one always loses. The other runs ask about the game before they claim the installer, so such a run and a game that start in the same moment can both get through.
     pub fn game_allowed(&self, instance: &Instance) -> Result<(), InstallError> {
-        if self.repairing() {
+        if self.is_repairing() {
             return Err(InstallError::Repairing);
         }
         let running = self
@@ -284,7 +284,7 @@ impl Installers {
         let Some(_held) = self.claim_shared().await? else {
             return Ok(None);
         };
-        if self.any_running() || game_running() {
+        if self.is_any_running() || game_running() {
             return Ok(None);
         }
         tidy::tidy(&self.shared).await.map(Some)
@@ -305,7 +305,7 @@ impl Installers {
         &self,
         game_running: impl FnOnce() -> bool,
     ) -> Result<Tidied, InstallError> {
-        let _held = self.at_rest(game_running).await?;
+        let _held = self.claim_if_idle(game_running).await?;
         tidy::tidy(&self.shared).await
     }
 
@@ -314,7 +314,7 @@ impl Installers {
         &self,
         game_running: impl FnOnce() -> bool,
     ) -> Result<(), InstallError> {
-        let _held = self.at_rest(game_running).await?;
+        let _held = self.claim_if_idle(game_running).await?;
         upkeep::clear(&self.shared).await
     }
 
@@ -323,7 +323,7 @@ impl Installers {
         &self,
         game_running: impl FnOnce() -> bool,
     ) -> Result<(), InstallError> {
-        let _held = self.at_rest(game_running).await?;
+        let _held = self.claim_if_idle(game_running).await?;
         upkeep::remove_java(&self.shared).await
     }
 
@@ -341,11 +341,14 @@ impl Installers {
             .flatten()
     }
 
-    async fn at_rest(&self, game_running: impl FnOnce() -> bool) -> Result<Held<'_>, InstallError> {
+    async fn claim_if_idle(
+        &self,
+        game_running: impl FnOnce() -> bool,
+    ) -> Result<Held<'_>, InstallError> {
         let Some(held) = self.claim_shared().await? else {
             return Err(InstallError::InProgress);
         };
-        if self.any_running() {
+        if self.is_any_running() {
             return Err(InstallError::InProgress);
         }
         if game_running() {
@@ -363,7 +366,7 @@ impl Installers {
         Ok(claimed.map(|lock| Held::new(lock, &self.shared.holding)))
     }
 
-    fn any_running(&self) -> bool {
+    fn is_any_running(&self) -> bool {
         self.installers()
             .values()
             .any(|installer| installer.running.is_claimed())

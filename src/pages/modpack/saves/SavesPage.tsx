@@ -104,7 +104,7 @@ export function SavesPage({
       ? PLAYING_HINT
       : action.busy
         ? BUSY_HINT
-        : action.door === "banned"
+        : action.refusal === "banned"
           ? BANNED_HINT
           : changing
             ? CHANGING_HINT
