@@ -14,7 +14,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
-use super::{instance_at_rest, page_of, site_of};
+use super::{instance_if_not_running, page_of, site_of};
 use crate::{
     error::{OpenFailure, ShellError},
     schemes::logo,
@@ -98,7 +98,7 @@ pub async fn content_switch(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    let instance = instance_if_not_running(&instance, &instances, &game).await?;
     Ok(installers
         .of(&instance)
         .manage()
@@ -300,7 +300,7 @@ pub async fn content_install(
     app: AppHandle,
 ) -> Result<ContentInstalled, InstallFailure> {
     let instance =
-        instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+        instance_if_not_running(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
     Ok(installer
@@ -335,7 +335,7 @@ pub async fn content_import(
     app: AppHandle,
 ) -> Result<ContentInstalled, InstallFailure> {
     let found =
-        instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+        instance_if_not_running(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
     let curseforge = Curseforge::with_key(
         app.state::<Auth>().inner(),
         app.state::<Arc<CurseforgeKey>>().inner().clone(),
@@ -360,7 +360,7 @@ pub async fn content_update(
     app: AppHandle,
 ) -> Result<ContentInstalled, InstallFailure> {
     let instance =
-        instance_at_rest(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+        instance_if_not_running(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
     Ok(installer.adding().content_update(&site, &file_id).await?)
@@ -389,7 +389,7 @@ pub async fn content_remove(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    let instance = instance_at_rest(&instance, &instances, &game).await?;
+    let instance = instance_if_not_running(&instance, &instances, &game).await?;
     Ok(installers
         .of(&instance)
         .manage()
