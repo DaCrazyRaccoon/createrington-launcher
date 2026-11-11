@@ -68,7 +68,7 @@ impl MembershipFile {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 return Ok(Remembered::default())
             }
-            Err(error) => return Err(StoreError::Failed(Box::new(error))),
+            Err(error) => return Err(StoreError::File(Box::new(error))),
         };
         match serde_json::from_slice(&json) {
             Ok(remembered) => Ok(remembered),
@@ -83,7 +83,7 @@ impl MembershipFile {
     }
 
     fn write(&self, remembered: &Remembered) -> Result<(), StoreError> {
-        write_whole(&self.path, remembered).map_err(|error| StoreError::Failed(Box::new(error)))
+        write_whole(&self.path, remembered).map_err(|error| StoreError::File(Box::new(error)))
     }
 }
 
