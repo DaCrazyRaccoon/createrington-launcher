@@ -10,7 +10,7 @@ import {
   shapeOf,
   spanOf,
   isStanding,
-  standingOn,
+  builtAt,
   steppedLayers,
   sunAt,
   timelineOf,
@@ -151,24 +151,24 @@ describe("layer steps", () => {
       if (timeline.layers[at] < 2) expect(time + span).toBeLessThanOrEqual(cut);
       else expect(isStanding(time, cut)).toBe(false);
     });
-    expect(standingOn(timeline, cut).layer).toBe(2);
+    expect(builtAt(timeline, cut).layer).toBe(2);
     expect(layerCut(timeline, 99)).toBe(1);
-    expect(standingOn(timeline, 1).layer).toBe(6);
+    expect(builtAt(timeline, 1).layer).toBe(6);
   });
 
   it("walks down one layer that holds blocks per step from the end, and back up", () => {
     const seen: number[] = [];
-    let layers = standingOn(timeline, 1).layer;
+    let layers = builtAt(timeline, 1).layer;
     for (let step = 0; step < 4; step++) {
       layers = steppedLayers(timeline, layers, -1);
-      layers = standingOn(timeline, layerCut(timeline, layers)).layer;
+      layers = builtAt(timeline, layerCut(timeline, layers)).layer;
       seen.push(layers);
     }
     expect(seen).toEqual([3, 2, 1, 0]);
     const up: number[] = [];
     for (let step = 0; step < 5; step++) {
       layers = steppedLayers(timeline, layers, 1);
-      up.push(standingOn(timeline, layerCut(timeline, layers)).layer);
+      up.push(builtAt(timeline, layerCut(timeline, layers)).layer);
     }
     expect(up).toEqual([1, 2, 3, 6, 6]);
   });

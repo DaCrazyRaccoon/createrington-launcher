@@ -13,7 +13,7 @@ import {
   shapeOf,
   spanOf,
   isStanding,
-  standingOn,
+  builtAt,
   steppedLayers,
   sunAt,
   timelineOf,
@@ -36,7 +36,7 @@ import {
 import { copycatStateName, copycatTag, installCopycats } from "./copycats";
 import { CHUNK, layOut, type Chunk, type Grid } from "./grids";
 import type { PartLighting } from "./lighting";
-import { atlasOf, resourcesOf } from "./materials";
+import { loadAtlas, resourcesOf } from "./materials";
 import { installParts, partsTag, swapTextures, textureSwaps } from "./parts";
 import { blockShapes, WHOLE_BLOCK } from "./shapes";
 import { BACKDROP, FLOOR_LINE, floorMesh, SceneRenderer } from "./stage";
@@ -94,7 +94,7 @@ export async function createScene(
   onBuilt?: () => void,
 ): Promise<Scene> {
   const [atlas, meshData] = await Promise.all([
-    atlasOf(view.atlas),
+    loadAtlas(view.atlas),
     view.meshData ? meshBytes(view.meshData).catch(() => null) : null,
   ]);
   const translucent = new Set(view.translucent);
@@ -157,7 +157,7 @@ export async function createScene(
     (top, block) => Math.max(top, block.y + 1),
     0,
   );
-  const standingAt = (grid: Grid, key: number) =>
+  const isStandingAt = (grid: Grid, key: number) =>
     grid.appear === null || isStanding(grid.appear[key], shownUpTo);
 
   function arrange(kind: AnimationKind): Timeline {
@@ -228,7 +228,7 @@ export async function createScene(
         for (let z = z0; z <= z1; z++) {
           const key = main.keyOf(x, y, z);
           const placed = main.byKey.get(key);
-          if (!placed || !standingAt(main, key)) continue;
+          if (!placed || !isStandingAt(main, key)) continue;
           for (const box of shapesOf(placed.palette)) {
             found.push({
               min: [box.min[0] + x, box.min[1] + y, box.min[2] + z],
@@ -334,7 +334,7 @@ export async function createScene(
     },
     standingOf(kind, progress) {
       if (!isBuilding(kind)) return null;
-      const { built, layer } = standingOn(
+      const { built, layer } = builtAt(
         arrange(kind),
         frameOf(kind, progress).build,
       );
@@ -343,7 +343,7 @@ export async function createScene(
     layerStep(kind, progress, by) {
       if (!isLayered(kind)) return null;
       const steps = arrange(kind);
-      const { layer } = standingOn(steps, frameOf(kind, progress).build);
+      const { layer } = builtAt(steps, frameOf(kind, progress).build);
       const cut = layerCut(steps, steppedLayers(steps, layer, by));
       return kind === "apart" ? 1 - cut : cut;
     },
@@ -360,7 +360,7 @@ export async function createScene(
           (x, y, z) => {
             const key = grid.keyOf(x, y, z);
             const placed = grid.byKey.get(key);
-            if (!placed || !standingAt(grid, key)) return [];
+            if (!placed || !isStandingAt(grid, key)) return [];
             const boxes = shapesOf(placed.palette);
             return boxes.length > 0 ? boxes : [WHOLE_BLOCK];
           },

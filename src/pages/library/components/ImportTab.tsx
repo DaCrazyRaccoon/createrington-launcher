@@ -5,7 +5,7 @@ import {
   gameLine,
   OTHER_LAUNCHERS,
   packLine,
-  playedOn,
+  lastPlayedLabel,
   worldsLine,
   type FoundInstance,
   type OtherLauncher,
@@ -141,7 +141,7 @@ function FoundRow({
         {worldsLine(found.worlds)}
       </span>
       <span className="text-muted-foreground text-right text-[13px] whitespace-nowrap tabular-nums">
-        {playedOn(found.lastPlayed, new Date(today))}
+        {lastPlayedLabel(found.lastPlayed, new Date(today))}
       </span>
       <ChevronRight className="text-muted-foreground size-4 justify-self-end" />
     </ListRowButton>

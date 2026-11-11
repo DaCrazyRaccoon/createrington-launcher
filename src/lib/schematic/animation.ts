@@ -186,7 +186,7 @@ function standingCount(timeline: Timeline, build: number): number {
   return low;
 }
 
-export function standingOn(
+export function builtAt(
   timeline: Timeline,
   build: number,
 ): { built: number; layer: number } {
