@@ -8,7 +8,7 @@ import { Notice } from "@/components/ui/notice";
 import {
   Choice,
   Field,
-} from "@/pages/modpack/contents/components/SearchFilters";
+} from "@/pages/modpack/contents/components/FilterFields";
 import type { CustomInstance } from "@/pages/library/hooks/use-custom-instance";
 
 const NO_LOADER = "none";
