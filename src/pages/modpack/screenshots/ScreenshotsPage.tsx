@@ -9,8 +9,11 @@ import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
 import { PictureTile } from "@/components/ui/picture-tile";
-import { StillImage } from "@/components/ui/still-image";
-import { TileGrid, TileGridSkeleton } from "@/components/ui/tile-grid";
+import {
+  TileGrid,
+  TileGridSkeleton,
+  TilePicture,
+} from "@/components/ui/tile-grid";
 import { TitledPage } from "@/components/page-frame";
 import { ScreenshotViewer } from "@/pages/modpack/screenshots/components/ScreenshotViewer";
 
@@ -26,7 +29,6 @@ interface Viewing {
 }
 
 const LOADING_TILES = 6;
-const CAPTION_HEIGHT = 22;
 
 function nameOf(screenshot: ScreenshotRow) {
   return screenshot.name;
@@ -45,15 +47,7 @@ function Tile({
     <PictureTile
       label={`Screenshot from ${label}`}
       caption={label}
-      picture={
-        <StillImage
-          src={screenshot.thumbnailUrl}
-          alt=""
-          draggable={false}
-          loading="lazy"
-          className="absolute inset-0 size-full object-cover"
-        />
-      }
+      picture={<TilePicture src={screenshot.thumbnailUrl} />}
       onClick={onOpen}
     />
   );
@@ -134,12 +128,7 @@ export function ScreenshotsPage({
                 you open this page.
               </EmptyState>
             ) : (
-              <TileGrid
-                scroller={scroller}
-                items={rows}
-                itemKey={nameOf}
-                captionHeight={CAPTION_HEIGHT}
-              >
+              <TileGrid scroller={scroller} items={rows} itemKey={nameOf}>
                 {(screenshot, index) => (
                   <Tile
                     screenshot={screenshot}

@@ -1,4 +1,7 @@
 import {
+  createContext,
+  useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -6,8 +9,12 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { cn } from "@createrington/ui";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { pictureKeeper } from "@/lib/keptPictures";
 import { tileGridShape } from "@/lib/tileGrid";
+import { tileColumns } from "@/lib/trackWidths";
+import { PICTURE_TILE_TEXT_HEIGHT } from "@/components/ui/picture-tile";
 
 const MIN_TILE_WIDTH = 240;
 const GAP_X = 12;
@@ -16,6 +23,8 @@ const PADDING_X = 24;
 const PADDING_TOP = 16;
 const PADDING_BOTTOM = 20;
 const OVERSCAN_ROWS = 2;
+const STAY_MS = 100;
+const KEPT_WINDOWS = 3;
 
 const SPACING: CSSProperties = {
   columnGap: GAP_X,
@@ -25,10 +34,26 @@ const SPACING: CSSProperties = {
 
 const LOADING: CSSProperties = {
   ...SPACING,
+  ...tileColumns(MIN_TILE_WIDTH),
   paddingTop: PADDING_TOP,
   paddingBottom: PADDING_BOTTOM,
-  gridTemplateColumns: `repeat(auto-fill, minmax(min(${MIN_TILE_WIDTH}px, 100%), 1fr))`,
 };
+
+const PICTURE = "absolute inset-0 size-full object-cover";
+const APPEARING =
+  "transition-opacity duration-150 motion-reduce:transition-none";
+
+interface GridPictures {
+  moving: boolean;
+  has: (src: string) => boolean;
+  keep: (src: string) => void;
+}
+
+const Pictures = createContext<GridPictures>({
+  moving: false,
+  has: () => false,
+  keep: () => {},
+});
 
 export function TileGridSkeleton({ children }: { children: ReactNode }) {
   return (
@@ -42,7 +67,7 @@ interface TileGridProps<T> {
   scroller: RefObject<HTMLDivElement | null>;
   items: T[];
   itemKey: (item: T) => string;
-  captionHeight: number;
+  named?: boolean;
   children: (item: T, index: number) => ReactNode;
 }
 
@@ -50,11 +75,12 @@ export function TileGrid<T>({
   scroller,
   items,
   itemKey,
-  captionHeight,
+  named = false,
   children,
 }: TileGridProps<T>) {
   const grid = useRef<HTMLUListElement>(null);
   const [width, setWidth] = useState(0);
+  const [kept] = useState(pictureKeeper);
 
   useLayoutEffect(() => {
     const element = grid.current;
@@ -69,7 +95,9 @@ export function TileGrid<T>({
   const { columns, rows, rowHeight } = tileGridShape(width, items.length, {
     minTileWidth: MIN_TILE_WIDTH,
     gap: GAP_X,
-    captionHeight,
+    captionHeight: named
+      ? PICTURE_TILE_TEXT_HEIGHT.nameAndCaption
+      : PICTURE_TILE_TEXT_HEIGHT.caption,
   });
   const virtualizer = useVirtualizer({
     count: width > 0 ? rows : 0,
@@ -90,26 +118,79 @@ export function TileGrid<T>({
   const last = shown.length > 0 ? shown[shown.length - 1] : undefined;
   const start = first ? first.index * columns : 0;
   const end = last ? Math.min(items.length, (last.index + 1) * columns) : 0;
+  const mostKept = KEPT_WINDOWS * (end - start);
+  const pictures: GridPictures = {
+    moving: virtualizer.isScrolling,
+    has: kept.has,
+    keep: (src) => kept.keep(src, mostKept),
+  };
 
   return (
-    <ul
-      ref={grid}
-      className="grid"
-      style={{
-        ...SPACING,
-        paddingTop: first ? first.start : PADDING_TOP,
-        paddingBottom: last
-          ? virtualizer.getTotalSize() - last.end
-          : PADDING_BOTTOM,
-        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-        gridAutoRows: rowHeight,
+    <Pictures value={pictures}>
+      <ul
+        ref={grid}
+        className="grid"
+        style={{
+          ...SPACING,
+          paddingTop: first ? first.start : PADDING_TOP,
+          paddingBottom: last
+            ? virtualizer.getTotalSize() - last.end
+            : PADDING_BOTTOM,
+          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+          gridAutoRows: rowHeight,
+        }}
+      >
+        {items.slice(start, end).map((item, offset) => (
+          <li key={itemKey(item)} className="min-w-0">
+            {children(item, start + offset)}
+          </li>
+        ))}
+      </ul>
+    </Pictures>
+  );
+}
+
+function forgetWhenGone(picture: HTMLImageElement | null) {
+  if (!picture) return;
+  return () => {
+    if (!picture.complete) picture.removeAttribute("src");
+  };
+}
+
+interface TilePictureProps {
+  src: string;
+  onError?: () => void;
+}
+
+export function TilePicture({ src, onError }: TilePictureProps) {
+  const pictures = useContext(Pictures);
+  const [kept] = useState(() => pictures.has(src));
+  const [asked, setAsked] = useState(
+    () => kept || !pictures.moving || src.startsWith("data:"),
+  );
+  const [loaded, setLoaded] = useState(kept);
+
+  useEffect(() => {
+    if (asked) return;
+    const stayed = setTimeout(() => setAsked(true), STAY_MS);
+    return () => clearTimeout(stayed);
+  }, [asked]);
+
+  if (!asked) return null;
+
+  return (
+    <img
+      ref={forgetWhenGone}
+      src={src}
+      alt=""
+      draggable={false}
+      decoding={kept ? "sync" : undefined}
+      className={cn(PICTURE, !kept && APPEARING, !loaded && "opacity-0")}
+      onLoad={() => {
+        pictures.keep(src);
+        setLoaded(true);
       }}
-    >
-      {items.slice(start, end).map((item, offset) => (
-        <li key={itemKey(item)} className="min-w-0">
-          {children(item, start + offset)}
-        </li>
-      ))}
-    </ul>
+      onError={onError}
+    />
   );
 }

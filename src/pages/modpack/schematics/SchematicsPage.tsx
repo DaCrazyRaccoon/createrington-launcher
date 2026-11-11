@@ -9,8 +9,11 @@ import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
 import { PictureTile } from "@/components/ui/picture-tile";
 import { SearchField } from "@/components/ui/search-field";
-import { StillImage } from "@/components/ui/still-image";
-import { TileGrid, TileGridSkeleton } from "@/components/ui/tile-grid";
+import {
+  TileGrid,
+  TileGridSkeleton,
+  TilePicture,
+} from "@/components/ui/tile-grid";
 import { TitledPage } from "@/components/page-frame";
 import { SchematicViewer } from "@/pages/modpack/schematics/components/SchematicViewer";
 import {
@@ -32,7 +35,6 @@ interface Viewing {
 }
 
 const LOADING_TILES = 6;
-const CAPTION_HEIGHT = 40;
 const DAMAGED = "Not a schematic the launcher can read";
 
 function fileOf(schematic: SchematicRow) {
@@ -76,13 +78,7 @@ function Tile({
       caption={sizeLine(schematic) ?? DAMAGED}
       picture={
         thumbnail ? (
-          <StillImage
-            src={thumbnail}
-            alt=""
-            draggable={false}
-            className="absolute inset-0 size-full object-cover"
-            onError={() => onBroken(key)}
-          />
+          <TilePicture src={thumbnail} onError={() => onBroken(key)} />
         ) : thumbnail === undefined && !schematic.damaged ? (
           <Skeleton className="absolute inset-0 rounded-none" />
         ) : (
@@ -208,7 +204,7 @@ export function SchematicsPage({
                 scroller={scroller}
                 items={listed}
                 itemKey={fileOf}
-                captionHeight={CAPTION_HEIGHT}
+                named
               >
                 {(schematic) => (
                   <Tile
