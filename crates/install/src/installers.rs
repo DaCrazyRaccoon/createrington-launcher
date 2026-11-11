@@ -305,7 +305,7 @@ impl Installers {
         &self,
         game_running: impl FnOnce() -> bool,
     ) -> Result<Tidied, InstallError> {
-        let _held = self.at_rest(game_running).await?;
+        let _held = self.claim_if_idle(game_running).await?;
         tidy::tidy(&self.shared).await
     }
 
@@ -314,7 +314,7 @@ impl Installers {
         &self,
         game_running: impl FnOnce() -> bool,
     ) -> Result<(), InstallError> {
-        let _held = self.at_rest(game_running).await?;
+        let _held = self.claim_if_idle(game_running).await?;
         upkeep::clear(&self.shared).await
     }
 
@@ -323,7 +323,7 @@ impl Installers {
         &self,
         game_running: impl FnOnce() -> bool,
     ) -> Result<(), InstallError> {
-        let _held = self.at_rest(game_running).await?;
+        let _held = self.claim_if_idle(game_running).await?;
         upkeep::remove_java(&self.shared).await
     }
 
@@ -341,7 +341,10 @@ impl Installers {
             .flatten()
     }
 
-    async fn at_rest(&self, game_running: impl FnOnce() -> bool) -> Result<Held<'_>, InstallError> {
+    async fn claim_if_idle(
+        &self,
+        game_running: impl FnOnce() -> bool,
+    ) -> Result<Held<'_>, InstallError> {
         let Some(held) = self.claim_shared().await? else {
             return Err(InstallError::InProgress);
         };
