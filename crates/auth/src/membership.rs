@@ -68,7 +68,7 @@ impl MembershipFile {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 return Ok(Remembered::default())
             }
-            Err(error) => return Err(StoreError::Failed(Box::new(error))),
+            Err(error) => return Err(StoreError::File(Box::new(error))),
         };
         match serde_json::from_slice(&json) {
             Ok(remembered) => Ok(remembered),
@@ -83,16 +83,22 @@ impl MembershipFile {
     }
 
     fn write(&self, remembered: &Remembered) -> Result<(), StoreError> {
-        write_whole(&self.path, remembered).map_err(|error| StoreError::Failed(Box::new(error)))
+        write_whole(&self.path, remembered).map_err(|error| StoreError::File(Box::new(error)))
     }
 }
 
 pub(crate) fn write_whole(path: &Path, value: &impl Serialize) -> io::Result<()> {
+    write_bytes_whole(path, &serde_json::to_vec_pretty(value)?)
+}
+
+pub(crate) fn write_bytes_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    let part = path.with_extension(format!("json.{}.part", std::process::id()));
-    fs::write(&part, serde_json::to_vec_pretty(value)?)?;
+    let mut part = path.as_os_str().to_owned();
+    part.push(format!(".{}.part", std::process::id()));
+    let part = PathBuf::from(part);
+    fs::write(&part, bytes)?;
     if let Err(error) = fs::rename(&part, path) {
         let _ = fs::remove_file(&part);
         return Err(error);

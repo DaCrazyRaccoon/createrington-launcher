@@ -262,7 +262,7 @@ impl XstsError {
     }
 }
 
-/// Why the OS keyring could not be used. The message is for the player, the cause for the log.
+/// Why what the sign-in keeps on this computer could not be read or written. The message is for the player, the cause for the log.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("Could not use the system credential store.")]
@@ -271,6 +271,8 @@ pub enum StoreError {
     NoProvider(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("The keyring of this desktop is locked. Unlock it, then try again.")]
     Locked(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("Could not read or save your sign-in on this computer.")]
+    File(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 /// What the UI receives when a command fails. Carries no token and no raw response.
@@ -454,6 +456,9 @@ mod tests {
         let locked = AuthError::Store(StoreError::Locked("collection locked".into()));
         assert!(locked.to_string().contains("Unlock it"));
         assert_eq!(locked.detail(), "collection locked");
+        let file = AuthError::Store(StoreError::File("the disk is full".into()));
+        assert!(!file.to_string().contains("credential store"));
+        assert_eq!(file.detail(), "the disk is full");
 
         assert_eq!(
             AuthError::Redirect(RedirectError::StateMismatch).detail(),

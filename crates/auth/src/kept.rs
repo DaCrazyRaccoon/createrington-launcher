@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 const LONGEST_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const CLOCK_SLACK: Duration = Duration::from_secs(5 * 60);
 
-/// A token of the sign-in chain as the keyring keeps it between runs.
+/// A token of the sign-in chain as the vault keeps it between runs.
 pub(crate) struct Kept {
     pub token: String,
     pub user_hash: Option<String>,
@@ -23,12 +23,12 @@ struct Entry {
     expires_at: u64,
 }
 
-/// The keyring entry of a token that lasts `lifetime` from now, `None` when the lifetime cannot be one.
+/// The vault entry of a token that lasts `lifetime` from now, `None` when the lifetime cannot be one.
 pub(crate) fn entry(token: &str, user_hash: Option<&str>, lifetime: Duration) -> Option<String> {
     entry_at(token, user_hash, lifetime, SystemTime::now())
 }
 
-/// The token in a keyring entry, `None` when the entry is damaged or cannot be trusted.
+/// The token in a vault entry, `None` when the entry is damaged or cannot be trusted.
 pub(crate) fn read(entry: &str) -> Option<Kept> {
     read_at(entry, SystemTime::now())
 }
