@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -152,13 +153,6 @@ export function TileGrid<T>({
   );
 }
 
-function forgetWhenGone(picture: HTMLImageElement | null) {
-  if (!picture) return;
-  return () => {
-    if (!picture.complete) picture.removeAttribute("src");
-  };
-}
-
 interface TilePictureProps {
   src: string;
   costly?: boolean;
@@ -185,11 +179,22 @@ export function TilePicture({
     return () => clearTimeout(stayed);
   }, [asked]);
 
+  const askWhileShown = useCallback(
+    (picture: HTMLImageElement | null) => {
+      if (!picture) return;
+      if (!picture.hasAttribute("src")) picture.src = src;
+      return () => {
+        if (!picture.complete) picture.removeAttribute("src");
+      };
+    },
+    [src],
+  );
+
   if (!asked) return null;
 
   return (
     <img
-      ref={forgetWhenGone}
+      ref={askWhileShown}
       src={src}
       alt=""
       draggable={false}
