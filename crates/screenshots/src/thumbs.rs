@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     io::{self, Cursor},
     path::{Path, PathBuf},
     sync::{
@@ -114,12 +115,34 @@ impl Key {
     }
 }
 
+/// The thumbnails that were kept when the folder was read, so a whole list of screenshots is checked with one look at it.
+pub(crate) struct Kept(HashSet<String>);
+
+impl Kept {
+    pub fn has(&self, key: Key) -> bool {
+        self.0.contains(&key.file_name())
+    }
+}
+
 impl Thumbnails {
     pub fn new(folder: PathBuf) -> Self {
         Self {
             folder,
             decoders: Decoders::new(DECODERS),
         }
+    }
+
+    /// The thumbnails kept right now. A folder that is missing or cannot be read keeps none.
+    pub async fn kept(&self) -> Kept {
+        let mut names = HashSet::new();
+        if let Ok(mut entries) = tokio::fs::read_dir(&self.folder).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                if let Ok(name) = entry.file_name().into_string() {
+                    names.insert(name);
+                }
+            }
+        }
+        Kept(names)
     }
 
     /// The thumbnail of `source` as JPEG bytes: the kept one, or one made now and kept. A second request for the same thumbnail that waited for a decoder finds the first one's work and decodes nothing.
