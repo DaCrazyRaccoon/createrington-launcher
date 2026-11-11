@@ -5,13 +5,14 @@ import {
   ACTION_BUTTON_WIDTH,
   DataTableHeadRow,
   DataTableLoadingRow,
-  DataTableRow,
-  Spacer,
+  Rows,
+  WindowedRows,
   type DataTableAction,
   type DataTableColumn,
+  type RowWindow,
 } from "@/components/ui/data-table-rows";
 
-export type { DataTableAction, DataTableColumn };
+export type { DataTableAction, DataTableColumn, RowWindow };
 
 const DEFAULT_LOADING_ROWS = 10;
 const CELL_SIDE_PADDING = 16;
@@ -31,9 +32,8 @@ interface DataTableProps<T> {
   headCellClassName?: string;
   loading?: boolean;
   loadingRows?: number;
-  spacers?: { before: number; after: number };
-  firstIndex?: number;
   rowHeight?: number;
+  windowed?: RowWindow;
 }
 
 export function DataTableScroller({
@@ -59,10 +59,10 @@ export function DataTable<T>({
   headCellClassName,
   loading = false,
   loadingRows = DEFAULT_LOADING_ROWS,
-  spacers,
-  firstIndex = 0,
-  rowHeight,
+  rowHeight: plainRowHeight,
+  windowed,
 }: DataTableProps<T>) {
+  const rowHeight = windowed?.rowHeight ?? plainRowHeight;
   const hasActions = Boolean(actions);
   const span = columns.length + (hasActions ? 1 : 0);
   const actionsWidth =
@@ -80,6 +80,15 @@ export function DataTable<T>({
     tracks,
     hasActions ? actionsWidth : 0,
   );
+  const shared = {
+    rowKey,
+    columns,
+    edgePadding,
+    actions,
+    rowClassName,
+    onRowClick,
+    onRowContextMenu,
+  };
 
   return (
     <div className="@container" style={{ minWidth }}>
@@ -113,29 +122,16 @@ export function DataTable<T>({
                 rowHeight={rowHeight}
               />
             ))}
-          {!loading && spacers && (
-            <Spacer height={spacers.before} span={span} />
+          {loading ? null : windowed ? (
+            <WindowedRows
+              windowed={windowed}
+              span={span}
+              rows={rows}
+              {...shared}
+            />
+          ) : (
+            <Rows rows={rows} rowHeight={rowHeight} {...shared} />
           )}
-          {!loading &&
-            rows.map((row, position) => {
-              const key = rowKey(row);
-              return (
-                <DataTableRow
-                  key={key}
-                  rowKey={key}
-                  row={row}
-                  index={firstIndex + position}
-                  columns={columns}
-                  edgePadding={edgePadding}
-                  actions={actions}
-                  rowClassName={rowClassName}
-                  rowHeight={rowHeight}
-                  onRowClick={onRowClick}
-                  onRowContextMenu={onRowContextMenu}
-                />
-              );
-            })}
-          {!loading && spacers && <Spacer height={spacers.after} span={span} />}
         </TableBody>
       </table>
     </div>
