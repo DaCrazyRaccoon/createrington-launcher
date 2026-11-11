@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Button, Tabs } from "@createrington/ui";
 import { Trash2 } from "lucide-react";
-import type { Downloads } from "@/hooks/use-downloads";
+import { useInstance } from "@/hooks/use-instance";
 import { PagePanel } from "@/components/ui/page-panel";
 import { TitledPage } from "@/components/page-frame";
 import { SelectionBar } from "@/components/ui/selection-bar";
@@ -20,11 +20,11 @@ const TABS: { id: Tab; label: string }[] = [
 const NONE_SELECTED: ReadonlySet<number> = new Set();
 
 interface DownloadsPageProps {
-  downloads: Downloads;
   notice: ReactNode;
 }
 
-export function DownloadsPage({ downloads, notice }: DownloadsPageProps) {
+export function DownloadsPage({ notice }: DownloadsPageProps) {
+  const { downloads } = useInstance();
   const [tab, setTab] = useState<Tab>(() =>
     downloads.active.length > 0 ? "progress" : "completed",
   );

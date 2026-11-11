@@ -1,3 +1,4 @@
+import { follow } from "./events";
 import type { ContentKind } from "./generated/ContentKind";
 import type { DownloadAction } from "./generated/DownloadAction";
 import type { DownloadEntry } from "./generated/DownloadEntry";
@@ -111,12 +112,23 @@ const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {
   "content-site": "Site unreachable",
 };
 
+const DOWNLOADS_RUNNING_EVENT = "downloads-running";
 const INTERRUPTED_REASON = "Launcher was closed";
 const PREPARING: InstallProgress = labelOnly("Preparing...");
 const QUEUED: InstallProgress = labelOnly("Queued");
 
 export function getRunningDownloads(): Promise<RunningDownloads> {
   return invoke<RunningDownloads>("downloads_running");
+}
+
+export function onRunningDownloads(
+  listener: (now: RunningDownloads) => void,
+): () => void {
+  return follow<RunningDownloads>(
+    DOWNLOADS_RUNNING_EVENT,
+    getRunningDownloads,
+    listener,
+  );
 }
 
 export function getDownloadHistory(): Promise<DownloadEntry[]> {

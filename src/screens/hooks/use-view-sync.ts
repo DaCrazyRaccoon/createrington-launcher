@@ -1,21 +1,31 @@
 import { useEffect } from "react";
 import type { Navigation } from "@/hooks/use-navigation";
-import { onInstanceGone } from "@/lib/instances";
+import { onInstanceGone, type Instance } from "@/lib/instances";
 import { setLastView } from "@/lib/library";
+import { usePresencePage } from "@/screens/hooks/use-presence-page";
 
 interface ViewSyncInput {
-  instance: string;
+  instance: Instance;
   navigation: Navigation;
   pageHidden: boolean;
+  settingsOpen: boolean;
 }
 
 export function useViewSync({
   instance,
   navigation,
   pageHidden,
+  settingsOpen,
 }: ViewSyncInput) {
+  const id = instance.id;
   const inLibrary = navigation.inLibrary;
   const go = navigation.go;
+
+  usePresencePage(
+    instance,
+    settingsOpen ? "settings" : navigation.page,
+    inLibrary,
+  );
 
   useEffect(() => {
     if (pageHidden) go(inLibrary ? "library" : "overview");
@@ -24,14 +34,14 @@ export function useViewSync({
   useEffect(
     () =>
       onInstanceGone((gone) => {
-        if (gone === instance && !inLibrary) go("library");
+        if (gone === id && !inLibrary) go("library");
       }),
-    [instance, inLibrary, go],
+    [id, inLibrary, go],
   );
 
   useEffect(() => {
     setLastView(
-      inLibrary ? { kind: "library" } : { kind: "instance", id: instance },
+      inLibrary ? { kind: "library" } : { kind: "instance", id },
     ).catch(() => undefined);
-  }, [inLibrary, instance]);
+  }, [inLibrary, id]);
 }

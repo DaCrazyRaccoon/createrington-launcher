@@ -1,12 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { Button, DropdownMenuItem } from "@createrington/ui";
 import { FolderOpen, Plus, SquareArrowOutUpRight } from "lucide-react";
+import { useInstance } from "@/hooks/use-instance";
 import { useToday } from "@/hooks/use-today";
-import type { Library, LibraryEntry } from "@/pages/library/hooks/use-library";
+import type { LibraryEntry } from "@/pages/library/hooks/use-library";
 import { useLibraryView } from "@/pages/library/hooks/use-library-view";
-import type { Membership } from "@/lib/auth";
-import type { CurseforgeAccess } from "@/lib/curseforge";
-import type { ContentPreferences } from "@/lib/settings";
 import type { ImportStarted } from "@/lib/importing";
 import { openInstanceFolder, type Instance } from "@/lib/instances";
 import { openApplyPage } from "@/lib/launcher";
@@ -39,10 +37,6 @@ import type { PackItem } from "@/pages/library/components/PackTile";
 import { Shelf } from "@/pages/library/components/Shelf";
 
 interface LibraryPageProps {
-  library: Library;
-  membership: Membership;
-  curseforge: CurseforgeAccess | null;
-  content: ContentPreferences;
   notice: ReactNode;
   onOpen: (id: string) => void;
   onRun: (id: string) => void;
@@ -75,10 +69,6 @@ const NOT_PLAYED = "Not played yet";
 const MS_PER_SECOND = 1000;
 
 export function LibraryPage({
-  library,
-  membership,
-  curseforge,
-  content,
   notice,
   onOpen,
   onRun,
@@ -88,6 +78,7 @@ export function LibraryPage({
   onImported,
   onOpenSettings,
 }: LibraryPageProps) {
+  const { library, profile, curseforge, content } = useInstance();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [sort, setSort] = useState<LibrarySort>("recent");
@@ -278,7 +269,7 @@ export function LibraryPage({
         open={adding}
         featured={library.featured}
         featuredFailed={library.featuredFailed}
-        membership={membership}
+        membership={profile.membership}
         curseforge={curseforge}
         content={content}
         onInstallPack={onInstallPack}

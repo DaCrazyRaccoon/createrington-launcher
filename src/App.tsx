@@ -1,9 +1,9 @@
 import { useCallback, useState } from "react";
-import {
-  MainScreen,
-  type PendingJoin,
-  type PendingRun,
-} from "@/screens/MainScreen";
+import { MainScreen } from "@/screens/MainScreen";
+import type {
+  PendingJoin,
+  PendingRun,
+} from "@/screens/hooks/use-pending-requests";
 import { InstancesFailedScreen } from "@/screens/InstancesFailedScreen";
 import { RequiredUpdateScreen } from "@/screens/RequiredUpdateScreen";
 import { SignInScreen } from "@/screens/SignInScreen";

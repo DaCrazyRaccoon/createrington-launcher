@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { Membership } from "@/lib/auth";
@@ -13,6 +14,16 @@ const IDLE_STATUS: InstallStatus = {
   waiting: null,
   cancellable: false,
   progress: { done: 0, total: 0, filesDone: 0, filesTotal: 0 },
+};
+
+const PROGRESS = { done: 40, total: 100, filesDone: 2, filesTotal: 5 };
+
+const DOWNLOADING: InstallStatus = {
+  running: true,
+  step: "pack",
+  waiting: null,
+  cancellable: true,
+  progress: PROGRESS,
 };
 
 const GAME: ReleaseGame = {
@@ -180,6 +191,55 @@ describe("useMainAction for our pack", () => {
 
     await waitFor(() => expect(backend.argsOf("apply_open")).toHaveLength(1));
     expect(backend.argsOf("install_start")).toHaveLength(0);
+  });
+});
+
+describe("useMainAction joining what already runs", () => {
+  test("follows an install by its events and ends with it", async () => {
+    const { result, backend } = start({
+      commands: { pack_state: NOT_INSTALLED, install_status: DOWNLOADING },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Installing"));
+    await waitFor(() => expect(result.current.progress?.done).toBe(40));
+
+    await act(() =>
+      emit("install-status", {
+        instance: "pack",
+        status: { ...DOWNLOADING, progress: { ...PROGRESS, done: 90 } },
+      }),
+    );
+    expect(result.current.progress?.done).toBe(90);
+    await act(() =>
+      emit("install-status", { instance: "other", status: IDLE_STATUS }),
+    );
+    expect(result.current.label).toBe("Installing");
+
+    backend.answer("install_status", IDLE_STATUS);
+    backend.answer("pack_state", UP_TO_DATE);
+    await act(() =>
+      emit("install-status", { instance: "pack", status: IDLE_STATUS }),
+    );
+
+    await waitFor(() => expect(result.current.label).toBe("Play"));
+    expect(result.current.busy).toBe(false);
+  });
+
+  test("shows Stop for a game that runs and Play once it is told to have ended", async () => {
+    const { result } = start({
+      commands: {
+        pack_state: UP_TO_DATE,
+        game_status: true,
+        game_running: "pack",
+      },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Stop"));
+
+    await act(() => emit("game-running", "pack"));
+    expect(result.current.label).toBe("Stop");
+    await act(() => emit("game-running", null));
+
+    expect(result.current.label).toBe("Play");
+    expect(result.current.playing).toBe(false);
   });
 });
 
