@@ -66,24 +66,19 @@ impl Decoders {
     }
 
     fn release(self: &Arc<Self>) {
-        loop {
-            let newest = {
-                let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-                match state.queue.pop() {
-                    Some(newest) => newest,
-                    None => {
-                        state.free += 1;
-                        return;
-                    }
-                }
+        let newest = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(newest) = state.queue.pop() else {
+                state.free += 1;
+                return;
             };
-            let handed = Decoding {
-                decoders: Arc::clone(self),
-            };
-            match newest.send(handed) {
-                Ok(()) => return,
-                Err(unclaimed) => std::mem::forget(unclaimed),
-            }
+            newest
+        };
+        let handed = Decoding {
+            decoders: Arc::clone(self),
+        };
+        if let Err(unclaimed) = newest.send(handed) {
+            drop(unclaimed);
         }
     }
 }
