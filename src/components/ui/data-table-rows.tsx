@@ -1,9 +1,13 @@
 import {
+  createContext,
   memo,
+  useContext,
+  useDeferredValue,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   Button,
@@ -14,6 +18,7 @@ import {
   TableRow,
 } from "@createrington/ui";
 import type { LucideIcon } from "lucide-react";
+import { useVirtualRows } from "@/hooks/use-virtual-rows";
 import { Hint } from "@/components/ui/hint";
 
 export const ACTION_BUTTON_WIDTH = 38;
@@ -34,8 +39,16 @@ export interface DataTableColumn<T> {
   align?: keyof typeof ALIGN_CLASSES;
   cellClassName?: string;
   headClassName?: string;
+  late?: boolean;
   render: (row: T, index: number) => ReactNode;
   skeleton?: () => ReactNode;
+}
+
+export interface RowWindow {
+  scroller: RefObject<HTMLDivElement | null>;
+  rowHeight: number;
+  headerHeight: number;
+  overscan: number;
 }
 
 export interface DataTableAction {
@@ -47,7 +60,15 @@ export interface DataTableAction {
   onClick: () => void;
 }
 
-export function Spacer({ height, span }: { height: number; span: number }) {
+const Moving = createContext(false);
+
+function Late({ children }: { children: ReactNode }) {
+  const moving = useContext(Moving);
+  const settled = useDeferredValue(true, !moving);
+  return settled ? children : null;
+}
+
+function Spacer({ height, span }: { height: number; span: number }) {
   if (height <= 0) return null;
   return (
     <tr aria-hidden style={{ height }}>
@@ -297,16 +318,24 @@ function DataTableRowInner<T>({
             )}
             className={cellClassesOf(column)}
           >
-            {empty ? <span className="text-muted-foreground">-</span> : content}
+            {empty ? (
+              <span className="text-muted-foreground">-</span>
+            ) : column.late ? (
+              <Late>{content}</Late>
+            ) : (
+              content
+            )}
           </TableCell>
         );
       })}
       {actions && (
         <TableCell style={{ paddingRight: edgePadding }} className="px-4">
           <div className="flex justify-end gap-2">
-            {actions(row).map((action) => (
-              <ActionButton key={action.label} action={action} />
-            ))}
+            <Late>
+              {actions(row).map((action) => (
+                <ActionButton key={action.label} action={action} />
+              ))}
+            </Late>
           </div>
         </TableCell>
       )}
@@ -314,4 +343,67 @@ function DataTableRowInner<T>({
   );
 }
 
-export const DataTableRow = memo(DataTableRowInner) as typeof DataTableRowInner;
+const DataTableRow = memo(DataTableRowInner) as typeof DataTableRowInner;
+
+interface RowsProps<T> extends Omit<
+  DataTableRowProps<T>,
+  "rowKey" | "row" | "index"
+> {
+  rows: T[];
+  firstIndex?: number;
+  rowKey: (row: T) => string | number;
+}
+
+export function Rows<T>({
+  rows,
+  firstIndex = 0,
+  rowKey,
+  ...shared
+}: RowsProps<T>) {
+  return rows.map((row, position) => {
+    const key = rowKey(row);
+    return (
+      <DataTableRow
+        key={key}
+        rowKey={key}
+        row={row}
+        index={firstIndex + position}
+        {...shared}
+      />
+    );
+  });
+}
+
+interface WindowedRowsProps<T> extends Omit<
+  RowsProps<T>,
+  "firstIndex" | "rowHeight"
+> {
+  windowed: RowWindow;
+  span: number;
+}
+
+export function WindowedRows<T>({
+  windowed,
+  span,
+  rows,
+  ...shared
+}: WindowedRowsProps<T>) {
+  const { start, end, spacers, moving } = useVirtualRows(
+    windowed.scroller,
+    rows.length,
+    windowed,
+  );
+
+  return (
+    <Moving value={moving}>
+      <Spacer height={spacers.before} span={span} />
+      <Rows
+        rows={rows.slice(start, end)}
+        firstIndex={start}
+        rowHeight={windowed.rowHeight}
+        {...shared}
+      />
+      <Spacer height={spacers.after} span={span} />
+    </Moving>
+  );
+}

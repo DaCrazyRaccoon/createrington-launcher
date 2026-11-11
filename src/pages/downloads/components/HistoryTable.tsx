@@ -3,7 +3,6 @@ import { Checkbox } from "@createrington/ui";
 import { Trash2 } from "lucide-react";
 import type { Downloads } from "@/hooks/use-downloads";
 import { useToday } from "@/hooks/use-today";
-import { useVirtualRows } from "@/hooks/use-virtual-rows";
 import {
   detailOf,
   finishedLabel,
@@ -27,7 +26,7 @@ import {
 } from "@/pages/downloads/components/DownloadCells";
 
 const LOADING_ROWS = 8;
-const ROW_SIZES = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
+const ROW_WINDOW = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
 
 const SOME_SELECTED =
   "data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary dark:data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground relative data-[state=indeterminate]:after:absolute data-[state=indeterminate]:after:inset-x-[3px] data-[state=indeterminate]:after:top-1/2 data-[state=indeterminate]:after:h-0.5 data-[state=indeterminate]:after:-translate-y-1/2 data-[state=indeterminate]:after:rounded-full data-[state=indeterminate]:after:bg-current data-[state=indeterminate]:[&_svg]:hidden";
@@ -65,11 +64,6 @@ export function HistoryTable({
 }: HistoryTableProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const { history } = downloads;
-  const { start, end, spacers } = useVirtualRows(
-    scroller,
-    history.length,
-    ROW_SIZES,
-  );
   const all = history.length > 0 && chosen === history.length;
   const some = chosen > 0 && !all;
   const today = useToday();
@@ -174,14 +168,12 @@ export function HistoryTable({
       ) : (
         <DataTable
           columns={columns}
-          rows={history.slice(start, end)}
+          rows={history}
           rowKey={(entry) => entry.id}
           rowClassName={rowClass}
           actions={actions}
           actionSlots={1}
-          spacers={spacers}
-          firstIndex={start}
-          rowHeight={ROW_HEIGHT}
+          windowed={{ scroller, ...ROW_WINDOW }}
           edgePadding={EDGE_PADDING}
           headerClassName="[&_tr]:border-b-0"
           headCellClassName={HEAD_CELL}

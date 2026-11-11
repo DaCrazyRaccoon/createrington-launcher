@@ -11,6 +11,7 @@ export interface VirtualRows {
   start: number;
   end: number;
   spacers: { before: number; after: number };
+  moving: boolean;
 }
 
 export function useVirtualRows(
@@ -36,5 +37,6 @@ export function useVirtualRows(
       before: start * rowHeight,
       after: (count - end) * rowHeight,
     },
+    moving: virtualizer.isScrolling,
   };
 }
