@@ -46,7 +46,7 @@ import { PageFrame } from "@/components/page-frame";
 import { ReleaseNotesDialog } from "@/components/release-notes-dialog";
 import { ServersPage } from "@/pages/servers/ServersPage";
 import type { SettingsSection } from "@/lib/settingsSearch";
-import { Sidebar } from "@/components/sidebar";
+import { Sidebar } from "@/screens/components/sidebar/Sidebar";
 import {
   StopGameDialog,
   type StopTarget,
