@@ -409,14 +409,3 @@ export function sizeLine(schematic: Schematic): string | null {
       : `${countLabel(schematic.blocks)} blocks`;
   return `${schematic.size.join(" x ")} · ${blocks}`;
 }
-
-export function missingLine(
-  missing: string[],
-  names: Record<string, string>,
-): string | null {
-  if (missing.length === 0) return null;
-  const listed = missing.map((id) => blockName(id, names)).join(", ");
-  return missing.length === 1
-    ? `1 block is drawn by its mod in the game and is not shown here: ${listed}`
-    : `${missing.length} blocks are drawn by their mods in the game and are not shown here: ${listed}`;
-}

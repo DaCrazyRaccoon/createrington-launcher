@@ -19,7 +19,6 @@ import {
   countLabel,
   listNames,
   materialsOf,
-  missingLine,
   movingMaterialsOf,
   placedBlocksOf,
   unlistedBlocksOf,
@@ -141,7 +140,6 @@ export function MaterialsList({
   );
   const placed = useMemo(() => (view ? placedBlocksOf(view) : []), [view]);
   const atlas = view?.atlasUrl ?? null;
-  const missing = view ? missingLine(view.missing, view.names) : null;
   const picked =
     (picking !== null ? placed.find((block) => block.id === picking) : null) ??
     null;
@@ -342,11 +340,6 @@ export function MaterialsList({
               )}
         </PopoverContent>
       </Popover>
-      {missing && (
-        <p className="border-border text-muted-foreground shrink-0 border-t px-3.5 pt-2.5 pb-3 text-xs">
-          {missing}
-        </p>
-      )}
     </aside>
   );
 }

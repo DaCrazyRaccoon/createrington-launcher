@@ -7,7 +7,6 @@ import {
   familyWord,
   fileNameProblem,
   materialsOf,
-  missingLine,
   modifiedLabel,
   movingMaterialsOf,
   placedBlocksOf,
@@ -381,17 +380,5 @@ describe("sizeLine", () => {
       "29 x 16 x 33 · 1 block",
     );
     expect(sizeLine({ ...SCHEMATIC, size: null, blocks: null })).toBeNull();
-  });
-});
-
-describe("missingLine", () => {
-  it("names the blocks that are not drawn", () => {
-    expect(missingLine([], {})).toBeNull();
-    expect(missingLine(["create_submarine:submarine_propeller"], {})).toBe(
-      "1 block is drawn by its mod in the game and is not shown here: Submarine Propeller",
-    );
-    expect(missingLine(["a:one", "b:two"], { "b:two": "Second" })).toBe(
-      "2 blocks are drawn by their mods in the game and are not shown here: One, Second",
-    );
   });
 });
