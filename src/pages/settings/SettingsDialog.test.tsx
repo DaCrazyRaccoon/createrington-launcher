@@ -170,7 +170,7 @@ describe("SettingsDialog", () => {
     const [{ change }] = backend.argsOf("launcher_settings_save") as {
       change: LauncherChange;
     }[];
-    expect(change).toMatchObject({ finishedNotifications: false });
+    expect(change).toEqual({ finishedNotifications: false });
     expect(isBarShown()).toBe(true);
     saved.resolve({ ...STORED, finishedNotifications: false });
     await waitFor(() => expect(isBarShown()).toBe(false));
