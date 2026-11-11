@@ -355,13 +355,13 @@ impl<'a> ContentAdding<'a> {
         file_id: &str,
         chosen: &[String],
     ) -> Result<ContentInstalled, InstallError> {
-        let (_running, progress) = self.installer.begin(Stop::Possible)?;
+        let (running, progress) = self.installer.begin(Stop::Possible)?;
         let run = async {
             let plan = self.content_plan(source, file_id).await?;
             self.install_planned(source, plan, chosen, &progress).await
         };
         let result = self.installer.unless_cancelled(run).await;
-        self.installer.finish(result).await
+        self.installer.finish(running, result).await
     }
 
     /// Updates an installed file to the one with this ID from `source`: plans it and installs it with the required dependencies that need installing, as one run of this instance from the first request on.
@@ -370,7 +370,7 @@ impl<'a> ContentAdding<'a> {
         source: &impl ContentSource,
         file_id: &str,
     ) -> Result<ContentInstalled, InstallError> {
-        let (_running, progress) = self.installer.begin(Stop::Possible)?;
+        let (running, progress) = self.installer.begin(Stop::Possible)?;
         let run = async {
             let plan = self.content_plan(source, file_id).await?;
             let required: Vec<String> = plan
@@ -386,7 +386,7 @@ impl<'a> ContentAdding<'a> {
                 .await
         };
         let result = self.installer.unless_cancelled(run).await;
-        self.installer.finish(result).await
+        self.installer.finish(running, result).await
     }
 
     async fn install_planned(

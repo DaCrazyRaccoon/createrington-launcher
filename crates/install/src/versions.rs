@@ -331,7 +331,7 @@ impl<'a> Versions<'a> {
     /// Downloads the pack file of the modpack version `file` into the instance as the run that gives the instance its pack: listed among the downloads with its size and progress and cancellable until the file is in place. It stays out of the history, where the install of the pack that follows is the run worth keeping. The file is read afterwards, so one that is not a pack fails the run. A run that does not end with the file in place leaves nothing behind.
     pub(crate) async fn fetch_pack_file(self, file: &ContentFile) -> Result<(), InstallError> {
         let installer = self.installer;
-        let (_running, progress) = installer.begin(Stop::Possible)?;
+        let (running, progress) = installer.begin(Stop::Possible)?;
         installer
             .declare_shown(
                 vec![DownloadItem {
@@ -350,7 +350,7 @@ impl<'a> Versions<'a> {
             installer.pass_the_last_stop()
         };
         let fetched = fetched.await;
-        installer.finish(fetched).await
+        installer.finish(running, fetched).await
     }
 
     async fn fetch_pack_file_within(

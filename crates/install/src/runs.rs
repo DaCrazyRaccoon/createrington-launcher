@@ -290,8 +290,7 @@ mod tests {
         progress.advance(4);
         until(|| last_status().is_some_and(|now| now.progress.done == 4)).await;
         assert_eq!(last_status().unwrap().progress.total, 10);
-        let _ = installer.finish(Ok(())).await;
-        drop(running);
+        let _ = installer.finish(running, Ok(())).await;
         until(|| last_status().is_some_and(|now| !now.running)).await;
         until(|| last_downloads().is_some_and(|now| now.runs.is_empty())).await;
         tokio::time::sleep(PROGRESS_READ_EVERY * 2).await;
@@ -301,6 +300,8 @@ mod tests {
         assert!(told.windows(2).all(|pair| pair[0] != pair[1]));
         assert!(!told.last().unwrap().running);
         assert_eq!(told.iter().filter(|now| !now.running).count(), 1);
+        let stepless = told.iter().filter(|now| now.running && now.step.is_none());
+        assert_eq!(stepless.count(), 1, "only the start of the run");
         let listed = downloads();
         assert!(listed.windows(2).all(|pair| pair[0] != pair[1]));
         assert!(listed.last().unwrap().runs.is_empty());

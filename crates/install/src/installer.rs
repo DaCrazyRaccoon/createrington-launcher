@@ -556,9 +556,23 @@ impl Installer {
         });
     }
 
-    /// Ends the run with `result`: its declared downloads enter the history with how they ended, and the status goes idle.
+    /// Lets go of the claim of the run and clears what the run said of itself as one change, so no status shows a run that is still on without its step.
+    pub(crate) fn end(&self, running: Claimed<'_>) {
+        {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.step = None;
+            state.waiting = None;
+            state.repair = false;
+            state.declared = None;
+            drop(running);
+        }
+        self.tell_followers();
+    }
+
+    /// Ends the run that holds `running` with `result`: its declared downloads enter the history with how they ended, and the status goes idle.
     pub(crate) async fn finish<T>(
         &self,
+        running: Claimed<'_>,
         result: Result<T, InstallError>,
     ) -> Result<T, InstallError> {
         let declared = {
@@ -584,13 +598,7 @@ impl Installer {
                 .ended(&declared.run, ended.collect())
                 .await;
         }
-        self.update(|state| {
-            state.step = None;
-            state.waiting = None;
-            state.repair = false;
-            state.declared = None;
-        });
-        self.tell_followers();
+        self.end(running);
         match &result {
             Ok(_) => {}
             Err(InstallError::Cancelled) => log::info!("install cancelled"),
