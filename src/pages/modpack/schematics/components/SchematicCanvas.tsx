@@ -5,19 +5,6 @@ import {
   useState,
   type PointerEvent,
 } from "react";
-import { Tabs, TabsList } from "@createrington/ui";
-import {
-  Camera as CameraIcon,
-  Check,
-  CircleDot,
-  Footprints,
-  Hand,
-  MousePointer2,
-  Orbit,
-  Plane,
-  RotateCcw,
-  Sun,
-} from "lucide-react";
 import {
   boundsOf,
   centerOf,
@@ -29,8 +16,6 @@ import {
 import type { Scene } from "@/lib/schematic/scene";
 import type { Solids } from "@/lib/schematic/walking";
 import { blockName, type SchematicView } from "@/lib/schematics";
-import { captureName, saveScreenshot } from "@/lib/screenshots";
-import { showFailure, showSaved } from "@/lib/toasts";
 import { loadChunk } from "@/lib/uiLog";
 import {
   pressesControl,
@@ -38,17 +23,20 @@ import {
   viewerAction,
   type ViewerAction,
 } from "@/lib/viewerKeys";
-import { Hint } from "@/components/ui/hint";
 import { useThemeLook } from "@/hooks/use-theme-look";
-import { SegmentTab } from "@/components/ui/tabs";
-import { KeysPopover } from "@/pages/modpack/schematics/components/KeysPopover";
 import { PlaybackBar } from "@/pages/modpack/schematics/components/PlaybackBar";
-import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
-import { useCanvasRecording } from "@/pages/modpack/schematics/hooks/use-canvas-recording";
+import { ViewerActions } from "@/pages/modpack/schematics/components/ViewerActions";
 import {
-  useSchematicCamera,
-  type CameraMode,
-} from "@/pages/modpack/schematics/hooks/use-schematic-camera";
+  ViewerToolbar,
+  type Tool,
+} from "@/pages/modpack/schematics/components/ViewerToolbar";
+import { useCanvasRecording } from "@/pages/modpack/schematics/hooks/use-canvas-recording";
+import { ViewerHint } from "@/pages/modpack/schematics/components/ViewerHint";
+import { useSchematicCamera } from "@/pages/modpack/schematics/hooks/use-schematic-camera";
+import {
+  useSchematicCapture,
+  type LastDraw,
+} from "@/pages/modpack/schematics/hooks/use-schematic-capture";
 import { useSchematicPlayback } from "@/pages/modpack/schematics/hooks/use-schematic-playback";
 
 interface SchematicCanvasProps {
@@ -62,14 +50,6 @@ interface SchematicCanvasProps {
   onOpenScreenshots?: () => void;
 }
 
-interface LastDraw {
-  camera: Camera;
-  floor: boolean;
-}
-
-const SAVED_TITLE = "Saved to Screenshots";
-const SHOW_LABEL = "Show";
-const SHOT_MS = 1500;
 const CLICK_SLACK_PX = 4;
 
 function samePick(a: Pick | null, b: Pick | null): boolean {
@@ -82,47 +62,11 @@ function samePick(a: Pick | null, b: Pick | null): boolean {
   );
 }
 
-type Tool = "drag" | "pick";
-
-interface IconTab<Id> {
-  id: Id;
-  label: string;
-  key: string;
-  icon: typeof Orbit;
-}
-
-const MODES: IconTab<CameraMode>[] = [
-  { id: "orbit", label: "Orbit", key: "1", icon: Orbit },
-  { id: "flight", label: "Fly", key: "2", icon: Plane },
-  { id: "walk", label: "Walk", key: "3", icon: Footprints },
-];
-
-const TOOLS: IconTab<Tool>[] = [
-  { id: "drag", label: "Drag", key: "H", icon: Hand },
-  { id: "pick", label: "Pick", key: "V", icon: MousePointer2 },
-];
-
-const ICON_TAB =
-  "w-7 px-0 not-aria-selected:hover:text-foreground not-aria-selected:hover:bg-hover aria-selected:bg-selected aria-selected:text-primary aria-selected:shadow-sm";
 const MIDDLE_BUTTON = 1;
 const RIGHT_BUTTON = 2;
 
 const CANNOT_DRAW = "This schematic could not be drawn.";
-const PICK_HINT = "Click a block to pick its material, right click to clear";
 
-const HINTS: Record<CameraMode, string> = {
-  orbit: "Drag to turn, scroll to zoom",
-  flight: "Click to take the controls",
-  walk: "Click to take the controls",
-};
-const HELD_HINTS: Record<CameraMode, string> = {
-  orbit: "",
-  flight: "W A S D to move, Esc to let go",
-  walk: "W A S D to walk, Esc to let go",
-};
-const VIEW_GROUP =
-  "bg-background/85 ring-edge absolute top-2 right-2 flex h-8 items-center rounded-lg p-0.5 ring-1";
-const RECORDING = "bg-destructive/15 text-destructive";
 export function SchematicCanvas({
   instance,
   name,
@@ -139,8 +83,6 @@ export function SchematicCanvas({
   const center = useRef<[number, number, number]>([0, 0, 0]);
   const pressedAt = useRef<[number, number] | null>(null);
   const dragging = useRef(false);
-  const shotTimer = useRef(0);
-  const [shot, setShot] = useState(false);
   const [looked, setLooked] = useState<Pick | null>(null);
   const lookedRef = useRef<Pick | null>(null);
   const [ready, setReady] = useState(false);
@@ -216,6 +158,15 @@ export function SchematicCanvas({
   });
   const { resume } = playback;
   const recorder = useCanvasRecording(canvas, name, redraw, recordingRef);
+  const { shot, capture } = useSchematicCapture({
+    canvas,
+    scene,
+    lastDraw,
+    redraw,
+    instance,
+    name,
+    onOpenScreenshots,
+  });
 
   useEffect(() => {
     const element = canvas.current;
@@ -308,34 +259,6 @@ export function SchematicCanvas({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  function capture() {
-    const element = canvas.current;
-    const made = scene.current;
-    const last = lastDraw.current;
-    if (!element || !made || !last) return;
-    made.draw(last.camera, element.width, element.height, last.floor, true);
-    const image = element.toDataURL("image/png");
-    redraw();
-    saveScreenshot(instance, captureName(name, new Date()), image).then(
-      (file) => {
-        setShot(true);
-        window.clearTimeout(shotTimer.current);
-        shotTimer.current = window.setTimeout(() => setShot(false), SHOT_MS);
-        showSaved(
-          SAVED_TITLE,
-          file,
-          onOpenScreenshots && {
-            label: SHOW_LABEL,
-            onClick: onOpenScreenshots,
-          },
-        );
-      },
-      showFailure,
-    );
-  }
-
-  useEffect(() => () => window.clearTimeout(shotTimer.current), []);
-
   useEffect(() => {
     highlightRef.current = highlighted;
     scene.current?.setHighlight(highlighted);
@@ -400,12 +323,6 @@ export function SchematicCanvas({
     onHighlight(lookedRef.current?.listedAs ?? null);
   }
 
-  const hint = rig.locked
-    ? HELD_HINTS[rig.mode]
-    : picking
-      ? PICK_HINT
-      : HINTS[rig.mode];
-
   return (
     <div className="bg-background relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-md ring-1 ring-edge">
       <canvas
@@ -447,102 +364,30 @@ export function SchematicCanvas({
           Loading the blocks
         </p>
       ) : null}
-      <div className="absolute top-2 left-2 flex items-center gap-1.5">
-        <Tabs
-          value={rig.mode}
-          className="contents"
-          onValueChange={(next) => rig.setMode(next as CameraMode)}
-        >
-          <TabsList
-            aria-label="How to move"
-            className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"
-          >
-            {MODES.map(({ id, label: mode, key, icon: Icon }) => (
-              <Hint key={id} text={mode} keys={key} side="bottom">
-                <SegmentTab
-                  value={id}
-                  aria-label={mode}
-                  className={ICON_TAB}
-                  disabled={!ready}
-                >
-                  <Icon />
-                </SegmentTab>
-              </Hint>
-            ))}
-          </TabsList>
-        </Tabs>
-        <Tabs
-          value={tool}
-          className="contents"
-          onValueChange={(next) => setTool(next as Tool)}
-        >
-          <TabsList
-            aria-label="What a click does"
-            className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"
-          >
-            {TOOLS.map(({ id, label: use, key, icon: Icon }) => (
-              <Hint key={id} text={use} keys={key} side="bottom">
-                <SegmentTab
-                  value={id}
-                  aria-label={use}
-                  className={ICON_TAB}
-                  disabled={!ready || rig.mode !== "orbit"}
-                >
-                  <Icon />
-                </SegmentTab>
-              </Hint>
-            ))}
-          </TabsList>
-        </Tabs>
-        <KeysPopover mode={rig.mode} disabled={!ready} />
-      </div>
-      <div className={VIEW_GROUP}>
-        <Hint text="Lighting" keys="L" side="bottom">
-          <ViewerButton
-            label="Lighting"
-            pressed={lit}
-            disabled={!ready}
-            onClick={toggleSun}
-          >
-            <Sun />
-          </ViewerButton>
-        </Hint>
-        <Hint text="Capture" keys="C" side="bottom">
-          <ViewerButton label="Capture" disabled={!ready} onClick={capture}>
-            {shot ? <Check className="text-success" /> : <CameraIcon />}
-          </ViewerButton>
-        </Hint>
-        <Hint
-          text={recorder.recording ? "Stop recording" : "Record a video"}
-          side="bottom"
-        >
-          <ViewerButton
-            label={recorder.recording ? "Stop recording" : "Record"}
-            pressed={recorder.recording}
-            className={recorder.recording ? RECORDING : undefined}
-            disabled={!ready}
-            onClick={recorder.toggle}
-          >
-            <CircleDot />
-          </ViewerButton>
-        </Hint>
-        <Hint text="Reset" keys="R" side="bottom">
-          <ViewerButton label="Reset" disabled={!ready} onClick={rig.reset}>
-            <RotateCcw />
-          </ViewerButton>
-        </Hint>
-      </div>
+      <ViewerToolbar
+        mode={rig.mode}
+        tool={tool}
+        ready={ready}
+        onMode={rig.setMode}
+        onTool={setTool}
+      />
+      <ViewerActions
+        ready={ready}
+        lit={lit}
+        shot={shot}
+        recording={recorder.recording}
+        onLighting={toggleSun}
+        onCapture={capture}
+        onRecord={recorder.toggle}
+        onReset={rig.reset}
+      />
       {recorder.recording && (
         <div className="bg-background/85 text-destructive pointer-events-none absolute top-12 right-2 flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px] ring-1 ring-current/40">
           <span className="size-1.5 rounded-full bg-current" />
           Recording
         </div>
       )}
-      {hint && (
-        <span className="bg-background/60 text-muted-foreground pointer-events-none absolute bottom-15.5 left-1/2 -translate-x-1/2 rounded-md px-2 py-0.5 text-xs whitespace-nowrap">
-          {hint}
-        </span>
-      )}
+      <ViewerHint mode={rig.mode} locked={rig.locked} picking={picking} />
       <PlaybackBar playback={playback} disabled={!ready} />
     </div>
   );
