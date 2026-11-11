@@ -105,7 +105,7 @@ impl<'a> Modpack<'a> {
         let (running, progress) = self.installer.begin(Stop::Possible)?;
         self.installer.mark_repair(true);
         if let Err(refused) = allowed() {
-            self.installer.mark_repair(false);
+            self.installer.end(running);
             return Err(refused);
         }
         let result = self
