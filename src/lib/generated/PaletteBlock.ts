@@ -17,7 +17,7 @@ export type PaletteBlock = {
    */
   parts: Array<Part>;
   /**
-   * Whether its parts draw all of it, so the models its blockstate names are left out: a pole in a stack of beam girders wears a model of its own.
+   * Whether its parts draw all of it, so the models its blockstate names are left out: a pole in a stack of beam girders wears a model of its own, and a More Girder copycat is painted with the faces of the block it copies.
    */
   partsOnly: boolean;
   /**

@@ -202,8 +202,15 @@ fn a_more_girder_strut_reads_its_other_end_and_its_depth_from_the_blocks_around_
     let on_a_pole =
         super::settled(strut(Vec::new()), TRUSS_STRUT, &up, [9, 1, 0], &block_at).unwrap();
     assert!(!on_a_pole.sunk);
-    assert_eq!(shift_of(&up, &settled), Some([0.0, -0.0625, 0.0]));
-    assert_eq!(shift_of(&up, &on_a_pole), None);
+    assert_eq!(
+        shift_of(TRUSS_STRUT, &up, &settled),
+        Some([0.0, -0.0625, 0.0])
+    );
+    assert_eq!(shift_of(TRUSS_STRUT, &up, &on_a_pole), None);
+    assert_eq!(
+        shift_of("createmoregirder:copycat_truss_strut", &up, &settled),
+        None
+    );
     assert!(super::settled(read, "minecraft:stone", &up, [0, 1, 0], &block_at).is_none());
 }
 
@@ -243,6 +250,7 @@ fn a_beam_runs_from_the_face_its_strut_hangs_on_to_the_middle_of_its_span() {
         &up,
         &strut(vec![beam([0, 4, 0], 4, Some(Facing::Down))]),
         &models(),
+        None,
     );
     let web = corners(&groups, WEB);
     assert!(!web.is_empty());
@@ -264,6 +272,7 @@ fn a_beam_runs_from_the_face_its_strut_hangs_on_to_the_middle_of_its_span() {
         &properties(&[("facing", "down")]),
         &strut(vec![beam([0, -4, 0], 4, Some(Facing::Up))]),
         &models(),
+        None,
     );
     let (low, high) = reach(&corners(&other, WEB), 1);
     near(low, -1.5);
@@ -274,12 +283,19 @@ fn a_beam_runs_from_the_face_its_strut_hangs_on_to_the_middle_of_its_span() {
 fn a_beam_is_cut_at_the_supporting_face_and_the_cut_is_closed() {
     let south = properties(&[("facing", "south")]);
     let slanted = strut(vec![beam([0, 3, 7], 0, Some(Facing::Down))]);
-    let groups = mesh("bits_n_bobs:girder_strut", &south, &slanted, &{
+    let with_girder = {
         let mut models = models();
         let segment = models[SEGMENT].clone();
         models.insert("bits_n_bobs:block/girder_strut/girder".to_owned(), segment);
         models
-    });
+    };
+    let groups = mesh(
+        "bits_n_bobs:girder_strut",
+        &south,
+        &slanted,
+        &with_girder,
+        None,
+    );
     let cut_at = 0.5 - 0.626;
     let web = corners(&groups, WEB);
     assert!(web.iter().all(|corner| corner[2] >= cut_at - 1e-3));
@@ -295,9 +311,9 @@ fn a_beam_is_cut_at_the_supporting_face_and_the_cut_is_closed() {
         assert!(facing[2] <= 0.0, "a cap faces the block behind: {facing:?}");
     }
     let unseen = strut(vec![beam([0, 3, 7], 0, None)]);
-    assert!(mesh("bits_n_bobs:girder_strut", &south, &unseen, &models()).is_empty());
-    assert!(mesh(TRUSS_STRUT, &south, &slanted, &BTreeMap::new()).is_empty());
-    assert!(mesh("minecraft:stone", &south, &slanted, &models()).is_empty());
+    assert!(mesh("bits_n_bobs:girder_strut", &south, &unseen, &models(), None).is_empty());
+    assert!(mesh(TRUSS_STRUT, &south, &slanted, &BTreeMap::new(), None).is_empty());
+    assert!(mesh("minecraft:stone", &south, &slanted, &models(), None).is_empty());
 }
 
 #[test]
@@ -305,10 +321,46 @@ fn a_sunk_strut_starts_its_beam_and_its_cut_a_sixteenth_deeper() {
     let up = properties(&[("facing", "up")]);
     let mut sunk = strut(vec![beam([0, 4, 0], 4, Some(Facing::Down))]);
     sunk.sunk = true;
-    let groups = mesh(TRUSS_STRUT, &up, &sunk, &models());
+    let groups = mesh(TRUSS_STRUT, &up, &sunk, &models(), None);
     let (low, high) = reach(&corners(&groups, WEB), 1);
     near(low, 0.5 - 0.626 - 0.0625);
     near(high, 2.5 - 0.03125);
+}
+
+#[test]
+fn a_copycat_strut_paints_its_beam_by_the_sides_of_its_segment() {
+    let up = properties(&[("facing", "up")]);
+    let faces: [String; 6] =
+        ["down", "up", "north", "south", "west", "east"].map(|side| format!("a:block/{side}"));
+    let groups = mesh(
+        TRUSS_STRUT,
+        &up,
+        &strut(vec![beam([0, 4, 0], 4, Some(Facing::Down))]),
+        &models(),
+        Some(&faces),
+    );
+    let textures: Vec<&str> = groups.iter().map(|group| group.texture.as_str()).collect();
+    assert_eq!(
+        textures,
+        [
+            "a:block/down",
+            "a:block/up",
+            "a:block/north",
+            "a:block/south",
+            "a:block/west",
+            "a:block/east"
+        ]
+    );
+    let near_ends = corners(&groups, "a:block/north");
+    assert!(
+        near_ends.iter().all(|corner| corner[1] > 0.5),
+        "the near end of the first segment lies behind the cut"
+    );
+    let west = corners(&groups, "a:block/west");
+    assert!(west.iter().all(|corner| (corner[0] - 0.375).abs() < 1e-4));
+    let cap_and_bottom = corners(&groups, "a:block/down");
+    let (low, _) = reach(&cap_and_bottom, 1);
+    near(low, 0.5 - 0.626);
 }
 
 #[test]
@@ -316,7 +368,7 @@ fn a_cable_sags_under_its_span_unless_it_is_pulled_tight() {
     let east = properties(&[("facing", "east")]);
     let hanging = strut(vec![beam([8, 0, 0], 0, Some(Facing::West))]);
     let cable = "bits_n_bobs:cable_girder_strut";
-    let groups = mesh(cable, &east, &hanging, &models());
+    let groups = mesh(cable, &east, &hanging, &models(), None);
     let rope = corners(&groups, "bits_n_bobs:block/cable");
     let (west, east_end) = reach(&rope, 0);
     assert!((west - (0.5 - 0.376)).abs() < 0.02, "{west}");
@@ -327,7 +379,7 @@ fn a_cable_sags_under_its_span_unless_it_is_pulled_tight() {
     assert!(high < 0.5625 + 1e-3 && high > 0.5, "{high}");
     let mut tight = hanging;
     tight.beams[0].taut = true;
-    let groups = mesh(cable, &east, &tight, &models());
+    let groups = mesh(cable, &east, &tight, &models(), None);
     let (low, high) = reach(&corners(&groups, "bits_n_bobs:block/cable"), 1);
     near(low, 0.4375);
     near(high, 0.5625);
@@ -335,7 +387,7 @@ fn a_cable_sags_under_its_span_unless_it_is_pulled_tight() {
 
 #[test]
 fn a_segment_repeats_every_block_and_its_last_is_cut_to_length() {
-    let segment = segment_of(SEGMENT, &models()).unwrap();
+    let segment = boxes_of(SEGMENT, &models(), false).unwrap();
     assert_eq!(segment.quads.len(), 6);
     assert_eq!(segment.textures, [WEB]);
     let quads = segment.for_length(2.25);
@@ -394,7 +446,7 @@ fn a_face_the_game_culls_or_a_model_without_boxes_draws_no_segment() {
     ]
     .into_iter()
     .collect();
-    let segment = segment_of("a:block/culled", &models).unwrap();
+    let segment = boxes_of("a:block/culled", &models, false).unwrap();
     assert_eq!(segment.quads.len(), 1);
     assert_eq!(
         segment.quads[0]
@@ -404,6 +456,6 @@ fn a_face_the_game_culls_or_a_model_without_boxes_draws_no_segment() {
             .collect::<Vec<_>>(),
         [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]
     );
-    assert!(segment_of("a:block/empty", &models).is_none());
-    assert!(segment_of("a:block/unknown", &models).is_none());
+    assert!(boxes_of("a:block/empty", &models, false).is_none());
+    assert!(boxes_of("a:block/unknown", &models, false).is_none());
 }

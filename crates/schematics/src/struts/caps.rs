@@ -7,7 +7,7 @@ const ALONG: f32 = 0.999;
 const ACROSS: f32 = 0.01;
 
 #[derive(Default)]
-pub(super) struct Caps {
+pub(crate) struct Caps {
     edges: Vec<[[f32; 3]; 2]>,
 }
 
@@ -18,7 +18,7 @@ struct Edge {
 }
 
 impl Caps {
-    pub(super) fn add(&mut self, edges: &[[[f32; 3]; 2]]) {
+    pub(crate) fn add(&mut self, edges: &[[[f32; 3]; 2]]) {
         self.edges.extend(
             edges
                 .iter()
@@ -26,7 +26,7 @@ impl Caps {
         );
     }
 
-    pub(super) fn close(self, plane_normal: [f32; 3], out: &mut Vec<f32>) {
+    pub(crate) fn close(self, plane_normal: [f32; 3], out: &mut Vec<f32>) {
         if self.edges.is_empty() || dot(plane_normal, plane_normal) <= EPSILON {
             return;
         }

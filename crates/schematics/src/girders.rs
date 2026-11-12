@@ -167,6 +167,26 @@ pub(crate) fn replaces_own_models(girder: Option<&Girder>) -> bool {
     girder.is_some_and(|girder| girder.stack.is_some())
 }
 
+/// The model of the bracket at each end of a girder that meets a block.
+pub(crate) fn brackets(name: &str, girder: Option<&Girder>) -> Vec<String> {
+    let (Some(kind), Some(girder), Some((namespace, path))) =
+        (kind_of(name), girder, name.split_once(':'))
+    else {
+        return Vec::new();
+    };
+    let folder = match kind {
+        Kind::Encased { .. } => CREATE_BRACKETS.to_owned(),
+        _ if name == CREATE_GIRDER => CREATE_BRACKETS.to_owned(),
+        _ => format!("{namespace}:block/{path}"),
+    };
+    SIDES
+        .into_iter()
+        .zip(girder.ends)
+        .filter(|(_, ends)| *ends)
+        .map(|(facing, _)| format!("{folder}/bracket_{}", facing.name()))
+        .collect()
+}
+
 /// The models a girder draws next to, or in place of, those its blockstate names: the shaft a girder is built around, a bracket at each end that meets a block, and the pole of a stack.
 pub(crate) fn parts(
     name: &str,
@@ -188,17 +208,12 @@ pub(crate) fn parts(
     let Some(girder) = girder else {
         return parts;
     };
-    let folder = match kind {
-        Kind::Encased { .. } => CREATE_BRACKETS.to_owned(),
-        _ if name == CREATE_GIRDER => CREATE_BRACKETS.to_owned(),
-        _ => format!("{namespace}:block/{path}"),
-    };
-    for (facing, _) in SIDES.into_iter().zip(girder.ends).filter(|(_, ends)| *ends) {
-        parts.push((
-            format!("{folder}/bracket_{}", facing.name()),
-            Pose::IDENTITY,
-        ));
-    }
+    parts.extend(
+        brackets(name, Some(girder))
+            .into_iter()
+            .map(|model| (model, Pose::IDENTITY)),
+    );
+    let folder = format!("{namespace}:block/{path}");
     if let Some(stack) = girder.stack {
         let place = match stack {
             Stack::Top => "top",

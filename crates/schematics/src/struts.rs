@@ -8,7 +8,7 @@ use crate::{
 };
 
 mod caps;
-mod mesh;
+pub(crate) mod mesh;
 
 use caps::Caps;
 use mesh::{Corner, Lay, Segment};
@@ -83,6 +83,36 @@ impl Facing {
         }
     }
 
+    /// The way a side of a model faces once a blockstate has turned the model by `x` and `y` degrees, as the game turns it.
+    pub(crate) fn turned(self, x: f32, y: f32) -> Self {
+        let [mut nx, mut ny, mut nz] = self.normal();
+        for _ in 0..quarter_turns(x) {
+            (ny, nz) = (nz, -ny);
+        }
+        for _ in 0..quarter_turns(y) {
+            (nx, nz) = (-nz, nx);
+        }
+        Self::ALL
+            .into_iter()
+            .find(|facing| facing.normal() == [nx, ny, nz])
+            .unwrap_or(self)
+    }
+
+    /// The side a direction points at most, the first of them in the game's order when it points at several alike.
+    pub(crate) fn nearest(direction: [f32; 3]) -> Self {
+        let mut nearest = Self::Down;
+        let mut most = f32::NEG_INFINITY;
+        for facing in Self::ALL {
+            let [x, y, z] = facing.normal().map(|step| step as f32);
+            let toward = direction[0] * x + direction[1] * y + direction[2] * z;
+            if toward > most {
+                most = toward;
+                nearest = facing;
+            }
+        }
+        nearest
+    }
+
     fn axis(self) -> usize {
         match self {
             Self::West | Self::East => 0,
@@ -90,6 +120,11 @@ impl Facing {
             Self::North | Self::South => 2,
         }
     }
+}
+
+/// How many quarter turns a blockstate's turn of so many degrees is, 0 to 3.
+pub(crate) fn quarter_turns(degrees: f32) -> usize {
+    ((degrees / 90.0).round() as i64).rem_euclid(4) as usize
 }
 
 /// What a strut's block data says of the beams it holds and, once the blocks around it are known, how each is drawn.
@@ -275,12 +310,16 @@ fn stepped(at: [i32; 3], by: [i32; 3]) -> Option<[i32; 3]> {
     ])
 }
 
-/// How far a strut's bracket is drawn from its place, in blocks: a sixteenth into the block it hangs on when it sits deeper, else not at all.
-pub(crate) fn shift_of(properties: &BTreeMap<String, String>, strut: &Strut) -> Option<[f32; 3]> {
+/// How far a strut's bracket is drawn from its place, in blocks: a sixteenth into the block it hangs on when it sits deeper, else not at all. A copycat strut keeps its bracket in place, only its beams start deeper.
+pub(crate) fn shift_of(
+    name: &str,
+    properties: &BTreeMap<String, String>,
+    strut: &Strut,
+) -> Option<[f32; 3]> {
     let facing = properties
         .get("facing")
         .and_then(|facing| Facing::named(facing))
-        .filter(|_| strut.sunk)?;
+        .filter(|_| strut.sunk && !crate::mimic::is_copycat(name))?;
     Some(facing.normal().map(|step| -(step as f32) * SUNK_BY as f32))
 }
 
@@ -302,12 +341,13 @@ pub(crate) fn items(strut: &Strut) -> u32 {
     share.max(1)
 }
 
-/// The triangles of every beam a strut draws, by texture, in the block's own space with the block filling 0 to 1. A beam starts on the strut's surface, runs toward the surface of the strut at its other end and stops halfway, the segment model repeated every block and the last one cut to what is left; whatever reaches behind the face the strut hangs on is cut off there and the cut closed with the cap texture. A cable of Bits 'n Bobs sags by a twentieth of its span unless it is pulled tight. Nothing when the block is not a strut or its segment model is not among `models`.
+/// The triangles of every beam a strut draws, by texture, in the block's own space with the block filling 0 to 1. A beam starts on the strut's surface, runs toward the surface of the strut at its other end and stops halfway, the segment model repeated every block and the last one cut to what is left; whatever reaches behind the face the strut hangs on is cut off there and the cut closed with the cap texture. A cable of Bits 'n Bobs sags by a twentieth of its span unless it is pulled tight. With `paint`, the faces of the block a copycat strut copies, each face of a segment takes the texture of the side it looks toward in the segment's own space and the cut is closed with the bottom one. Nothing when the block is not a strut or its segment model is not among `models`.
 pub(crate) fn mesh(
     name: &str,
     properties: &BTreeMap<String, String>,
     strut: &Strut,
     models: &BTreeMap<String, Value>,
+    paint: Option<&[String; 6]>,
 ) -> Vec<obj::Group> {
     let (Some(look), Some(facing)) = (
         look_of(name),
@@ -317,24 +357,49 @@ pub(crate) fn mesh(
     ) else {
         return Vec::new();
     };
-    let Some(segment) = segment_of(&look.segment, models) else {
+    let Some(segment) = boxes_of(&look.segment, models, false) else {
         return Vec::new();
     };
     let more_girder = maker_of(name) == Some(Maker::MoreGirder);
-    let cap = segment
-        .textures
+    let mut textures: Vec<&String> = match paint {
+        Some(faces) => {
+            let mut textures: Vec<&String> = Vec::new();
+            for face in faces {
+                if !textures.contains(&face) {
+                    textures.push(face);
+                }
+            }
+            textures
+        }
+        None => segment.textures.iter().collect(),
+    };
+    let cap_texture = paint.map_or(&look.cap, |faces| &faces[Facing::Down as usize]);
+    let cap = match textures.iter().position(|texture| *texture == cap_texture) {
+        Some(cap) => cap,
+        None => {
+            textures.push(cap_texture);
+            textures.len() - 1
+        }
+    };
+    let slots: Vec<usize> = match paint {
+        Some(faces) => faces
+            .iter()
+            .map(|face| {
+                textures
+                    .iter()
+                    .position(|texture| *texture == face)
+                    .unwrap_or(cap)
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    let mut groups: Vec<obj::Group> = textures
         .iter()
-        .position(|texture| *texture == look.cap);
-    let mut groups: Vec<obj::Group> = segment
-        .textures
-        .iter()
-        .chain(cap.is_none().then_some(&look.cap))
         .map(|texture| obj::Group {
-            texture: texture.clone(),
+            texture: (*texture).clone(),
             corners: Vec::new(),
         })
         .collect();
-    let cap = cap.unwrap_or(segment.textures.len());
     let normal = facing.normal().map(f64::from);
     let depth = |sunk: bool| if sunk { SUNK_BY } else { 0.0 };
     let behind = |normal: [f64; 3], by: f64| [0, 1, 2].map(|axis| 0.5 - normal[axis] * by);
@@ -370,7 +435,11 @@ pub(crate) fn mesh(
                     })
                     .collect();
                 let cut = mesh::cut(&moved, plane.point, plane.normal);
-                mesh::fan(&cut.polygon, &mut groups[quad.texture].corners);
+                let slot = slots
+                    .get(quad.facing as usize)
+                    .copied()
+                    .unwrap_or(quad.texture);
+                mesh::fan(&cut.polygon, &mut groups[slot].corners);
                 if cut.clipped {
                     caps.add(&cut.edges);
                 }
@@ -450,7 +519,12 @@ fn cable_pieces(
         .collect()
 }
 
-fn segment_of(model: &str, models: &BTreeMap<String, Value>) -> Option<Segment> {
+/// The faces of the boxes a model draws, its parents' when it has none of its own, each with its texture followed to an ID. With `every_face` also the faces the game culls against a neighbour, else only those it always draws, as a model the game adds as a part shows them. `None` when the model is not among `models` or draws no such face.
+pub(crate) fn boxes_of(
+    model: &str,
+    models: &BTreeMap<String, Value>,
+    every_face: bool,
+) -> Option<Segment> {
     let Flattened { textures, elements } = assets::flattened(model, models)?;
     let mut segment = Segment::default();
     for element in elements? {
@@ -473,7 +547,7 @@ fn segment_of(model: &str, models: &BTreeMap<String, Value>) -> Option<Segment> 
             let Some(face) = faces.get(facing.name()) else {
                 continue;
             };
-            if face.get("cullface").is_some() {
+            if !every_face && face.get("cullface").is_some() {
                 continue;
             }
             let texture = face

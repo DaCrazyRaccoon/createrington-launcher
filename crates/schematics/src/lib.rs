@@ -9,6 +9,7 @@ mod flaps;
 mod frogports;
 mod girders;
 mod kept;
+mod mimic;
 mod nbt;
 mod obj;
 mod pose;

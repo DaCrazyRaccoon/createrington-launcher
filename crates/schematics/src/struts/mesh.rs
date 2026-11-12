@@ -2,27 +2,28 @@ use serde_json::Value;
 
 use super::Facing;
 
-pub(super) const EPSILON: f32 = 1.0e-4;
+pub(crate) const EPSILON: f32 = 1.0e-4;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Corner {
-    pub(super) at: [f32; 3],
-    pub(super) uv: [f32; 2],
+pub(crate) struct Corner {
+    pub(crate) at: [f32; 3],
+    pub(crate) uv: [f32; 2],
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Quad {
-    pub(super) corners: Vec<Corner>,
-    pub(super) texture: usize,
+pub(crate) struct Quad {
+    pub(crate) corners: Vec<Corner>,
+    pub(crate) texture: usize,
+    pub(crate) facing: Facing,
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Segment {
-    pub(super) quads: Vec<Quad>,
-    pub(super) textures: Vec<String>,
+pub(crate) struct Segment {
+    pub(crate) quads: Vec<Quad>,
+    pub(crate) textures: Vec<String>,
 }
 
-pub(super) struct Turn {
+pub(crate) struct Turn {
     origin: [f32; 3],
     axis: usize,
     sin: f32,
@@ -31,7 +32,7 @@ pub(super) struct Turn {
 }
 
 impl Turn {
-    pub(super) fn read(rotation: &Value) -> Option<Self> {
+    pub(crate) fn read(rotation: &Value) -> Option<Self> {
         let angle = rotation.get("angle")?.as_f64()? as f32;
         if angle == 0.0 {
             return None;
@@ -76,16 +77,16 @@ impl Turn {
     }
 }
 
-pub(super) struct Face {
-    pub(super) facing: Facing,
-    pub(super) from: [f32; 3],
-    pub(super) to: [f32; 3],
-    pub(super) uv: Option<[f32; 4]>,
-    pub(super) quarter_turns: usize,
+pub(crate) struct Face {
+    pub(crate) facing: Facing,
+    pub(crate) from: [f32; 3],
+    pub(crate) to: [f32; 3],
+    pub(crate) uv: Option<[f32; 4]>,
+    pub(crate) quarter_turns: usize,
 }
 
 impl Segment {
-    pub(super) fn add(&mut self, face: &Face, turn: Option<&Turn>, texture: String) {
+    pub(crate) fn add(&mut self, face: &Face, turn: Option<&Turn>, texture: String) {
         let [x0, y0, z0] = face.from;
         let [x1, y1, z1] = face.to;
         let (places, uv_of_box) = match face.facing {
@@ -136,10 +137,20 @@ impl Segment {
                 }
             })
             .collect();
-        self.quads.push(Quad { corners, texture });
+        let corners: Vec<Corner> = corners;
+        let places: Vec<[f32; 3]> = corners.iter().map(|corner| corner.at).collect();
+        let facing = match turn {
+            Some(_) => Facing::nearest(ring_normal(&places)),
+            None => face.facing,
+        };
+        self.quads.push(Quad {
+            corners,
+            texture,
+            facing,
+        });
     }
 
-    pub(super) fn for_length(&self, length: f32) -> Vec<Quad> {
+    pub(crate) fn for_length(&self, length: f32) -> Vec<Quad> {
         let whole = (length + EPSILON).floor().max(0.0);
         let rest = length - whole;
         let mut quads = Vec::with_capacity(self.quads.len() * (whole as usize + 1));
@@ -164,7 +175,7 @@ impl Segment {
         quads
     }
 
-    pub(super) fn for_length_from(&self, length: f32, start: f32) -> Vec<Quad> {
+    pub(crate) fn for_length_from(&self, length: f32, start: f32) -> Vec<Quad> {
         if length <= EPSILON {
             return Vec::new();
         }
@@ -192,6 +203,7 @@ impl Quad {
                 })
                 .collect(),
             texture: self.texture,
+            facing: self.facing,
         }
     }
 
@@ -250,6 +262,7 @@ impl Quad {
         (corners.len() >= 3).then_some(Self {
             corners,
             texture: self.texture,
+            facing: self.facing,
         })
     }
 }
@@ -261,14 +274,14 @@ fn between(from: &Corner, to: &Corner, along: f32) -> Corner {
     }
 }
 
-pub(super) struct Lay {
+pub(crate) struct Lay {
     start: [f32; 3],
     yaw: (f32, f32),
     pitch: (f32, f32),
 }
 
 impl Lay {
-    pub(super) fn along(start: [f64; 3], direction: [f64; 3]) -> Self {
+    pub(crate) fn along(start: [f64; 3], direction: [f64; 3]) -> Self {
         let [x, y, z] = direction;
         let flat = (x * x + z * z).sqrt();
         let yaw = if flat == 0.0 { 0.0 } else { x.atan2(z) as f32 };
@@ -280,7 +293,7 @@ impl Lay {
         }
     }
 
-    pub(super) fn placed(&self, at: [f32; 3]) -> [f32; 3] {
+    pub(crate) fn placed(&self, at: [f32; 3]) -> [f32; 3] {
         let [x, y, z] = at.map(|value| value - 0.5);
         let (sin, cos) = self.pitch;
         let (y, z) = (y * cos - z * sin, y * sin + z * cos);
@@ -290,13 +303,13 @@ impl Lay {
     }
 }
 
-pub(super) struct Cut {
-    pub(super) polygon: Vec<Corner>,
-    pub(super) edges: Vec<[[f32; 3]; 2]>,
-    pub(super) clipped: bool,
+pub(crate) struct Cut {
+    pub(crate) polygon: Vec<Corner>,
+    pub(crate) edges: Vec<[[f32; 3]; 2]>,
+    pub(crate) clipped: bool,
 }
 
-pub(super) fn cut(corners: &[Corner], point: [f32; 3], normal: [f32; 3]) -> Cut {
+pub(crate) fn cut(corners: &[Corner], point: [f32; 3], normal: [f32; 3]) -> Cut {
     let mut found = Cut {
         polygon: Vec::with_capacity(corners.len() + 1),
         edges: Vec::new(),
@@ -351,7 +364,7 @@ pub(super) fn cut(corners: &[Corner], point: [f32; 3], normal: [f32; 3]) -> Cut 
     found
 }
 
-pub(super) fn fan(polygon: &[Corner], out: &mut Vec<f32>) {
+pub(crate) fn fan(polygon: &[Corner], out: &mut Vec<f32>) {
     let mut ring: Vec<Corner> = Vec::with_capacity(polygon.len());
     for corner in polygon {
         if ring
@@ -372,7 +385,7 @@ pub(super) fn fan(polygon: &[Corner], out: &mut Vec<f32>) {
     }
 }
 
-pub(super) fn ring_normal(ring: &[[f32; 3]]) -> [f32; 3] {
+pub(crate) fn ring_normal(ring: &[[f32; 3]]) -> [f32; 3] {
     let mut normal = [0.0f32; 3];
     for (index, current) in ring.iter().enumerate() {
         let next = ring[(index + 1) % ring.len()];
@@ -383,24 +396,24 @@ pub(super) fn ring_normal(ring: &[[f32; 3]]) -> [f32; 3] {
     unit(normal)
 }
 
-pub(super) fn is_same_place(one: [f32; 3], other: [f32; 3]) -> bool {
+pub(crate) fn is_same_place(one: [f32; 3], other: [f32; 3]) -> bool {
     is_within(one, other, EPSILON)
 }
 
-pub(super) fn is_within(one: [f32; 3], other: [f32; 3], reach: f32) -> bool {
+pub(crate) fn is_within(one: [f32; 3], other: [f32; 3], reach: f32) -> bool {
     let apart = minus(one, other);
     dot(apart, apart) <= reach * reach
 }
 
-pub(super) fn minus(one: [f32; 3], other: [f32; 3]) -> [f32; 3] {
+pub(crate) fn minus(one: [f32; 3], other: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|axis| one[axis] - other[axis])
 }
 
-pub(super) fn dot(one: [f32; 3], other: [f32; 3]) -> f32 {
+pub(crate) fn dot(one: [f32; 3], other: [f32; 3]) -> f32 {
     one[0] * other[0] + one[1] * other[1] + one[2] * other[2]
 }
 
-pub(super) fn cross(one: [f32; 3], other: [f32; 3]) -> [f32; 3] {
+pub(crate) fn cross(one: [f32; 3], other: [f32; 3]) -> [f32; 3] {
     [
         one[1] * other[2] - one[2] * other[1],
         one[2] * other[0] - one[0] * other[2],
@@ -408,7 +421,7 @@ pub(super) fn cross(one: [f32; 3], other: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-pub(super) fn unit(vector: [f32; 3]) -> [f32; 3] {
+pub(crate) fn unit(vector: [f32; 3]) -> [f32; 3] {
     let length = dot(vector, vector).sqrt();
     vector.map(|part| part / length)
 }
