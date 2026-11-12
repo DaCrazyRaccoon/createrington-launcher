@@ -130,7 +130,7 @@ pub(crate) fn quarter_turns(degrees: f32) -> usize {
 /// What a strut's block data says of the beams it holds and, once the blocks around it are known, how each is drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub(crate) struct Strut {
-    /// Whether its bracket and the start of its beams sit a sixteenth of a block deeper in the block it hangs on, as More Girder draws a strut on the long side of a lying girder.
+    /// Whether its bracket and the start of its beams sit a sixteenth of a block deeper in the block it hangs on, as More Girder draws a strut on the long side of a lying girder. The mod's `GirderStrutAnchorOffset` takes the axis a strut must not face from the girder: for a plain girder the way it lies, for a girder around a shaft the `axis` of the block, which is the way the shaft runs, across the girder. So on such a girder the strut on top, below or on an end sits deeper, and the one on a long side does not.
     pub(crate) sunk: bool,
     pub(crate) beams: Vec<Beam>,
 }
@@ -208,7 +208,10 @@ fn is_encased_girder(name: &str) -> bool {
             .is_some_and(|(namespace, path)| namespace == MORE_GIRDER && path.ends_with(ENCASED))
 }
 
-fn lying_axis(name: &str, properties: &BTreeMap<String, String>) -> Option<usize> {
+fn axis_the_mod_takes_for_the_girder(
+    name: &str,
+    properties: &BTreeMap<String, String>,
+) -> Option<usize> {
     let property = |key: &str| properties.get(key).map(String::as_str);
     if is_girder(name) {
         return match (property("x") == Some("true"), property("z") == Some("true")) {
@@ -284,7 +287,7 @@ pub(crate) fn settled<'a>(
     let sinks = |at: [i32; 3], facing: Facing| {
         stepped(at, facing.normal().map(|step| -step))
             .and_then(block_at)
-            .and_then(|(name, properties)| lying_axis(name, properties))
+            .and_then(|(name, properties)| axis_the_mod_takes_for_the_girder(name, properties))
             .is_some_and(|axis| axis != facing.axis())
     };
     strut.sunk = facing_of(properties).is_some_and(|facing| sinks(at, facing));

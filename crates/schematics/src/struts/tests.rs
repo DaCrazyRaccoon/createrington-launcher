@@ -215,6 +215,52 @@ fn a_more_girder_strut_reads_its_other_end_and_its_depth_from_the_blocks_around_
 }
 
 #[test]
+fn a_strut_on_a_girder_around_a_shaft_sinks_by_the_axis_the_mod_reads() {
+    let around_a_shaft_along_z = properties(&[("axis", "z")]);
+    let level = [
+        (
+            [0, 0, 0],
+            "createmoregirder:iron_beam_encased_shaft",
+            &around_a_shaft_along_z,
+        ),
+        (
+            [0, 0, 5],
+            "create:metal_girder_encased_shaft",
+            &around_a_shaft_along_z,
+        ),
+    ];
+    let block_at = |at: [i32; 3]| {
+        level
+            .iter()
+            .find(|(place, ..)| *place == at)
+            .map(|(_, name, properties)| (*name, *properties))
+    };
+    let is_sunk = |at: [i32; 3], facing: &str| {
+        settled(
+            Strut::default(),
+            TRUSS_STRUT,
+            &properties(&[("facing", facing)]),
+            at,
+            &block_at,
+        )
+        .unwrap()
+        .sunk
+    };
+    assert!(
+        is_sunk([1, 0, 0], "east"),
+        "on the end of the girder, which lies along x: the mod compares with the shaft's axis"
+    );
+    assert!(is_sunk([0, 1, 0], "up"));
+    assert!(is_sunk([0, -1, 0], "down"));
+    assert!(
+        !is_sunk([0, 0, 1], "south"),
+        "on the long side of the girder, where the shaft comes out"
+    );
+    assert!(is_sunk([-1, 0, 5], "west"), "Create's own, the same way");
+    assert!(!is_sunk([0, 0, 4], "north"));
+}
+
+#[test]
 fn a_bits_n_bobs_strut_keeps_the_facing_its_data_names() {
     let read = strut(vec![
         beam([0, 3, 7], 0, Some(Facing::Down)),
