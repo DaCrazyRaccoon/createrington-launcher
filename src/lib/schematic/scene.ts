@@ -1,5 +1,4 @@
 import { BlockState, Identifier } from "deepslate/core";
-import { Mesh } from "deepslate/render";
 import { meshBytes, rowOf, type SchematicView } from "../schematics";
 import type { Look } from "../theme";
 import {
@@ -266,8 +265,7 @@ export async function createScene(
     );
   }
   let theme: Look = "dark";
-  const floor = floorMesh(gl, new Mesh(), width, length, FLOOR_LINE[theme]);
-  (renderer as unknown as { gridMesh: Mesh }).gridMesh = floor;
+  const floor = floorMesh(gl, renderer.floor, width, length, FLOOR_LINE[theme]);
   let disposed = false;
   const queue = new Set<Chunk>();
   let worker: Promise<void> | null = null;

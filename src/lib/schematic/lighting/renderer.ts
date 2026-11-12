@@ -3,6 +3,7 @@ import type { StructureProvider } from "deepslate/core";
 import {
   ShaderProgram,
   StructureRenderer,
+  type Mesh,
   type Resources,
 } from "deepslate/render";
 import {
@@ -50,6 +51,15 @@ interface Part {
   whole: (Faces | undefined)[];
   order: number[];
   drawn: Faces | null;
+}
+
+interface Inherited {
+  activeShader: WebGLProgram;
+  atlasTexture: WebGLTexture;
+  gridMesh: Mesh;
+  outlineMesh: Mesh;
+  gridShaderProgram: WebGLProgram;
+  colorShaderProgram: WebGLProgram;
 }
 
 type Size = [number, number, number];
@@ -181,6 +191,10 @@ export class SunlitRenderer extends StructureRenderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  get floor(): Mesh {
+    return this.inherited().gridMesh;
   }
 
   setShader(shader: WebGLProgram): void {
@@ -361,14 +375,32 @@ export class SunlitRenderer extends StructureRenderer {
       part.drawn = null;
     }
     this.disableArrays();
+    const { gridMesh, outlineMesh, gridShaderProgram, colorShaderProgram } =
+      this.inherited();
+    for (const mesh of [gridMesh, outlineMesh]) {
+      if (mesh.linePosBuffer) gl.deleteBuffer(mesh.linePosBuffer);
+      if (mesh.lineColorBuffer) gl.deleteBuffer(mesh.lineColorBuffer);
+      mesh.linePosBuffer = undefined;
+      mesh.lineColorBuffer = undefined;
+    }
     gl.deleteBuffer(this.indices);
     gl.deleteTexture(this.atlas());
     gl.deleteFramebuffer(this.shadowFramebuffer);
     gl.deleteRenderbuffer(this.shadowDepth);
     gl.deleteTexture(this.shadowMap);
-    gl.deleteProgram(this.sunProgram);
-    gl.deleteProgram(this.flatProgram);
-    gl.deleteProgram(this.depthProgram);
+    for (const program of [
+      this.sunProgram,
+      this.flatProgram,
+      this.depthProgram,
+      this.shaderProgram,
+      gridShaderProgram,
+      colorShaderProgram,
+    ]) {
+      for (const shader of gl.getAttachedShaders(program) ?? []) {
+        gl.deleteShader(shader);
+      }
+      gl.deleteProgram(program);
+    }
   }
 
   protected setVertexAttr(
@@ -511,8 +543,12 @@ export class SunlitRenderer extends StructureRenderer {
     this.shadowStale = false;
   }
 
+  private inherited(): Inherited {
+    return this as unknown as Inherited;
+  }
+
   private program(): WebGLProgram {
-    return (this as unknown as { activeShader: WebGLProgram }).activeShader;
+    return this.inherited().activeShader;
   }
 
   private uniform(
@@ -537,7 +573,7 @@ export class SunlitRenderer extends StructureRenderer {
   }
 
   private atlas(): WebGLTexture {
-    return (this as unknown as { atlasTexture: WebGLTexture }).atlasTexture;
+    return this.inherited().atlasTexture;
   }
 
   private pixels(): number | undefined {
