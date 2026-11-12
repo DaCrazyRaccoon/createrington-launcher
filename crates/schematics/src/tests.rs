@@ -1,0 +1,693 @@
+use launcher_core::config::Channel;
+use launcher_install::Instances;
+
+use super::*;
+use crate::{
+    assets::tests::jar,
+    atlas::tests::png,
+    structure::tests::{moving_structure_nbt, structure_nbt},
+    view::{drawn_as_items, pack_meshes, pack_meshes_within},
+};
+
+fn scratch(name: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("launcher-schematics-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+async fn instance_in(dir: &Path) -> Instance {
+    Instances::new(dir, Channel::Dev)
+        .list()
+        .await
+        .unwrap()
+        .remove(0)
+}
+
+fn shared(dir: &Path) -> PathBuf {
+    let shared = dir.join("shared");
+    let client = launcher_install::client_jar_path(&shared, "1.21.1").unwrap();
+    fs::create_dir_all(client.parent().unwrap()).unwrap();
+    let stone = png(16, 16, [120, 120, 120, 255]);
+    jar(
+        &client,
+        &[
+            (
+                "assets/minecraft/blockstates/stone.json",
+                br#"{"variants":{"":{"model":"block/stone"}}}"#,
+            ),
+            (
+                "assets/minecraft/models/block/stone.json",
+                br##"{"textures":{"all":"block/stone"},"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"down":{"texture":"#all"},"up":{"texture":"#all"},"north":{"texture":"#all"},"south":{"texture":"#all"},"west":{"texture":"#all"},"east":{"texture":"#all"}}}]}"##,
+            ),
+            ("assets/minecraft/textures/block/stone.png", &stone),
+            ("assets/minecraft/models/item/stone.json", b"{}"),
+            (
+                "assets/minecraft/lang/en_us.json",
+                br#"{"block.minecraft.stone":"Stone","item.minecraft.stone":"x"}"#,
+            ),
+        ],
+    );
+    shared
+}
+
+fn add_create(instance: &Instance) {
+    let mods = instance.folder().join(MODS_DIR);
+    fs::create_dir_all(&mods).unwrap();
+    let shaft = png(16, 16, [90, 90, 90, 0]);
+    jar(
+        &mods.join("create-1.21.1-6.0.10.jar"),
+        &[
+            (
+                "assets/create/blockstates/shaft.json",
+                br#"{"variants":{"axis=y":{"model":"create:block/shaft"},"axis=x":{"model":"create:block/shaft","x":90}}}"#,
+            ),
+            (
+                "assets/create/models/block/shaft.json",
+                br#"{"textures":{"0":"create:block/axis"},"elements":[{"from":[6,0,6],"to":[10,16,10],"faces":{}}]}"#,
+            ),
+            ("assets/create/textures/block/axis.png", &shaft),
+            ("assets/create/models/item/shaft.json", b"{}"),
+            (
+                "META-INF/neoforge.mods.toml",
+                b"modLoader=\"javafml\"\n[[mods]]\nmodId=\"create\"\ndisplayName=\"Create\"\n",
+            ),
+        ],
+    );
+}
+
+#[tokio::test]
+async fn lists_the_schematics_with_their_size_and_reads_a_file_again_once_it_changed() {
+    let dir = scratch("list");
+    let instance = instance_in(&dir).await;
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    assert_eq!(schematics.list(&instance).await.unwrap(), Vec::new());
+    let folder = Schematics::folder(&instance);
+    fs::create_dir_all(folder.join("uploaded")).unwrap();
+    fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
+    fs::write(folder.join("Broken.NBT"), b"not a schematic").unwrap();
+    fs::write(folder.join("notes.txt"), b"x").unwrap();
+    fs::write(folder.join(".hidden.nbt"), structure_nbt()).unwrap();
+
+    let listed = schematics.list(&instance).await.unwrap();
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[0].file, "Broken.NBT");
+    assert_eq!(listed[0].name, "Broken");
+    assert!(listed[0].damaged);
+    assert_eq!(listed[0].size, None);
+    let ship = &listed[1];
+    assert_eq!(ship.name, "ship");
+    assert_eq!(ship.size, Some([2, 2, 1]));
+    assert_eq!(ship.blocks, Some(2));
+    assert!(!ship.damaged);
+    assert!(ship.modified_at > 0);
+
+    fs::write(folder.join("Broken.NBT"), structure_nbt()).unwrap();
+    let again = schematics.list(&instance).await.unwrap();
+    assert!(!again[0].damaged);
+    assert_eq!(
+        serde_json::to_value(&again[1]).unwrap(),
+        serde_json::json!({
+            "file": "ship.nbt",
+            "name": "ship",
+            "bytes": ship.bytes,
+            "modifiedAt": ship.modified_at,
+            "size": [2, 2, 1],
+            "blocks": 2,
+            "damaged": false
+        })
+    );
+    assert!(!again[1].thumbnail);
+
+    let drawn = png(4, 2, [1, 2, 3, 255]);
+    schematics
+        .keep_thumbnail(
+            &instance,
+            "ship.nbt",
+            ship.bytes,
+            ship.modified_at,
+            STANDARD.encode(&drawn),
+        )
+        .await
+        .unwrap();
+    assert!(schematics.list(&instance).await.unwrap()[1].thumbnail);
+    assert_eq!(
+        schematics.thumbnail(&instance, "ship.nbt").await.unwrap(),
+        Some(drawn.clone())
+    );
+    assert_eq!(
+        schematics.thumbnail(&instance, "Broken.NBT").await.unwrap(),
+        None
+    );
+    let refused = schematics
+        .keep_thumbnail(
+            &instance,
+            "ship.nbt",
+            ship.bytes,
+            ship.modified_at,
+            STANDARD.encode(b"not a png"),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind(), SchematicsFailureKind::Picture);
+    let unknown = schematics
+        .keep_thumbnail(&instance, "../ship.nbt", 1, 1, STANDARD.encode(b"x"))
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.kind(), SchematicsFailureKind::UnknownSchematic);
+
+    let mut longer = structure_nbt();
+    longer.extend_from_slice(&[0; 16]);
+    fs::write(folder.join("ship.nbt"), &longer).unwrap();
+    let rewritten = &schematics.list(&instance).await.unwrap()[1];
+    assert!(!rewritten.thumbnail);
+    assert_eq!(
+        schematics.thumbnail(&instance, "ship.nbt").await.unwrap(),
+        None
+    );
+    schematics
+        .keep_thumbnail(
+            &instance,
+            "ship.nbt",
+            ship.bytes,
+            ship.modified_at,
+            STANDARD.encode(&drawn),
+        )
+        .await
+        .unwrap();
+    assert!(!schematics.list(&instance).await.unwrap()[1].thumbnail);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn meshes_are_laid_end_to_end_as_little_endian_floats_and_kept_once() {
+    let dir = scratch("meshes");
+    let kept = Kept::data(dir.join("cache"));
+    let group = |texture: &str, corners: &[f32]| obj::Group {
+        texture: texture.to_owned(),
+        corners: corners.to_vec(),
+    };
+    let meshes: BTreeMap<String, Vec<obj::Group>> = [
+        (
+            "a:frame".to_owned(),
+            vec![group("a:body", &[1.0; 15]), group("a:trim", &[2.0; 15])],
+        ),
+        ("b:wheel".to_owned(), vec![group("b:wheel", &[-0.5; 15])]),
+    ]
+    .into();
+    let (placed, key) = pack_meshes(meshes, &kept).unwrap();
+    let wanted = |texture: &str, start: u32| MeshGroup {
+        texture: texture.to_owned(),
+        start,
+        count: 15,
+    };
+    assert_eq!(
+        placed["a:frame"],
+        [wanted("a:body", 0), wanted("a:trim", 15)]
+    );
+    assert_eq!(placed["b:wheel"], [wanted("b:wheel", 30)]);
+    let bytes = kept.read(Key::parse(&key.unwrap()).unwrap()).unwrap();
+    assert_eq!(bytes.len(), 45 * 4);
+    assert_eq!(bytes[..4], 1.0f32.to_le_bytes());
+    assert_eq!(bytes[30 * 4..31 * 4], (-0.5f32).to_le_bytes());
+    assert_eq!(
+        pack_meshes(BTreeMap::new(), &kept).unwrap(),
+        (BTreeMap::new(), None)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_mesh_past_the_limit_is_left_out_and_the_rest_keep_their_places() {
+    let dir = scratch("meshes-limit");
+    let kept = Kept::data(dir.join("cache"));
+    let group = |texture: &str| obj::Group {
+        texture: texture.to_owned(),
+        corners: vec![1.0; 15],
+    };
+    let meshes: BTreeMap<String, Vec<obj::Group>> = [
+        ("a:frame".to_owned(), vec![group("a:body"), group("a:trim")]),
+        ("b:wheel".to_owned(), vec![group("b:wheel")]),
+    ]
+    .into();
+    let (placed, key) = pack_meshes_within(meshes, &kept, 20).unwrap();
+    assert_eq!(placed["a:frame"].len(), 1);
+    assert_eq!(placed["a:frame"][0].start, 0);
+    assert!(placed["b:wheel"].is_empty());
+    let bytes = kept.read(Key::parse(&key.unwrap()).unwrap()).unwrap();
+    assert_eq!(bytes.len(), 15 * 4);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn the_view_carries_the_blocks_and_how_they_look_from_the_jars() {
+    let dir = scratch("view");
+    let instance = instance_in(&dir).await;
+    add_create(&instance);
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let folder = Schematics::folder(&instance);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
+
+    let view = schematics
+        .view(&instance, "ship.nbt", "1.21.1", Swaps::new())
+        .await
+        .unwrap();
+    assert_eq!(view.size, [2, 2, 1]);
+    assert_eq!(view.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2]);
+    assert_eq!(view.palette[1].name, "create:shaft");
+    assert_eq!(view.palette[1].properties["axis"], "y");
+    assert_eq!(
+        view.blockstates.keys().collect::<Vec<_>>(),
+        ["create:shaft", "minecraft:stone"]
+    );
+    assert!(view.models.contains_key("create:block/shaft"));
+    assert!(view.models.contains_key("minecraft:block/stone"));
+    assert_eq!(view.atlas.len(), 16);
+    let atlas = schematics.atlas(&view.atlas).await.unwrap().unwrap();
+    assert!(atlas.starts_with(b"\x89PNG"));
+    assert_eq!(schematics.atlas("nope").await.unwrap(), None);
+    assert!(view.textures.contains_key("minecraft:block/stone"));
+    assert!(view.textures.contains_key("create:block/axis"));
+    assert_eq!(view.opaque, ["minecraft:stone"]);
+    assert!(view.translucent.is_empty());
+    assert!(view.missing.is_empty());
+    assert!(view.meshes.is_empty());
+    assert_eq!(view.mesh_data, None);
+    assert_eq!(
+        view.names.into_iter().collect::<Vec<_>>(),
+        [("minecraft:stone".to_owned(), "Stone".to_owned())]
+    );
+    assert_eq!(view.icons["minecraft:stone"], "minecraft:block/stone");
+    assert_eq!(view.icons["create:shaft"], "create:block/axis");
+    let items: Vec<(&str, u32)> = view
+        .items
+        .iter()
+        .map(|item| (item.id.as_str(), item.count))
+        .collect();
+    assert_eq!(items, [("create:shaft", 1), ("minecraft:stone", 1)]);
+    let rows: Vec<Option<&str>> = view
+        .palette
+        .iter()
+        .map(|block| block.listed_as.as_deref())
+        .collect();
+    assert_eq!(rows, [None, Some("create:shaft"), Some("minecraft:stone")]);
+    assert!(schematics.is_shown(&instance, Some("1.21.1")).await);
+
+    let refused = schematics
+        .view(&instance, "ship.nbt", "1.20.1", Swaps::new())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind(), SchematicsFailureKind::NotInstalled);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn the_view_carries_the_sub_levels_and_counts_them_apart() {
+    let dir = scratch("moving");
+    let instance = instance_in(&dir).await;
+    add_create(&instance);
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let folder = Schematics::folder(&instance);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("ship.nbt"), moving_structure_nbt()).unwrap();
+
+    let listed = schematics.list(&instance).await.unwrap();
+    assert_eq!(listed[0].size, Some([2, 2, 1]));
+    assert_eq!(listed[0].blocks, Some(4));
+
+    let counts = |items: &[ItemCount]| -> Vec<(String, u32)> {
+        items
+            .iter()
+            .map(|item| (item.id.clone(), item.count))
+            .collect()
+    };
+    let shaft = |count| ("create:shaft".to_owned(), count);
+    let stone = |count| ("minecraft:stone".to_owned(), count);
+    let view = schematics
+        .view(&instance, "ship.nbt", "1.21.1", Swaps::new())
+        .await
+        .unwrap();
+    assert_eq!(view.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2]);
+    assert_eq!(view.sub_levels.len(), 1);
+    assert_eq!(view.sub_levels[0].size, [1, 3, 1]);
+    assert_eq!(view.sub_levels[0].blocks, vec![0, 0, 0, 3, 0, 1, 0, 5]);
+    assert_eq!(view.sub_levels[0].position, [0.5, 2.0, 0.25]);
+    assert_eq!(view.palette[5].name, "create:shaft");
+    assert_eq!(view.palette[5].properties["axis"], "x");
+    assert_eq!(counts(&view.items), [shaft(1), stone(1)]);
+    assert_eq!(counts(&view.sub_level_items), [shaft(1), stone(1)]);
+    let rows: Vec<Option<&str>> = view
+        .palette
+        .iter()
+        .map(|block| block.listed_as.as_deref())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            None,
+            Some("create:shaft"),
+            Some("minecraft:stone"),
+            Some("minecraft:stone"),
+            None,
+            Some("create:shaft")
+        ]
+    );
+    let json = serde_json::to_value(&view).unwrap();
+    assert_eq!(json["subLevels"][0]["position"][1], 2.0);
+    assert_eq!(json["subLevelItems"][0]["id"], "create:shaft");
+
+    let swaps: Swaps = [("create:shaft".to_owned(), "minecraft:stone".to_owned())].into();
+    let swapped = schematics
+        .view(&instance, "ship.nbt", "1.21.1", swaps.clone())
+        .await
+        .unwrap();
+    assert_eq!(counts(&swapped.items), [stone(2)]);
+    assert_eq!(counts(&swapped.sub_level_items), [stone(2)]);
+    assert_eq!(swapped.palette[5].name, "minecraft:stone");
+
+    schematics
+        .save(&instance, "ship.nbt", swaps, SaveAs::Overwrite)
+        .await
+        .unwrap();
+    let saved = structure::read(&read_structure_bytes(&folder.join("ship.nbt")).unwrap()).unwrap();
+    assert_eq!(saved.palette[5].name, "minecraft:stone");
+    assert_eq!(saved.sub_levels.len(), 1);
+    assert_eq!(saved.sub_levels[0].position, [0.5, 2.0, 0.25]);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn swapped_blocks_are_drawn_and_saved_over_the_file_or_as_a_new_one() {
+    let dir = scratch("swap");
+    let instance = instance_in(&dir).await;
+    add_create(&instance);
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let folder = Schematics::folder(&instance);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
+
+    let blocks = schematics.blocks(&instance, "1.21.1").await.unwrap();
+    assert_eq!(
+        blocks,
+        [
+            SchematicBlock {
+                id: "create:shaft".to_owned(),
+                name: None,
+                mod_name: "Create".to_owned(),
+            },
+            SchematicBlock {
+                id: "minecraft:air".to_owned(),
+                name: None,
+                mod_name: "Minecraft".to_owned(),
+            },
+            SchematicBlock {
+                id: "minecraft:stone".to_owned(),
+                name: Some("Stone".to_owned()),
+                mod_name: "Minecraft".to_owned(),
+            },
+        ]
+    );
+    let icons = schematics
+        .block_icons(
+            &instance,
+            "1.21.1",
+            vec!["minecraft:stone".to_owned(), "create:nothing".to_owned()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(icons.keys().collect::<Vec<_>>(), ["minecraft:stone"]);
+    assert!(icons["minecraft:stone"].starts_with("data:image/png;base64,iVBOR"));
+
+    let swaps: Swaps = [("create:shaft".to_owned(), "minecraft:stone".to_owned())].into();
+    let view = schematics
+        .view(&instance, "ship.nbt", "1.21.1", swaps.clone())
+        .await
+        .unwrap();
+    assert_eq!(view.palette[1].name, "minecraft:stone");
+    assert_eq!(view.palette[1].properties["axis"], "y");
+    assert_eq!(
+        view.blockstates.keys().collect::<Vec<_>>(),
+        ["minecraft:stone"]
+    );
+    assert_eq!(view.items.len(), 1);
+    assert_eq!(view.items[0].id, "minecraft:stone");
+    assert_eq!(view.items[0].count, 2);
+
+    let saved = schematics
+        .save(
+            &instance,
+            "ship.nbt",
+            swaps.clone(),
+            SaveAs::New(" ship (stone) ".to_owned()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(saved, "ship (stone).nbt");
+    let read_back =
+        |name: &str| structure::read(&read_structure_bytes(&folder.join(name)).unwrap()).unwrap();
+    let saved = read_back("ship (stone).nbt");
+    assert_eq!(saved.palette[1].name, "minecraft:stone");
+    assert_eq!(saved.palette[1].properties["axis"], "y");
+    assert_eq!(read_back("ship.nbt").palette[1].name, "create:shaft");
+    for (name, kind) in [
+        ("ship (stone)", SchematicsFailureKind::NameTaken),
+        ("a/b", SchematicsFailureKind::Name),
+        ("..", SchematicsFailureKind::Name),
+        ("", SchematicsFailureKind::Name),
+        ("NUL", SchematicsFailureKind::Name),
+        ("com1.backup", SchematicsFailureKind::Name),
+    ] {
+        let refused = schematics
+            .save(
+                &instance,
+                "ship.nbt",
+                swaps.clone(),
+                SaveAs::New(name.to_owned()),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(refused.kind(), kind, "{name}");
+    }
+
+    let overwritten = schematics
+        .save(&instance, "ship.nbt", swaps, SaveAs::Overwrite)
+        .await
+        .unwrap();
+    assert_eq!(overwritten, "ship.nbt");
+    assert_eq!(read_back("ship.nbt").palette[1].name, "minecraft:stone");
+    assert_eq!(
+        schematics
+            .list(&instance)
+            .await
+            .unwrap()
+            .iter()
+            .map(|schematic| schematic.file.as_str())
+            .collect::<Vec<_>>(),
+        ["ship.nbt", "ship (stone).nbt"]
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_block_whose_parts_are_drawn_in_code_never_draws_its_item_model() {
+    let state = |name: &str| structure::State {
+        name: name.to_owned(),
+        ..Default::default()
+    };
+    let structure = structure::Structure {
+        palette: vec![
+            state("create:millstone"),
+            state("create:brass_tunnel"),
+            state("create:package_frogport"),
+            state("create:package_frogport"),
+            state("create:display_board"),
+        ],
+        block_entities: [
+            "create:millstone",
+            "create:brass_tunnel",
+            "create:package_frogport",
+        ]
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect(),
+        ..Default::default()
+    };
+    let head = Part {
+        model: "create:block/package_frogport/head".to_owned(),
+        transform: Vec::new(),
+    };
+    let parts = vec![Vec::new(), Vec::new(), Vec::new(), vec![head], Vec::new()];
+    assert_eq!(
+        drawn_as_items(&structure, &parts)
+            .iter()
+            .collect::<Vec<_>>(),
+        ["create:millstone"]
+    );
+}
+
+#[tokio::test]
+async fn the_section_shows_with_create_or_with_a_schematic_in_the_folder() {
+    let dir = scratch("shown");
+    let instance = instance_in(&dir).await;
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    assert!(!schematics.is_shown(&instance, Some("1.21.1")).await);
+    assert!(!schematics.is_shown(&instance, None).await);
+    let folder = Schematics::folder(&instance);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
+    assert!(schematics.is_shown(&instance, None).await);
+    fs::remove_file(folder.join("ship.nbt")).unwrap();
+    add_create(&instance);
+    assert!(!schematics.is_shown(&instance, None).await);
+    assert!(schematics.is_shown(&instance, Some("1.21.1")).await);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_import_copies_schematics_under_free_names_and_refuses_other_files() {
+    let dir = scratch("import");
+    let instance = instance_in(&dir).await;
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let downloads = dir.join("downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    fs::write(downloads.join("ship.nbt"), structure_nbt()).unwrap();
+    fs::write(downloads.join("fake.nbt"), b"not a schematic").unwrap();
+    fs::write(downloads.join("ship.txt"), structure_nbt()).unwrap();
+
+    let first = schematics
+        .import(&instance, vec![downloads.join("ship.nbt")])
+        .await
+        .unwrap();
+    assert_eq!(first, ["ship.nbt"]);
+    let second = schematics
+        .import(&instance, vec![downloads.join("ship.nbt")])
+        .await
+        .unwrap();
+    assert_eq!(second, ["ship (1).nbt"]);
+    for bad in ["fake.nbt", "ship.txt", "missing.nbt"] {
+        let refused = schematics
+            .import(
+                &instance,
+                vec![downloads.join("ship.nbt"), downloads.join(bad)],
+            )
+            .await;
+        assert!(refused.is_err(), "{bad}");
+    }
+    assert_eq!(schematics.list(&instance).await.unwrap().len(), 2);
+    assert_eq!(plain(" ..a:b?c. "), "a_b_c");
+    assert_eq!(plain("..."), "schematic");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn names_from_the_window_never_leave_the_folder_and_a_delete_removes_the_file() {
+    let dir = scratch("names");
+    let instance = instance_in(&dir).await;
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let folder = Schematics::folder(&instance);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
+    fs::write(instance.folder().join("outside.nbt"), structure_nbt()).unwrap();
+    for bad in [
+        "../outside.nbt",
+        "..\\outside.nbt",
+        "C:\\x.nbt",
+        ".nbt",
+        "ship",
+        "missing.nbt",
+        "",
+    ] {
+        assert_eq!(
+            schematics.file(&instance, bad).await.unwrap_err().kind(),
+            SchematicsFailureKind::UnknownSchematic,
+            "{bad}"
+        );
+    }
+    schematics.delete(&instance, "ship.nbt").await.unwrap();
+    assert!(!folder.join("ship.nbt").exists());
+    assert!(instance.folder().join("outside.nbt").exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+#[ignore = "reads a real instance: set LAUNCHER_LIVE_INSTANCE, LAUNCHER_LIVE_SHARED and LAUNCHER_LIVE_VERSION, and LAUNCHER_LIVE_CHANNEL to the channel of its data folder when that is not dev, or the list makes an empty dev instance there"]
+async fn live_view_of_every_schematic_of_a_real_instance() {
+    let instance_folder = PathBuf::from(std::env::var("LAUNCHER_LIVE_INSTANCE").unwrap());
+    let shared = PathBuf::from(std::env::var("LAUNCHER_LIVE_SHARED").unwrap());
+    let version = std::env::var("LAUNCHER_LIVE_VERSION").unwrap();
+    let channel = match std::env::var("LAUNCHER_LIVE_CHANNEL").as_deref() {
+        Ok("staging") => Channel::Staging,
+        Ok("production") => Channel::Production,
+        _ => Channel::Dev,
+    };
+    let root = instance_folder.parent().unwrap().parent().unwrap();
+    let instance = Instances::new(root, channel)
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|instance| instance.folder() == instance_folder)
+        .unwrap();
+    let schematics = Schematics::new(shared, std::env::temp_dir().join("launcher-live-cache"));
+    let started = std::time::Instant::now();
+    assert!(schematics.is_shown(&instance, Some(&version)).await);
+    println!("index and shown in {:?}", started.elapsed());
+    for schematic in schematics.list(&instance).await.unwrap() {
+        let started = std::time::Instant::now();
+        let view = schematics
+            .view(&instance, &schematic.file, &version, Swaps::new())
+            .await
+            .unwrap();
+        println!(
+            "{}: {} blocks, {} blockstates, {} models, {:?} meshes, {} textures, atlas {} KB, opaque {}, translucent {}, missing {:?} in {:?}",
+            schematic.file,
+            view.blocks.len() / 4,
+            view.blockstates.len(),
+            view.models.len(),
+            view.meshes
+                .iter()
+                .map(|(id, groups)| (id, groups.iter().map(|group| group.count / 15).sum::<u32>()))
+                .collect::<Vec<_>>(),
+            view.textures.len(),
+            view.atlas.len() * 3 / 4 / 1024,
+            view.opaque.len(),
+            view.translucent.len(),
+            view.missing,
+            started.elapsed()
+        );
+        for part in &view.sub_levels {
+            println!(
+                "  moving part {:?} of {} blocks at {:?} turned {:?}",
+                part.size,
+                part.blocks.len() / 4,
+                part.position,
+                part.orientation
+            );
+        }
+        println!(
+            "  moving parts take {} items of {} kinds: {}",
+            view.sub_level_items
+                .iter()
+                .map(|item| item.count)
+                .sum::<u32>(),
+            view.sub_level_items.len(),
+            view.sub_level_items
+                .iter()
+                .map(|item| format!("{} {}", item.count, item.id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        println!(
+            "  {} items of {} kinds: {}",
+            view.items.iter().map(|item| item.count).sum::<u32>(),
+            view.items.len(),
+            view.items
+                .iter()
+                .map(|item| format!("{} {}", item.count, item.id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+}

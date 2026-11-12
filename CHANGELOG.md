@@ -1,3 +1,55 @@
+## v0.5.1 (2026-11-11)
+
+### accounts
+
+- [add] Stay signed in and play while Microsoft cannot be reached, starting the game with the last Minecraft token while it lasts and retrying the sign-in every minute and when the network returns
+- [add] Keep every token of the sign-in chain with its lifetime and renew only the ones that ran out, falling back to a full Microsoft sign-in when a kept token is refused
+- [fix] Keep sign-in tokens of any length on Windows by storing them in DPAPI protected files instead of Credential Manager, which refused long refresh tokens
+
+### install
+
+- [add] Resume an interrupted download with a range request instead of starting over, still verifying the whole file against its SHA-1
+- [fix] Keep the step and progress of an install, update, repair or content install when it ends instead of dropping to "Preparing..." at 0%
+
+### schematics
+
+- [add] Draw and count the sub-levels of a schematic saved with Sable, placed and turned as they were saved
+- [add] Draw and count the entities of a schematic, including the blocks a contraption carries
+- [fix] Count a schematic's materials the way the schematicannon does, with copycats, layered blocks, double slabs, door and bed halves and wall blocks counted as the items they take
+- [fix] List every state of a block under the item it asks for and count the crops of Farmer's Delight as their seeds
+- [fix] Swap any block from the materials list, asking which block to swap on a row that stands for several, and list the blocks the schematicannon skips under their own heading
+- [remove] Remove the footer about blocks that are not drawn from the materials list
+
+### diagnostics
+
+- [add] Keep five launcher logs of 5 MB each and add a Verbose logging switch in Troubleshooting
+- [add] Put the whole bug report in the diagnostic info (system, instances, masked settings and the end of the launcher and game logs) and save it as a file
+- [add] Tell the player on the next start that the launcher crashed, with a button that opens Troubleshooting
+- [fix] Write failures of the window itself into the launcher log
+- [chore] Write the startup timings to the log on every start and add `pnpm perf` with a performance baseline
+
+### ui
+
+- [add] Announce install, update and sign-in progress and failures to screen readers, and mark loading lists as busy
+- [add] Draw only the rows and tiles near the window in the Contents and Downloads tables and the screenshot and schematic grids, and load only the thumbnails that stay in view
+- [fix] Offer the installer link and name the cause when the launcher cannot update itself, instead of leaving Retry as the only way out
+- [fix] Show why the instances could not be read, with a retry and a button that opens the data folder
+- [fix] Keep a settings file that holds nothing valid as `.broken` and tell the player once
+- [refactor] Follow the status of installs, downloads, the game, the sign-in and launcher updates through events instead of asking on a timer
+- [refactor] Split the largest frontend and crate files and rename helpers so a name says what it answers
+
+### security
+
+- [security] Stop the window from opening addresses through the opener plugin
+- [security] Bundle the patched SQLite through rusqlite 0.41 and move off yanked crates
+
+### chore
+
+- [chore] Refuse comments in UI code, doc comments on private items and em dashes with lint checks
+- [chore] Add component tests over a mocked Tauri backend for the main action, the gate and the dialogs
+- [chore] Check every text file out with LF line endings and write only the generated types that changed
+- [chore] Raise the entry bundle budget to 1000 kB and bring the readme and architecture overview up to date
+
 ## v0.5.0 (2026-11-08)
 
 ### settings

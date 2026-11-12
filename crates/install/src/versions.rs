@@ -140,7 +140,6 @@ impl PackState {
         }
     }
 
-    /// The state of an instance that installs from the pack file it keeps: the file's release is the newest there is, and one newer than the installed release is an update, since the file already holds it. `None` for the file when it is gone.
     fn of_pack_file(installed: Option<PackRecord>, kept: Option<&KeptPack>) -> Self {
         let game = match (&installed, kept) {
             (Some(record), _) => Some(ReleaseGame::of(
@@ -165,7 +164,6 @@ impl PackState {
         }
     }
 
-    /// The state of an instance without a pack: it has no releases, and it plays once what it runs on is in place.
     fn of_game(minecraft_version: &str, loader: Option<&str>, ready: bool) -> Self {
         Self {
             action: match ready {
@@ -333,7 +331,7 @@ impl<'a> Versions<'a> {
     /// Downloads the pack file of the modpack version `file` into the instance as the run that gives the instance its pack: listed among the downloads with its size and progress and cancellable until the file is in place. It stays out of the history, where the install of the pack that follows is the run worth keeping. The file is read afterwards, so one that is not a pack fails the run. A run that does not end with the file in place leaves nothing behind.
     pub(crate) async fn fetch_pack_file(self, file: &ContentFile) -> Result<(), InstallError> {
         let installer = self.installer;
-        let (_running, progress) = installer.begin(Stop::Possible)?;
+        let (running, progress) = installer.begin(Stop::Possible)?;
         installer
             .declare_shown(
                 vec![DownloadItem {
@@ -352,10 +350,9 @@ impl<'a> Versions<'a> {
             installer.pass_the_last_stop()
         };
         let fetched = fetched.await;
-        installer.finish(fetched).await
+        installer.finish(running, fetched).await
     }
 
-    /// Downloads the pack file of `file` next to the one the instance keeps, as `step` of the run `progress` belongs to, reads it as a pack, notes that the instance holds that version now, and only then puts it in the kept one's place. A download that fails, is cancelled, brings no pack or whose version the instance file does not take is removed and leaves the kept file as it was; a run that ends between the note and the move leaves the file next to the kept one, and `finish_pack_swap` moves it at the next run.
     async fn fetch_pack_file_within(
         self,
         file: &ContentFile,
@@ -467,7 +464,6 @@ impl<'a> Versions<'a> {
         Ok(found.origin.pack_version_id().map(str::to_owned))
     }
 
-    /// The Minecraft version and loader the instance runs: the installed release's, else what the pack file the instance keeps is made for. `None` for an instance without either.
     async fn pack_game(self) -> Result<Option<GameVersion>, InstallError> {
         let installer = self.installer;
         if let Some(game) = installer.game().await? {
@@ -486,7 +482,6 @@ impl<'a> Versions<'a> {
         Ok(kept.map(|kept| kept.game().clone()))
     }
 
-    /// What the newest version of the instance's modpack for `game` is remembered under: the site, the project and the game. `None` for an instance that installs from no pack file a site knows.
     fn newest_version_key(self, game: &GameVersion) -> Option<String> {
         let (site, Some(project_id)) = self.installer.instance.origin.pack_site()? else {
             return None;
@@ -503,7 +498,6 @@ impl<'a> Versions<'a> {
         ))
     }
 
-    /// Keeps `newest` as the site's word on the newest version of the instance's modpack for `game`, as `newest_pack_version` would have found it.
     fn remember_newest_pack_version(self, game: &GameVersion, newest: Option<&ContentFile>) {
         if let Some(key) = self.newest_version_key(game) {
             self.installer
@@ -615,7 +609,6 @@ impl<'a> Versions<'a> {
         answer
     }
 
-    /// `installed_state`, and for an instance that installs from a pack file its site knows, the site's word on the newest version that runs on the installed game: a newer one than the instance holds is noted as `behind` for the Versions tab, never forced, since nothing requires the newest version of another pack. A site that does not answer leaves the state as it is.
     async fn pack_file_state(self, app: &impl AppContent) -> Result<PackState, InstallError> {
         let mut state = self.installed_state().await?;
         let (Some(record), Some(held)) =

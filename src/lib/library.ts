@@ -36,10 +36,6 @@ export function setLastView(view: LastView): Promise<void> {
   return invoke<void>("view_last_set", { view });
 }
 
-export function getRunningGame(): Promise<string | null> {
-  return invoke<string | null>("game_running");
-}
-
 export function getLastPlayed(): Promise<Record<string, number>> {
   return invoke<Record<string, number>>("game_last_played");
 }
@@ -55,7 +51,7 @@ export function newestPlays(
   return newest;
 }
 
-export function startedNow(
+export function withPlayStart(
   known: Record<string, number>,
   id: string,
   nowMs: number,

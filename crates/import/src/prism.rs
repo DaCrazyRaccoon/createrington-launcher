@@ -14,10 +14,8 @@ const SETTINGS: &str = "prismlauncher.cfg";
 const DEFAULT_INSTANCES: &str = "instances";
 const INSTANCE_FILE: &str = "instance.cfg";
 const COMPONENTS_FILE: &str = "mmc-pack.json";
-/// Where an instance keeps its game folder, the newer name first.
 const GAME_FOLDERS: [&str; 2] = [".minecraft", "minecraft"];
 const MINECRAFT: &str = "net.minecraft";
-/// The loaders by the IDs Prism gives their components.
 const LOADERS: [(&str, &str); 4] = [
     ("net.neoforged", "neoforge"),
     ("net.minecraftforge", "forge"),
@@ -141,7 +139,6 @@ fn found_of(settings: &HashMap<String, String>, instance: &Path) -> Option<Found
     })
 }
 
-/// The keys and values of a settings file as Prism writes it: `key=value` lines, groups in brackets, a value in quotes when it holds special characters.
 fn settings_of(text: &str) -> HashMap<String, String> {
     let mut settings = HashMap::new();
     for line in text.lines() {

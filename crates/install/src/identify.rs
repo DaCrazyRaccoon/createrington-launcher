@@ -16,7 +16,6 @@ use crate::{
     pack::{key, toggled, PackRecord},
 };
 
-/// How long the listing waits for a site to say what the files are. Nothing the game needs depends on the answer.
 const IDENTIFY_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a site's word that it does not know a hash is believed before the site is asked again: a file published later is found then.
 pub(crate) const UNKNOWN_FOR_SECS: u64 = 24 * 60 * 60;
@@ -54,14 +53,10 @@ pub(crate) struct HashMatches {
     pub app_failed: bool,
 }
 
-/// A hash to ask the sites about, with what is still believed about it.
 struct Asking {
     file: HashedFile,
-    /// The sites that said within the day that they do not know it.
     unknown_on: Vec<ProjectSource>,
-    /// When the first of them said so, kept so their day does not start over.
     since: Option<u64>,
-    /// A file put there by hand has the hash, so CurseForge may be asked about it too: a pack file's hash comes from the record and has no fingerprint.
     by_hand: bool,
 }
 
@@ -303,7 +298,6 @@ pub(crate) async fn match_hashes(
     matches
 }
 
-/// The pack files among the entries that the record names by path and hash alone, each by its index with the SHA-1 the record has for it.
 fn pack_files_by_hash(
     entries: &[ContentEntry],
     record: Option<&PackRecord>,
@@ -331,7 +325,6 @@ fn pack_files_by_hash(
         .collect()
 }
 
-/// One site asked until the deadline. `None` when it failed or took too long, which is logged.
 async fn ask_site(
     site: &impl ContentSource,
     files: &[HashedFile],
@@ -394,7 +387,6 @@ fn learned(
     }
 }
 
-/// The hashes of these entries, by index: from the cache for a file at the same size and modification time, read off the disk for the rest and kept for next time. A file that could not be read is left out.
 async fn hash_entries(
     instance: &Path,
     entries: &[ContentEntry],

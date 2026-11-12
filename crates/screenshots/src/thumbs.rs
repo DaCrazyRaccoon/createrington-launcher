@@ -1,32 +1,93 @@
 use std::{
+    collections::HashSet,
     io::{self, Cursor},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc,
+        Arc, Mutex, PoisonError,
     },
 };
 
 use image::{codecs::jpeg::JpegEncoder, ImageReader};
-use tokio::sync::Semaphore;
+use tokio::sync::oneshot;
 
 use crate::error::ScreenshotsError;
 
-/// A thumbnail fits in this box, so a tile of the grid never asks for more pixels than it draws.
 const THUMBNAIL_WIDTH: u32 = 640;
 const THUMBNAIL_HEIGHT: u32 = 360;
 const JPEG_QUALITY: u8 = 85;
-/// Decoding a screenshot of a 4K screen takes tens of megabytes: this many at once and no more.
 const DECODERS: usize = 3;
 const TEMP_SUFFIX: &str = ".part";
-/// Numbers the temporary files, so two writes of one thumbnail never share one.
 static PARTS: AtomicU64 = AtomicU64::new(0);
 
 /// The thumbnails the launcher made, in the cache folder: one JPEG per screenshot, told apart by the file's path, size and modified time, so a changed file gets a new one and the old one is simply never asked for again.
 #[derive(Clone)]
 pub(crate) struct Thumbnails {
     folder: PathBuf,
-    decoders: Arc<Semaphore>,
+    decoders: Arc<Decoders>,
+}
+
+struct Decoders {
+    state: Mutex<Waiting>,
+}
+
+struct Waiting {
+    free: usize,
+    queue: Vec<oneshot::Sender<Decoding>>,
+}
+
+struct Decoding {
+    decoders: Arc<Decoders>,
+}
+
+impl Decoders {
+    fn new(count: usize) -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(Waiting {
+                free: count,
+                queue: Vec::new(),
+            }),
+        })
+    }
+
+    async fn acquire(self: &Arc<Self>) -> Option<Decoding> {
+        let turn = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if state.free > 0 {
+                state.free -= 1;
+                return Some(Decoding {
+                    decoders: Arc::clone(self),
+                });
+            }
+            let (sender, turn) = oneshot::channel();
+            state.queue.push(sender);
+            turn
+        };
+        turn.await.ok()
+    }
+
+    fn release(self: &Arc<Self>) {
+        let newest = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(newest) = state.queue.pop() else {
+                state.free += 1;
+                return;
+            };
+            newest
+        };
+        let handed = Decoding {
+            decoders: Arc::clone(self),
+        };
+        if let Err(unclaimed) = newest.send(handed) {
+            drop(unclaimed);
+        }
+    }
+}
+
+impl Drop for Decoding {
+    fn drop(&mut self) {
+        self.decoders.release();
+    }
 }
 
 /// What tells a thumbnail apart: the screenshot's path, its size and its modified time.
@@ -54,12 +115,34 @@ impl Key {
     }
 }
 
+/// The thumbnails that were kept when the folder was read, so a whole list of screenshots is checked with one look at it.
+pub(crate) struct Kept(HashSet<String>);
+
+impl Kept {
+    pub fn has(&self, key: Key) -> bool {
+        self.0.contains(&key.file_name())
+    }
+}
+
 impl Thumbnails {
     pub fn new(folder: PathBuf) -> Self {
         Self {
             folder,
-            decoders: Arc::new(Semaphore::new(DECODERS)),
+            decoders: Decoders::new(DECODERS),
         }
+    }
+
+    /// The thumbnails kept right now. A folder that is missing or cannot be read keeps none.
+    pub async fn kept(&self) -> Kept {
+        let mut names = HashSet::new();
+        if let Ok(mut entries) = tokio::fs::read_dir(&self.folder).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                if let Ok(name) = entry.file_name().into_string() {
+                    names.insert(name);
+                }
+            }
+        }
+        Kept(names)
     }
 
     /// The thumbnail of `source` as JPEG bytes: the kept one, or one made now and kept. A second request for the same thumbnail that waited for a decoder finds the first one's work and decodes nothing.
@@ -68,11 +151,10 @@ impl Thumbnails {
         if let Some(bytes) = read_kept(&kept).await {
             return Ok(bytes);
         }
-        let _decoding = self
-            .decoders
-            .acquire()
-            .await
-            .map_err(|_| ScreenshotsError::Read(io::Error::other("the launcher is closing")))?;
+        let _decoding =
+            self.decoders.acquire().await.ok_or_else(|| {
+                ScreenshotsError::Read(io::Error::other("the launcher is closing"))
+            })?;
         if let Some(bytes) = read_kept(&kept).await {
             return Ok(bytes);
         }
@@ -215,6 +297,51 @@ mod tests {
             .collect();
         assert_eq!(left, [key.file_name()]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_newest_waiting_request_decodes_first() {
+        let decoders = Decoders::new(1);
+        let running = decoders.acquire().await.unwrap();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let mut waiting = Vec::new();
+        for name in ["first", "second", "third"] {
+            let shared = Arc::clone(&decoders);
+            let order = Arc::clone(&order);
+            waiting.push(tokio::spawn(async move {
+                let _decoding = shared.acquire().await.unwrap();
+                order.lock().unwrap().push(name);
+            }));
+            while decoders.state.lock().unwrap().queue.len() < waiting.len() {
+                tokio::task::yield_now().await;
+            }
+        }
+
+        drop(running);
+        for task in waiting {
+            task.await.unwrap();
+        }
+        assert_eq!(*order.lock().unwrap(), ["third", "second", "first"]);
+        assert_eq!(decoders.state.lock().unwrap().free, 1);
+    }
+
+    #[tokio::test]
+    async fn a_request_that_gave_up_waiting_does_not_hold_a_decoder() {
+        let decoders = Decoders::new(1);
+        let running = decoders.acquire().await.unwrap();
+        let gave_up = tokio::spawn({
+            let decoders = Arc::clone(&decoders);
+            async move { decoders.acquire().await.map(|_| ()) }
+        });
+        while decoders.state.lock().unwrap().queue.is_empty() {
+            tokio::task::yield_now().await;
+        }
+        gave_up.abort();
+        let _ = gave_up.await;
+
+        drop(running);
+        assert_eq!(decoders.state.lock().unwrap().free, 1);
+        assert!(decoders.acquire().await.is_some());
     }
 
     #[tokio::test]

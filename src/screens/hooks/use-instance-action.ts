@@ -1,0 +1,61 @@
+import type { RefObject } from "react";
+import { useMainAction, type MainAction } from "@/hooks/use-main-action";
+import type { Navigation } from "@/hooks/use-navigation";
+import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
+import { actionShare, actionStage } from "@/lib/announce";
+import type { Session } from "@/hooks/use-session";
+import type { Profile } from "@/lib/auth";
+import type { CurseforgeAccess } from "@/lib/curseforge";
+import type { Instance } from "@/lib/instances";
+import { canAskSite } from "@/lib/mainAction";
+import type { Modpack } from "@/lib/modpack";
+import { showBackedUp, showFinished } from "@/lib/toasts";
+
+interface InstanceActionInput {
+  instance: Instance;
+  profile: Profile;
+  session: Session;
+  modpack: Modpack;
+  navigation: Navigation;
+  curseforge: CurseforgeAccess | null;
+  latest: RefObject<MainAction | null>;
+  onInstanceRemoved: () => Promise<void>;
+  onInstanceDescribed: () => void;
+}
+
+export function useInstanceAction({
+  instance,
+  profile,
+  session,
+  modpack,
+  navigation,
+  curseforge,
+  latest,
+  onInstanceRemoved,
+  onInstanceDescribed,
+}: InstanceActionInput): MainAction {
+  const action = useMainAction(
+    instance.id,
+    instance.origin.source === "createrington",
+    profile.membership,
+    canAskSite(instance.origin, profile, curseforge),
+    session.refuse,
+    () => {
+      navigation.go("library");
+      return onInstanceRemoved();
+    },
+    (finished) =>
+      showFinished(finished, modpack.name, () => {
+        const now = latest.current;
+        if (now && !now.busy) now.run();
+      }),
+    (made) => showBackedUp(made, modpack.name),
+    onInstanceDescribed,
+  );
+  const progress = action.working ? action.progress : null;
+  useProgressAnnouncement(
+    progress ? actionStage(action.label, progress) : null,
+    progress ? actionShare(progress) : null,
+  );
+  return action;
+}

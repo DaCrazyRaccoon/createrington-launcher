@@ -7,6 +7,7 @@ use std::{
 };
 
 use launcher_content::{CurseforgeKey, Modrinth, PackFit};
+use tokio::sync::Notify;
 
 use crate::{
     cache::{CacheError, ProjectCache},
@@ -28,7 +29,6 @@ use crate::{
     upkeep::{self, CacheUsage},
 };
 
-/// How long Mojang's list of versions is taken without asking again. A release comes out a few times a year.
 const RELEASES_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
 /// How long the app's word on the newest release of a pack serves again before the app is asked anew. The app keeps its own answer for a minute, so asking sooner would not see a newer release either.
 pub(crate) const LATEST_FRESH_FOR: Duration = Duration::from_secs(60);
@@ -64,6 +64,8 @@ pub(crate) struct Shared {
     pub(crate) holding: AtomicUsize,
     pub(crate) latest: Latest,
     pub(crate) sites: PackSites,
+    /// Woken when a run of any instance begins or says something new about itself, for `Installers::follow`.
+    pub(crate) changes: Notify,
 }
 
 impl Shared {
@@ -132,6 +134,7 @@ impl Installers {
             holding: AtomicUsize::new(0),
             latest: Latest::new(LATEST_FRESH_FOR),
             sites,
+            changes: Notify::new(),
         }))
     }
 
@@ -189,14 +192,14 @@ impl Installers {
     }
 
     /// Whether a repair of any instance is on. It rewrites what the game runs on, so no game starts meanwhile.
-    pub fn repairing(&self) -> bool {
+    pub fn is_repairing(&self) -> bool {
         let installers: Vec<Arc<Installer>> = self.installers().values().cloned().collect();
-        installers.iter().any(|installer| installer.repairing())
+        installers.iter().any(|installer| installer.is_repairing())
     }
 
     /// Whether the game of `instance` may start now. Refused with `InstallError::Repairing` while a repair of any instance rewrites what the game runs on, and with `InstallError::InProgress` while any run of this instance (an install, a content change, a removal) rewrites or deletes its folder. Ask it after the game counts as running, as `Game::play_when` does: a repair counts in `repairing` before it asks about the game, so of a repair and a game that start in the same moment one always loses. The other runs ask about the game before they claim the installer, so such a run and a game that start in the same moment can both get through.
     pub fn game_allowed(&self, instance: &Instance) -> Result<(), InstallError> {
-        if self.repairing() {
+        if self.is_repairing() {
             return Err(InstallError::Repairing);
         }
         let running = self
@@ -285,7 +288,7 @@ impl Installers {
         let Some(_held) = self.claim_shared().await? else {
             return Ok(None);
         };
-        if self.any_running() || game_running() {
+        if self.is_any_running() || game_running() {
             return Ok(None);
         }
         tidy::tidy(&self.shared).await.map(Some)
@@ -306,7 +309,7 @@ impl Installers {
         &self,
         game_running: impl FnOnce() -> bool,
     ) -> Result<Tidied, InstallError> {
-        let _held = self.at_rest(game_running).await?;
+        let _held = self.claim_if_idle(game_running).await?;
         tidy::tidy(&self.shared).await
     }
 
@@ -315,7 +318,7 @@ impl Installers {
         &self,
         game_running: impl FnOnce() -> bool,
     ) -> Result<(), InstallError> {
-        let _held = self.at_rest(game_running).await?;
+        let _held = self.claim_if_idle(game_running).await?;
         upkeep::clear(&self.shared).await
     }
 
@@ -324,7 +327,7 @@ impl Installers {
         &self,
         game_running: impl FnOnce() -> bool,
     ) -> Result<(), InstallError> {
-        let _held = self.at_rest(game_running).await?;
+        let _held = self.claim_if_idle(game_running).await?;
         upkeep::remove_java(&self.shared).await
     }
 
@@ -333,12 +336,23 @@ impl Installers {
         java::runtimes(&self.shared.layout.shared()).await
     }
 
-    /// The shared folder held with nothing running, or why not.
-    async fn at_rest(&self, game_running: impl FnOnce() -> bool) -> Result<Held<'_>, InstallError> {
+    /// The free space of the drive that holds the launcher's data, in bytes. `None` when the system does not answer.
+    pub async fn free_space(&self) -> Option<u64> {
+        let root = self.shared.layout.root().to_path_buf();
+        tokio::task::spawn_blocking(move || crate::disk::free_space(&root).ok())
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn claim_if_idle(
+        &self,
+        game_running: impl FnOnce() -> bool,
+    ) -> Result<Held<'_>, InstallError> {
         let Some(held) = self.claim_shared().await? else {
             return Err(InstallError::InProgress);
         };
-        if self.any_running() {
+        if self.is_any_running() {
             return Err(InstallError::InProgress);
         }
         if game_running() {
@@ -356,7 +370,7 @@ impl Installers {
         Ok(claimed.map(|lock| Held::new(lock, &self.shared.holding)))
     }
 
-    fn any_running(&self) -> bool {
+    fn is_any_running(&self) -> bool {
         self.installers()
             .values()
             .any(|installer| installer.running.is_claimed())
@@ -375,7 +389,7 @@ impl Installers {
         self.installers().get(id).cloned()
     }
 
-    fn installers(&self) -> MutexGuard<'_, HashMap<InstanceId, Arc<Installer>>> {
+    pub(crate) fn installers(&self) -> MutexGuard<'_, HashMap<InstanceId, Arc<Installer>>> {
         self.installers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

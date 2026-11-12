@@ -1,11 +1,8 @@
-//! The parts Create draws for a Frogport in code, at rest: its body and head, turned the way it faces. Create: Vibrant Vaults' coloured Frogports keep the same models in a folder of their own block's name.
-
 use crate::{
     pose::Pose,
     structure::{Frogport, Target},
 };
 
-/// How far from a chain conveyor's middle its chain runs around it.
 const LOOP_REACH: f32 = 0.875;
 
 /// The parts drawn for a block, or nothing when its data is not a Frogport's. The models sit in `<namespace>:block/<path>/`, next to the block's own model.

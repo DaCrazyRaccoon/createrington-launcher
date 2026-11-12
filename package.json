@@ -1,7 +1,7 @@
 {
   "name": "@createrington/launcher",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "scripts": {
@@ -18,12 +18,14 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "tauri": "tauri",
+    "perf": "node scripts/perf.mjs",
     "branch:done": "node scripts/finish-branch.mjs",
     "post-release": "node scripts/post-release.mjs",
     "prepare": "husky"
   },
   "dependencies": {
     "@createrington/ui": "^0.14.2",
+    "@tanstack/react-virtual": "^3.14.26",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2.8.3",
     "deepslate": "0.27.2",
@@ -39,6 +41,9 @@
     "@infisical/cli": "^0.43.137",
     "@tailwindcss/vite": "^4.1.17",
     "@tauri-apps/cli": "^2",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.9",
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",

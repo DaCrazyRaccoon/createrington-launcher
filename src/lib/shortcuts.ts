@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event";
+import { onEvent } from "./events";
 import type { LaunchRequest } from "./generated/LaunchRequest";
 import { invokeFor } from "./instances";
 import { invoke } from "./invoke";
@@ -29,16 +29,5 @@ export function takeLaunchRequest(): Promise<LaunchRequest | null> {
 }
 
 export function onLaunchRequest(listener: () => void): () => void {
-  let stop: (() => void) | null = null;
-  let gone = false;
-  listen(LAUNCH_EVENT, listener)
-    .then((unlisten) => {
-      if (gone) unlisten();
-      else stop = unlisten;
-    })
-    .catch(() => undefined);
-  return () => {
-    gone = true;
-    stop?.();
-  };
+  return onEvent<null>(LAUNCH_EVENT, () => listener());
 }

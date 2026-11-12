@@ -91,6 +91,7 @@ export type LauncherChange = {
   failureNotifications?: boolean;
   desktopNotifications?: boolean;
   systemWindowFrame?: boolean;
+  verboseLogging?: boolean;
   /**
    * The scale in percent, moved onto the nearest step within the range the launcher allows.
    */

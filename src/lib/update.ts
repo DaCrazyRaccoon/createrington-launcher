@@ -1,9 +1,12 @@
+import { follow } from "./events";
 import type { UpdateDownload } from "./generated/UpdateDownload";
 import type { UpdateOffer } from "./generated/UpdateOffer";
 import { invoke } from "./invoke";
 import { megabytes } from "./mainAction";
 
 export type { UpdateDownload, UpdateOffer };
+
+const UPDATE_PROGRESS_EVENT = "update-progress";
 
 export function checkForUpdate(): Promise<UpdateOffer | null> {
   return invoke<UpdateOffer | null>("update_check");
@@ -19,6 +22,16 @@ export function installUpdate(): Promise<void> {
 
 export function getUpdateProgress(): Promise<UpdateDownload | null> {
   return invoke<UpdateDownload | null>("update_progress");
+}
+
+export function onUpdateProgress(
+  listener: (progress: UpdateDownload | null) => void,
+): () => void {
+  return follow<UpdateDownload | null>(
+    UPDATE_PROGRESS_EVENT,
+    getUpdateProgress,
+    listener,
+  );
 }
 
 export function updateProgressLine(progress: UpdateDownload | null): string {

@@ -1,5 +1,3 @@
-//! The parts Create and Steam 'n' Rails draw for a train bogey in code, placed the way their renderers place them with the wheels at rest.
-
 use std::collections::BTreeMap;
 
 use crate::{
@@ -8,9 +6,7 @@ use crate::{
     structure::Bogey,
 };
 
-/// How far below its block's middle a bogey's renderer starts.
 const DROP: f32 = -1.5 - 1.0 / 128.0;
-/// The scale Create draws a frame at, so it does not flicker against the block.
 const FRAME_SCALE: f32 = 1.0 - 1.0 / 512.0;
 const STANDARD: &str = "create:standard";
 
@@ -40,7 +36,6 @@ pub(crate) enum Size {
     Large,
 }
 
-/// Every bogey block: its size, and the style it has when its data names none.
 const BLOCKS: [(&str, Size, &str); 27] = [
     ("create:small_bogey", Size::Small, STANDARD),
     ("create:large_bogey", Size::Large, STANDARD),
@@ -163,7 +158,6 @@ const BLOCKS: [(&str, Size, &str); 27] = [
     ),
 ];
 
-/// The models a bogey's renderer draws, each with where in the bogey's own space.
 #[derive(Default)]
 struct Parts(Vec<(&'static str, Pose)>);
 
@@ -177,7 +171,6 @@ impl Parts {
         self
     }
 
-    /// A shaft along Z, turned from upright the way the renderers do it.
     fn shaft_z(&mut self, x: f32, y: f32, z: f32) -> &mut Self {
         let pose = Pose::IDENTITY
             .translate(x, y, z)
@@ -187,7 +180,6 @@ impl Parts {
         self.pose(SHAFT, pose)
     }
 
-    /// A shaft along X.
     fn shaft_x(&mut self, x: f32, y: f32, z: f32) -> &mut Self {
         let pose = Pose::IDENTITY
             .translate(x, y, z)
@@ -197,7 +189,6 @@ impl Parts {
         self.pose(SHAFT, pose)
     }
 
-    /// The two shafts Create's standard bogeys and several of Rails' draw across the middle.
     fn middle_shafts(&mut self, y: f32) -> &mut Self {
         self.shaft_z(-0.5, y, 0.0).shaft_z(-0.5, y, -1.0)
     }
@@ -211,7 +202,7 @@ pub(crate) fn parts(
 ) -> Vec<(&'static str, Pose)> {
     let style = bogey.and_then(|bogey| bogey.style.as_deref());
     let forwards = bogey.is_none_or(|bogey| {
-        blocks_bogies::forwards(bogey.is_forwards, bogey.assembly_direction.as_deref())
+        blocks_bogies::faces_forwards(bogey.is_forwards, bogey.assembly_direction.as_deref())
     });
     let mut parts = Parts::default();
     match blocks_bogies::parts(name, style, forwards) {
@@ -256,7 +247,6 @@ pub(crate) fn parts(
         .collect()
 }
 
-/// Adds the parts of a style at a size, or answers `false` when the style has no renderer for it.
 fn draw(style: &str, size: Size, upside_down: bool, parts: &mut Parts) -> bool {
     let Some(style) = style
         .strip_prefix("railways:")
@@ -594,7 +584,6 @@ fn medium_frame(kind: &str) -> &'static str {
     }
 }
 
-/// Two wheel sets a block before and behind the middle; `wheel_y` is where their axles sit.
 fn double_axle<'a>(
     parts: &'a mut Parts,
     frame: &'static str,
@@ -617,7 +606,6 @@ fn triple_axle(parts: &mut Parts, frame: &'static str, wheels: &'static str, whe
     }
 }
 
-/// The frame, the piston and the two shafts across of Rails' large Create styled bogeys, which sit `reach` before and behind the middle.
 fn large_create_styled(parts: &mut Parts, kind: &str, reach: f32) {
     let (frame, piston) = match kind {
         "0_4_0" => (
@@ -656,7 +644,6 @@ fn wide_secondary_shafts(parts: &mut Parts) {
     }
 }
 
-/// Rails' handcar with its wheels at rest: the handle and the coupling rod follow from the crank by the same two-arm reach Rails works out.
 fn handcar(parts: &mut Parts) {
     let crank = 0.1875 * std::f32::consts::SQRT_2;
     let (sin, cos) = (-22.5f32).to_radians().sin_cos();
@@ -702,7 +689,6 @@ fn handcar(parts: &mut Parts) {
         .at("railways:block/bogey/handcar/wheels", 0.0, 0.0, -1.0);
 }
 
-/// Where the joint of two arms sits from their lower end, the upper arm `upper` long from `top`, the lower `lower` long from `bottom`, as Rails' `DoubleArmIK` places it.
 fn joint_offset(top: (f32, f32), bottom: (f32, f32), upper: f32, lower: f32) -> (f32, f32) {
     let (dx, dy) = (top.0 - bottom.0, top.1 - bottom.1);
     let reach = dx.hypot(dy);

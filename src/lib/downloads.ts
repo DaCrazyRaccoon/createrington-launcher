@@ -1,3 +1,4 @@
+import { follow } from "./events";
 import type { ContentKind } from "./generated/ContentKind";
 import type { DownloadAction } from "./generated/DownloadAction";
 import type { DownloadEntry } from "./generated/DownloadEntry";
@@ -9,7 +10,12 @@ import type { RunningDownload } from "./generated/RunningDownload";
 import type { RunningDownloads } from "./generated/RunningDownloads";
 import { isInTurn, wasDropped } from "./instances";
 import { invoke } from "./invoke";
-import { labelOnly, statusProgress, type InstallProgress } from "./mainAction";
+import {
+  labelOnly,
+  percent,
+  statusProgress,
+  type InstallProgress,
+} from "./mainAction";
 import { whenLabel } from "./when";
 
 export { dayOf } from "./when";
@@ -106,12 +112,23 @@ const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {
   "content-site": "Site unreachable",
 };
 
+const DOWNLOADS_RUNNING_EVENT = "downloads-running";
 const INTERRUPTED_REASON = "Launcher was closed";
 const PREPARING: InstallProgress = labelOnly("Preparing...");
 const QUEUED: InstallProgress = labelOnly("Queued");
 
 export function getRunningDownloads(): Promise<RunningDownloads> {
   return invoke<RunningDownloads>("downloads_running");
+}
+
+export function onRunningDownloads(
+  listener: (now: RunningDownloads) => void,
+): () => void {
+  return follow<RunningDownloads>(
+    DOWNLOADS_RUNNING_EVENT,
+    getRunningDownloads,
+    listener,
+  );
 }
 
 export function getDownloadHistory(): Promise<DownloadEntry[]> {
@@ -150,7 +167,7 @@ function setPending(next: PendingDownload[]) {
   pendingListeners.forEach((listener) => listener());
 }
 
-export function getPendingDownloads(): PendingDownload[] {
+export function pendingDownloadsNow(): PendingDownload[] {
   return pending;
 }
 
@@ -249,4 +266,14 @@ export function activeDownloads(
     if (item.queued) active.push(ofPending(item));
   }
   return active;
+}
+
+export function downloadsLabel(active: ActiveDownload[]): string {
+  const running = active.filter((item) => !item.queued);
+  const parts = ["Downloads"];
+  if (running.length > 0) parts.push(`${running.length} running`);
+  const waiting = active.length - running.length;
+  if (waiting > 0) parts.push(`${waiting} waiting`);
+  if (running.length > 0) parts.push(`${percent(running[0].progress)}%`);
+  return parts.join(", ");
 }

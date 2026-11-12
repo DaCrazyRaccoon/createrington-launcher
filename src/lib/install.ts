@@ -1,5 +1,7 @@
+import { follow } from "./events";
 import type { InstallOutcome } from "./generated/InstallOutcome";
 import type { InstallStatus } from "./generated/InstallStatus";
+import type { InstanceStatus } from "./generated/InstanceStatus";
 import type { PackState } from "./generated/PackState";
 import { invokeFor, invokeInTurn, stopWaitingRuns } from "./instances";
 
@@ -13,6 +15,8 @@ export type { ReleaseGame } from "./generated/ReleaseGame";
 export type { Step } from "./generated/Step";
 export type { Waiting } from "./generated/Waiting";
 export type { InstallOutcome, InstallStatus, PackState };
+
+const INSTALL_STATUS_EVENT = "install-status";
 
 export function startInstall(
   instance: string,
@@ -43,6 +47,18 @@ export function cancelInstall(instance: string): Promise<boolean> {
 
 export function getInstallStatus(instance: string): Promise<InstallStatus> {
   return invokeFor<InstallStatus>("install_status", instance);
+}
+
+export function onInstallStatus(
+  instance: string,
+  listener: (status: InstallStatus) => void,
+): () => void {
+  return follow<InstanceStatus>(
+    INSTALL_STATUS_EVENT,
+    () => getInstallStatus(instance).then((status) => ({ instance, status })),
+    (now) => listener(now.status),
+    (now) => now.instance === instance,
+  );
 }
 
 export function removePack(instance: string): Promise<void> {

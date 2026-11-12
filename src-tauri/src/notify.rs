@@ -13,7 +13,7 @@ pub enum Purpose {
     Repair,
 }
 
-fn refused(error: &InstallError) -> bool {
+fn was_refused(error: &InstallError) -> bool {
     matches!(
         error.kind(),
         InstallFailureKind::InProgress
@@ -24,18 +24,24 @@ fn refused(error: &InstallError) -> bool {
     )
 }
 
-pub fn in_front(app: &AppHandle) -> bool {
+pub fn is_in_front(app: &AppHandle) -> bool {
     window::main(app)
         .and_then(|window| window.is_focused().ok())
         .unwrap_or(false)
 }
 
 pub async fn show(app: &AppHandle, notice: Notice, body: &str) {
-    send(app, notice, body, in_front(app)).await;
+    send(app, notice, body, is_in_front(app)).await;
 }
 
 async fn send(app: &AppHandle, notice: Notice, body: &str, in_front: bool) {
-    if in_front || !app.state::<Game>().notifications().await.on_desktop(notice) {
+    if in_front
+        || !app
+            .state::<Game>()
+            .notifications()
+            .await
+            .shows_on_desktop(notice)
+    {
         return;
     }
     let shown = app.notification().builder().title(TITLE).body(body).show();
@@ -50,7 +56,7 @@ pub async fn install_done(
     purpose: Purpose,
     result: &Result<InstallOutcome, InstallError>,
 ) {
-    if matches!(result, Err(error) if refused(error)) {
+    if matches!(result, Err(error) if was_refused(error)) {
         return;
     }
     let (notice, body) = match (result, purpose) {

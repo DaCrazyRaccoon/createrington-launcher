@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { onFrameChange, systemFrameNow } from "@/lib/frame";
+import { onFrameChange, usesSystemFrameNow } from "@/lib/frame";
 
 export function useSystemFrame(): boolean {
-  return useSyncExternalStore(onFrameChange, systemFrameNow);
+  return useSyncExternalStore(onFrameChange, usesSystemFrameNow);
 }

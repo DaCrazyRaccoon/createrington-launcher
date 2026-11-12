@@ -28,10 +28,8 @@ use crate::{
     progress::Progress,
 };
 
-/// How many projects a plan follows into their own dependencies before it stops.
 const DEPENDENCY_LIMIT: usize = 64;
 
-/// How long another site gets to say whether it holds a file.
 const ELSEWHERE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What installing one file brings along: the file, and every dependency its site names, down the required ones. For the player to confirm; `content_install` plans again from the IDs, so nothing of this comes back from the window.
@@ -357,13 +355,13 @@ impl<'a> ContentAdding<'a> {
         file_id: &str,
         chosen: &[String],
     ) -> Result<ContentInstalled, InstallError> {
-        let (_running, progress) = self.installer.begin(Stop::Possible)?;
+        let (running, progress) = self.installer.begin(Stop::Possible)?;
         let run = async {
             let plan = self.content_plan(source, file_id).await?;
             self.install_planned(source, plan, chosen, &progress).await
         };
         let result = self.installer.unless_cancelled(run).await;
-        self.installer.finish(result).await
+        self.installer.finish(running, result).await
     }
 
     /// Updates an installed file to the one with this ID from `source`: plans it and installs it with the required dependencies that need installing, as one run of this instance from the first request on.
@@ -372,7 +370,7 @@ impl<'a> ContentAdding<'a> {
         source: &impl ContentSource,
         file_id: &str,
     ) -> Result<ContentInstalled, InstallError> {
-        let (_running, progress) = self.installer.begin(Stop::Possible)?;
+        let (running, progress) = self.installer.begin(Stop::Possible)?;
         let run = async {
             let plan = self.content_plan(source, file_id).await?;
             let required: Vec<String> = plan
@@ -388,7 +386,7 @@ impl<'a> ContentAdding<'a> {
                 .await
         };
         let result = self.installer.unless_cancelled(run).await;
-        self.installer.finish(result).await
+        self.installer.finish(running, result).await
     }
 
     async fn install_planned(
@@ -656,7 +654,6 @@ impl<'a> ContentAdding<'a> {
         Ok((path, file))
     }
 
-    /// The mod IDs of every switched on jar in `mods`, read off the runtime, when a jar is about to come in. Empty otherwise.
     async fn installed_mod_ids(
         self,
         entries: &[ContentEntry],
@@ -677,7 +674,6 @@ impl<'a> ContentAdding<'a> {
     }
 }
 
-/// For the dependencies among `asked` that are not present and whose project lists a file fitting the target next to it, that file, by project ID, read in one request. A project that lists none, as Modrinth's never do, is left for a `files` call.
 async fn latest_fitting_files(
     source: &impl ContentSource,
     asked: &[String],

@@ -1,6 +1,7 @@
 mod adapters;
 mod commands;
 mod error;
+mod events;
 mod notify;
 mod plugins;
 mod schemes;
@@ -8,10 +9,10 @@ mod window;
 
 use std::{convert::Infallible, sync::Arc};
 
-use launcher_auth::{AccountsFile, Auth, Build, KeyringStore, KeyringVault, MembershipFile};
+use launcher_auth::{system_vault, AccountsFile, Auth, Build, KeyringStore, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
-use launcher_core::{config, launch::LaunchRequest};
-use launcher_game::{Game, LogShare, WindowSettings};
+use launcher_core::{config, crash::CrashNote, launch::LaunchRequest, startup::Startup};
+use launcher_game::{Game, LogShare, StartSettings, WindowSettings};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
 use launcher_presence::Presence;
 use launcher_saves::Saves;
@@ -24,6 +25,8 @@ use tauri::{Manager, WebviewWindowBuilder};
 use crate::{
     adapters::{Keyring, ManagedSession},
     commands::{
+        launcher::PendingCrash,
+        settings::PendingSetAside,
         shortcuts::PendingLaunch,
         update::{PendingUpdate, ShortcutStart, UpdateProgress},
     },
@@ -31,9 +34,11 @@ use crate::{
 
 const MEMBERSHIP_FILE: &str = "membership.json";
 const ACCOUNTS_FILE: &str = "accounts.json";
+const TOKENS_DIR: &str = "tokens";
 const SHORTCUT_ICONS: &str = "shortcuts";
 
 pub fn run() {
+    let startup = Startup::begin();
     plugins::log_panics();
 
     let build = Build {
@@ -44,7 +49,11 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(plugins::log())
         .plugin(plugins::single_instance())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init());
     builder = schemes::register(builder);
@@ -61,6 +70,7 @@ pub fn run() {
     let launched = launch.as_ref().map(|request| request.instance.clone());
 
     builder
+        .manage(startup)
         .manage(PendingUpdate::default())
         .manage(UpdateProgress::default())
         .manage(ShortcutStart(launch.is_some()))
@@ -72,7 +82,7 @@ pub fn run() {
                 config::msa_client_id(),
                 config::api_base_url(),
                 &build,
-                KeyringVault::new(config::channel()),
+                system_vault(config::channel(), layout.data().join(TOKENS_DIR)),
                 AccountsFile::at(layout.data().join(ACCOUNTS_FILE)),
                 MembershipFile::at(layout.data().join(MEMBERSHIP_FILE)),
             )?;
@@ -82,6 +92,28 @@ pub fn run() {
             ));
             app.manage(auth);
             app.manage(Game::new(layout.settings(), app.path().app_log_dir()?));
+            let StartSettings {
+                window: window_settings,
+                verbose_logging: verbose,
+                parallel_downloads: parallel,
+                set_aside,
+            } = tauri::async_runtime::block_on(app.state::<Game>().start_settings());
+            plugins::set_verbose(verbose);
+            app.manage(PendingSetAside::new(set_aside.as_deref()));
+            let note = CrashNote::in_folder(&layout.data());
+            let crashed = note.take().unwrap_or_else(|error| {
+                log::warn!("could not read whether the launcher crashed: {error}");
+                None
+            });
+            if let Some(crash) = &crashed {
+                log::warn!(
+                    "the launcher crashed {} time(s) since the last start, the last one: {}",
+                    crash.count,
+                    crash.message
+                );
+            }
+            app.manage(PendingCrash::new(crashed));
+            plugins::note_crashes(note);
             let instances = Instances::new(&root, config::channel());
             app.manage(instances.clone());
             let app_host = AppHost {
@@ -98,9 +130,9 @@ pub fn run() {
                 curseforge_key: Some(Arc::clone(&curseforge_key)),
             };
             let installers = Installers::new(root, instances, app_host, sites)?;
-            let parallel = tauri::async_runtime::block_on(app.state::<Game>().parallel_downloads());
             installers.set_parallel_downloads(parallel);
             app.manage(installers);
+            events::start(app.handle());
             app.manage(Servers::new(&layout)?);
             app.manage(Screenshots::new(&layout));
             app.manage(Saves::new());
@@ -128,7 +160,7 @@ pub fn run() {
                 interface_scale: scale,
                 theme,
                 system_window_frame: frame,
-            } = tauri::async_runtime::block_on(app.state::<Game>().window_settings());
+            } = window_settings;
             match launcher_install::clear_marked_webview(&layout) {
                 Ok(true) => log::info!("the web cache was cleared"),
                 Ok(false) => {}
@@ -172,11 +204,13 @@ pub fn run() {
                 }
                 built.show()?;
             }
+            app.state::<Startup>().window_shown();
             let info = config::launcher_info();
             log::info!(
-                "launcher {} started on the {:?} channel",
+                "launcher {} started on the {:?} channel, verbose logging {}",
                 info.version,
-                info.channel
+                info.channel,
+                if verbose { "on" } else { "off" }
             );
             if let Some(instance) = &launched {
                 log::info!("launcher started by a shortcut to {instance}");
@@ -185,10 +219,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::launcher::launcher_info,
+            commands::launcher::crash_last_take,
             commands::launcher::apply_open,
             commands::launcher::link_open,
             commands::launcher::release_notes,
             commands::launcher::release_notes_seen,
+            commands::launcher::log_frontend,
             commands::launcher::logs_open,
             commands::launcher::window_show,
             commands::troubleshooting::data_open,
@@ -196,6 +232,7 @@ pub fn run() {
             commands::troubleshooting::cache_clear,
             commands::troubleshooting::java_remove,
             commands::troubleshooting::diagnostics,
+            commands::troubleshooting::diagnostics_save,
             commands::troubleshooting::launcher_log_share,
             commands::troubleshooting::launcher_settings_reset,
             commands::storage::storage_usage,
@@ -278,6 +315,7 @@ pub fn run() {
             commands::game::game_last_played,
             commands::game::game_playtime,
             commands::game::log_share,
+            commands::settings::settings_set_aside_take,
             commands::settings::launcher_settings_get,
             commands::settings::launcher_settings_save,
             commands::settings::launcher_overrides_get,

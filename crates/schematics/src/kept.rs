@@ -8,7 +8,6 @@ use crate::error::SchematicsError;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const TEMP_SUFFIX: &str = ".part";
-/// Numbers the temporary files, so two writes of one picture never share one.
 static PARTS: AtomicU64 = AtomicU64::new(0);
 
 /// What tells a kept picture apart, as its file name: a hash of what it was made from.
@@ -67,7 +66,6 @@ impl Hash {
 pub(crate) struct Kept {
     folder: PathBuf,
     extension: &'static str,
-    /// What every file kept here starts with, empty when anything may be kept.
     signature: &'static [u8],
 }
 

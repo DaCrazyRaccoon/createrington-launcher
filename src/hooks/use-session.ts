@@ -5,7 +5,7 @@ import {
   isTurnedAway,
   onMembershipChange,
   restoreSession,
-  samePlayer,
+  isSamePlayer,
   signIn,
   signOut,
   switchAccount,
@@ -60,6 +60,12 @@ function restoredView(): Promise<SessionView> {
     .catch(signedOut);
 }
 
+function isUnchanged(next: Profile, shown: Profile): boolean {
+  return (Object.keys(next) as (keyof Profile)[]).every(
+    (key) => next[key] === shown[key],
+  );
+}
+
 function sayRanOut() {
   void takeRanOut()
     .then((accounts) =>
@@ -110,7 +116,7 @@ export function useSession(): Session {
       reloadAccounts();
       restoreSession()
         .then((profile) => {
-          if (profile && !samePlayer(profile.uuid, shown.uuid)) forgetPacks();
+          if (profile && !isSamePlayer(profile.uuid, shown.uuid)) forgetPacks();
           settle(
             asked,
             profile ? { status: "signed-in", profile } : signedOut(null),
@@ -148,6 +154,42 @@ export function useSession(): Session {
     return () => window.removeEventListener("focus", recheck);
   }, [turnedAway, retryApp]);
 
+  const offline =
+    view.status === "signed-in" && view.profile.offline ? view.profile : null;
+  useEffect(() => {
+    if (!offline) return;
+    const retry = () => {
+      const asked = turn.current;
+      restoreSession()
+        .then((profile) => {
+          if (asked !== turn.current) return;
+          if (profile && isUnchanged(profile, offline)) return;
+          if (profile && !isSamePlayer(profile.uuid, offline.uuid))
+            forgetPacks();
+          settle(
+            asked,
+            profile ? { status: "signed-in", profile } : signedOut(null),
+          );
+        })
+        .catch((error: unknown) =>
+          getAccounts().then((listed) => {
+            if (asked !== turn.current) return;
+            const kept = listed.accounts.some((account) =>
+              isSamePlayer(account.uuid, offline.uuid),
+            );
+            if (!kept) settle(asked, signedOut(error));
+          }),
+        )
+        .catch(() => undefined);
+    };
+    const timer = window.setInterval(retry, RECHECK_AFTER_MS);
+    window.addEventListener("online", retry);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [offline, settle]);
+
   useEffect(
     () =>
       onMembershipChange((membership) =>
@@ -183,7 +225,7 @@ export function useSession(): Session {
     signOut(account) {
       const active =
         view.status === "signed-in" &&
-        (account === undefined || samePlayer(account, view.profile.uuid));
+        (account === undefined || isSamePlayer(account, view.profile.uuid));
       if (active) forgetPacks();
       signOut(account)
         .then((next) => {

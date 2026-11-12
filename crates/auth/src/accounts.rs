@@ -118,7 +118,7 @@ pub trait AccountStore: Send + Sync + 'static {
     fn save(&self, accounts: &Accounts) -> Result<(), StoreError>;
 }
 
-/// A JSON file in the launcher's data folder. It holds names and UUIDs only: the tokens stay in the keyring.
+/// A JSON file in the launcher's data folder. It holds names and UUIDs only: the tokens stay in the vault.
 pub struct AccountsFile {
     path: PathBuf,
 }
@@ -134,7 +134,7 @@ impl AccountStore for AccountsFile {
         let json = match fs::read(&self.path) {
             Ok(json) => json,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Accounts::default()),
-            Err(error) => return Err(StoreError::Failed(Box::new(error))),
+            Err(error) => return Err(StoreError::File(Box::new(error))),
         };
         match serde_json::from_slice::<Accounts>(&json) {
             Ok(mut accounts) => {
@@ -158,7 +158,7 @@ impl AccountStore for AccountsFile {
             format: accounts.format.max(FORMAT),
             ..accounts.clone()
         };
-        write_whole(&self.path, &accounts).map_err(|error| StoreError::Failed(Box::new(error)))
+        write_whole(&self.path, &accounts).map_err(|error| StoreError::File(Box::new(error)))
     }
 }
 
@@ -285,6 +285,22 @@ mod tests {
 
         fs::write(&path, b"{\"accounts\":").unwrap();
         assert_eq!(AccountsFile::at(&path).load().unwrap(), Accounts::default());
+        let _ = fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_or_written_is_not_blamed_on_the_credential_store() {
+        let path = scratch("blocked");
+        fs::create_dir_all(&path).unwrap();
+        let file = AccountsFile::at(&path);
+
+        let unread = file.load().unwrap_err();
+        let unwritten = file.save(&listing(&["a"], "a")).unwrap_err();
+
+        for error in [unread, unwritten] {
+            assert!(matches!(error, StoreError::File(_)));
+            assert!(!error.to_string().contains("credential store"));
+        }
         let _ = fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
     }
 }

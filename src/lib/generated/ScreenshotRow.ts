@@ -17,4 +17,8 @@ export type ScreenshotRow = {
    */
   modifiedAt: number;
   bytes: number;
+  /**
+   * Whether its thumbnail is already kept, so showing it decodes nothing.
+   */
+  thumbnailMade: boolean;
 };

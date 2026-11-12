@@ -294,8 +294,13 @@ export const SETTINGS = {
     },
     diagnostics: {
       name: "Diagnostic info",
-      hint: "Launcher version, channel, operating system, Java and the number of instances, as text to paste",
-      words: ["bug report", "copy", "system"],
+      hint: "Launcher, system, instances and logs, to paste or save",
+      words: ["bug report", "copy", "save", "system", "diagnostics"],
+    },
+    verboseLogging: {
+      name: "Verbose logging",
+      hint: "More detail in the launcher's log",
+      words: ["debug", "logs", "detail", "bug report"],
     },
     launcherLog: {
       name: "Launcher log",

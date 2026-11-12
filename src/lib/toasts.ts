@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { toast } from "@createrington/ui";
+import { announce } from "./announce";
 import { FailureToast } from "../components/failure-toast";
 import { FinishedToast, type ToastAction } from "../components/finished-toast";
 import { backedUpText, backupProblemText, type BackupsMade } from "./backups";
@@ -48,11 +49,20 @@ function show(id: string, card: Card) {
   });
 }
 
-export function showFailure(error: unknown): void {
+export function showFailure(error: unknown, action?: ToastAction): void {
   const id = `failure-${++count}`;
-  const message = isFailure(error) ? error.message : UNKNOWN_FAILURE;
+  const message =
+    typeof error === "string"
+      ? error
+      : isFailure(error)
+        ? error.message
+        : UNKNOWN_FAILURE;
   show(id, () =>
-    createElement(FailureToast, { message, onClose: () => forget(id) }),
+    createElement(FailureToast, {
+      message,
+      action: closing(id, action),
+      onClose: () => forget(id),
+    }),
   );
 }
 
@@ -61,7 +71,10 @@ export function showFinished(
   modpack: string,
   onPlay: () => void,
 ): void {
-  if (NOTICED.includes(finished.purpose) && !wantsNotice("finished")) return;
+  if (NOTICED.includes(finished.purpose) && !wantsNotice("finished")) {
+    announce(TITLES[finished.purpose]);
+    return;
+  }
   const id = `finished-${++count}`;
   const title = TITLES[finished.purpose];
   const description = finished.version

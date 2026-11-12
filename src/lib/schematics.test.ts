@@ -7,11 +7,14 @@ import {
   familyWord,
   fileNameProblem,
   materialsOf,
-  missingLine,
   modifiedLabel,
+  movingMaterialsOf,
+  placedBlocksOf,
+  rowOf,
   sameKind,
   sizeLine,
   suggestedName,
+  unlistedBlocksOf,
   type Schematic,
   type SchematicBlock,
   type SchematicView,
@@ -154,13 +157,15 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      listedAs: "create:shaft",
     },
     {
-      name: "minecraft:stone",
+      name: "minecraft:water",
       properties: {},
       materials: {},
       parts: [],
       swappedTextures: {},
+      listedAs: null,
     },
     {
       name: "create:shaft",
@@ -168,6 +173,7 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      listedAs: "create:shaft",
     },
     {
       name: "copycats:copycat_layer",
@@ -175,9 +181,26 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      listedAs: "copycats:copycat_layer",
+    },
+    {
+      name: "create:andesite_encased_shaft",
+      properties: {},
+      materials: {},
+      parts: [],
+      swappedTextures: {},
+      listedAs: "create:shaft",
+    },
+    {
+      name: "minecraft:air",
+      properties: {},
+      materials: {},
+      parts: [],
+      swappedTextures: {},
+      listedAs: null,
     },
   ],
-  blocks: [0, 0, 0, 0, 1, 0, 0, 2, 2, 0, 0, 1, 2, 0, 0, 3],
+  blocks: [0, 0, 0, 0, 1, 0, 0, 2, 2, 0, 0, 1, 2, 0, 0, 3, 1, 0, 0, 4],
   blockstates: {},
   models: {},
   atlas: "",
@@ -185,10 +208,52 @@ const VIEW: SchematicView = {
   opaque: [],
   translucent: [],
   missing: [],
+  subLevels: [],
+  items: [
+    { id: "copycats:copycat_layer", count: 3 },
+    { id: "create:shaft", count: 3 },
+    { id: "minecraft:oak_planks", count: 1 },
+  ],
+  subLevelItems: [],
   names: { "create:shaft": "Shaft" },
   icons: { "create:shaft": "create:block/axis" },
   meshes: {},
   meshData: null,
+};
+
+const TURRET_STATE = {
+  properties: {},
+  materials: {},
+  parts: [],
+  swappedTextures: {},
+};
+
+const MOVING: SchematicView = {
+  ...VIEW,
+  palette: [
+    ...VIEW.palette,
+    { ...TURRET_STATE, name: "create:cogwheel", listedAs: "create:cogwheel" },
+    { ...TURRET_STATE, name: "minecraft:water", listedAs: null },
+    { ...TURRET_STATE, name: "create:shaft", listedAs: "create:shaft" },
+  ],
+  subLevels: [
+    {
+      size: [2, 1, 1],
+      blocks: [0, 0, 0, 6, 1, 0, 0, 8],
+      position: [0, 4, 0],
+      orientation: [0, 0, 0, 1],
+    },
+    {
+      size: [1, 2, 1],
+      blocks: [0, 0, 0, 7, 0, 1, 0, 8],
+      position: [1, 4, 0],
+      orientation: [0, 0, 0, 1],
+    },
+  ],
+  subLevelItems: [
+    { id: "create:cogwheel", count: 1 },
+    { id: "create:shaft", count: 2 },
+  ],
 };
 
 describe("blockName", () => {
@@ -206,22 +271,102 @@ describe("blockName", () => {
 });
 
 describe("materialsOf", () => {
-  it("counts every state of a block as one material, most first", () => {
+  it("lists the items the game asks for, most first, each with the blocks it stands for", () => {
     expect(materialsOf(VIEW)).toEqual([
+      {
+        id: "copycats:copycat_layer",
+        name: "Copycat Layer",
+        count: 3,
+        icon: null,
+        blocks: ["copycats:copycat_layer"],
+      },
+      {
+        id: "create:shaft",
+        name: "Shaft",
+        count: 3,
+        icon: "create:block/axis",
+        blocks: ["create:shaft", "create:andesite_encased_shaft"],
+      },
+      {
+        id: "minecraft:oak_planks",
+        name: "Oak Planks",
+        count: 1,
+        icon: null,
+        blocks: [],
+      },
+    ]);
+    expect(VIEW.palette.map(rowOf)).toEqual([
+      "create:shaft",
+      "minecraft:water",
+      "create:shaft",
+      "copycats:copycat_layer",
+      "create:shaft",
+      "minecraft:air",
+    ]);
+  });
+});
+
+describe("movingMaterialsOf", () => {
+  it("lists what the sub-levels take apart from the rest, each with their own blocks", () => {
+    expect(movingMaterialsOf(VIEW)).toEqual([]);
+    expect(movingMaterialsOf(MOVING)).toEqual([
       {
         id: "create:shaft",
         name: "Shaft",
         count: 2,
         icon: "create:block/axis",
+        blocks: ["create:shaft"],
       },
       {
-        id: "copycats:copycat_layer",
-        name: "Copycat Layer",
+        id: "create:cogwheel",
+        name: "Cogwheel",
         count: 1,
         icon: null,
+        blocks: ["create:cogwheel"],
       },
-      { id: "minecraft:stone", name: "Stone", count: 1, icon: null },
     ]);
+    expect(materialsOf(MOVING)).toEqual(materialsOf(VIEW));
+  });
+});
+
+describe("unlistedBlocksOf", () => {
+  it("lists the placed blocks that take no item, by their block count", () => {
+    const water = {
+      id: "minecraft:water",
+      name: "Water",
+      icon: null,
+      blocks: ["minecraft:water"],
+    };
+    expect(unlistedBlocksOf(VIEW)).toEqual([{ ...water, count: 1 }]);
+    expect(unlistedBlocksOf(MOVING)).toEqual([{ ...water, count: 2 }]);
+  });
+});
+
+describe("placedBlocksOf", () => {
+  it("counts the blocks of every state of a block as one", () => {
+    expect(placedBlocksOf(VIEW)).toEqual([
+      { id: "create:shaft", name: "Shaft", count: 2 },
+      { id: "minecraft:water", name: "Water", count: 1 },
+      { id: "copycats:copycat_layer", name: "Copycat Layer", count: 1 },
+      {
+        id: "create:andesite_encased_shaft",
+        name: "Andesite Encased Shaft",
+        count: 1,
+      },
+    ]);
+  });
+
+  it("counts the blocks of the sub-levels with the rest", () => {
+    const counts = Object.fromEntries(
+      placedBlocksOf(MOVING).map(({ id, count }) => [id, count]),
+    );
+    expect(counts).toEqual({
+      "create:shaft": 4,
+      "minecraft:water": 2,
+      "copycats:copycat_layer": 1,
+      "create:andesite_encased_shaft": 1,
+      "create:cogwheel": 1,
+    });
   });
 });
 
@@ -235,17 +380,5 @@ describe("sizeLine", () => {
       "29 x 16 x 33 · 1 block",
     );
     expect(sizeLine({ ...SCHEMATIC, size: null, blocks: null })).toBeNull();
-  });
-});
-
-describe("missingLine", () => {
-  it("names the blocks that are not drawn", () => {
-    expect(missingLine([], {})).toBeNull();
-    expect(missingLine(["create_submarine:submarine_propeller"], {})).toBe(
-      "1 block is drawn by its mod in the game and is not shown here: Submarine Propeller",
-    );
-    expect(missingLine(["a:one", "b:two"], { "b:two": "Second" })).toBe(
-      "2 blocks are drawn by their mods in the game and are not shown here: One, Second",
-    );
   });
 });

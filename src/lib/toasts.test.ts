@@ -99,6 +99,28 @@ describe("showFailure", () => {
     expect(shownMessage()).toBe("Something went wrong inside the launcher.");
   });
 
+  test("shows a message handed over as text", () => {
+    showFailure("The installer of the update did not start.");
+    expect(shownMessage()).toBe("The installer of the update did not start.");
+  });
+
+  test("runs its action and closes itself", () => {
+    const download = vi.fn();
+    showFailure("The update could not be installed.", {
+      label: "Download the installer",
+      onClick: download,
+    });
+    const [card, options] = vi.mocked(toast.custom).mock.lastCall ?? [];
+    if (typeof card !== "function") throw new Error("no card shown");
+    const element = card("") as {
+      props: { action: { label: string; onClick: () => void } };
+    };
+    expect(element.props.action.label).toBe("Download the installer");
+    element.props.action.onClick();
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(toast.dismiss).toHaveBeenCalledWith(options?.id);
+  });
+
   test("gives every failure its own toast", () => {
     showFailure({ kind: "folder", message: "a" });
     showFailure({ kind: "folder", message: "b" });

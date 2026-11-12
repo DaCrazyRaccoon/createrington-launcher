@@ -66,7 +66,7 @@ export function VersionChangelogDialog({
         </DialogTop>
         <div className="flex min-h-0 flex-col overflow-y-auto px-5 pt-4 pb-5">
           {changelog.loading ? (
-            <div className="flex max-w-[70ch] flex-col gap-2">
+            <div aria-busy="true" className="flex max-w-[70ch] flex-col gap-2">
               <Skeleton className="h-3.5 w-full" />
               <Skeleton className="h-3.5 w-10/12" />
               <Skeleton className="h-3.5 w-3/5" />

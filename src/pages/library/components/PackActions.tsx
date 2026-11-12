@@ -17,13 +17,13 @@ const DISABLED = "aria-disabled:opacity-60 aria-disabled:grayscale-50";
 
 function actionIcon(entry: LibraryEntry) {
   if (entry.playing) return <Square />;
-  if (entry.door === "apply") return <ExternalLink />;
+  if (entry.refusal === "apply") return <ExternalLink />;
   return entry.action === "play" ? <Play /> : <Download />;
 }
 
 function runBlocked(entry: LibraryEntry, gameRunning: boolean) {
   const blocked = gameRunning && entry.action === "play" && !entry.busy;
-  const banned = entry.door === "banned";
+  const banned = entry.refusal === "banned";
   return {
     blocked,
     banned,

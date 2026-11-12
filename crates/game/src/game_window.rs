@@ -6,9 +6,7 @@ use serde_json::Value;
 
 use crate::settings::{InstanceSettings, LauncherSettings};
 
-/// The feature of a Minecraft version whose arguments take a window size.
 const RESOLUTION_FEATURE: &str = "has_custom_resolution";
-/// The arguments of that feature, for a version that does not name them.
 const RESOLUTION_ARGUMENTS: [&str; 4] = [
     "--width",
     "${resolution_width}",

@@ -9,7 +9,7 @@ import {
 } from "@createrington/ui";
 import { ChevronRight, Download } from "lucide-react";
 import type { Downloads as DownloadsView } from "@/hooks/use-downloads";
-import { detailOf } from "@/lib/downloads";
+import { detailOf, downloadsLabel } from "@/lib/downloads";
 import { percent, progressFigures } from "@/lib/mainAction";
 import { DownloadIcon, StatusBadge } from "@/components/download-tiles";
 import { Hint } from "@/components/ui/hint";
@@ -69,7 +69,7 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
         <PopoverTrigger asChild>
           <IconButton
             ref={trigger}
-            label={progress ? `Downloads, ${done}%` : "Downloads"}
+            label={downloadsLabel(downloads.active)}
             selected={open}
             className="h-7 px-[7px] [&_svg]:size-3.5"
           >

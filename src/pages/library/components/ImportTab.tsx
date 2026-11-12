@@ -5,7 +5,7 @@ import {
   gameLine,
   OTHER_LAUNCHERS,
   packLine,
-  playedOn,
+  lastPlayedLabel,
   worldsLine,
   type FoundInstance,
   type OtherLauncher,
@@ -95,7 +95,7 @@ function Rail({ importing }: { importing: Importing }) {
 
 function LoadingRows() {
   return (
-    <>
+    <div aria-busy="true">
       {Array.from({ length: LOADING_ROWS }, (_, index) => (
         <ListRow key={index} className={cn(ROW, "pl-4")}>
           <div className="flex items-center gap-3">
@@ -107,7 +107,7 @@ function LoadingRows() {
           </div>
         </ListRow>
       ))}
-    </>
+    </div>
   );
 }
 
@@ -141,7 +141,7 @@ function FoundRow({
         {worldsLine(found.worlds)}
       </span>
       <span className="text-muted-foreground text-right text-[13px] whitespace-nowrap tabular-nums">
-        {playedOn(found.lastPlayed, new Date(today))}
+        {lastPlayedLabel(found.lastPlayed, new Date(today))}
       </span>
       <ChevronRight className="text-muted-foreground size-4 justify-self-end" />
     </ListRowButton>

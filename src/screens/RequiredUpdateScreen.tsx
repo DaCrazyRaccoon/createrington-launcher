@@ -1,5 +1,7 @@
-import { Button } from "@createrington/ui";
+import { Button, cn } from "@createrington/ui";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
+import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
+import { updateShare, updateStage } from "@/lib/announce";
 import type { LauncherInfo } from "@/lib/launcher";
 import { updateProgressLine } from "@/lib/update";
 import { closeWindow } from "@/lib/window";
@@ -10,6 +12,7 @@ const REQUIRED_HINT =
 const CHECKING_LABEL = "Looking for the update";
 const NOT_FOUND_HINT =
   "The update could not be found. Check your connection and try again.";
+const DOWNLOAD_LABEL = "Download the installer";
 const MANUAL_HINT =
   "This launcher cannot replace itself. Install the downloaded package over it, then open it again.";
 
@@ -26,12 +29,18 @@ export function RequiredUpdateScreen({
   const detail = available?.installing
     ? updateProgressLine(available.progress)
     : (available?.error ??
-      (available?.downloadUrl
+      (available?.manual
         ? MANUAL_HINT
         : checking || available
           ? ""
           : NOT_FOUND_HINT));
   const failed = detail === available?.error || detail === NOT_FOUND_HINT;
+  const stuck = !!available?.error && !available.manual;
+  const installing = available?.installing ? available : null;
+  useProgressAnnouncement(
+    installing ? updateStage(installing.progress) : null,
+    installing ? updateShare(installing.progress) : null,
+  );
 
   return (
     <Gate info={info} update={update} loading={false}>
@@ -48,9 +57,11 @@ export function RequiredUpdateScreen({
           >
             {available.installing
               ? "Updating"
-              : available.downloadUrl
+              : available.manual
                 ? `Download ${available.version}`
-                : `Update to ${available.version}`}
+                : stuck
+                  ? "Try again"
+                  : `Update to ${available.version}`}
           </Button>
         ) : (
           <Button
@@ -62,6 +73,7 @@ export function RequiredUpdateScreen({
           </Button>
         )}
         <p
+          aria-live={installing ? "off" : "polite"}
           className={
             failed
               ? "text-destructive line-clamp-2 min-h-8 text-xs"
@@ -70,6 +82,18 @@ export function RequiredUpdateScreen({
         >
           {detail}
         </p>
+        <button
+          type="button"
+          tabIndex={stuck ? 0 : -1}
+          aria-hidden={!stuck}
+          className={cn(
+            "text-muted-foreground hover:text-foreground h-5 self-start text-xs underline underline-offset-2",
+            !stuck && "invisible",
+          )}
+          onClick={update.download}
+        >
+          {DOWNLOAD_LABEL}
+        </button>
       </div>
       <Button
         variant="outline"

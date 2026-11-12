@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event";
+import { follow, onEvent } from "./events";
 import type { Account } from "./generated/Account";
 import type { Accounts } from "./generated/Accounts";
 import type { Membership } from "./generated/Membership";
@@ -10,6 +10,7 @@ export type { AuthFailure } from "./generated/AuthFailure";
 export type { Account, Accounts, Membership, Profile, SignInStep };
 
 const MEMBERSHIP_EVENT = "membership";
+const SIGN_IN_STEP_EVENT = "sign-in-step";
 
 export function isMember(membership: Membership): boolean {
   return membership === "member";
@@ -51,7 +52,7 @@ export function takeRanOut(): Promise<Account[]> {
   return invoke<Account[]>("auth_ran_out");
 }
 
-export function samePlayer(uuid: string, other: string): boolean {
+export function isSamePlayer(uuid: string, other: string): boolean {
   const plain = (id: string) => id.replace(/-/g, "").toLowerCase();
   return plain(uuid) === plain(other);
 }
@@ -59,16 +60,11 @@ export function samePlayer(uuid: string, other: string): boolean {
 export function onMembershipChange(
   listener: (membership: Membership) => void,
 ): () => void {
-  let stop: (() => void) | null = null;
-  let gone = false;
-  listen<Membership>(MEMBERSHIP_EVENT, (event) => listener(event.payload))
-    .then((unlisten) => {
-      if (gone) unlisten();
-      else stop = unlisten;
-    })
-    .catch(() => undefined);
-  return () => {
-    gone = true;
-    stop?.();
-  };
+  return onEvent<Membership>(MEMBERSHIP_EVENT, listener);
+}
+
+export function onSignInStep(
+  listener: (step: SignInStep | null) => void,
+): () => void {
+  return follow<SignInStep | null>(SIGN_IN_STEP_EVENT, getSignInStep, listener);
 }

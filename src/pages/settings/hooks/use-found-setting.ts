@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
-import { motionReduced } from "@/lib/motion";
+import { isMotionReduced } from "@/lib/motion";
 
 const LIT = {
   backgroundColor: "var(--selected)",
@@ -27,7 +27,7 @@ export function useFoundSetting(
       if (!row) return;
       row.scrollIntoView({
         block: "center",
-        behavior: motionReduced() ? "instant" : "smooth",
+        behavior: isMotionReduced() ? "instant" : "smooth",
       });
       flash = row.animate(FOUND, { duration: FOUND_MS, easing: "ease-in" });
     });

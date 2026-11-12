@@ -1,15 +1,13 @@
 use std::{
     path::Path,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc, Mutex, PoisonError,
-    },
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
 use launcher_api::{ContentFile, ContentKind, Project};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 use crate::{
     error::{InstallError, InstallFailureKind},
@@ -18,9 +16,7 @@ use crate::{
 };
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
-/// How many ended downloads the history keeps. The oldest go first.
 const KEPT_ENTRIES: i64 = 1000;
-/// One step per version of the file, in order. The history cannot be asked for again, so a file is brought forward step by step and never emptied: a released step is not changed, a new shape is a new step.
 const MIGRATIONS: [&str; 1] = ["CREATE TABLE downloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run TEXT NOT NULL,
@@ -234,7 +230,6 @@ pub(crate) enum Ending {
     Failed(InstallFailureKind),
 }
 
-/// The name the history keeps a failure by: the kind as it travels to the window, like `disk-full`.
 fn failure_name(kind: InstallFailureKind) -> Option<String> {
     match serde_json::to_value(kind) {
         Ok(serde_json::Value::String(name)) => Some(name),
@@ -275,7 +270,7 @@ impl Ending {
 #[derive(Clone)]
 pub struct DownloadHistory {
     connection: Arc<Mutex<Connection>>,
-    revision: Arc<AtomicU64>,
+    revision: watch::Sender<u64>,
 }
 
 impl DownloadHistory {
@@ -321,13 +316,18 @@ impl DownloadHistory {
         }
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
-            revision: Arc::default(),
+            revision: watch::Sender::new(0),
         })
     }
 
     /// A number that changes whenever the list of ended downloads does, so a reader knows when to read it again.
     pub fn revision(&self) -> u64 {
-        self.revision.load(Ordering::Relaxed)
+        *self.revision.borrow()
+    }
+
+    /// `revision` as it changes, for a reader that waits for the next one.
+    pub(crate) fn revisions(&self) -> watch::Receiver<u64> {
+        self.revision.subscribe()
     }
 
     /// Keeps that the run with this ID downloads these, so they are known as interrupted when the launcher never sees the run end. A history that fails is logged.
@@ -473,7 +473,7 @@ impl DownloadHistory {
     }
 
     fn changed(&self) {
-        self.revision.fetch_add(1, Ordering::Relaxed);
+        self.revision.send_modify(|revision| *revision += 1);
     }
 
     async fn blocking<T: Send + 'static>(

@@ -19,7 +19,6 @@ use crate::{
     versions::{PackVersion, PackVersions, ReleaseGame},
 };
 
-/// What a pack file whose index names no pack is called.
 const UNNAMED_PACK: &str = "Modpack";
 
 /// One page of the modpacks of a site this launcher can install, each marked with the instance that already holds its pack.
@@ -56,7 +55,6 @@ pub struct PackFilePreview {
     pub files: usize,
 }
 
-/// A search of a site's modpacks: no target of its own, the fit narrows it.
 fn pack_query(text: &str, filters: ContentFilters, page: ContentPage) -> ContentQuery {
     ContentQuery {
         text: text.to_owned(),
@@ -67,7 +65,6 @@ fn pack_query(text: &str, filters: ContentFilters, page: ContentPage) -> Content
     }
 }
 
-/// The first instance made from the modpack with this project ID on `site`.
 fn instance_of_pack<'a>(
     instances: &'a [Instance],
     site: &ProjectSource,
@@ -81,7 +78,6 @@ fn instance_of_pack<'a>(
     })
 }
 
-/// The origin of an instance for the modpack `project_id` on `site`, as version `version_id` of it. `ContentNotFound` for a site this launcher takes no packs from.
 fn pack_origin(
     site: ProjectSource,
     project_id: Option<String>,
@@ -152,7 +148,6 @@ pub(crate) async fn newest_fitting(
     }
 }
 
-/// `name` without the space around it, when anything is left.
 fn named(name: &str) -> Option<String> {
     match name.trim() {
         "" => None,
@@ -408,7 +403,6 @@ impl<'a> PackCatalog<'a> {
         self.import_pack(path, kept, known).await
     }
 
-    /// The instance for the pack file at `path`, read as `kept`: named and described after `known`, the project and version ID its site answered, when the site knows the file, after the file otherwise.
     async fn import_pack(
         self,
         path: &Path,

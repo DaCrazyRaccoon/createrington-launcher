@@ -1,10 +1,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Schematic } from "./generated/Schematic";
 import { invoke } from "@tauri-apps/api/core";
+import type { ItemCount } from "./generated/ItemCount";
 import type { SchematicBlock } from "./generated/SchematicBlock";
 import type { SchematicRow } from "./generated/SchematicRow";
 import type { SchematicView } from "./generated/SchematicView";
 import type { SchematicViewRow } from "./generated/SchematicViewRow";
+import type { SubLevel } from "./generated/SubLevel";
 import { invokeFor } from "./instances";
 
 export type {
@@ -13,6 +15,7 @@ export type {
   SchematicRow,
   SchematicView,
   SchematicViewRow,
+  SubLevel,
 };
 
 export interface Material {
@@ -20,6 +23,13 @@ export interface Material {
   name: string;
   count: number;
   icon: string | null;
+  blocks: string[];
+}
+
+export interface PlacedBlock {
+  id: string;
+  name: string;
+  count: number;
 }
 
 export type Swaps = Record<string, string>;
@@ -154,7 +164,7 @@ function familyCore(id: string): string[] {
   return wordsOf(id).slice(0, -1);
 }
 
-function coreAt(words: string[], core: string[]): number {
+function coreIndex(words: string[], core: string[]): number {
   return words.findIndex((_, start) =>
     core.every((word, offset) => words[start + offset] === word),
   );
@@ -171,7 +181,7 @@ export function familyMembers(from: string, used: string[]): string[] {
     (id) =>
       id !== from &&
       namespaceOf(id) === namespaceOf(from) &&
-      coreAt(wordsOf(id), core) >= 0,
+      coreIndex(wordsOf(id), core) >= 0,
   );
 }
 
@@ -187,7 +197,7 @@ export function familyOf(
   const into = familyCore(to);
   for (const id of familyMembers(from, used)) {
     const words = wordsOf(id);
-    const at = coreAt(words, core);
+    const at = coreIndex(words, core);
     const swapped = [
       ...words.slice(0, at),
       ...into,
@@ -293,11 +303,75 @@ export function blockName(id: string, names: Record<string, string>): string {
     .join(" ");
 }
 
+export function rowOf(block: {
+  name: string;
+  listedAs: string | null;
+}): string {
+  return block.listedAs ?? block.name;
+}
+
+function mostFirst(one: Material, other: Material): number {
+  return one.count !== other.count
+    ? other.count - one.count
+    : one.name.localeCompare(other.name);
+}
+
+function statesOf(stretches: number[][]): Set<number> {
+  const states = new Set<number>();
+  for (const blocks of stretches) {
+    for (let at = 3; at < blocks.length; at += 4) states.add(blocks[at]);
+  }
+  return states;
+}
+
+function* placedStatesOf(view: SchematicView): Generator<number> {
+  for (const blocks of [view.blocks, ...movingBlocksOf(view)]) {
+    for (let at = 3; at < blocks.length; at += 4) yield blocks[at];
+  }
+}
+
+function movingBlocksOf(view: SchematicView): number[][] {
+  return view.subLevels.map((part) => part.blocks);
+}
+
+function rowsOf(
+  view: SchematicView,
+  items: ItemCount[],
+  states: Set<number>,
+): Material[] {
+  const blocks = new Map<string, string[]>();
+  for (const state of states) {
+    const block = view.palette[state];
+    if (!block || block.listedAs === null) continue;
+    const listed = blocks.get(block.listedAs);
+    if (!listed) blocks.set(block.listedAs, [block.name]);
+    else if (!listed.includes(block.name)) listed.push(block.name);
+  }
+  return items
+    .map(({ id, count }) => ({
+      id,
+      count,
+      name: blockName(id, view.names),
+      icon: view.icons[id] ?? null,
+      blocks: blocks.get(id) ?? [],
+    }))
+    .sort(mostFirst);
+}
+
 export function materialsOf(view: SchematicView): Material[] {
+  return rowsOf(view, view.items, statesOf([view.blocks]));
+}
+
+export function movingMaterialsOf(view: SchematicView): Material[] {
+  return rowsOf(view, view.subLevelItems, statesOf(movingBlocksOf(view)));
+}
+
+export function unlistedBlocksOf(view: SchematicView): Material[] {
   const counts = new Map<string, number>();
-  for (let at = 3; at < view.blocks.length; at += 4) {
-    const id = view.palette[view.blocks[at]]?.name;
-    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+  for (const state of placedStatesOf(view)) {
+    const block = view.palette[state];
+    if (!block || block.listedAs !== null) continue;
+    counts.set(block.name, (counts.get(block.name) ?? 0) + 1);
   }
   return [...counts]
     .map(([id, count]) => ({
@@ -305,12 +379,22 @@ export function materialsOf(view: SchematicView): Material[] {
       count,
       name: blockName(id, view.names),
       icon: view.icons[id] ?? null,
+      blocks: [id],
     }))
-    .sort((one, other) =>
-      one.count !== other.count
-        ? other.count - one.count
-        : one.name.localeCompare(other.name),
-    );
+    .sort(mostFirst);
+}
+
+export function placedBlocksOf(view: SchematicView): PlacedBlock[] {
+  const counts = new Map<string, number>();
+  for (const state of placedStatesOf(view)) {
+    const id = view.palette[state]?.name;
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return [...counts].map(([id, count]) => ({
+    id,
+    count,
+    name: blockName(id, view.names),
+  }));
 }
 
 export function countLabel(count: number): string {
@@ -324,15 +408,4 @@ export function sizeLine(schematic: Schematic): string | null {
       ? "1 block"
       : `${countLabel(schematic.blocks)} blocks`;
   return `${schematic.size.join(" x ")} · ${blocks}`;
-}
-
-export function missingLine(
-  missing: string[],
-  names: Record<string, string>,
-): string | null {
-  if (missing.length === 0) return null;
-  const listed = missing.map((id) => blockName(id, names)).join(", ");
-  return missing.length === 1
-    ? `1 block is drawn by its mod in the game and is not shown here: ${listed}`
-    : `${missing.length} blocks are drawn by their mods in the game and are not shown here: ${listed}`;
 }

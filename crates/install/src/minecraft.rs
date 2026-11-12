@@ -71,7 +71,7 @@ pub(crate) async fn installed(
     let Some(found) = marker::read_shared::<ClientRecord>(&place.marker).await? else {
         return Ok(None);
     };
-    if !marker::files_in_place(shared, found.record.files).await {
+    if !marker::are_files_in_place(shared, found.record.files).await {
         log::warn!("the client of Minecraft {id} has lost files");
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);
@@ -153,7 +153,7 @@ pub(crate) async fn plan(
         client.sha1,
     )?;
     for library in &version.libraries {
-        if !rules::allowed(library.rules.as_deref()) {
+        if !rules::is_allowed(library.rules.as_deref()) {
             continue;
         }
         let downloads = library.downloads.as_ref();

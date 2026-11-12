@@ -219,7 +219,7 @@ pub(crate) fn unusable<T>(newer: bool) -> Result<Option<T>, InstallError> {
 }
 
 /// Whether every recorded file is still below `base` with its recorded size. Nothing is hashed, so it is quick enough for every launch.
-pub(crate) async fn files_in_place(base: &Path, files: Vec<InstalledFile>) -> bool {
+pub(crate) async fn are_files_in_place(base: &Path, files: Vec<InstalledFile>) -> bool {
     let base = base.to_owned();
     let check = move || {
         files.iter().all(|file| {

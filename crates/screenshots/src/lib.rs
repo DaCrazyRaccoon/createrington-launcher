@@ -25,7 +25,6 @@ pub const SCREENSHOTS_DIR: &str = "screenshots";
 const THUMBNAILS_DIR: &str = "thumbnails";
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const PICTURE_EXTENSION: &str = "png";
-/// The EBML header every WebM file starts with.
 const WEBM_SIGNATURE: &[u8] = b"\x1a\x45\xdf\xa3";
 const VIDEO_EXTENSION: &str = "webm";
 const MOST_SAME_NAMES: u32 = 1000;
@@ -42,6 +41,8 @@ pub struct Screenshot {
     /// In seconds since 1970.
     pub modified_at: u64,
     pub bytes: u64,
+    /// Whether its thumbnail is already kept, so showing it decodes nothing.
+    pub thumbnail_made: bool,
 }
 
 impl Screenshot {
@@ -94,6 +95,7 @@ impl Screenshots {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(ScreenshotsError::Folder(error)),
         };
+        let kept = self.thumbnails.kept().await;
         let mut rows = Vec::new();
         while let Some(entry) = entries
             .next_entry()
@@ -112,11 +114,14 @@ impl Screenshots {
             if !metadata.is_file() {
                 continue;
             }
+            let modified_at = modified_at(&metadata);
+            let bytes = metadata.len();
             rows.push(Screenshot {
                 taken: Taken::from_name(&name),
+                thumbnail_made: kept.has(Key::of(&folder.join(&name), bytes, modified_at)),
                 name,
-                modified_at: modified_at(&metadata),
-                bytes: metadata.len(),
+                modified_at,
+                bytes,
             });
         }
         rows.sort_by(|one, other| {
@@ -220,7 +225,6 @@ impl Screenshots {
     }
 }
 
-/// The screenshot's path and metadata, once the name is a plain picture name and the file is there.
 async fn file(
     instance: &Instance,
     name: &str,
@@ -246,7 +250,6 @@ fn modified_at(metadata: &std::fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
-/// A stem that is safe as a file name on every platform, made from what the window called the picture.
 fn plain_stem(stem: &str) -> String {
     let cleaned: String = stem
         .chars()
@@ -336,7 +339,6 @@ async fn blocking<T: Send + 'static>(
 }
 
 impl Taken {
-    /// The moment as a civil date in UTC, so a file without a date in its name sorts among the named ones.
     fn from_unix(seconds: u64) -> Self {
         let days = seconds / 86_400;
         let rest = seconds % 86_400;
@@ -514,6 +516,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_list_says_which_thumbnails_are_made() {
+        let dir = scratch("made");
+        let instance = instance_in(&dir).await;
+        let folder = Screenshots::folder(&instance);
+        picture(&folder.join("2026-10-07_18.32.11.png"));
+        picture(&folder.join("2026-10-09_09.00.00.png"));
+        let screenshots = Screenshots::new(&Layout::new(&dir));
+        let made = |rows: Vec<Screenshot>| -> Vec<(String, bool)> {
+            rows.into_iter()
+                .map(|row| (row.name, row.thumbnail_made))
+                .collect()
+        };
+
+        assert_eq!(
+            made(screenshots.list(&instance).await.unwrap()),
+            [
+                ("2026-10-09_09.00.00.png".to_owned(), false),
+                ("2026-10-07_18.32.11.png".to_owned(), false)
+            ]
+        );
+        screenshots
+            .thumbnail(&instance, "2026-10-07_18.32.11.png")
+            .await
+            .unwrap();
+        assert_eq!(
+            made(screenshots.list(&instance).await.unwrap()),
+            [
+                ("2026-10-09_09.00.00.png".to_owned(), false),
+                ("2026-10-07_18.32.11.png".to_owned(), true)
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn serves_the_thumbnail_and_the_original_of_a_named_file_only() {
         let dir = scratch("serve");
         let instance = instance_in(&dir).await;
@@ -567,6 +604,7 @@ mod tests {
             taken: Taken::from_name("2026-10-07_18.32.11.png"),
             modified_at: 5,
             bytes: 9,
+            thumbnail_made: true,
         };
         assert_eq!(
             serde_json::to_value(row).unwrap(),
@@ -574,7 +612,8 @@ mod tests {
                 "name": "2026-10-07_18.32.11.png",
                 "taken": { "year": 2026, "month": 10, "day": 7, "hour": 18, "minute": 32, "second": 11 },
                 "modifiedAt": 5,
-                "bytes": 9
+                "bytes": 9,
+                "thumbnailMade": true
             })
         );
     }

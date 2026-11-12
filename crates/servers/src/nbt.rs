@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 const MAX_LENGTH: usize = 16 * 1024 * 1024;
-/// How deep lists and compounds may nest, as the game limits it.
 const MAX_DEPTH: usize = 512;
 
 /// One value of the game's named binary tag format, enough to read the files the game writes about itself.

@@ -76,7 +76,7 @@ impl LogShare {
         Self::at(UPLOAD_URL, user_names())
     }
 
-    fn at(upload_url: &str, user_names: Vec<String>) -> Result<Self, reqwest::Error> {
+    pub(crate) fn at(upload_url: &str, user_names: Vec<String>) -> Result<Self, reqwest::Error> {
         let client = reqwest::Client::builder()
             .user_agent(concat!("CreateringtonLauncher/", env!("CARGO_PKG_VERSION")))
             .timeout(UPLOAD_TIMEOUT)
@@ -123,6 +123,11 @@ impl LogShare {
                 Err(ShareError::Refused)
             }
         }
+    }
+
+    /// The text with access tokens, the name of the system's user and the name in folder paths masked, as a shared log has them.
+    pub fn masked(&self, text: &str) -> String {
+        scrubbed(text, &self.user_names)
     }
 }
 

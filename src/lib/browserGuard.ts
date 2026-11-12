@@ -18,7 +18,7 @@ const PLAIN_KEYS = new Set(["F3", "F5", "F7", "F12"]);
 const COMMAND_LETTERS = new Set(["r", "p", "s", "f", "g"]);
 const COMMAND_SHIFT_LETTERS = new Set(["i", "j", "c"]);
 
-function letterOf(press: BrowserKeyPress, letters: Set<string>): boolean {
+function hasLetter(press: BrowserKeyPress, letters: Set<string>): boolean {
   const typed = press.key.toLowerCase();
   const physical = press.code.startsWith("Key")
     ? press.code.slice(3).toLowerCase()
@@ -29,8 +29,8 @@ function letterOf(press: BrowserKeyPress, letters: Set<string>): boolean {
 export function isBrowserKey(press: BrowserKeyPress): boolean {
   if (PLAIN_KEYS.has(press.key)) return true;
   if (!(press.ctrlKey || press.metaKey) || press.altKey) return false;
-  if (letterOf(press, COMMAND_LETTERS)) return true;
-  return press.shiftKey && letterOf(press, COMMAND_SHIFT_LETTERS);
+  if (hasLetter(press, COMMAND_LETTERS)) return true;
+  return press.shiftKey && hasLetter(press, COMMAND_SHIFT_LETTERS);
 }
 
 export function keepsNativeMenu(target: EventTarget | null): boolean {

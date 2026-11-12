@@ -1,5 +1,3 @@
-//! The parts Create: Blocks & Bogies draws in code for its bogeys, with the wheels at rest: each renderer's frame, belts, wheels and shafts as its renderers place them, and the Walschaerts valve gear solved the way its `RodCalculations` solves it.
-
 use crate::{bogeys::Size, pose::Pose};
 
 macro_rules! bb {
@@ -455,7 +453,7 @@ impl Gear {
 }
 
 /// Which way a Blocks & Bogies bogey faces, from its data's `IsForwards` and `AssemblyDirection` (north when it names none), as its renderers read them.
-pub(crate) fn forwards(is_forwards: bool, assembly_direction: Option<&str>) -> bool {
+pub(crate) fn faces_forwards(is_forwards: bool, assembly_direction: Option<&str>) -> bool {
     let positive = matches!(
         assembly_direction.unwrap_or("NORTH"),
         "NORTH" | "WEST" | "UP"
@@ -475,7 +473,8 @@ pub(crate) fn parts(block: &str, style: Option<&str>, forwards: bool) -> Option<
             return Some(Err(*standard));
         }
         RENDERERS
-            .iter()
+            .into_iter()
+            .flatten()
             .find(|renderer| renderer.style == style && renderer.size == *size)
             .map(Ok)
     };
@@ -514,7 +513,6 @@ mod tests {
         }
     }
 
-    /// Compares every renderer with what Blocks & Bogies' own renderers drew, run once outside the game with each draw recorded: one JSON line per style, size and direction, each part a model and its 16 numbers. A shaft was recorded as its block corner, before its blockstate turns it.
     #[test]
     #[ignore = "reads what Blocks & Bogies' renderers drew: set BLOCKS_BOGIES_GOLDEN to the file"]
     fn every_renderer_places_its_parts_where_the_mod_does() {
@@ -534,7 +532,8 @@ mod tests {
                 _ => Size::Large,
             };
             let Some(renderer) = RENDERERS
-                .iter()
+                .into_iter()
+                .flatten()
                 .find(|renderer| renderer.style == style && renderer.size == size)
             else {
                 assert!(
@@ -663,13 +662,13 @@ mod tests {
 
     #[test]
     fn a_bogey_faces_forwards_until_it_is_turned() {
-        assert!(forwards(false, None));
-        assert!(!forwards(true, None));
-        assert!(!forwards(false, Some("SOUTH")));
-        assert!(forwards(true, Some("SOUTH")));
-        assert!(forwards(false, Some("WEST")));
-        assert!(!forwards(false, Some("EAST")));
-        assert!(forwards(false, Some("UP")));
-        assert!(!forwards(false, Some("DOWN")));
+        assert!(faces_forwards(false, None));
+        assert!(!faces_forwards(true, None));
+        assert!(!faces_forwards(false, Some("SOUTH")));
+        assert!(faces_forwards(true, Some("SOUTH")));
+        assert!(faces_forwards(false, Some("WEST")));
+        assert!(!faces_forwards(false, Some("EAST")));
+        assert!(faces_forwards(false, Some("UP")));
+        assert!(!faces_forwards(false, Some("DOWN")));
     }
 }

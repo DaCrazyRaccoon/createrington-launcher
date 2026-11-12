@@ -2,15 +2,16 @@ import { describe, expect, test } from "vitest";
 import type { InstallStatus, PackState } from "./install";
 import type { Origin } from "./instances";
 import {
-  asksSite,
+  canAskSite,
   buttonLabel,
-  doorOf,
+  refusalOf,
   labelOnly,
   locksContent,
   percent,
   progressFigures,
-  runsOn,
+  runsAtOnce,
   settled,
+  shownStatusOf,
   statusProgress,
   summary,
   type Activity,
@@ -87,19 +88,19 @@ describe("settled", () => {
   });
 });
 
-describe("doorOf", () => {
+describe("refusalOf", () => {
   test("our pack asks a player who is not a member to apply instead of installing", () => {
-    expect(doorOf(true, "not-a-member", "install")).toBe("apply");
-    expect(doorOf(true, "not-a-member", "update")).toBe("apply");
-    expect(doorOf(true, "banned", "install")).toBe("banned");
+    expect(refusalOf(true, "not-a-member", "install")).toBe("apply");
+    expect(refusalOf(true, "not-a-member", "update")).toBe("apply");
+    expect(refusalOf(true, "banned", "install")).toBe("banned");
   });
 
-  test("what is installed stays playable, and other packs have no door", () => {
-    expect(doorOf(true, "not-a-member", "play")).toBeNull();
-    expect(doorOf(true, "banned", "play")).toBeNull();
-    expect(doorOf(false, "not-a-member", "install")).toBeNull();
-    expect(doorOf(true, "member", "install")).toBeNull();
-    expect(doorOf(true, "unknown", "install")).toBeNull();
+  test("what is installed stays playable, and other packs are not refused", () => {
+    expect(refusalOf(true, "not-a-member", "play")).toBeNull();
+    expect(refusalOf(true, "banned", "play")).toBeNull();
+    expect(refusalOf(false, "not-a-member", "install")).toBeNull();
+    expect(refusalOf(true, "member", "install")).toBeNull();
+    expect(refusalOf(true, "unknown", "install")).toBeNull();
   });
 
   test("the door names the button while nothing runs", () => {
@@ -120,7 +121,7 @@ describe("doorOf", () => {
   });
 });
 
-describe("asksSite", () => {
+describe("canAskSite", () => {
   const ours: Origin = { source: "createrington", slug: "createrington" };
   const modrinth: Origin = {
     source: "modrinth",
@@ -137,41 +138,41 @@ describe("asksSite", () => {
   const outsider = { membership: "not-a-member" as const, appReachable: true };
 
   test("our pack asks the app only for a member it can reach", () => {
-    expect(asksSite(ours, member, "app")).toBe(true);
-    expect(asksSite(ours, memberOffline, "app")).toBe(false);
-    expect(asksSite(ours, outsider, "none")).toBe(false);
+    expect(canAskSite(ours, member, "app")).toBe(true);
+    expect(canAskSite(ours, memberOffline, "app")).toBe(false);
+    expect(canAskSite(ours, outsider, "none")).toBe(false);
   });
 
   test("a Modrinth pack asks its site whoever the player is", () => {
-    expect(asksSite(modrinth, outsider, "none")).toBe(true);
-    expect(asksSite(modrinth, memberOffline, "app")).toBe(true);
+    expect(canAskSite(modrinth, outsider, "none")).toBe(true);
+    expect(canAskSite(modrinth, memberOffline, "app")).toBe(true);
   });
 
   test("a CurseForge pack asks with the key, or through an app that answers", () => {
-    expect(asksSite(curseforge, outsider, "key")).toBe(true);
-    expect(asksSite(curseforge, member, "app")).toBe(true);
-    expect(asksSite(curseforge, memberOffline, "app")).toBe(false);
-    expect(asksSite(curseforge, outsider, "none")).toBe(false);
-    expect(asksSite(curseforge, member, null)).toBe(false);
+    expect(canAskSite(curseforge, outsider, "key")).toBe(true);
+    expect(canAskSite(curseforge, member, "app")).toBe(true);
+    expect(canAskSite(curseforge, memberOffline, "app")).toBe(false);
+    expect(canAskSite(curseforge, outsider, "none")).toBe(false);
+    expect(canAskSite(curseforge, member, null)).toBe(false);
   });
 });
 
-describe("runsOn", () => {
+describe("runsAtOnce", () => {
   test("opening runs nothing", () => {
-    expect(runsOn("open", "install")).toBe(false);
-    expect(runsOn("open", "play")).toBe(false);
+    expect(runsAtOnce("open", "install")).toBe(false);
+    expect(runsAtOnce("open", "play")).toBe(false);
   });
 
   test("running takes the main action whatever it is", () => {
-    expect(runsOn("run", "install")).toBe(true);
-    expect(runsOn("run", "update")).toBe(true);
-    expect(runsOn("run", "play")).toBe(true);
+    expect(runsAtOnce("run", "install")).toBe(true);
+    expect(runsAtOnce("run", "update")).toBe(true);
+    expect(runsAtOnce("run", "play")).toBe(true);
   });
 
   test("a new instance installs but never starts the game", () => {
-    expect(runsOn("install", "install")).toBe(true);
-    expect(runsOn("install", "update")).toBe(false);
-    expect(runsOn("install", "play")).toBe(false);
+    expect(runsAtOnce("install", "install")).toBe(true);
+    expect(runsAtOnce("install", "update")).toBe(false);
+    expect(runsAtOnce("install", "play")).toBe(false);
   });
 });
 
@@ -257,6 +258,46 @@ describe("statusProgress", () => {
     expect(progressFigures(preparing)).toBe("1 of 3 files · 0 of 0 MB");
     expect(percent(preparing)).toBe(0);
     expect(percent(statusProgress(status(null)))).toBe(50);
+  });
+});
+
+describe("shownStatusOf", () => {
+  const running: InstallStatus = {
+    running: true,
+    step: "pack",
+    waiting: null,
+    cancellable: true,
+    progress: { done: 99, total: 100, filesDone: 4, filesTotal: 5 },
+  };
+  const ended: InstallStatus = {
+    running: false,
+    step: null,
+    waiting: null,
+    cancellable: false,
+    progress: { done: 100, total: 100, filesDone: 0, filesTotal: 0 },
+  };
+
+  test("a run that is on is shown as it is told", () => {
+    expect(shownStatusOf(null, running)).toBe(running);
+    expect(shownStatusOf(ended, running)).toBe(running);
+    const next = { ...running, step: null };
+    expect(shownStatusOf(running, next)).toBe(next);
+  });
+
+  test("a run that ended keeps what it showed last and can no longer be cancelled", () => {
+    const shown = shownStatusOf(running, ended);
+    expect(shown).toEqual({ ...running, running: false, cancellable: false });
+    expect(percent(statusProgress(shown))).toBe(99);
+    expect(statusProgress(shown).label).toBe("Downloading...");
+  });
+
+  test("the end told a second time changes nothing", () => {
+    const shown = shownStatusOf(running, ended);
+    expect(shownStatusOf(shown, ended)).toEqual(shown);
+  });
+
+  test("nothing shown before leaves the status as it is told", () => {
+    expect(shownStatusOf(null, ended)).toBe(ended);
   });
 });
 

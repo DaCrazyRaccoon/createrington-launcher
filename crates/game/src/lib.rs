@@ -16,6 +16,7 @@ mod preferences;
 mod settings;
 mod share;
 mod sources;
+mod ui_log;
 mod window;
 
 pub use backups::{
@@ -27,7 +28,9 @@ pub use changes::{
 };
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind};
-pub use game::{Around, Game, GameExit, Player, Playtime, QuickPlay, WindowSettings};
+pub use game::{
+    Around, Game, GameExit, Player, Playtime, QuickPlay, StartSettings, WindowSettings,
+};
 pub use game_window::{
     DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeChoice, WindowSizeRefused,
 };
@@ -45,6 +48,7 @@ pub use preferences::{
 pub use settings::{LastView, ParallelDownloadsSetting};
 pub use share::{LogShare, ShareError};
 pub use sources::{ContentSite, SitesHidden};
+pub use ui_log::{UiLevel, UiReport, UiSource};
 
 #[cfg(test)]
 pub(crate) mod testing {

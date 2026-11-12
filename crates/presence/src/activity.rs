@@ -99,8 +99,6 @@ struct Timestamps {
     start: u64,
 }
 
-/// A hover text next to an image Discord cannot find hides the whole activity, so a text only goes
-/// with the launcher's own asset or with an icon Discord reads as a URL and fetches itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct Assets {
     large_image: String,

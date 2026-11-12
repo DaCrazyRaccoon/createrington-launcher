@@ -1,5 +1,3 @@
-//! The flaps Create draws in code over the opening of a funnel or a belt tunnel, at rest, placed the way its `FlapStuffs` places them.
-
 use std::collections::BTreeMap;
 
 use crate::pose::{horizontal_angle, Pose};
@@ -17,7 +15,6 @@ const BELT_FUNNELS: [&str; 2] = ["create:andesite_belt_funnel", "create:brass_be
 /// The belt tunnels, whose block data names the sides that have flaps.
 pub(crate) const TUNNELS: [&str; 2] = ["create:andesite_tunnel", "create:brass_tunnel"];
 
-/// The horizontal sides by the number the game stores a direction under.
 const SIDES: [(u8, &str); 4] = [(2, "north"), (3, "south"), (4, "west"), (5, "east")];
 
 /// The flaps drawn for a block, or nothing when it is not a funnel or tunnel with flaps. A funnel has them when it faces sideways; a tunnel on each side its data names, `sides` holding one bit per direction number.

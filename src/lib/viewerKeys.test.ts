@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { pressesControl, typingIn, viewerAction } from "./viewerKeys";
+import { pressesControl, isTypingIn, viewerAction } from "./viewerKeys";
 
 const plain = (key: string) => ({
   key,
@@ -29,15 +29,15 @@ test("viewerAction leaves shortcuts with a modifier to the system", () => {
   expect(viewerAction({ ...plain("1"), altKey: true })).toBeNull();
 });
 
-test("typingIn sees inputs, sliders and editable text, not buttons", () => {
+test("isTypingIn sees inputs, sliders and editable text, not buttons", () => {
   const input = document.createElement("input");
   const slider = document.createElement("span");
   slider.setAttribute("role", "slider");
   const button = document.createElement("button");
-  expect(typingIn(input)).toBe(true);
-  expect(typingIn(slider)).toBe(true);
-  expect(typingIn(button)).toBe(false);
-  expect(typingIn(null)).toBe(false);
+  expect(isTypingIn(input)).toBe(true);
+  expect(isTypingIn(slider)).toBe(true);
+  expect(isTypingIn(button)).toBe(false);
+  expect(isTypingIn(null)).toBe(false);
 });
 
 test("pressesControl keeps Space for the focused button", () => {

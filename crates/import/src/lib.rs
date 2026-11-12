@@ -192,7 +192,6 @@ pub async fn find(
         .ok_or(ImportError::Gone)
 }
 
-/// The slug of the pack among `offers` that `found` is: the one whose project its linked pack is, or for an instance without a link, the one on CurseForge whose project slug or name its manifest names, as a pack zip exported for CurseForge names itself.
 fn ours(found: &Found, offers: &[PackOffer]) -> Option<String> {
     let is_ours = |project: &Project| match (&found.pack, &found.manifest_name) {
         (Some(pack), _) => project.source == pack.site && project.id == pack.project_id,

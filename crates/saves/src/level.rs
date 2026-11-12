@@ -7,7 +7,6 @@ use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 
 const MAX_LENGTH: usize = 16 * 1024 * 1024;
 const MAX_UNPACKED: u64 = 64 * 1024 * 1024;
-/// How deep lists and compounds may nest, as the game limits it.
 const MAX_DEPTH: usize = 512;
 /// The longest name the game's own world screens take.
 pub(crate) const MAX_NAME_CHARS: usize = 32;
@@ -103,7 +102,6 @@ pub(crate) fn renamed(bytes: &[u8], name: &str) -> Result<Vec<u8>, NbtError> {
     Ok(out)
 }
 
-/// Java's modified UTF-8, which the game writes strings in: NUL as two bytes, characters outside the basic plane as two three-byte halves.
 fn modified_utf8(text: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for unit in text.encode_utf16() {

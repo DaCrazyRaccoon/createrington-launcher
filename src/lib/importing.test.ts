@@ -8,7 +8,7 @@ import {
   holdingAmount,
   holdingLine,
   packLine,
-  playedOn,
+  lastPlayedLabel,
   summaryLine,
   tickedAtFirst,
   type FoundInstance,
@@ -103,10 +103,12 @@ describe("found instances", () => {
   it("show the day they were last played", () => {
     const now = new Date(2026, 9, 25, 12);
     const at = (date: Date) => Math.floor(date.getTime() / 1000);
-    expect(playedOn(null, now)).toBe("Never played");
-    expect(playedOn(at(new Date(2026, 9, 25, 1)), now)).toBe("Today");
-    expect(playedOn(at(new Date(2026, 9, 24, 23)), now)).toBe("Yesterday");
-    expect(playedOn(at(new Date(2026, 9, 3)), now)).toBe(
+    expect(lastPlayedLabel(null, now)).toBe("Never played");
+    expect(lastPlayedLabel(at(new Date(2026, 9, 25, 1)), now)).toBe("Today");
+    expect(lastPlayedLabel(at(new Date(2026, 9, 24, 23)), now)).toBe(
+      "Yesterday",
+    );
+    expect(lastPlayedLabel(at(new Date(2026, 9, 3)), now)).toBe(
       new Date(2026, 9, 3).toLocaleDateString(undefined, {
         day: "numeric",
         month: "short",

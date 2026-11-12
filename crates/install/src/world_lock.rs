@@ -4,12 +4,12 @@ use std::path::Path;
 pub const SESSION_LOCK: &str = "session.lock";
 
 /// Whether a running game, of this launcher or another, has the world in this folder open: it holds the world's session lock while it does.
-pub fn world_open(world: &Path) -> bool {
-    held(&world.join(SESSION_LOCK))
+pub fn is_world_open(world: &Path) -> bool {
+    is_held(&world.join(SESSION_LOCK))
 }
 
 #[cfg(windows)]
-fn held(path: &Path) -> bool {
+fn is_held(path: &Path) -> bool {
     use std::fs::{OpenOptions, TryLockError};
 
     let Ok(file) = OpenOptions::new().read(true).write(true).open(path) else {
@@ -25,9 +25,8 @@ fn held(path: &Path) -> bool {
     }
 }
 
-/// Java takes the session lock as a record lock, which is asked about here without taking it.
 #[cfg(unix)]
-fn held(path: &Path) -> bool {
+fn is_held(path: &Path) -> bool {
     use std::os::fd::AsRawFd;
 
     let Ok(file) = std::fs::File::open(path) else {
@@ -51,8 +50,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("launcher-world-lock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(SESSION_LOCK), "\u{2603}").unwrap();
-        assert!(!world_open(&dir));
-        assert!(!world_open(&dir.join("missing")));
+        assert!(!is_world_open(&dir));
+        assert!(!is_world_open(&dir.join("missing")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -65,9 +64,9 @@ mod tests {
         std::fs::write(&path, "\u{2603}").unwrap();
         let game = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         game.lock().unwrap();
-        assert!(world_open(&dir));
+        assert!(is_world_open(&dir));
         game.unlock().unwrap();
-        assert!(!world_open(&dir));
+        assert!(!is_world_open(&dir));
         drop(game);
         let _ = std::fs::remove_dir_all(&dir);
     }

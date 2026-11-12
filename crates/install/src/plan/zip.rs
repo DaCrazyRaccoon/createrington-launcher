@@ -113,7 +113,6 @@ fn target_path(file: &PackFile, enabled: bool) -> Result<String, InstallError> {
     content_path(file.folder, &file.file_name, enabled)
 }
 
-/// The listed files of the manifest as the release wants them in the instance, in the manifest's order, each path once. A file ships switched off when the manifest says so, and goes as the player chose when the player switched it, deleted it or put a file of the same project in its place: a chosen file that is gone, or that an older release shipped as a newer file than the player's, makes way for the pack's and is forgotten in the record. A required file nobody resolved fails the plan: `Pack` for the app's release, `PackFilesUnresolved` for a pack file's.
 async fn wanted_files<'a>(
     instance: &Path,
     manifest: &Manifest,
@@ -225,7 +224,6 @@ async fn wanted_files<'a>(
     Ok(wanted)
 }
 
-/// Takes the player's files the release ships itself: a file of the same CurseForge project, or at a listed path, makes way for the pack's copy and is told in the outcome. A file of the same slug on Modrinth is only suspected, and compared by its mod at the install. Answers the paths of the taken files that are not at a listed path, which go.
 async fn take_custom_files(
     wanted: &[Wanted<'_>],
     version: &str,
@@ -298,7 +296,6 @@ async fn take_custom_files(
     custom_gone
 }
 
-/// Decides for each wanted file where it comes from: one in place stays, one switched off under its path goes back under its name, one a source serves is downloaded, one left in the staging folder by an earlier run is taken from there, and a required one nobody serves is the player's to download. With `repair`, every file is hashed and counted into it.
 async fn place_files(
     instance: &Path,
     wanted: Vec<Wanted<'_>>,
@@ -367,7 +364,6 @@ async fn place_files(
     placed
 }
 
-/// The overrides the zip ships, measured: every entry under the manifest's overrides folder that is not the launcher's own and that the manifest does not list already. `paths` takes their paths.
 async fn shipped_overrides(
     zip: &Path,
     manifest: &Manifest,

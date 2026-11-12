@@ -9,9 +9,9 @@ import {
   activeDownloads,
   forgetDownloads,
   getDownloadHistory,
-  getPendingDownloads,
-  getRunningDownloads,
+  pendingDownloadsNow,
   onPendingDownloads,
+  onRunningDownloads,
   reportedInstance,
   type ActiveDownload,
   type DownloadEntry,
@@ -31,8 +31,6 @@ export interface Downloads {
   cancel: (instance: string) => void;
 }
 
-const BUSY_INTERVAL_MS = 250;
-const IDLE_INTERVAL_MS = 1000;
 const NO_RUNS: RunningDownload[] = [];
 const NO_HISTORY: DownloadEntry[] = [];
 
@@ -46,33 +44,18 @@ export function useDownloads(
   const [history, setHistory] = useState<DownloadEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const pending = useSyncExternalStore(onPendingDownloads, getPendingDownloads);
-  const busy = action.busy || pending.length > 0;
+  const pending = useSyncExternalStore(onPendingDownloads, pendingDownloadsNow);
 
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = () => {
-      getRunningDownloads()
-        .then((now) => {
-          if (stopped) return;
-          setRuns((before) =>
-            before.length === 0 && now.runs.length === 0 ? before : now.runs,
-          );
-          setRevision(now.revision);
-          const on = busy || now.runs.length > 0;
-          timer = setTimeout(poll, on ? BUSY_INTERVAL_MS : IDLE_INTERVAL_MS);
-        })
-        .catch(() => {
-          if (!stopped) timer = setTimeout(poll, IDLE_INTERVAL_MS);
-        });
-    };
-    poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [busy]);
+  useEffect(
+    () =>
+      onRunningDownloads((now) => {
+        setRuns((before) =>
+          before.length === 0 && now.runs.length === 0 ? before : now.runs,
+        );
+        setRevision(now.revision);
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (revision === null) return;

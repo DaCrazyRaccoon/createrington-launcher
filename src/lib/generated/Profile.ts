@@ -16,4 +16,8 @@ export type Profile = {
    * False when the app could not be asked the last time, so the player runs on the remembered verdict.
    */
   appReachable: boolean;
+  /**
+   * True when Microsoft could not be reached the last time, so the player runs on the stored profile and on the stored Minecraft token while it lasts.
+   */
+  offline: boolean;
 };

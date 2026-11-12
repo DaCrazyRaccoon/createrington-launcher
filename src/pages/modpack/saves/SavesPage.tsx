@@ -1,69 +1,26 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  Button,
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  Skeleton,
-  Tabs,
-} from "@createrington/ui";
-import {
-  Archive,
-  Check,
-  Copy,
-  Earth,
-  Ellipsis,
-  FolderOpen,
-  History,
-  LoaderCircle,
-  Pencil,
-  RefreshCw,
-  Sprout,
-  SquareArrowOutUpRight,
-  Trash2,
-} from "lucide-react";
+import { Button, cn, Tabs } from "@createrington/ui";
+import { FolderOpen, RefreshCw } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
 import { useToday } from "@/hooks/use-today";
-import {
-  backupKey,
-  worldKey,
-  type SaveWork,
-  type Saves,
-} from "@/pages/modpack/saves/hooks/use-saves";
-import { isCutOff } from "@/lib/cutOff";
+import type { Saves } from "@/pages/modpack/saves/hooks/use-saves";
 import { BANNED_HINT } from "@/lib/mainAction";
 import {
-  backedUpLine,
   backupMatches,
-  isNewerVersion,
-  MODE_LABELS,
-  newestBackupOf,
-  playedLine,
-  sizeLabel,
   worldMatches,
   type Backup,
   type WorldRow,
 } from "@/lib/saves";
-import { createShortcut } from "@/lib/shortcuts";
-import { showFailure, showShortcutMade } from "@/lib/toasts";
-import { trackWidths } from "@/lib/trackWidths";
-import { whenLabel } from "@/lib/when";
 import { ClearButton } from "@/components/ui/clear-button";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
-import { ListRow } from "@/components/ui/list-row";
 import { PagePanel } from "@/components/ui/page-panel";
-import { Pill, type PillTone } from "@/components/ui/pill";
 import { SearchField } from "@/components/ui/search-field";
 import { Count } from "@/components/ui/count";
-import { StillImage } from "@/components/ui/still-image";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { TitledPage } from "@/components/page-frame";
+import { BackupItem } from "@/pages/modpack/saves/components/BackupItem";
 import {
   DeleteSaveDialog,
   type SaveDeletion,
@@ -73,6 +30,12 @@ import {
   RestoreBackupDialog,
   type Restoring,
 } from "@/pages/modpack/saves/components/RestoreBackupDialog";
+import {
+  CHANGING_HINT,
+  LoadingRows,
+  SaveRows,
+} from "@/pages/modpack/saves/components/SaveRow";
+import { WorldItem } from "@/pages/modpack/saves/components/WorldItem";
 
 type SavesTab = "worlds" | "backups";
 
@@ -84,233 +47,14 @@ interface SavesPageProps {
   notice: ReactNode;
 }
 
-interface Chip {
-  text: string;
-  tone: PillTone;
-  hint?: string;
-}
-
 const PLAYING_HINT = "The game is running";
 const BUSY_HINT = "The launcher is busy";
-const CHANGING_HINT = "A world is being changed";
-const NO_WORLD_HINT = "This zip holds no world";
-const AUTOMATIC_HINT = "Made by the launcher when the game closed";
-const LOADING_ROWS = 4;
 const COPIED_FOR_MS = 2000;
-
-const WORK_LINES: Record<SaveWork, string> = {
-  "backing-up": "Backing up",
-  duplicating: "Duplicating",
-  restoring: "Restoring",
-};
 
 const TABS_SLOT =
   "order-2 h-10 basis-full justify-start @min-[760px]:order-none @min-[760px]:ml-7 @min-[760px]:h-13 @min-[760px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[760px]:order-none @min-[760px]:ml-0 @min-[760px]:flex-none";
-const ROW = "h-20";
-const ROW_PADDING = 24;
-const ROW_GAP = 12;
-const COLUMNS = [
-  { width: 56, grow: 0 },
-  { width: 150 },
-  { width: 120, grow: 0.4 },
-  { width: 120, grow: 0.4 },
-  { width: 132, grow: 0 },
-];
-const TRACKS = trackWidths(
-  COLUMNS,
-  2 * ROW_PADDING + (COLUMNS.length - 1) * ROW_GAP,
-);
-const ROW_STYLE = {
-  gridTemplateColumns: TRACKS.widths.join(" "),
-  columnGap: ROW_GAP,
-  paddingInline: ROW_PADDING,
-};
-
-function WorldIcon({ url }: { url: string | null }) {
-  const [failed, setFailed] = useState<string | null>(null);
-  return url && failed !== url ? (
-    <StillImage
-      src={url}
-      alt=""
-      draggable={false}
-      className="ring-edge size-14 rounded-md object-cover ring-1"
-      onError={() => setFailed(url)}
-    />
-  ) : (
-    <span className="bg-muted text-muted-foreground flex size-14 items-center justify-center rounded-md">
-      <Earth className="size-6" />
-    </span>
-  );
-}
-
-function CutOffName({ name, folder }: { name: string; folder?: string }) {
-  const text = useRef<HTMLSpanElement>(null);
-  return (
-    <div className="flex min-w-0 items-baseline gap-2">
-      <Hint text={name} side="top" when={() => isCutOff(text.current)}>
-        <span
-          ref={text}
-          className="min-w-0 shrink truncate text-[15px] leading-5 font-semibold"
-        >
-          {name}
-        </span>
-      </Hint>
-      {folder && (
-        <span className="text-muted-foreground min-w-0 shrink-[2] truncate text-xs">
-          {folder}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function chipsOf(world: WorldRow, minecraft: string | null): Chip[] {
-  const chips: Chip[] = [];
-  if (world.damaged) {
-    chips.push({
-      text: "Unreadable",
-      tone: "destructive",
-      hint: "Its level.dat could not be read",
-    });
-  }
-  if (world.version) {
-    chips.push(
-      isNewerVersion(world.version, minecraft)
-        ? {
-            text: world.version,
-            tone: "primary",
-            hint: `Made in a newer Minecraft than this instance's ${minecraft}. It may not load.`,
-          }
-        : { text: world.version, tone: "neutral" },
-    );
-  }
-  if (world.hardcore) {
-    chips.push({ text: "Hardcore", tone: "destructive" });
-  } else if (world.mode) {
-    chips.push({ text: MODE_LABELS[world.mode], tone: "neutral" });
-  }
-  if (world.cheats) chips.push({ text: "Cheats", tone: "neutral" });
-  return chips;
-}
-
-function Chips({ chips }: { chips: Chip[] }) {
-  return (
-    <div className="flex h-5 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 overflow-hidden">
-      {chips.map((chip) =>
-        chip.hint ? (
-          <Hint key={chip.text} text={chip.hint} side="bottom">
-            <Pill tabIndex={0} tone={chip.tone}>
-              {chip.text}
-            </Pill>
-          </Hint>
-        ) : (
-          <Pill key={chip.text} tone={chip.tone}>
-            {chip.text}
-          </Pill>
-        ),
-      )}
-    </div>
-  );
-}
-
-function TwoLines({
-  top,
-  bottom,
-  bottomClassName,
-}: {
-  top: ReactNode;
-  bottom: ReactNode;
-  bottomClassName?: string;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="truncate text-[13px] leading-[18px] tabular-nums">
-        {top}
-      </span>
-      <span
-        className={cn(
-          "text-muted-foreground flex h-4 min-w-0 items-center gap-1 truncate text-xs tabular-nums",
-          bottomClassName,
-        )}
-      >
-        {bottom}
-      </span>
-    </div>
-  );
-}
-
-function Working({ work }: { work: SaveWork }) {
-  return (
-    <>
-      <LoaderCircle className="size-3 shrink-0 animate-spin" />
-      <span className="truncate">{WORK_LINES[work]}</span>
-    </>
-  );
-}
-
-function RowButton({
-  label,
-  name,
-  reason,
-  onClick,
-}: {
-  label: string;
-  name: string;
-  reason: string | null;
-  onClick: () => void;
-}) {
-  const usable = reason === null;
-  return (
-    <Hint text={reason ?? ""} side="top" when={() => reason !== null}>
-      <Button
-        variant="outline"
-        size="sm"
-        aria-label={`${label} ${name}`}
-        aria-disabled={!usable || undefined}
-        className={cn("min-w-24", !usable && "opacity-50")}
-        onClick={usable ? onClick : undefined}
-      >
-        {label}
-      </Button>
-    </Hint>
-  );
-}
-
-function RowMenu({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Actions for ${name}`}
-        >
-          <Ellipsis />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-48">
-        {children}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function LoadingRow() {
-  return (
-    <ListRow className={ROW} style={ROW_STYLE}>
-      <Skeleton className="size-14 rounded-md" />
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-4 w-40" />
-        <Skeleton className="h-4 w-32 rounded-full" />
-      </div>
-      <Skeleton className="h-3.5 w-24" />
-      <Skeleton className="h-3.5 w-16" />
-      <div />
-    </ListRow>
-  );
-}
 
 export function SavesPage({
   instance,
@@ -334,7 +78,7 @@ export function SavesPage({
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
   const today = useToday();
   const now = new Date(today);
-  const { worlds, backups, sizes, working } = saves;
+  const { worlds, backups, working } = saves;
   const loading = (worlds === null || backups === null) && !saves.failed;
   const allBackups = backups ?? [];
   const changing = Object.keys(working).length > 0;
@@ -360,7 +104,7 @@ export function SavesPage({
       ? PLAYING_HINT
       : action.busy
         ? BUSY_HINT
-        : action.door === "banned"
+        : action.refusal === "banned"
           ? BANNED_HINT
           : changing
             ? CHANGING_HINT
@@ -418,231 +162,6 @@ export function SavesPage({
       description: `${backup.file} goes to the recycle bin.`,
       confirm: () => void saves.removeBackup(backup.file),
     });
-  }
-
-  function worldItem(world: WorldRow) {
-    const work = working[worldKey(world.folder)];
-    const newest = newestBackupOf(allBackups, world.folder);
-    const count = allBackups.filter(
-      (backup) => backup.folder === world.folder,
-    ).length;
-    const size = sizes?.[world.folder];
-    const played = playedLine(world.playedSeconds);
-    return (
-      <ListRow
-        as="li"
-        key={world.folder}
-        data-row-key={world.folder}
-        className={ROW}
-        style={ROW_STYLE}
-      >
-        <WorldIcon url={world.iconUrl} />
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <CutOffName
-            name={world.name}
-            folder={world.folder !== world.name ? world.folder : undefined}
-          />
-          <Chips chips={chipsOf(world, minecraft)} />
-        </div>
-        <TwoLines
-          top={
-            world.lastPlayedMs
-              ? whenLabel(new Date(world.lastPlayedMs), now)
-              : "Not played yet"
-          }
-          bottom={played}
-        />
-        <TwoLines
-          top={
-            size === undefined ? (
-              <Skeleton className="inline-block h-3 w-12 align-middle" />
-            ) : (
-              sizeLabel(size)
-            )
-          }
-          bottom={
-            work ? (
-              <Working work={work} />
-            ) : newest ? (
-              backedUpLine(newest.madeAt, now)
-            ) : (
-              "No backup"
-            )
-          }
-          bottomClassName={!work && !newest ? "text-muted-foreground/60" : ""}
-        />
-        <div className="flex items-center justify-end gap-1">
-          {world.inGame ? (
-            <span className="flex w-24 justify-center">
-              <Pill tone="success">
-                <span className="bg-success size-1.5 rounded-full" />
-                In game
-              </Pill>
-            </span>
-          ) : (
-            <RowButton
-              label={playLabel}
-              name={world.name}
-              reason={playReason}
-              onClick={() => action.playWorld(world.folder)}
-            />
-          )}
-          <RowMenu name={world.name}>
-            {changeReason && (
-              <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
-                {changeReason}
-              </DropdownMenuLabel>
-            )}
-            <DropdownMenuItem
-              disabled={changeReason !== null}
-              onSelect={() => void saves.backUp(world.folder)}
-            >
-              <Archive />
-              Back up
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => showBackupsOf(world)}>
-              <History />
-              Backups
-              <span className="text-muted-foreground ml-auto tabular-nums">
-                {count}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              disabled={changeReason !== null}
-              onSelect={() => void saves.duplicate(world.folder)}
-            >
-              <Copy />
-              Duplicate
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={changeReason !== null || world.damaged}
-              onSelect={() => setRenaming(world)}
-            >
-              <Pencil />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!world.seed}
-              onSelect={(event) => {
-                event.preventDefault();
-                copySeed(world);
-              }}
-            >
-              {copied === world.folder ? (
-                <Check className="text-success" />
-              ) : (
-                <Sprout />
-              )}
-              {copied === world.folder ? "Seed copied" : "Copy seed"}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => saves.openWorld(world.folder)}>
-              <FolderOpen />
-              Open folder
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={world.damaged}
-              onSelect={() =>
-                createShortcut(instance, world.name, { world: world.folder })
-                  .then(showShortcutMade)
-                  .catch(showFailure)
-              }
-            >
-              <SquareArrowOutUpRight />
-              Create shortcut
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={changeReason !== null}
-              onSelect={() => askDeleteWorld(world)}
-            >
-              <Trash2 />
-              Delete
-            </DropdownMenuItem>
-          </RowMenu>
-        </div>
-      </ListRow>
-    );
-  }
-
-  function backupItem(backup: Backup) {
-    const world = backup.folder ? (worldAt.get(backup.folder) ?? null) : null;
-    const name =
-      backup.name ?? backup.folder ?? backup.file.replace(/\.zip$/i, "");
-    const work = working[backupKey(backup.file)];
-    const made = whenLabel(new Date(backup.madeAt * 1000), now);
-    const reason =
-      backup.folder === null ? NO_WORLD_HINT : (changeReason ?? null);
-    return (
-      <ListRow
-        as="li"
-        key={backup.file}
-        data-row-key={backup.file}
-        className={ROW}
-        style={ROW_STYLE}
-      >
-        <WorldIcon url={world?.iconUrl ?? null} />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <CutOffName name={name} />
-          <span className="flex h-5 min-w-0 items-center gap-1.5">
-            {backup.automatic && (
-              <Hint text={AUTOMATIC_HINT} side="bottom">
-                <Pill tabIndex={0} tone="neutral">
-                  Automatic
-                </Pill>
-              </Hint>
-            )}
-            <span className="text-muted-foreground min-w-0 truncate text-xs">
-              {backup.file}
-            </span>
-          </span>
-        </div>
-        <TwoLines
-          top={made}
-          bottom={
-            work ? (
-              <Working work={work} />
-            ) : backup.folder === null ? (
-              "Not a world"
-            ) : world ? (
-              `Folder: ${backup.folder}`
-            ) : (
-              "World deleted"
-            )
-          }
-        />
-        <TwoLines top={sizeLabel(backup.bytes)} bottom={null} />
-        <div className="flex items-center justify-end gap-1">
-          <RowButton
-            label="Restore"
-            name={name}
-            reason={reason}
-            onClick={() => setRestoring({ backup, label: made, world })}
-          />
-          <RowMenu name={backup.file}>
-            <DropdownMenuItem onSelect={() => saves.revealBackup(backup.file)}>
-              <FolderOpen />
-              Show in Files
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {changing && (
-              <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
-                {CHANGING_HINT}
-              </DropdownMenuLabel>
-            )}
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={changing}
-              onSelect={() => askDeleteBackup(backup)}
-            >
-              <Trash2 />
-              Delete
-            </DropdownMenuItem>
-          </RowMenu>
-        </div>
-      </ListRow>
-    );
   }
 
   const onWorlds = tab === "worlds";
@@ -721,11 +240,7 @@ export function SavesPage({
                 The worlds could not be read.
               </ErrorState>
             ) : loading ? (
-              <div className="@container" style={{ minWidth: TRACKS.minWidth }}>
-                {Array.from({ length: LOADING_ROWS }, (_, index) => (
-                  <LoadingRow key={index} />
-                ))}
-              </div>
+              <LoadingRows />
             ) : total === 0 && onWorlds ? (
               <EmptyState title="No worlds yet">
                 Create one in the game under Singleplayer. It shows up here the
@@ -743,11 +258,46 @@ export function SavesPage({
             ) : rows.length === 0 ? (
               <EmptyState>Nothing matches.</EmptyState>
             ) : (
-              <ul className="@container" style={{ minWidth: TRACKS.minWidth }}>
+              <SaveRows>
                 {onWorlds
-                  ? shownWorlds.map(worldItem)
-                  : shownBackups.map(backupItem)}
-              </ul>
+                  ? shownWorlds.map((world) => (
+                      <WorldItem
+                        key={world.folder}
+                        world={world}
+                        instance={instance}
+                        saves={saves}
+                        backups={allBackups}
+                        now={now}
+                        minecraft={minecraft}
+                        playLabel={playLabel}
+                        playReason={playReason}
+                        changeReason={changeReason}
+                        copied={copied === world.folder}
+                        onPlay={() => action.playWorld(world.folder)}
+                        onShowBackups={() => showBackupsOf(world)}
+                        onRename={() => setRenaming(world)}
+                        onCopySeed={() => copySeed(world)}
+                        onDelete={() => askDeleteWorld(world)}
+                      />
+                    ))
+                  : shownBackups.map((backup) => (
+                      <BackupItem
+                        key={backup.file}
+                        backup={backup}
+                        world={
+                          backup.folder
+                            ? (worldAt.get(backup.folder) ?? null)
+                            : null
+                        }
+                        saves={saves}
+                        now={now}
+                        changeReason={changeReason}
+                        changing={changing}
+                        onRestore={setRestoring}
+                        onDelete={() => askDeleteBackup(backup)}
+                      />
+                    ))}
+              </SaveRows>
             )}
           </DataTableScroller>
         </PagePanel>

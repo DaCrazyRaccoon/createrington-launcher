@@ -220,7 +220,6 @@ struct VersionManifest {
 #[derive(Deserialize)]
 struct VersionEntry {
     id: String,
-    /// `release` or `snapshot`.
     #[serde(rename = "type", default)]
     kind: String,
     url: String,

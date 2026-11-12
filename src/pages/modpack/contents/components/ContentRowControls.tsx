@@ -1,0 +1,92 @@
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Switch,
+} from "@createrington/ui";
+import { Download, Ellipsis, Trash2 } from "lucide-react";
+import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
+import {
+  displayName,
+  updateLabel,
+  type ContentRow,
+  type ContentUpdateRow,
+} from "@/lib/contents";
+
+interface ContentRowControlsProps {
+  item: ContentRow;
+  enabled: boolean;
+  update: ContentUpdateRow | undefined;
+  blocked: boolean;
+  onSwitch: ContentActions["switchOn"];
+  onUpdate: ContentActions["update"];
+  onDelete: ContentActions["askDelete"];
+}
+
+export function ContentRowControls({
+  item,
+  enabled,
+  update,
+  blocked,
+  onSwitch,
+  onUpdate,
+  onDelete,
+}: ContentRowControlsProps) {
+  const label = displayName(item);
+
+  return (
+    <span className="inline-flex items-center gap-2">
+      <Switch
+        checked={enabled}
+        disabled={blocked}
+        className="disabled:cursor-default"
+        aria-label={`${label} enabled`}
+        onCheckedChange={(on) => onSwitch(item, on)}
+      />
+      <span className="flex w-9.5 justify-center">
+        {update ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Actions for ${label}`}
+                disabled={blocked}
+              >
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuItem onSelect={() => onUpdate(item, update)}>
+                <Download />
+                Update to {updateLabel(update, item.name)}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => onDelete(item)}
+              >
+                <Trash2 />
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Button
+            variant="outline"
+            tone="destructive"
+            size="sm"
+            aria-label={`Delete ${label}`}
+            disabled={blocked}
+            onClick={() => onDelete(item)}
+          >
+            <Trash2 />
+          </Button>
+        )}
+      </span>
+    </span>
+  );
+}

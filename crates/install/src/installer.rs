@@ -124,7 +124,6 @@ struct Declared {
     run: String,
     items: Vec<DownloadItem>,
     settled: Vec<Option<Settled>>,
-    /// Whether the run enters the history when it ends.
     recorded: bool,
 }
 
@@ -147,9 +146,7 @@ pub(crate) enum Stop {
 const SPARE_BYTES: u64 = 100_000_000;
 /// How long the check before the game, and the listing of the contents, wait for the app to place the installed files. Nothing the game needs depends on the answer.
 pub(crate) const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long the listing of the contents leaves the app, or Modrinth, alone after it did not answer.
 const PROJECTS_RETRY_AFTER: Duration = Duration::from_secs(60);
-/// How long the listing of the contents leaves the app alone after it asked anew about pack files whose projects had aged, whether the app answered or not: once a day per instance and run of the launcher. A refresh is a file batch the app allows few of.
 const CONTENTS_REFRESH_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long the cache's word on a project is taken without asking the app again. A logo's address changes when its author uploads a new one.
 pub(crate) const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;
@@ -160,28 +157,20 @@ pub(crate) fn seconds_now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// How far the instance's folder is in being named after its modpack.
 struct Naming {
-    /// Whether the folder of the instance may still be named after its modpack.
     folder_waits: AtomicBool,
-    /// Set once the instance moved into the folder named after its modpack: this installer is the one of the folder it left, and nothing is claimed through it anymore.
     moved: AtomicBool,
-    /// Held while the instance file is rewritten with the pack's project, so a check and a run that learn of it at once do not write the file over each other.
     describing: tokio::sync::Mutex<()>,
 }
 
 /// What the installer of one instance asked once already, and whom it leaves alone for a while after they did not answer.
 #[derive(Default)]
 pub(crate) struct Backoffs {
-    /// The release the app was asked about for the project and the source of its files, so a file the app cannot place is asked about once per run of the launcher, not on every start.
     details_asked: Option<String>,
-    /// When the app last failed to answer about the projects of the contents, so the listing does not wait for it again right away.
     projects_failed_at: Option<Instant>,
-    /// When the listing last asked the app anew about pack files whose projects had aged, so it asks once a day for this instance, also when the app did not answer.
     contents_refreshed_at: Option<Instant>,
     /// When Modrinth last failed to say what the files put there by hand are, for the same reason.
     pub(crate) modrinth_failed_at: Option<Instant>,
-    /// When the app's fingerprint lookup last failed: its own backoff, since that route depends on CurseForge answering and the pack files lookup does not.
     fingerprints_failed_at: Option<Instant>,
 }
 
@@ -314,7 +303,7 @@ impl Installer {
         self.backoffs().fingerprints_failed_at = Some(Instant::now());
     }
 
-    pub(crate) fn asked_about(&self, version: &str) -> bool {
+    pub(crate) fn has_asked_about(&self, version: &str) -> bool {
         self.backoffs().details_asked.as_deref() == Some(version)
     }
 
@@ -323,7 +312,7 @@ impl Installer {
     }
 
     /// Whether the run that is on is a repair.
-    pub(crate) fn repairing(&self) -> bool {
+    pub(crate) fn is_repairing(&self) -> bool {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.repair && self.running.is_claimed()
     }
@@ -369,6 +358,7 @@ impl Installer {
             }
             possible
         });
+        self.tell_followers();
         *self.stop.borrow() == Stop::Asked
     }
 
@@ -403,7 +393,7 @@ impl Installer {
         };
         let _describing = self.naming.describing.lock().await;
         let folder = self.instance.folder();
-        if !matches!(pack::record(folder).await, Ok(None)) || pack::under_way(folder).await {
+        if !matches!(pack::record(folder).await, Ok(None)) || pack::is_under_way(folder).await {
             return;
         }
         match self.shared.instances.name_folder(&self.instance.id).await {
@@ -486,14 +476,20 @@ impl Installer {
             state.step = step;
             state.progress.restart_files();
         });
+        self.tell_followers();
     }
 
     pub(crate) fn update_waiting(&self, waiting: Option<Waiting>) {
         self.update(|state| state.waiting = waiting);
+        self.tell_followers();
     }
 
     fn update(&self, change: impl FnOnce(&mut State)) {
         change(&mut self.state.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    fn tell_followers(&self) {
+        self.shared.changes.notify_one();
     }
 
     /// Claims the instance for a run that shows progress and can be stopped as `stop` allows. Refused while a run is on.
@@ -507,6 +503,7 @@ impl Installer {
                 ..State::default()
             }
         });
+        self.tell_followers();
         Ok((running, progress))
     }
 
@@ -532,6 +529,7 @@ impl Installer {
             recorded,
         };
         self.update(|state| state.declared = Some(declared.clone()));
+        self.tell_followers();
         if recorded {
             self.shared
                 .history
@@ -558,9 +556,23 @@ impl Installer {
         });
     }
 
-    /// Ends the run with `result`: its declared downloads enter the history with how they ended, and the status goes idle.
+    /// Lets go of the claim of the run and clears what the run said of itself as one change, so no status shows a run that is still on without its step.
+    pub(crate) fn end(&self, running: Claimed<'_>) {
+        {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.step = None;
+            state.waiting = None;
+            state.repair = false;
+            state.declared = None;
+            drop(running);
+        }
+        self.tell_followers();
+    }
+
+    /// Ends the run that holds `running` with `result`: its declared downloads enter the history with how they ended, and the status goes idle.
     pub(crate) async fn finish<T>(
         &self,
+        running: Claimed<'_>,
         result: Result<T, InstallError>,
     ) -> Result<T, InstallError> {
         let declared = {
@@ -586,12 +598,7 @@ impl Installer {
                 .ended(&declared.run, ended.collect())
                 .await;
         }
-        self.update(|state| {
-            state.step = None;
-            state.waiting = None;
-            state.repair = false;
-            state.declared = None;
-        });
+        self.end(running);
         match &result {
             Ok(_) => {}
             Err(InstallError::Cancelled) => log::info!("install cancelled"),
@@ -636,6 +643,7 @@ impl Installer {
             possible
         });
         if passed {
+            self.tell_followers();
             Ok(())
         } else {
             Err(InstallError::Cancelled)

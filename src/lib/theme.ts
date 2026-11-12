@@ -39,7 +39,7 @@ export function onThemeChange(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function darkNow(): boolean {
+export function isDarkNow(): boolean {
   return look !== "light";
 }
 

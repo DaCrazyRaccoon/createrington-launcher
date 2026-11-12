@@ -4,7 +4,7 @@ import {
   canGoBack,
   canGoForward,
   current,
-  startedAt,
+  historyOf,
   visited,
   wentBack,
   wentForward,
@@ -55,7 +55,7 @@ function isSameView(one: View, other: View): boolean {
 
 export function useNavigation(startInLibrary: boolean): Navigation {
   const [history, setHistory] = useState(() =>
-    startedAt<View>(
+    historyOf<View>(
       startInLibrary
         ? { page: "library", library: true }
         : { page: "overview", library: false },

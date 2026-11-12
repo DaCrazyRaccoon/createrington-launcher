@@ -62,7 +62,9 @@ export function Gate({ info, update, loading, children }: GateProps) {
                 </Button>
               </div>
               {offer.error && (
-                <p className="text-destructive text-xs">{offer.error}</p>
+                <p role="alert" className="text-destructive text-xs">
+                  {offer.error}
+                </p>
               )}
             </div>
           )}

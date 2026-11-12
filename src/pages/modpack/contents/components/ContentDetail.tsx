@@ -2,19 +2,12 @@ import { useState } from "react";
 import {
   Button,
   cn,
-  Dialog,
   DialogDescription,
   DialogTitle,
   Skeleton,
   Tabs,
 } from "@createrington/ui";
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  LoaderCircle,
-} from "lucide-react";
+import { ChevronLeft, ExternalLink } from "lucide-react";
 import {
   useContentDetail,
   type ContentDetail as Detail,
@@ -24,43 +17,28 @@ import {
   fileVersion,
   formatCount,
   formatDate,
-  formatSize,
-  releaseTypeLabel,
-  releaseTypeTone,
   siteLabel,
-  targetLabel,
   type ContentFile,
-  type ContentKind,
-  type ContentTarget,
   type DetailProject,
   type DetailSource,
   type InstalledProject,
   type ProjectDetails,
   type ProjectLinks,
-  type ReleaseType,
 } from "@/lib/contents";
 import type { ReleaseLevel } from "@/lib/settings";
 import { openPage } from "@/lib/links";
-import { formatOf, linkUrl, pictureUrl } from "@/lib/richText";
-import { keepOpenOnTitleBar } from "@/lib/titleBar";
+import { linkUrl } from "@/lib/richText";
 import { isWebLink } from "@/lib/webLink";
-import { ContentIcon, SitePill } from "@/components/content-tiles";
-import { RichText } from "@/components/rich-text";
 import { Caption } from "@/components/ui/caption";
-import {
-  DialogBottom,
-  DialogContent,
-  DialogNotice,
-  DialogTop,
-} from "@/components/ui/dialog";
-import { EmptyState } from "@/components/ui/empty-state";
-import { InfoCard } from "@/components/ui/info-card";
-import { ListRow } from "@/components/ui/list-row";
-import { Muted } from "@/components/ui/muted";
-import { Notice } from "@/components/ui/notice";
+import { DialogBottom, DialogTop } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
+import { DetailDescription } from "@/pages/modpack/contents/components/detail/DetailDescription";
+import { DetailGallery } from "@/pages/modpack/contents/components/detail/DetailGallery";
+import { DetailHeader } from "@/pages/modpack/contents/components/detail/DetailHeader";
+import { FailureStrip } from "@/pages/modpack/contents/components/detail/DetailStatus";
+import { DetailVersions } from "@/pages/modpack/contents/components/detail/DetailVersions";
 
 export interface DetailWording {
   installed: (version: string | null) => string;
@@ -98,13 +76,6 @@ const TABS: { id: DetailTab; label: string }[] = [
   { id: "versions", label: "Versions" },
 ];
 
-const KIND_LABELS: Record<ContentKind, string> = {
-  mod: "Mod",
-  resourcepack: "Resource pack",
-  shader: "Shader",
-  modpack: "Modpack",
-};
-
 const CONTENT_WORDING: DetailWording = {
   installed: (version) => (version ? `Installed ${version}` : "Installed"),
   update: "Update",
@@ -116,13 +87,8 @@ function fileNameOf(file: ContentFile): string {
   return file.fileName;
 }
 
-function always(): boolean {
+function everyFileFits(): boolean {
   return true;
-}
-
-function versionsFooter(target: ContentTarget): string {
-  const label = targetLabel(target);
-  return label ? `For ${label}, newest first` : "Newest first";
 }
 
 const LINKS: { key: keyof ProjectLinks; label: string }[] = [
@@ -131,115 +97,6 @@ const LINKS: { key: keyof ProjectLinks; label: string }[] = [
   { key: "wiki", label: "Wiki" },
   { key: "discord", label: "Discord" },
 ];
-
-const LOADING_ROWS = 6;
-const VERSION_ROW = "grid-cols-[minmax(0,1fr)_auto_5.75rem] gap-3 px-5";
-
-function TypePill({ type }: { type: ReleaseType }) {
-  return <Pill tone={releaseTypeTone(type)}>{releaseTypeLabel(type)}</Pill>;
-}
-
-function Installed({ children }: { children: string }) {
-  return (
-    <Muted>
-      <Check className="text-success size-3.5" />
-      {children}
-    </Muted>
-  );
-}
-
-function Installing() {
-  return (
-    <Muted>
-      <LoaderCircle className="size-3.5 animate-spin" />
-      Installing
-    </Muted>
-  );
-}
-
-function FailureStrip({
-  failure,
-  onDismiss,
-}: {
-  failure: string | null;
-  onDismiss: () => void;
-}) {
-  if (!failure) return null;
-  return (
-    <DialogNotice>
-      <Notice title={failure}>
-        <Button variant="outline" size="sm" onClick={onDismiss}>
-          Dismiss
-        </Button>
-      </Notice>
-    </DialogNotice>
-  );
-}
-
-function ProjectAction({
-  detail,
-  name,
-  blocked,
-  readOnly,
-  elsewhere,
-  installing,
-  wording,
-  onInstall,
-}: {
-  detail: Detail;
-  name: string;
-  blocked: boolean;
-  readOnly: boolean;
-  elsewhere: InstalledProject | null;
-  installing: boolean;
-  wording: DetailWording;
-  onInstall: (file: ContentFile) => void;
-}) {
-  if (installing) return <Installing />;
-  if (elsewhere) {
-    return elsewhere.custom ? (
-      <Installed>{wording.installed(null)}</Installed>
-    ) : (
-      <Muted>In modpack</Muted>
-    );
-  }
-  const target = detail.versions?.target ?? null;
-  if (readOnly) {
-    if (detail.installed === null) {
-      return detail.versionsLoading ? <Skeleton className="h-8 w-20" /> : null;
-    }
-    const installed = detail.versions?.files.find(
-      (file) => file.id === detail.installed,
-    );
-    return (
-      <Installed>
-        {wording.installed(
-          installed ? fileVersion(installed, name, target) : null,
-        )}
-      </Installed>
-    );
-  }
-  const newest = detail.newest;
-  if (!newest) {
-    if (detail.versionsLoading) return <Skeleton className="h-8 w-20" />;
-    return <Muted>{wording.unfit}</Muted>;
-  }
-  const version = fileVersion(newest, name, target);
-  if (detail.installed === newest.id) {
-    return <Installed>{wording.installed(version)}</Installed>;
-  }
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      aria-label={`Install ${version} of ${name}`}
-      disabled={blocked}
-      onClick={() => onInstall(newest)}
-    >
-      {detail.installed === null ? "Install" : wording.update}
-    </Button>
-  );
-}
 
 function statsOf(details: ProjectDetails): { label: string; value: string }[] {
   const stats: { label: string; value: string }[] = [];
@@ -284,11 +141,6 @@ function Overview({
 }) {
   const details = detail.details;
   const lead = leadStat && detail.newest ? [leadStat(detail.newest)] : [];
-  const [picture, setPicture] = useState<number | null>(null);
-  const gallery =
-    details?.gallery
-      .map(pictureUrl)
-      .filter((picture): picture is string => picture !== null) ?? [];
   const site = project.source;
   const pageUrl = project.url && isWebLink(project.url) ? project.url : null;
   const links = details
@@ -301,46 +153,16 @@ function Overview({
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-        <InfoCard className="flex items-start gap-3.5 p-3.5">
-          <ContentIcon
-            key={project.iconUrl ?? ""}
-            sources={[project.iconUrl]}
-            className="size-14"
-          />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="flex min-w-0 items-center gap-2 leading-[22px]">
-              <span className="truncate text-base font-semibold">
-                {project.name}
-              </span>
-              {project.author && (
-                <span className="text-muted-foreground shrink-0 text-xs">
-                  {project.author}
-                </span>
-              )}
-            </span>
-            <span className="text-muted-foreground flex items-center gap-2 text-xs leading-4">
-              <SitePill site={site} />
-              {KIND_LABELS[project.kind]}
-            </span>
-            {project.summary && (
-              <p className="text-foreground/85 line-clamp-2 text-[13px] leading-[18px]">
-                {project.summary}
-              </p>
-            )}
-          </div>
-          <div className="flex h-8 shrink-0 items-center">
-            <ProjectAction
-              detail={detail}
-              name={project.name}
-              blocked={blocked}
-              readOnly={readOnly}
-              elsewhere={elsewhere}
-              installing={installing}
-              wording={wording}
-              onInstall={onInstall}
-            />
-          </div>
-        </InfoCard>
+        <DetailHeader
+          project={project}
+          detail={detail}
+          blocked={blocked}
+          readOnly={readOnly}
+          elsewhere={elsewhere}
+          installing={installing}
+          wording={wording}
+          onInstall={onInstall}
+        />
         {details ? (
           <div className="flex flex-wrap gap-x-8 gap-y-2 px-0.5">
             {[...lead, ...statsOf(details)].map((stat) => (
@@ -373,53 +195,8 @@ function Overview({
             ))}
           </div>
         )}
-        {gallery.length > 0 && (
-          <div className="flex shrink-0 gap-2 overflow-x-auto pb-1">
-            {gallery.map((source, index) => (
-              <button
-                key={source}
-                type="button"
-                aria-label={`Show picture ${index + 1} of ${gallery.length}`}
-                className="bg-muted h-21 w-37.5 shrink-0 cursor-pointer overflow-hidden rounded-md"
-                onClick={() => setPicture(index)}
-              >
-                <img
-                  src={source}
-                  alt=""
-                  loading="lazy"
-                  draggable={false}
-                  className="size-full object-cover"
-                />
-              </button>
-            ))}
-          </div>
-        )}
-        {details ? (
-          details.description ? (
-            <RichText
-              source={details.description}
-              format={formatOf(site)}
-              site={site}
-              className="text-foreground/85 max-w-[70ch]"
-            />
-          ) : (
-            <p className="text-muted-foreground">
-              The project has no description.
-            </p>
-          )
-        ) : detail.detailsFailure ? (
-          <Notice title={detail.detailsFailure}>
-            <Button variant="outline" size="sm" onClick={detail.retry}>
-              Try again
-            </Button>
-          </Notice>
-        ) : (
-          <div className="flex max-w-[70ch] flex-col gap-2">
-            <Skeleton className="h-3.5 w-full" />
-            <Skeleton className="h-3.5 w-11/12" />
-            <Skeleton className="h-3.5 w-4/5" />
-          </div>
-        )}
+        <DetailGallery details={details} />
+        <DetailDescription detail={detail} site={site} />
       </div>
       <FailureStrip failure={failure} onDismiss={onDismissFailure} />
       <DialogBottom>
@@ -446,272 +223,6 @@ function Overview({
             {link.label}
           </Button>
         ))}
-      </DialogBottom>
-      <PictureDialog pictures={gallery} shown={picture} onShow={setPicture} />
-    </>
-  );
-}
-
-function PictureDialog({
-  pictures,
-  shown,
-  onShow,
-}: {
-  pictures: string[];
-  shown: number | null;
-  onShow: (index: number | null) => void;
-}) {
-  const [last, setLast] = useState(shown);
-  if (shown !== null && shown !== last) setLast(shown);
-  const index = shown ?? last;
-  if (index === null || !pictures[index]) return null;
-  const several = pictures.length > 1;
-  const move = (step: number) =>
-    onShow((index + step + pictures.length) % pictures.length);
-
-  return (
-    <Dialog
-      open={shown !== null}
-      onOpenChange={(open) => {
-        if (!open) onShow(null);
-      }}
-    >
-      <DialogContent
-        className="flex w-auto max-w-[calc(100%-6rem)] items-center justify-center gap-0 overflow-hidden rounded-lg border-0 bg-transparent p-0 shadow-none outline-none sm:max-w-[calc(100%-6rem)]"
-        onInteractOutside={keepOpenOnTitleBar}
-        onKeyDown={(event) => {
-          if (!several) return;
-          if (event.key === "ArrowRight") move(1);
-          if (event.key === "ArrowLeft") move(-1);
-        }}
-      >
-        <DialogTitle className="sr-only">
-          Picture {index + 1} of {pictures.length}
-        </DialogTitle>
-        <DialogDescription className="sr-only">
-          A picture of the project at full size
-        </DialogDescription>
-        <img
-          src={pictures[index]}
-          alt=""
-          draggable={false}
-          className="block max-h-[80vh] max-w-full object-contain"
-        />
-        {several && (
-          <>
-            <Button
-              tone="secondary"
-              size="icon-sm"
-              aria-label="Previous picture"
-              className="absolute top-1/2 left-2 -translate-y-1/2"
-              onClick={() => move(-1)}
-            >
-              <ChevronLeft />
-            </Button>
-            <Button
-              tone="secondary"
-              size="icon-sm"
-              aria-label="Next picture"
-              className="absolute top-1/2 right-2 -translate-y-1/2"
-              onClick={() => move(1)}
-            >
-              <ChevronRight />
-            </Button>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function VersionRow({
-  file,
-  version,
-  line,
-  installed,
-  fits,
-  blocked,
-  readOnly,
-  installing,
-  wording,
-  onChangelog,
-  onInstall,
-}: {
-  file: ContentFile;
-  version: string;
-  line: string;
-  installed: boolean;
-  fits: boolean;
-  blocked: boolean;
-  readOnly: boolean;
-  installing: boolean;
-  wording: DetailWording;
-  onChangelog: (file: ContentFile) => void;
-  onInstall: (file: ContentFile) => void;
-}) {
-  const date = formatDate(file.publishedAt);
-  const parts = [formatSize(file.size)];
-  if (date) parts.push(date);
-  if (file.downloads !== null) {
-    parts.push(`${formatCount(file.downloads)} downloads`);
-  }
-  return (
-    <ListRow className={VERSION_ROW}>
-      <div className="flex min-w-0 flex-col justify-center gap-0.5">
-        <span className="flex min-w-0 items-center gap-2 leading-[18px]">
-          <span className="truncate font-medium">{version}</span>
-          <TypePill type={file.releaseType} />
-        </span>
-        <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs leading-4 whitespace-nowrap">
-          <span className="truncate">{line}</span>
-          {parts.map((part) => (
-            <span key={part} className="flex shrink-0 gap-1.5">
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{part}</span>
-            </span>
-          ))}
-        </span>
-      </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="text-muted-foreground"
-        aria-label={`Changelog of ${version}`}
-        onClick={() => onChangelog(file)}
-      >
-        Changelog
-      </Button>
-      <div className="flex justify-end">
-        {installing ? (
-          <Installing />
-        ) : installed ? (
-          <Installed>{wording.installed(null)}</Installed>
-        ) : readOnly ? null : !fits ? (
-          <Muted>{wording.unfit}</Muted>
-        ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label={`Install ${version}`}
-            disabled={blocked}
-            onClick={() => onInstall(file)}
-          >
-            Install
-          </Button>
-        )}
-      </div>
-    </ListRow>
-  );
-}
-
-function LoadingVersions() {
-  return (
-    <>
-      {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <ListRow key={index} className={VERSION_ROW}>
-          <div className="flex flex-col gap-1.5">
-            <Skeleton className="h-3.5 w-32" />
-            <Skeleton className="h-3 w-64" />
-          </div>
-          <Skeleton className="h-8 w-20" />
-          <div className="flex justify-end">
-            <Skeleton className="h-8 w-17" />
-          </div>
-        </ListRow>
-      ))}
-    </>
-  );
-}
-
-function Versions({
-  project,
-  detail,
-  blocked,
-  readOnly,
-  installing,
-  chosen,
-  failure,
-  wording,
-  versionLine,
-  fits,
-  onInstall,
-  onDismissFailure,
-}: {
-  project: DetailProject;
-  detail: Detail;
-  blocked: boolean;
-  readOnly: boolean;
-  installing: boolean;
-  chosen: string | null;
-  failure: string | null;
-  wording: DetailWording;
-  versionLine: (file: ContentFile) => string;
-  fits: (file: ContentFile) => boolean;
-  onInstall: (file: ContentFile) => void;
-  onDismissFailure: () => void;
-}) {
-  const versions = detail.versions;
-  const pagination = versions?.pagination ?? null;
-  const isFirst = detail.page === 0;
-  const isLast =
-    pagination === null || detail.page >= pagination.totalPages - 1;
-  return (
-    <>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {detail.versionsFailure ? (
-          <div className="flex h-full items-center justify-center p-6">
-            <Notice title={detail.versionsFailure}>
-              <Button variant="outline" size="sm" onClick={detail.retry}>
-                Try again
-              </Button>
-            </Notice>
-          </div>
-        ) : versions === null ? (
-          <LoadingVersions />
-        ) : versions.files.length === 0 ? (
-          <EmptyState>{wording.nothing}</EmptyState>
-        ) : (
-          versions.files.map((file) => (
-            <VersionRow
-              key={file.id}
-              file={file}
-              version={fileVersion(file, project.name, versions.target)}
-              line={versionLine(file)}
-              installed={file.id === detail.installed}
-              fits={fits(file)}
-              blocked={blocked || installing}
-              readOnly={readOnly}
-              installing={installing && file.id === chosen}
-              wording={wording}
-              onChangelog={detail.openChangelog}
-              onInstall={onInstall}
-            />
-          ))
-        )}
-      </div>
-      <FailureStrip failure={failure} onDismiss={onDismissFailure} />
-      <DialogBottom>
-        <p className="text-muted-foreground mr-auto text-xs">
-          {versions ? versionsFooter(versions.target) : ""}
-        </p>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isFirst || detail.versionsLoading}
-          onClick={() => detail.goTo(detail.page - 1)}
-        >
-          <ChevronLeft />
-          Previous
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isLast || detail.versionsLoading}
-          onClick={() => detail.goTo(detail.page + 1)}
-        >
-          Next
-          <ChevronRight />
-        </Button>
       </DialogBottom>
     </>
   );
@@ -753,7 +264,7 @@ export function ContentDetail({
   refreshKey,
   wording = CONTENT_WORDING,
   versionLine = fileNameOf,
-  fits = always,
+  fits = everyFileFits,
   releases = "alpha",
   leadStat,
   onBack,
@@ -828,7 +339,7 @@ export function ContentDetail({
           onDismissFailure={onDismissFailure}
         />
       ) : (
-        <Versions
+        <DetailVersions
           project={project}
           detail={detail}
           blocked={blocked}

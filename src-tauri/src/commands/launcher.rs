@@ -1,15 +1,36 @@
+use std::sync::{Mutex, PoisonError};
+
 use launcher_core::{
     config::{self, LauncherInfo},
+    crash::LastCrash,
     link,
     notes::{self, ReleaseNotes},
 };
-use tauri::{AppHandle, Manager};
+use launcher_game::{LogShare, UiReport};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
     error::{ShellError, ShellFailure},
     window,
 };
+
+pub struct PendingCrash(Mutex<Option<LastCrash>>);
+
+impl PendingCrash {
+    pub fn new(crash: Option<LastCrash>) -> Self {
+        Self(Mutex::new(crash))
+    }
+}
+
+#[tauri::command]
+pub fn crash_last_take(pending: State<'_, PendingCrash>) -> Option<LastCrash> {
+    pending
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+}
 
 #[tauri::command]
 pub fn launcher_info() -> LauncherInfo {
@@ -59,6 +80,11 @@ pub async fn release_notes_seen(app: AppHandle) -> Result<(), ShellFailure> {
 #[tauri::command]
 pub fn window_show(app: AppHandle) {
     window::show_main(&app);
+}
+
+#[tauri::command]
+pub fn log_frontend(share: State<'_, LogShare>, report: UiReport) {
+    report.write(&share);
 }
 
 #[tauri::command]

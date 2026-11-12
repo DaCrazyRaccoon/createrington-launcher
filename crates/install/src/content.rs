@@ -400,7 +400,6 @@ fn is_gone(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::NotFound
 }
 
-/// Of two files that both answer to one recorded path, the one that is the recorded file: by size, then by hash, then the one at the recorded path itself.
 fn recorded_one(claims: &[Claim], known: &Known) -> usize {
     let by_size: Vec<&Claim> = claims
         .iter()

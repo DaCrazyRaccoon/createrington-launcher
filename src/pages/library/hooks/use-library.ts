@@ -3,27 +3,27 @@ import type { MainAction } from "@/hooks/use-main-action";
 import { isTurnedAway, type Profile } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { ActiveDownload } from "@/lib/downloads";
+import { onRunningGame } from "@/lib/game";
 import { getPackState, type PackAction, type PackState } from "@/lib/install";
 import { listInstances, type Instance } from "@/lib/instances";
 import {
   byName,
   gameLine,
   getLastPlayed,
-  getRunningGame,
   newestPlays,
-  startedNow,
+  withPlayStart,
   statusTone,
   type StatusTone,
 } from "@/lib/library";
 import {
   actionOf,
-  asksSite,
+  canAskSite,
   buttonLabel,
-  doorOf,
+  refusalOf,
   percent,
   summary,
   type Activity,
-  type Door,
+  type Refusal,
 } from "@/lib/mainAction";
 import { modpackOf, type Modpack } from "@/lib/modpack";
 import {
@@ -44,7 +44,7 @@ export interface LibraryEntry {
   tone: StatusTone;
   progress: number | null;
   action: PackAction;
-  door: Door;
+  refusal: Refusal;
   behind: boolean;
   label: string;
   busy: boolean;
@@ -65,7 +65,6 @@ export interface Library {
 }
 
 const IDLE: Activity = { status: "idle" };
-const GAME_INTERVAL_MS = 2000;
 
 function workingKey(downloads: ActiveDownload[]): string {
   const working = downloads
@@ -91,7 +90,7 @@ export function useLibrary(
   const [states, setStates] = useState<Record<string, PackState>>({});
   const [played, setPlayed] = useState<Record<string, number>>({});
   const [playsRead, setPlaysRead] = useState(false);
-  const [polled, setPolled] = useState<string | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
   const working = workingKey(downloads);
   const [workingBefore, setWorkingBefore] = useState(working);
@@ -120,7 +119,7 @@ export function useLibrary(
           .forEach((instance) => {
             getPackState(
               instance.id,
-              asksSite(instance.origin, profile, curseforge),
+              canAskSite(instance.origin, profile, curseforge),
             )
               .then((state) => {
                 if (!stale) {
@@ -153,33 +152,15 @@ export function useLibrary(
     };
   }, [shown, asked, offered, player]);
 
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = () => {
-      getRunningGame()
-        .then((running) => {
-          if (!stopped) setPolled(running);
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          if (!stopped) timer = setTimeout(poll, GAME_INTERVAL_MS);
-        });
-    };
-    poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, []);
+  useEffect(() => onRunningGame(setRunning), []);
 
-  const playing = action.playing ? openId : polled === openId ? null : polled;
+  const playing = action.playing ? openId : running === openId ? null : running;
   const [playingBefore, setPlayingBefore] = useState(playing);
 
   if (playing !== playingBefore) {
     setPlayingBefore(playing);
     if (playing !== null) {
-      setPlayed((now) => startedNow(now, playing, Date.now()));
+      setPlayed((now) => withPlayStart(now, playing, Date.now()));
     }
   }
 
@@ -206,7 +187,7 @@ export function useLibrary(
         ? instances
         : [open, ...instances];
 
-  function entriesOf(): LibraryEntry[] | null {
+  function buildEntries(): LibraryEntry[] | null {
     if (listed === null) return null;
     return byName(
       listed.map((instance): LibraryEntry => {
@@ -225,7 +206,7 @@ export function useLibrary(
                 ? percent(action.progress)
                 : null,
             action: action.action,
-            door: action.door,
+            refusal: action.refusal,
             behind: action.behind,
             label: action.label,
             busy: action.busy,
@@ -240,7 +221,7 @@ export function useLibrary(
         const plays = playing === instance.id;
         const busy = run !== undefined || plays;
         const label = run ? "Installing" : plays ? "Stop" : null;
-        const door = doorOf(
+        const refusal = refusalOf(
           instance.origin.source === "createrington",
           membership,
           actionOf(pack),
@@ -256,9 +237,9 @@ export function useLibrary(
           tone: statusTone(actionOf(pack), busy, pack?.behind ?? false),
           progress: run ? percent(run.progress) : null,
           action: actionOf(pack),
-          door,
+          refusal,
           behind: pack?.behind ?? false,
-          label: label ?? buttonLabel(IDLE, pack, door),
+          label: label ?? buttonLabel(IDLE, pack, refusal),
           busy,
           playing: plays,
           known: pack !== null,
@@ -267,7 +248,7 @@ export function useLibrary(
     );
   }
 
-  const entries = entriesOf();
+  const entries = buildEntries();
 
   function featuredEntries(): FeaturedEntry[] | null {
     if (listed === null) return null;

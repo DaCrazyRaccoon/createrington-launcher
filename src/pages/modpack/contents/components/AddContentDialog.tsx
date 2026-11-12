@@ -1,56 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Button,
-  Checkbox,
-  cn,
   Dialog,
   DialogDescription,
   DialogTitle,
-  Skeleton,
   Tabs,
-  TabsList,
 } from "@createrington/ui";
-import {
-  DialogBottom as Footer,
-  DialogContent,
-  DialogTop as Header,
-} from "@/components/ui/dialog";
-import { Muted } from "@/components/ui/muted";
-import { EmptyState } from "@/components/ui/empty-state";
-import { ListRow } from "@/components/ui/list-row";
-import { Pill } from "@/components/ui/pill";
-import { RowLabel } from "@/components/ui/row";
-import { SearchField } from "@/components/ui/search-field";
-import {
-  SegmentTab,
-  UnderlineTab,
-  UnderlineTabsList,
-} from "@/components/ui/tabs";
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  ExternalLink,
-  LoaderCircle,
-} from "lucide-react";
+import { DialogContent, DialogTop as Header } from "@/components/ui/dialog";
+import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import {
   useAddContent,
   type AddContent,
-  type Confirmation,
 } from "@/pages/modpack/contents/hooks/use-add-content";
 import {
   detailsOfInstance,
-  formatCount,
-  formatSize,
   projectKey,
   SITE_LABELS,
-  targetLabel,
-  type ContentFile,
   type ContentHit,
   type ContentKind,
   type ContentSite,
-  type PlannedDependency,
 } from "@/lib/contents";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import {
@@ -59,22 +26,16 @@ import {
   type ContentPreferences,
   type ReleaseLevel,
 } from "@/lib/settings";
-import { openPage as open } from "@/lib/links";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { ContentIcon, PlannedFile, SiteDot } from "@/components/content-tiles";
-import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
+import { ConfirmationStep } from "@/pages/modpack/contents/components/ConfirmationStep";
 import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
 import { ImportContentTab } from "@/pages/modpack/contents/components/ImportContentTab";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
+import { SearchContentTab } from "@/pages/modpack/contents/components/SearchContentTab";
 import {
   useContentImport,
   type ContentImport,
 } from "@/pages/modpack/contents/hooks/use-content-import";
-import { Notice } from "@/components/ui/notice";
-import {
-  FiltersButton,
-  SortMenu,
-} from "@/pages/modpack/contents/components/SearchFilters";
 
 export interface DroppedFiles {
   paths: string[];
@@ -106,316 +67,6 @@ const KINDS: { id: ContentKind; label: string; noun: string }[] = [
 ];
 
 const IMPORT_TAB = "import";
-
-const LOADING_ROWS = 8;
-const ROW = "grid-cols-[minmax(0,1fr)_5.5rem_8.5rem]";
-
-type RowState = "install" | "planning" | "installing" | "pack" | "installed";
-
-function RowAction({
-  hit,
-  state,
-  blocked,
-  onInstall,
-}: {
-  hit: ContentHit;
-  state: RowState;
-  blocked: boolean;
-  onInstall: (hit: ContentHit) => void;
-}) {
-  switch (state) {
-    case "pack":
-      return <Muted>In modpack</Muted>;
-    case "installed":
-      return (
-        <Muted>
-          <Check className="text-success size-3.5" />
-          Installed
-        </Muted>
-      );
-    case "installing":
-      return (
-        <Muted>
-          <LoaderCircle className="size-3.5 animate-spin" />
-          Installing
-        </Muted>
-      );
-    case "planning":
-    case "install":
-      return (
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label={`Install ${hit.name}`}
-          disabled={blocked || state === "planning"}
-          onClick={() => onInstall(hit)}
-        >
-          {state === "planning" && <LoaderCircle className="animate-spin" />}
-          Install
-        </Button>
-      );
-  }
-}
-
-function HitRow({
-  hit,
-  state,
-  blocked,
-  onInstall,
-  onOpen,
-}: {
-  hit: ContentHit;
-  state: RowState;
-  blocked: boolean;
-  onInstall: (hit: ContentHit) => void;
-  onOpen: (hit: ContentHit) => void;
-}) {
-  return (
-    <ListRow
-      label={`Open the detail of ${hit.name}`}
-      className={ROW}
-      onOpen={() => onOpen(hit)}
-    >
-      <div className="flex min-w-0 items-center gap-3 pr-3 pl-5">
-        <ContentIcon
-          key={hit.iconUrl ?? ""}
-          sources={[hit.iconUrl]}
-          className="size-9"
-        />
-        <div className="flex min-w-0 flex-col">
-          <span className="flex min-w-0 items-center gap-2 leading-[18px]">
-            <span className="truncate font-medium">{hit.name}</span>
-            {hit.author && (
-              <span className="text-muted-foreground shrink-0 text-xs">
-                {hit.author}
-              </span>
-            )}
-          </span>
-          <span className="text-muted-foreground h-4 truncate text-xs leading-4">
-            {hit.summary}
-          </span>
-        </div>
-      </div>
-      <div className="text-muted-foreground flex items-center justify-end gap-1 pr-3 text-[13px] tabular-nums">
-        <Download className="size-3.5 shrink-0" />
-        {formatCount(hit.downloads)}
-      </div>
-      <div className="flex justify-end pr-5">
-        <RowAction
-          hit={hit}
-          state={state}
-          blocked={blocked}
-          onInstall={onInstall}
-        />
-      </div>
-    </ListRow>
-  );
-}
-
-function LoadingRows() {
-  return (
-    <>
-      {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <ListRow key={index} className={ROW}>
-          <div className="flex items-center gap-3 pr-3 pl-5">
-            <Skeleton className="size-9 rounded-md" />
-            <div className="flex flex-col gap-1.5">
-              <Skeleton className="h-3.5 w-40" />
-              <Skeleton className="h-3 w-64" />
-            </div>
-          </div>
-          <div className="flex justify-end pr-3">
-            <Skeleton className="h-3.5 w-10" />
-          </div>
-          <div className="flex justify-end pr-5">
-            <Skeleton className="h-8 w-17" />
-          </div>
-        </ListRow>
-      ))}
-    </>
-  );
-}
-
-function dependencyName(dependency: PlannedDependency): string {
-  return dependency.project?.name ?? dependency.projectId;
-}
-
-function DependencyRow({
-  dependency,
-  chosen,
-  onToggle,
-}: {
-  dependency: PlannedDependency;
-  chosen: boolean;
-  onToggle: (projectId: string) => void;
-}) {
-  const name = dependencyName(dependency);
-  const icon = (
-    <ContentIcon
-      key={dependency.project?.iconUrl ?? ""}
-      sources={[dependency.project?.iconUrl ?? null]}
-      className="size-8"
-    />
-  );
-  const title = (
-    <span className="flex min-w-0 items-center gap-2 leading-[18px]">
-      <span className="truncate font-medium">{name}</span>
-      {dependency.project?.author && (
-        <span className="text-muted-foreground shrink-0 text-xs">
-          {dependency.project.author}
-        </span>
-      )}
-    </span>
-  );
-  const grid =
-    "group/art grid h-12 grid-cols-[1rem_2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-md pr-3 pl-2";
-  const line = (text: string) => (
-    <span className="text-muted-foreground flex h-5 min-w-0 items-center gap-1.5 text-xs">
-      <Pill tone={dependency.required ? "primary" : "neutral"}>
-        {dependency.required ? "Required" : "Optional"}
-      </Pill>
-      <span className="truncate">{text}</span>
-    </span>
-  );
-
-  switch (dependency.state) {
-    case "install":
-      return (
-        <RowLabel className={grid}>
-          <Checkbox
-            checked={chosen}
-            aria-label={`Install ${name}`}
-            onCheckedChange={() => onToggle(dependency.projectId)}
-          />
-          {icon}
-          <span className="flex min-w-0 flex-col">
-            {title}
-            {line(dependency.file.fileName)}
-          </span>
-          <span className="text-muted-foreground text-[13px] tabular-nums">
-            {formatSize(dependency.file.size)}
-          </span>
-        </RowLabel>
-      );
-    case "present":
-      return (
-        <div className={grid}>
-          <Check className="text-success size-4" />
-          {icon}
-          <span className="flex min-w-0 flex-col">
-            {title}
-            {line(dependency.path.slice(dependency.path.indexOf("/") + 1))}
-          </span>
-          <Muted>In modpack</Muted>
-        </div>
-      );
-    case "manual":
-      return (
-        <div className={grid}>
-          <span />
-          {icon}
-          <span className="flex min-w-0 flex-col">
-            {title}
-            {line(`${dependency.fileName}, download it from its page`)}
-          </span>
-          <Button
-            variant="ghost"
-            size="xs"
-            aria-label={`Open the page of ${name}`}
-            onClick={() => open(dependency.pageUrl)}
-          >
-            <ExternalLink />
-            Open page
-          </Button>
-        </div>
-      );
-    case "unfit":
-      return (
-        <div className={grid}>
-          <span />
-          {icon}
-          <span className="flex min-w-0 flex-col">
-            {title}
-            {line("no file fits this instance")}
-          </span>
-          <Muted>Not available</Muted>
-        </div>
-      );
-  }
-}
-
-function ConfirmationStep({
-  confirmation,
-  blocked,
-  onToggle,
-  onBack,
-  onInstall,
-}: {
-  confirmation: Confirmation;
-  blocked: boolean;
-  onToggle: (projectId: string) => void;
-  onBack: () => void;
-  onInstall: () => void;
-}) {
-  const { plan, chosen } = confirmation;
-  const files: ContentFile[] = [plan.file];
-  for (const dependency of plan.dependencies) {
-    if (dependency.state === "install" && chosen.has(dependency.projectId)) {
-      files.push(dependency.file);
-    }
-  }
-  const bytes = files.reduce((sum, file) => sum + file.size, 0);
-  return (
-    <>
-      <Header>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Back to the results"
-          className="text-muted-foreground -ml-2.5"
-          onClick={onBack}
-        >
-          <ChevronLeft className="size-[18px]" />
-        </Button>
-        <DialogTitle className="ml-1 text-base font-semibold">
-          Install {plan.project.name}
-        </DialogTitle>
-        <DialogDescription className="sr-only">
-          What comes along with {plan.project.name}
-        </DialogDescription>
-      </Header>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-        <PlannedFile project={plan.project} file={plan.file} />
-        <div className="flex flex-col gap-0.5">
-          <p className="text-muted-foreground mb-1.5 text-[13px]">
-            {plan.project.name} works with these. Required ones are ticked,
-            untick anything you do not want.
-          </p>
-          {plan.dependencies.map((dependency) => (
-            <DependencyRow
-              key={dependency.projectId}
-              dependency={dependency}
-              chosen={chosen.has(dependency.projectId)}
-              onToggle={onToggle}
-            />
-          ))}
-        </div>
-      </div>
-      <Footer>
-        <p className="text-muted-foreground mr-auto text-xs tabular-nums">
-          {files.length} {files.length === 1 ? "file" : "files"},{" "}
-          {formatSize(bytes)} to download
-        </p>
-        <Button variant="outline" size="sm" onClick={onBack}>
-          Cancel
-        </Button>
-        <Button size="sm" disabled={blocked} onClick={onInstall}>
-          Install
-        </Button>
-      </Footer>
-    </>
-  );
-}
 
 function AddContentBody({
   instance,
@@ -512,19 +163,10 @@ function AddContentSteps({
   onOpenSettings: () => void;
 }) {
   const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const resultsKey = add.resultsKey;
   const asked = useMemo(() => detailsOfInstance(instance), [instance]);
-
-  useEffect(() => {
-    list.current?.scrollTo({ top: 0 });
-  }, [resultsKey]);
 
   const noun = KINDS.find((kind) => kind.id === add.kind)?.noun ?? "";
   const unavailable = noCurseforge && add.site === "curseforge";
-  const pagination = add.results?.pagination ?? null;
-  const isFirst = add.page === 0;
-  const isLast = pagination === null || add.page >= pagination.totalPages - 1;
 
   const header = (
     <Header>
@@ -582,14 +224,6 @@ function AddContentSteps({
     );
   }
 
-  const stateOf = (hit: ContentHit): RowState => {
-    const key = projectKey(hit);
-    if (add.installing === key) return "installing";
-    if (add.installedNow.has(key)) return "installed";
-    if (hit.installed) return hit.installed.custom ? "installed" : "pack";
-    if (add.planning === key) return "planning";
-    return "install";
-  };
   const rowBlocked =
     blocked || add.installing !== null || add.planning !== null;
 
@@ -616,103 +250,18 @@ function AddContentSteps({
     );
   }
 
-  const footerText = add.results
-    ? `For ${targetLabel(add.results.target)}`
-    : "";
-
   return (
     <>
       {header}
-      <div className="flex shrink-0 items-center gap-3 px-5 py-3">
-        {sites.length > 1 && (
-          <Tabs
-            value={add.site}
-            className="contents"
-            onValueChange={(next) => add.setSite(next as ContentSite)}
-          >
-            <TabsList aria-label="Site" className="h-8 p-0.5">
-              {sites.map((id) => (
-                <SegmentTab key={id} value={id}>
-                  <SiteDot site={id} />
-                  {SITE_LABELS[id]}
-                </SegmentTab>
-              ))}
-            </TabsList>
-          </Tabs>
-        )}
-        <SearchField
-          autoFocus
-          value={add.text}
-          label={`Search ${noun} on ${SITE_LABELS[add.site]}`}
-          placeholder={`Search ${noun} on ${SITE_LABELS[add.site]}`}
-          className="min-w-0 flex-1"
-          disabled={unavailable}
-          onChange={add.setText}
-          onSubmit={add.submit}
-        />
-        <div
-          className={cn("flex items-center gap-3", unavailable && "invisible")}
-        >
-          <SortMenu add={add} />
-          <FiltersButton add={add} />
-        </div>
-      </div>
-      <div
-        ref={list}
-        className="border-border min-h-0 flex-1 overflow-y-auto border-t"
-      >
-        {unavailable ? (
-          <div className="flex justify-center px-4 py-8">
-            <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
-          </div>
-        ) : add.failure ? (
-          <div className="flex h-full items-center justify-center p-6">
-            <Notice title={add.failure}>
-              <Button variant="outline" size="sm" onClick={add.dismissFailure}>
-                Dismiss
-              </Button>
-            </Notice>
-          </div>
-        ) : add.results === null ? (
-          <LoadingRows />
-        ) : add.results.projects.length === 0 ? (
-          <EmptyState>Nothing matches.</EmptyState>
-        ) : (
-          <div className={cn(add.loading && "opacity-60")}>
-            {add.results.projects.map((hit) => (
-              <HitRow
-                key={projectKey(hit)}
-                hit={hit}
-                state={stateOf(hit)}
-                blocked={rowBlocked || add.loading}
-                onInstall={add.install}
-                onOpen={setDetailOf}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-      <Footer>
-        <p className="text-muted-foreground mr-auto text-xs">{footerText}</p>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isFirst || add.loading}
-          onClick={() => add.goTo(add.page - 1)}
-        >
-          <ChevronLeft />
-          Previous
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isLast || add.loading}
-          onClick={() => add.goTo(add.page + 1)}
-        >
-          Next
-          <ChevronRight />
-        </Button>
-      </Footer>
+      <SearchContentTab
+        add={add}
+        sites={sites}
+        noun={noun}
+        unavailable={unavailable}
+        rowBlocked={rowBlocked}
+        onOpen={setDetailOf}
+        onOpenSettings={onOpenSettings}
+      />
     </>
   );
 }
