@@ -352,6 +352,17 @@ export class SunlitRenderer extends StructureRenderer {
 
   dispose(): void {
     const gl = this.gl;
+    for (const part of this.parts) {
+      for (const set of [part.culled, part.whole]) {
+        for (const faces of set) this.free(faces);
+      }
+      part.culled = [];
+      part.whole = [];
+      part.drawn = null;
+    }
+    this.disableArrays();
+    gl.deleteBuffer(this.indices);
+    gl.deleteTexture(this.atlas());
     gl.deleteFramebuffer(this.shadowFramebuffer);
     gl.deleteRenderbuffer(this.shadowDepth);
     gl.deleteTexture(this.shadowMap);
