@@ -1,17 +1,23 @@
 import type { mat4 } from "gl-matrix";
-import type { BlockPos } from "deepslate/core";
+import type { BlockPos, BlockState } from "deepslate/core";
+import type { NbtCompound } from "deepslate/nbt";
 import type { Mesh } from "deepslate/render";
 
 export type OpaqueAt = (x: number, y: number, z: number) => boolean;
-
-export type MaterialAt = (x: number, y: number, z: number) => number;
 
 export interface Extent {
   low: [number, number, number];
   high: [number, number, number];
 }
 
-export type BlockFinish = (mesh: Mesh, pos: BlockPos) => void;
+export interface MeshedBlock {
+  pos: BlockPos;
+  state: BlockState;
+  palette: number;
+  nbt?: NbtCompound;
+}
+
+export type PaletteFinish = (mesh: Mesh, palette: number) => void;
 
 export type WetAt = (x: number, y: number, z: number) => boolean;
 
@@ -23,17 +29,15 @@ export interface Water {
 
 export type CellOf = (x: number, y: number, z: number) => number;
 
-export interface Lighting {
-  extent: Extent;
+export interface PartLighting {
   opaqueAt: OpaqueAt;
-  materialAt: MaterialAt;
-  adjust?: BlockFinish;
+  paletteAt: (x: number, y: number, z: number) => number;
+  stateOf: (palette: number) => BlockState;
+  materialOf: (palette: number) => number;
+  adjust?: PaletteFinish;
   water?: Water;
   cellOf?: CellOf;
-  keepsEveryFace?: () => boolean;
 }
-
-export type PartLighting = Omit<Lighting, "extent">;
 
 export interface Animated {
   build: number;

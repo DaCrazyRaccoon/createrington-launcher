@@ -1,5 +1,4 @@
 import { BlockState, Identifier } from "deepslate/core";
-import { Mesh } from "deepslate/render";
 import { meshBytes, rowOf, type SchematicView } from "../schematics";
 import type { Look } from "../theme";
 import {
@@ -80,6 +79,7 @@ export interface Scene {
 }
 
 const FRAME_BUDGET_MS = 8;
+const EVERY_FACE_BUDGET_BYTES = 128 * 1024 * 1024;
 const FLOOR_REACH = 1_000_000;
 const FLOOR: Box = {
   min: [-FLOOR_REACH, -1, -FLOOR_REACH],
@@ -158,7 +158,7 @@ export async function createScene(
   );
   const shifts = view.palette.map(shiftOf);
   await nextFrame();
-  let keepingEveryFace = false;
+  let everyFace = false;
   let order: AnimationKind | null = null;
   let timeline: Timeline = timelineOf([], new Float32Array());
   let shownUpTo = ALL_SHOWN.build;
@@ -192,16 +192,13 @@ export async function createScene(
   function lightingOf(grid: Grid): PartLighting {
     return {
       opaqueAt: grid.opaqueAt,
-      materialAt: (x, y, z) => {
-        const placed = grid.byKey.get(grid.keyOf(x, y, z));
-        return placed ? materialOf[placed.palette] : -1;
-      },
-      adjust: (mesh, pos) => {
-        const placed = grid.byKey.get(grid.keyOf(pos[0], pos[1], pos[2]));
-        if (!placed) return;
-        const swapped = swaps[placed.palette];
+      paletteAt: grid.paletteAt,
+      stateOf: (palette) => states[palette],
+      materialOf: (palette) => materialOf[palette],
+      adjust: (mesh, palette) => {
+        const swapped = swaps[palette];
         if (swapped.length > 0) swapTextures(mesh, swapped);
-        const shift = shifts[placed.palette];
+        const shift = shifts[palette];
         if (shift) mesh.transform(shift);
       },
       water: {
@@ -213,7 +210,6 @@ export async function createScene(
         }),
       },
       cellOf: grid.keyOf,
-      keepsEveryFace: () => keepingEveryFace,
     };
   }
 
@@ -258,20 +254,18 @@ export async function createScene(
     main.structure,
     resources,
     { chunkSize: CHUNK, useInvisibleBlockBuffer: false },
-    { extent, ...lightingOf(main) },
+    extent,
   );
   for (const grid of grids) {
-    if (grid.placement) {
-      renderer.addPart(grid.structure, lightingOf(grid), grid.placement);
-    }
-    renderer.useFastMeshes(
+    renderer.addPart(
+      grid.size,
+      lightingOf(grid),
+      grid.placement,
       grid.chunks.map((chunk) => chunk.pos),
-      grid.index,
     );
   }
   let theme: Look = "dark";
-  const floor = floorMesh(gl, new Mesh(), width, length, FLOOR_LINE[theme]);
-  (renderer as unknown as { gridMesh: Mesh }).gridMesh = floor;
+  const floor = floorMesh(gl, renderer.floor, width, length, FLOOR_LINE[theme]);
   let disposed = false;
   const queue = new Set<Chunk>();
   let worker: Promise<void> | null = null;
@@ -281,10 +275,8 @@ export async function createScene(
       const started = performance.now();
       for (const chunk of queue) {
         queue.delete(chunk);
-        const grid = grids[chunk.grid];
-        grid.current = chunk;
-        renderer.updateStructureBuffers([chunk.pos], grid.index);
-        grid.current = null;
+        if (renderer.hasChunk(chunk.grid, chunk.slot, everyFace)) continue;
+        renderer.buildChunk(chunk.grid, chunk.slot, chunk.blocks, everyFace);
         if (performance.now() - started >= FRAME_BUDGET_MS) break;
       }
       onBuilt?.();
@@ -292,8 +284,12 @@ export async function createScene(
     }
   }
 
-  function build(list: Chunk[]): Promise<void> {
-    for (const chunk of list) queue.add(chunk);
+  function build(): Promise<void> {
+    for (const chunk of chunks) {
+      if (!renderer.hasChunk(chunk.grid, chunk.slot, everyFace)) {
+        queue.add(chunk);
+      }
+    }
     if (!worker) {
       worker = work().finally(() => {
         worker = null;
@@ -304,7 +300,7 @@ export async function createScene(
 
   await nextFrame();
   return {
-    built: build(chunks),
+    built: build(),
     draw(camera, drawWidth, drawHeight, withFloor = false, opaque = false) {
       if (disposed) return;
       renderer.aspect = drawWidth / Math.max(1, drawHeight);
@@ -329,18 +325,24 @@ export async function createScene(
       });
       renderer.setSun(frame.sun === null ? null : sunAt(frame.sun));
       const hiding = frame.build < 1 || frame.explode > 0;
-      if (hiding && !keepingEveryFace) {
-        keepingEveryFace = true;
-        return build(chunks);
+      if (hiding && !everyFace) {
+        everyFace = true;
+        renderer.showEveryFace(true);
+        return build();
       }
       return worker ?? Promise.resolve();
     },
     settle() {
-      if (!keepingEveryFace || shownUpTo < 1) {
+      if (!everyFace || shownUpTo < 1) {
         return worker ?? Promise.resolve();
       }
-      keepingEveryFace = false;
-      return build(chunks);
+      everyFace = false;
+      renderer.showEveryFace(false);
+      return build().then(() => {
+        if (!everyFace && !disposed) {
+          renderer.trimEveryFace(EVERY_FACE_BUDGET_BYTES);
+        }
+      });
     },
     duration(kind) {
       return durationOf(kind, shape);

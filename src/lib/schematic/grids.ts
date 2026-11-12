@@ -16,6 +16,7 @@ export interface Chunk {
   pos: vec3;
   blocks: Placed[];
   grid: number;
+  slot: number;
 }
 
 export interface PaletteLook {
@@ -35,10 +36,10 @@ export interface Grid {
   chunks: Chunk[];
   blocks: Placed[];
   cells: number[];
-  current: Chunk | null;
   appear: Float32Array | null;
   keyOf: (x: number, y: number, z: number) => number;
   inside: (x: number, y: number, z: number) => boolean;
+  paletteAt: (x: number, y: number, z: number) => number;
   opaqueAt: OpaqueAt;
   wetAt: OpaqueAt;
   soakedAt: OpaqueAt;
@@ -46,6 +47,7 @@ export interface Grid {
 }
 
 export const CHUNK = 8;
+const EMPTY = -1;
 const DRY = 0;
 const WET = 1;
 const SOAKED = 2;
@@ -70,6 +72,7 @@ export function layOut(
   const chunkMap = new Map<number, Chunk>();
   const opaqueGrid = new Uint8Array(width * height * length);
   const wetGrid = new Uint8Array(width * height * length);
+  const paletteGrid = new Int32Array(width * height * length).fill(EMPTY);
   const cells: number[] = [];
   const all: Placed[] = [];
   for (let at = 0; at + 3 < blocks.length; at += 4) {
@@ -84,6 +87,7 @@ export function layOut(
     cells.push(key);
     all.push(placed);
     byKey.set(key, placed);
+    paletteGrid[key] = state;
     if (look.hides[state]) opaqueGrid[key] = 1;
     if (look.wet[state]) wetGrid[key] = look.soaked[state] ? SOAKED : WET;
     const pos: vec3 = [
@@ -94,7 +98,7 @@ export function layOut(
     const chunkKey = chunkKeyOf(pos[0], pos[1], pos[2]);
     let chunk = chunkMap.get(chunkKey);
     if (!chunk) {
-      chunk = { pos, blocks: [], grid: index };
+      chunk = { pos, blocks: [], grid: index, slot: chunkMap.size };
       chunkMap.set(chunkKey, chunk);
     }
     chunk.blocks.push(placed);
@@ -108,17 +112,18 @@ export function layOut(
     chunks: [...chunkMap.values()],
     blocks: all,
     cells,
-    current: null,
     appear: null,
     keyOf,
     inside,
+    paletteAt: (x, y, z) =>
+      inside(x, y, z) ? paletteGrid[keyOf(x, y, z)] : EMPTY,
     opaqueAt: (x, y, z) => inside(x, y, z) && opaqueGrid[keyOf(x, y, z)] === 1,
     wetAt: (x, y, z) => inside(x, y, z) && wetGrid[keyOf(x, y, z)] !== DRY,
     soakedAt: (x, y, z) =>
       inside(x, y, z) && wetGrid[keyOf(x, y, z)] === SOAKED,
     structure: {
       getSize: (): BlockPos => [width, height, length],
-      getBlocks: () => grid.current?.blocks ?? [],
+      getBlocks: () => [],
       getBlock: (pos: BlockPos) =>
         inside(...pos) ? (byKey.get(keyOf(...pos)) ?? null) : null,
     },
