@@ -37,7 +37,14 @@ import { copycatStateName, copycatTag, installCopycats } from "./copycats";
 import { CHUNK, layOut, type Chunk, type Grid } from "./grids";
 import type { PartLighting } from "./lighting";
 import { loadAtlas, resourcesOf } from "./materials";
-import { installParts, partsTag, swapTextures, textureSwaps } from "./parts";
+import {
+  drawnName,
+  installParts,
+  partsTag,
+  shiftOf,
+  swapTextures,
+  textureSwaps,
+} from "./parts";
 import { blockShapes, WHOLE_BLOCK } from "./shapes";
 import { BACKDROP, FLOOR_LINE, floorMesh, SceneRenderer } from "./stage";
 import { cellAround, placementOf, rayInto } from "./subLevels";
@@ -101,7 +108,9 @@ export async function createScene(
   const states = view.palette.map(
     (block) =>
       new BlockState(
-        Identifier.parse(copycatStateName(block, translucent)),
+        Identifier.parse(
+          drawnName(block, copycatStateName(block, translucent)),
+        ),
         block.properties,
       ),
   );
@@ -147,6 +156,7 @@ export async function createScene(
   const swaps = view.palette.map((block) =>
     textureSwaps(block.swappedTextures, resources),
   );
+  const shifts = view.palette.map(shiftOf);
   await nextFrame();
   let keepingEveryFace = false;
   let order: AnimationKind | null = null;
@@ -186,10 +196,13 @@ export async function createScene(
         const placed = grid.byKey.get(grid.keyOf(x, y, z));
         return placed ? materialOf[placed.palette] : -1;
       },
-      retexture: (mesh, pos) => {
+      adjust: (mesh, pos) => {
         const placed = grid.byKey.get(grid.keyOf(pos[0], pos[1], pos[2]));
-        const swapped = placed && swaps[placed.palette];
-        if (swapped && swapped.length > 0) swapTextures(mesh, swapped);
+        if (!placed) return;
+        const swapped = swaps[placed.palette];
+        if (swapped.length > 0) swapTextures(mesh, swapped);
+        const shift = shifts[placed.palette];
+        if (shift) mesh.transform(shift);
       },
       water: {
         wetAt: grid.wetAt,

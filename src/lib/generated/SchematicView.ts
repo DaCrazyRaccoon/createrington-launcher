@@ -50,7 +50,7 @@ export type SchematicView = {
    */
   subLevels: Array<SubLevel>;
   /**
-   * What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all, and for the entities of the main structure an item frame with its item, an armor stand with what it wears, a blueprint, a diagram, and glue by its durability. None of the sub-levels and none of what a contraption carries: the cannon prints neither.
+   * What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a shaft or a pipe with the bracket that holds it, a strut by the length of its beams, a double slab as two, a door or a bed once, a block no item places not at all, and for the entities of the main structure an item frame with its item, an armor stand with what it wears, a blueprint, a diagram, and glue by its durability. None of the sub-levels and none of what a contraption carries: the cannon prints neither.
    */
   items: Array<ItemCount>;
   /**
@@ -66,7 +66,7 @@ export type SchematicView = {
    */
   icons: { [key in string]: string };
   /**
-   * The triangles of every part model the game reads from an OBJ file, by full ID, as stretches of `mesh_data`. An OBJ model only a blockstate names is not drawn, so it is left out.
+   * The triangles of every part model the window is not handed as boxes, by full ID, as stretches of `mesh_data`: one the game reads from an OBJ file, and what the launcher builds as a mod does in code, the beams of a strut and a More Girder copycat painted with what it copies. An OBJ model only a blockstate names is not drawn, so it is left out.
    */
   meshes: { [key in string]: Array<MeshGroup> };
   /**

@@ -17,14 +17,7 @@ interface Finishing {
 export function finishWith(
   builder: ChunkBuilder,
   resources: Resources,
-  {
-    opaqueAt,
-    materialAt,
-    retexture,
-    water,
-    cellOf,
-    keepsEveryFace,
-  }: PartLighting,
+  { opaqueAt, materialAt, adjust, water, cellOf, keepsEveryFace }: PartLighting,
 ): void {
   const hooked = builder as unknown as Finishing;
   const finish = hooked.finishChunkMesh;
@@ -41,7 +34,7 @@ export function finishWith(
       : needsCull.call(builder, block, dir);
   };
   hooked.finishChunkMesh = (mesh, pos) => {
-    retexture?.(mesh, pos);
+    adjust?.(mesh, pos);
     const [x, y, z] = pos;
     if (water?.soakedAt(x, y, z)) {
       takeWater(mesh, water.tiles);

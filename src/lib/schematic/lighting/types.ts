@@ -27,7 +27,7 @@ export interface Lighting {
   extent: Extent;
   opaqueAt: OpaqueAt;
   materialAt: MaterialAt;
-  retexture?: BlockFinish;
+  adjust?: BlockFinish;
   water?: Water;
   cellOf?: CellOf;
   keepsEveryFace?: () => boolean;
