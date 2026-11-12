@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BlockDefinition, BlockModel, Cull } from "deepslate/render";
 import { BlockState, Identifier } from "deepslate/core";
 import {
+  drawnName,
   meshPieces,
   objVariantsMesh,
   partsMesh,
@@ -196,6 +197,7 @@ describe("partsTag", () => {
       materials: {},
       swappedTextures: {},
       shift: null,
+      partsOnly: false,
       listedAs: null,
     };
     expect(partsTag({ ...block, parts: [] })).toBeUndefined();
@@ -216,11 +218,32 @@ describe("shiftOf", () => {
       materials: {},
       parts: [],
       swappedTextures: {},
+      partsOnly: false,
       listedAs: null,
     };
     expect(shiftOf({ ...block, shift: null })).toBeNull();
     const shift = shiftOf({ ...block, shift: [0, -0.0625, 0] });
     expect([...(shift ?? [])].slice(12, 15)).toEqual([0, -0.0625, 0]);
+  });
+});
+
+describe("drawnName", () => {
+  it("names no blockstate for a block its parts draw all of", () => {
+    const block = {
+      name: "createmoregirder:brass_beam",
+      properties: {},
+      materials: {},
+      parts: [],
+      swappedTextures: {},
+      shift: null,
+      listedAs: null,
+    };
+    expect(drawnName({ ...block, partsOnly: false }, block.name)).toBe(
+      "createmoregirder:brass_beam",
+    );
+    expect(drawnName({ ...block, partsOnly: true }, block.name)).toBe(
+      "createmoregirder:brass_beam/parts",
+    );
   });
 });
 

@@ -6,6 +6,22 @@ use super::{follow, full_id, MAX_PARENTS};
 
 /// The models the viewer draws for one set of a blockstate's properties, picked as deepslate's `getModelVariants` picks them, so a mesh is built for exactly the model the window asks for: with `variants`, the first key in the JSON's order whose every `key=value` holds (`""` holds for every state), else each multipart piece whose `when` holds; the first option of a weighted list. Nothing when deepslate would fail on the blockstate.
 pub(super) fn models_for(state: &Value, properties: &BTreeMap<String, String>) -> Vec<String> {
+    variants_for(state, properties)
+        .into_iter()
+        .map(|variant| variant.model)
+        .collect()
+}
+
+/// A model a blockstate draws for a state, and the quarter turns about x and y it draws it with, in degrees.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Variant {
+    pub(crate) model: String,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+}
+
+/// As `models_for`, each model with the turns its variant gives it.
+pub(crate) fn variants_for(state: &Value, properties: &BTreeMap<String, String>) -> Vec<Variant> {
     let entries: Vec<&Value> = if let Some(variants) = state.get("variants") {
         variants
             .as_object()
@@ -42,7 +58,12 @@ pub(super) fn models_for(state: &Value, properties: &BTreeMap<String, String>) -
                 Value::Array(options) => options.first()?,
                 other => other,
             };
-            first.get("model")?.as_str().map(str::to_owned)
+            let turn = |key: &str| first.get(key).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            Some(Variant {
+                model: first.get("model")?.as_str()?.to_owned(),
+                x: turn("x"),
+                y: turn("y"),
+            })
         })
         .collect()
 }

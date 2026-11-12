@@ -38,6 +38,7 @@ import { CHUNK, layOut, type Chunk, type Grid } from "./grids";
 import type { PartLighting } from "./lighting";
 import { loadAtlas, resourcesOf } from "./materials";
 import {
+  drawnName,
   installParts,
   partsTag,
   shiftOf,
@@ -107,7 +108,9 @@ export async function createScene(
   const states = view.palette.map(
     (block) =>
       new BlockState(
-        Identifier.parse(copycatStateName(block, translucent)),
+        Identifier.parse(
+          drawnName(block, copycatStateName(block, translucent)),
+        ),
         block.properties,
       ),
   );

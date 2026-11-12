@@ -5,7 +5,10 @@ use std::{
 
 use flate2::read::GzDecoder;
 
-use crate::struts::{self, Beam, Facing, Peer, Strut};
+use crate::{
+    girders::Girder,
+    struts::{self, Beam, Facing, Peer, Strut},
+};
 
 mod entities;
 
@@ -89,6 +92,8 @@ pub(crate) struct State {
     pub(crate) flaps: Option<u8>,
     /// For a strut, the beams it holds.
     pub(crate) strut: Option<Strut>,
+    /// For a girder, what the blocks around it add to its look.
+    pub(crate) girder: Option<Girder>,
     /// The bracket that holds a shaft, a cogwheel or a pipe, as the block state its data names.
     pub(crate) bracket: Option<Material>,
     /// Which way a More Girder copycat turns the faces of the block it copies, and its copycat bracket those of its own: two numbers of 0 to 5.

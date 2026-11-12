@@ -37,6 +37,12 @@ export function partsTag(block: PaletteBlock): NbtCompound | undefined {
     : undefined;
 }
 
+const PARTS_ONLY = "/parts";
+
+export function drawnName(block: PaletteBlock, name: string): string {
+  return block.partsOnly ? `${block.name}${PARTS_ONLY}` : name;
+}
+
 export function shiftOf(block: PaletteBlock): mat4 | null {
   return block.shift ? mat4.fromTranslation(mat4.create(), block.shift) : null;
 }

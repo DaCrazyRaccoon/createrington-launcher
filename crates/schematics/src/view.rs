@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::{
     assets::{self, Index, Items},
-    atlas, belts, bogeys, checklist, flaps, frogports,
+    atlas, belts, bogeys, checklist, flaps, frogports, girders,
     kept::{Kept, Key},
     obj,
     pose::Pose,
@@ -26,8 +26,10 @@ pub struct PaletteBlock {
     pub properties: BTreeMap<String, String>,
     /// For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property. A block held by a copycat bracket names under `bracket` what that bracket copies.
     pub materials: BTreeMap<String, Material>,
-    /// The models its mod draws for the block in code, such as a train bogey's frame and wheels, or the beams a strut holds.
+    /// The models its mod draws for the block in code, such as a train bogey's frame and wheels, the beams a strut holds, or the bracket under a shaft.
     pub parts: Vec<Part>,
+    /// Whether its parts draw all of it, so the models its blockstate names are left out: a pole in a stack of beam girders wears a model of its own.
+    pub parts_only: bool,
     /// How far the block and its parts are drawn from its place, in blocks along x, y and z, or `None` when they are drawn in it: a strut on the long side of a lying girder sits a sixteenth deeper in that girder.
     pub shift: Option<[f32; 3]>,
     /// The textures its mod draws in place of others on the block and its parts, by the texture a model names, such as a dyed belt's colour.
@@ -174,6 +176,8 @@ pub(super) fn view(
     if !swaps.is_empty() {
         swap::apply(&mut structure, swaps, &targets(index, swaps));
     }
+    let mut item_ids = Items::of(index);
+    girders::settle(&mut structure, &mut |name| item_ids.is_whole_cube(name));
     let moving = structure.moving_blocks();
     let used: BTreeSet<usize> = std::iter::once(structure.blocks.as_slice())
         .chain(moving.iter().copied())
@@ -258,7 +262,35 @@ pub(super) fn view(
             transform: Pose::IDENTITY.translate(-x, -y, -z).columns().to_vec(),
         });
     }
-    let mut item_ids = Items::of(index);
+    let as_items = drawn_as_items(&structure, &parts);
+    for (index, state) in structure.palette.iter().enumerate() {
+        let held_by = state.bracket.iter().flat_map(|bracket| {
+            item_ids
+                .variants(&bracket.name, &bracket.properties)
+                .into_iter()
+                .map(|variant| {
+                    let pose = Pose::IDENTITY
+                        .center()
+                        .rotate_y(-variant.y)
+                        .rotate_x(-variant.x)
+                        .uncenter();
+                    (assets::full_id(&variant.model), pose)
+                })
+        });
+        let added: Vec<Part> =
+            girders::parts(&state.name, &state.properties, state.girder.as_ref())
+                .into_iter()
+                .chain(held_by)
+                .map(|(model, pose)| Part {
+                    model,
+                    transform: pose.columns().to_vec(),
+                })
+                .collect();
+        if used.contains(&index) {
+            part_models.extend(added.iter().map(|part| part.model.clone()));
+        }
+        parts[index].extend(added);
+    }
     let mut checklist = checklist::of(&structure.palette, &[&structure.blocks], &mut |id| {
         item_ids.has(id)
     });
@@ -298,7 +330,7 @@ pub(super) fn view(
     let mut resolved = assets::resolve(
         item_ids,
         &names,
-        &drawn_as_items(&structure, &parts),
+        &as_items,
         &used_states,
         &part_models,
         &swapped_in,
@@ -359,6 +391,7 @@ pub(super) fn view(
             .map(
                 |((((state, parts), swapped_textures), listed_as), shift)| PaletteBlock {
                     parts,
+                    parts_only: girders::replaces_own_models(state.girder.as_ref()),
                     shift,
                     listed_as,
                     swapped_textures: swapped_textures

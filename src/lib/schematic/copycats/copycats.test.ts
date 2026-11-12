@@ -62,6 +62,7 @@ function copycat(
     parts: [],
     swappedTextures: {},
     shift: null,
+    partsOnly: false,
   };
 }
 
